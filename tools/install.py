@@ -23,15 +23,11 @@ for dst in (addons, template):
         shutil.rmtree(dst)
 shutil.copytree(os.path.join(ROOT, "polyforge"), addons, ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copytree(os.path.join(ROOT, "app_template"), template, ignore=shutil.ignore_patterns("__pycache__"))
-# The active research spec travels with the add-on alongside the palette thumbnails.
+# The part spec ships inside the package (polyforge/data); the palette thumbnails travel alongside.
 for sub in (os.path.join("library", "thumbs"),):
     src = os.path.join(ROOT, sub)
     if os.path.isdir(src):
         shutil.copytree(src, os.path.join(addons, "_data", sub), dirs_exist_ok=True)
-research = os.path.join(addons, "_data", "research")
-os.makedirs(research, exist_ok=True)
-for name in ("part_library.json", "qualification.json"):
-    shutil.copy2(os.path.join(ROOT, "research", name), research)
 import addon_utils  # noqa: E402
 bpy.utils.refresh_script_paths()
 if os.path.dirname(addons) not in sys.path:

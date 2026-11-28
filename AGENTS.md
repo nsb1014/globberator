@@ -4,7 +4,7 @@ For an automated neutral-clay humanoid with runtime motion bindings, use the [on
 
 Use this procedure for reference-driven builds. It uses local commands and a fresh vision subagent without a third-party model API. Run the commands from the checkout root. If shell Python lacks `bpy`, replace `python3 pf.py` with `blender -b --python-exit-code 1 -P pf.py --`.
 
-For library expansion, follow the [part gap workflow](research/README.md#expand-by-part-gap). Choose a missing function or shape before choosing its reference animal. Model the required part in isolation and use a reusable local attachment fixture for fit and motion. A complete creature is appropriate when the requested asset or test concerns the whole body.
+The part library is read-only during normal use: building, fitting and animating a creature never edits it. Library expansion is development work. Do it only when the user asks for it, and follow the [part gap workflow](research/README.md#expand-by-part-gap). Choose a missing function or shape before choosing its reference animal. Model the required part in isolation and use a reusable local attachment fixture for fit and motion. A complete creature is appropriate when the requested asset or test concerns the whole body.
 
 ## 0. Check the runtime
 

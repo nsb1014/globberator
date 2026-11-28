@@ -1,4 +1,4 @@
-"""Turns the audited research spec and its model implementations into parts."""
+"""Turns the research part spec (polyforge/data/part_library.json) and its models into parts."""
 import json
 from pathlib import Path
 
@@ -18,9 +18,8 @@ PREVIEW_ANGLES = {
 
 
 def load_parts(modules):
-    installed = Path(__file__).resolve().parents[1] / "_data" / "research"
-    source = Path(__file__).resolve().parents[2] / "research"
-    with ((installed if installed.is_dir() else source) / "part_library.json").open() as file:
+    # Package data, read-only at runtime; changed only during development.
+    with (Path(__file__).resolve().parents[1] / "data" / "part_library.json").open(encoding="utf-8") as file:
         spec = json.load(file)
     builders = {name: fn for module in modules for name, fn in module.BUILDERS.items()}
     presets = {name: fn for module in modules for name, fn in getattr(module, "PRESETS", {}).items()}

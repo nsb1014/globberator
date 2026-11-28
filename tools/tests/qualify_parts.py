@@ -1,6 +1,6 @@
-"""Check candidate library geometry and render eight views of exported GLBs.
+"""Structure check for one or more parts: control sweep, determinism, GLB reimport and eight views.
 
-blender -b -t 2 --python-exit-code 1 -P tools/tests/qualify_parts.py -- --out out/part-qualification
+blender -b -t 2 --python-exit-code 1 -P tools/tests/qualify_parts.py -- PART_ID [PART_ID ...] --out out/part-qualification
 """
 
 import argparse
@@ -11,8 +11,8 @@ from pathlib import Path
 from struct import pack
 import sys
 
+import bpy  # before bmesh/mathutils, which bpy provides
 import bmesh
-import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -170,11 +170,9 @@ def main():
     parser.add_argument("--no-render", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     ids = args.ids or sorted(catalog.REGIONAL)
-    unknown = sorted(set(ids) - set(catalog.REGIONAL))
+    unknown = sorted(i for i in ids if catalog.get(i) is None)
     if unknown:
-        parser.error("Unknown candidate IDs: " + ", ".join(unknown))
-    if not ids:
-        parser.error("No candidate meshes are registered")
+        parser.error("Unknown part IDs: " + ", ".join(unknown))
     reset()
     cam = render.setup(size=args.size)
     all_passed = True
@@ -182,7 +180,7 @@ def main():
         directory = args.out.resolve() / identifier
         directory.mkdir(parents=True, exist_ok=True)
         try:
-            report = qualify(catalog.REGIONAL[identifier], directory, cam, args)
+            report = qualify(catalog.get(identifier), directory, cam, args)
         except (ValueError, RuntimeError, TypeError) as exc:
             report = {"status": "failed", "error": str(exc)}
         (directory / "structure.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

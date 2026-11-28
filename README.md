@@ -138,19 +138,17 @@ Version 1 recipes migrate on load with their original placement. Version 2 saves
 
 Use `horn_sweep` for unbranched horns and `ear_pinna` for adjustable ear profiles. Existing bull and minotaur recipes continue to load their original horn and ear IDs. Branched antlers and articulated pincers have dedicated models.
 
-## Research part library
+## Part library
 
-The [coverage plan](research/coverage_plan.json) prioritizes gaps in the existing part library. Pick a useful reference animal for each gap, model the specific part, and test it on a local Blender attachment fixture. Run `python3 research/validate.py --check` to validate the research queue and evidence without modifying the index. Approximately 300 qualified families is a planning target. See the [research workflow](research/README.md) for the evidence and qualification process.
+The library has 321 active families. 54 original measured families are specified in [part_library.json](polyforge/data/part_library.json). 16 complementary shapes cover gaps such as cloven hooves, horns, bat wings, turtle shells and trunks. The expanded families are grouped by body region in [polyforge/parts/regional](polyforge/parts/regional). Every family appears in the editor palette and in search, and the AI loop can use it. Older recipes still resolve their original part IDs.
 
-The 13 species files contain 119 recorded structures. The library groups 105 usable source records into 54 model families. Round and slit pupils share the camera-eye family. Paired structures use a single authored model, and repeated anatomy such as shark median fins uses shape controls. The same octopus arm record supplies two independent models, a tapered limb and its sucker rows. The 14 exclusions include internal structures, texture features, and regions handled by the existing spine body.
+The library ships read-only: using the tool never changes it. New or revised parts are added during development through the [research process](research/README.md), which includes a worked example.
 
-The [research specification](research/part_library.json) records the sources, measured dimensions, and shape controls. Each research family has a [clay reference](library/references) named by part ID. The palette thumbnails render the procedural models. The complementary group retains 16 earlier shapes for gaps such as cloven hooves, horns, bat wings, turtle shells, and trunks. Older recipes still resolve their original part IDs.
-
-Use `pf.py search` to find active families by plain-language terms, then `pf.py describe --part` for exact controls. Search returns an empty list when no family matches all terms. Use the result's `shape` object with `pf.py part` to inspect an individual candidate.
+Use `pf.py search` to find active families by plain-language terms, then `pf.py describe --part` for exact controls. Search returns an empty list when no family matches all terms. Use the result's `shape` object with `pf.py part` to inspect an individual part.
 
 For a simple rounded boot, `pf.py search "boot"` supplies `{"part":"foot_hoof","params":{"split":0}}`. On a limb, set `tip_params.split` or use **Groove width** in Blender's Selection panel. Zero closes the toe and sole. Higher values widen the groove, with `0.6` as the cloven default.
 
-The sculpts use the recipe frame with +Y up, +Z forward, and the local origin at the mount. A paired model is authored on the +X side. The clay views show a neutral pose with stylized volume for surfaces hidden from the research camera.
+The sculpts use the recipe frame with +Y up, +Z forward, and the local origin at the mount. A paired model is authored on the +X side. The clay views show a neutral pose.
 
 The muzzle, nose pad, camera-eye lids, padded paw, grasping foot, jaw base and feathered wing base use authored subdivision cages. The jaw retains its procedural tooth rows and hinge. The wing retains folding and feather controls. In the editor, drop a nose pad on the tip of a muzzle to seat it in the muzzle's frame. Recipes can specify the same host with `"on": "<muzzle uid>"`.
 
@@ -214,4 +212,6 @@ The build report supplies stance timing and travel for the in-place clip. The Bl
 | `pf.py` | Command-line entry point |
 | `ai/` | Image-to-recipe loop (Claude + numeric fitting), scoring, benchmark |
 | `library/thumbs/` | Part thumbnails used by the editor palette |
-| `library/references/` | Generated clay reference images for the research models |
+| `library/references/` | Generated clay reference images for the 54 measured families |
+| `polyforge/data/` | Read-only package data, including the measured part spec |
+| `research/` | The development process for adding parts, with a worked example |

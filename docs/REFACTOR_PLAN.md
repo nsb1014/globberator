@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: Phases 0, 1, 1b and 3 done on `ccr-9ae37f36-7d3sen` · Phase 2 awaiting confirmation · Baseline: `main` at 47fa164
+Status: Phases 0–3 done on `ccr-9ae37f36-7d3sen` · Next: Phase 4 (tests and CI) · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -87,20 +87,24 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 - **Known weak parts**, from earlier reviews: likeness failed on `nautilus_digital_tentacles`, `nautilus_protective_hood` and `sawfish_toothed_rostrum`. These are now active and are the first candidates for revision.
 - **Verified:** the fast suite passes 3744/3744. It now sweeps the controls of all 321 families instead of 79.
 
-### Phase 2: Slim the research data (awaiting confirmation)
+### Phase 2: Slim the research data ✅
 
-**Concern raised:** will freezing the research data make future research harder? Each piece of `research/` has a different role:
+**Decisions:**
+- Keep a repeatable example of the research process.
+- The part library is development data. Normal use of the tool never edits it.
 
-| Piece | Role today | Effect on future research if removed |
-| --- | --- | --- |
-| `part_library.json` | Runtime spec for the 54 base families | Kept. It becomes the hand-edited source of truth instead of a generated file. |
-| `species/*.json` and `build_library.py` | Re-derive those 54 families from 13 species records | None. They only regenerate families that already exist, and they carry photo credits and links. |
-| `observations.json` (414 sources) | Evidence ledger for drafts | Removes external-source evidence, which conflicts with the no-license rule. It also records earlier agents' judgments, which is the same imitation risk as the examples. |
-| `index.json`, `coverage.py` and `validate.py` | Generated counts and bookkeeping | None. These are reports, not inputs. |
-| `coverage_plan.json` | Backlog of part gaps by function | Lost unless kept. **Keep a lean version:** gap name, function, attachment, and the closest existing parts, with no sources. |
-| `qualification.json` and `qualify_parts.py` | Draft status and gates (structure, fit, motion, likeness) | Lost unless kept. **Keep:** move the status and gate results onto each draft part in code, and keep the structure-sweep harness. |
-
-**Recommendation:** keep `part_library.json` (editable), a gap backlog without sources, the qualification gates and the structure harness. Drop the species files, the ledger, the generators and the generated reports. Future research then means: pick a gap, model the part as a draft, run the harness, and record its gates. That has fewer steps than today's process and needs no external evidence.
+**Changes:**
+- **Part spec:** moved `research/part_library.json` to `polyforge/data/part_library.json`, read-only package data that installs with the add-on. It carries a `maintenance` note. The unused `derived_from`, `excluded` and per-part `sources` fields, which pointed at the deleted species files, were dropped. `parts/research.py` reads it from the package, and `tools/install.py` no longer copies research files.
+- **Removed:** the species files, the 414-source ledger, `qualification.json`, the generated index and coverage plan, the game-coverage note, the four research scripts, and `polyforge/qualification.py`. The coverage backlog was already empty, with 0 queued leads.
+- **Kept:**
+  - `research/README.md`, rewritten as the development process: gap, observation, references, model, then the structure, fit, motion and likeness gates, then the decision. It includes reference rules that need no license.
+  - `research/example/urchin_test.json`, a full worked pass including a failed first review. External sources are described, not linked.
+- **Tools:** the structure tool `tools/tests/qualify_parts.py` now accepts any part ID. Its `bpy`/`bmesh` import order was fixed so it runs under the `bpy` module.
+- **Docs:** `AGENTS.md` and `README.md` state that the library is read-only during normal use and that expansion is development work.
+- **Verified:**
+  - The fast suite passes 3744/3744.
+  - `qualify_parts.py` passes `urchin_test` and `leg_arthropod` and writes the reports, GLBs and eight views.
+  - The full suite (4065/4065) ran before this phase. Phase 2 changes only where the spec is loaded from, which the fast suite exercises.
 
 ### Phase 3: Remove all examples ✅
 
@@ -154,3 +158,4 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 | 4 | Package rename | **Yes**, as the last phase (Phase 7). |
 | 5 | Examples | **Remove all of them.** Agents imitate whatever finished work they find, so no creature designs stay in the repository (Phase 3). |
 | 6 | Unqualified parts | **Promote all 242 now** and fix problems as they show up (Phase 1b). |
+| 7 | Research | **Keep a worked example of the process. The part library is read-only in normal use** and is edited only in development (Phase 2). |

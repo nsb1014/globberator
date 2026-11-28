@@ -1,7 +1,7 @@
 {
   "format": "part_library_spec",
   "version": 3,
-  "derived_from": "research/species/*.json (13 species)",
+  "maintenance": "Development data, read-only at runtime. The tool never writes this file. Change it only through the research process in research/README.md.",
   "frame": {
     "normalized_box": "x and z in [-0.5, 0.5], y in [0, 1]; +Y up, +Z forward; ground at y = 0",
     "attach_pos_normalized": "mean over the source parts; pairs are recorded once, on the +X side",
@@ -235,13 +235,6 @@
         "beetle",
         "crab",
         "scorpion"
-      ],
-      "sources": [
-        "beetle.foreleg_L",
-        "beetle.midleg_L",
-        "beetle.hindleg_L",
-        "crab.walking_leg_L",
-        "scorpion.walking_legs_L"
       ]
     },
     {
@@ -366,12 +359,6 @@
       "species": [
         "canine",
         "feline"
-      ],
-      "sources": [
-        "canine.legs_fore_L",
-        "canine.legs_hind_L",
-        "feline.forelimb_L",
-        "feline.hindlimb_L"
       ]
     },
     {
@@ -488,9 +475,6 @@
       },
       "species": [
         "primate"
-      ],
-      "sources": [
-        "primate.leg_L"
       ]
     },
     {
@@ -614,10 +598,6 @@
       },
       "species": [
         "lizard"
-      ],
-      "sources": [
-        "lizard.leg_fore_L",
-        "lizard.leg_hind_L"
       ]
     },
     {
@@ -734,9 +714,6 @@
       },
       "species": [
         "frog"
-      ],
-      "sources": [
-        "frog.hind_leg_L"
       ]
     },
     {
@@ -859,9 +836,6 @@
       },
       "species": [
         "raptor"
-      ],
-      "sources": [
-        "raptor.leg_L"
       ]
     },
     {
@@ -960,11 +934,6 @@
       "species": [
         "canine",
         "feline"
-      ],
-      "sources": [
-        "canine.paws_fore_L",
-        "canine.paws_hind_L",
-        "feline.paw_pads_L"
       ]
     },
     {
@@ -1071,9 +1040,6 @@
       },
       "species": [
         "frog"
-      ],
-      "sources": [
-        "frog.hind_foot_webbed_L"
       ]
     },
     {
@@ -1182,9 +1148,6 @@
       },
       "species": [
         "primate"
-      ],
-      "sources": [
-        "primate.foot_L"
       ]
     },
     {
@@ -1313,9 +1276,6 @@
       },
       "species": [
         "raptor"
-      ],
-      "sources": [
-        "raptor.wing_L"
       ]
     },
     {
@@ -1412,9 +1372,6 @@
       },
       "species": [
         "beetle"
-      ],
-      "sources": [
-        "beetle.elytron_L"
       ]
     },
     {
@@ -1513,9 +1470,6 @@
       },
       "species": [
         "beetle"
-      ],
-      "sources": [
-        "beetle.hindwing_L"
       ]
     },
     {
@@ -1615,10 +1569,6 @@
       },
       "species": [
         "shark"
-      ],
-      "sources": [
-        "shark.pectoral_fin_L",
-        "shark.pelvic_fin_L"
       ]
     },
     {
@@ -1714,11 +1664,6 @@
       },
       "species": [
         "shark"
-      ],
-      "sources": [
-        "shark.dorsal_fin_1",
-        "shark.dorsal_fin_2",
-        "shark.anal_fin"
       ]
     },
     {
@@ -1815,9 +1760,6 @@
       },
       "species": [
         "shark"
-      ],
-      "sources": [
-        "shark.caudal_fin"
       ]
     },
     {
@@ -1915,9 +1857,6 @@
       },
       "species": [
         "raptor"
-      ],
-      "sources": [
-        "raptor.tail_feathers"
       ]
     },
     {
@@ -2049,11 +1988,6 @@
         "canine",
         "feline",
         "lizard"
-      ],
-      "sources": [
-        "canine.tail",
-        "feline.tail",
-        "lizard.tail"
       ]
     },
     {
@@ -2146,9 +2080,6 @@
       },
       "species": [
         "octopus"
-      ],
-      "sources": [
-        "octopus.funnel"
       ]
     },
     {
@@ -2243,9 +2174,6 @@
       },
       "species": [
         "octopus"
-      ],
-      "sources": [
-        "octopus.web"
       ]
     },
     {
@@ -2350,9 +2278,6 @@
       },
       "species": [
         "jellyfish"
-      ],
-      "sources": [
-        "jellyfish.coronal_muscle_bell"
       ]
     },
     {
@@ -2471,16 +2396,6 @@
         "primate",
         "raptor",
         "shark"
-      ],
-      "sources": [
-        "frog.eye_L",
-        "octopus.eye_L",
-        "primate.eye_L",
-        "raptor.eye_L",
-        "shark.eye_L",
-        "lizard.eye_L",
-        "feline.eye_L",
-        "canine.eyes_L"
       ]
     },
     {
@@ -2569,9 +2484,6 @@
       },
       "species": [
         "beetle"
-      ],
-      "sources": [
-        "beetle.eye_L"
       ]
     },
     {
@@ -2677,12 +2589,6 @@
         "jellyfish",
         "lizard",
         "scorpion"
-      ],
-      "sources": [
-        "scorpion.eyes_median",
-        "scorpion.eyes_lateral",
-        "jellyfish.rhopalia",
-        "lizard.parietal_eye"
       ]
     },
     {
@@ -2781,9 +2687,6 @@
       },
       "species": [
         "crab"
-      ],
-      "sources": [
-        "crab.eye_stalk_L"
       ]
     },
     {
@@ -2904,11 +2807,6 @@
       "species": [
         "beetle",
         "crab"
-      ],
-      "sources": [
-        "beetle.antenna_L",
-        "crab.antennule_L",
-        "crab.antenna_L"
       ]
     },
     {
@@ -3016,11 +2914,6 @@
         "canine",
         "feline",
         "primate"
-      ],
-      "sources": [
-        "canine.ears_L",
-        "feline.ear_L",
-        "primate.ear_L"
       ]
     },
     {
@@ -3117,10 +3010,6 @@
       "species": [
         "frog",
         "lizard"
-      ],
-      "sources": [
-        "frog.tympanum_L",
-        "lizard.ear_opening_L"
       ]
     },
     {
@@ -3212,11 +3101,6 @@
         "canine",
         "feline",
         "primate"
-      ],
-      "sources": [
-        "canine.nose",
-        "feline.nose",
-        "primate.nose"
       ]
     },
     {
@@ -3305,9 +3189,6 @@
       },
       "species": [
         "shark"
-      ],
-      "sources": [
-        "shark.nostril_L"
       ]
     },
     {
@@ -3414,10 +3295,6 @@
       "species": [
         "canine",
         "feline"
-      ],
-      "sources": [
-        "canine.vibrissae_L",
-        "feline.whiskers_L"
       ]
     },
     {
@@ -3512,9 +3389,6 @@
       },
       "species": [
         "scorpion"
-      ],
-      "sources": [
-        "scorpion.pectines_L"
       ]
     },
     {
@@ -3622,14 +3496,6 @@
         "lizard",
         "primate",
         "shark"
-      ],
-      "sources": [
-        "canine.jaws",
-        "feline.jaws",
-        "lizard.jaws",
-        "primate.jaws",
-        "shark.upper_jaw",
-        "shark.lower_jaw"
       ]
     },
     {
@@ -3722,9 +3588,6 @@
       },
       "species": [
         "canine"
-      ],
-      "sources": [
-        "canine.head_muzzle"
       ]
     },
     {
@@ -3815,9 +3678,6 @@
       },
       "species": [
         "frog"
-      ],
-      "sources": [
-        "frog.mouth"
       ]
     },
     {
@@ -3934,10 +3794,6 @@
       "species": [
         "octopus",
         "raptor"
-      ],
-      "sources": [
-        "raptor.beak",
-        "octopus.beak"
       ]
     },
     {
@@ -4054,10 +3910,6 @@
       "species": [
         "beetle",
         "scorpion"
-      ],
-      "sources": [
-        "beetle.mandible_L",
-        "scorpion.chelicera_L"
       ]
     },
     {
@@ -4168,10 +4020,6 @@
       "species": [
         "beetle",
         "crab"
-      ],
-      "sources": [
-        "beetle.palp_L",
-        "crab.maxilliped_3"
       ]
     },
     {
@@ -4276,10 +4124,6 @@
       "species": [
         "frog",
         "lizard"
-      ],
-      "sources": [
-        "frog.tongue",
-        "lizard.tongue"
       ]
     },
     {
@@ -4397,10 +4241,6 @@
       },
       "species": [
         "jellyfish"
-      ],
-      "sources": [
-        "jellyfish.oral_arms",
-        "jellyfish.manubrium_mouth"
       ]
     },
     {
@@ -4517,9 +4357,6 @@
       },
       "species": [
         "jellyfish"
-      ],
-      "sources": [
-        "jellyfish.marginal_tentacles"
       ]
     },
     {
@@ -4618,9 +4455,6 @@
       },
       "species": [
         "shark"
-      ],
-      "sources": [
-        "shark.gill_slits_L"
       ]
     },
     {
@@ -4745,10 +4579,6 @@
       "species": [
         "crab",
         "scorpion"
-      ],
-      "sources": [
-        "crab.cheliped_L",
-        "scorpion.pedipalp_L"
       ]
     },
     {
@@ -4873,11 +4703,6 @@
       "species": [
         "frog",
         "primate"
-      ],
-      "sources": [
-        "primate.arm_L",
-        "primate.hand_L",
-        "frog.fore_leg_L"
       ]
     },
     {
@@ -5005,12 +4830,6 @@
       },
       "species": [
         "octopus"
-      ],
-      "sources": [
-        "octopus.arm_L1",
-        "octopus.arm_L2",
-        "octopus.arm_L3",
-        "octopus.arm_L4"
       ]
     },
     {
@@ -5137,9 +4956,6 @@
       },
       "species": [
         "octopus"
-      ],
-      "sources": [
-        "octopus.arm_L1"
       ]
     },
     {
@@ -5236,9 +5052,6 @@
       },
       "species": [
         "raptor"
-      ],
-      "sources": [
-        "raptor.talon_L"
       ]
     },
     {
@@ -5347,10 +5160,6 @@
       "species": [
         "canine",
         "feline"
-      ],
-      "sources": [
-        "feline.claws_L",
-        "canine.claws_L"
       ],
       "category_notes": [
         "locomotion -> manipulation (grouped with the cat claws; used for gripping and digging)"
@@ -5498,9 +5307,6 @@
       },
       "species": [
         "scorpion"
-      ],
-      "sources": [
-        "scorpion.metasoma"
       ]
     },
     {
@@ -5597,9 +5403,6 @@
       },
       "species": [
         "scorpion"
-      ],
-      "sources": [
-        "scorpion.telson_stinger"
       ]
     },
     {
@@ -5696,10 +5499,6 @@
       "species": [
         "beetle",
         "crab"
-      ],
-      "sources": [
-        "crab.carapace",
-        "beetle.pronotum"
       ]
     },
     {
@@ -5794,9 +5593,6 @@
       },
       "species": [
         "lizard"
-      ],
-      "sources": [
-        "lizard.dorsal_crest"
       ]
     },
     {
@@ -5893,9 +5689,6 @@
       },
       "species": [
         "lizard"
-      ],
-      "sources": [
-        "lizard.dewlap"
       ]
     },
     {
@@ -5984,9 +5777,6 @@
       },
       "species": [
         "frog"
-      ],
-      "sources": [
-        "frog.vocal_sac"
       ],
       "category_notes": [
         "sensory -> aesthetics (calling display; produces sound, does not sense it)"
@@ -6087,71 +5877,9 @@
         "primate",
         "raptor"
       ],
-      "sources": [
-        "primate.supraorbital_torus",
-        "raptor.supraorbital_shelf_L"
-      ],
       "category_notes": [
         "sensory -> aesthetics (bony shelf; shades the eye but is not a sense organ)"
       ]
-    }
-  ],
-  "excluded": [
-    {
-      "source": "beetle.head",
-      "reason": "core segment; part of the body shape"
-    },
-    {
-      "source": "crab.abdomen",
-      "reason": "folded flat under the body; not visible from normal angles"
-    },
-    {
-      "source": "feline.fur_coat",
-      "reason": "surface finish; texture, not geometry"
-    },
-    {
-      "source": "jellyfish.gonads",
-      "reason": "visible through the bell as four rings; texture"
-    },
-    {
-      "source": "jellyfish.radial_canals",
-      "reason": "internal; texture at most"
-    },
-    {
-      "source": "lizard.body_scales",
-      "reason": "surface finish; texture or normal map"
-    },
-    {
-      "source": "shark.ampullae_of_lorenzini_L",
-      "reason": "pores; texture detail"
-    },
-    {
-      "source": "shark.claspers_L",
-      "reason": "male-only reproductive organ; outside the five categories"
-    },
-    {
-      "source": "shark.lateral_line_L",
-      "reason": "line of pores; texture detail"
-    },
-    {
-      "source": "worm.anus_pygidium",
-      "reason": "opening at the rear tip; no geometry"
-    },
-    {
-      "source": "worm.mouth",
-      "reason": "opening under the prostomium; no geometry"
-    },
-    {
-      "source": "worm.photoreceptor_cells",
-      "reason": "cells in the skin; no visible structure"
-    },
-    {
-      "source": "worm.prostomium",
-      "reason": "body tip; part of the body shape"
-    },
-    {
-      "source": "worm.setae_L",
-      "reason": "bristles under 1 mm; texture detail"
     }
   ]
 }

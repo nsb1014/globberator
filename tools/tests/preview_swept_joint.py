@@ -2,10 +2,10 @@
 
 Run from the checkout root with Blender:
     blender -b --python-exit-code 1 -P tools/tests/preview_swept_joint.py -- \
-        examples/minotaur.json arm out/swept-minotaur
+        RECIPE.json LIMB_UID out/swept
 
-Pass --motion walk or --motion run for side views of a gait cycle. For the
-minotaur, --torso-stations 0 1 3 measures the pelvis, waist and upper chest.
+Pass --motion walk or --motion run for side views of a gait cycle. For an
+upright body, --torso-stations 0 1 3 measures the pelvis, waist and upper chest.
 """
 import argparse
 import json

@@ -2,8 +2,8 @@
 
     python3 ai/forge.py reference.png --out runs/myfox [--iterations 4] [--tolerance 0.8]
     python3 ai/forge.py reference.png --one-shot --out runs/character
-    python3 ai/forge.py reference.png --out runs/x --init examples/bull.json --no-llm   (numeric fit only)
-    python3 ai/forge.py reference.png --out runs/x --init examples/bull.json --no-llm --accept "checked by hand"
+    python3 ai/forge.py reference.png --out runs/x --init RECIPE.json --no-llm   (numeric fit only)
+    python3 ai/forge.py reference.png --out runs/x --init RECIPE.json --no-llm --accept "checked by hand"
 
 Exports (GLB/FBX/USDZ, videos) only happen once the assembled creature passes
 visual review: Claude's anatomy check, or with --no-llm an explicit --accept

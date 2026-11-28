@@ -2,11 +2,7 @@
 
 A Spore-style creature builder that runs inside Blender. You assemble creatures from a library of sculpted parts on a bendable spine. The body, limbs and every skin part fuse into one sculpted surface. The creature rigs itself, animates procedurally, and exports to glTF/GLB, FBX, USD or OBJ, so any engine can use it. An AI loop builds a creature from a reference image within the library's style.
 
-![Examples](preview/gallery.png)
-
 ![Part library](preview/parts.png)
-
-The [example design studies](examples/references/README.md) document the fresh clay references and link each study to its recipe. The [hummingbird example](examples/hummingbird/README.md) includes the build scripts, clay preview, and visual review.
 
 ## Install
 
@@ -41,7 +37,7 @@ Every edit goes through the recipe, so Blender's undo covers it.
 
 ## How it works
 
-- **Recipe:** a small JSON file holding the spine, limbs, parts and shape controls (`examples/*.json`). The editor and the AI change it through the same operations (`polyforge/ops.py`). `polyforge/recipe.py` clamps every value into the library's style ranges and enforces the placement rules.
+- **Recipe:** a small JSON file holding the spine, limbs, parts and shape controls The editor and the AI change it through the same operations (`polyforge/ops.py`). `polyforge/recipe.py` clamps every value into the library's style ranges and enforces the placement rules.
 - **Parts** (`polyforge/parts/`) are modelled in code with the sculpt kit (`polyforge/kit.py`): smooth PCHIP lofts and dense ovals, boolean carving, then a voxel remesh, smoothing and decimation per sculpt region (`polyforge/finish.py`). Thin plates use subdivision instead. Parameters are exact, because each part is rebuilt from its parameters and cached.
 - **Builder** (`polyforge/builder.py`):
   - Sweeps the spine body and smooth limbs, places the parts, and voxel-remeshes the body, limbs and all skin-slot regions into one surface. Detail parts (eyes, horns, hooves, teeth) stay as separate finished meshes.
@@ -62,7 +58,7 @@ selected native clips with a contact and deformation report.
 
 ## Commands
 
-For a reference-driven build, follow the [agent workflow](AGENTS.md) from target selection through independent review. Examples and library images show tool usage and part shapes. The workflow matches geometry and exports uniform clay assets for separate coloring in downstream tools.
+For a reference-driven build, follow the [agent workflow](AGENTS.md) from target selection through independent review. Library images show part shapes. The repository ships no example creatures; build each one from the part and animation libraries. The workflow matches geometry and exports uniform clay assets for separate coloring in downstream tools.
 
 ### One-shot characters
 
@@ -105,14 +101,14 @@ godot --headless --path tools/tests --script runtime_motion.gd -- "$PWD/out/runt
 mkdir -p out/asset
 python3 pf.py new --name "My creature" --out out/asset/recipe.json
 python3 pf.py search "human hand"            # active families, attachment types and thumbnails
-python3 pf.py review examples/bull.json --out out/bull-review
+python3 pf.py review out/asset/recipe.json --out out/asset/review
 # Inspect the four images, then record your observations.
-python3 pf.py review examples/bull.json --out out/bull-review --accept "$REVIEW_NOTE"
-python3 pf.py build examples/bull.json --review out/bull-review/review.json --out out/bull --formats glb,fbx,usdz,blend
-python3 pf.py render examples/bull.json --out out/bull --views front,side,threequarter [--engine cycles]
-python3 pf.py animate examples/bull.json --review out/bull-review/review.json --clip walk --out out/bull_walk.mp4
-python3 pf.py turntable examples/bull.json --review out/bull-review/review.json --out out/bull_turntable.mp4
-python3 pf.py gallery examples/*.json --out out/gallery.png
+python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "$REVIEW_NOTE"
+python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats glb,fbx,usdz,blend
+python3 pf.py render out/asset/recipe.json --out out/asset/renders --views front,side,threequarter [--engine cycles]
+python3 pf.py animate out/asset/recipe.json --review out/asset/review/review.json --clip walk --out out/asset/walk.mp4
+python3 pf.py turntable out/asset/recipe.json --review out/asset/review/review.json --out out/asset/turntable.mp4
+python3 pf.py gallery out/*/recipe.json --out out/gallery.png
 python3 pf.py library --out out/parts       # each part as its own GLB, for engines that assemble parts themselves
 python3 pf.py describe                       # family index, placement rules and operations
 python3 pf.py describe --part horn_sweep     # controls and ranges for one family
@@ -122,8 +118,8 @@ python3 pf.py test [--fast]
 # Image -> creature (needs ANTHROPIC_API_KEY)
 pip install anthropic
 python3 ai/forge.py photo.png --out runs/photo
-python3 ai/forge.py photo.png --out runs/x --init examples/bull.json --no-llm --accept "checked the review views"   # numeric fit only; --accept lets it export
-python3 ai/benchmark.py                      # known-recipe numeric fit, no API key needed
+python3 ai/forge.py photo.png --out runs/x --init out/asset/recipe.json --no-llm --accept "checked the review views"   # numeric fit only; --accept lets it export
+python3 ai/benchmark.py --recipes A.json B.json  # known-recipe numeric fit on your own recipes, no API key needed
 python3 ai/benchmark.py --reference held-out.png --out runs/held-out
 ```
 
@@ -132,10 +128,10 @@ python3 ai/benchmark.py --reference held-out.png --out runs/held-out
 A shape file holds local geometry. A surface part uses `part` and `params`. A limb uses `segments`, `radii`, `tip` and `tip_params`; set `motion` to `tail` for a flexible chain. Fit belongs to the instance. Recipes may define local templates under `shapes` and instantiate one by name. Normalization expands them to independently editable instances.
 
 ```sh
-python3 pf.py part examples/bull.json --uid fore --out out/fore
+python3 pf.py part out/asset/recipe.json --uid LIMB_UID --out out/fore
 # Edit the local joint offsets or radii in out/fore/shape.json.
 python3 pf.py part out/fore/shape.json --out out/fore-review
-python3 pf.py attach examples/bull.json out/fore-review/shape.json --uid extra_leg --u .37 --theta -40 --out out/six-legged.json
+python3 pf.py attach out/asset/recipe.json out/fore-review/shape.json --uid extra_leg --u .37 --theta -40 --out out/six-legged.json
 ```
 
 Version 1 recipes migrate on load with their original placement. Version 2 saves the ring binding and a derived `u` for the slider. To slide an existing instance, use `set_limb` or `set_part` with a new `u`. To refit the creation floor after a limb edit, apply `{"op":"reground"}`.
@@ -177,7 +173,7 @@ blender -b --python-exit-code 1 -P tools/tests/test_asset_validation.py
 python3 -m polyforge.asset_validation held-out.json --out out/fidelity.json
 ```
 
-The first command bakes and reimports each pilot using both construction modes, then writes paired pose section measurements. `--renders` adds eight rest views and labeled pose samples. See the [water and air pilot references](examples/pilots/README.md) for their anatomical measurements. The fidelity report takes reference and rendered masks, independently marked landmarks, and a visual review record. Missing evidence stays pending. The proposed new default depends on passing the baseline, motion, and likeness gates.
+The first command bakes and reimports each pilot using both construction modes, then writes paired pose section measurements. `--renders` adds eight rest views and labeled pose samples. The fidelity report takes reference and rendered masks, independently marked landmarks, and a visual review record. Missing evidence stays pending. The proposed new default depends on passing the baseline, motion, and likeness gates.
 
 To aggregate a frozen, annotated reference set, run `python3 ai/benchmark.py --held-out index.json --out out/held-out`. The index maps case names to reference, candidate, and incumbent views and their review evidence. A case can declare `required_views`, a separate `validation_report`, and `accepted_families` keyed by feature ID. The aggregate reports rig validity, likeness, joint first-pass results, and top-five retrieval separately.
 
@@ -194,19 +190,19 @@ In Blender, use **Render assembly review views** in **Animate & export**. Inspec
 For the CLI, generate and inspect the views, then record the observed result. Pass the resulting review file to build, animate or turntable commands. Commands also discover a review.json beside the input recipe. Static modeling and inspection remain available while review is pending.
 
 ```sh
-python3 pf.py review examples/dragon.json --out out/dragon-review
-python3 pf.py review examples/dragon.json --out out/dragon-review --accept "Eyes ahead of horn roots; both wings seated at shoulders"
-python3 pf.py animate examples/dragon.json --review out/dragon-review/review.json --clip walk --out out/dragon-walk.mp4
+python3 pf.py review out/asset/recipe.json --out out/asset/review
+python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "Eyes ahead of horn roots; both wings seated at shoulders"
+python3 pf.py animate out/asset/recipe.json --review out/asset/review/review.json --clip walk --out out/asset/walk.mp4
 ```
 
 ## Verify the exported walk
 
 ```sh
-python3 pf.py build examples/spider.json --review out/spider-review/review.json --out out/spider --formats glb --contacts
-blender -b --python-exit-code 1 -P tools/tests/export_contact.py -- out/spider/spider.glb
+python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats glb --contacts
+blender -b --python-exit-code 1 -P tools/tests/export_contact.py -- out/asset/export/CREATURE.glb
 ```
 
-The build report supplies stance timing and travel for the in-place clip. The Blender check locates rigidly weighted sole vertices in the imported mesh, measures their height and world-space drift during stance, and requires each foot to lift. Run the same commands with the bull and minotaur recipes. The regular test suite also checks the bull.
+The build report supplies stance timing and travel for the in-place clip. The Blender check locates rigidly weighted sole vertices in the imported mesh, measures their height and world-space drift during stance, and requires each foot to lift. The regular test suite runs the same check on a legged fixture.
 
 ## Layout
 
@@ -217,6 +213,5 @@ The build report supplies stance timing and travel for the in-place clip. The Bl
 | `tools/install.py` | Installs the add-on and app template into a Blender install |
 | `pf.py` | Command-line entry point |
 | `ai/` | Image-to-recipe loop (Claude + numeric fitting), scoring, benchmark |
-| `examples/` | Example recipes |
 | `library/thumbs/` | Part thumbnails used by the editor palette |
 | `library/references/` | Generated clay reference images for the research models |

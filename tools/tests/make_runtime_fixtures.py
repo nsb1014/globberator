@@ -7,23 +7,23 @@ import bpy
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from polyforge import builder, character, export, recipe, runtime_motion
+from polyforge import builder, character, export, runtime_motion, test_rigs
 
 
 def main():
     out = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
-    examples = {name: recipe.load(ROOT / "examples" / (name + ".json"))
-                for name in ("serpent", "hopper", "bull", "spider", "minotaur")}
-    examples["chibi"] = character.compile_recipe(
+    fixtures = {"legless": test_rigs.legless(), "hopper": test_rigs.hopper(), "quadruped": test_rigs.quadruped(),
+                "octopod": test_rigs.legged(4), "humanoid": test_rigs.humanoid()}
+    fixtures["chibi"] = character.compile_recipe(
         {"body_plan": "humanoid", "style": "chibi", "head_fraction": .57,
          "face": "round", "eyes": "angled", "hair": "spiky", "feet": "boots"}
     )
-    uneven = copy.deepcopy(examples["bull"])
+    uneven = copy.deepcopy(fixtures["quadruped"])
     front = next(limb for limb in uneven["limbs"] if limb["uid"] == "fore")
     front["segments"][0][0] += .55
     front["segments"][1][0] -= .55
-    examples["uneven"] = uneven
-    for variant, source in examples.items():
+    fixtures["uneven"] = uneven
+    for variant, source in fixtures.items():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         result = builder.build(source, "preview")
         folder = out / variant

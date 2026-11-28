@@ -1,6 +1,6 @@
 """Export and reimport incumbent and metaball pilots entirely in Blender.
 
-blender -b -t 2 --python-exit-code 1 -P tools/tests/metaball_pilots.py -- out/metaball-pilots minotaur dolphin bat
+blender -b -t 2 --python-exit-code 1 -P tools/tests/metaball_pilots.py -- out/metaball-pilots humanoid swimmer flyer
 """
 
 import argparse
@@ -15,16 +15,16 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from polyforge import asset_validation, baker, builder, export, recipe, render
+from polyforge import asset_validation, baker, builder, export, render, test_rigs
 from polyforge.animator import available_clips
 
 
 PILOTS = {
-    "minotaur": ("examples/minotaur.json", "walk"),
-    "bull": ("examples/bull.json", "walk"),
-    "spider": ("examples/spider.json", "walk"),
-    "dolphin": ("examples/pilots/dolphin.json", "swim"),
-    "bat": ("examples/pilots/bat.json", "fly"),
+    "humanoid": (test_rigs.humanoid, "walk"),
+    "quadruped": (test_rigs.quadruped, "walk"),
+    "octopod": (lambda: test_rigs.legged(4), "walk"),
+    "swimmer": (test_rigs.metaball_swimmer, "swim"),
+    "flyer": (test_rigs.metaball_flyer, "fly"),
 }
 REST_VIEWS = {
     "front": 0, "front-right": 45, "side": 90, "rear-right": 135,
@@ -220,8 +220,8 @@ def main():
     parser.add_argument("--reuse-exports", action="store_true", help="measure an existing paired .blend and GLB export")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     for key in args.fixtures:
-        source, mode = PILOTS[key]
-        original = recipe.load(ROOT / source)
+        make, mode = PILOTS[key]
+        original = make()
         destination = args.out.resolve() / key
         baseline = fixture(destination / "incumbent", original, mode, "solid", args.renders, args.reuse_exports)
         candidate = fixture(destination / "metaball", original, mode, "metaball", args.renders, args.reuse_exports)

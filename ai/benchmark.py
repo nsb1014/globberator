@@ -1,8 +1,8 @@
 """Known-recipe benchmark for the fitter (no API key needed).
 
-    python3 ai/benchmark.py [--examples bull,bird,...] [--out runs/bench]
+    python3 ai/benchmark.py --recipes A.json B.json ... [--out runs/bench]
 
-Each example creature is rendered as a reference "photo" and segmented like a
+Each given recipe is rendered as a reference "photo" and segmented like a
 real image. Its recipe is perturbed (wider body, shorter legs, shorter spine),
 and the numeric fitter must recover the silhouette. Reports silhouette scores
 before and after, and how close the recovered knobs are to the true inverse
@@ -150,7 +150,7 @@ def score_held_out(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--examples", default="bull,bird,beetle,dragon,minotaur")
+    ap.add_argument("--recipes", nargs="+", metavar="RECIPE", help="recipe files used as known answers")
     ap.add_argument("--out", default=os.path.join(ROOT, "out", "bench"))
     ap.add_argument("--view", default="38,16")
     ap.add_argument("--rounds", type=int, default=8)
@@ -177,11 +177,14 @@ def main():
         summary["likeness"] = {"status": "pending", "reason": "Independently annotated held-out views are missing"}
         print(json.dumps(summary, indent=2))
         return
+    if not args.recipes:
+        ap.error("pass --recipes, --reference or --held-out")
     os.makedirs(args.out, exist_ok=True)
     yaw, pitch = (float(v) for v in args.view.split(","))
     rows = []
-    for name in args.examples.split(","):
-        truth, _ = pf.normalize(json.load(open(os.path.join(ROOT, "examples", name + ".json"))))
+    for path in args.recipes:
+        name = Path(path).stem
+        truth, _ = pf.normalize(json.load(open(path)))
         work = os.path.join(args.out, name)
         os.makedirs(work, exist_ok=True)
         tpath = os.path.join(work, "truth.json")
@@ -195,13 +198,13 @@ def main():
         knobs = optimize.default_knobs(start, fit_camera=False)
         fitted, best, s0, xs, _ = fitter.fit(start, knobs, rounds=args.rounds, log=lambda m: print(name, m))
         err = {k: round(xs[k] * PERTURB[k] - 1.0, 3) for k in PERTURB if k in xs}
-        rows.append({"example": name, "start": round(s0, 3), "fitted": round(best, 3), "renders": fitter.evals, "knob_error": err})
+        rows.append({"recipe": name, "start": round(s0, 3), "fitted": round(best, 3), "renders": fitter.evals, "knob_error": err})
         json.dump(fitted, open(os.path.join(work, "fitted.json"), "w"), indent=1)
         print(json.dumps(rows[-1]))
     json.dump(rows, open(os.path.join(args.out, "results.json"), "w"), indent=2)
-    print("\nexample    start  fitted  renders  residual (fitted x perturbation - 1)")
+    print("\nrecipe     start  fitted  renders  residual (fitted x perturbation - 1)")
     for r in rows:
-        print("%-10s %.3f  %.3f   %4d     %s" % (r["example"], r["start"], r["fitted"], r["renders"], r["knob_error"]))
+        print("%-10s %.3f  %.3f   %4d     %s" % (r["recipe"], r["start"], r["fitted"], r["renders"], r["knob_error"]))
 
 
 if __name__ == "__main__":

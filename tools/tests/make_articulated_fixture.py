@@ -2,7 +2,7 @@
 
 From the checkout root:
     blender -b --python-exit-code 1 -P tools/tests/make_articulated_fixture.py -- \
-        examples/minotaur.json arm out/articulated-minotaur
+        RECIPE.json LIMB_UID out/articulated
 """
 import argparse
 import sys

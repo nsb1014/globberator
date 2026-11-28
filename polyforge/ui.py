@@ -21,7 +21,6 @@ from .spine import Spine
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # Installed add-ons carry their data in _data/; a repo checkout uses the repo folders.
 ROOT = os.path.join(_HERE, "_data") if os.path.isdir(os.path.join(_HERE, "_data")) else os.path.dirname(_HERE)
-EXAMPLES = os.path.join(ROOT, "examples")
 THUMBS = os.path.join(ROOT, "library", "thumbs")
 COLLECTION = "Globberator"
 LEGACY_COLLECTION = "PolyForge"
@@ -238,11 +237,6 @@ for _i in range(PARAM_SLOTS):
 
 # -------------------------------------------------------------- operators
 
-def _example_items(self, context):
-    files = sorted(f[:-5] for f in os.listdir(EXAMPLES) if f.endswith(".json")) if os.path.isdir(EXAMPLES) else []
-    return [(f, f.title(), "") for f in files] or [("none", "none", "")]
-
-
 class PF_OT_new(bpy.types.Operator):
     bl_idname = "polyforge.new"
     bl_label = "New creature"
@@ -251,19 +245,6 @@ class PF_OT_new(bpy.types.Operator):
     def execute(self, context):
         context.scene.pf_selected = ""
         set_recipe(context.scene, R.default_recipe())
-        rebuild_creature(context.scene)
-        return {"FINISHED"}
-
-
-class PF_OT_example(bpy.types.Operator):
-    bl_idname = "polyforge.example"
-    bl_label = "Open example"
-    bl_options = {"REGISTER", "UNDO"}
-    name: EnumProperty(items=_example_items)
-
-    def execute(self, context):
-        context.scene.pf_selected = ""
-        set_recipe(context.scene, R.load(os.path.join(EXAMPLES, self.name + ".json")), rebuild=False)
         rebuild_creature(context.scene)
         return {"FINISHED"}
 
@@ -642,7 +623,6 @@ class PF_PT_creature(PF_PT_base, bpy.types.Panel):
         col = self.layout.column(align=True)
         row = col.row(align=True)
         row.operator("polyforge.new", icon="FILE_NEW")
-        row.operator_menu_enum("polyforge.example", "name", text="Examples", icon="PRESET")
         row = col.row(align=True)
         row.operator("polyforge.open", icon="FILE_FOLDER")
         row.operator("polyforge.save", icon="FILE_TICK")
@@ -778,7 +758,7 @@ class PF_PT_animate(PF_PT_base, bpy.types.Panel):
             row.operator("polyforge.export", text=f.upper()).fmt = f
 
 
-CLASSES = [PF_Edit, PF_OT_new, PF_OT_example, PF_OT_open, PF_OT_save, PF_OT_build, PF_OT_reground, PF_OT_place, PF_OT_select,
+CLASSES = [PF_Edit, PF_OT_new, PF_OT_open, PF_OT_save, PF_OT_build, PF_OT_reground, PF_OT_place, PF_OT_select,
            PF_OT_remove, PF_OT_vertebra, PF_OT_review_views, PF_OT_accept_review, PF_OT_bake, PF_OT_play, PF_OT_export,
            PF_PT_creature, PF_PT_palette, PF_PT_edit, PF_PT_spine, PF_PT_animate]
 

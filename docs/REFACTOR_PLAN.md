@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: Phase 0 awaiting the PR #26 merge · Phase 1 done on `ccr-9ae37f36-7d3sen` · Baseline: `main` at 47fa164
+Status: Phases 0, 1 and 3 done on `ccr-9ae37f36-7d3sen` · Phase 2 awaiting confirmation · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -54,7 +54,7 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 - Tag the baseline as `pre-refactor` before Phase 2 deletes anything.
 - Re-measure the fast-suite baseline after the merge.
 
-**Exit:** PR #26 merged and the fast suite green on `main`.
+**Exit:** PR #26 merged and the fast suite green on `main`. ✅ Merged as 880ef57. The fast suite has 1359 checks after the merge.
 
 ### Phase 1: Reorganize the draft parts (kept) ✅
 
@@ -69,24 +69,30 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
   - `research/validate.py --check` and `research/test_coverage.py` pass.
   - pyflakes is clean.
 
-### Phase 2: Freeze the research data
+### Phase 2: Slim the research data (awaiting confirmation)
 
-- Promote `urchin_test` (the one qualified draft) into the regular catalog. Replace the `qualification.json` gate with a draft status in code: drafts stay hidden from the palette, search and AI, and remain reachable by explicit ID.
-- Move `research/part_library.json` to package data (`polyforge/data/part_library.json`). It is the only research file that creatures need. Simplify `parts/research.py` and `tools/install.py` to match.
-- Remove the queue ledgers (`observations`, `coverage_plan`, `index`, `qualification`, `game_animal_coverage.md`), `species/*.json`, and the scripts (`build_library`, `coverage`, `validate`, `test_coverage`). Drop the `derived_from`, `species` and `sources` metadata from the frozen file where the runtime doesn't need it. Part tags currently come from `species`, so replace them with plain search tags.
-- Remove the doc sections that describe the research workflow, and the source-citing reference links in `examples/pilots/README.md`.
+**Concern raised:** will freezing the research data make future research harder? Each piece of `research/` has a different role:
 
-**Exit:** `research/` is gone. Fast suite green. The installed add-on still loads the library.
+| Piece | Role today | Effect on future research if removed |
+| --- | --- | --- |
+| `part_library.json` | Runtime spec for the 54 base families | Kept. It becomes the hand-edited source of truth instead of a generated file. |
+| `species/*.json` and `build_library.py` | Re-derive those 54 families from 13 species records | None. They only regenerate families that already exist, and they carry photo credits and links. |
+| `observations.json` (414 sources) | Evidence ledger for drafts | Removes external-source evidence, which conflicts with the no-license rule. It also records earlier agents' judgments, which is the same imitation risk as the examples. |
+| `index.json`, `coverage.py` and `validate.py` | Generated counts and bookkeeping | None. These are reports, not inputs. |
+| `coverage_plan.json` | Backlog of part gaps by function | Lost unless kept. **Keep a lean version:** gap name, function, attachment, and the closest existing parts, with no sources. |
+| `qualification.json` and `qualify_parts.py` | Draft status and gates (structure, fit, motion, likeness) | Lost unless kept. **Keep:** move the status and gate results onto each draft part in code, and keep the structure-sweep harness. |
 
-### Phase 3: Examples and assets
+**Recommendation:** keep `part_library.json` (editable), a gap backlog without sources, the qualification gates and the structure harness. Drop the species files, the ledger, the generators and the generated reports. Future research then means: pick a gap, model the part as a draft, run the harness, and record its gates. That has fewer steps than today's process and needs no external evidence.
 
-- Keep `examples/*.json` and `examples/pilots/`, which tests use.
-- Move the two archived recipes that tests need into `tests/fixtures/`, then delete `examples/archive/`.
-- Drop `examples/hummingbird/` or reduce it to a recipe.
-- Decide whether to keep `examples/references/*.jpg` (generated clay studies).
-- Prune `library/thumbs` and `library/references` to the active part IDs, and regenerate `preview/*.png` if the palette changes.
+### Phase 3: Remove all examples ✅
 
-**Exit:** every remaining asset is referenced by code, tests or docs.
+**Principle:** an agent reads the whole repository and imitates whatever finished creatures it finds, whether or not a workflow references them. So the repository holds no creature designs at all. New creatures are built from the part library and matched to the animation library.
+
+- Deleted all of `examples/`: 9 recipes, the archive, the hummingbird build, the reference studies and the metaball pilots. Also deleted `preview/gallery.png`.
+- The tests now build their subjects in code from `polyforge/test_rigs.py`. These are deliberately plain structural rigs: uniform spine rings, straight limbs, library tips, and only the parts a check needs. Each rig exercises one code path, such as a leg count, hoof tips with a tail chain, ball hips with arms, wings, a legless body, or soft-skin swim and flight. The module docstring says they are not templates.
+- Removed the editor's **Open example** menu, stopped the installer from copying examples, made the benchmark take recipe paths you supply, and replaced the example commands in the docs with generic `out/asset/recipe.json` paths.
+- `AGENTS.md` now states that there are no example creatures and that the test rigs are not templates.
+- **Verified:** `pf.py test --fast` passes 1359/1359, the same number of checks as before, now in 35 s instead of about 105 s. The runtime-fixture generator produces all 7 GLBs. The Godot check (`runtime_motion.gd`) was updated but not run, because Godot isn't installed here.
 
 ### Phase 4: One test home and CI
 

@@ -12,8 +12,8 @@ func _run() -> void:
 	var base := ProjectSettings.globalize_path("res://../../")
 	var runtime: Script = load(base.path_join("godot/creature_motion.gd"))
 	var failed := false
-	for sample in [["serpent", "serpent", 0], ["hopper", "hopper", 1], ["chibi", "character", 2],
-			["bull", "bull", 4], ["uneven", "uneven", 4], ["spider", "spider", 8], ["minotaur", "minotaur", 2]]:
+	for sample in [["legless", "legless", 0], ["hopper", "hopper", 1], ["chibi", "character", 2],
+			["quadruped", "quadruped", 4], ["uneven", "uneven", 4], ["octopod", "octopod", 8], ["humanoid", "humanoid", 2]]:
 		var path: String = args[0].path_join(sample[0]).path_join(sample[1])
 		var state := GLTFState.new()
 		var loader := GLTFDocument.new()
@@ -75,7 +75,7 @@ func _run() -> void:
 			arm_error = target.distance_to(skeleton.to_global(skeleton.get_bone_global_pose(arm.ids.back()).origin))
 			if bindings.profile == "humanoid":
 				failed = not _check_humanoid_motion(actor, skeleton, motion, bindings, stride_speed) or failed
-		if sample[0] == "minotaur":
+		if sample[0] == "humanoid":
 			failed = not _check_hoofed_walk(actor, skeleton, motion, bindings) or failed
 		var secondary: Array = motion._limbs.filter(func(limb): return limb.role == "tail")
 		if not secondary.is_empty():

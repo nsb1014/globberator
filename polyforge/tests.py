@@ -13,11 +13,10 @@ from mathutils import Vector
 
 from . import builder, catalog, export, finish, ops, placement
 from . import recipe as R
+from . import test_rigs
 from .animator import Animator
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EX = os.path.join(ROOT, "examples")
-ARCHIVED_EXAMPLES = os.path.join(EX, "archive", "pre-reference-rebuild")
 
 
 class T:
@@ -37,8 +36,9 @@ def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def examples():
-    return sorted(os.path.join(EX, f) for f in os.listdir(EX) if f.endswith(".json"))
+def rigs():
+    """Name, recipe and expected leg count for each structural test rig."""
+    return [(name, build(), legs) for name, (build, legs) in test_rigs.LEGGED.items()]
 
 
 def test_parts(t, fast):
@@ -69,21 +69,21 @@ def test_parts(t, fast):
 
 def test_recipes(t):
     from . import review
-    dragon = R.load(os.path.join(EX, "dragon.json"))
-    decision = review.record(dragon, True, "Inspected assembly")
-    review.require(dragon, decision)
-    dragon["limbs"][0]["segments"][0][1] -= 0.1
+    rig = test_rigs.quadruped()
+    decision = review.record(rig, True, "Inspected assembly")
+    review.require(rig, decision)
+    rig["limbs"][0]["segments"][0][1] -= 0.1
     try:
-        review.require(dragon, decision)
+        review.require(rig, decision)
     except ValueError:
         t.check(True, "changing a limb invalidates the assembly review")
     else:
         t.check(False, "changing a limb invalidates the assembly review")
-    for path in examples():
-        r1, w1 = R.normalize(R.load(path))
+    for name, recipe, _ in rigs():
+        r1, w1 = R.normalize(recipe)
         r2, w2 = R.normalize(json.loads(R.to_json(r1)))
-        t.check(R.to_json(r1) == R.to_json(r2), "round-trip stable: " + os.path.basename(path))
-        t.check(not w2, "normalized recipe re-normalizes cleanly: %s %s" % (os.path.basename(path), w2))
+        t.check(R.to_json(r1) == R.to_json(r2), "round-trip stable: " + name)
+        t.check(not w2, "normalized recipe re-normalizes cleanly: %s %s" % (name, w2))
     bad = R.default_recipe()
     bad["spine"][0]["w"] = 99
     bad["parts"] = [{"part": "horn_spike", "params": {"length": 50}}, {"part": "nope"}]
@@ -213,20 +213,20 @@ def test_isolated_edits(t):
         return {l["name"]: [v - Vector((0, ground, 0)) for v in (l["joints"][0], l["sole"])]
                 for l in b.limbs if l["role"] == "leg"}
 
-    bull = R.load(os.path.join(ARCHIVED_EXAMPLES, "bull.json"))
+    quadruped = test_rigs.quadruped()
     # Reproduce the original v1 tail edit through the normal operation entry point.
     legacy = leg_recipe(4)
     legacy["version"] = 1
     legacy["spine"].insert(0, dict(legacy["spine"][0], z=-1.7))
     for src, op in [(legacy, {"op": "set_vertebra", "index": 0, "z": -2.7}),
-                    (bull, {"op": "set_limb", "uid": "tail", "scale": 2})]:
+                    (quadruped, {"op": "set_limb", "uid": "tail", "scale": 2})]:
         before = landmarks(src)
         moved, errors = ops.apply_all(src, [op])
         after = landmarks(moved)
         t.check(not errors and before.keys() == after.keys() and all(
             (a - b).length < 0.00002 for k in before for a, b in zip(before[k], after[k])),
             "lengthening tail leaves all planted limb landmarks fixed")
-    base, _ = R.normalize(bull)
+    base, _ = R.normalize(quadruped)
     old_bind = next(l["bind"] for l in base["limbs"] if l["uid"] == "fore")
     for edit in ({"op": "insert_vertebra", "index": 0}, {"op": "remove_vertebra", "index": 0}):
         edited, _ = ops.apply_all(base, [edit])
@@ -287,15 +287,12 @@ def test_animation(t):
             ok = ok and finite(an)
         t.check(ok, "%d-leg walk stays finite" % n)
         t.check((an.world.o - start).length > 0.1, "%d-leg creature travels" % n)
-    expect = {"bull": 4, "minotaur": 2, "beetle": 6, "serpent": 0, "bird": 2, "spider": 8, "crab": 6, "hopper": 1, "dragon": 4}
-    for path in examples():
-        key = os.path.basename(path)[:-5]
+    for key, recipe, legs in rigs():
         reset()
-        res = builder.build(R.load(path), "preview")
+        res = builder.build(recipe, "preview")
         rep = res["report"]
-        t.check(not rep["warnings"] or key == "bird", "%s builds without warnings %s" % (key, rep["warnings"]))
-        if key in expect:
-            t.check(rep["legs"] == expect[key], "%s has %d legs (got %d)" % (key, expect[key], rep["legs"]))
+        t.check(not rep["warnings"], "%s builds without warnings %s" % (key, rep["warnings"]))
+        t.check(rep["legs"] == legs, "%s has %d legs (got %d)" % (key, legs, rep["legs"]))
         if not rep["legs"]:
             continue
         for clip, turn in (("walk", 0.0), ("run", 0.0), ("walk", 0.6)):
@@ -360,14 +357,14 @@ def vertex_islands(ob):
 def test_build_and_export(t):
     from . import baker
     reset()
-    a = builder.build(R.load(os.path.join(EX, "dragon.json")), "preview")
+    a = builder.build(test_rigs.winged_quadruped(), "preview")
     ha = hashlib.sha1(str([tuple(round(c, 5) for c in v.co) for v in a["skin"].data.vertices[:2000]]).encode()).hexdigest()
     reset()
-    b = builder.build(R.load(os.path.join(EX, "dragon.json")), "preview")
+    b = builder.build(test_rigs.winged_quadruped(), "preview")
     hb = hashlib.sha1(str([tuple(round(c, 5) for c in v.co) for v in b["skin"].data.vertices[:2000]]).encode()).hexdigest()
     t.check(ha == hb, "same recipe builds identical geometry")
     reset()
-    source = R.load(os.path.join(EX, "bull.json"))
+    source = test_rigs.quadruped()
     legacy = {**source, "paint": {"base": "#ff0000", "pattern": "stripes", "belly": True}}
     t.check(R.normalize(legacy) == R.normalize(source), "legacy paint data is ignored on load")
     res = builder.build(legacy, "final")
@@ -375,19 +372,19 @@ def test_build_and_export(t):
         t.check(list(obj.data.materials) == [finish.clay_material()] and not obj.data.color_attributes,
                 "%s uses one shared clay material without vertex colors" % obj.name)
     isl = islands(res["skin"])
-    t.check(len(isl) == 1, "bull has one connected torso shell")
+    t.check(len(isl) == 1, "quadruped has one connected torso shell")
     t.check(len(res["skin"].vertex_groups) == 1 and len(res["parts"].vertex_groups) > 10,
-            "the bull torso and separately articulated parts are bound to the rig")
+            "the quadruped torso and separately articulated parts are bound to the rig")
     contacts = []
     clips = baker.bake_all(res["armature"], contacts=contacts)
     t.check(len(clips) == 6, "six clips baked")
     d = tempfile.mkdtemp()
     for fmt in ("glb", "fbx", "obj"):
-        path = export.export(res, os.path.join(d, "bull." + fmt), fmt)
+        path = export.export(res, os.path.join(d, "quadruped." + fmt), fmt)
         t.check(os.path.getsize(path) > 10000, "%s export written" % fmt)
     import runpy
     from pathlib import Path
-    fixture = Path(d, "bull.glb")
+    fixture = Path(d, "quadruped.glb")
     with fixture.open("rb") as f:
         f.seek(12)
         size, kind = struct.unpack("<I4s", f.read(8))
@@ -404,7 +401,7 @@ def test_build_and_export(t):
     runpy.run_path(str(scripts / "export_contact.py"))["check"](fixture)
     t.check(True, "exported and reimported hoof surfaces plant, lift and hold")
     reset()
-    bpy.ops.import_scene.gltf(filepath=os.path.join(d, "bull.glb"))
+    bpy.ops.import_scene.gltf(filepath=os.path.join(d, "quadruped.glb"))
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     t.check(len(arms) == 1 and len(arms[0].data.bones) == res["report"]["bones"], "re-imported GLB keeps the skeleton")
     names = {a.name for a in bpy.data.actions}
@@ -451,12 +448,12 @@ def test_review_fixes(t):
     t.check(len(copies["straight"]) == 1, "straight limb on the midline stays single")
     # 5/6. Rebuilds and rebakes do not leave orphan data.
     reset()
-    res = builder.build(R.load(os.path.join(EX, "hopper.json")), "preview")
+    res = builder.build(test_rigs.hopper(), "preview")
     baker.bake_all(res["armature"])
     n_actions = len(bpy.data.actions)
     baker.bake_all(res["armature"])
     t.check(len(bpy.data.actions) == n_actions, "rebaking replaces the previous actions (%d -> %d)" % (n_actions, len(bpy.data.actions)))
-    builder.build(R.load(os.path.join(EX, "hopper.json")), "preview")
+    builder.build(test_rigs.hopper(), "preview")
     t.check(sum(m.name.startswith(finish.CLAY_NAME) for m in bpy.data.materials) == 1,
             "rebuilds reuse the clay material")
 
@@ -620,14 +617,13 @@ def _check_humanoid_gait(t, label, rig):
                         f"{label} rolls the hoof in early swing and flattens it before landing")
 
 
-def test_minotaur_joins(t):
+def test_humanoid_joins(t):
     import numpy as np
     from mathutils.bvhtree import BVHTree
     from . import kit
     from .animator import write_pose
 
-    source = R.load(os.path.join(ARCHIVED_EXAMPLES, "minotaur.json"))
-    source.pop("construction", None)
+    source = test_rigs.humanoid(construction=None)
     reset()
     fitted = builder.build(source, "final")
     skin = fitted["skin"]
@@ -637,9 +633,9 @@ def test_minotaur_joins(t):
     balls = [limb for limb in rig["limbs"] if "ball_radius" in limb]
     bones = [rig["spine"][rig["hub"]]] + [limb["bones"][0] for limb in rig["limbs"] if "ball_radius" not in limb]
     t.check(all(skin.vertex_groups.find(rig["names"][bone]) in weights for bone in bones),
-            "fused minotaur arms and torso share one connected surface")
+            "fused humanoid arms and torso share one connected surface")
     details = fitted["parts"]
-    t.check(len(balls) == 2, "minotaur has a rotating ball at each hip")
+    t.check(len(balls) == 2, "humanoid has a rotating ball at each hip")
     for limb in balls:
         name = rig["names"][limb["bones"][0]]
         group = details.vertex_groups.find(name)
@@ -654,7 +650,7 @@ def test_minotaur_joins(t):
                         and abs((v.co - center).length / radius - 1) < .035 for v in sphere),
                 f"{name} is spherical and rotates rigidly on the thigh bone")
     t.check(skin.vertex_groups.get("Limb root smoothing") is None, "join smoothing leaves only rig weights")
-    _check_humanoid_gait(t, "minotaur", fitted["rig"])
+    _check_humanoid_gait(t, "humanoid", fitted["rig"])
     part = catalog.get("hand_basic")
     _, regions = finish.part_regions(part, part.defaults(), assembly=True)
     palm = [v for _, vertices, _ in regions["self"] for v in vertices if .064 < v.y < .077]
@@ -695,8 +691,8 @@ def test_minotaur_joins(t):
                 seated &= normal is not None and normal.dot(direction) > 0 and distance > .015
             ratio = np.linalg.norm(posed[a[valid]] - posed[b[valid]], axis=1) / lengths[valid]
             peak = max(peak, float(ratio.max()))
-        t.check(peak < 3.5, f"minotaur {gait} avoids extreme surface stretch ({peak:.2f}×)")
-        t.check(seated, f"minotaur {gait} keeps each rotating hip center inside the pelvis")
+        t.check(peak < 3.5, f"humanoid {gait} avoids extreme surface stretch ({peak:.2f}×)")
+        t.check(seated, f"humanoid {gait} keeps each rotating hip center inside the pelvis")
 
     wave = Animator(rig)
     wave.play("idle")
@@ -744,9 +740,9 @@ def test_solid_assembly(t):
             "solid limb segment is closed and outward-wound")
     mesh.free()
 
-    for name in ("minotaur", "bull"):
+    for name, rig in (("humanoid", test_rigs.humanoid), ("quadruped", test_rigs.quadruped)):
         reset()
-        result = builder.build(R.load(os.path.join(EX, name + ".json")), "preview")
+        result = builder.build(rig(), "preview")
         meshes = (result["skin"], result["parts"])
         t.check(all(len(v.groups) == 1 and abs(v.groups[0].weight - 1) < 1e-6
                     for obj in meshes for v in obj.data.vertices),
@@ -797,7 +793,7 @@ def test_library_motion(t):
     from . import animation_catalog, library_motion
 
     reset()
-    result = builder.build(R.load(os.path.join(EX, "bull.json")), "preview")
+    result = builder.build(test_rigs.quadruped(), "preview")
     walk = {"id": "hoofed_quadruped.walk", "archetype": "hoofed_quadruped",
               "action": "walk", "native_clip": "walk"}
     feeding = {"id": "hoofed_quadruped.graze", "archetype": "hoofed_quadruped", "action": "graze"}
@@ -851,7 +847,7 @@ def run(fast=False):
     test_character_compile(t)
     test_creature_brief(t)
     test_humanoid_gait(t)
-    test_minotaur_joins(t)
+    test_humanoid_joins(t)
     test_solid_assembly(t)
     test_parts(t, fast)
     test_animation(t)

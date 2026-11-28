@@ -23,8 +23,8 @@ for dst in (addons, template):
         shutil.rmtree(dst)
 shutil.copytree(os.path.join(ROOT, "polyforge"), addons, ignore=shutil.ignore_patterns("__pycache__"))
 shutil.copytree(os.path.join(ROOT, "app_template"), template, ignore=shutil.ignore_patterns("__pycache__"))
-# The active research spec travels with the add-on alongside examples and thumbnails.
-for sub in ("examples", os.path.join("library", "thumbs")):
+# The active research spec travels with the add-on alongside the palette thumbnails.
+for sub in (os.path.join("library", "thumbs"),):
     src = os.path.join(ROOT, sub)
     if os.path.isdir(src):
         shutil.copytree(src, os.path.join(addons, "_data", sub), dirs_exist_ok=True)

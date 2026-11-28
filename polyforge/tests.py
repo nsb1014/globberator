@@ -770,6 +770,74 @@ def test_solid_assembly(t):
         t.check(error < 1e-5, f"{name} solid body and limb edges keep their length through walk ({error:.6f})")
 
 
+def test_library_catalog_original(t):
+    from . import animation_catalog
+
+    entries = animation_catalog.load_catalog()
+    t.check(len(entries) == 348 and not any("source" in entry for entry in entries),
+            "animation catalog loads 348 original entries with no external media sources")
+    with tempfile.TemporaryDirectory() as root:
+        os.mkdir(os.path.join(root, "decks"))
+        entry = {"archetype": "bird", "action": "fly", "title": "Fly", "notes": "Flap.",
+                 "category": "locomotion", "pattern": "fly", "seconds": 1.0, "loop": True,
+                 "source": {"url": "https://example.com/clip", "title": "Clip", "observation": "Flaps."}}
+        with open(os.path.join(root, "decks", "air.json"), "w", encoding="utf-8") as f:
+            json.dump([entry], f)
+        try:
+            animation_catalog.load_catalog(root)
+            rejected = False
+        except ValueError as error:
+            rejected = "external media" in str(error)
+        t.check(rejected, "animation catalog rejects entries that cite external media")
+
+
+def test_library_motion(t):
+    from unittest.mock import patch
+
+    from . import animation_catalog, library_motion
+
+    reset()
+    result = builder.build(R.load(os.path.join(EX, "bull.json")), "preview")
+    walk = {"id": "hoofed_quadruped.walk", "archetype": "hoofed_quadruped",
+              "action": "walk", "native_clip": "walk"}
+    feeding = {"id": "hoofed_quadruped.graze", "archetype": "hoofed_quadruped", "action": "graze"}
+    fly = {"id": "bird.fly", "archetype": "bird", "action": "fly", "native_clip": "fly"}
+    catalog = [walk, feeding, fly]
+    deck = library_motion.list_entries(result, catalog)
+    t.check(deck["archetypes"] == ["hoofed_quadruped"] and
+            [entry["status"] for entry in deck["entries"]] == ["ready", "reference_only"],
+            "motion deck offers matched native clips and labels storyboard-only entries")
+    bird = library_motion.list_entries(result, catalog, "bird")
+    t.check(bird["entries"][0]["status"] == "incompatible",
+            "motion deck reports physical incompatibility when inspecting another deck")
+    actual = library_motion.list_entries(result, animation_catalog.load_catalog(), "hoofed_quadruped")
+    gallop = next(entry for entry in actual["entries"] if entry["action"] == "gallop")
+    t.check(gallop["status"] == "unavailable" and "runtime" in gallop["reason"],
+            "missing gallop implementation is reported separately from rig incompatibility")
+    with tempfile.TemporaryDirectory() as out:
+        invalid = [feeding["id"], fly["id"], "unknown.motion"]
+        try:
+            library_motion.apply(result, catalog, invalid, out, "fixture")
+            rejected = False
+        except ValueError as error:
+            rejected = all(entry_id in str(error) for entry_id in invalid)
+        t.check(rejected and not os.listdir(out),
+                "invalid selections are reported together with no artifacts")
+        with patch.object(library_motion.deformation, "inspect_clips", return_value={}):
+            held = library_motion.apply(result, catalog, [walk["id"]], out, "fixture")
+        t.check(held["export_status"] == "blocked" and not held["review_accepted"]
+                and "deformation" in held["review_checks"]["walk"]
+                and len(os.listdir(out)) == 1 and os.listdir(out)[0].endswith(".animation-report.json"),
+                "unavailable data requires approval and only writes a diagnostic report")
+        report = library_motion.apply(result, catalog, [walk["id"]], out, "fixture",
+                                      accept_review=True)
+        t.check(report["glb_verification"] == "pass" and set(report["clips"]) == {"walk"}
+                and report["entries"][0]["id"] == walk["id"]
+                and report["checks"]["walk"]["contacts"]["stance_samples"] > 0
+                and report["checks"]["walk"]["deformation"]["sample_frames"]
+                and "rig_fit" not in report["checks"]["walk"],
+                "post-build motion export contains only selected bindings and includes contact and deformation samples")
+
 def run(fast=False):
     t = T()
     t0 = time.time()
@@ -788,6 +856,8 @@ def run(fast=False):
     test_parts(t, fast)
     test_animation(t)
     test_build_and_export(t)
+    test_library_catalog_original(t)
+    test_library_motion(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

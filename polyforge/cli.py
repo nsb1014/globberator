@@ -9,6 +9,8 @@ Commands
   describe [--out f.json]                      part catalog, recipe limits and ops as JSON
   surface <recipe> X Y Z                       estimate spine coordinates for a body landmark
   character <brief.json> --out dir             compile an animated humanoid GLB
+  animations list <recipe.json|creature.blend> [--type TYPE]
+  animations bake <recipe.json|creature.blend> --entry ID [--entry ID] --out dir [--review FILE] [--accept-review]
   normalize <recipe> [--out r.json]            clamp into the style ranges, print warnings
   apply <recipe> <ops.json> --out r.json       apply editor operations
   build <recipe> --out dir [--formats glb,fbx,usdz,obj,blend] [--no-anim] [--preview]
@@ -257,12 +259,17 @@ def cmd_review(a):
     R.save(pending, path)
 
 
-def require_review(a):
+def require_review(a, recipe=None):
     from . import review
     path = a.review or os.path.join(os.path.dirname(a.recipe), "review.json")
+    command = "pf.py review RECIPE.json --out REVIEW_DIR"
     if not os.path.isfile(path):
-        raise ValueError("Create and inspect the review views first with pf.py review")
-    review.require(R.load(a.recipe), R.load(path))
+        raise ValueError(f"Review record missing at {path}. Run {command}, inspect the views, "
+                         "then run it with --accept NOTE and pass --review REVIEW_DIR/review.json.")
+    try:
+        review.require(recipe if recipe is not None else R.load(a.recipe), R.load(path))
+    except ValueError as error:
+        raise ValueError(f"{error} Run {command} and accept the matching recipe review.") from error
 
 
 def cmd_build(a):
@@ -506,6 +513,34 @@ def cmd_test(a):
     return tests.run(fast=a.fast)
 
 
+def cmd_animations(a):
+    from . import animation_catalog, library_motion
+
+    catalog = animation_catalog.load_catalog()
+    is_blend = a.recipe.lower().endswith(".blend")
+    if is_blend:
+        result = library_motion.completed_blend(a.recipe)
+        if a.animation_command == "bake":
+            if not result["recipe"]:
+                raise ValueError("The Blender file has no embedded recipe to match to an accepted review.")
+            require_review(a, recipe=result["recipe"])
+    else:
+        if a.animation_command == "bake":
+            require_review(a)
+        reset()
+        result = build(a.recipe, "preview" if a.animation_command == "list" else "final")
+    if a.animation_command == "list":
+        report = library_motion.list_entries(result, catalog, a.archetype)
+    else:
+        report = library_motion.apply(result, catalog, a.entry, a.out, a.recipe,
+                                      accept_review=a.accept_review)
+    print(json.dumps(report, indent=2))
+    if report.get("export_status") == "blocked":
+        print("Export held for review. Inspect the animation report, then rerun with --accept-review to export.",
+              file=sys.stderr)
+        return 1
+
+
 def cmd_character(a):
     from . import character
 
@@ -539,6 +574,17 @@ def main(argv=None):
     s.add_argument("recipe"); s.add_argument("point", metavar="XYZ", type=float, nargs=3)
     s = sub.add_parser("character", help="compile a classified creature into neutral-clay assets")
     s.add_argument("brief"); s.add_argument("--out", required=True)
+    s = sub.add_parser("animations", help="select library animations for a completed creature")
+    animation = s.add_subparsers(dest="animation_command", required=True)
+    s = animation.add_parser("list", help="show compatibility and native binding status")
+    from .animation_catalog import ARCHETYPES
+    s.add_argument("recipe", metavar="CREATURE")
+    s.add_argument("--type", dest="archetype", choices=ARCHETYPES, help="inspect a specific body-plan deck")
+    s = animation.add_parser("bake", help="bake selected native bindings to a new GLB")
+    s.add_argument("recipe", metavar="CREATURE"); s.add_argument("--entry", action="append", required=True)
+    s.add_argument("--out", required=True); s.add_argument("--review")
+    s.add_argument("--accept-review", action="store_true",
+                   help="export after reviewing contact or deformation findings")
     s = sub.add_parser("normalize"); s.add_argument("recipe"); s.add_argument("--out")
     s = sub.add_parser("apply"); s.add_argument("recipe"); s.add_argument("ops"); s.add_argument("--out", required=True)
     s = sub.add_parser("review"); s.add_argument("recipe"); s.add_argument("--out", required=True); s.add_argument("--accept", metavar="INSPECTION_NOTE")

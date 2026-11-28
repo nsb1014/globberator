@@ -53,6 +53,13 @@ Every edit goes through the recipe, so Blender's undo covers it.
   - Role-based actions (roar, wave, hop) that work on any creature.
   - `polyforge/baker.py` bakes each clip to an action on its own NLA track, so every exporter carries all clips.
 
+### Animation library
+
+The [creature animation library](animation_library/README.md) includes original
+pose sheets for 15 body plans and a post-build selector. Use `pf.py animations list` to match a
+completed creature to motion entries, then `pf.py animations bake` to export the
+selected native clips with a contact and deformation report.
+
 ## Commands
 
 For a reference-driven build, follow the [agent workflow](AGENTS.md) from target selection through independent review. Examples and library images show tool usage and part shapes. The workflow matches geometry and exports uniform clay assets for separate coloring in downstream tools.

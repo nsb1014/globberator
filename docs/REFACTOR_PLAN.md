@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: Phases 0–3 done on `ccr-9ae37f36-7d3sen` · Next: Phase 4 (tests and CI) · Baseline: `main` at 47fa164
+Status: Phases 0–4 done on `ccr-9ae37f36-7d3sen` · Next: Phase 5 (docs) · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -120,13 +120,23 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 - `AGENTS.md` now states that there are no example creatures and that the test rigs are not templates.
 - **Verified:** `pf.py test --fast` passes 1359/1359, the same number of checks as before, now in 35 s instead of about 105 s. The runtime-fixture generator produces all 7 GLBs. The Godot check (`runtime_motion.gd`) was updated but not run, because Godot isn't installed here.
 
-### Phase 4: One test home and CI
+### Phase 4: One test home ✅
 
-- Create a top-level `tests/` folder. Move `polyforge/tests.py` there so tests no longer ship inside the add-on, and keep `pf.py test` as the entry point.
-- Move the useful `tools/tests/*` scripts into `tests/blender/` and `tests/godot/`. Fix or delete the two broken scripts.
-- Add a GitHub Actions workflow that installs the `bpy` wheel and runs `pf.py test --fast`. The Godot checks stay manual.
-
-**Exit:** one documented command runs everything that can run headless, and CI runs it on each PR.
+- **Moved out of the add-on package:** the suite (`polyforge/tests.py` → `tests/suite.py`) and the rigs (`polyforge/test_rigs.py` → `tests/rigs.py`) now use absolute imports. They no longer install with the add-on, and `pf.py test` loads them from the checkout, with a clear error if they're missing.
+- **Integration scripts:** `tests/blender/` holds anatomy parts, locomotion, metaball builder, asset validation and export contact. `tests/godot/` holds the project, the runtime check, export contact and `make_fixtures.py`.
+- **Development tools that report rather than pass or fail** moved to `tools/`: `qualify_parts.py`, `metaball_compare.py` (was `metaball_pilots.py`), `make_articulated_fixture.py` and `preview_swept_joint.py`.
+- **Fixed the two broken scripts:**
+  - `anatomy_parts.py` imported `bmesh` before `bpy`.
+  - `blender_locomotion.py` expected the `_<object>` suffix that older Blender adds to reimported action names. Blender 4.5 uses the bare clip name, so it now accepts either.
+- **`tests/README.md`** lists every command.
+- **CI** was deferred at the owner's request.
+- **Verified:**
+  - The fast suite passes 3988/3988.
+  - All 4 Blender integration scripts pass.
+  - The fixture generator writes all 7 GLBs.
+  - All 4 tools run.
+  - The animation `--check` passes.
+  - The Godot scripts were not run, because Godot isn't installed here.
 
 ### Phase 5: Docs
 
@@ -163,3 +173,4 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 | 5 | Examples | **Remove all of them.** Agents imitate whatever finished work they find, so no creature designs stay in the repository (Phase 3). |
 | 6 | Unqualified parts | **Promote all 242 now** and fix problems as they show up (Phase 1b). |
 | 7 | Research | **Keep a worked example of the process. The part library is read-only in normal use** and is edited only in development (Phase 2). |
+| 8 | CI | **Deferred.** Leave it out for now. |

@@ -1,4 +1,4 @@
-"""Run with blender -b --python-exit-code 1 -P tools/tests/blender_locomotion.py."""
+"""Run with blender -b --python-exit-code 1 -P tests/blender/blender_locomotion.py."""
 import json
 import math
 from pathlib import Path
@@ -130,7 +130,9 @@ def check_transitions():
         assert {action["name"] for action in json.loads(data[20:20 + size])["animations"]} == set(anim.clips)
         reset()
         bpy.ops.import_scene.gltf(filepath=glb)
-        assert all(any(action.name.startswith(f"{clip}_") for action in bpy.data.actions) for clip in anim.clips)
+        # Blender 4.5 names imported actions after the clip; earlier importers append "_<object>".
+        names = {action.name for action in bpy.data.actions}
+        assert all(clip in names or any(name.startswith(f"{clip}_") for name in names) for clip in anim.clips)
 
     reset()
     result = specimen("axial_lateral", tail=True, metaball=True)

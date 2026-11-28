@@ -1,6 +1,6 @@
 """Export and reimport incumbent and metaball pilots entirely in Blender.
 
-blender -b -t 2 --python-exit-code 1 -P tools/tests/metaball_pilots.py -- out/metaball-pilots humanoid swimmer flyer
+blender -b -t 2 --python-exit-code 1 -P tools/metaball_compare.py -- out/metaball-pilots humanoid swimmer flyer
 """
 
 import argparse
@@ -12,10 +12,11 @@ import sys
 import bpy
 from mathutils import Vector
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from polyforge import asset_validation, baker, builder, export, render, test_rigs
+from polyforge import asset_validation, baker, builder, export, render
+from tests import rigs as test_rigs
 from polyforge.animator import available_clips
 
 

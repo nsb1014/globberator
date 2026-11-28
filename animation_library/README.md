@@ -64,7 +64,7 @@ apply to that motion, such as a stance-foot check for flight.
 3. Run `python3 tools/render_animation_library.py --check` and
    `blender -b -t 4 --python-exit-code 1 -P pf.py -- test --fast`.
    Add any new capability case to `test_library_motion` in
-   [tests.py](../polyforge/tests.py).
+   [tests/suite.py](../tests/suite.py).
 
 The runtime sets the exported clip timing. The schematic retains its own
 duration, stylization, and pose labels.

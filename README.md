@@ -91,8 +91,8 @@ Arm swing follows the nearest same-side leg's step phase when a leg is available
 Run the headless runtime checks on freshly generated fixtures.
 
 ```sh
-blender -b --python-exit-code 1 -P tools/tests/make_runtime_fixtures.py -- out/runtime-fixtures
-godot --headless --path tools/tests --script runtime_motion.gd -- "$PWD/out/runtime-fixtures"
+blender -b --python-exit-code 1 -P tests/godot/make_fixtures.py -- out/runtime-fixtures
+godot --headless --path tests/godot --script runtime_motion.gd -- "$PWD/out/runtime-fixtures"
 ```
 
 ### Recipe and library commands
@@ -158,20 +158,20 @@ The image loop defaults to Claude Haiku and accepts a model override through `GL
 
 ## Review assembly before animation
 
-### Blender metaball pilots
+### Metaball construction
 
 Set `"construction": "metaball"` on a recipe to use the continuous soft-skin builder. It builds a closed surface over the spine and soft limb chains. Hooves, flukes, wing membranes, and other authored details retain their own geometry and mounts. The same pivots drive skin weights and Blender poses. Existing recipes retain their selected construction mode.
 
 Use a recipe's biological locomotion profile to request the appropriate motion. The new profiles include `axial_vertical`, `axial_lateral`, `paddling`, `flight`, and `crawl`. The baker derives the available clips from the rig. Swim, powered flight, and glide use Blender actions. The Blender exporter writes editable .blend files and animated GLBs. The Godot bindings path remains available for existing workflows.
 
 ```sh
-blender -b -t 2 --python-exit-code 1 -P tools/tests/metaball_pilots.py -- out/metaball-pilots minotaur dolphin bat --renders
-blender -b --python-exit-code 1 -P tools/tests/blender_locomotion.py
-blender -b --python-exit-code 1 -P tools/tests/test_asset_validation.py
+blender -b -t 2 --python-exit-code 1 -P tools/metaball_compare.py -- out/metaball-compare humanoid swimmer flyer --renders
+blender -b --python-exit-code 1 -P tests/blender/blender_locomotion.py
+blender -b --python-exit-code 1 -P tests/blender/test_asset_validation.py
 python3 -m polyforge.asset_validation held-out.json --out out/fidelity.json
 ```
 
-The first command bakes and reimports each pilot using both construction modes, then writes paired pose section measurements. `--renders` adds eight rest views and labeled pose samples. The fidelity report takes reference and rendered masks, independently marked landmarks, and a visual review record. Missing evidence stays pending. The proposed new default depends on passing the baseline, motion, and likeness gates.
+The first command builds each test rig with both solid and metaball construction, bakes and reimports it, then writes paired pose section measurements. `--renders` adds eight rest views and labeled pose samples. The fidelity report takes reference and rendered masks, independently marked landmarks, and a visual review record. Missing evidence stays pending. The proposed new default depends on passing the baseline, motion, and likeness gates.
 
 To aggregate a frozen, annotated reference set, run `python3 ai/benchmark.py --held-out index.json --out out/held-out`. The index maps case names to reference, candidate, and incumbent views and their review evidence. A case can declare `required_views`, a separate `validation_report`, and `accepted_families` keyed by feature ID. The aggregate reports rig validity, likeness, joint first-pass results, and top-five retrieval separately.
 
@@ -197,7 +197,7 @@ python3 pf.py animate out/asset/recipe.json --review out/asset/review/review.jso
 
 ```sh
 python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats glb --contacts
-blender -b --python-exit-code 1 -P tools/tests/export_contact.py -- out/asset/export/CREATURE.glb
+blender -b --python-exit-code 1 -P tests/blender/export_contact.py -- out/asset/export/CREATURE.glb
 ```
 
 The build report supplies stance timing and travel for the in-place clip. The Blender check locates rigidly weighted sole vertices in the imported mesh, measures their height and world-space drift during stance, and requires each foot to lift. The regular test suite runs the same check on a legged fixture.
@@ -206,9 +206,10 @@ The build report supplies stance timing and travel for the in-place clip. The Bl
 
 | Path | What it is |
 | --- | --- |
-| `polyforge/` | The Blender add-on: kit, parts, recipe, placement, builder, animator, baker, export, render, UI, CLI, tests |
+| `polyforge/` | The Blender add-on: kit, parts, recipe, placement, builder, animator, baker, export, render, UI, CLI |
 | `app_template/` | Starts Blender as Globberator |
-| `tools/install.py` | Installs the add-on and app template into a Blender install |
+| `tools/` | Development tools: `install.py` (installs the add-on and app template), part structure checks, the animation library renderer, construction comparisons |
+| `tests/` | The test suite (`pf.py test`), the plain test rigs, and the Blender and Godot integration scripts; see [tests/README.md](tests/README.md) |
 | `pf.py` | Command-line entry point |
 | `ai/` | Image-to-recipe loop (Claude + numeric fitting), scoring, benchmark |
 | `library/thumbs/` | Part thumbnails used by the editor palette |

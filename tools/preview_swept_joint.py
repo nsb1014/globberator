@@ -1,7 +1,7 @@
 """Preview pose-generated limb surfaces and inspect torso depth through motion.
 
 Run from the checkout root with Blender:
-    blender -b --python-exit-code 1 -P tools/tests/preview_swept_joint.py -- \
+    blender -b --python-exit-code 1 -P tools/preview_swept_joint.py -- \
         RECIPE.json LIMB_UID out/swept
 
 Pass --motion walk or --motion run for side views of a gait cycle. For an

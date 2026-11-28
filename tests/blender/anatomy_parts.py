@@ -1,6 +1,6 @@
 """Check emitted anatomy meshes and their normal build and animation paths.
 
-blender -b -t 2 --python-exit-code 1 -P tools/tests/anatomy_parts.py
+blender -b -t 2 --python-exit-code 1 -P tests/blender/anatomy_parts.py
 """
 
 from copy import deepcopy
@@ -10,8 +10,8 @@ import math
 import sys
 import tempfile
 
+import bpy  # before bmesh, which bpy provides
 import bmesh
-import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 

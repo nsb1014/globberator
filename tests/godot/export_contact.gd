@@ -1,6 +1,6 @@
 extends SceneTree
 
-# godot --headless --script tools/tests/export_contact.gd -- /absolute/path/to/bull.glb
+# godot --headless --script tests/godot/export_contact.gd -- /absolute/path/to/bull.glb
 # Load the exported GLB through Godot. Measure each rigid hoof/tip vertex in world space.
 func _initialize() -> void:
     call_deferred("run")

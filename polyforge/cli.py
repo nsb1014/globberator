@@ -509,8 +509,12 @@ def cmd_library(a):
 
 
 def cmd_test(a):
-    from . import tests
-    return tests.run(fast=a.fast)
+    if not os.path.isfile(os.path.join(ROOT, "tests", "suite.py")):
+        raise ValueError("The test suite lives in tests/ of a source checkout; it is not installed with the add-on")
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from tests import suite
+    return suite.run(fast=a.fast)
 
 
 def cmd_animations(a):

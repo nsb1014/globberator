@@ -1,6 +1,6 @@
 """Structure check for one or more parts: control sweep, determinism, GLB reimport and eight views.
 
-blender -b -t 2 --python-exit-code 1 -P tools/tests/qualify_parts.py -- PART_ID [PART_ID ...] --out out/part-qualification
+blender -b -t 2 --python-exit-code 1 -P tools/qualify_parts.py -- PART_ID [PART_ID ...] --out out/part-qualification
 """
 
 import argparse
@@ -15,7 +15,7 @@ import bpy  # before bmesh/mathutils, which bpy provides
 import bmesh
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from polyforge import catalog, finish, render
 from polyforge.cli import library_objects, reset

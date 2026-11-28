@@ -1,4 +1,4 @@
-"""blender -b --python-exit-code 1 -P tools/tests/export_contact.py -- path/to/bull.glb"""
+"""blender -b --python-exit-code 1 -P tests/blender/export_contact.py -- path/to/bull.glb"""
 import json
 import sys
 from pathlib import Path

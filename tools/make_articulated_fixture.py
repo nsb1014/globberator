@@ -1,7 +1,7 @@
 """Build an opt-in comparison with rigid, overlapping joints on one limb pair.
 
 From the checkout root:
-    blender -b --python-exit-code 1 -P tools/tests/make_articulated_fixture.py -- \
+    blender -b --python-exit-code 1 -P tools/make_articulated_fixture.py -- \
         RECIPE.json LIMB_UID out/articulated
 """
 import argparse
@@ -11,7 +11,7 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from polyforge import baker, builder, export, kit, recipe, runtime_motion
 

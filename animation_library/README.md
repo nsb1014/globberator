@@ -2,7 +2,7 @@
 
 Browse the [offline catalog](index.html) by body plan, gameplay category, or action.
 Each card opens an eight-frame pose sheet with normalized phase labels, timing,
-motion notes, and a source link where one was used. The [machine manifest](manifest.json)
+and motion notes. The [machine manifest](manifest.json)
 contains the same entries, so a planner can select a stable ID such as
 `hoofed_quadruped.gallop`.
 
@@ -15,7 +15,7 @@ The [ground deck](decks/ground_transitions.json) covers canter leads, gait chang
 hoof placement on starts and stops, and a planted turn. The [air deck](decks/air_transitions.json)
 covers foot-assisted and running launches, a landing flare, and banking maneuvers.
 The [water deck](decks/water_transitions.json) covers abrupt starts, braking,
-coasting, and tight turns. The sheets list playback timecodes for the source clips.
+coasting, and tight turns.
 
 ## Use a finished creature
 
@@ -43,17 +43,19 @@ deformation findings. Use those findings to decide whether to preview the
 motion more closely or choose a different entry.
 
 An entry's `native_clip` maps to the existing animator. Its sheet timing,
-stylization controls, and reference observations describe the pose study.
+stylization controls, and motion notes describe the pose study.
 The exporter uses the fitted native clip's timing. The report records that
 duration and exposes checks that need review.
 
 ## Provenance and updating sheets
 
-The deck JSON files under `decks/` are the source of truth. A
-`reference-informed` entry links footage and describes a visible movement cue.
-An `authored` entry is a study based on anatomy or gameplay needs. In both
-cases the PNGs use original schematic poses. Frame labels describe the study's
-phases, and supplied timecodes in the source notes refer to the source footage.
+The deck JSON files under `decks/` are the source of truth. Every entry is an
+original authored study. Its poses are generated from parametric body plans and
+general motion principles such as footfall order, stroke phase, and body waves.
+The library contains no third-party footage, frames, traced outlines, quotations,
+or source links, so it needs no media license. The catalog loader rejects a deck
+entry that carries a `source` field. Describe a motion in your own words in its
+`notes` and express it through the pose generator instead.
 
 Regenerate the catalog and all PNGs from the checkout root with Pillow installed.
 
@@ -61,6 +63,5 @@ Regenerate the catalog and all PNGs from the checkout root with Pillow installed
 python3 tools/render_animation_library.py
 ```
 
-The catalog runs locally in a browser. The renderer validates source URLs,
-frame bounds and variation, and the saved PNGs before writing the index and
-manifest.
+The catalog runs locally in a browser. The renderer validates frame bounds and
+variation, and the saved PNGs before writing the index and manifest.

@@ -770,6 +770,27 @@ def test_solid_assembly(t):
         t.check(error < 1e-5, f"{name} solid body and limb edges keep their length through walk ({error:.6f})")
 
 
+def test_library_catalog_original(t):
+    from . import animation_catalog
+
+    entries = animation_catalog.load_catalog()
+    t.check(len(entries) == 348 and not any("source" in entry for entry in entries),
+            "animation catalog loads 348 original entries with no external media sources")
+    with tempfile.TemporaryDirectory() as root:
+        os.mkdir(os.path.join(root, "decks"))
+        entry = {"archetype": "bird", "action": "fly", "title": "Fly", "notes": "Flap.",
+                 "category": "locomotion", "pattern": "fly", "seconds": 1.0, "loop": True,
+                 "source": {"url": "https://example.com/clip", "title": "Clip", "observation": "Flaps."}}
+        with open(os.path.join(root, "decks", "air.json"), "w", encoding="utf-8") as f:
+            json.dump([entry], f)
+        try:
+            animation_catalog.load_catalog(root)
+            rejected = False
+        except ValueError as error:
+            rejected = "external media" in str(error)
+        t.check(rejected, "animation catalog rejects entries that cite external media")
+
+
 def test_library_motion(t):
     from . import library_motion
 
@@ -821,6 +842,7 @@ def run(fast=False):
     test_parts(t, fast)
     test_animation(t)
     test_build_and_export(t)
+    test_library_catalog_original(t)
     test_library_motion(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

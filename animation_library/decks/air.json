@@ -69,11 +69,6 @@
     "style": {
       "lift": 0.82,
       "stride": 0.12
-    },
-    "source": {
-      "url": "https://movie.biologists.com/video/10.1242/jeb.178228/video-1",
-      "title": "Lentink and colleagues, aerodynamic weight support recording of a hummingbird",
-      "observation": "00:12–00:55, the torso holds position while the wings sweep through repeatedly changing angles."
     }
   },
   {
@@ -231,11 +226,6 @@
     "style": {
       "lift": 0.51,
       "reach": 0.46
-    },
-    "source": {
-      "url": "https://movie.biologists.com/video/10.1242/jeb.178228/video-1",
-      "title": "Lentink and colleagues, aerodynamic weight support recording of a hummingbird",
-      "observation": "00:12–00:55, the bill remains at the feeder while the wings continue to beat."
     }
   },
   {
@@ -348,11 +338,6 @@
     "style": {
       "lift": 1.38,
       "pitch": 1.35
-    },
-    "source": {
-      "url": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.1002297#pbio.1002297.s008",
-      "title": "Bergou and colleagues, Falling with Style, Video S1",
-      "observation": "00:00–00:10, the side and front views show the bat gain height while both wings stroke repeatedly."
     }
   },
   {
@@ -438,11 +423,6 @@
     "style": {
       "tilt": 1.4,
       "pitch": 1.3
-    },
-    "source": {
-      "url": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.1002297#pbio.1002297.s008",
-      "title": "Bergou and colleagues, Falling with Style, Video S1",
-      "observation": "00:12–00:17, the animal rolls from the near-vertical reach back toward flight with unequal wing shapes."
     }
   },
   {
@@ -698,11 +678,6 @@
     "style": {
       "lift": 0.82,
       "stride": 0.1
-    },
-    "source": {
-      "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0034629#pone.0034629.s001",
-      "title": "PLOS ONE, Hummingbird hawkmoth proboscis movements, Video S1",
-      "observation": "00:00–00:08, the moth steadies its body repeatedly by the two artificial flowers despite continuous movement of the wings."
     }
   },
   {
@@ -859,11 +834,6 @@
     "style": {
       "reach": 1.27,
       "lift": 0.56
-    },
-    "source": {
-      "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0034629#pone.0034629.s001",
-      "title": "PLOS ONE, Hummingbird hawkmoth proboscis movements, Video S1",
-      "observation": "00:00–00:08, the extended proboscis sweeps across the artificial flower as the moth hovers."
     }
   },
   {
@@ -1019,11 +989,6 @@
     "style": {
       "reach": 1.25,
       "tilt": 0.52
-    },
-    "source": {
-      "url": "https://www.open.edu/openlearn/mod/oucontent/view.php?id=18462&section=5.2",
-      "title": "The Open University, The similarities between colugos and flying squirrels",
-      "observation": "00:45–00:49, the flying squirrel extends all four limbs and holds the membrane open while crossing between trees."
     }
   },
   {
@@ -1066,11 +1031,6 @@
     "style": {
       "reach": 1.24,
       "lift": 0.85
-    },
-    "source": {
-      "url": "https://www.open.edu/openlearn/mod/oucontent/view.php?id=18462&section=5.2",
-      "title": "The Open University, The similarities between colugos and flying squirrels",
-      "observation": "01:27–01:32, the colugo departs the branch folded and then visibly spreads the membrane in the air."
     }
   },
   {
@@ -1085,11 +1045,6 @@
     "style": {
       "reach": 1.33,
       "pitch": 1.22
-    },
-    "source": {
-      "url": "https://www.open.edu/openlearn/mod/oucontent/view.php?id=18462&section=5.2",
-      "title": "The Open University, The similarities between colugos and flying squirrels",
-      "observation": "00:53–00:57, the squirrel rotates toward the trunk and settles onto the bark after the glide."
     }
   },
   {
@@ -1373,11 +1328,6 @@
     "style": {
       "tilt": 1.57,
       "reach": 1.09
-    },
-    "source": {
-      "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0038003#pone.0038003.s004",
-      "title": "Mongeau and colleagues, Rapid Inversion, Video S4",
-      "observation": "00:00–00:02, the gecko runs off the upper ramp edge and pivots under the ramp before catching the underside."
     }
   },
   {

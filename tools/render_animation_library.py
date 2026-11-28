@@ -7,7 +7,6 @@ import json
 import math
 from pathlib import Path
 import sys
-from urllib.parse import urlsplit
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -154,14 +153,7 @@ def render_sheet(entry, frames, output):
     text = f"{entry['seconds']:.2f} s  /  {'Loop' if entry['loop'] else 'One-shot'}"
     draw.text((48, 799), text, font=font(16, "mono"), fill=INK)
     draw.text((1391, 799), entry["id"], font=font(16, "mono"), fill=MUTED, anchor="ra")
-    source = entry.get("source")
-    if source:
-        line = f"Reference-informed schematic  /  {source['title']}"
-        draw.text((48, 832), fit_text(draw, line, 1344, size=18, weight="bold"),
-                  font=font(18, "bold"), fill=ACCENT)
-        draw.text((48, 861), fit_text(draw, source["observation"], 1344, size=16), font=font(16), fill=MUTED)
-    else:
-        draw.text((48, 832), "Original authored schematic", font=font(18, "bold"), fill=ACCENT)
+    draw.text((48, 832), "Original authored schematic", font=font(18, "bold"), fill=ACCENT)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     # Palette encoding keeps the deck small while preserving fine line work.
@@ -219,7 +211,6 @@ summary{cursor:pointer}
 <label>Creature type<select id="archetype"><option value="">All creature types</option></select></label>
 <label>Action type<select id="category"><option value="">All action types</option></select></label>
 <label>Clip binding<select id="binding"><option value="">All studies</option><option value="native">Existing clip</option><option value="study">Reference sheet only</option></select></label>
-<label>Provenance<select id="provenance"><option value="">All sources</option><option value="reference">Reference-informed</option><option value="authored">Authored</option></select></label>
 </section>
 <p id="count" role="status" aria-live="polite"></p>
 <section id="grid" aria-label="Motion studies"></section>
@@ -229,8 +220,8 @@ summary{cursor:pointer}
 <script type="application/json" id="library-data">__LIBRARY_DATA__</script>
 <script>
 const entries = JSON.parse(document.getElementById("library-data").textContent);
-const inputs = ["query","archetype","category","binding","provenance"].map(id=>document.getElementById(id));
-const [query, archetype, category, binding, provenance] = inputs;
+const inputs = ["query","archetype","category","binding"].map(id=>document.getElementById(id));
+const [query, archetype, category, binding] = inputs;
 const grid = document.getElementById("grid");
 const count = document.getElementById("count");
 const more = document.getElementById("more");
@@ -263,16 +254,7 @@ function card(entry) {
   details.append(node("p",entry.seconds.toFixed(2)+" s · "+(entry.loop?"Loop":"One-shot")+
       " · "+(entry.native_clip?"Existing clip: "+entry.native_clip:"Reference sheet only"),"meta"));
   details.append(node("p",entry.notes,"note"));
-  if(entry.source){
-    const source=node("details");
-    source.append(node("summary","Motion reference"));
-    const ref=node("a",entry.source.title);
-    ref.href=entry.source.url; ref.target="_blank"; ref.rel="noopener noreferrer";
-    source.append(ref,node("p",entry.source.observation));
-    details.append(source);
-  } else {
-    details.append(node("p","Original authored schematic","meta"));
-  }
+  details.append(node("p","Original authored schematic","meta"));
   article.append(details);
   return article;
 }
@@ -283,8 +265,7 @@ function redraw() {
     (!archetype.value || e.archetype===archetype.value) &&
     (!category.value || e.category===category.value) &&
     (!binding.value || (binding.value==="native")===Boolean(e.native_clip)) &&
-    (!provenance.value || (provenance.value==="reference")===Boolean(e.source)) &&
-    (!needle || [e.id, e.title, e.notes, e.source?.title].filter(Boolean).join(" ").toLowerCase().includes(needle)));
+    (!needle || [e.id, e.title, e.notes].filter(Boolean).join(" ").toLowerCase().includes(needle)));
   grid.replaceChildren(...filtered.slice(0,limit).map(card));
   count.textContent=filtered.length
     ? "Showing " + Math.min(limit,filtered.length) + " of " + filtered.length + " studies"
@@ -300,18 +281,9 @@ redraw();
 """
 
 
-def check_source(entry):
-    source = entry.get("source")
-    if source:
-        url = urlsplit(source["url"])
-        if url.scheme not in {"http", "https"} or not url.hostname:
-            raise ValueError(f"{entry['id']}: invalid public reference URL")
-
-
 def build_library(entries, make_frames, output):
     records = []
     for entry in sorted(entries, key=lambda item: (item["archetype"], item["category"], item["action"])):
-        check_source(entry)
         frames = make_frames(entry, count=FRAME_COUNT)
         distinct = check_frames(entry, frames)
         rel = Path("sheets") / entry["archetype"] / f"{entry['action']}.png"
@@ -324,7 +296,6 @@ def build_library(entries, make_frames, output):
         "count": len(records),
         "archetypes": dict(sorted(Counter(e["archetype"] for e in records).items())),
         "categories": dict(sorted(Counter(e["category"] for e in records).items())),
-        "reference_informed": sum(bool(e.get("source")) for e in records),
         "existing_clip_bindings": sum(bool(e.get("native_clip")) for e in records),
         "entries": records,
     }

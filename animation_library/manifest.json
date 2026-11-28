@@ -26,7 +26,6 @@
     "reaction": 44,
     "transition": 57
   },
-  "reference_informed": 44,
   "existing_clip_bindings": 34,
   "entries": [
     {
@@ -43,7 +42,6 @@
         "lift": 0.89
       },
       "id": "bat.aerial_dodge",
-      "provenance": "authored",
       "sheet": "sheets/bat/aerial_dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -82,7 +80,6 @@
         "pitch": 1.13
       },
       "id": "bat.defensive_bite",
-      "provenance": "authored",
       "sheet": "sheets/bat/defensive_bite.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -121,7 +118,6 @@
         "reach": 1.22
       },
       "id": "bat.wing_threat",
-      "provenance": "authored",
       "sheet": "sheets/bat/wing_threat.png",
       "frame_count": 8,
       "distinct_frames": 4,
@@ -160,7 +156,6 @@
         "pitch": 1.12
       },
       "id": "bat.drink_pass",
-      "provenance": "authored",
       "sheet": "sheets/bat/drink_pass.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -199,7 +194,6 @@
         "pitch": 0.77
       },
       "id": "bat.fruit_nibble",
-      "provenance": "authored",
       "sheet": "sheets/bat/fruit_nibble.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -238,7 +232,6 @@
         "pitch": 1.2
       },
       "id": "bat.insect_scoop",
-      "provenance": "authored",
       "sheet": "sheets/bat/insect_scoop.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -277,7 +270,6 @@
         "tilt": 0.8
       },
       "id": "bat.groom_membrane",
-      "provenance": "authored",
       "sheet": "sheets/bat/groom_membrane.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -316,7 +308,6 @@
         "tilt": 0.35
       },
       "id": "bat.hang_idle",
-      "provenance": "authored",
       "sheet": "sheets/bat/hang_idle.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -355,7 +346,6 @@
         "tilt": 0.62
       },
       "id": "bat.hang_scan",
-      "provenance": "authored",
       "sheet": "sheets/bat/hang_scan.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -394,7 +384,6 @@
         "lift": 0.19
       },
       "id": "bat.sleep",
-      "provenance": "authored",
       "sheet": "sheets/bat/sleep.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -433,7 +422,6 @@
         "reach": 0.94
       },
       "id": "bat.bank_turn",
-      "provenance": "authored",
       "sheet": "sheets/bat/bank_turn.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -472,7 +460,6 @@
         "reach": 0.92
       },
       "id": "bat.branch_crawl",
-      "provenance": "authored",
       "sheet": "sheets/bat/branch_crawl.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -511,7 +498,6 @@
         "lift": 1.08
       },
       "id": "bat.fly",
-      "provenance": "authored",
       "sheet": "sheets/bat/fly.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -551,7 +537,6 @@
         "tilt": 0.56
       },
       "id": "bat.glide",
-      "provenance": "authored",
       "sheet": "sheets/bat/glide.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -589,13 +574,7 @@
         "lift": 1.38,
         "pitch": 1.35
       },
-      "source": {
-        "url": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.1002297#pbio.1002297.s008",
-        "title": "Bergou and colleagues, Falling with Style, Video S1",
-        "observation": "00:00–00:10, the side and front views show the bat gain height while both wings stroke repeatedly."
-      },
       "id": "bat.power_climb",
-      "provenance": "reference-informed",
       "sheet": "sheets/bat/power_climb.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -634,7 +613,6 @@
         "reach": 0.8
       },
       "id": "bat.scramble",
-      "provenance": "authored",
       "sheet": "sheets/bat/scramble.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -673,7 +651,6 @@
         "pitch": 1.17
       },
       "id": "bat.ground_recover",
-      "provenance": "authored",
       "sheet": "sheets/bat/ground_recover.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -712,7 +689,6 @@
         "lift": 0.66
       },
       "id": "bat.hit_flinch",
-      "provenance": "authored",
       "sheet": "sheets/bat/hit_flinch.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -750,13 +726,7 @@
         "tilt": 1.4,
         "pitch": 1.3
       },
-      "source": {
-        "url": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.1002297#pbio.1002297.s008",
-        "title": "Bergou and colleagues, Falling with Style, Video S1",
-        "observation": "00:12–00:17, the animal rolls from the near-vertical reach back toward flight with unequal wing shapes."
-      },
       "id": "bat.missed_catch_recovery",
-      "provenance": "reference-informed",
       "sheet": "sheets/bat/missed_catch_recovery.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -795,7 +765,6 @@
         "pitch": 1.42
       },
       "id": "bat.ceiling_land",
-      "provenance": "authored",
       "sheet": "sheets/bat/ceiling_land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -834,7 +803,6 @@
         "lift": 1.08
       },
       "id": "bat.glide_to_fly",
-      "provenance": "authored",
       "sheet": "sheets/bat/glide_to_fly.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -873,7 +841,6 @@
         "pitch": 1.35
       },
       "id": "bat.roost_drop",
-      "provenance": "authored",
       "sheet": "sheets/bat/roost_drop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -913,7 +880,6 @@
         "reach": 0.62
       },
       "id": "biped.guard",
-      "provenance": "authored",
       "sheet": "sheets/biped/guard.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -953,7 +919,6 @@
         "tilt": 1.22
       },
       "id": "biped.heavy_swing",
-      "provenance": "authored",
       "sheet": "sheets/biped/heavy_swing.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -993,7 +958,6 @@
         "tilt": 1.52
       },
       "id": "biped.sidestep_dodge",
-      "provenance": "authored",
       "sheet": "sheets/biped/sidestep_dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1032,7 +996,6 @@
         "reach": 0.82
       },
       "id": "biped.bite",
-      "provenance": "authored",
       "sheet": "sheets/biped/bite.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1071,7 +1034,6 @@
         "reach": 0.9
       },
       "id": "biped.sip",
-      "provenance": "authored",
       "sheet": "sheets/biped/sip.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1111,7 +1073,6 @@
       },
       "native_clip": "idle",
       "id": "biped.breathing",
-      "provenance": "authored",
       "sheet": "sheets/biped/breathing.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1150,7 +1111,6 @@
         "lift": 0.36
       },
       "id": "biped.kneel_rest",
-      "provenance": "authored",
       "sheet": "sheets/biped/kneel_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -1189,7 +1149,6 @@
         "tilt": 1.45
       },
       "id": "biped.shoulder_check",
-      "provenance": "authored",
       "sheet": "sheets/biped/shoulder_check.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1228,7 +1187,6 @@
         "tilt": 1.6
       },
       "id": "biped.weight_shift",
-      "provenance": "authored",
       "sheet": "sheets/biped/weight_shift.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1268,7 +1226,6 @@
         "pitch": 0.3
       },
       "id": "biped.backpedal",
-      "provenance": "authored",
       "sheet": "sheets/biped/backpedal.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1308,7 +1265,6 @@
         "pitch": 1.25
       },
       "id": "biped.crouch_walk",
-      "provenance": "authored",
       "sheet": "sheets/biped/crouch_walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1347,7 +1303,6 @@
         "lift": 1.55
       },
       "id": "biped.jump",
-      "provenance": "authored",
       "sheet": "sheets/biped/jump.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1387,13 +1342,7 @@
         "pitch": 0.85
       },
       "native_clip": "run",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Effect-of-Running-Speed-and-Leg-Prostheses-on-Mediolateral-Foot-Placement-and-Its-Variability-pone.0115637.s003.ogv",
-        "title": "Able-bodied participant running at 3 m/s",
-        "observation": "00:00–00:09 shows alternating support, a lifted rear heel, and bent arms held close to the torso."
-      },
       "id": "biped.run",
-      "provenance": "reference-informed",
       "sheet": "sheets/biped/run.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1433,7 +1382,6 @@
         "tilt": 1.25
       },
       "id": "biped.sidestep",
-      "provenance": "authored",
       "sheet": "sheets/biped/sidestep.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1473,7 +1421,6 @@
         "pitch": 1.65
       },
       "id": "biped.sprint",
-      "provenance": "authored",
       "sheet": "sheets/biped/sprint.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1513,7 +1460,6 @@
       },
       "native_clip": "step_over",
       "id": "biped.step_over",
-      "provenance": "authored",
       "sheet": "sheets/biped/step_over.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1552,13 +1498,7 @@
         "lift": 0.75
       },
       "native_clip": "walk",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Reflex-Control-of-Robotic-Gait-Using-Human-Walking-Data-pone.0109959.s005.ogv",
-        "title": "Human walking with ground-contact recordings",
-        "observation": "00:05–00:15 shows heel-first contact, a brief overlap of support, and trailing toe-off beside the recorded traces."
-      },
       "id": "biped.walk",
-      "provenance": "reference-informed",
       "sheet": "sheets/biped/walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1597,7 +1537,6 @@
         "pitch": 0.62
       },
       "id": "biped.fall",
-      "provenance": "authored",
       "sheet": "sheets/biped/fall.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1637,7 +1576,6 @@
         "tilt": 0.4
       },
       "id": "biped.startle",
-      "provenance": "authored",
       "sheet": "sheets/biped/startle.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1676,7 +1614,6 @@
         "pitch": 1.3
       },
       "id": "biped.stumble",
-      "provenance": "authored",
       "sheet": "sheets/biped/stumble.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1716,7 +1653,6 @@
         "pitch": 0.75
       },
       "id": "biped.brake",
-      "provenance": "authored",
       "sheet": "sheets/biped/brake.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1755,7 +1691,6 @@
         "pitch": 0.89
       },
       "id": "biped.landing",
-      "provenance": "authored",
       "sheet": "sheets/biped/landing.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1794,7 +1729,6 @@
         "reach": 0.7
       },
       "id": "bird.aerial_dodge",
-      "provenance": "authored",
       "sheet": "sheets/bird/aerial_dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -1833,7 +1767,6 @@
         "pitch": 1.1
       },
       "id": "bird.beak_jab",
-      "provenance": "authored",
       "sheet": "sheets/bird/beak_jab.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1872,7 +1805,6 @@
         "reach": 1.3
       },
       "id": "bird.wing_display",
-      "provenance": "authored",
       "sheet": "sheets/bird/wing_display.png",
       "frame_count": 8,
       "distinct_frames": 4,
@@ -1911,7 +1843,6 @@
         "pitch": 1.06
       },
       "id": "bird.drink",
-      "provenance": "authored",
       "sheet": "sheets/bird/drink.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1949,13 +1880,7 @@
         "lift": 0.51,
         "reach": 0.46
       },
-      "source": {
-        "url": "https://movie.biologists.com/video/10.1242/jeb.178228/video-1",
-        "title": "Lentink and colleagues, aerodynamic weight support recording of a hummingbird",
-        "observation": "00:12–00:55, the bill remains at the feeder while the wings continue to beat."
-      },
       "id": "bird.hover_feed",
-      "provenance": "reference-informed",
       "sheet": "sheets/bird/hover_feed.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -1994,7 +1919,6 @@
         "pitch": 1.11
       },
       "id": "bird.peck_food",
-      "provenance": "authored",
       "sheet": "sheets/bird/peck_food.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2034,7 +1958,6 @@
         "stride": 0.1
       },
       "id": "bird.perch_idle",
-      "provenance": "authored",
       "sheet": "sheets/bird/perch_idle.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2073,7 +1996,6 @@
         "tilt": 0.9
       },
       "id": "bird.preen",
-      "provenance": "authored",
       "sheet": "sheets/bird/preen.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2112,7 +2034,6 @@
         "tilt": 0.72
       },
       "id": "bird.scan",
-      "provenance": "authored",
       "sheet": "sheets/bird/scan.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2151,7 +2072,6 @@
         "reach": 0.34
       },
       "id": "bird.sleep",
-      "provenance": "authored",
       "sheet": "sheets/bird/sleep.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -2190,7 +2110,6 @@
         "reach": 0.86
       },
       "id": "bird.bank_turn",
-      "provenance": "authored",
       "sheet": "sheets/bird/bank_turn.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -2239,13 +2158,7 @@
         "stride": 0.71,
         "reach": 0.95
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0129287#pone.0129287.s001",
-        "title": "Kress et al., lovebird turning on a dime, Supporting Movie S1",
-        "observation": "00:15.79–00:55.66, overhead view. The bird reverses its track. The annotated traces show abrupt head reorientations ahead of the more continuous body turn."
-      },
       "id": "bird.flight_u_turn",
-      "provenance": "reference-informed",
       "sheet": "sheets/bird/flight_u_turn.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2274,7 +2187,6 @@
         "lift": 1.02
       },
       "id": "bird.fly",
-      "provenance": "authored",
       "sheet": "sheets/bird/fly.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2314,7 +2226,6 @@
         "lift": 0.54
       },
       "id": "bird.glide",
-      "provenance": "authored",
       "sheet": "sheets/bird/glide.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2352,13 +2263,7 @@
         "lift": 0.82,
         "stride": 0.12
       },
-      "source": {
-        "url": "https://movie.biologists.com/video/10.1242/jeb.178228/video-1",
-        "title": "Lentink and colleagues, aerodynamic weight support recording of a hummingbird",
-        "observation": "00:12–00:55, the torso holds position while the wings sweep through repeatedly changing angles."
-      },
       "id": "bird.hover",
-      "provenance": "reference-informed",
       "sheet": "sheets/bird/hover.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2397,7 +2302,6 @@
         "reach": 0.53
       },
       "id": "bird.perch_hop",
-      "provenance": "authored",
       "sheet": "sheets/bird/perch_hop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2437,7 +2341,6 @@
         "lift": 0.78
       },
       "id": "bird.run",
-      "provenance": "authored",
       "sheet": "sheets/bird/run.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2477,7 +2380,6 @@
         "reach": 0.72
       },
       "id": "bird.walk",
-      "provenance": "authored",
       "sheet": "sheets/bird/walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2516,7 +2418,6 @@
         "lift": 0.54
       },
       "id": "bird.hit_flinch",
-      "provenance": "authored",
       "sheet": "sheets/bird/hit_flinch.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -2555,7 +2456,6 @@
         "lift": 0.62
       },
       "id": "bird.recover",
-      "provenance": "authored",
       "sheet": "sheets/bird/recover.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2595,7 +2495,6 @@
         "tilt": 0.6
       },
       "id": "bird.fly_to_glide",
-      "provenance": "authored",
       "sheet": "sheets/bird/fly_to_glide.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -2644,13 +2543,7 @@
         "pitch": 1.45,
         "reach": 1.34
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0199662#pone.0199662.s004",
-        "title": "Crandell et al., diamond dove landing, Video S2",
-        "observation": "00:01.20–00:05.49, side view. The torso goes upright and the tail drops as the feet reach. The branch bends under load and the wings fold after contact."
-      },
       "id": "bird.perch_flare_land",
-      "provenance": "reference-informed",
       "sheet": "sheets/bird/perch_flare_land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2679,7 +2572,6 @@
         "reach": 1.2
       },
       "id": "bird.perch_land",
-      "provenance": "authored",
       "sheet": "sheets/bird/perch_land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2728,13 +2620,7 @@
         "pitch": 1.14,
         "reach": 1.15
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0199662#pone.0199662.s003",
-        "title": "Crandell et al., diamond dove takeoff, Video S1",
-        "observation": "00:01.20–00:02.74, side view. The chest moves forward and both legs extend as the branch bends. The toes clear before the first downstroke, and the branch rebounds after release."
-      },
       "id": "bird.perch_push_takeoff",
-      "provenance": "reference-informed",
       "sheet": "sheets/bird/perch_push_takeoff.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2773,13 +2659,7 @@
         "lift": 1.12,
         "pitch": 0.83
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0005400#pone.0005400.s005",
-        "title": "Sato et al., wandering albatross running takeoff, Video S5",
-        "observation": "00:00.15–00:06.52, oblique view. The albatross runs low over the hill with wings spread, then clears the grass and continues into flapping flight."
-      },
       "id": "bird.running_takeoff",
-      "provenance": "reference-informed",
       "sheet": "sheets/bird/running_takeoff.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2808,7 +2688,6 @@
         "pitch": 1.16
       },
       "id": "bird.takeoff",
-      "provenance": "authored",
       "sheet": "sheets/bird/takeoff.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2850,7 +2729,6 @@
         "reach": 0.9
       },
       "id": "cetacean.roll_under",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/roll_under.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -2892,7 +2770,6 @@
         "reach": 1.08
       },
       "id": "cetacean.shoulder_charge",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/shoulder_charge.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -2934,7 +2811,6 @@
         "reach": 1.2
       },
       "id": "cetacean.tail_slap_display",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/tail_slap_display.png",
       "frame_count": 8,
       "distinct_frames": 4,
@@ -2976,7 +2852,6 @@
         "reach": 0.76
       },
       "id": "cetacean.chew_reset",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/chew_reset.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3018,7 +2893,6 @@
         "reach": 1.52
       },
       "id": "cetacean.scoop_lunge",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/scoop_lunge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3060,7 +2934,6 @@
         "reach": 1.0
       },
       "id": "cetacean.track_school",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/track_school.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3102,7 +2975,6 @@
         "reach": 0.8
       },
       "id": "cetacean.float_trim",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/float_trim.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3144,7 +3016,6 @@
         "reach": 0.55
       },
       "id": "cetacean.hang_drift",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/hang_drift.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -3186,7 +3057,6 @@
         "reach": 1.0
       },
       "id": "cetacean.spyhop",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/spyhop.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3228,7 +3098,6 @@
         "reach": 0.62
       },
       "id": "cetacean.surface_exhale",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/surface_exhale.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3270,7 +3139,6 @@
         "reach": 1.0
       },
       "id": "cetacean.flipper_bank_left",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/flipper_bank_left.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3312,7 +3180,6 @@
         "reach": 1.0
       },
       "id": "cetacean.flipper_bank_right",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/flipper_bank_right.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3355,7 +3222,6 @@
       },
       "native_clip": "swim",
       "id": "cetacean.fluke_cruise",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/fluke_cruise.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3397,7 +3263,6 @@
         "reach": 0.7
       },
       "id": "cetacean.fluke_sprint",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/fluke_sprint.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3438,13 +3303,7 @@
         "tilt": 0.35,
         "reach": 1.1
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:053_Pod_of_Spinner_dolphins_swimming_in_the_Indian_ocean_Video_by_Giles_Laurent.webm",
-        "title": "Pod of spinner dolphins swimming in the Indian Ocean — Giles Laurent",
-        "observation": "00:13.00–00:16.08. Individual dolphins repeatedly break the surface and head back down, leaving short wakes while continuing forward. The side-on arc is inferred from this overhead view."
-      },
       "id": "cetacean.porpoise_travel",
-      "provenance": "reference-informed",
       "sheet": "sheets/cetacean/porpoise_travel.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3486,7 +3345,6 @@
         "reach": 1.12
       },
       "id": "cetacean.flipper_recovery",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/flipper_recovery.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3528,7 +3386,6 @@
         "reach": 0.45
       },
       "id": "cetacean.limp_descent",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/limp_descent.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3570,7 +3427,6 @@
         "reach": 0.72
       },
       "id": "cetacean.surface_startle",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/surface_startle.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3612,7 +3468,6 @@
         "reach": 1.0
       },
       "id": "cetacean.cruise_start",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/cruise_start.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3654,7 +3509,6 @@
         "reach": 1.48
       },
       "id": "cetacean.cruise_stop",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/cruise_stop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3696,7 +3550,6 @@
         "reach": 1.0
       },
       "id": "cetacean.fluke_out_dive",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/fluke_out_dive.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3738,7 +3591,6 @@
         "reach": 0.9
       },
       "id": "cetacean.surface_for_breath",
-      "provenance": "authored",
       "sheet": "sheets/cetacean/surface_for_breath.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3777,7 +3629,6 @@
         "pitch": 1.24
       },
       "id": "climber.defensive_lunge",
-      "provenance": "authored",
       "sheet": "sheets/climber/defensive_lunge.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3816,7 +3667,6 @@
         "reach": 0.84
       },
       "id": "climber.tail_display",
-      "provenance": "authored",
       "sheet": "sheets/climber/tail_display.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -3855,7 +3705,6 @@
         "stride": 0.98
       },
       "id": "climber.wall_dodge",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -3894,7 +3743,6 @@
         "pitch": 0.8
       },
       "id": "climber.drink",
-      "provenance": "authored",
       "sheet": "sheets/climber/drink.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3933,7 +3781,6 @@
         "pitch": 0.55
       },
       "id": "climber.food_chew",
-      "provenance": "authored",
       "sheet": "sheets/climber/food_chew.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -3972,7 +3819,6 @@
         "pitch": 1.12
       },
       "id": "climber.wall_feed",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_feed.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4011,7 +3857,6 @@
         "tilt": 0.2
       },
       "id": "climber.cling_idle",
-      "provenance": "authored",
       "sheet": "sheets/climber/cling_idle.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4050,7 +3895,6 @@
         "lift": 0.15
       },
       "id": "climber.shelter_rest",
-      "provenance": "authored",
       "sheet": "sheets/climber/shelter_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -4089,7 +3933,6 @@
         "pitch": 0.67
       },
       "id": "climber.toe_groom",
-      "provenance": "authored",
       "sheet": "sheets/climber/toe_groom.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4128,7 +3971,6 @@
         "tilt": 0.82
       },
       "id": "climber.wall_scan",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_scan.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4167,7 +4009,6 @@
         "reach": 0.87
       },
       "id": "climber.ceiling_crawl",
-      "provenance": "authored",
       "sheet": "sheets/climber/ceiling_crawl.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -4206,7 +4047,6 @@
         "reach": 1.17
       },
       "id": "climber.gap_hop",
-      "provenance": "authored",
       "sheet": "sheets/climber/gap_hop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4245,7 +4085,6 @@
         "reach": 1.2
       },
       "id": "climber.wall_climb",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_climb.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -4285,7 +4124,6 @@
         "pitch": 0.8
       },
       "id": "climber.wall_descend",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_descend.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -4325,7 +4163,6 @@
         "tilt": 0.82
       },
       "id": "climber.wall_traverse",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_traverse.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -4365,7 +4202,6 @@
         "tilt": 0.94
       },
       "id": "climber.wall_turn",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_turn.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4404,7 +4240,6 @@
         "reach": 0.46
       },
       "id": "climber.hit_flinch",
-      "provenance": "authored",
       "sheet": "sheets/climber/hit_flinch.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4443,7 +4278,6 @@
         "reach": 1.04
       },
       "id": "climber.tail_brace",
-      "provenance": "authored",
       "sheet": "sheets/climber/tail_brace.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4482,7 +4316,6 @@
         "reach": 1.12
       },
       "id": "climber.wall_reacquire",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_reacquire.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4520,13 +4353,7 @@
         "tilt": 1.57,
         "reach": 1.09
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0038003#pone.0038003.s004",
-        "title": "Mongeau and colleagues, Rapid Inversion, Video S4",
-        "observation": "00:00–00:02, the gecko runs off the upper ramp edge and pivots under the ramp before catching the underside."
-      },
       "id": "climber.ramp_inversion",
-      "provenance": "reference-informed",
       "sheet": "sheets/climber/ramp_inversion.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4565,7 +4392,6 @@
         "lift": 0.76
       },
       "id": "climber.wall_land",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4604,7 +4430,6 @@
         "reach": 0.85
       },
       "id": "climber.wall_stop",
-      "provenance": "authored",
       "sheet": "sheets/climber/wall_stop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4646,7 +4471,6 @@
         "reach": 1.2
       },
       "id": "fish.c_start_escape",
-      "provenance": "authored",
       "sheet": "sheets/fish/c_start_escape.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4688,7 +4512,6 @@
         "reach": 1.45
       },
       "id": "fish.fin_flare",
-      "provenance": "authored",
       "sheet": "sheets/fish/fin_flare.png",
       "frame_count": 8,
       "distinct_frames": 4,
@@ -4730,7 +4553,6 @@
         "reach": 1.65
       },
       "id": "fish.short_bite",
-      "provenance": "authored",
       "sheet": "sheets/fish/short_bite.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -4772,7 +4594,6 @@
         "reach": 1.2
       },
       "id": "fish.food_approach",
-      "provenance": "authored",
       "sheet": "sheets/fish/food_approach.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4814,7 +4635,6 @@
         "reach": 1.48
       },
       "id": "fish.suction_feed",
-      "provenance": "authored",
       "sheet": "sheets/fish/suction_feed.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4856,7 +4676,6 @@
         "reach": 0.64
       },
       "id": "fish.swallow_reset",
-      "provenance": "authored",
       "sheet": "sheets/fish/swallow_reset.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4898,7 +4717,6 @@
         "reach": 0.72
       },
       "id": "fish.alert_scan",
-      "provenance": "authored",
       "sheet": "sheets/fish/alert_scan.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -4940,7 +4758,6 @@
         "reach": 0.6
       },
       "id": "fish.near_bottom_rest",
-      "provenance": "authored",
       "sheet": "sheets/fish/near_bottom_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -4982,7 +4799,6 @@
         "reach": 1.35
       },
       "id": "fish.stationary_fin_trim",
-      "provenance": "authored",
       "sheet": "sheets/fish/stationary_fin_trim.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5024,7 +4840,6 @@
         "reach": 0.6
       },
       "id": "fish.ventilate_gills",
-      "provenance": "authored",
       "sheet": "sheets/fish/ventilate_gills.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5066,7 +4881,6 @@
         "reach": 1.1
       },
       "id": "fish.bank_left",
-      "provenance": "authored",
       "sheet": "sheets/fish/bank_left.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -5108,7 +4922,6 @@
         "reach": 1.1
       },
       "id": "fish.bank_right",
-      "provenance": "authored",
       "sheet": "sheets/fish/bank_right.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -5150,7 +4963,6 @@
         "reach": 1.2
       },
       "id": "fish.burst_swim",
-      "provenance": "authored",
       "sheet": "sheets/fish/burst_swim.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5192,13 +5004,7 @@
         "reach": 1.0
       },
       "native_clip": "swim",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Atlantic_bluefin_tuna_(Thunnus_thynnus).webm",
-        "title": "Atlantic bluefin tuna (Thunnus thynnus) — Justin Pater",
-        "observation": "00:15–00:21. On the lateral passes the anterior body keeps a steady profile while the thin tail stock and tail change shape behind it."
-      },
       "id": "fish.cruise",
-      "provenance": "reference-informed",
       "sheet": "sheets/fish/cruise.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5240,7 +5046,6 @@
         "reach": 1.3
       },
       "id": "fish.current_hold",
-      "provenance": "authored",
       "sheet": "sheets/fish/current_hold.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5291,13 +5096,7 @@
         "tilt": 1.55,
         "reach": 1.16
       },
-      "source": {
-        "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC13134547.1/peerj-14-21161-s002.mp4",
-        "title": "Supplemental Movie 2, fast bluegill turn — Andrew David Clark and Eric D. Tytell",
-        "observation": "00:02.15–00:03.90 playback. In the ventral panel the left-facing snout swings toward the top of the image, the body curls into a tight arc, and the tail follows as the fish straightens on the opposite heading. The sheet accounts for the ventral view when depicting an anatomical left turn from above."
-      },
       "id": "fish.tight_turn_left",
-      "provenance": "reference-informed",
       "sheet": "sheets/fish/tight_turn_left.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5339,7 +5138,6 @@
         "reach": 1.16
       },
       "id": "fish.tight_turn_right",
-      "provenance": "authored",
       "sheet": "sheets/fish/tight_turn_right.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5380,13 +5178,7 @@
         "tilt": 1.65,
         "reach": 1.2
       },
-      "source": {
-        "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11930232.1/mmc5.mp4",
-        "title": "Video S4, touch-induced C-start of a zebrafish larva — iScience",
-        "observation": "00:17.32–00:21.64 playback. The near-still larva gathers into a deep C around 00:18.04, reverses through center by about 00:18.40, then travels on alternating bends. The supplemental footage is slowed down."
-      },
       "id": "fish.escape_fast_start",
-      "provenance": "reference-informed",
       "sheet": "sheets/fish/escape_fast_start.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5418,7 +5210,6 @@
         "reach": 0.8
       },
       "id": "fish.lateral_flinch",
-      "provenance": "authored",
       "sheet": "sheets/fish/lateral_flinch.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -5460,7 +5251,6 @@
         "reach": 1.22
       },
       "id": "fish.right_and_settle",
-      "provenance": "authored",
       "sheet": "sheets/fish/right_and_settle.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5502,7 +5292,6 @@
         "reach": 0.45
       },
       "id": "fish.sink_roll",
-      "provenance": "authored",
       "sheet": "sheets/fish/sink_roll.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5554,7 +5343,6 @@
         "reach": 1.7
       },
       "id": "fish.brake_to_hold",
-      "provenance": "authored",
       "sheet": "sheets/fish/brake_to_hold.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5595,13 +5383,7 @@
         "tilt": 0.65,
         "reach": 1
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0228333.s003",
-        "title": "S1 Video, burst and glide swim style — PLOS ONE",
-        "observation": "00:02.96–00:03.61 playback. In the middle of the tank, an orange zebrafish alternates brief straighter travel with a visible bend and a quicker advance. Small fins are unresolved in this view."
-      },
       "id": "fish.burst_from_glide",
-      "provenance": "reference-informed",
       "sheet": "sheets/fish/burst_from_glide.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5642,13 +5424,7 @@
         "tilt": 0.55,
         "reach": 0.9
       },
-      "source": {
-        "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11930232.1/mmc5.mp4",
-        "title": "Video S4, touch-induced C-start of a zebrafish larva — iScience",
-        "observation": "00:21.64–00:25.24 playback. The overhead footage shows alternating bends shrink nearly to zero while the larva advances on a diagonal. The schematic applies that taper to a generic fish."
-      },
       "id": "fish.burst_to_coast",
-      "provenance": "reference-informed",
       "sheet": "sheets/fish/burst_to_coast.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5680,7 +5456,6 @@
         "reach": 1.55
       },
       "id": "fish.fin_brake",
-      "provenance": "authored",
       "sheet": "sheets/fish/fin_brake.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5722,7 +5497,6 @@
         "reach": 1.1
       },
       "id": "fish.pitch_climb",
-      "provenance": "authored",
       "sheet": "sheets/fish/pitch_climb.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5764,7 +5538,6 @@
         "reach": 1.0
       },
       "id": "fish.pitch_dive",
-      "provenance": "authored",
       "sheet": "sheets/fish/pitch_dive.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5806,7 +5579,6 @@
         "reach": 0.9
       },
       "id": "fish.push_off",
-      "provenance": "authored",
       "sheet": "sheets/fish/push_off.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5845,7 +5617,6 @@
         "reach": 1.45
       },
       "id": "flying_insect.air_intercept",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/air_intercept.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -5884,7 +5655,6 @@
         "stride": 0.91
       },
       "id": "flying_insect.sidestep_dodge",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/sidestep_dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -5923,7 +5693,6 @@
         "lift": 0.98
       },
       "id": "flying_insect.wing_display",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/wing_display.png",
       "frame_count": 8,
       "distinct_frames": 4,
@@ -5962,7 +5731,6 @@
         "pitch": 0.89
       },
       "id": "flying_insect.drink",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/drink.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -6001,7 +5769,6 @@
         "pitch": 0.96
       },
       "id": "flying_insect.ground_feed",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/ground_feed.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -6039,13 +5806,7 @@
         "reach": 1.27,
         "lift": 0.56
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0034629#pone.0034629.s001",
-        "title": "PLOS ONE, Hummingbird hawkmoth proboscis movements, Video S1",
-        "observation": "00:00–00:08, the extended proboscis sweeps across the artificial flower as the moth hovers."
-      },
       "id": "flying_insect.nectar_probe",
-      "provenance": "reference-informed",
       "sheet": "sheets/flying_insect/nectar_probe.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -6084,7 +5845,6 @@
         "tilt": 0.58
       },
       "id": "flying_insect.antenna_scan",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/antenna_scan.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -6123,7 +5883,6 @@
         "pitch": 0.56
       },
       "id": "flying_insect.foreleg_groom",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/foreleg_groom.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6162,7 +5921,6 @@
         "reach": 0.38
       },
       "id": "flying_insect.night_rest",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/night_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -6202,7 +5960,6 @@
         "tilt": 0.21
       },
       "id": "flying_insect.perch_idle",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/perch_idle.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6241,7 +5998,6 @@
         "stride": 0.59
       },
       "id": "flying_insect.bank_turn",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/bank_turn.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -6290,13 +6046,7 @@
         "stride": 1.18,
         "lift": 0.88
       },
-      "source": {
-        "url": "https://authors.library.caltech.edu/records/fgsdt-n4t54/files/1248955s3.mp4?download=1",
-        "title": "Muijres et al., escaping fly, supplementary movie 1248955s3",
-        "observation": "00:09.8–00:29.0, slowed recording. The fly changes from a steep body attitude to a shallower attitude, changes heading and rotates again as it departs. The paper identifies the two rotations as bank and counter-rotation."
-      },
       "id": "flying_insect.escape_bank_turn",
-      "provenance": "reference-informed",
       "sheet": "sheets/flying_insect/escape_bank_turn.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6325,7 +6075,6 @@
         "pitch": 1.37
       },
       "id": "flying_insect.flight_climb",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/flight_climb.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -6365,7 +6114,6 @@
         "pitch": 0.84
       },
       "id": "flying_insect.fly",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/fly.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6403,13 +6151,7 @@
         "lift": 0.82,
         "stride": 0.1
       },
-      "source": {
-        "url": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0034629#pone.0034629.s001",
-        "title": "PLOS ONE, Hummingbird hawkmoth proboscis movements, Video S1",
-        "observation": "00:00–00:08, the moth steadies its body repeatedly by the two artificial flowers despite continuous movement of the wings."
-      },
       "id": "flying_insect.hover",
-      "provenance": "reference-informed",
       "sheet": "sheets/flying_insect/hover.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6449,7 +6191,6 @@
         "pitch": 1.3
       },
       "id": "flying_insect.hover_retreat",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/hover_retreat.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -6489,7 +6230,6 @@
         "lift": 0.52
       },
       "id": "flying_insect.rush",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/rush.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -6529,7 +6269,6 @@
         "lift": 0.45
       },
       "id": "flying_insect.walk",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/walk.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -6568,7 +6307,6 @@
         "lift": 0.65
       },
       "id": "flying_insect.hit_tumble",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/hit_tumble.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6607,7 +6345,6 @@
         "reach": 0.91
       },
       "id": "flying_insect.upright_recover",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/upright_recover.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6646,7 +6383,6 @@
         "reach": 1.1
       },
       "id": "flying_insect.ground_brake",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/ground_brake.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6695,13 +6431,7 @@
         "pitch": 1.21,
         "reach": 0.81
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Butterfly_taking_off_in_slow_motion.webm",
-        "title": "Psycho Mato, Butterfly taking off in slow motion (CC BY-SA 2.0)",
-        "observation": "00:02–00:09, oblique view. The wings rise above the body before the butterfly leaves the leaf, then open and close as it gains height. The far-side tarsi are partly occluded."
-      },
       "id": "flying_insect.leaf_release_takeoff",
-      "provenance": "reference-informed",
       "sheet": "sheets/flying_insect/leaf_release_takeoff.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6730,7 +6460,6 @@
         "lift": 0.67
       },
       "id": "flying_insect.stem_land",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/stem_land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6769,7 +6498,6 @@
         "reach": 0.85
       },
       "id": "flying_insect.takeoff",
-      "provenance": "authored",
       "sheet": "sheets/flying_insect/takeoff.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6808,7 +6536,6 @@
         "reach": 0.96
       },
       "id": "glider.branch_dodge",
-      "provenance": "authored",
       "sheet": "sheets/glider/branch_dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -6847,7 +6574,6 @@
         "tilt": 0.93
       },
       "id": "glider.forepaw_swat",
-      "provenance": "authored",
       "sheet": "sheets/glider/forepaw_swat.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6886,7 +6612,6 @@
         "lift": 0.96
       },
       "id": "glider.wide_display",
-      "provenance": "authored",
       "sheet": "sheets/glider/wide_display.png",
       "frame_count": 8,
       "distinct_frames": 4,
@@ -6925,7 +6650,6 @@
         "pitch": 1.04
       },
       "id": "glider.drink",
-      "provenance": "authored",
       "sheet": "sheets/glider/drink.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -6964,7 +6688,6 @@
         "pitch": 0.69
       },
       "id": "glider.hold_and_nibble",
-      "provenance": "authored",
       "sheet": "sheets/glider/hold_and_nibble.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7003,7 +6726,6 @@
         "pitch": 0.91
       },
       "id": "glider.surface_lick",
-      "provenance": "authored",
       "sheet": "sheets/glider/surface_lick.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7042,7 +6764,6 @@
         "tilt": 0.27
       },
       "id": "glider.cling_idle",
-      "provenance": "authored",
       "sheet": "sheets/glider/cling_idle.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7081,7 +6802,6 @@
         "lift": 0.18
       },
       "id": "glider.curl_sleep",
-      "provenance": "authored",
       "sheet": "sheets/glider/curl_sleep.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -7120,7 +6840,6 @@
         "tilt": 0.51
       },
       "id": "glider.look_over_edge",
-      "provenance": "authored",
       "sheet": "sheets/glider/look_over_edge.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7159,7 +6878,6 @@
         "pitch": 0.81
       },
       "id": "glider.membrane_groom",
-      "provenance": "authored",
       "sheet": "sheets/glider/membrane_groom.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7198,7 +6916,6 @@
         "tilt": 1.35
       },
       "id": "glider.bank_turn",
-      "provenance": "authored",
       "sheet": "sheets/glider/bank_turn.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -7237,7 +6954,6 @@
         "lift": 0.73
       },
       "id": "glider.branch_bound",
-      "provenance": "authored",
       "sheet": "sheets/glider/branch_bound.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7277,7 +6993,6 @@
         "reach": 0.69
       },
       "id": "glider.branch_walk",
-      "provenance": "authored",
       "sheet": "sheets/glider/branch_walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7315,13 +7030,7 @@
         "reach": 1.25,
         "tilt": 0.52
       },
-      "source": {
-        "url": "https://www.open.edu/openlearn/mod/oucontent/view.php?id=18462&section=5.2",
-        "title": "The Open University, The similarities between colugos and flying squirrels",
-        "observation": "00:45–00:49, the flying squirrel extends all four limbs and holds the membrane open while crossing between trees."
-      },
       "id": "glider.glide",
-      "provenance": "reference-informed",
       "sheet": "sheets/glider/glide.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7360,7 +7069,6 @@
         "pitch": 1.37
       },
       "id": "glider.steep_descent",
-      "provenance": "authored",
       "sheet": "sheets/glider/steep_descent.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7399,7 +7107,6 @@
         "reach": 1.14
       },
       "id": "glider.trunk_climb",
-      "provenance": "authored",
       "sheet": "sheets/glider/trunk_climb.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7438,7 +7145,6 @@
         "reach": 0.64
       },
       "id": "glider.hit_recoil",
-      "provenance": "authored",
       "sheet": "sheets/glider/hit_recoil.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -7477,7 +7183,6 @@
         "lift": 0.82
       },
       "id": "glider.recover",
-      "provenance": "authored",
       "sheet": "sheets/glider/recover.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7516,7 +7221,6 @@
         "reach": 1.1
       },
       "id": "glider.slip_catch",
-      "provenance": "authored",
       "sheet": "sheets/glider/slip_catch.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7555,7 +7259,6 @@
         "lift": 0.59
       },
       "id": "glider.landing_release",
-      "provenance": "authored",
       "sheet": "sheets/glider/landing_release.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7593,13 +7296,7 @@
         "reach": 1.24,
         "lift": 0.85
       },
-      "source": {
-        "url": "https://www.open.edu/openlearn/mod/oucontent/view.php?id=18462&section=5.2",
-        "title": "The Open University, The similarities between colugos and flying squirrels",
-        "observation": "01:27–01:32, the colugo departs the branch folded and then visibly spreads the membrane in the air."
-      },
       "id": "glider.launch",
-      "provenance": "reference-informed",
       "sheet": "sheets/glider/launch.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7637,13 +7334,7 @@
         "reach": 1.33,
         "pitch": 1.22
       },
-      "source": {
-        "url": "https://www.open.edu/openlearn/mod/oucontent/view.php?id=18462&section=5.2",
-        "title": "The Open University, The similarities between colugos and flying squirrels",
-        "observation": "00:53–00:57, the squirrel rotates toward the trunk and settles onto the bark after the glide."
-      },
       "id": "glider.trunk_land",
-      "provenance": "reference-informed",
       "sheet": "sheets/glider/trunk_land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7683,7 +7374,6 @@
         "pitch": 1.06
       },
       "id": "hexapod.head_lunge",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/head_lunge.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7723,7 +7413,6 @@
         "tilt": 1.26
       },
       "id": "hexapod.skitter",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/skitter.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -7763,7 +7452,6 @@
         "tilt": 0.4
       },
       "id": "hexapod.warning_spread",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/warning_spread.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -7802,7 +7490,6 @@
         "reach": 0.84
       },
       "id": "hexapod.nibble",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/nibble.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7841,7 +7528,6 @@
         "reach": 1.16
       },
       "id": "hexapod.sip",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/sip.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7881,7 +7567,6 @@
         "lift": 0.54
       },
       "id": "hexapod.alert",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/alert.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -7921,7 +7606,6 @@
         "reach": 1.19
       },
       "id": "hexapod.antenna_scan",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/antenna_scan.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -7961,7 +7645,6 @@
         "reach": 1.38
       },
       "id": "hexapod.groom",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/groom.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8001,7 +7684,6 @@
       },
       "native_clip": "idle",
       "id": "hexapod.settled",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/settled.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8041,13 +7723,7 @@
         "pitch": 1.29,
         "reach": 1.32
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Alternating_Tripod_Gait_Formica_Upslope.webm",
-        "title": "Ant tripod gait on a 30-degree upslope with force traces",
-        "observation": "The three 30-degree upslope trials record front, middle, and rear contacts and forces during alternating-tripod climbing."
-      },
       "id": "hexapod.climb",
-      "provenance": "reference-informed",
       "sheet": "sheets/hexapod/climb.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8087,7 +7763,6 @@
         "reach": 1.08
       },
       "id": "hexapod.high_step",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/high_step.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8127,7 +7802,6 @@
         "tilt": 1.06
       },
       "id": "hexapod.pivot",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/pivot.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -8167,7 +7841,6 @@
         "pitch": 0.42
       },
       "id": "hexapod.reverse_crawl",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/reverse_crawl.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8207,7 +7880,6 @@
         "pitch": 0.33
       },
       "id": "hexapod.tetrapod_walk",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/tetrapod_walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8248,7 +7920,6 @@
       },
       "native_clip": "run",
       "id": "hexapod.tripod_run",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/tripod_run.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8288,13 +7959,7 @@
         "pitch": 0.3
       },
       "native_clip": "walk",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Alternating_Tripod_Gait.webm",
-        "title": "Ant alternating tripod gait with footfall traces",
-        "observation": "The film's contact traces identify two alternating support groups of three in the ant's stride."
-      },
       "id": "hexapod.tripod_walk",
-      "provenance": "reference-informed",
       "sheet": "sheets/hexapod/tripod_walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8334,7 +7999,6 @@
         "pitch": 0.25
       },
       "id": "hexapod.wave_crawl",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/wave_crawl.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8374,7 +8038,6 @@
         "tilt": 1.2
       },
       "id": "hexapod.stagger",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/stagger.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -8414,7 +8077,6 @@
         "tilt": 0.31
       },
       "id": "hexapod.startle",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/startle.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -8453,7 +8115,6 @@
         "pitch": 0.91
       },
       "id": "hexapod.topple",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/topple.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8493,7 +8154,6 @@
         "reach": 1.37
       },
       "id": "hexapod.rise",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/rise.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8533,7 +8193,6 @@
         "pitch": 0.37
       },
       "id": "hexapod.stop",
-      "provenance": "authored",
       "sheet": "sheets/hexapod/stop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8573,7 +8232,6 @@
         "reach": 1.34
       },
       "id": "hoofed_quadruped.charge",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/charge.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8613,7 +8271,6 @@
         "tilt": 1.46
       },
       "id": "hoofed_quadruped.evade",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/evade.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -8653,7 +8310,6 @@
         "pitch": 0.64
       },
       "id": "hoofed_quadruped.warning",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/warning.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -8692,7 +8348,6 @@
         "pitch": 1.51
       },
       "id": "hoofed_quadruped.drink",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/drink.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8731,7 +8386,6 @@
         "pitch": 1.33
       },
       "id": "hoofed_quadruped.graze",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/graze.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8770,7 +8424,6 @@
         "pitch": 0.56
       },
       "id": "hoofed_quadruped.couched_rest",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/couched_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -8810,7 +8463,6 @@
         "pitch": 0.38
       },
       "id": "hoofed_quadruped.head_shake",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/head_shake.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -8850,7 +8502,6 @@
         "pitch": 0.25
       },
       "id": "hoofed_quadruped.scan",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/scan.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8890,7 +8541,6 @@
       },
       "native_clip": "idle",
       "id": "hoofed_quadruped.standing",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/standing.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8930,7 +8580,6 @@
         "pitch": 0.31
       },
       "id": "hoofed_quadruped.backstep",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/backstep.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -8970,7 +8619,6 @@
         "pitch": 0.62
       },
       "id": "hoofed_quadruped.canter",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/canter.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9010,13 +8658,7 @@
         "pitch": 1.04
       },
       "native_clip": "run",
-      "source": {
-        "url": "https://vimeo.com/445462137",
-        "title": "MotionIsland Bull Run Animation",
-        "observation": "00:02–00:03 of the supplied outline version shows roughly two cycles, with staggered hind extension, staggered fore contacts, and the tail trailing the pelvis."
-      },
       "id": "hoofed_quadruped.gallop",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/gallop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9056,7 +8698,6 @@
         "pitch": 1.18
       },
       "id": "hoofed_quadruped.jump",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/jump.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9096,7 +8737,6 @@
         "tilt": 1.06
       },
       "id": "hoofed_quadruped.lateral_step",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/lateral_step.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9146,13 +8786,7 @@
         "pitch": 0.34,
         "tilt": 0.84
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:2011-05-26-Pferde-4-ok.ogv",
-        "title": "Playing Horses",
-        "observation": "00:23.0–00:25.0 shows the dark horse turning near the gate with short forefoot repositioning and a wider arc of the hindquarters."
-      },
       "id": "hoofed_quadruped.planted_turn",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/planted_turn.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9181,7 +8815,6 @@
         "reach": 0.91
       },
       "id": "hoofed_quadruped.step_over",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/step_over.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -9220,13 +8853,7 @@
         "lift": 0.86,
         "pitch": 0.48
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Trot_animated.webm",
-        "title": "Horse trotting side-on",
-        "observation": "00:00–00:01 shows opposing diagonal legs moving in pairs through the loop."
-      },
       "id": "hoofed_quadruped.trot",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/trot.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9266,13 +8893,7 @@
         "pitch": 0.48
       },
       "native_clip": "walk",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Stray_Cattle_in_Lutyens_Delhi.webm",
-        "title": "Cattle walking away from a traffic island",
-        "observation": "The source shows cattle leaving a roadside traffic island at a walk."
-      },
       "id": "hoofed_quadruped.walk",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9311,7 +8932,6 @@
         "pitch": 0.85
       },
       "id": "hoofed_quadruped.fall",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/fall.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9351,7 +8971,6 @@
         "tilt": 0.35
       },
       "id": "hoofed_quadruped.flinch",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/flinch.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -9391,7 +9010,6 @@
         "pitch": 1.33
       },
       "id": "hoofed_quadruped.trip",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/trip.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -9431,7 +9049,6 @@
         "pitch": 0.88
       },
       "id": "hoofed_quadruped.brake",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/brake.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9480,13 +9097,7 @@
         "lift": 0.74,
         "pitch": 0.53
       },
-      "source": {
-        "url": "https://www.sciencedirect.com/science/article/abs/pii/S0737080607800712",
-        "title": "Argue and Clayton, dressage-horse transition study",
-        "observation": "Figure 4 documents the non-lead hind joining lead-fore support before suspension and the opposite diagonal starting the trot."
-      },
       "id": "hoofed_quadruped.canter_to_trot",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/canter_to_trot.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9515,7 +9126,6 @@
         "pitch": 1.22
       },
       "id": "hoofed_quadruped.land",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9565,7 +9175,6 @@
         "pitch": 0.65
       },
       "id": "hoofed_quadruped.trot_to_canter_left",
-      "provenance": "authored",
       "sheet": "sheets/hoofed_quadruped/trot_to_canter_left.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9604,13 +9213,7 @@
         "lift": 0.89,
         "pitch": 0.65
       },
-      "source": {
-        "url": "https://www.sciencedirect.com/science/article/abs/pii/S0737080607800712",
-        "title": "Argue and Clayton, dressage-horse transition study",
-        "observation": "Figure 2 documents a right-lead departure from the left-hind/right-fore trot diagonal, with the left hind briefly alone before the new diagonal joins."
-      },
       "id": "hoofed_quadruped.trot_to_canter_right",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/trot_to_canter_right.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9649,13 +9252,7 @@
         "lift": 0.53,
         "pitch": 0.57
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:C1_Dressage....webm",
-        "title": "C1 Dressage, x JumpOverTheOxer",
-        "observation": "05:31.50–05:34.00 shows the slow approach, fore and hind hooves gathering close together, then a small fore adjustment before the salute."
-      },
       "id": "hoofed_quadruped.walk_halt",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/walk_halt.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9694,13 +9291,7 @@
         "lift": 0.62,
         "pitch": 0.49
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:C1_Dressage....webm",
-        "title": "C1 Dressage, x JumpOverTheOxer",
-        "observation": "05:35.83–05:37.26 shows a side-on departure from the salute halt, a fore hoof lifting first, and the hind feet stepping through."
-      },
       "id": "hoofed_quadruped.walk_start",
-      "provenance": "reference-informed",
       "sheet": "sheets/hoofed_quadruped/walk_start.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9730,7 +9321,6 @@
         "tilt": 1.48
       },
       "id": "hopper.dodge",
-      "provenance": "authored",
       "sheet": "sheets/hopper/dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -9770,7 +9360,6 @@
         "pitch": 0.9
       },
       "id": "hopper.shove",
-      "provenance": "authored",
       "sheet": "sheets/hopper/shove.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9810,7 +9399,6 @@
         "tilt": 0.25
       },
       "id": "hopper.warning",
-      "provenance": "authored",
       "sheet": "sheets/hopper/warning.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -9849,7 +9437,6 @@
         "pitch": 1.13
       },
       "id": "hopper.sip",
-      "provenance": "authored",
       "sheet": "sheets/hopper/sip.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -9888,7 +9475,6 @@
         "pitch": 0.77
       },
       "id": "hopper.tongue_feed",
-      "provenance": "authored",
       "sheet": "sheets/hopper/tongue_feed.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -9927,7 +9513,6 @@
         "lift": 0.22
       },
       "id": "hopper.flattened_rest",
-      "provenance": "authored",
       "sheet": "sheets/hopper/flattened_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -9967,7 +9552,6 @@
         "reach": 1.28
       },
       "id": "hopper.groom",
-      "provenance": "authored",
       "sheet": "sheets/hopper/groom.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10006,7 +9590,6 @@
         "tilt": 1.17
       },
       "id": "hopper.scan",
-      "provenance": "authored",
       "sheet": "sheets/hopper/scan.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10046,7 +9629,6 @@
       },
       "native_clip": "idle",
       "id": "hopper.squat",
-      "provenance": "authored",
       "sheet": "sheets/hopper/squat.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10086,7 +9668,6 @@
         "pitch": 0.85
       },
       "id": "hopper.bounds",
-      "provenance": "authored",
       "sheet": "sheets/hopper/bounds.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10126,7 +9707,6 @@
         "reach": 1.2
       },
       "id": "hopper.climb",
-      "provenance": "authored",
       "sheet": "sheets/hopper/climb.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10166,7 +9746,6 @@
         "pitch": 0.72
       },
       "id": "hopper.creep",
-      "provenance": "authored",
       "sheet": "sheets/hopper/creep.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10206,7 +9785,6 @@
         "pitch": 1.36
       },
       "id": "hopper.drop",
-      "provenance": "authored",
       "sheet": "sheets/hopper/drop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10245,13 +9823,7 @@
         "lift": 1.48,
         "pitch": 1.02
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Baby_frog_jumping.webm",
-        "title": "Baby frog jumping beside a wall",
-        "observation": "00:00–00:07 shows the frog repeatedly moving from a compact pose into short jumps alongside a wall."
-      },
       "id": "hopper.jump",
-      "provenance": "reference-informed",
       "sheet": "sheets/hopper/jump.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10291,7 +9863,6 @@
         "tilt": 1.51
       },
       "id": "hopper.lateral_hop",
-      "provenance": "authored",
       "sheet": "sheets/hopper/lateral_hop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10331,7 +9902,6 @@
         "tilt": 1.18
       },
       "id": "hopper.pivot",
-      "provenance": "authored",
       "sheet": "sheets/hopper/pivot.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10372,7 +9942,6 @@
       },
       "native_clip": "hop",
       "id": "hopper.short_hops",
-      "provenance": "authored",
       "sheet": "sheets/hopper/short_hops.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10411,7 +9980,6 @@
         "lift": 0.38
       },
       "id": "hopper.startle",
-      "provenance": "authored",
       "sheet": "sheets/hopper/startle.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10450,7 +10018,6 @@
         "tilt": 1.13
       },
       "id": "hopper.stumble",
-      "provenance": "authored",
       "sheet": "sheets/hopper/stumble.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10489,7 +10056,6 @@
         "pitch": 0.81
       },
       "id": "hopper.topple",
-      "provenance": "authored",
       "sheet": "sheets/hopper/topple.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10528,7 +10094,6 @@
         "pitch": 1.25
       },
       "id": "hopper.land",
-      "provenance": "authored",
       "sheet": "sheets/hopper/land.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10567,7 +10132,6 @@
         "pitch": 1.32
       },
       "id": "hopper.takeoff",
-      "provenance": "authored",
       "sheet": "sheets/hopper/takeoff.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10609,7 +10173,6 @@
         "reach": 1.48
       },
       "id": "paddler.beak_snap",
-      "provenance": "authored",
       "sheet": "sheets/paddler/beak_snap.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10651,7 +10214,6 @@
         "reach": 1.3
       },
       "id": "paddler.scull_back",
-      "provenance": "authored",
       "sheet": "sheets/paddler/scull_back.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10693,7 +10255,6 @@
         "reach": 0.52
       },
       "id": "paddler.shield_in",
-      "provenance": "authored",
       "sheet": "sheets/paddler/shield_in.png",
       "frame_count": 8,
       "distinct_frames": 4,
@@ -10735,7 +10296,6 @@
         "reach": 1.22
       },
       "id": "paddler.bottom_search",
-      "provenance": "authored",
       "sheet": "sheets/paddler/bottom_search.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10777,7 +10337,6 @@
         "reach": 0.75
       },
       "id": "paddler.feeding_reset",
-      "provenance": "authored",
       "sheet": "sheets/paddler/feeding_reset.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10819,7 +10378,6 @@
         "reach": 1.39
       },
       "id": "paddler.vegetation_bite",
-      "provenance": "authored",
       "sheet": "sheets/paddler/vegetation_bite.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10861,7 +10419,6 @@
         "reach": 0.62
       },
       "id": "paddler.bottom_rest",
-      "provenance": "authored",
       "sheet": "sheets/paddler/bottom_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -10903,7 +10460,6 @@
         "reach": 0.52
       },
       "id": "paddler.float_station",
-      "provenance": "authored",
       "sheet": "sheets/paddler/float_station.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -10945,7 +10501,6 @@
         "reach": 0.85
       },
       "id": "paddler.neck_scan",
-      "provenance": "authored",
       "sheet": "sheets/paddler/neck_scan.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -10987,7 +10542,6 @@
         "reach": 0.72
       },
       "id": "paddler.surface_breath",
-      "provenance": "authored",
       "sheet": "sheets/paddler/surface_breath.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11029,13 +10583,7 @@
         "reach": 1.2
       },
       "native_clip": "swim",
-      "source": {
-        "url": "https://videos.fisheries.noaa.gov/detail/videos/b-roll:-sea-turtles/video/4084488077001/b-roll:-green-sea-turtle",
-        "title": "B-Roll: Green Sea Turtle — NOAA Fisheries",
-        "observation": "00:23.00–00:26.63. In the green sea turtle close-up the front flippers sweep up and out, then down and back, while the shell stays comparatively level."
-      },
       "id": "paddler.flipper_stroke",
-      "provenance": "reference-informed",
       "sheet": "sheets/paddler/flipper_stroke.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11077,7 +10625,6 @@
         "reach": 1.5
       },
       "id": "paddler.paddle_turn_left",
-      "provenance": "authored",
       "sheet": "sheets/paddler/paddle_turn_left.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -11119,7 +10666,6 @@
         "reach": 1.5
       },
       "id": "paddler.paddle_turn_right",
-      "provenance": "authored",
       "sheet": "sheets/paddler/paddle_turn_right.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -11161,7 +10707,6 @@
         "reach": 0.8
       },
       "id": "paddler.quick_paddle",
-      "provenance": "authored",
       "sheet": "sheets/paddler/quick_paddle.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11203,7 +10748,6 @@
         "reach": 1.4
       },
       "id": "paddler.spread_glide",
-      "provenance": "authored",
       "sheet": "sheets/paddler/spread_glide.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11245,7 +10789,6 @@
         "reach": 1.27
       },
       "id": "paddler.roll_righting",
-      "provenance": "authored",
       "sheet": "sheets/paddler/roll_righting.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11287,7 +10830,6 @@
         "reach": 1.27
       },
       "id": "paddler.shell_roll",
-      "provenance": "authored",
       "sheet": "sheets/paddler/shell_roll.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11329,7 +10871,6 @@
         "reach": 0.69
       },
       "id": "paddler.withdraw_flinch",
-      "provenance": "authored",
       "sheet": "sheets/paddler/withdraw_flinch.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -11371,7 +10912,6 @@
         "reach": 1.68
       },
       "id": "paddler.drag_brake",
-      "provenance": "authored",
       "sheet": "sheets/paddler/drag_brake.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11413,7 +10953,6 @@
         "reach": 1.1
       },
       "id": "paddler.emerge_shallows",
-      "provenance": "authored",
       "sheet": "sheets/paddler/emerge_shallows.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11455,7 +10994,6 @@
         "reach": 1.19
       },
       "id": "paddler.push_below_surface",
-      "provenance": "authored",
       "sheet": "sheets/paddler/push_below_surface.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11497,7 +11035,6 @@
         "reach": 1.32
       },
       "id": "paddler.stroke_start",
-      "provenance": "authored",
       "sheet": "sheets/paddler/stroke_start.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11537,7 +11074,6 @@
         "tilt": 1.38
       },
       "id": "pawed_quadruped.dodge",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/dodge.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -11577,7 +11113,6 @@
         "pitch": 0.87
       },
       "id": "pawed_quadruped.lunge",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/lunge.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11617,7 +11152,6 @@
         "reach": 0.85
       },
       "id": "pawed_quadruped.warning",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/warning.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -11656,7 +11190,6 @@
         "reach": 0.61
       },
       "id": "pawed_quadruped.eat",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/eat.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11695,7 +11228,6 @@
         "reach": 0.86
       },
       "id": "pawed_quadruped.lap",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/lap.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11735,7 +11267,6 @@
         "reach": 0.96
       },
       "id": "pawed_quadruped.lie",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/lie.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -11775,7 +11306,6 @@
         "reach": 0.66
       },
       "id": "pawed_quadruped.listen",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/listen.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -11813,13 +11343,7 @@
         "pitch": 0.66,
         "lift": 0.35
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-        "title": "Behavior recording from the freely moving dog study",
-        "observation": "00:18–00:21 shows the dog seated with an upright chest and forelegs planted."
-      },
       "id": "pawed_quadruped.sit",
-      "provenance": "reference-informed",
       "sheet": "sheets/pawed_quadruped/sit.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11858,13 +11382,7 @@
         "pitch": 0.2
       },
       "native_clip": "idle",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-        "title": "Behavior recording from the freely moving dog study",
-        "observation": "00:23–00:27 shows the labeled standing pose on four paws with the head raised toward the handler."
-      },
       "id": "pawed_quadruped.standing",
-      "provenance": "reference-informed",
       "sheet": "sheets/pawed_quadruped/standing.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11904,7 +11422,6 @@
         "pitch": 0.18
       },
       "id": "pawed_quadruped.backward_walk",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/backward_walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11943,13 +11460,7 @@
         "lift": 0.84,
         "pitch": 0.72
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-        "title": "Behavior recording from the freely moving dog study",
-        "observation": "00:34–00:36 includes the labeled canter, with the forequarters lifting in a short bound."
-      },
       "id": "pawed_quadruped.canter",
-      "provenance": "reference-informed",
       "sheet": "sheets/pawed_quadruped/canter.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -11989,7 +11500,6 @@
         "reach": 1.57
       },
       "id": "pawed_quadruped.clamber",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/clamber.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12028,13 +11538,7 @@
         "lift": 1.25,
         "pitch": 1.25
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Dog_galloping_slow_motion.gif",
-        "title": "Muybridge slow-motion dog gallop",
-        "observation": "00:00–00:02 shows a gathered back, hind push, suspended extension, and the first forepaw reaching the ground."
-      },
       "id": "pawed_quadruped.gallop",
-      "provenance": "reference-informed",
       "sheet": "sheets/pawed_quadruped/gallop.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12074,7 +11578,6 @@
         "reach": 1.43
       },
       "id": "pawed_quadruped.pounce",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/pounce.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12114,7 +11617,6 @@
         "pitch": 0.82
       },
       "id": "pawed_quadruped.prowl",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/prowl.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12154,13 +11656,7 @@
         "pitch": 0.4
       },
       "native_clip": "run",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-        "title": "Behavior recording from the freely moving dog study",
-        "observation": "00:43–00:46 is the labeled trot pass, where the steps quicken and the body stays comparatively level."
-      },
       "id": "pawed_quadruped.trot",
-      "provenance": "reference-informed",
       "sheet": "sheets/pawed_quadruped/trot.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12200,13 +11696,7 @@
         "pitch": 0.36
       },
       "native_clip": "walk",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-        "title": "Behavior recording from the freely moving dog study",
-        "observation": "00:39–00:41 shows the dog walking on lead with a level back and low paw pickups."
-      },
       "id": "pawed_quadruped.walk",
-      "provenance": "reference-informed",
       "sheet": "sheets/pawed_quadruped/walk.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12245,7 +11735,6 @@
         "pitch": 1.02
       },
       "id": "pawed_quadruped.fall",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/fall.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12285,7 +11774,6 @@
         "tilt": 0.62
       },
       "id": "pawed_quadruped.recoil",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/recoil.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12325,7 +11813,6 @@
         "tilt": 0.34
       },
       "id": "pawed_quadruped.startle",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/startle.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12365,7 +11852,6 @@
         "pitch": 0.62
       },
       "id": "pawed_quadruped.brake",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/brake.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12404,7 +11890,6 @@
         "reach": 0.94
       },
       "id": "pawed_quadruped.rise",
-      "provenance": "authored",
       "sheet": "sheets/pawed_quadruped/rise.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12446,7 +11931,6 @@
         "reach": 1.55
       },
       "id": "radial.arm_flick",
-      "provenance": "authored",
       "sheet": "sheets/radial/arm_flick.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12488,7 +11972,6 @@
         "reach": 1.72
       },
       "id": "radial.rim_expand_display",
-      "provenance": "authored",
       "sheet": "sheets/radial/rim_expand_display.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12530,7 +12013,6 @@
         "reach": 1.27
       },
       "id": "radial.snap_contract_retreat",
-      "provenance": "authored",
       "sheet": "sheets/radial/snap_contract_retreat.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12572,7 +12054,6 @@
         "reach": 1.45
       },
       "id": "radial.gather_to_center",
-      "provenance": "authored",
       "sheet": "sheets/radial/gather_to_center.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12614,7 +12095,6 @@
         "reach": 1.28
       },
       "id": "radial.prey_orient",
-      "provenance": "authored",
       "sheet": "sheets/radial/prey_orient.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12656,7 +12136,6 @@
         "reach": 1.05
       },
       "id": "radial.release_after_feed",
-      "provenance": "authored",
       "sheet": "sheets/radial/release_after_feed.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12698,7 +12177,6 @@
         "reach": 0.77
       },
       "id": "radial.asymmetric_balance",
-      "provenance": "authored",
       "sheet": "sheets/radial/asymmetric_balance.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12740,7 +12218,6 @@
         "reach": 0.58
       },
       "id": "radial.relaxed_disc",
-      "provenance": "authored",
       "sheet": "sheets/radial/relaxed_disc.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12782,7 +12259,6 @@
         "reach": 0.67
       },
       "id": "radial.rim_flutter",
-      "provenance": "authored",
       "sheet": "sheets/radial/rim_flutter.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12824,7 +12300,6 @@
         "reach": 1.02
       },
       "id": "radial.sector_probe",
-      "provenance": "authored",
       "sheet": "sheets/radial/sector_probe.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12865,13 +12340,7 @@
         "tilt": 0.78,
         "reach": 1.1
       },
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Aurelia_labiata_swimming.webm",
-        "title": "Aurelia labiata swimming — Eric Polk",
-        "observation": "00:04.80–00:09.60. The right-hand jelly alternates between a folded rim and a more open dome, with the oral arms trailing the change."
-      },
       "id": "radial.bell_pulse",
-      "provenance": "reference-informed",
       "sheet": "sheets/radial/bell_pulse.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12913,7 +12382,6 @@
         "reach": 1.08
       },
       "id": "radial.left_rim_steer",
-      "provenance": "authored",
       "sheet": "sheets/radial/left_rim_steer.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -12955,7 +12423,6 @@
         "reach": 0.84
       },
       "id": "radial.open_drift",
-      "provenance": "authored",
       "sheet": "sheets/radial/open_drift.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -12997,7 +12464,6 @@
         "reach": 1.2
       },
       "id": "radial.rapid_pulse",
-      "provenance": "authored",
       "sheet": "sheets/radial/rapid_pulse.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13039,7 +12505,6 @@
         "reach": 1.08
       },
       "id": "radial.right_rim_steer",
-      "provenance": "authored",
       "sheet": "sheets/radial/right_rim_steer.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13081,7 +12546,6 @@
         "reach": 0.92
       },
       "id": "radial.local_rim_retract",
-      "provenance": "authored",
       "sheet": "sheets/radial/local_rim_retract.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13123,7 +12587,6 @@
         "reach": 1.14
       },
       "id": "radial.reopen_upright",
-      "provenance": "authored",
       "sheet": "sheets/radial/reopen_upright.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13165,7 +12628,6 @@
         "reach": 0.63
       },
       "id": "radial.slack_sink",
-      "provenance": "authored",
       "sheet": "sheets/radial/slack_sink.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13207,7 +12669,6 @@
         "reach": 1.23
       },
       "id": "radial.first_pulse",
-      "provenance": "authored",
       "sheet": "sheets/radial/first_pulse.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13249,7 +12710,6 @@
         "reach": 0.88
       },
       "id": "radial.pulse_fade",
-      "provenance": "authored",
       "sheet": "sheets/radial/pulse_fade.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13291,7 +12751,6 @@
         "reach": 1.13
       },
       "id": "radial.release_substrate",
-      "provenance": "authored",
       "sheet": "sheets/radial/release_substrate.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13333,7 +12792,6 @@
         "reach": 1.3
       },
       "id": "radial.settle_to_perch",
-      "provenance": "authored",
       "sheet": "sheets/radial/settle_to_perch.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13375,7 +12833,6 @@
         "reach": 1.62
       },
       "id": "serpentine.coil_strike",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/coil_strike.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13417,7 +12874,6 @@
         "reach": 0.96
       },
       "id": "serpentine.rearward_withdrawal",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/rearward_withdrawal.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13459,7 +12915,6 @@
         "reach": 0.97
       },
       "id": "serpentine.s_curve_warning",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/s_curve_warning.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -13501,7 +12956,6 @@
         "reach": 1.4
       },
       "id": "serpentine.forward_snap_feed",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/forward_snap_feed.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13543,7 +12997,6 @@
         "reach": 1.18
       },
       "id": "serpentine.scent_search",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/scent_search.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13585,7 +13038,6 @@
         "reach": 0.78
       },
       "id": "serpentine.swallow_wave",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/swallow_wave.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13627,7 +13079,6 @@
         "reach": 0.63
       },
       "id": "serpentine.coiled_breath",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/coiled_breath.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13669,7 +13120,6 @@
         "reach": 0.68
       },
       "id": "serpentine.gape_ventilation",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/gape_ventilation.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13711,7 +13161,6 @@
         "reach": 0.58
       },
       "id": "serpentine.loose_coil_rest",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/loose_coil_rest.png",
       "frame_count": 8,
       "distinct_frames": 5,
@@ -13753,7 +13202,6 @@
         "reach": 1.08
       },
       "id": "serpentine.raised_head_scan",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/raised_head_scan.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13796,7 +13244,6 @@
       },
       "native_clip": "crawl",
       "id": "serpentine.bottom_slither",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/bottom_slither.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13838,13 +13285,7 @@
         "reach": 1.0
       },
       "native_clip": "swim",
-      "source": {
-        "url": "https://commons.wikimedia.org/wiki/File:Yellowmargin_Moray_Eel_at_Kealakekua_.webm",
-        "title": "Yellowmargin moray eel at Kealakekua — Deepmarinescenes",
-        "observation": "00:32–00:40. As the eel clears the coral, consecutive S bends along the visible body follow the head around the reef."
-      },
       "id": "serpentine.eel_cruise",
-      "provenance": "reference-informed",
       "sheet": "sheets/serpentine/eel_cruise.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13886,7 +13327,6 @@
         "reach": 1.15
       },
       "id": "serpentine.escape_wave",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/escape_wave.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -13928,7 +13368,6 @@
         "reach": 1.09
       },
       "id": "serpentine.head_turn_left",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/head_turn_left.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -13970,7 +13409,6 @@
         "reach": 1.09
       },
       "id": "serpentine.head_turn_right",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/head_turn_right.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -14012,7 +13450,6 @@
         "reach": 0.83
       },
       "id": "serpentine.neck_recoil",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/neck_recoil.png",
       "frame_count": 8,
       "distinct_frames": 7,
@@ -14054,7 +13491,6 @@
         "reach": 0.97
       },
       "id": "serpentine.raise_from_rest",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/raise_from_rest.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -14096,7 +13532,6 @@
         "reach": 0.76
       },
       "id": "serpentine.uncoil_collapse",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/uncoil_collapse.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -14138,7 +13573,6 @@
         "reach": 1.14
       },
       "id": "serpentine.launch_from_coil",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/launch_from_coil.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -14180,7 +13614,6 @@
         "reach": 1.16
       },
       "id": "serpentine.leave_substrate",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/leave_substrate.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -14222,7 +13655,6 @@
         "reach": 0.93
       },
       "id": "serpentine.settle_to_substrate",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/settle_to_substrate.png",
       "frame_count": 8,
       "distinct_frames": 8,
@@ -14264,7 +13696,6 @@
         "reach": 0.8
       },
       "id": "serpentine.stop_into_coil",
-      "provenance": "authored",
       "sheet": "sheets/serpentine/stop_into_coil.png",
       "frame_count": 8,
       "distinct_frames": 8,

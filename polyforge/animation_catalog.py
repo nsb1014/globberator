@@ -4,7 +4,6 @@ import json
 import math
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
 ARCHETYPES = (
     "biped", "hoofed_quadruped", "pawed_quadruped", "hopper", "hexapod",
@@ -66,15 +65,9 @@ def load_catalog(root=None):
             native = item.get("native_clip")
             if native is not None and (not isinstance(native, str) or not SLUG.fullmatch(native)):
                 raise ValueError(f"{key}: invalid native clip")
-            source = item.get("source")
-            if source is not None:
-                if not isinstance(source, dict) or any(
-                    not isinstance(source.get(k), str) or not source[k].strip()
-                    for k in ("url", "title", "observation")
-                ):
-                    raise ValueError(f"{key}: source requires URL, title and observation")
-                url = urlsplit(source["url"])
-                if url.scheme not in ("http", "https") or not url.netloc:
-                    raise ValueError(f"{key}: source must be a public HTTP(S) URL")
-            entries[key] = {**item, "id": key, "provenance": "reference-informed" if source else "authored"}
+            if "source" in item:
+                # Every study is original. Third-party footage would need a license
+                # this project does not hold, so describe the motion in the notes.
+                raise ValueError(f"{key}: external media sources are not accepted; describe the motion in notes")
+            entries[key] = {**item, "id": key}
     return sorted(entries.values(), key=lambda entry: (ARCHETYPES.index(entry["archetype"]), entry["action"]))

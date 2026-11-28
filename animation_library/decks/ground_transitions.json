@@ -39,12 +39,7 @@
       "Right fore contact",
       "Canter suspension"
     ],
-    "style": {"stride": 1.04, "lift": 0.89, "pitch": 0.65},
-    "source": {
-      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0737080607800712",
-      "title": "Argue and Clayton, dressage-horse transition study",
-      "observation": "Figure 2 documents a right-lead departure from the left-hind/right-fore trot diagonal, with the left hind briefly alone before the new diagonal joins."
-    }
+    "style": {"stride": 1.04, "lift": 0.89, "pitch": 0.65}
   },
   {
     "archetype": "hoofed_quadruped",
@@ -65,12 +60,7 @@
       "Opposite diagonal",
       "Trot established"
     ],
-    "style": {"stride": 0.91, "lift": 0.74, "pitch": 0.53},
-    "source": {
-      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0737080607800712",
-      "title": "Argue and Clayton, dressage-horse transition study",
-      "observation": "Figure 4 documents the non-lead hind joining lead-fore support before suspension and the opposite diagonal starting the trot."
-    }
+    "style": {"stride": 0.91, "lift": 0.74, "pitch": 0.53}
   },
   {
     "archetype": "hoofed_quadruped",
@@ -91,12 +81,7 @@
       "Next fore plants",
       "Four-beat walk"
     ],
-    "style": {"stride": 0.81, "lift": 0.62, "pitch": 0.49},
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:C1_Dressage....webm",
-      "title": "C1 Dressage, x JumpOverTheOxer",
-      "observation": "05:35.83–05:37.26 shows a side-on departure from the salute halt, a fore hoof lifting first, and the hind feet stepping through."
-    }
+    "style": {"stride": 0.81, "lift": 0.62, "pitch": 0.49}
   },
   {
     "archetype": "hoofed_quadruped",
@@ -117,12 +102,7 @@
       "Neck settles",
       "Square halt"
     ],
-    "style": {"stride": 0.74, "lift": 0.53, "pitch": 0.57},
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:C1_Dressage....webm",
-      "title": "C1 Dressage, x JumpOverTheOxer",
-      "observation": "05:31.50–05:34.00 shows the slow approach, fore and hind hooves gathering close together, then a small fore adjustment before the salute."
-    }
+    "style": {"stride": 0.74, "lift": 0.53, "pitch": 0.57}
   },
   {
     "archetype": "hoofed_quadruped",
@@ -143,11 +123,6 @@
       "Square up",
       "New heading"
     ],
-    "style": {"stride": 0.58, "lift": 0.58, "pitch": 0.34, "tilt": 0.84},
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:2011-05-26-Pferde-4-ok.ogv",
-      "title": "Playing Horses",
-      "observation": "00:23.0–00:25.0 shows the dark horse turning near the gate with short forefoot repositioning and a wider arc of the hindquarters."
-    }
+    "style": {"stride": 0.58, "lift": 0.58, "pitch": 0.34, "tilt": 0.84}
   }
 ]

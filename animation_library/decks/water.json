@@ -15,12 +15,7 @@
       "tilt": 0.35,
       "reach": 1.0
     },
-    "native_clip": "swim",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Atlantic_bluefin_tuna_(Thunnus_thynnus).webm",
-      "title": "Atlantic bluefin tuna (Thunnus thynnus) — Justin Pater",
-      "observation": "00:15–00:21. On the lateral passes the anterior body keeps a steady profile while the thin tail stock and tail change shape behind it."
-    }
+    "native_clip": "swim"
   },
   {
     "archetype": "fish",
@@ -429,11 +424,6 @@
       "pitch": 1.55,
       "tilt": 0.35,
       "reach": 1.1
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:053_Pod_of_Spinner_dolphins_swimming_in_the_Indian_ocean_Video_by_Giles_Laurent.webm",
-      "title": "Pod of spinner dolphins swimming in the Indian Ocean — Giles Laurent",
-      "observation": "00:13.00–00:16.08. Individual dolphins repeatedly break the surface and head back down, leaving short wakes while continuing forward. The side-on arc is inferred from this overhead view."
     }
   },
   {
@@ -775,12 +765,7 @@
       "tilt": 0.4,
       "reach": 1.2
     },
-    "native_clip": "swim",
-    "source": {
-      "url": "https://videos.fisheries.noaa.gov/detail/videos/b-roll:-sea-turtles/video/4084488077001/b-roll:-green-sea-turtle",
-      "title": "B-Roll: Green Sea Turtle — NOAA Fisheries",
-      "observation": "00:23.00–00:26.63. In the green sea turtle close-up the front flippers sweep up and out, then down and back, while the shell stays comparatively level."
-    }
+    "native_clip": "swim"
   },
   {
     "archetype": "paddler",
@@ -1155,12 +1140,7 @@
       "tilt": 1.1,
       "reach": 1.0
     },
-    "native_clip": "swim",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Yellowmargin_Moray_Eel_at_Kealakekua_.webm",
-      "title": "Yellowmargin moray eel at Kealakekua — Deepmarinescenes",
-      "observation": "00:32–00:40. As the eel clears the coral, consecutive S bends along the visible body follow the head around the reef."
-    }
+    "native_clip": "swim"
   },
   {
     "archetype": "serpentine",
@@ -1535,11 +1515,6 @@
       "pitch": 0.6,
       "tilt": 0.78,
       "reach": 1.1
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Aurelia_labiata_swimming.webm",
-      "title": "Aurelia labiata swimming — Eric Polk",
-      "observation": "00:04.80–00:09.60. The right-hand jelly alternates between a folded rim and a more open dome, with the oral arms trailing the change."
     }
   },
   {

@@ -12,12 +12,7 @@
       "stride": 1.0,
       "lift": 0.75
     },
-    "native_clip": "walk",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Reflex-Control-of-Robotic-Gait-Using-Human-Walking-Data-pone.0109959.s005.ogv",
-      "title": "Human walking with ground-contact recordings",
-      "observation": "00:05–00:15 shows heel-first contact, a brief overlap of support, and trailing toe-off beside the recorded traces."
-    }
+    "native_clip": "walk"
   },
   {
     "archetype": "biped",
@@ -33,12 +28,7 @@
       "lift": 1.0,
       "pitch": 0.85
     },
-    "native_clip": "run",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Effect-of-Running-Speed-and-Leg-Prostheses-on-Mediolateral-Foot-Placement-and-Its-Variability-pone.0115637.s003.ogv",
-      "title": "Able-bodied participant running at 3 m/s",
-      "observation": "00:00–00:09 shows alternating support, a lifted rear heel, and bent arms held close to the torso."
-    }
+    "native_clip": "run"
   },
   {
     "archetype": "biped",
@@ -345,12 +335,7 @@
       "lift": 0.66,
       "pitch": 0.48
     },
-    "native_clip": "walk",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Stray_Cattle_in_Lutyens_Delhi.webm",
-      "title": "Cattle walking away from a traffic island",
-      "observation": "The source shows cattle leaving a roadside traffic island at a walk."
-    }
+    "native_clip": "walk"
   },
   {
     "archetype": "hoofed_quadruped",
@@ -365,11 +350,6 @@
       "stride": 1.08,
       "lift": 0.86,
       "pitch": 0.48
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Trot_animated.webm",
-      "title": "Horse trotting side-on",
-      "observation": "00:00–00:01 shows opposing diagonal legs moving in pairs through the loop."
     }
   },
   {
@@ -401,12 +381,7 @@
       "lift": 1.15,
       "pitch": 1.04
     },
-    "native_clip": "run",
-    "source": {
-      "url": "https://vimeo.com/445462137",
-      "title": "MotionIsland Bull Run Animation",
-      "observation": "00:02–00:03 of the supplied outline version shows roughly two cycles, with staggered hind extension, staggered fore contacts, and the tail trailing the pelvis."
-    }
+    "native_clip": "run"
   },
   {
     "archetype": "hoofed_quadruped",
@@ -686,12 +661,7 @@
       "lift": 0.57,
       "pitch": 0.36
     },
-    "native_clip": "walk",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-      "title": "Behavior recording from the freely moving dog study",
-      "observation": "00:39–00:41 shows the dog walking on lead with a level back and low paw pickups."
-    }
+    "native_clip": "walk"
   },
   {
     "archetype": "pawed_quadruped",
@@ -707,12 +677,7 @@
       "lift": 0.76,
       "pitch": 0.4
     },
-    "native_clip": "run",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-      "title": "Behavior recording from the freely moving dog study",
-      "observation": "00:43–00:46 is the labeled trot pass, where the steps quicken and the body stays comparatively level."
-    }
+    "native_clip": "run"
   },
   {
     "archetype": "pawed_quadruped",
@@ -727,11 +692,6 @@
       "stride": 1.03,
       "lift": 0.84,
       "pitch": 0.72
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-      "title": "Behavior recording from the freely moving dog study",
-      "observation": "00:34–00:36 includes the labeled canter, with the forequarters lifting in a short bound."
     }
   },
   {
@@ -747,11 +707,6 @@
       "stride": 1.6,
       "lift": 1.25,
       "pitch": 1.25
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Dog_galloping_slow_motion.gif",
-      "title": "Muybridge slow-motion dog gallop",
-      "observation": "00:00–00:02 shows a gathered back, hind push, suspended extension, and the first forepaw reaching the ground."
     }
   },
   {
@@ -827,12 +782,7 @@
       "tilt": 0.22,
       "pitch": 0.2
     },
-    "native_clip": "idle",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-      "title": "Behavior recording from the freely moving dog study",
-      "observation": "00:23–00:27 shows the labeled standing pose on four paws with the head raised toward the handler."
-    }
+    "native_clip": "idle"
   },
   {
     "archetype": "pawed_quadruped",
@@ -846,11 +796,6 @@
     "style": {
       "pitch": 0.66,
       "lift": 0.35
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Identification-of-Behaviour-in-Freely-Moving-Dogs-(Canis-familiaris)-Using-Inertial-Sensors-pone.0077814.s009.ogv",
-      "title": "Behavior recording from the freely moving dog study",
-      "observation": "00:18–00:21 shows the dog seated with an upright chest and forelegs planted."
     }
   },
   {
@@ -1133,11 +1078,6 @@
       "stride": 1.21,
       "lift": 1.48,
       "pitch": 1.02
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Baby_frog_jumping.webm",
-      "title": "Baby frog jumping beside a wall",
-      "observation": "00:00–00:07 shows the frog repeatedly moving from a compact pose into short jumps alongside a wall."
     }
   },
   {
@@ -1370,12 +1310,7 @@
       "lift": 0.74,
       "pitch": 0.3
     },
-    "native_clip": "walk",
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Alternating_Tripod_Gait.webm",
-      "title": "Ant alternating tripod gait with footfall traces",
-      "observation": "The film's contact traces identify two alternating support groups of three in the ant's stride."
-    }
+    "native_clip": "walk"
   },
   {
     "archetype": "hexapod",
@@ -1421,11 +1356,6 @@
       "lift": 0.91,
       "pitch": 1.29,
       "reach": 1.32
-    },
-    "source": {
-      "url": "https://commons.wikimedia.org/wiki/File:Alternating_Tripod_Gait_Formica_Upslope.webm",
-      "title": "Ant tripod gait on a 30-degree upslope with force traces",
-      "observation": "The three 30-degree upslope trials record front, middle, and rear contacts and forces during alternating-tripod climbing."
     }
   },
   {

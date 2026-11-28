@@ -8,8 +8,8 @@ templates. Build real creatures from the part library and the animation library.
 """
 from copy import deepcopy
 
-from polyforge import ops
-from polyforge import recipe as R
+from globberator import ops
+from globberator import recipe as R
 
 
 def _spine(count, length, y, radius, end=.75, rise=0.0):

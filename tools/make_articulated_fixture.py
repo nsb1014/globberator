@@ -13,7 +13,7 @@ from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from polyforge import baker, builder, export, kit, recipe, runtime_motion
+from globberator import baker, builder, export, kit, recipe, runtime_motion
 
 
 class ArticulatedBuilder(builder.Builder):

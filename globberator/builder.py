@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
 
-from . import catalog, finish, kit
+from . import catalog, file_format, finish, kit
 from . import recipe as R
 from .spine import Spine, up_of, RIGHT, BACK
 
@@ -827,9 +827,9 @@ class Builder:
                   "bones": len(self.names), "legs": len(legs), "arms": sum(1 for l in self.limbs if l["role"] == "arm"),
                   "parts": len(self.parts_rig) + int(self.core is not None), "clearance": round(self.body_bottom(self.spine), 3),
                   "height": round(max(v.z for v in sv), 3), "length": round(max(v.y for v in sv) - min(v.y for v in sv), 3)}
-        arm["polyforge_recipe"] = json.dumps(rc)
-        arm["polyforge_rig"] = json.dumps(rig)
-        arm["polyforge_report"] = json.dumps(report)
+        arm[file_format.ARMATURE_RECIPE] = json.dumps(rc)
+        arm[file_format.ARMATURE_RIG] = json.dumps(rig)
+        arm[file_format.ARMATURE_REPORT] = json.dumps(report)
         return {"armature": arm, "skin": skin, "parts": parts_ob, "rig": rig, "report": report, "recipe": rc}
 
     def details_object(self, col, name):

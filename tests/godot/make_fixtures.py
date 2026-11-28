@@ -7,7 +7,7 @@ import bpy
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from polyforge import builder, character, export, runtime_motion
+from globberator import builder, character, export, runtime_motion
 from tests import rigs as test_rigs
 
 

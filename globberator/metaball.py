@@ -8,7 +8,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from . import catalog, finish, kit
+from . import catalog, file_format, finish, kit
 from .builder import Builder, frame
 from .solid import SolidBuilder
 from .spine import up_of
@@ -295,7 +295,7 @@ class MetaballBuilder(SolidBuilder):
                 self.warnings.append("metaball skin has disconnected, bridged or open topology: %s" % topology)
             if report["triangles"] > self.triangle_budget:
                 self.warnings.append("triangle budget exceeded (%d of %d)" % (report["triangles"], self.triangle_budget))
-        result["armature"]["polyforge_report"] = json.dumps(report)
+        result["armature"][file_format.ARMATURE_REPORT] = json.dumps(report)
         return result
 
     def skin_weights(self, skin):

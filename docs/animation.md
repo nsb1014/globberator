@@ -7,7 +7,7 @@ Every creature animates procedurally from its rig. There are three ways to use t
 
 ## Procedural motion
 
-`polyforge/animator.py` plans footprints for 0 to 8 or more legs:
+`globberator/animator.py` plans footprints for 0 to 8 or more legs:
 - **Legs:** FABRIK IK, with standing clearance chosen from leg reach and stride. The torso is posed first, then the limbs.
 - **Body:** spine, neck and tail motion, plus part behaviors: eyes look and blink, jaws open, ears flop, wings flap. The legless gait keeps spine undulation.
 - **Arms:** arm swing follows the nearest leg on the same side.
@@ -23,7 +23,7 @@ Which clips a creature gets depends on its rig and its recipe's `locomotion` pro
 | `axial_vertical`, `axial_lateral`, and `paddling` with paddles | `swim` (with metaball construction, also `swim_turn`) |
 | `flight` with wings or flapping parts | `fly`, `glide` (with metaball construction, also the fly and glide transitions) |
 
-`polyforge/baker.py` bakes each clip to an action on its own NLA track, so every exporter carries all clips. Walk clips are baked in place, and the build report records root travel.
+`globberator/baker.py` bakes each clip to an action on its own NLA track, so every exporter carries all clips. Walk clips are baked in place, and the build report records root travel.
 
 ```sh
 python3 pf.py animate RECIPE --review REVIEW.json --clip walk --out walk.mp4    # also --view, --seconds, --inplace

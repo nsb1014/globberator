@@ -280,7 +280,7 @@ class Run:
 
 
 def one_shot(args):
-    from polyforge.character_brief import validate
+    from globberator.character_brief import validate
 
     image = Path(args.image).resolve()
     with Image.open(image) as source:

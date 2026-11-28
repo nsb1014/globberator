@@ -54,7 +54,7 @@ apply to that motion, such as a stance-foot check for flight.
 
 ## Add a native binding
 
-1. Implement the action in [animator.py](../polyforge/animator.py). Return its
+1. Implement the action in [animator.py](../globberator/animator.py). Return its
    clip name from `available_clips(rig)` for supported rigs and add any new
    implementation-level requirement to `MOTION_CAPABILITIES`. Test it on the
    intended anatomy and preview for contact drift and deformation.
@@ -72,7 +72,7 @@ duration, stylization, and pose labels.
 ## Original studies and regeneration
 
 Deck JSON files define the entries, durations, and authored phase overrides.
-[animation_studies.py](../polyforge/animation_studies.py) defines the standard
+[animation_studies.py](../globberator/animation_studies.py) defines the standard
 phase labels and pose geometry. Every entry is an
 original authored study. Its poses are generated from parametric body plans and
 general motion principles such as footfall order, stroke phase, and body waves.

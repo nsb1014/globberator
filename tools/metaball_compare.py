@@ -15,9 +15,9 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from polyforge import asset_validation, baker, builder, export, render
+from globberator import asset_validation, baker, builder, export, render
 from tests import rigs as test_rigs
-from polyforge.animator import available_clips
+from globberator.animator import available_clips
 
 
 PILOTS = {

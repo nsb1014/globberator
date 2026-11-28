@@ -4,8 +4,6 @@ A Spore-style creature builder that runs inside Blender. You assemble a creature
 
 ![Part library](preview/parts.png)
 
-The Python package is named `polyforge`. It will be renamed `globberator` in a later release.
-
 ## Install
 
 **Blender editor.** Requires Blender 4.2 or later, with SciPy available to Blender's Python.
@@ -75,8 +73,8 @@ The repository has no example creatures. Build each one from the part library an
 
 | Path | What it is |
 | --- | --- |
-| `polyforge/` | The Blender add-on: sculpt kit, parts, recipe, builder, animator, baker, export, render, UI, CLI |
-| `polyforge/data/` | Read-only package data: the measured part spec and part comparisons |
+| `globberator/` | The Blender add-on: sculpt kit, parts, recipe, builder, animator, baker, export, render, UI, CLI |
+| `globberator/data/` | Read-only package data: the measured part spec and part comparisons |
 | `animation_library/` | Original pose sheets, decks and manifest for 15 body plans |
 | `godot/` | Runtime motion controller for Godot 4 |
 | `ai/` | Image-to-recipe loop, numeric fitting and benchmarks |

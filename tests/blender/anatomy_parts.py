@@ -17,8 +17,8 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from polyforge import builder, catalog, export, finish, recipe
-from polyforge.animator import Animator, write_pose
+from globberator import builder, catalog, export, finish, recipe
+from globberator.animator import Animator, write_pose
 
 
 def region_mesh(vertices, faces, components):

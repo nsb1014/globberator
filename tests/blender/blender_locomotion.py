@@ -10,8 +10,8 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from polyforge import baker, builder, export, recipe
-from polyforge.animator import Animator, LEGACY_CLIPS
+from globberator import baker, builder, export, recipe
+from globberator.animator import Animator, LEGACY_CLIPS
 
 
 def reset():

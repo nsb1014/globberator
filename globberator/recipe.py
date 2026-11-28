@@ -8,10 +8,10 @@ and reports each change as a warning, so the AI loop can learn from it.
 """
 import json
 
-from . import catalog, placement
+from . import catalog, file_format, placement
 from .spine import Spine
 
-FORMAT = "polyforge.recipe"
+FORMAT = file_format.RECIPE_FORMAT
 VERSION = 2
 LIMITS = {
     "vertebrae": [2, 16], "spine_y": [0.0, 8.0], "spine_z": [-8.0, 8.0], "radius": [0.04, 2.5],

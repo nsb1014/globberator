@@ -22,8 +22,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from make_articulated_fixture import ArticulatedBuilder
 
-from polyforge import builder, finish, kit, recipe, render
-from polyforge.animator import Animator, write_pose
+from globberator import builder, finish, kit, recipe, render
+from globberator.animator import Animator, write_pose
 
 
 class SweptBuilder(ArticulatedBuilder):

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import bpy
 
-from . import baker, deformation, export
+from . import baker, deformation, export, file_format
 from .animator import GROUND_CLIPS, MOTION_CAPABILITIES, Animator
 from .character import _verify_glb
 
@@ -16,7 +16,7 @@ def completed_blend(path):
     """Load one completed Globberator creature, preserving its rig and mesh data."""
     bpy.ops.wm.open_mainfile(filepath=str(Path(path).resolve()), load_ui=False, use_scripts=False)
     scene = bpy.context.scene
-    rigs = [obj for obj in scene.objects if obj.type == "ARMATURE" and "polyforge_rig" in obj]
+    rigs = [obj for obj in scene.objects if obj.type == "ARMATURE" and file_format.ARMATURE_RIG in obj]
     if len(rigs) != 1:
         raise ValueError("Expected one completed Globberator armature in the Blender file")
     arm = rigs[0]
@@ -30,8 +30,8 @@ def completed_blend(path):
     skin = next((obj for obj in meshes if obj.name.endswith("_skin")), meshes[0])
     return {
         "armature": arm, "skin": skin, "parts": next((obj for obj in meshes if obj != skin), None),
-        "rig": rig, "recipe": json.loads(arm.get("polyforge_recipe", "{}")),
-        "report": json.loads(arm.get("polyforge_report", "{}")),
+        "rig": rig, "recipe": json.loads(arm.get(file_format.ARMATURE_RECIPE, "{}")),
+        "report": json.loads(arm.get(file_format.ARMATURE_REPORT, "{}")),
     }
 
 

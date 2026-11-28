@@ -1,4 +1,4 @@
-"""Part catalog: every part definition in polyforge/parts, keyed by id."""
+"""Part catalog: every part definition in globberator/parts, keyed by id."""
 import json
 from pathlib import Path
 import re

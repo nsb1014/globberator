@@ -42,8 +42,8 @@ The skeleton is built during assembly from the spine, the limb joints and any bo
 
 | File | Read by | Written by |
 | --- | --- | --- |
-| `polyforge/data/part_library.json` | `parts/research.py` | Development only (research process) |
-| `polyforge/data/part_comparisons.json` | `catalog.py` | Development only |
+| `globberator/data/part_library.json` | `parts/research.py` | Development only (research process) |
+| `globberator/data/part_comparisons.json` | `catalog.py` | Development only |
 | `animation_library/decks/*.json` | `animation_catalog.py` | Development only; `tools/render_animation_library.py` regenerates the sheets and manifest |
 | `library/thumbs/*.png` | `ui.py`, `pf.py search` | `pf.py thumbs` |
 

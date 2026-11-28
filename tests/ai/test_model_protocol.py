@@ -40,7 +40,7 @@ class ModelProtocolTests(unittest.TestCase):
             model.character_brief(self.image)
 
     def test_character_brief_round_trip(self):
-        from polyforge.character_brief import validate
+        from globberator.character_brief import validate
         brief, usage = model.character_brief(self.image)
         validate(brief)
         self.assertEqual(usage, {"input_tokens": 11, "output_tokens": 7})

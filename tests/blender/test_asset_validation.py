@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from polyforge.asset_validation import (compare_held_out, evaluate_section_gate, main,
+from globberator.asset_validation import (compare_held_out, evaluate_section_gate, main,
                                         measure_evaluated_sections, measure_sections)
 
 

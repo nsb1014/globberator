@@ -1,7 +1,7 @@
 {
   "about": "Worked example of the research process for one part, from gap to qualification. It records the steps and the evidence each step produced. External sources are described, not linked; see research/README.md for the reference rules.",
   "part": "urchin_test",
-  "model": "polyforge/parts/regional/invertebrates.py, function urchin_test and its Part entry",
+  "model": "globberator/parts/regional/invertebrates.py, function urchin_test and its Part entry",
   "1_gap": {
     "function": "protect / display: a rigid body enclosure for a radial body plan",
     "closest_active": "shell",

@@ -14,7 +14,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProp
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
-from . import builder, catalog, export, ops
+from . import builder, catalog, export, file_format, ops
 from . import recipe as R
 from .spine import Spine
 
@@ -23,7 +23,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(_HERE, "_data") if os.path.isdir(os.path.join(_HERE, "_data")) else os.path.dirname(_HERE)
 THUMBS = os.path.join(ROOT, "library", "thumbs")
 COLLECTION = "Globberator"
-LEGACY_COLLECTION = "PolyForge"
+LEGACY_COLLECTION = file_format.LEGACY_COLLECTION
 PARAM_SLOTS = 8
 _previews = None
 _busy = False
@@ -238,7 +238,7 @@ for _i in range(PARAM_SLOTS):
 # -------------------------------------------------------------- operators
 
 class PF_OT_new(bpy.types.Operator):
-    bl_idname = "polyforge.new"
+    bl_idname = "globberator.new"
     bl_label = "New creature"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -250,7 +250,7 @@ class PF_OT_new(bpy.types.Operator):
 
 
 class PF_OT_open(bpy.types.Operator):
-    bl_idname = "polyforge.open"
+    bl_idname = "globberator.open"
     bl_label = "Open recipe"
     bl_options = {"REGISTER", "UNDO"}
     filepath: StringProperty(subtype="FILE_PATH")
@@ -267,7 +267,7 @@ class PF_OT_open(bpy.types.Operator):
 
 
 class PF_OT_save(bpy.types.Operator):
-    bl_idname = "polyforge.save"
+    bl_idname = "globberator.save"
     bl_label = "Save recipe"
     filepath: StringProperty(subtype="FILE_PATH")
     filter_glob: StringProperty(default="*.json", options={"HIDDEN"})
@@ -283,7 +283,7 @@ class PF_OT_save(bpy.types.Operator):
 
 
 class PF_OT_build(bpy.types.Operator):
-    bl_idname = "polyforge.build"
+    bl_idname = "globberator.build"
     bl_label = "Rebuild"
     bl_description = "Rebuild the creature (Sculpt fuses the skin into one remeshed surface)"
     bl_options = {"REGISTER", "UNDO"}
@@ -295,7 +295,7 @@ class PF_OT_build(bpy.types.Operator):
 
 
 class PF_OT_reground(bpy.types.Operator):
-    bl_idname = "polyforge.reground"
+    bl_idname = "globberator.reground"
     bl_label = "Reground"
     bl_description = "Re-find the floor from the feet (spine edits keep the floor fixed so the legs don't jump)"
     bl_options = {"REGISTER", "UNDO"}
@@ -320,7 +320,7 @@ def _attach_point(scene, p, body_only=False, snap_nose=False):
     """Nearest attachment for a recipe-space point: body (u, theta) or a limb."""
     arm = creature_armature(scene)
     r = get_recipe(scene)
-    rig = json.loads(arm["polyforge_rig"]) if arm else None
+    rig = json.loads(arm[file_format.ARMATURE_RIG]) if arm else None
     if rig and snap_nose:
         mounts = [item for item in rig["parts"] if "nose_socket" in item]
         closest = min(mounts, key=lambda item: (p - Vector(item["nose_socket"])).length, default=None)
@@ -354,7 +354,7 @@ def _attach_point(scene, p, body_only=False, snap_nose=False):
 
 class PF_OT_place(bpy.types.Operator):
     """Click the creature to place the chosen part or limb (Shift keeps placing, Esc cancels)"""
-    bl_idname = "polyforge.place"
+    bl_idname = "globberator.place"
     bl_label = "Place"
     bl_options = {"REGISTER", "UNDO"}
     what: StringProperty()
@@ -429,7 +429,7 @@ class PF_OT_place(bpy.types.Operator):
 
 
 class PF_OT_select(bpy.types.Operator):
-    bl_idname = "polyforge.select"
+    bl_idname = "globberator.select"
     bl_label = "Select"
     uid: StringProperty()
 
@@ -442,7 +442,7 @@ class PF_OT_select(bpy.types.Operator):
 
 
 class PF_OT_remove(bpy.types.Operator):
-    bl_idname = "polyforge.remove"
+    bl_idname = "globberator.remove"
     bl_label = "Remove selected"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -458,7 +458,7 @@ class PF_OT_remove(bpy.types.Operator):
 
 
 class PF_OT_vertebra(bpy.types.Operator):
-    bl_idname = "polyforge.vertebra"
+    bl_idname = "globberator.vertebra"
     bl_label = "Edit vertebra"
     bl_options = {"REGISTER", "UNDO"}
     action: StringProperty()
@@ -484,7 +484,7 @@ class PF_OT_vertebra(bpy.types.Operator):
 
 
 class PF_OT_review_views(bpy.types.Operator):
-    bl_idname = "polyforge.review_views"
+    bl_idname = "globberator.review_views"
     bl_label = "Render assembly review views"
 
     def execute(self, context):
@@ -497,7 +497,7 @@ class PF_OT_review_views(bpy.types.Operator):
         path = folder / "creature.json"
         R.save(source, path)
         # Render in a separate Blender process to preserve this scene and its undo history.
-        script = "import sys; sys.path.insert(0, %r); from polyforge import cli; cli.main(%r)" % (
+        script = "import sys; sys.path.insert(0, %r); from globberator import cli; cli.main(%r)" % (
             os.path.dirname(_HERE), ["review", str(path), "--out", str(folder)])
         subprocess.run([bpy.app.binary_path, "-b", "--factory-startup", "--python-exit-code", "1",
                         "--python-expr", script], check=True)
@@ -507,7 +507,7 @@ class PF_OT_review_views(bpy.types.Operator):
 
 
 class PF_OT_accept_review(bpy.types.Operator):
-    bl_idname = "polyforge.accept_review"
+    bl_idname = "globberator.accept_review"
     bl_label = "I inspected the assembled front, side and head views"
 
     def execute(self, context):
@@ -525,7 +525,7 @@ class PF_OT_accept_review(bpy.types.Operator):
 
 
 class PF_OT_bake(bpy.types.Operator):
-    bl_idname = "polyforge.bake"
+    bl_idname = "globberator.bake"
     bl_label = "Bake animations"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -544,7 +544,7 @@ class PF_OT_bake(bpy.types.Operator):
 
 
 class PF_OT_play(bpy.types.Operator):
-    bl_idname = "polyforge.play"
+    bl_idname = "globberator.play"
     bl_label = "Play clip"
     clip: StringProperty()
 
@@ -571,7 +571,7 @@ class PF_OT_play(bpy.types.Operator):
 
 
 class PF_OT_export(bpy.types.Operator):
-    bl_idname = "polyforge.export"
+    bl_idname = "globberator.export"
     bl_label = "Export"
     bl_description = "Sculpt, bake and export the creature"
     filepath: StringProperty(subtype="FILE_PATH")
@@ -621,14 +621,14 @@ class PF_PT_creature(PF_PT_base, bpy.types.Panel):
         s = context.scene
         col = self.layout.column(align=True)
         row = col.row(align=True)
-        row.operator("polyforge.new", icon="FILE_NEW")
+        row.operator("globberator.new", icon="FILE_NEW")
         row = col.row(align=True)
-        row.operator("polyforge.open", icon="FILE_FOLDER")
-        row.operator("polyforge.save", icon="FILE_TICK")
+        row.operator("globberator.open", icon="FILE_FOLDER")
+        row.operator("globberator.save", icon="FILE_TICK")
         row = col.row(align=True)
-        row.operator("polyforge.build", text="Preview", icon="FILE_REFRESH").quality = "preview"
-        row.operator("polyforge.build", text="Sculpt", icon="SCULPTMODE_HLT").quality = "final"
-        row.operator("polyforge.reground", text="Reground", icon="TRIA_DOWN_BAR")
+        row.operator("globberator.build", text="Preview", icon="FILE_REFRESH").quality = "preview"
+        row.operator("globberator.build", text="Sculpt", icon="SCULPTMODE_HLT").quality = "final"
+        row.operator("globberator.reground", text="Reground", icon="TRIA_DOWN_BAR")
         col.prop(s, "pf_auto")
         if s.pf_report:
             rep = json.loads(s.pf_report)
@@ -648,7 +648,7 @@ class PF_PT_palette(PF_PT_base, bpy.types.Panel):
         lay.label(text="Pick a part, then click the surface")
         row = lay.row(align=True)
         for kind, label in (("leg", "Legs"), ("arm", "Arms"), ("center", "Centre leg"), ("feeler", "Feelers"), ("tail", "Tail")):
-            row.operator("polyforge.place", text=label).what = "limb:" + kind
+            row.operator("globberator.place", text=label).what = "limb:" + kind
         pv = thumbs()
         for cat, ids in catalog.by_category().items():
             box = lay.box()
@@ -656,7 +656,7 @@ class PF_PT_palette(PF_PT_base, bpy.types.Panel):
             grid = box.grid_flow(columns=2, even_columns=True, align=True)
             for pid in ids:
                 icon = pv[pid].icon_id if pid in pv else 0
-                grid.operator("polyforge.place", text=pid.replace("_", " ").capitalize(), icon_value=icon).what = pid
+                grid.operator("globberator.place", text=pid.replace("_", " ").capitalize(), icon_value=icon).what = pid
 
 
 class PF_PT_edit(PF_PT_base, bpy.types.Panel):
@@ -668,15 +668,15 @@ class PF_PT_edit(PF_PT_base, bpy.types.Panel):
         r = get_recipe(s)
         col = lay.column(align=True)
         for p in r["parts"]:
-            col.operator("polyforge.select", text="%s (%s)" % (p["uid"], p["part"]), depress=p["uid"] == s.pf_selected).uid = p["uid"]
+            col.operator("globberator.select", text="%s (%s)" % (p["uid"], p["part"]), depress=p["uid"] == s.pf_selected).uid = p["uid"]
         for l in r["limbs"]:
-            col.operator("polyforge.select", text="%s (limb%s)" % (l["uid"], ", " + l["tip"] if l["tip"] else ""), depress=l["uid"] == s.pf_selected).uid = l["uid"]
+            col.operator("globberator.select", text="%s (limb%s)" % (l["uid"], ", " + l["tip"] if l["tip"] else ""), depress=l["uid"] == s.pf_selected).uid = l["uid"]
         p, l = selected_part(s, r), selected_limb(s, r)
         e = s.pf_edit
         if p or l or s.pf_solo:
             lay.prop(s, "pf_solo", toggle=True)
             if not s.pf_solo and (l or catalog.get(p["part"]).attach != "core"):
-                lay.operator("polyforge.place", text="Move to surface").what = "move_limb" if l else "move_part"
+                lay.operator("globberator.place", text="Move to surface").what = "move_limb" if l else "move_part"
         if p:
             part = catalog.get(p["part"])
             box = lay.box()
@@ -692,7 +692,7 @@ class PF_PT_edit(PF_PT_base, bpy.types.Panel):
             for i, (k, (lo, hi, d)) in enumerate(part.params.items()):
                 if i < PARAM_SLOTS:
                     box.prop(e, "p%d" % i, text="%s (%.2f)" % (k, p["params"].get(k, d)), slider=True)
-            box.operator("polyforge.remove", icon="TRASH")
+            box.operator("globberator.remove", icon="TRASH")
         elif l:
             box = lay.box()
             family = l.get("family")
@@ -710,7 +710,7 @@ class PF_PT_edit(PF_PT_base, bpy.types.Panel):
                         box.prop(e, "p%d" % i, text="%s (%.2f)" % (k, params.get(k, d)), slider=True)
             if l["tip"] == "foot_hoof":
                 box.prop(e, "hoof_split", slider=True)
-            box.operator("polyforge.remove", icon="TRASH")
+            box.operator("globberator.remove", icon="TRASH")
 
 
 class PF_PT_spine(PF_PT_base, bpy.types.Panel):
@@ -721,17 +721,17 @@ class PF_PT_spine(PF_PT_base, bpy.types.Panel):
         lay = self.layout
         r = get_recipe(context.scene)
         row = lay.row(align=True)
-        row.operator("polyforge.vertebra", text="+ Head").action = "add_head"
-        row.operator("polyforge.vertebra", text="+ Tail").action = "add_tail"
+        row.operator("globberator.vertebra", text="+ Head").action = "add_head"
+        row.operator("globberator.vertebra", text="+ Tail").action = "add_tail"
         for i, v in enumerate(r["spine"]):
             row = lay.row(align=True)
             row.label(text="%d  y %.2f z %.2f  r %.2f" % (i, v["y"], v["z"], v["w"]))
             for txt, kw in (("↑", {"dy": 0.05}), ("↓", {"dy": -0.05}), ("←", {"dz": -0.05}), ("→", {"dz": 0.05}), ("+", {"scale": 1.1}), ("−", {"scale": 0.9})):
-                o = row.operator("polyforge.vertebra", text=txt)
+                o = row.operator("globberator.vertebra", text=txt)
                 o.action, o.index = "set", i
                 for k, val in kw.items():
                     setattr(o, k, val)
-            o = row.operator("polyforge.vertebra", text="", icon="X")
+            o = row.operator("globberator.vertebra", text="", icon="X")
             o.action, o.index = "remove", i
 
 
@@ -744,17 +744,17 @@ class PF_PT_animate(PF_PT_base, bpy.types.Panel):
         from .baker import rig_of
 
         lay = self.layout
-        lay.operator("polyforge.review_views")
-        lay.operator("polyforge.accept_review")
-        lay.operator("polyforge.bake", icon="ACTION")
+        lay.operator("globberator.review_views")
+        lay.operator("globberator.accept_review")
+        lay.operator("globberator.bake", icon="ACTION")
         grid = lay.grid_flow(columns=3, align=True)
         arm = creature_armature(context.scene)
         clips = available_clips(rig_of(arm)) if arm is not None else LEGACY_CLIPS
         for c in clips:
-            grid.operator("polyforge.play", text=c.replace("_", " ").title()).clip = c
+            grid.operator("globberator.play", text=c.replace("_", " ").title()).clip = c
         row = lay.row(align=True)
         for f in ("glb", "fbx", "usdz", "obj"):
-            row.operator("polyforge.export", text=f.upper()).fmt = f
+            row.operator("globberator.export", text=f.upper()).fmt = f
 
 
 CLASSES = [PF_Edit, PF_OT_new, PF_OT_open, PF_OT_save, PF_OT_build, PF_OT_reground, PF_OT_place, PF_OT_select,

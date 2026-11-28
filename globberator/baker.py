@@ -9,6 +9,7 @@ from .animator import (
     ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS,
     Animator, available_clips, write_pose,
 )
+from . import file_format
 
 FPS = 30
 CLIPS = list(LEGACY_CLIPS)
@@ -16,7 +17,7 @@ SMOOTH_LOOPS = (*FREE_LOOPS, "crawl")
 
 
 def rig_of(arm):
-    return json.loads(arm["polyforge_rig"])
+    return json.loads(arm[file_format.ARMATURE_RIG])
 
 
 def _record(arm, rig, clip, contacts=None):
@@ -128,10 +129,10 @@ def bake(arm, clip, contacts=None):
                 pb.keyframe_insert("scale", frame=f + 1, group=pb.name)
     if clip in FREE_CLIPS or clip == "crawl":
         _smooth_curves(act, getattr(arm.animation_data, "action_slot", None), loop)
-    act["polyforge_loop"] = loop
-    act["polyforge_length"] = length
+    act[file_format.ACTION_LOOP] = loop
+    act[file_format.ACTION_LENGTH] = length
     if roots is not None:
-        act["polyforge_root_travel"] = json.dumps({
+        act[file_format.ACTION_ROOT_TRAVEL] = json.dumps({
             "fps": FPS, "columns": ["x", "y", "z", "yaw_degrees"], "samples": roots,
         })
     return act
@@ -164,9 +165,9 @@ def bake_all(arm, clips=None, contacts=None, travel=None):
         strip = track.strips.new(clip, 1, act)
         strip.name = clip
         track.mute = True
-        out[clip] = act["polyforge_length"]
-        if travel is not None and "polyforge_root_travel" in act:
-            travel[clip] = json.loads(act["polyforge_root_travel"])
+        out[clip] = act[file_format.ACTION_LENGTH]
+        if travel is not None and file_format.ACTION_ROOT_TRAVEL in act:
+            travel[clip] = json.loads(act[file_format.ACTION_ROOT_TRAVEL])
     ad.action = None
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()

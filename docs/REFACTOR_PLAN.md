@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: Phases 0–6 done on `ccr-9ae37f36-7d3sen` · Next: Phase 7 (rename) · Baseline: `main` at 47fa164
+Status: All phases done on `ccr-9ae37f36-7d3sen` (CI deferred) · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -169,12 +169,19 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
   - A stub one-shot run of `globber.py` succeeds.
   - `benchmark.py --help` runs.
 
-### Phase 7: Rename `polyforge` to `globberator`
+### Phase 7: Rename `polyforge` to `globberator` ✅
 
-- Rename the package, the add-on module ID and every import, and update `tools/install.py` so it removes the old add-on folder.
-- Recipes are unaffected. Existing Blender installs need to run `tools/install.py` again, and the release notes must say so.
-
-**Exit:** no `polyforge` references remain outside the changelog. Fast suite green.
+- **Package:** renamed, along with every import, path and doc reference. The Blender operator IDs are now `globberator.*`.
+- **Installer:** `tools/install.py` installs the add-on as `globberator`, and disables and removes a previous `polyforge` install so two copies never load.
+- **App template:** it enables `globberator` and starts from a blank creature (`globberator.new`). It used to call the "Open example" operator, which was removed in Phase 3. That call failed quietly at startup.
+- **Stored identifiers keep their original names** and now live in `globberator/file_format.py`, documented as stable: the recipe format `"polyforge.recipe"`, the armature and action custom properties (`polyforge_rig` and the others), and the legacy collection name. Renaming them would stop existing recipes, .blend files and exports from loading. They are the only `polyforge` strings left in code.
+- **Verified:**
+  - The fast suite passes 3988/3988.
+  - All 4 Blender integration scripts and the protocol tests pass.
+  - The animation `--check` passes.
+  - CLI arguments are identical to the Phase 6 snapshot.
+  - A stub one-shot run of `globber.py` succeeds, and `qualify_parts.py` passes.
+  - The installer was run into a scratch Blender user folder that contained a planted `polyforge` add-on. The old add-on was removed, `globberator` installed and enabled, it registered its operators and five panels, and `globberator.new()` created a recipe.
 
 ## Decision log
 

@@ -24,7 +24,7 @@ def _configure():
     scene = bpy.context.scene
     if not getattr(scene, "pf_recipe", ""):
         try:
-            bpy.ops.polyforge.example(name="bull")
+            bpy.ops.globberator.new()   # start from a blank creature
         except Exception as exc:  # the add-on may not be enabled yet
             print("Globberator:", exc)
     return None
@@ -38,7 +38,7 @@ def _on_load(_):
 def register():
     import addon_utils
     bpy.utils.refresh_script_paths()
-    addon_utils.enable("polyforge", default_set=True, persistent=True)
+    addon_utils.enable("globberator", default_set=True, persistent=True)
     bpy.app.handlers.load_post.append(_on_load)
     bpy.app.timers.register(_configure, first_interval=0.5)
 

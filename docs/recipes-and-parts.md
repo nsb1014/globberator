@@ -2,7 +2,7 @@
 
 ## The recipe
 
-A recipe is a small JSON file holding a creature's spine, limbs, parts and shape controls. It is the product: the same recipe always builds the same creature. The editor and the AI loop change it through the same operations (`polyforge/ops.py`), and `polyforge/recipe.py` clamps every value into the library's style ranges and enforces placement rules. `pf.py normalize` reports anything it clamped or removed.
+A recipe is a small JSON file holding a creature's spine, limbs, parts and shape controls. It is the product: the same recipe always builds the same creature. The editor and the AI loop change it through the same operations (`globberator/ops.py`), and `globberator/recipe.py` clamps every value into the library's style ranges and enforces placement rules. `pf.py normalize` reports anything it clamped or removed.
 
 - **Spine:** rings `{y, z, w, h}` from rear to front. `w` and `h` are the ring's half-width and half-depth. The authored frame is +Y up and +Z forward, before grounding.
 - **Limbs:** a joint chain (`segments`, `radii`) attached at `u` along the spine and angle `theta` around it, with an optional `tip` part (foot, hand, claw, fin) that sets the limb's animation role. Set `motion: "tail"` for a flexible chain, or `family` to use a research limb's joint chain.
@@ -42,9 +42,9 @@ To inspect any part on its own, pass a small shape such as `{"part": "eye_camera
 ## The part library
 
 The library has 321 active families:
-- 54 measured families, specified in [part_library.json](../polyforge/data/part_library.json)
+- 54 measured families, specified in [part_library.json](../globberator/data/part_library.json)
 - 16 complementary shapes, covering cloven hooves, horns, bat wings, turtle shells, trunks and more
-- the expanded families, grouped by body region in [polyforge/parts/regional](../polyforge/parts/regional)
+- the expanded families, grouped by body region in [globberator/parts/regional](../globberator/parts/regional)
 
 Every family is in the palette and in search, and the AI loop can use it. Older recipes still resolve their original part IDs.
 
@@ -63,7 +63,7 @@ Each search result includes:
 
 An empty result means no family matched every term. Try a simpler term, or model the feature as custom geometry.
 
-Part sculpts use the part frame: +Y up, +Z forward, origin at the mount, and paired parts authored on +X. Parts are modelled in code with the sculpt kit (`polyforge/kit.py`): smooth lofts and ovals, boolean carving, then a voxel remesh, smoothing and decimation per sculpt region (`polyforge/finish.py`). Thin plates and authored cages use subdivision instead.
+Part sculpts use the part frame: +Y up, +Z forward, origin at the mount, and paired parts authored on +X. Parts are modelled in code with the sculpt kit (`globberator/kit.py`): smooth lofts and ovals, boolean carving, then a voxel remesh, smoothing and decimation per sculpt region (`globberator/finish.py`). Thin plates and authored cages use subdivision instead.
 
 The library ships read-only. Using the tool never changes it. New parts are added during development through the [research process](../research/README.md).
 

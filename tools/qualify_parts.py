@@ -17,8 +17,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from polyforge import catalog, finish, render
-from polyforge.cli import library_objects, reset
+from globberator import catalog, finish, render
+from globberator.cli import library_objects, reset
 
 VIEWS = {
     "front": (0, 0), "right": (90, 0), "left": (-90, 0), "back": (180, 0),

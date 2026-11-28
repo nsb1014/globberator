@@ -11,10 +11,10 @@ import bpy
 import bmesh
 from mathutils import Vector
 
-from polyforge import builder, catalog, export, finish, ops, placement
-from polyforge import recipe as R
+from globberator import builder, catalog, export, finish, ops, placement
+from globberator import recipe as R
 from tests import rigs as test_rigs
-from polyforge.animator import Animator
+from globberator.animator import Animator
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -68,7 +68,7 @@ def test_parts(t, fast):
 
 
 def test_recipes(t):
-    from polyforge import review
+    from globberator import review
     rig = test_rigs.quadruped()
     decision = review.record(rig, True, "Inspected assembly")
     review.require(rig, decision)
@@ -142,7 +142,7 @@ def test_ops(t):
 
 
 def test_research_library(t):
-    from polyforge.shapes import extract, normalize_shape
+    from globberator.shapes import extract, normalize_shape
 
     t.check(len(catalog.RESEARCH) == 54 and catalog.get("eye_slit_pupil") is None,
             "camera-eye variants share one research family")
@@ -209,7 +209,7 @@ def test_research_library(t):
 
 
 def test_isolated_edits(t):
-    from polyforge.shapes import extract, isolated
+    from globberator.shapes import extract, isolated
     def landmarks(r):
         b = builder.Builder(r, "preview")
         sp = R.Spine(b.recipe["spine"])
@@ -360,7 +360,7 @@ def vertex_islands(ob):
 
 
 def test_build_and_export(t):
-    from polyforge import baker
+    from globberator import baker
     reset()
     a = builder.build(test_rigs.winged_quadruped(), "preview")
     ha = hashlib.sha1(str([tuple(round(c, 5) for c in v.co) for v in a["skin"].data.vertices[:2000]]).encode()).hexdigest()
@@ -415,7 +415,7 @@ def test_build_and_export(t):
 
 def test_review_fixes(t):
     """Regressions from the PR 21 review."""
-    from polyforge import baker
+    from globberator import baker
     # 1. Limb edits re-ground; spine edits keep the floor.
     r = leg_recipe(4)
     r, _ = ops.apply_all(r, [{"op": "insert_vertebra", "index": 0}])
@@ -479,7 +479,7 @@ def test_hoof_groove(t):
 
 
 def test_character_compile(t):
-    from polyforge.character import compile_recipe
+    from globberator.character import compile_recipe
 
     brief = {"body_plan": "humanoid", "style": "standard", "head_fraction": .05,
              "face": "oval", "eyes": "small", "hair": "bald", "feet": "bare"}
@@ -497,7 +497,7 @@ def test_character_compile(t):
             any(part["part"] == "hair_crown" for part in chibi["parts"]),
             "chibi classification yields an oversized head and styled hair")
     booted = compile_recipe({**brief, "feet": "boots"})
-    from polyforge.spine import Spine
+    from globberator.spine import Spine
     model = builder.Builder(booted, "preview")
     model.resolve_limbs(Spine(booted["spine"]))
     leg = model.limbs[0]
@@ -507,7 +507,7 @@ def test_character_compile(t):
 
 
 def test_creature_brief(t):
-    from polyforge.character import _compile_creature, compile_recipe
+    from globberator.character import _compile_creature, compile_recipe
 
     flukes = catalog.search(host="body", function="swimming", shape="horizontal fluke")
     hinged = catalog.search("toothed jaws", host="body", function="feeding")
@@ -545,7 +545,7 @@ def test_creature_brief(t):
 
 
 def test_humanoid_gait(t):
-    from polyforge.character import compile_recipe
+    from globberator.character import compile_recipe
 
     source = compile_recipe({"body_plan": "humanoid", "style": "chibi", "head_fraction": .57,
                              "face": "round", "eyes": "angled", "hair": "bald", "feet": "boots"})
@@ -625,8 +625,8 @@ def _check_humanoid_gait(t, label, rig):
 def test_humanoid_joins(t):
     import numpy as np
     from mathutils.bvhtree import BVHTree
-    from polyforge import kit
-    from polyforge.animator import write_pose
+    from globberator import kit
+    from globberator.animator import write_pose
 
     source = test_rigs.humanoid(construction=None)
     reset()
@@ -733,8 +733,8 @@ def test_humanoid_joins(t):
 
 def test_solid_assembly(t):
     import numpy as np
-    from polyforge.animator import write_pose
-    from polyforge.solid import segment
+    from globberator.animator import write_pose
+    from globberator.solid import segment
 
     verts, faces = segment(Vector((0, 0, 0)), Vector((.15, -.42, .04)), .14, .086)
     mesh = bmesh.new()
@@ -772,7 +772,7 @@ def test_solid_assembly(t):
 
 
 def test_library_catalog_original(t):
-    from polyforge import animation_catalog
+    from globberator import animation_catalog
 
     entries = animation_catalog.load_catalog()
     t.check(len(entries) == 348 and not any("source" in entry for entry in entries),
@@ -795,7 +795,7 @@ def test_library_catalog_original(t):
 def test_library_motion(t):
     from unittest.mock import patch
 
-    from polyforge import animation_catalog, library_motion
+    from globberator import animation_catalog, library_motion
 
     reset()
     result = builder.build(test_rigs.quadruped(), "preview")

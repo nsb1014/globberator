@@ -1,4 +1,4 @@
-"""Turns the research part spec (polyforge/data/part_library.json) and its models into parts."""
+"""Turns the research part spec (globberator/data/part_library.json) and its models into parts."""
 import json
 from pathlib import Path
 

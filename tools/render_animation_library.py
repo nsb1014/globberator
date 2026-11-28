@@ -331,8 +331,8 @@ def check_library(entries, make_frames, output):
 
 
 def main(argv=None):
-    from polyforge.animation_catalog import load_catalog
-    from polyforge.animation_studies import frames
+    from globberator.animation_catalog import load_catalog
+    from globberator.animation_studies import frames
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, default=ROOT / "animation_library",

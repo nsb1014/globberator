@@ -71,7 +71,7 @@ def _validity(case, root):
 
 
 def _likeness(case, root):
-    from polyforge.asset_validation import compare_held_out
+    from globberator.asset_validation import compare_held_out
 
     reference = _registered_views(case.get("reference"), root)
     candidate = _registered_views(case.get("candidate"), root)

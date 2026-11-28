@@ -39,7 +39,7 @@ For an upright humanoid, one classification request produces a rigged clay chara
 PF_BLENDER=blender python3 ai/globber.py reference.png --one-shot --out out/character
 ```
 
-A pipeline that has already classified the image can pass `--brief brief.json` and skip the model call. The format is defined in [character_brief.py](../polyforge/character_brief.py). `pf.py character BRIEF.json --out DIR` runs the same compiler directly.
+A pipeline that has already classified the image can pass `--brief brief.json` and skip the model call. The format is defined in [character_brief.py](../globberator/character_brief.py). `pf.py character BRIEF.json --out DIR` runs the same compiler directly.
 
 The compiler handles proportions, paired limbs, face, hair, footwear and rigging. It writes:
 - `character.glb`: neutral clay with skin weights, and no baked clips
@@ -62,7 +62,7 @@ python3 ai/benchmark.py --held-out index.json --out out/held-out
 - **`--reference`:** runs a fresh draft on a held-out image and reports first-pass validity, edit turns, renders and token usage. Artistic acceptance still needs a person to look at the renders.
 - **`--held-out`:** aggregates a frozen, annotated reference set. The index maps each case to reference, candidate and incumbent views and their review evidence. A case can declare `required_views`, a `validation_report` and `accepted_families`. The report covers rig validity, likeness, joint first-pass results and top-five retrieval separately.
 
-`python3 -m polyforge.asset_validation held-out.json --out fidelity.json` writes a fidelity report from reference and rendered masks, independently marked landmarks and a visual review record. Missing evidence stays pending.
+`python3 -m globberator.asset_validation held-out.json --out fidelity.json` writes a fidelity report from reference and rendered masks, independently marked landmarks and a visual review record. Missing evidence stays pending.
 
 ## Connecting a model
 

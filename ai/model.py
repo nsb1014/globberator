@@ -167,7 +167,7 @@ def _call(system, content, schema, max_tokens=8192, task="call"):
 
 
 def character_brief(image, *, general=False):
-    from polyforge.character_brief import LEGACY_SCHEMA, SCHEMA
+    from globberator.character_brief import LEGACY_SCHEMA, SCHEMA
 
     content = [image_block(image, 768), {"type": "text", "text": "Return only the character classification."}]
     if not general:

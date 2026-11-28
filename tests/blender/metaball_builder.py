@@ -7,8 +7,8 @@ import sys
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from polyforge import builder, recipe
-from polyforge.animator import Animator
+from globberator import builder, recipe
+from globberator.animator import Animator
 
 
 def source():

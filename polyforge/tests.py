@@ -149,11 +149,11 @@ def test_research_library(t):
     t.check(catalog.get("eye_round") not in catalog.PARTS, "old eye IDs load outside the active palette")
     active_ids = {part.id for part in catalog.PARTS}
     palette_ids = {identifier for ids in catalog.by_category().values() for identifier in ids}
-    for identifier, part in catalog.CANDIDATE_PARTS.items():
-        published = catalog.metadata(part)["qualification"] == "qualified"
-        t.check(catalog.get(identifier) is part and (identifier in active_ids) == published
-                and (identifier in palette_ids) == published and bool(catalog.search(identifier)) == published,
-                f"{identifier} has exact-ID access with publication-gated discovery")
+    t.check(len(catalog.PARTS) == len(active_ids) > 300, f"active library has over 300 families ({len(active_ids)})")
+    for identifier, part in catalog.REGIONAL.items():
+        t.check(catalog.get(identifier) is part and identifier in active_ids and identifier in palette_ids
+                and bool(catalog.search(identifier)),
+                f"{identifier} is active, in the palette and searchable")
     for query, expected in (("human hands", "hand_basic"), ("round pupil", "eye_camera"),
                             ("bird foot", "talons"), ("dorsal crest", "crest_dorsal")):
         t.check([part.id for part in catalog.search(query, limit=1)] == [expected],

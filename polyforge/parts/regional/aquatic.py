@@ -1,7 +1,7 @@
-"""Fin, fluke and other aquatic drafts.
+"""Fin, fluke and other aquatic parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 from math import atan2, cos, exp, pi, radians, sin, sqrt, tan, tau
 
@@ -371,7 +371,7 @@ _PARTS_1 = [
          ["goby", "holdfast", "pelvic", "adhesion", "sucker"], {**SIZE, "cup": (.05, 1., .75)},
          goby_pelvic_disc, orient="native", symmetry="center", hint={"u": .58, "theta": -90.}),
     Part("ctenophore_comb_tracks", "locomotion", "Eight meridional rows of separate ciliary comb plates.",
-         ["ctenophore", "comb jelly", "ctene", "cilia"], {**SIZE, "phase": (0., 1., 0.)},
+         ["ctenophore", "comb jelly", "ctene", "cilia"], {**SIZE, "phase": (0., .95, 0.)},
          ctenophore_comb_tracks, orient="native", symmetry="center"),
     Part("ctenophore_oral_lobes", "feeding", "One broad cupped oral lobe of a lobate comb jelly.",
          ["ctenophore", "comb jelly", "lobate", "oral"], {**SIZE, "opening": (0., 1., .55)},

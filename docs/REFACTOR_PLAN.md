@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: Phases 0, 1 and 3 done on `ccr-9ae37f36-7d3sen` · Phase 2 awaiting confirmation · Baseline: `main` at 47fa164
+Status: Phases 0, 1, 1b and 3 done on `ccr-9ae37f36-7d3sen` · Phase 2 awaiting confirmation · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -69,6 +69,24 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
   - `research/validate.py --check` and `research/test_coverage.py` pass.
   - pyflakes is clean.
 
+### Phase 1b: Promote every modeled part ✅
+
+**Finding:**
+- The records hold no lost approvals.
+- PR #25 added 242 parts as drafts and stated that fit, likeness and motion were still pending. 234 of them had passed only the structure check.
+- The likeness gate scored parts against licensed reference photos, which the no-license rule rules out.
+
+**Decision:** promote all of them now and fix problems as they show up. The records were not altered to mark them "qualified".
+
+- Renamed `parts/drafts/` to `parts/regional/`. The catalog no longer reads `qualification.json`: every modeled family is active, appears in the palette under its region, is searchable and is offered to the AI loop.
+- `LIBRARY_VERSION` is now 7.0.0, and the **active library has 321 families**.
+- Removed the "Draft" prefixes from 38 part descriptions and from the section headings.
+- Fixed `ctenophore_comb_tracks`, whose `phase` slider covered a full cycle (both ends gave the same pose). The maximum is now .95.
+- Thumbnails for the 242 promoted parts were rendered into `library/thumbs/`.
+- The AI loop's family index grows to about 2k tokens.
+- **Known weak parts**, from earlier reviews: likeness failed on `nautilus_digital_tentacles`, `nautilus_protective_hood` and `sawfish_toothed_rostrum`. These are now active and are the first candidates for revision.
+- **Verified:** the fast suite passes 3744/3744. It now sweeps the controls of all 321 families instead of 79.
+
 ### Phase 2: Slim the research data (awaiting confirmation)
 
 **Concern raised:** will freezing the research data make future research harder? Each piece of `research/` has a different role:
@@ -134,3 +152,5 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 | 2 | Research data | **Freeze `part_library.json` as package data and drop the rest**, including the species files and the source ledgers (Phase 2). |
 | 3 | PR #26 | **Fix its must-fix items and merge it first** (Phase 0). |
 | 4 | Package rename | **Yes**, as the last phase (Phase 7). |
+| 5 | Examples | **Remove all of them.** Agents imitate whatever finished work they find, so no creature designs stay in the repository (Phase 3). |
+| 6 | Unqualified parts | **Promote all 242 now** and fix problems as they show up (Phase 1b). |

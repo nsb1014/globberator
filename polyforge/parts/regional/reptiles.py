@@ -1,7 +1,7 @@
-"""Reptile and amphibian drafts.
+"""Reptile and amphibian parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 import math
 
@@ -13,7 +13,7 @@ from ..research_locomotion import _closed_rings
 
 
 # --------------------------------------------------------------------------
-# Reptile queue drafts in the standard +Y dorsal, +Z forward part frame
+# Reptile queue parts in the standard +Y dorsal, +Z forward part frame
 # --------------------------------------------------------------------------
 
 SIZE = {"size": (.65, 1.5, 1.)}

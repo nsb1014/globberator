@@ -1,7 +1,7 @@
-"""Arthropod limb, mouthpart and shell drafts.
+"""Arthropod limb, mouthpart and shell parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 import math
 
@@ -11,7 +11,7 @@ from ..research_locomotion import _closed_rings
 
 
 # --------------------------------------------------------------------------
-# Reference-informed drafts for arthropod, pangolin and chiton anatomy
+# Parts for arthropod, pangolin and chiton anatomy
 # --------------------------------------------------------------------------
 
 SIZE = (.5, 1.8, 1.)
@@ -458,7 +458,7 @@ _TRAITS_1 = {
 
 
 # --------------------------------------------------------------------------
-# Local arthropod anatomy drafts in a +Y dorsal, +Z anterior frame
+# Local arthropod anatomy parts in a +Y dorsal, +Z anterior frame
 # --------------------------------------------------------------------------
 
 def coiling_siphoning_proboscis(g, p):
@@ -704,7 +704,7 @@ _TRAITS_2 = {
 
 
 # --------------------------------------------------------------------------
-# External arthropod anatomy drafts with +Y dorsal and +Z anterior
+# External arthropod anatomy parts with +Y dorsal and +Z anterior
 # --------------------------------------------------------------------------
 
 def opposed_terminal_forceps(g, p):
@@ -1170,7 +1170,7 @@ _PARTS_4 = [
 
 
 # --------------------------------------------------------------------------
-# External arthropod drafts with +Y dorsal and +Z anterior
+# External arthropod parts with +Y dorsal and +Z anterior
 # --------------------------------------------------------------------------
 
 def paired_labellar_sponge(g, p):
@@ -1327,7 +1327,7 @@ _TRAITS_5 = {
 
 
 # --------------------------------------------------------------------------
-# External arthropod drafts with +Y dorsal, +Z anterior and local pose shapers
+# External arthropod parts with +Y dorsal, +Z anterior and local pose shapers
 # --------------------------------------------------------------------------
 
 def radially_folding_hindwing(g, p):
@@ -1516,7 +1516,7 @@ _TRAITS_6 = {
 
 
 # --------------------------------------------------------------------------
-# External arthropod drafts with +Y dorsal and +Z anterior
+# External arthropod parts with +Y dorsal and +Z anterior
 # --------------------------------------------------------------------------
 
 def suction_disc_tarsal_palette(g, p):
@@ -1698,7 +1698,7 @@ _TRAITS_7 = {
 
 
 # --------------------------------------------------------------------------
-# External arthropod drafts with +Y dorsal and +Z anterior
+# External arthropod parts with +Y dorsal and +Z anterior
 # --------------------------------------------------------------------------
 
 def overlapping_acoustic_tegmina(g, p):
@@ -1925,7 +1925,7 @@ _TRAITS_8 = {
 
 
 # --------------------------------------------------------------------------
-# External arthropod drafts with +Y dorsal and +Z anterior
+# External arthropod parts with +Y dorsal and +Z anterior
 # --------------------------------------------------------------------------
 
 def folding_fringe_swimming_oar(g, p):

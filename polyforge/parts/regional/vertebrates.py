@@ -1,7 +1,7 @@
-"""Mammal and bird drafts.
+"""Mammal and bird parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 import math
 
@@ -11,7 +11,7 @@ from ..research_locomotion import _closed_rings, _feather
 
 
 # --------------------------------------------------------------------------
-# Isolated vertebrate locomotor drafts in metres, +Y up and +Z anterior
+# Isolated vertebrate locomotor parts in metres, +Y up and +Z anterior
 # --------------------------------------------------------------------------
 
 def _sole_loft(g, sections, size, exponent=.65):
@@ -214,29 +214,29 @@ def leading_edge_alula_hinge(g, p):
 
 
 _PARTS_1 = [
-    Part("burrowing_forefoot", "locomotion", "Draft outward-facing digging manus with a widened medial edge.",
+    Part("burrowing_forefoot", "locomotion", "Outward-facing digging manus with a widened medial edge.",
          ["mole", "digging", "fossorial", "manus"], {"size": (.4, 2., 1.), "roll": (-50., -25., -38.)},
          burrowing_forefoot, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("ground_braced_tail", "locomotion", "Draft thick-rooted tail with a long grounded distal support span.",
+    Part("ground_braced_tail", "locomotion", "Thick-rooted tail with a long grounded distal support span.",
          ["kangaroo", "pentapedal", "tail", "ground contact"], {"size": (.45, 2., 1.), "brace": (0., 1., 1.)},
          ground_braced_tail, orient="native", symmetry="center", hint={"u": .06, "theta": 90.}),
-    Part("nail_rim_cushion_foot", "locomotion", "Draft columnar hindfoot with plantar cushion and perimeter nails.",
+    Part("nail_rim_cushion_foot", "locomotion", "Columnar hindfoot with plantar cushion and perimeter nails.",
          ["elephant", "pes", "sole", "nail"], {"size": (.45, 2., 1.), "spread": (.9, 1.13, 1.)},
          nail_rim_cushion_foot, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("splayed_two_toe_sole", "locomotion", "Draft soft didactyl pad with separate dorsal nails and toe lobes.",
+    Part("splayed_two_toe_sole", "locomotion", "Soft didactyl pad with separate dorsal nails and toe lobes.",
          ["camel", "pes", "splay", "digital cushion"], {"size": (.45, 2., 1.), "splay": (.18, 1., .65)},
          splayed_two_toe_sole, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("offset_two_toe_running_foot", "locomotion", "Draft elevated-joint running foot with asymmetric toe support.",
+    Part("offset_two_toe_running_foot", "locomotion", "Elevated-joint running foot with asymmetric toe support.",
          ["ostrich", "ratite", "didactyl", "toe"], {"size": (.45, 2., 1.), "splay": (.15, 1., .55)},
          offset_two_toe_running_foot, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("leading_edge_alula_hinge", "locomotion", "Draft independently protracting digit and leading-edge feather cluster.",
+    Part("leading_edge_alula_hinge", "locomotion", "Independently protracting digit and leading-edge feather cluster.",
          ["bird", "alula", "leading-edge", "wing"], {"size": (.45, 2., 1.), "lift": (0., 45., 23.)},
          leading_edge_alula_hinge, orient="native", host="limb", symmetry="pair"),
 ]
 
 
 # --------------------------------------------------------------------------
-# Additional isolated vertebrate morphology drafts in the PolyForge native frame
+# Additional isolated vertebrate morphology parts in the PolyForge native frame
 # --------------------------------------------------------------------------
 
 def _lobed_digit(g, base, yaw, roll, length, width, size, deploy):
@@ -459,26 +459,26 @@ def deployable_water_carrying_feather(g, p):
 
 
 _PARTS_2 = [
-    Part("individually_lobate_swim_toes", "locomotion", "Draft foot with independently lobate digits and narrow joint breaks.",
+    Part("individually_lobate_swim_toes", "locomotion", "Foot with independently lobate digits and narrow joint breaks.",
          ["coot", "toe", "swim", "lobate paddle"], {"size": (.45, 2., 1.), "deploy": (0., 1., .87)},
          individually_lobate_swim_toes, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("totipalmate_hallux_swim_web", "locomotion", "Draft four-toe foot with webbing around the medial first digit.",
+    Part("totipalmate_hallux_swim_web", "locomotion", "Four-toe foot with webbing around the medial first digit.",
          ["cormorant", "totipalmate", "webbed", "swim"], {"size": (.45, 2., 1.), "splay": (.15, 1., .94)},
          totipalmate_hallux_swim_web, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("multianchor_glide_membrane", "locomotion", "Draft continuous neck, flank and tail gliding panels.",
+    Part("multianchor_glide_membrane", "locomotion", "Continuous neck, flank and tail gliding panels.",
          ["colugo", "glide", "patagium", "membrane"], {"size": (.45, 2., 1.), "spread": (.45, 1., 1.)},
          multianchor_glide_membrane, orient="native", host="body", symmetry="center"),
-    Part("covert_train_elevation", "aesthetics", "Draft upper covert train with a separate rectrix support tier.",
+    Part("covert_train_elevation", "aesthetics", "Upper covert train with a separate rectrix support tier.",
          ["peafowl", "train", "display", "coverts", "tail"], {"size": (.45, 2., 1.), "elevation": (0., 83., 76.)},
          covert_train_elevation, orient="native", host="body", symmetry="center", hint={"u": .08, "theta": 90.}),
-    Part("deployable_water_carrying_feather", "aesthetics", "Draft enlarged water-holding vane slice, with dry and wet geometry.",
+    Part("deployable_water_carrying_feather", "aesthetics", "Enlarged water-holding vane slice, with dry and wet geometry.",
          ["sandgrouse", "barbule", "feather", "water carrying"], {"size": (.45, 2., 1.), "wet": (0., 1., .72)},
          deployable_water_carrying_feather, orient="native", host="body", symmetry="center"),
 ]
 
 
 # --------------------------------------------------------------------------
-# Equine hoof, segmented xenarthran armor, and suspensory sloth manus drafts
+# Equine hoof, segmented xenarthran armor, and suspensory sloth manus parts
 # --------------------------------------------------------------------------
 
 def hoof_frog_heel_assembly(g, p):
@@ -592,13 +592,13 @@ def suspensory_hook_manus(g, p):
 
 
 _PARTS_3 = [
-    Part("hoof_frog_heel_assembly", "locomotion", "Draft hoof with one concave sole, heel buttresses and central frog.",
+    Part("hoof_frog_heel_assembly", "locomotion", "Hoof with one concave sole, heel buttresses and central frog.",
          ["horse", "hoof", "frog", "heel", "sole"], {"size": (.45, 2., 1.), "cup": (.25, 1., .67)},
          hoof_frog_heel_assembly, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("rolling_trunk_band_armor", "aesthetics", "Draft two fixed trunk shields with three overlapping waist bands.",
+    Part("rolling_trunk_band_armor", "aesthetics", "Two fixed trunk shields with three overlapping waist bands.",
          ["armadillo", "shield", "shell", "band", "roll"], {"size": (.45, 2., 1.), "curl": (0., 1., .35)},
          rolling_trunk_band_armor, orient="native", host="body", symmetry="center"),
-    Part("suspensory_hook_manus", "locomotion", "Draft suspensory manus with three parallel branch hooks.",
+    Part("suspensory_hook_manus", "locomotion", "Suspensory manus with three parallel branch hooks.",
          ["sloth", "manus", "hook", "claw", "hang"], {"size": (.45, 2., 1.), "curl": (.10, 1., .60)},
          suspensory_hook_manus, attach="tip", orient="native", cap="foot", symmetry="pair"),
 ]
@@ -748,26 +748,26 @@ def ventral_brooding_drape(g, p):
 
 
 _PARTS_4 = [
-    Part("syndactyl_grooming_toes", "locomotion", "Draft marsupial grooming toe pair within a shared sheath.",
+    Part("syndactyl_grooming_toes", "locomotion", "Marsupial grooming toe pair within a shared sheath.",
          ["wallaby", "toes", "grooming", "syndactyl"], {"size": (.45, 2., 1.), "flex": (0., 1., .37)},
          syndactyl_grooming_toes, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("partially_fused_perching_foot", "locomotion", "Draft perching foot with a partially joined forward toe pair.",
+    Part("partially_fused_perching_foot", "locomotion", "Perching foot with a partially joined forward toe pair.",
          ["kingfisher", "foot", "perch", "syndactyl"], {"size": (.45, 2., 1.), "curl": (0., 1., .43)},
          partially_fused_perching_foot, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("bark_bracing_rectrix_pair", "locomotion", "Draft structural tail with two long bark-contact rectrices.",
+    Part("bark_bracing_rectrix_pair", "locomotion", "Structural tail with two long bark-contact rectrices.",
          ["woodpecker", "rectrix", "tail", "bark", "prop"], {"size": (.45, 2., 1.), "brace": (0., 1., .72)},
          bark_bracing_rectrix_pair, orient="native", host="body", symmetry="center", hint={"u": .08, "theta": 90.}),
-    Part("free_climbing_wing_digits", "locomotion", "Draft nestling wing hand with two free climbing digits.",
+    Part("free_climbing_wing_digits", "locomotion", "Nestling wing hand with two free climbing digits.",
          ["hoatzin", "wing", "nestling", "claw"], {"size": (.45, 2., 1.), "grip": (0., 1., .56)},
          free_climbing_wing_digits, orient="native", host="limb", symmetry="pair"),
-    Part("ventral_brooding_drape", "aesthetics", "Draft ventral abdominal fold forming a cover over the feet.",
+    Part("ventral_brooding_drape", "aesthetics", "Ventral abdominal fold forming a cover over the feet.",
          ["penguin", "incubation", "brood", "drape"], {"size": (.45, 2., 1.), "cover": (0., 1., .75)},
          ventral_brooding_drape, orient="native", host="body", symmetry="center", hint={"u": .37, "theta": -90.}),
 ]
 
 
 # --------------------------------------------------------------------------
-# Isolated marsupial, rhinoceros and emu external morphology drafts
+# Isolated marsupial, rhinoceros and emu external morphology parts
 # --------------------------------------------------------------------------
 
 def ventral_pouch_opening(g, p):
@@ -892,23 +892,23 @@ def paired_shaft_contour_feather(g, p):
 
 
 _PARTS_5 = [
-    Part("ventral_pouch_opening", "aesthetics", "Draft abdominal pouch lip and recessed cavity.",
+    Part("ventral_pouch_opening", "aesthetics", "Abdominal pouch lip and recessed cavity.",
          ["marsupial", "pouch", "marsupium", "abdomen"], {"size": (.45, 2., 1.), "opening": (0., 1., .70)},
          ventral_pouch_opening, orient="native", host="body", symmetry="center", hint={"u": .34, "theta": -90.}),
-    Part("ventral_tail_contact_strip", "locomotion", "Draft tapered prehensile tail with a continuous ventral contact band.",
+    Part("ventral_tail_contact_strip", "locomotion", "Tapered prehensile tail with a continuous ventral contact band.",
          ["possum", "tail", "climb", "grip", "prehensile"], {"size": (.45, 2., 1.), "coil": (0., 1., .84)},
          ventral_tail_contact_strip, orient="native", host="body", symmetry="center", hint={"u": .08, "theta": 90.}),
-    Part("limb_girdle_skin_fold", "aesthetics", "Draft shoulder skin patch with a sculpted overhang and flex crease.",
+    Part("limb_girdle_skin_fold", "aesthetics", "Shoulder skin patch with a sculpted overhang and flex crease.",
          ["rhinoceros", "skin", "fold", "girdle", "shoulder"], {"size": (.45, 2., 1.), "stride": (-1., 1., .0)},
          limb_girdle_skin_fold, orient="native", host="body", symmetry="pair", hint={"u": .70, "theta": 0.}),
-    Part("paired_shaft_contour_feather", "aesthetics", "Draft double-shaft feather with loose individual vane barbs.",
+    Part("paired_shaft_contour_feather", "aesthetics", "Double-shaft feather with loose individual vane barbs.",
          ["emu", "feather", "aftershaft", "rachis", "contour"], {"size": (.45, 2., 1.), "separation": (.3, 1., .80)},
          paired_shaft_contour_feather, orient="native", host="body", symmetry="center"),
 ]
 
 
 # --------------------------------------------------------------------------
-# Isolated climbing, walking and feather contact anatomy drafts
+# Isolated climbing, walking and feather contact anatomy parts
 # --------------------------------------------------------------------------
 
 def inward_claw_bearing_forefoot(g, p):
@@ -1070,26 +1070,26 @@ def interlocking_feather_vane_patch(g, p):
 
 
 _PARTS_6 = [
-    Part("inward_claw_bearing_forefoot", "locomotion", "Draft knuckle-bearing forefoot with claws folded inward.",
+    Part("inward_claw_bearing_forefoot", "locomotion", "Knuckle-bearing forefoot with claws folded inward.",
          ["anteater", "manus", "claw", "knuckle", "stance"], {"size": (.45, 2., 1.), "flex": (0., 1., .65)},
          inward_claw_bearing_forefoot, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("split_axis_bark_grip_foot", "locomotion", "Draft woodpecker foot with two toes in front and a reversible outer toe.",
+    Part("split_axis_bark_grip_foot", "locomotion", "Woodpecker foot with two toes in front and a reversible outer toe.",
          ["woodpecker", "foot", "climb", "zygodactyl", "bark"], {"size": (.45, 2., 1.), "bark": (0., 1., .73)},
          split_axis_bark_grip_foot, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("stridulating_wing_feather_pair", "aesthetics", "Draft bent pick and ridged shaft on two neighboring secondaries.",
+    Part("stridulating_wing_feather_pair", "aesthetics", "Bent pick and ridged shaft on two neighboring secondaries.",
          ["manakin", "stridulation", "feather", "wing"], {"size": (.45, 2., 1.), "phase": (-1., 1., .2)},
          stridulating_wing_feather_pair, orient="native", host="limb", symmetry="pair"),
-    Part("serrated_primary_leading_edge", "aesthetics", "Draft owl flight vane with a comb of upturned barb tips.",
+    Part("serrated_primary_leading_edge", "aesthetics", "Owl flight vane with a comb of upturned barb tips.",
          ["owl", "primary", "feather", "serration", "leading"], {"size": (.45, 2., 1.), "incline": (.40, 1.25, 1.)},
          serrated_primary_leading_edge, orient="native", host="limb", symmetry="pair"),
-    Part("interlocking_feather_vane_patch", "aesthetics", "Draft vane patch with complementary hooks and rails between adjacent barbs.",
+    Part("interlocking_feather_vane_patch", "aesthetics", "Vane patch with complementary hooks and rails between adjacent barbs.",
          ["pigeon", "feather", "barbule", "vane", "hook"], {"size": (.45, 2., 1.), "opening": (0., 1., .1)},
          interlocking_feather_vane_patch, orient="native", host="limb", symmetry="pair"),
 ]
 
 
 # --------------------------------------------------------------------------
-# Localized defensive, caudal and tarsal external morphology drafts
+# Localized defensive, caudal and tarsal external morphology parts
 # --------------------------------------------------------------------------
 
 def contractile_defense_skirt(g, p):
@@ -1248,16 +1248,16 @@ def tarsal_spur_socket(g, p):
 
 
 _PARTS_7 = [
-    Part("contractile_defense_skirt", "aesthetics", "Draft spiny dorsal skirt with a contracting ventral lip.",
+    Part("contractile_defense_skirt", "aesthetics", "Spiny dorsal skirt with a contracting ventral lip.",
          ["hedgehog", "skirt", "spines", "roll"], {"size": (.45, 2., 1.), "close": (0., 1., .74)},
          contractile_defense_skirt, orient="native", host="body", symmetry="center"),
-    Part("posterior_burrow_plug", "aesthetics", "Draft rounded wombat rump shield with a tucked underside.",
+    Part("posterior_burrow_plug", "aesthetics", "Rounded wombat rump shield with a tucked underside.",
          ["wombat", "rump", "caudal", "shield", "burrow"], {"size": (.45, 2., 1.), "tuck": (0., 1., .48)},
          posterior_burrow_plug, orient="native", host="body", symmetry="center", hint={"u": .08, "theta": 90.}),
-    Part("hollow_quill_rattle", "aesthetics", "Draft tail patch with hollow quill bells on independent stalks.",
+    Part("hollow_quill_rattle", "aesthetics", "Tail patch with hollow quill bells on independent stalks.",
          ["porcupine", "quill", "rattle", "tail"], {"size": (.45, 2., 1.), "spread": (.15, 1., .68)},
          hollow_quill_rattle, orient="native", host="body", symmetry="center", hint={"u": .06, "theta": 90.}),
-    Part("tarsal_spur_socket", "aesthetics", "Draft tarsal segment with caudomedial spur core and sheath.",
+    Part("tarsal_spur_socket", "aesthetics", "Tarsal segment with caudomedial spur core and sheath.",
          ["chicken", "fowl", "tarsal", "spur", "sheath"], {"size": (.45, 2., 1.), "length": (.70, 1.25, 1.)},
          tarsal_spur_socket, orient="native", host="limb", symmetry="pair"),
 ]

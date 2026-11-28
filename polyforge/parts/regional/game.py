@@ -1,7 +1,7 @@
-"""Fantasy, farm and pet drafts.
+"""Fantasy, farm and pet parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 from math import copysign, cos, exp, pi, sin, tau
 import math

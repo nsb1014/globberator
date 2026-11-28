@@ -1,13 +1,11 @@
 """Part catalog: every part definition in polyforge/parts, keyed by id."""
 import re
 
-from . import qualification
-
 from .parts import anatomy, face, head, body, pilots, tips
-from .parts import drafts, research, research_aesthetics, research_feeding, research_legs
+from .parts import regional, research, research_aesthetics, research_feeding, research_legs
 from .parts import research_locomotion, research_manipulation, research_sensory
 
-LIBRARY_VERSION = "6.3.0"
+LIBRARY_VERSION = "7.0.0"
 
 RESEARCH = research.load_parts((research_legs, research_locomotion, research_sensory,
                                 research_feeding, research_manipulation, research_aesthetics))
@@ -17,20 +15,22 @@ COMPLEMENTARY = (
     "hand_pincer", "wing_bat", "mane", "frill", "shell", "tail_club", "tail_tuft",
     "mouth_trunk", "plate", "bulge",
 )
-QUALIFICATION = qualification.records()
 RESERVED_IDS = set(LEGACY) | {part.id for part in RESEARCH + anatomy.PARTS + pilots.PARTS + head.CHARACTER_PARTS}
-CANDIDATE_PARTS = {}
-CANDIDATE_TRAITS = {}
-for module in drafts.MODULES:
+REGIONAL = {}         # id -> part, for the expanded families in parts/regional
+REGIONAL_TRAITS = {}
+REGION_OF = {}        # id -> region module name, for palette grouping
+for module in regional.MODULES:
+    region = module.__name__.rsplit(".", 1)[-1]
     for part in module.PARTS:
-        if part.id in RESERVED_IDS or part.id in CANDIDATE_PARTS or part.id not in QUALIFICATION:
-            raise ValueError(f"Invalid or duplicate research candidate {part.id}")
-        CANDIDATE_PARTS[part.id] = part
-    CANDIDATE_TRAITS.update(module.TRAITS)
+        if part.id in RESERVED_IDS or part.id in REGIONAL:
+            raise ValueError(f"Duplicate part id {part.id}")
+        REGIONAL[part.id] = part
+        REGION_OF[part.id] = region
+    REGIONAL_TRAITS.update(module.TRAITS)
 
-QUALIFIED_PARTS = [part for key, part in CANDIDATE_PARTS.items() if qualification.approved(QUALIFICATION[key])]
-PARTS = RESEARCH + [LEGACY[pid] for pid in COMPLEMENTARY] + anatomy.PARTS + pilots.PARTS + QUALIFIED_PARTS
-BY_ID = {**LEGACY, **{part.id: part for part in PARTS + head.CHARACTER_PARTS}, **CANDIDATE_PARTS}
+PARTS = (RESEARCH + [LEGACY[pid] for pid in COMPLEMENTARY] + anatomy.PARTS + pilots.PARTS
+         + list(REGIONAL.values()))
+BY_ID = {**LEGACY, **{part.id: part for part in PARTS + head.CHARACTER_PARTS}}
 
 
 # Common visual terms that may differ from the catalog's anatomical labels.
@@ -150,9 +150,7 @@ def metadata(part):
               "shape": SEARCH_ALIASES.get(part.id, part.id.replace("_", " ")), "construction": construction}
     if part.id in REGIONS:
         result["regions"] = REGIONS[part.id].copy()
-    result.update(CANDIDATE_TRAITS.get(part.id, {}))
-    if part.id in CANDIDATE_PARTS:
-        result["qualification"] = "qualified" if part in QUALIFIED_PARTS else "draft"
+    result.update(REGIONAL_TRAITS.get(part.id, {}))
     return result
 
 
@@ -208,8 +206,8 @@ def by_category():
     out["complementary"] = list(COMPLEMENTARY)
     out["anatomy"] = [p.id for p in anatomy.PARTS]
     out["pilots"] = [p.id for p in pilots.PARTS]
-    if QUALIFIED_PARTS:
-        out["qualified"] = [p.id for p in QUALIFIED_PARTS]
+    for pid, region in REGION_OF.items():
+        out.setdefault(region, []).append(pid)
     return out
 
 
@@ -237,10 +235,6 @@ def describe_part(p):
     traits = metadata(p)
     traits["shape_terms"] = traits.pop("shape")
     data.update(traits)
-    if p.id in CANDIDATE_PARTS:
-        record = QUALIFICATION[p.id]
-        data["qualification_work"] = qualification.remaining_work(record)
-        data["qualification_reason"] = record["reason"]
     if p.symmetry is not None:
         data["symmetry"] = p.symmetry
     if p.preset:

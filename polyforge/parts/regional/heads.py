@@ -1,7 +1,7 @@
-"""Head, face and feeding drafts.
+"""Head, face and feeding parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 from math import cos, exp, pi, radians, sin
 import math
@@ -16,7 +16,7 @@ from ..research_locomotion import _closed_rings
 
 
 # --------------------------------------------------------------------------
-# Inspect-only cranial and feeding anatomy in the native +Y-up, +Z-forward frame
+# Cranial and feeding anatomy in the native +Y-up, +Z-forward frame
 # --------------------------------------------------------------------------
 
 SIZE = (.6, 1.8, 1)
@@ -372,7 +372,7 @@ _TRAITS_1 = {
 
 
 # --------------------------------------------------------------------------
-# Isolated vertebrate oral, respiratory, sensory and display anatomy drafts
+# Isolated vertebrate oral, respiratory, sensory and display anatomy parts
 # --------------------------------------------------------------------------
 
 SIZE_2 = (.65, 1.65, 1.)
@@ -577,7 +577,7 @@ _TRAITS_2 = {
 
 
 # --------------------------------------------------------------------------
-# Additional isolated vertebrate head attachments under inspection
+# Additional isolated vertebrate head attachments
 # --------------------------------------------------------------------------
 
 FRONT_3 = {"u": .96, "theta": -90}
@@ -1035,7 +1035,7 @@ _TRAITS_5 = {
 
 
 # --------------------------------------------------------------------------
-# Source-backed head attachment drafts for independent inspection
+# Head attachment parts
 # --------------------------------------------------------------------------
 
 def _paired_sided_sections(g, sections, size):

@@ -1,7 +1,7 @@
-"""Articulated motion drafts.
+"""Articulated motion parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 import math
 
@@ -11,7 +11,7 @@ from ..research_locomotion import _closed_rings
 
 
 # --------------------------------------------------------------------------
-# Draft locomotor and terminal anatomy. Native coordinates are metres, +Y up, +Z forward
+# Locomotor and terminal anatomy. Native coordinates are metres, +Y up, +Z forward
 # --------------------------------------------------------------------------
 
 def _tail_sections(p):
@@ -238,29 +238,29 @@ def anuran_terminal_adhesive_pads(g, p):
 
 
 _PARTS_1 = [
-    Part("seahorse_grasping_tail", "manipulation", "Draft tapered four-faced armored tail with ventral coiling.",
+    Part("seahorse_grasping_tail", "manipulation", "Tapered four-faced armored tail with ventral coiling.",
          ["seahorse", "prehensile", "holdfast"], {"size": (.4, 2., 1.), "curl": (0., 1.08, .91)},
          seahorse_grasping_tail, attach="limb", orient="native", preset=seahorse_chain,
          symmetry="center", hint={"u": .08, "theta": 90.}),
-    Part("reptile_rib_patagium", "locomotion", "Draft thoracic membrane carried by six elongated rib ridges.",
+    Part("reptile_rib_patagium", "locomotion", "Thoracic membrane carried by six elongated rib ridges.",
          ["draco", "lizard", "glide", "patagium", "rib", "membrane"],
          {"size": (.45, 2., 1.), "spread": (.16, 1., 1.)}, reptile_rib_patagium,
          orient="native", symmetry="pair", hint={"u": .58, "theta": 0.}),
-    Part("avian_swim_flipper", "locomotion", "Draft continuous penguin swimming foil with an avian joint chain.",
+    Part("avian_swim_flipper", "locomotion", "Continuous penguin swimming foil with an avian joint chain.",
          ["penguin", "flipper", "swimming", "avian", "hydrofoil"],
          {"size": (.45, 2., 1.), "chord": (.72, 1.28, 1.), "thickness": (.65, 1.35, 1.)},
          avian_swim_flipper, attach="limb", orient="native", cap="paddle", preset=penguin_flipper_chain,
          symmetry="pair", hint={"u": .68, "theta": 0.}),
-    Part("toad_stellate_digit_organs", "sensory", "Draft Pipa fore-digit tip with four tactile lobes bearing sixteen lobules.",
+    Part("toad_stellate_digit_organs", "sensory", "Pipa fore-digit tip with four tactile lobes bearing sixteen lobules.",
          ["pipa", "surinam", "amphibian", "foredigit", "star", "sensory"],
          {"size": (.4, 2., 1.), "spread": (.85, 1.2, 1.)}, toad_stellate_digit_organs,
          attach="tip"),
-    Part("annelid_terminal_holdfast_discs", "locomotion", "Draft ventral end sucker with anterior and posterior profiles.",
+    Part("annelid_terminal_holdfast_discs", "locomotion", "Ventral end sucker with anterior and posterior profiles.",
          ["leech", "annelid", "sucker", "holdfast", "terminal", "disc"],
          {"size": (.45, 2., 1.), "anterior": (0, 1, 0), "contact": (0., 1., .35)},
          annelid_terminal_holdfast_discs, attach="tip", orient="native", symmetry="center",
          discrete=("anterior",)),
-    Part("anuran_terminal_adhesive_pads", "locomotion", "Draft expanded adhesive disc at the end of one treefrog digit.",
+    Part("anuran_terminal_adhesive_pads", "locomotion", "Expanded adhesive disc at the end of one treefrog digit.",
          ["treefrog", "frog", "toe", "adhesive", "plantar", "disc"],
          {"size": (.4, 2., 1.), "width": (.77, 1.28, 1.), "thickness": (.7, 1.3, 1.),
           "flex": (-18., 26., 0.)}, anuran_terminal_adhesive_pads, attach="tip", orient="plantar"),

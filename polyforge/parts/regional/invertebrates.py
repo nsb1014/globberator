@@ -1,7 +1,7 @@
-"""Soft-bodied and other invertebrate drafts.
+"""Soft-bodied and other invertebrate parts.
 
-Draft parts are hidden from the palette, search and automatic selection. They
-remain available by explicit ID for inspection and qualification.
+Part of the active library: these families appear in the palette and search
+and are available to the AI loop.
 """
 from collections import Counter
 from math import atan2, cos, exp, pi, radians, sin, tau
@@ -16,7 +16,7 @@ from ..research_locomotion import _closed_rings
 
 
 # --------------------------------------------------------------------------
-# Draft echinoderm and suspension-feeding anatomy in the +Y-up part frame
+# Echinoderm and suspension-feeding anatomy in the +Y-up part frame
 # --------------------------------------------------------------------------
 
 def _radial(angle):

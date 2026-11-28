@@ -169,8 +169,8 @@ def main():
     parser.add_argument("--size", type=int, default=384)
     parser.add_argument("--no-render", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
-    ids = args.ids or sorted(catalog.CANDIDATE_PARTS)
-    unknown = sorted(set(ids) - set(catalog.CANDIDATE_PARTS))
+    ids = args.ids or sorted(catalog.REGIONAL)
+    unknown = sorted(set(ids) - set(catalog.REGIONAL))
     if unknown:
         parser.error("Unknown candidate IDs: " + ", ".join(unknown))
     if not ids:
@@ -182,7 +182,7 @@ def main():
         directory = args.out.resolve() / identifier
         directory.mkdir(parents=True, exist_ok=True)
         try:
-            report = qualify(catalog.CANDIDATE_PARTS[identifier], directory, cam, args)
+            report = qualify(catalog.REGIONAL[identifier], directory, cam, args)
         except (ValueError, RuntimeError, TypeError) as exc:
             report = {"status": "failed", "error": str(exc)}
         (directory / "structure.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

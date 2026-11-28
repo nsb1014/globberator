@@ -26,7 +26,7 @@
     "reaction": 44,
     "transition": 57
   },
-  "existing_clip_bindings": 34,
+  "existing_clip_bindings": 33,
   "entries": [
     {
       "archetype": "bat",
@@ -120,7 +120,7 @@
       "id": "bat.wing_threat",
       "sheet": "sheets/bat/wing_threat.png",
       "frame_count": 8,
-      "distinct_frames": 4,
+      "distinct_frames": 7,
       "frame_times": [
         0.0,
         0.157,
@@ -310,7 +310,7 @@
       "id": "bat.hang_idle",
       "sheet": "sheets/bat/hang_idle.png",
       "frame_count": 8,
-      "distinct_frames": 8,
+      "distinct_frames": 5,
       "frame_times": [
         0.0,
         0.306,
@@ -1458,7 +1458,6 @@
         "lift": 1.6,
         "reach": 0.77
       },
-      "native_clip": "step_over",
       "id": "biped.step_over",
       "sheet": "sheets/biped/step_over.png",
       "frame_count": 8,
@@ -3538,7 +3537,7 @@
       "action": "fluke_out_dive",
       "title": "Fluke out dive",
       "category": "transition",
-      "pattern": "land",
+      "pattern": "dive",
       "seconds": 1.65,
       "loop": false,
       "notes": "Pitch the head below the surface and let the flukes briefly clear before following down.",
@@ -3564,14 +3563,14 @@
         1.65
       ],
       "phases": [
-        "Approach",
-        "Align",
-        "Brake",
-        "Extend",
-        "Touch",
-        "Load",
-        "Settle",
-        "Support"
+        "Surface",
+        "Gather",
+        "Nose dips",
+        "Flukes rise",
+        "Flukes clear",
+        "Tail follows",
+        "Flukes submerge",
+        "Level at depth"
       ]
     },
     {
@@ -3605,14 +3604,14 @@
         1.45
       ],
       "phases": [
-        "Support",
-        "Load",
-        "Reach",
-        "Push off",
-        "Release",
-        "Climb",
-        "Stabilize",
-        "Airborne"
+        "Submerged",
+        "Pitch up",
+        "Approach surface",
+        "Breathe",
+        "Travel at surface",
+        "Head levels",
+        "Set fins",
+        "Glide"
       ]
     },
     {
@@ -5526,7 +5525,7 @@
       "action": "pitch_dive",
       "title": "Pitch dive",
       "category": "transition",
-      "pattern": "land",
+      "pattern": "dive",
       "seconds": 1.32,
       "loop": false,
       "notes": "Tip nose-down ahead of a tail stroke and level the head once the new depth is reached.",
@@ -5552,14 +5551,14 @@
         1.32
       ],
       "phases": [
-        "Approach",
-        "Align",
-        "Brake",
-        "Extend",
-        "Touch",
-        "Load",
-        "Settle",
-        "Support"
+        "Cruise",
+        "Set fins",
+        "Nose dips",
+        "Stroke",
+        "Descend",
+        "Reduce pitch",
+        "Trim",
+        "Level at depth"
       ]
     },
     {

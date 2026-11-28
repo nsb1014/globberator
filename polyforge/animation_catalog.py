@@ -13,7 +13,7 @@ ARCHETYPES = (
 CATEGORIES = ("locomotion", "transition", "idle", "feeding", "combat", "reaction")
 PATTERNS = frozenset("""
 walk trot run gallop hop crawl climb fly glide swim paddle undulate pulse
-idle look rest feed drink display attack dodge hit fall rise turn stop takeoff land
+idle look rest feed drink display attack dodge hit fall rise turn stop takeoff land dive
 """.split())
 STYLE_KEYS = frozenset(("stride", "lift", "pitch", "tilt", "reach"))
 SLUG = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*\Z")

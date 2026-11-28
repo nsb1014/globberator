@@ -78,6 +78,19 @@ def motion(entry, t):
         p.fold = .6 * math.sin(math.pi*t) + .28 * math.cos(beat)**2
         p.x = .065 * stride * (math.sin(beat)*.45 if entry["loop"] else 2*t-1)
         p.pitch = -.13 * pitch * math.sin(beat)
+    elif pattern == "dive":
+        cetacean = entry["archetype"] == "cetacean"
+        p.x = -.12 + .20 * ease(t)
+        p.y = track(t, (0, 0), (.24, -.075 if cetacean else .028), (.57, .082), (1, .25))
+        p.pitch = track(t, (0, 0), (.28, .53 if cetacean else .24),
+                        (.56, .85 if cetacean else .48), (1, .08))
+        p.tail = track(t, (0, 0), (.28, -.32), (.55, -.89), (.76, .49), (1, 0))
+        p.wing = .45 * math.sin(beat)
+    elif action == "surface_for_breath":
+        p.x = -.10 + .18 * ease(t)
+        p.y = track(t, (0, .15), (.39, -.095), (.55, -.11), (1, .04))
+        p.pitch = track(t, (0, -.13), (.29, -.41), (.56, -.11), (1, .04))
+        p.tail = .60 * math.sin(beat - .8)
     elif pattern in {"fly", "glide", "takeoff", "land"}:
         p.wing = -.23 if pattern == "glide" else math.sin(beat)
         p.pitch = .055 * pitch * math.sin(beat-.45)
@@ -205,11 +218,18 @@ def phase_label(entry, frame, count):
         else:
             labels = ("Neutral", "Ease in", "Change", "Peak", "Hold", "Release", "Settle", "Return")
     else:
+        if entry["action"] == "surface_for_breath":
+            return ("Submerged", "Pitch up", "Approach surface", "Breathe",
+                    "Travel at surface", "Head levels", "Set fins", "Glide")[min(7, frame*8//count)]
         labels = {
             "takeoff": ("Support", "Load", "Reach", "Push off", "Release", "Climb", "Stabilize", "Airborne"),
             "land": ("Approach", "Align", "Brake", "Extend", "Touch", "Load", "Settle", "Support"),
             "feed": ("Orient", "Lower", "Reach", "Contact", "Gather", "Process", "Withdraw", "Settle"),
             "drink": ("Orient", "Lower", "Reach", "Contact", "Sip", "Swallow", "Raise", "Settle"),
+            "dive": (("Surface", "Gather", "Nose dips", "Flukes rise", "Flukes clear", "Tail follows",
+                      "Flukes submerge", "Level at depth") if entry["archetype"] == "cetacean" else
+                     ("Cruise", "Set fins", "Nose dips", "Stroke", "Descend", "Reduce pitch",
+                      "Trim", "Level at depth")),
             "hit": ("Neutral", "React", "Recoil", "Brace", "Hold", "Release", "Recover", "Settle"),
             "fall": ("Upright", "Unsteady", "Yield", "Lower", "Catch", "Absorb", "Settle", "Down"),
             "rise": ("Down", "Brace", "Load", "Extend", "Rise", "Balance", "Settle", "Upright"),
@@ -396,9 +416,34 @@ def ground(d, entry, t):
         d.path([(hx+.037,hy+.015),(hx+.081,hy+.022+.033*p.jaw)],"accent")
 
 
+def hanging_bat(d, t, threat):
+    d.path([(.16, .16), (.84, .16)], "ground", fixed=True)
+    center = .5 + .037 * math.sin(TAU * t)
+    spread = (track(t, (0, 0), (.18, .12), (.36, .72), (.54, 1),
+                    (.69, .88), (.85, .29), (1, 0)) if threat else 0)
+    d.path([(.456, .16), (.446, .20), (center - .062, .35)], "far", fixed=True)
+    d.path([(.544, .16), (.554, .20), (center + .062, .35)], "limb", fixed=True)
+    d.ellipse(center, .45, .072, .127, "body")
+    for side, role in ((-1, "far"), (1, "limb")):
+        d.path([(center + side * across, y) for across, y in (
+            (.027, .39), (.077+.105*spread, .36-.075*spread),
+            (.080+.297*spread, .54-.12*spread), (.06+.238*spread, .57+.015*spread),
+            (.044+.155*spread, .57), (.034+.095*spread, .614), (.016, .547),
+        )], role, True)
+    d.ellipse(center, .599, .060, .05, "head")
+    for side in (-1, 1):
+        d.path([(center + side*.027, .627), (center + side*.049, .694),
+                (center + side*.065, .617)], "head", True)
+        d.eye(center + side*.021, .602)
+
+
 def air(d, entry, t):
     arch, p = entry["archetype"], d.pose
     action = entry["action"]
+    if arch == "bat" and action in {"hang_idle", "wing_threat"}:
+        p.x = p.y = p.pitch = 0
+        hanging_bat(d, t, action == "wing_threat")
+        return
     if arch == "bird" and action == "flight_u_turn":
         bird_u_turn(d, t)
         return
@@ -489,6 +534,9 @@ def water(d, entry, t):
         turn_fish(d, entry["action"], t)
         return
     beat = TAU*t
+    if entry["pattern"] == "dive" or entry["action"] == "surface_for_breath":
+        surface = .43 if arch == "cetacean" else .34
+        d.path([(.07, surface), (.93, surface)], "waterline", fixed=True)
     if arch == "radial":
         pulse = p.fold if entry["pattern"] == "pulse" else .25+.20*math.sin(beat)
         d.ellipse(.50,.425,.165+.075*pulse,.112-.049*pulse,"body")

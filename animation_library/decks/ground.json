@@ -102,8 +102,7 @@
     "style": {
       "lift": 1.6,
       "reach": 0.77
-    },
-    "native_clip": "step_over"
+    }
   },
   {
     "archetype": "biped",

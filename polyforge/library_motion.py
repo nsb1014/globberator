@@ -1,4 +1,5 @@
 """Select storyboard entries for a completed creature and bake native bindings."""
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -7,7 +8,7 @@ from tempfile import TemporaryDirectory
 import bpy
 
 from . import baker, deformation, export
-from .animator import GROUND_CLIPS, Animator
+from .animator import GROUND_CLIPS, MOTION_CAPABILITIES, Animator
 from .character import _verify_glb
 
 
@@ -93,12 +94,12 @@ def assess(entry, animator, archetypes):
     elif not clip:
         status = "reference_only"
         reason = "This sheet has no native Animator binding"
+    elif entry["id"] == "hoofed_quadruped.gallop" and "hoofed_gallop" not in MOTION_CAPABILITIES:
+        status = "unavailable"
+        reason = "The runtime does not implement hoofed gallop"
     elif clip not in animator.clips or (clip in ("walk", "run", "hop") and not animator.legs):
         status = "incompatible"
         reason = f"The completed rig cannot perform the {clip!r} clip"
-    elif entry["action"] == "gallop" and not getattr(animator, "gallop", False):
-        status = "incompatible"
-        reason = "The animator needs a specialized gallop for this rig"
     elif clip in ("roar", "bite") and not any(
             part.get("cap") == "mouth" and part.get("jaws") for part in animator.rig["parts"]):
         status = "incompatible"
@@ -121,7 +122,11 @@ def list_entries(result, catalog, archetype=None):
     displayed = [archetype] if archetype else archetypes
     entries = [assess(entry, animator, archetypes) for entry in catalog
                if entry["archetype"] in displayed]
-    return {"archetypes": archetypes, "entries": entries}
+    result = {"archetypes": archetypes, "entries": entries}
+    if not displayed:
+        result["message"] = ("No body plan matched this rig's anatomy. "
+                             "Use --type TYPE to inspect a deck and see compatibility reasons.")
+    return result
 
 
 def _contact_check(rig, clip, length):
@@ -147,25 +152,30 @@ def _contact_check(rig, clip, length):
             "samples": samples, "stance_samples": stance, "max_drift_leg_lengths": round(drift, 5)}
 
 
-def apply(result, catalog, entry_ids, out, source_path):
+def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False):
     """Bake only the explicitly selected native bindings and write checked outputs."""
     if not entry_ids:
         raise ValueError("Select at least one animation entry")
-    if len(set(entry_ids)) != len(entry_ids):
-        raise ValueError("Select each animation entry at most once")
     archetypes = find_archetypes(result["rig"], result["recipe"])
     animator = Animator(result["rig"])
     entries = {entry["id"]: entry for entry in catalog}
     selections = []
-    for entry_id in entry_ids:
+    problems = []
+    for entry_id, count in Counter(entry_ids).items():
+        if count > 1:
+            problems.append(f"{entry_id}: selected more than once")
         if entry_id not in entries:
-            raise ValueError(f"Unknown animation entry {entry_id!r}")
+            problems.append(f"{entry_id}: unknown animation entry")
+            continue
         entry = assess(entries[entry_id], animator, archetypes)
-        if entry["status"] != "ready":
-            raise ValueError(f"{entry_id}: {entry['reason']}")
-        selections.append(entry)
+        if entry["status"] == "ready":
+            selections.append(entry)
+        else:
+            problems.append(f"{entry_id}: {entry['reason']}")
+    if problems:
+        raise ValueError("Animation selection failed:\n" + "\n".join(problems))
     # Multiple library entries may document the same native action. Bake it
-    # once and preserve each selection's provenance in the report.
+    # once and preserve each selection's metadata in the report.
     native_clips = list(dict.fromkeys(entry["native_clip"] for entry in selections))
     arm = result["armature"]
     arm.data.pose_position = "POSE"
@@ -176,7 +186,6 @@ def apply(result, catalog, entry_ids, out, source_path):
     checks = {}
     for clip in native_clips:
         checks[clip] = {
-            "rig_fit": {"status": "pass", "method": "deck anatomy and native clip capability"},
             "contacts": _contact_check(result["rig"], clip, durations[clip]),
             "deformation": {"status": "unavailable" if clip not in metrics else
                             "review" if clip in flagged else "pass",
@@ -189,20 +198,30 @@ def apply(result, catalog, entry_ids, out, source_path):
     stem = re.sub(r"[^a-z0-9_-]+", "_", name.lower()).strip("_-") or "creature"
     glb = out / (stem + ".animated.glb")
     report_path = out / (stem + ".animation-report.json")
+    blockers = {clip: [name for name, check in clip_checks.items()
+                       if check["status"] in {"review", "unavailable"}]
+                for clip, clip_checks in checks.items()}
+    blockers = {clip: names for clip, names in blockers.items() if names}
+    blocked = bool(blockers) and not accept_review
     report = {
-        "source": str(source_path), "archetypes": archetypes, "files": [str(glb), str(report_path)],
+        "source": str(source_path), "archetypes": archetypes, "files": [str(report_path)],
+        "export_status": "blocked" if blocked else "exported",
+        "review_checks": blockers, "review_accepted": bool(blockers) and accept_review,
         "entries": selections, "motion_source": "native Animator bindings",
         "clips": durations, "root_travel": travel, "checks": checks,
         "build_warnings": result["report"].get("warnings", []),
     }
     with TemporaryDirectory(dir=out) as stage:
         scratch = Path(stage)
-        staged_glb = scratch / glb.name
-        export.export(result, str(staged_glb), "glb")
-        _verify_glb(staged_glb, clips=native_clips)
-        report["glb_verification"] = "pass"
+        if not blocked:
+            staged_glb = scratch / glb.name
+            export.export(result, str(staged_glb), "glb")
+            _verify_glb(staged_glb, clips=native_clips)
+            report["glb_verification"] = "pass"
+            report["files"].insert(0, str(glb))
         staged_report = scratch / report_path.name
         staged_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        staged_glb.replace(glb)
+        if not blocked:
+            staged_glb.replace(glb)
         staged_report.replace(report_path)
     return report

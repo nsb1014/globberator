@@ -26,6 +26,8 @@ UPV = Vector((0, 1, 0))
 RIGHTV = Vector((1, 0, 0))
 BACKV = Vector((0, 0, 1))
 LEGACY_CLIPS = ("idle", "walk", "run", "roar", "wave", "hop")
+# Specialized motions currently implemented by the runtime.
+MOTION_CAPABILITIES = frozenset()
 GROUND_CLIPS = ("walk", "run", "crawl")
 WATER_MOTION = {
     "axial_vertical": (1.4, .84),

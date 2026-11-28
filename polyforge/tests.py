@@ -154,6 +154,11 @@ def test_research_library(t):
         t.check(catalog.get(identifier) is part and identifier in active_ids and identifier in palette_ids
                 and bool(catalog.search(identifier)),
                 f"{identifier} is active, in the palette and searchable")
+        data = catalog.metadata(part)
+        t.check(bool(data.get("differs")) and data.get("closest")
+                and all(c in active_ids and c != identifier for c in data["closest"]),
+                f"{identifier} names its closest active families and how it differs")
+    t.check(set(catalog.COMPARISONS) == set(catalog.REGIONAL), "every comparison entry belongs to an expanded family")
     for query, expected in (("human hands", "hand_basic"), ("round pupil", "eye_camera"),
                             ("bird foot", "talons"), ("dorsal crest", "crest_dorsal")):
         t.check([part.id for part in catalog.search(query, limit=1)] == [expected],

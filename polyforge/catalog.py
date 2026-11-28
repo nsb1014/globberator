@@ -1,4 +1,6 @@
 """Part catalog: every part definition in polyforge/parts, keyed by id."""
+import json
+from pathlib import Path
 import re
 
 from .parts import anatomy, face, head, body, pilots, tips
@@ -27,6 +29,10 @@ for module in regional.MODULES:
         REGIONAL[part.id] = part
         REGION_OF[part.id] = region
     REGIONAL_TRAITS.update(module.TRAITS)
+
+# Closest other families and how each expanded family differs (read-only package data).
+with (Path(__file__).resolve().parent / "data" / "part_comparisons.json").open(encoding="utf-8") as _file:
+    COMPARISONS = json.load(_file)["parts"]
 
 PARTS = (RESEARCH + [LEGACY[pid] for pid in COMPLEMENTARY] + anatomy.PARTS + pilots.PARTS
          + list(REGIONAL.values()))
@@ -151,6 +157,9 @@ def metadata(part):
     if part.id in REGIONS:
         result["regions"] = REGIONS[part.id].copy()
     result.update(REGIONAL_TRAITS.get(part.id, {}))
+    if part.id in COMPARISONS:
+        result["closest"] = list(COMPARISONS[part.id]["closest"])
+        result["differs"] = COMPARISONS[part.id]["differs"]
     return result
 
 

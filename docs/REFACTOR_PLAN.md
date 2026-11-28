@@ -99,6 +99,10 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 - **Kept:**
   - `research/README.md`, rewritten as the development process: gap, observation, references, model, then the structure, fit, motion and likeness gates, then the decision. It includes reference rules that need no license.
   - `research/example/urchin_test.json`, a full worked pass including a failed first review. External sources are described, not linked.
+- **Restored from history** (source links removed):
+  - `polyforge/data/part_comparisons.json` gives the closest families and a one-line difference for all 243 expanded families. They are read-only package data and appear in `pf.py search` and `pf.py describe`.
+  - `research/part_records.json` holds development notes the tool never reads: workstream, reference animal, model scope and fit test (199 parts), the gates passed at promotion and the record note (243 parts), and the 17 animal-group coverage notes.
+  - The fast suite checks that every expanded family names active closest families.
 - **Tools:** the structure tool `tools/tests/qualify_parts.py` now accepts any part ID. Its `bpy`/`bmesh` import order was fixed so it runs under the `bpy` module.
 - **Docs:** `AGENTS.md` and `README.md` state that the library is read-only during normal use and that expansion is development work.
 - **Verified:**

@@ -15,7 +15,9 @@ review and the fix that followed.
 | --- | --- | --- |
 | `polyforge/parts/regional/<region>.py` | Most families. Each is a builder function plus a `Part(...)` entry and optional `TRAITS`. | Add or edit the code. |
 | `polyforge/data/part_library.json` and `polyforge/parts/research_*.py` | The 54 original measured families: their attachment, symmetry and control ranges, with a builder per ID | Edit the JSON entry and its builder together, only when changing one of these families. |
+| `polyforge/data/part_comparisons.json` | For each expanded family, its closest other families and how it differs. Shown by `pf.py search` and `pf.py describe`. | Add or update an entry with each new or changed part. |
 | `library/thumbs/` | Palette thumbnail for each family | `pf.py thumbs --part PART_ID` |
+| `research/part_records.json` | Development notes the tool never reads: per-part workstream, reference animal, model scope, fit test, the gates passed at promotion, plus the 17 animal-group coverage notes | Add an entry for each new part. Record gate results as checks are run. |
 
 ## Expand by part gap
 
@@ -27,9 +29,13 @@ review and the fix that followed.
 6. **Fit gate.** Attach the part on an ordinary host at two scales or on two hosts, and check seating, overlap and clearance. The rigs in `polyforge/test_rigs.py` are suitable hosts.
 7. **Motion gate.** For a moving part, exercise its range around the joint or surface and check shape and attachment. A rigid part records `not_applicable`.
 8. **Likeness gate.** Score the held-out views in the same view, crop, orientation and scale (`polyforge/asset_validation.py`). Pass requires a silhouette IoU of at least .85 where the outline is visible, a mean visible landmark error of at most .05 of the reference dimension, and a fresh independent review with no major findings. When an existing part covered the feature, score it the same way and check for regressions.
-9. **Decision.** Record the result in the same shape as the worked example, as `research/records/PART_ID.json` in the same change as the part. Then regenerate the part's thumbnail.
+9. **Decision.** In the same change as the part, add its closest families and its one-line difference to `polyforge/data/part_comparisons.json`, and its notes and gate results to `research/part_records.json`. A part taken through likeness can keep a full record shaped like the worked example under `research/example/`. Then regenerate the part's thumbnail.
 
 A failed gate is a normal outcome. Record the finding, revise, and repeat the affected gates. The example's first review failed in exactly this way.
+
+## Finishing checks on promoted parts
+
+All expanded families were promoted to active before most of them had fit, motion or likeness checks. `research/part_records.json` shows each part's state at promotion (`gates_at_promotion`) and, for 199 of them, a `fit_test` describing the fixture and poses to use. To finish a part, run the missing gates above and record the results in its entry. The `groups` section lists where animal coverage is still thin, which is the place to start when choosing new gaps.
 
 ## Reference rules
 

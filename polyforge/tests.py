@@ -770,6 +770,39 @@ def test_solid_assembly(t):
         t.check(error < 1e-5, f"{name} solid body and limb edges keep their length through walk ({error:.6f})")
 
 
+def test_library_motion(t):
+    from . import library_motion
+
+    reset()
+    result = builder.build(R.load(os.path.join(EX, "bull.json")), "preview")
+    walk = {"id": "hoofed_quadruped.walk", "archetype": "hoofed_quadruped",
+              "action": "walk", "native_clip": "walk"}
+    feeding = {"id": "hoofed_quadruped.graze", "archetype": "hoofed_quadruped", "action": "graze"}
+    fly = {"id": "bird.fly", "archetype": "bird", "action": "fly", "native_clip": "fly"}
+    catalog = [walk, feeding, fly]
+    deck = library_motion.list_entries(result, catalog)
+    t.check(deck["archetypes"] == ["hoofed_quadruped"] and
+            [entry["status"] for entry in deck["entries"]] == ["ready", "reference_only"],
+            "motion deck offers matched native clips and labels storyboard-only entries")
+    bird = library_motion.list_entries(result, catalog, "bird")
+    t.check(bird["entries"][0]["status"] == "incompatible",
+            "motion deck reports physical incompatibility when inspecting another deck")
+    with tempfile.TemporaryDirectory() as out:
+        rejected = []
+        for entry in (feeding, fly):
+            try:
+                library_motion.apply(result, catalog, [entry["id"]], out, "fixture")
+            except ValueError:
+                rejected.append(entry["id"])
+        t.check(len(rejected) == 2 and not os.listdir(out),
+                "unbound and incompatible selections leave no export artifacts")
+        report = library_motion.apply(result, catalog, [walk["id"]], out, "fixture")
+        t.check(report["glb_verification"] == "pass" and set(report["clips"]) == {"walk"}
+                and report["entries"][0]["id"] == walk["id"]
+                and report["checks"]["walk"]["contacts"]["stance_samples"] > 0
+                and report["checks"]["walk"]["deformation"]["sample_frames"],
+                "post-build motion export contains only selected bindings and includes contact and deformation samples")
+
 def run(fast=False):
     t = T()
     t0 = time.time()
@@ -788,6 +821,7 @@ def run(fast=False):
     test_parts(t, fast)
     test_animation(t)
     test_build_and_export(t)
+    test_library_motion(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

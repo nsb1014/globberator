@@ -9,6 +9,8 @@ Commands
   describe [--out f.json]                      part catalog, recipe limits and ops as JSON
   surface <recipe> X Y Z                       estimate spine coordinates for a body landmark
   character <brief.json> --out dir             compile an animated humanoid GLB
+  animations list <recipe.json|creature.blend> [--type TYPE]
+  animations bake <recipe.json|creature.blend> --entry ID [--entry ID] --out dir [--review FILE]
   normalize <recipe> [--out r.json]            clamp into the style ranges, print warnings
   apply <recipe> <ops.json> --out r.json       apply editor operations
   build <recipe> --out dir [--formats glb,fbx,usdz,obj,blend] [--no-anim] [--preview]
@@ -506,6 +508,25 @@ def cmd_test(a):
     return tests.run(fast=a.fast)
 
 
+def cmd_animations(a):
+    from . import animation_catalog, library_motion
+
+    catalog = animation_catalog.load_catalog()
+    is_blend = a.recipe.lower().endswith(".blend")
+    if is_blend:
+        result = library_motion.completed_blend(a.recipe)
+    else:
+        if a.animation_command == "bake":
+            require_review(a)
+        reset()
+        result = build(a.recipe, "preview" if a.animation_command == "list" else "final")
+    if a.animation_command == "list":
+        report = library_motion.list_entries(result, catalog, a.archetype)
+    else:
+        report = library_motion.apply(result, catalog, a.entry, a.out, a.recipe)
+    print(json.dumps(report))
+
+
 def cmd_character(a):
     from . import character
 
@@ -539,6 +560,13 @@ def main(argv=None):
     s.add_argument("recipe"); s.add_argument("point", metavar="XYZ", type=float, nargs=3)
     s = sub.add_parser("character", help="compile a classified creature into neutral-clay assets")
     s.add_argument("brief"); s.add_argument("--out", required=True)
+    s = sub.add_parser("animations", help="select library animations for a completed creature")
+    animation = s.add_subparsers(dest="animation_command", required=True)
+    s = animation.add_parser("list", help="show compatibility and native binding status")
+    s.add_argument("recipe", metavar="CREATURE"); s.add_argument("--type", dest="archetype")
+    s = animation.add_parser("bake", help="bake selected native bindings to a new GLB")
+    s.add_argument("recipe", metavar="CREATURE"); s.add_argument("--entry", action="append", required=True)
+    s.add_argument("--out", required=True); s.add_argument("--review")
     s = sub.add_parser("normalize"); s.add_argument("recipe"); s.add_argument("--out")
     s = sub.add_parser("apply"); s.add_argument("recipe"); s.add_argument("ops"); s.add_argument("--out", required=True)
     s = sub.add_parser("review"); s.add_argument("recipe"); s.add_argument("--out", required=True); s.add_argument("--accept", metavar="INSPECTION_NOTE")

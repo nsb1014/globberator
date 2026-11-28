@@ -1,0 +1,112 @@
+[
+  {
+    "archetype": "fish",
+    "action": "burst_from_glide",
+    "title": "Glide into burst",
+    "category": "transition",
+    "pattern": "swim",
+    "seconds": 0.82,
+    "loop": false,
+    "notes": "Start straight, bend at the rear of the body and drive through the opposite sweep before narrowing into fast travel.",
+    "phases": [
+      "Steady glide", "Load tail", "First bend", "Cross center",
+      "Counterstroke", "Accelerate", "Narrow stroke", "Fast travel"
+    ],
+    "style": {"stride": 1.5, "lift": 0.45, "pitch": 0.5, "tilt": 0.65, "reach": 1},
+    "source": {
+      "url": "https://journals.plos.org/plosone/article/file?type=supplementary&id=info:doi/10.1371/journal.pone.0228333.s003",
+      "title": "S1 Video, burst and glide swim style — PLOS ONE",
+      "observation": "00:02.96–00:03.61 playback. In the middle of the tank, an orange zebrafish alternates brief straighter travel with a visible bend and a quicker advance. Small fins are unresolved in this view."
+    }
+  },
+  {
+    "archetype": "fish",
+    "action": "burst_to_coast",
+    "title": "Burst into coast",
+    "category": "transition",
+    "pattern": "stop",
+    "seconds": 1.08,
+    "loop": false,
+    "notes": "End the tail beats in a gradual taper and preserve forward drift as the spine straightens.",
+    "phases": [
+      "Power stroke", "Counterstroke", "Last push", "Unload tail",
+      "Straighten", "Trim", "Coast", "Long glide"
+    ],
+    "style": {"stride": 1.24, "lift": 0.28, "pitch": 0.4, "tilt": 0.55, "reach": 0.9},
+    "source": {
+      "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11930232.1/mmc5.mp4",
+      "title": "Video S4, touch-induced C-start of a zebrafish larva — iScience",
+      "observation": "00:21.64–00:25.24 playback. The overhead footage shows alternating bends shrink nearly to zero while the larva advances on a diagonal. The schematic applies that taper to a generic fish."
+    }
+  },
+  {
+    "archetype": "fish",
+    "action": "brake_to_hold",
+    "title": "Fin brake into station hold",
+    "category": "transition",
+    "pattern": "stop",
+    "seconds": 1.12,
+    "loop": false,
+    "notes": "Deploy the pectoral fins before the tail loses power, then lower them into small position-holding corrections.",
+    "phases": [
+      "Approach", "Ready fins", "Fan outward", "Wide brake",
+      "Tail fades", "Head steadies", "Small scull", "Hold position"
+    ],
+    "style": {"stride": 0.85, "lift": 0.34, "pitch": 0.56, "tilt": 0.62, "reach": 1.7}
+  },
+  {
+    "archetype": "fish",
+    "action": "tight_turn_left",
+    "title": "Tight left reversal",
+    "category": "locomotion",
+    "pattern": "turn",
+    "seconds": 0.95,
+    "loop": false,
+    "notes": "Lead the reversal with the snout, gather the body into an arc and let the tail follow through before straightening.",
+    "phases": [
+      "Approach", "Fin sets", "Head yaws", "C bend builds",
+      "Turn apex", "Tail sweeps through", "Body straightens", "New heading"
+    ],
+    "style": {"stride": 1.25, "lift": 0.36, "pitch": 0.68, "tilt": 1.55, "reach": 1.16},
+    "source": {
+      "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC13134547.1/peerj-14-21161-s002.mp4",
+      "title": "Supplemental Movie 2, fast bluegill turn — Andrew David Clark and Eric D. Tytell",
+      "observation": "00:02.15–00:03.90 playback. In the ventral panel the left-facing snout swings toward the top of the image, the body curls into a tight arc, and the tail follows as the fish straightens on the opposite heading. The sheet accounts for the ventral view when depicting an anatomical left turn from above."
+    }
+  },
+  {
+    "archetype": "fish",
+    "action": "tight_turn_right",
+    "title": "Tight right reversal",
+    "category": "locomotion",
+    "pattern": "turn",
+    "seconds": 0.95,
+    "loop": false,
+    "notes": "Reflect the left reversal's sequence across the body axis, keeping the tail behind the head through the apex.",
+    "phases": [
+      "Approach", "Fin sets", "Head yaws", "C bend builds",
+      "Turn apex", "Tail sweeps through", "Body straightens", "New heading"
+    ],
+    "style": {"stride": 1.25, "lift": 0.36, "pitch": 0.68, "tilt": 1.55, "reach": 1.16}
+  },
+  {
+    "archetype": "fish",
+    "action": "escape_fast_start",
+    "title": "Fast escape from stillness",
+    "category": "reaction",
+    "pattern": "dodge",
+    "seconds": 0.58,
+    "loop": false,
+    "notes": "Bend rapidly into a deep C from stillness, reverse the curve and carry the escape into smaller traveling beats.",
+    "phases": [
+      "Still", "First bend", "Deep C", "Reverse begins",
+      "Cross center", "Counterbend", "Tail beats", "Depart"
+    ],
+    "style": {"stride": 1.85, "lift": 0.48, "pitch": 0.73, "tilt": 1.65, "reach": 1.2},
+    "source": {
+      "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC11930232.1/mmc5.mp4",
+      "title": "Video S4, touch-induced C-start of a zebrafish larva — iScience",
+      "observation": "00:17.32–00:21.64 playback. The near-still larva gathers into a deep C around 00:18.04, reverses through center by about 00:18.40, then travels on alternating bends. The supplemental footage is slowed down."
+    }
+  }
+]

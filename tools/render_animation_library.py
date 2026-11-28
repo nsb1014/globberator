@@ -2,11 +2,14 @@
 
 import argparse
 from collections import Counter
+from filecmp import cmp
 from functools import lru_cache
 import json
 import math
 from pathlib import Path
+from shutil import copyfile
 import sys
+from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -26,6 +29,7 @@ PALETTE = {
     "far": ("#839b92", "#edf2ee", 3.2),
     "accent": ("#007368", "#d1ede5", 3.2),
     "ground": ("#94aca0", "#edf2ee", 1.6),
+    "waterline": ("#518ca4", "#e4f3fb", 2.2),
     "tail": ("#4c675b", "#d4e4db", 3.6),
 }
 SIZE = (1440, 906)
@@ -84,7 +88,7 @@ def check_frames(entry, frames):
             for x, y in points:
                 if not (math.isfinite(x) and math.isfinite(y) and 0 <= x <= 1 and 0 <= y <= 1):
                     raise ValueError(f"{entry['id']}: out-of-frame point {(x, y)} in frame {i}")
-            if role != "ground":
+            if role not in {"ground", "waterline"}:
                 trace.append((role, closed, tuple((round(x, 5), round(y, 5)) for x, y in points)))
         if not trace:
             raise ValueError(f"{entry['id']}: frame {i} contains only the ground")
@@ -307,6 +311,25 @@ def build_library(entries, make_frames, output):
     return manifest
 
 
+def check_library(entries, make_frames, output):
+    """Regenerate the artifacts without modifying the requested directory."""
+    with TemporaryDirectory() as directory:
+        expected = Path(directory)
+        if (output / "CHECKLIST.md").is_file():
+            copyfile(output / "CHECKLIST.md", expected / "CHECKLIST.md")
+        manifest = build_library(entries, make_frames, expected)
+        expected_sheets = {Path(entry["sheet"]) for entry in manifest["entries"]}
+        actual_sheets = {path.relative_to(output) for path in (output / "sheets").rglob("*.png")}
+        differences = [f"extra: {path}" for path in sorted(actual_sheets - expected_sheets)]
+        for path in sorted(expected_sheets | {Path("index.html"), Path("manifest.json")}):
+            actual = output / path
+            if not actual.is_file():
+                differences.append(f"missing: {path}")
+            elif not cmp(actual, expected / path, shallow=False):
+                differences.append(f"changed: {path}")
+        return manifest["count"], differences
+
+
 def main(argv=None):
     from polyforge.animation_catalog import load_catalog
     from polyforge.animation_studies import frames
@@ -316,10 +339,18 @@ def main(argv=None):
                         help="directory containing the JSON motion decks")
     parser.add_argument("--out", type=Path, default=ROOT / "animation_library",
                         help="destination for sheets and indexes")
+    parser.add_argument("--check", action="store_true", help="verify generated artifacts without overwriting them")
     args = parser.parse_args(argv)
     entries = load_catalog(args.catalog)
     if not entries:
         parser.error("the animation catalog is empty")
+    if args.check:
+        count, differences = check_library(entries, frames, args.out)
+        if differences:
+            print("\n".join(differences), file=sys.stderr)
+            parser.exit(1, "Animation artifacts are out of date. Rerun without --check.\n")
+        print(f"Verified {count} current PNG pose sheets, the index, and the manifest.")
+        return
     args.out.mkdir(parents=True, exist_ok=True)
     manifest = build_library(entries, frames, args.out)
     print(f"Rendered {manifest['count']} verified PNG pose sheets in {args.out.resolve()}")

@@ -37,6 +37,46 @@ Game animation packages commonly separate continuous movement from starts, stops
 
 Choose alternatives from the rig's anatomy. A frame sheet can retain the intent of a movement even where the contact pattern changes. For example, a terrestrial stop can become an aerial flare or an aquatic brake. The *Spore* team described motion using morphology-independent structure and style, then derived pose goals for a specific character. Quadruped production talks also document blending authored gaits and adapting placements to terrain. [Hecker et al., SIGGRAPH 2008](https://chrishecker.com/Real-time_Motion_Retargeting_to_Highly_Varied_User-Created_Morphologies) · [The Molasses Flood's quadruped animation talk](https://www.gdcvault.com/play/1023209/Animating-Quadruped-Characters-in-The) · [Ubisoft's wildlife grounding talk](https://www.gdcvault.com/play/1022027/Grounding-Wildlife-in-the-Mountains)
 
+## Current coverage
+
+Counts include the targeted studies. The base category targets guide coverage.
+Ground decks contain extra gait and stance variations, with gaps in transitions
+and feeding. Air decks concentrate on launch, landing and flight control, with
+some reaction and grip transitions still open. The fish deck adds burst,
+braking and turning studies above the base targets. The remaining water and
+serpentine decks meet the category targets.
+
+| Body plan | Travel | Transitions | Idle | Feeding | Combat | Reactions | Next studies |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Biped | 8 | 2 | 4 | 2 | 3 | 3 | Planted turn, start from idle, stop, food handling |
+| Hoofed quadruped | 9 | 7 | 4 | 2 | 3 | 3 | Food handling and chewing |
+| Pawed quadruped | 8 | 2 | 4 | 2 | 3 | 3 | Planted turn, start from idle, stop, food handling |
+| Hopper | 8 | 2 | 4 | 2 | 3 | 3 | Launch and landing transitions, food handling |
+| Hexapod | 8 | 2 | 4 | 2 | 3 | 3 | Tripod gait starts and stops, food handling |
+| Bird | 8 | 6 | 4 | 3 | 3 | 2 | Additional recoil or interrupted-flight recovery |
+| Bat | 6 | 3 | 4 | 3 | 3 | 3 | From free flight to overhead grip |
+| Flying insect | 8 | 4 | 4 | 3 | 3 | 2 | Additional evasive recovery |
+| Glider | 6 | 3 | 4 | 3 | 3 | 3 | Recover from a glide stall |
+| Climber | 6 | 3 | 4 | 3 | 3 | 3 | Grip transfer between surfaces |
+| Fish | 7 | 7 | 4 | 3 | 3 | 4 | Category targets met |
+| Cetacean | 5 | 4 | 4 | 3 | 3 | 3 | Category targets met |
+| Paddler | 5 | 4 | 4 | 3 | 3 | 3 | Category targets met |
+| Serpentine | 5 | 4 | 4 | 3 | 3 | 3 | Category targets met |
+| Radial | 5 | 4 | 4 | 3 | 3 | 3 | Category targets met |
+
+## Open runtime gaps
+
+| Study | Current status | Work before binding |
+| --- | --- | --- |
+| Hoofed gallop | The catalog reports `unavailable` until the runtime advertises `hoofed_gallop`. | Implement the staggered gait, report support only on appropriate rigs, and verify contacts and skin through a full stride. |
+| Biped obstacle step | The sheet is available for reference. | Implement an obstacle step with a planted support foot, verify clearance, then set `native_clip`. |
+
+## Later sheet refinements
+
+- Distinguish the canter's three beats and suspension from the gallop.
+- Add asymmetrical recoveries to the remaining displays and a traveling body wave to fish cruise.
+- Add nonuniform key timing and review flipper visibility on paddler strokes.
+
 ## Review a frame sheet
 
 - Read the entire move in silhouette. Label enough chronological keys to see anticipation, contact, load, release, and recovery where they apply. For a cycle, check the last key against the first. For a one-shot, check the starting and ending pose.

@@ -58,7 +58,7 @@ Every edit goes through the recipe, so Blender's undo covers it.
 The [creature animation library](animation_library/README.md) includes original
 pose sheets for 15 body plans and a post-build selector. Use `pf.py animations list` to match a
 completed creature to motion entries, then `pf.py animations bake` to export the
-selected native clips with a fit, contact, and deformation report.
+selected native clips with a contact and deformation report.
 
 ## Commands
 

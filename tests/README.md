@@ -27,6 +27,14 @@ Each one exits non-zero on failure.
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring (unittest) |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk. The main suite also calls it. |
 
+## Model adapter protocol
+
+```sh
+python3 -m unittest tests/ai/test_model_protocol.py    # no Blender, no model
+```
+
+Checks the `globberator-model/1` request and reply handling against `tests/ai/stub_adapter.py`. It covers having no model configured, round trips, and adapter errors.
+
 ## Godot runtime
 
 Needs Godot 4 on the path.

@@ -1,12 +1,17 @@
 # AI loop
 
-The scripts in `ai/` turn a reference image into a recipe. They drive the same CLI and operations as the editor, so the AI never writes mesh data, only recipes. Model calls use the `anthropic` package and `ANTHROPIC_API_KEY`. Set `GLOBBERATOR_MODEL` to choose the model; the default is a Claude Haiku model. Set `PF_BLENDER` to a Blender executable to run the CLI through Blender instead of the `bpy` module.
+The scripts in `ai/` turn a reference image into a recipe. They drive the same CLI and operations as the editor, so the AI never writes mesh data, only recipes. No model is built in: you connect one through an adapter command (see [Connecting a model](#connecting-a-model)). Set `PF_BLENDER` to a Blender executable to run the CLI through Blender instead of the `bpy` module.
+
+Several paths need no model at all:
+- numeric fitting from a starting recipe (`--init RECIPE --no-llm`)
+- one-shot characters from an existing brief (`--one-shot --brief`)
+- the `pf.py` CLI
+- an agent following [AGENTS.md](../AGENTS.md), where the agent harness is the model
 
 ## Image to creature
 
 ```sh
-pip install anthropic
-python3 ai/forge.py photo.png --out runs/photo                  # also --iterations, --tolerance, --part-rounds
+python3 ai/globber.py photo.png --out runs/photo                  # also --iterations, --tolerance, --part-rounds
 ```
 
 The loop runs as follows:
@@ -21,7 +26,7 @@ For each identified feature, the loop reads that family's controls and critiques
 Numeric fitting only, with no model calls:
 
 ```sh
-python3 ai/forge.py photo.png --out runs/x --init RECIPE.json --no-llm --accept "checked the review views"
+python3 ai/globber.py photo.png --out runs/x --init RECIPE.json --no-llm --accept "checked the review views"
 ```
 
 `--accept` records your visual review so the run can export. Without it, the run stops after writing the recipe and review views.
@@ -31,7 +36,7 @@ python3 ai/forge.py photo.png --out runs/x --init RECIPE.json --no-llm --accept 
 For an upright humanoid, one classification request produces a rigged clay character:
 
 ```sh
-PF_BLENDER=blender python3 ai/forge.py reference.png --one-shot --out out/character
+PF_BLENDER=blender python3 ai/globber.py reference.png --one-shot --out out/character
 ```
 
 A pipeline that has already classified the image can pass `--brief brief.json` and skip the model call. The format is defined in [character_brief.py](../polyforge/character_brief.py). `pf.py character BRIEF.json --out DIR` runs the same compiler directly.
@@ -58,3 +63,35 @@ python3 ai/benchmark.py --held-out index.json --out out/held-out
 - **`--held-out`:** aggregates a frozen, annotated reference set. The index maps each case to reference, candidate and incumbent views and their review evidence. A case can declare `required_views`, a `validation_report` and `accepted_families`. The report covers rig validity, likeness, joint first-pass results and top-five retrieval separately.
 
 `python3 -m polyforge.asset_validation held-out.json --out fidelity.json` writes a fidelity report from reference and rendered masks, independently marked landmarks and a visual review record. Missing evidence stays pending.
+
+## Connecting a model
+
+Set `GLOBBERATOR_MODEL_COMMAND` to a command that speaks the `globberator-model/1` protocol. That command can be a small script around any model API, a local model server, or an agent harness. For each request, the loop runs the command once, writes a JSON request to its stdin, and reads one JSON reply from its stdout.
+
+```sh
+export GLOBBERATOR_MODEL_COMMAND="python3 /path/to/my_adapter.py"
+```
+
+Request:
+
+```json
+{"protocol": "globberator-model/1",
+ "task": "draft | critique | refine_shape | character_brief",
+ "system": "instructions",
+ "content": [{"type": "text", "text": "..."},
+             {"type": "image", "path": "/tmp/.../image01.png", "media_type": "image/png"}],
+ "schema": {"type": "object", "...": "JSON Schema the output must satisfy"},
+ "max_output_tokens": 8192}
+```
+
+Reply:
+
+```json
+{"output": {"...": "an object matching schema"},
+ "usage": {"input_tokens": 0, "output_tokens": 0},
+ "model": "name shown in run reports"}
+```
+
+`usage` and `model` are optional. Images are PNG copies that exist only for the duration of the call; the adapter reads or encodes them as its model requires. A non-zero exit status is an error, and stderr is shown to the user. The loop checks the reply's structure against the schema, so adapter mistakes fail clearly. The models you connect need to accept images and return structured JSON.
+
+[tests/ai/stub_adapter.py](../tests/ai/stub_adapter.py) is a minimal adapter that returns canned replies and checks every request against the protocol. `python3 -m unittest tests/ai/test_model_protocol.py` runs the protocol tests.

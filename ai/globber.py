@@ -1,18 +1,21 @@
 """Image -> Globberator creature.
 
-    python3 ai/forge.py reference.png --out runs/myfox [--iterations 4] [--tolerance 0.8]
-    python3 ai/forge.py reference.png --one-shot --out runs/character
-    python3 ai/forge.py reference.png --out runs/x --init RECIPE.json --no-llm   (numeric fit only)
-    python3 ai/forge.py reference.png --out runs/x --init RECIPE.json --no-llm --accept "checked by hand"
+    python3 ai/globber.py reference.png --out runs/myfox [--iterations 4] [--tolerance 0.8]
+    python3 ai/globber.py reference.png --one-shot --out runs/character
+    python3 ai/globber.py reference.png --out runs/x --init RECIPE.json --no-llm   (numeric fit only)
+    python3 ai/globber.py reference.png --out runs/x --init RECIPE.json --no-llm --accept "checked by hand"
+
+Model steps use the adapter named by GLOBBERATOR_MODEL_COMMAND (see ai/model.py
+and docs/ai-loop.md); no model is built in.
 
 Exports (GLB/FBX/USDZ, videos) only happen once the assembled creature passes
-visual review: Claude's anatomy check, or with --no-llm an explicit --accept
+visual review: the model's anatomy check, or with --no-llm an explicit --accept
 note after you have looked at the review views. Without it, a --no-llm run
 writes recipe.json, the review views and report.json, and says export was skipped.
 
-Loop: segment the reference -> Claude drafts a recipe from the part library ->
-render -> score (silhouette, proportions, Claude feature checklist) ->
-Claude proposes edit ops -> numeric proportion fit -> repeat until the score
+Loop: segment the reference -> the model drafts a recipe from the part library ->
+render -> score (silhouette, proportions, model feature checklist) ->
+the model proposes edit ops -> numeric proportion fit -> repeat until the score
 reaches the style tolerance or stops improving. Writes the best recipe, a
 rigged GLB with baked clips, preview images/videos, and report.json (scores,
 history and library gaps).
@@ -90,7 +93,9 @@ class Run:
         catalog = pf.describe()
         use_llm = not a.no_llm
         if use_llm:
-            import claude
+            import model
+            if not model.configured():
+                sys.exit(model.NOT_CONFIGURED)
         analysis = {"features": [], "view_yaw": a.yaw, "view_pitch": a.pitch, "subject": "unknown", "body_plan": "other"}
         warnings = []
         if a.init:
@@ -99,10 +104,10 @@ class Run:
         else:
             if not use_llm:
                 sys.exit("--no-llm needs --init recipe.json")
-            self.log("drafting with %s ..." % claude.MODEL)
+            self.log("drafting with the configured model ...")
             recipe = None
             for attempt in range(2):     # one retry if the reply's recipe is not valid JSON
-                res, usage = claude.draft(a.image, catalog)
+                res, usage = model.draft(a.image, catalog)
                 self._usage(usage)
                 try:
                     recipe = json.loads(res["recipe_json"])
@@ -163,7 +168,7 @@ class Run:
             scores = self.numeric_scores(rnd)
             critique = None
             if use_llm:
-                critique, usage = claude.critique(a.image, [("reference view", rnd["preview"])] + rnd["extra"], analysis, recipe, scores, warnings, catalog)
+                critique, usage = model.critique(a.image, [("reference view", rnd["preview"])] + rnd["extra"], analysis, recipe, scores, warnings, catalog)
                 self._usage(usage)
                 fc = critique["feature_checks"]
                 imp = {f["name"]: f["importance"] for f in analysis["features"]}
@@ -208,7 +213,7 @@ class Run:
         self.finish(best, analysis, sorted(gaps), time.time() - t0)
 
     def refine_part(self, item, rounds, index):
-        import claude
+        import model
         pid = item.get("part", item.get("tip"))
         controls = pf.describe(pid)["parts"][0]["params"]
         allowed = ("segments", "radii", "tip_params") if "segments" in item else ("params",)
@@ -223,7 +228,7 @@ class Run:
             self.renders += 2
             with open(os.path.join(work, "shape.json")) as out:
                 draft = json.load(out)
-            review, usage = claude.refine_shape(self.args.image, [os.path.join(work, v + ".png") for v in ("front", "side")], draft, controls)
+            review, usage = model.refine_shape(self.args.image, [os.path.join(work, v + ".png") for v in ("front", "side")], draft, controls)
             self._usage(usage)
             if review["accept"]:
                 item.update({k: draft[k] for k in allowed if k in draft})
@@ -241,8 +246,8 @@ class Run:
         self.log("isolated draft unaccepted; kept original " + item["uid"])
 
     def _usage(self, u):
-        self.usage["input_tokens"] += (u.input_tokens or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
-        self.usage["output_tokens"] += u.output_tokens or 0
+        self.usage["input_tokens"] += u["input_tokens"]
+        self.usage["output_tokens"] += u["output_tokens"]
 
     def finish(self, best, analysis, gaps, seconds):
         rp = os.path.join(self.out, "recipe.json")
@@ -285,13 +290,12 @@ def one_shot(args):
     if args.brief:
         brief = json.loads(Path(args.brief).read_text())
     else:
-        import claude
+        import model as adapter
 
-        if getattr(args, "general", False):
-            brief, usage = claude.character_brief(image, general=True)
-        else:
-            brief, usage = claude.character_brief(image)
-        model = claude.MODEL
+        if not adapter.configured():
+            sys.exit(adapter.NOT_CONFIGURED)
+        brief, usage = adapter.character_brief(image, general=getattr(args, "general", False))
+        model = adapter.last_model or "configured adapter"
     validate(brief)
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -303,8 +307,8 @@ def one_shot(args):
         report_path = stage / "report.json"
         report = json.loads(report_path.read_text())
         report["classification"] = {"model": model, "requests": int(model is not None),
-                                    "input_tokens": usage.input_tokens if usage else 0,
-                                    "output_tokens": usage.output_tokens if usage else 0}
+                                    "input_tokens": usage["input_tokens"] if usage else 0,
+                                    "output_tokens": usage["output_tokens"] if usage else 0}
         report_path.write_text(json.dumps(report, indent=2) + "\n")
         for name in [*report["files"], "character-brief.json", "report.json"]:
             (stage / name).replace(out / name)

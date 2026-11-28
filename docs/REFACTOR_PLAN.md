@@ -147,6 +147,16 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 - Removed leftover references to the deleted examples.
 - **Verified:** every relative link in the docs resolves, and the fast suite passes 3988/3988.
 
+### Phase 5b: Model-agnostic AI loop ✅
+
+- `ai/claude.py` became `ai/model.py`. The hard-coded vendor SDK and its default model are gone. Each model step now runs the command in `GLOBBERATOR_MODEL_COMMAND` and exchanges JSON with it under the `globberator-model/1` protocol: a request with task, system, content (text and image paths), schema and token hint, and a reply with output and optional usage and model. Replies are checked against the schema.
+- With nothing configured, the model steps stop with a clear message. The `--no-llm`, `--one-shot --brief` and CLI paths, and agent harnesses following `AGENTS.md`, need no model.
+- `ai/forge.py` was renamed `ai/globber.py`.
+- The docs name no model or vendor. `docs/ai-loop.md#connecting-a-model` documents the protocol.
+- **Verified:**
+  - `tests/ai/test_model_protocol.py` passes with a stub adapter. It covers no model configured, round trips, and invalid, failed and non-JSON replies.
+  - End to end with the stub, `globber.py` completes the one-shot path (it builds the character and records the adapter's model and usage) and the full draft, fit and critique loop.
+
 ### Phase 6: Core code tidy (behavior-preserving)
 
 - `cli.py`: replace the dense one-line `add_parser` chains with a table of commands and their help text.
@@ -174,3 +184,5 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 | 6 | Unqualified parts | **Promote all 242 now** and fix problems as they show up (Phase 1b). |
 | 7 | Research | **Keep a worked example of the process. The part library is read-only in normal use** and is edited only in development (Phase 2). |
 | 8 | CI | **Deferred.** Leave it out for now. |
+| 9 | AI model | **No default model and no vendor in code or docs.** The loop talks to any model or harness through an adapter command (Phase 5b). |
+| 10 | Naming | **`ai/forge.py` is renamed `ai/globber.py`.** |

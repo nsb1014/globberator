@@ -6,7 +6,7 @@ Each given recipe is rendered as a reference "photo" and segmented like a
 real image. Its recipe is perturbed (wider body, shorter legs, shorter spine),
 and the numeric fitter must recover the silhouette. Reports silhouette scores
 before and after, and how close the recovered knobs are to the true inverse
-of the perturbation. With --reference, the full forge loop drafts from a held-out image.
+of the perturbation. With --reference, the full globber loop drafts from a held-out image.
 Use --held-out with independently registered reference, candidate and incumbent
 views to measure likeness without running the drafting model.
 """
@@ -167,7 +167,7 @@ def main():
         print(summary, end="")
         return
     if args.reference:
-        subprocess.run([sys.executable, os.path.join(HERE, "forge.py"), args.reference,
+        subprocess.run([sys.executable, os.path.join(HERE, "globber.py"), args.reference,
                         "--out", args.out, "--no-export"], check=True)
         with open(os.path.join(args.out, "report.json")) as f:
             report = json.load(f)

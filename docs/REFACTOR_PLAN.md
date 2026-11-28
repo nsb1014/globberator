@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: decisions made, Phase 0 in progress · Baseline: `main` at 47fa164
+Status: Phase 0 awaiting the PR #26 merge · Phase 1 done on `ccr-9ae37f36-7d3sen` · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -56,18 +56,22 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 
 **Exit:** PR #26 merged and the fast suite green on `main`.
 
-### Phase 1: Reorganize the draft parts (kept)
+### Phase 1: Reorganize the draft parts (kept) ✅
 
-- Consolidate the 50 `candidate_*.py` files into a `polyforge/parts/drafts/` package, with one module per body region: `heads`, `aquatic`, `arthropods`, `invertebrates`, `reptiles`, `vertebrates`, `motion` and `game` (fantasy, farm and pets). Only 8 top-level names collide, and those are resolved by renaming or by sharing one helper.
-- Move the one qualified part (`urchin_test`) into the regular catalog.
-- Replace the `qualification.json` gate with a status on each part, because Phase 2 removes that file. Drafts stay hidden from the palette, search and AI, and remain reachable by explicit ID.
-- Load the drafts lazily, only when an explicit draft ID is requested, so startup no longer imports them.
-- **Verification:** before and after the move, build every draft part at its default settings and hash the mesh. All 243 hashes must match, and the fast suite must stay green.
-
-**Exit:** about 8 draft modules instead of 50, identical geometry, and the catalog contents unchanged.
+- Consolidated the 50 `candidate_*.py` files into `polyforge/parts/drafts/`, with 8 region modules: `heads`, `aquatic`, `arthropods`, `invertebrates`, `reptiles`, `vertebrates`, `motion` and `game`. Each original file is now a labelled section of its module.
+- Shared helpers are defined once. Constants that genuinely differed were renamed per section: `SIZE_2`, `FRONT_2` and similar.
+- `catalog.py` imports `drafts.MODULES` instead of globbing for files.
+- Lazy loading was dropped from the scope. Importing all drafts takes about 0.3 s, which doesn't justify the extra complexity.
+- Promoting `urchin_test` and replacing the `qualification.json` gate move to Phase 2, where that file is removed.
+- **Verified:**
+  - All 243 drafts were fingerprinted before and after: part metadata, traits, and raw primitive geometry at default, minimum and maximum settings (729 builds). The fingerprints are byte-identical.
+  - `pf.py test --fast` passes 1351/1351, the same as the baseline.
+  - `research/validate.py --check` and `research/test_coverage.py` pass.
+  - pyflakes is clean.
 
 ### Phase 2: Freeze the research data
 
+- Promote `urchin_test` (the one qualified draft) into the regular catalog. Replace the `qualification.json` gate with a draft status in code: drafts stay hidden from the palette, search and AI, and remain reachable by explicit ID.
 - Move `research/part_library.json` to package data (`polyforge/data/part_library.json`). It is the only research file that creatures need. Simplify `parts/research.py` and `tools/install.py` to match.
 - Remove the queue ledgers (`observations`, `coverage_plan`, `index`, `qualification`, `game_animal_coverage.md`), `species/*.json`, and the scripts (`build_library`, `coverage`, `validate`, `test_coverage`). Drop the `derived_from`, `species` and `sources` metadata from the frozen file where the runtime doesn't need it. Part tags currently come from `species`, so replace them with plain search tags.
 - Remove the doc sections that describe the research workflow, and the source-citing reference links in `examples/pilots/README.md`.

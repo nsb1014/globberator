@@ -1,12 +1,10 @@
 """Part catalog: every part definition in polyforge/parts, keyed by id."""
-from importlib import import_module
-from pathlib import Path
 import re
 
 from . import qualification
 
 from .parts import anatomy, face, head, body, pilots, tips
-from .parts import research, research_aesthetics, research_feeding, research_legs
+from .parts import drafts, research, research_aesthetics, research_feeding, research_legs
 from .parts import research_locomotion, research_manipulation, research_sensory
 
 LIBRARY_VERSION = "6.3.0"
@@ -23,13 +21,12 @@ QUALIFICATION = qualification.records()
 RESERVED_IDS = set(LEGACY) | {part.id for part in RESEARCH + anatomy.PARTS + pilots.PARTS + head.CHARACTER_PARTS}
 CANDIDATE_PARTS = {}
 CANDIDATE_TRAITS = {}
-for path in sorted((Path(__file__).resolve().parent / "parts").glob("candidate_*.py")):
-    module = import_module(f".parts.{path.stem}", __package__)
+for module in drafts.MODULES:
     for part in module.PARTS:
         if part.id in RESERVED_IDS or part.id in CANDIDATE_PARTS or part.id not in QUALIFICATION:
             raise ValueError(f"Invalid or duplicate research candidate {part.id}")
         CANDIDATE_PARTS[part.id] = part
-    CANDIDATE_TRAITS.update(getattr(module, "TRAITS", {}))
+    CANDIDATE_TRAITS.update(module.TRAITS)
 
 QUALIFIED_PARTS = [part for key, part in CANDIDATE_PARTS.items() if qualification.approved(QUALIFICATION[key])]
 PARTS = RESEARCH + [LEGACY[pid] for pid in COMPLEMENTARY] + anatomy.PARTS + pilots.PARTS + QUALIFIED_PARTS

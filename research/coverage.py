@@ -92,7 +92,7 @@ def active_families(spec, dispositions):
             families[identifier] = {"origin": "pilot" if module == "pilots" else "anatomy",
                                     **data, "legacy_sources": []}
     drafts = {}
-    for path in sorted(folders.glob("candidate_*.py")):
+    for path in sorted((folders / "drafts").glob("*.py")):
         for identifier, data in part_literals(path).items():
             if identifier in families or identifier in drafts:
                 raise ValueError(f"duplicate research candidate {identifier}")

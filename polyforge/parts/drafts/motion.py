@@ -1,11 +1,18 @@
-"""Draft locomotor and terminal anatomy. Native coordinates are metres, +Y up, +Z forward."""
+"""Articulated motion drafts.
 
+Draft parts are hidden from the palette, search and automatic selection. They
+remain available by explicit ID for inspection and qualification.
+"""
 import math
 
-from ..kit import UP, V, lerp, rot
-from . import Part
-from .research_locomotion import _closed_rings
+from .. import Part
+from ...kit import UP, V, lerp, rot
+from ..research_locomotion import _closed_rings
 
+
+# --------------------------------------------------------------------------
+# Draft locomotor and terminal anatomy. Native coordinates are metres, +Y up, +Z forward
+# --------------------------------------------------------------------------
 
 def _tail_sections(p):
     """Sample constant-length armor rings along a tapering ventral coiling arc."""
@@ -230,7 +237,7 @@ def anuran_terminal_adhesive_pads(g, p):
     _closed_rings(g, rings)
 
 
-PARTS = [
+_PARTS_1 = [
     Part("seahorse_grasping_tail", "manipulation", "Draft tapered four-faced armored tail with ventral coiling.",
          ["seahorse", "prehensile", "holdfast"], {"size": (.4, 2., 1.), "curl": (0., 1.08, .91)},
          seahorse_grasping_tail, attach="limb", orient="native", preset=seahorse_chain,
@@ -259,7 +266,7 @@ PARTS = [
           "flex": (-18., 26., 0.)}, anuran_terminal_adhesive_pads, attach="tip", orient="plantar"),
 ]
 
-TRAITS = {
+_TRAITS_1 = {
     "seahorse_grasping_tail": {"function": "grasp", "construction": "deformable", "chain_skinning": "smooth",
                               "shape": "prehensile plated ringed coiling tail"},
     "reptile_rib_patagium": {"function": "fly", "shape": "lateral thoracic rib fan gliding membrane"},
@@ -268,4 +275,12 @@ TRAITS = {
     "toad_stellate_digit_organs": {"function": "sense", "shape": "branched stellate tactile forefinger tip"},
     "annelid_terminal_holdfast_discs": {"function": "support", "shape": "ventral anterior posterior leech sucker"},
     "anuran_terminal_adhesive_pads": {"function": "support", "shape": "expanded individual treefrog toe adhesive disc"},
+}
+
+
+PARTS = [
+    *_PARTS_1,
+]
+TRAITS = {
+    **_TRAITS_1,
 }

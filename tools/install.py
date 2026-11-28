@@ -36,6 +36,6 @@ addon_utils.enable("polyforge", default_set=True, persistent=True)
 bpy.ops.wm.save_userpref()
 print("Globberator installed:\n  add-on   %s\n  template %s" % (addons, template))
 try:
-    import scipy  # noqa: F401
+    import scipy  # noqa: F401  (presence check only)
 except ImportError:
     print("NOTE: scipy is missing from Blender's Python. Run:\n  %s -m pip install scipy" % sys.executable)

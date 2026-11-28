@@ -1,28 +1,9 @@
 """Globberator command line (runs inside Blender or with the `bpy` Python module).
 
-    python3 pf.py <command> [args]          # pip install bpy numpy scipy
+    python3 pf.py <command> [args]          # pip install bpy numpy scipy pillow
     blender -b -P pf.py -- <command> [args]
 
-Commands
-  new --out file.json [--name name]             start a blank recipe
-  search "plain language" [--limit 5]          find active part families and preview paths
-  describe [--out f.json]                      part catalog, recipe limits and ops as JSON
-  surface <recipe> X Y Z                       estimate spine coordinates for a body landmark
-  character <brief.json> --out dir             compile an animated humanoid GLB
-  animations list <recipe.json|creature.blend> [--type TYPE]
-  animations bake <recipe.json|creature.blend> --entry ID [--entry ID] --out dir [--review FILE] [--accept-review]
-  normalize <recipe> [--out r.json]            clamp into the style ranges, print warnings
-  apply <recipe> <ops.json> --out r.json       apply editor operations
-  build <recipe> --out dir [--formats glb,fbx,usdz,obj,blend] [--no-anim] [--preview]
-  render <recipe> --out dir [--views a;b] [--size 512] [--mask] [--engine workbench|cycles]
-                                               [--pose clip@seconds] [--focus head]
-  renderjobs <jobs.json> [--size 256]          batch renders for the AI fitter
-  animate <recipe> --clip walk --out f.mp4 [--seconds 4] [--view threequarter] [--size 480]
-  turntable <recipe> --out f.mp4 [--seconds 6]
-  gallery <recipe...> --out sheet.png [--size 320] [--cols 3]
-  thumbs [--out library/thumbs] [--size 200]
-  library --out dir                            export every part (default params) as GLB
-  test                                         run the test suite
+Run `pf.py <command> --help` for a command's options. See README.md and docs/.
 """
 import argparse
 import json
@@ -35,7 +16,7 @@ import tempfile
 import time
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 from . import builder, catalog, export, finish, kit, ops, render
 from . import recipe as R
@@ -555,67 +536,156 @@ def cmd_character(a):
     print(json.dumps(report))
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pf", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="cmd", required=True)
+def _recipe_commands(sub):
     s = sub.add_parser("new", help="start a blank recipe")
-    s.add_argument("--out", required=True); s.add_argument("--name", default="Creature")
+    s.add_argument("--out", required=True)
+    s.add_argument("--name", default="Creature")
+
+    s = sub.add_parser("normalize", help="clamp a recipe into the style ranges and print warnings")
+    s.add_argument("recipe")
+    s.add_argument("--out")
+
+    s = sub.add_parser("apply", help="apply a JSON array of editor operations")
+    s.add_argument("recipe")
+    s.add_argument("ops")
+    s.add_argument("--out", required=True)
+
+    s = sub.add_parser("surface", help="estimate body attachment coordinates from a recipe-space landmark")
+    s.add_argument("recipe")
+    s.add_argument("point", metavar="XYZ", type=float, nargs=3)
+
+
+def _part_commands(sub):
     s = sub.add_parser("search", help="find active part families using plain language")
-    s.add_argument("query", nargs="?", default=""); s.add_argument("--limit", type=int, default=5)
+    s.add_argument("query", nargs="?", default="")
+    s.add_argument("--limit", type=int, default=5)
     s.add_argument("--host", help="eligible attachment host")
     s.add_argument("--function", help="required biological function")
     s.add_argument("--shape", help="silhouette keywords")
+
+    s = sub.add_parser("describe", help="part catalog, recipe limits and operations as JSON")
+    s.add_argument("--out")
+    s.add_argument("--part")
+    s.add_argument("--full", action="store_true")
+
     s = sub.add_parser("part", help="preview a local shape or extract one instance")
-    s.add_argument("input"); s.add_argument("--uid"); s.add_argument("--out", required=True)
-    s.add_argument("--size", type=int, default=384); s.add_argument("--views", default="front,side,threequarter")
+    s.add_argument("input")
+    s.add_argument("--uid")
+    s.add_argument("--out", required=True)
+    s.add_argument("--size", type=int, default=384)
+    s.add_argument("--views", default="front,side,threequarter")
+
     s = sub.add_parser("attach", help="attach a local shape to a creature")
-    s.add_argument("recipe"); s.add_argument("shape"); s.add_argument("--out", required=True)
-    s.add_argument("--on", default="body"); s.add_argument("--u", required=True, type=float)
-    s.add_argument("--theta", required=True, type=float); s.add_argument("--uid")
-    s.add_argument("--scale", type=float, default=1.0); s.add_argument("--rot", type=float, nargs=3, default=[0, 0, 0])
-    s = sub.add_parser("describe"); s.add_argument("--out"); s.add_argument("--part"); s.add_argument("--full", action="store_true")
-    s = sub.add_parser("surface", help="estimate body attachment coordinates from a recipe-space landmark")
-    s.add_argument("recipe"); s.add_argument("point", metavar="XYZ", type=float, nargs=3)
+    s.add_argument("recipe")
+    s.add_argument("shape")
+    s.add_argument("--out", required=True)
+    s.add_argument("--on", default="body")
+    s.add_argument("--u", required=True, type=float)
+    s.add_argument("--theta", required=True, type=float)
+    s.add_argument("--uid")
+    s.add_argument("--scale", type=float, default=1.0)
+    s.add_argument("--rot", type=float, nargs=3, default=[0, 0, 0])
+
+    s = sub.add_parser("thumbs", help="render palette thumbnails")
+    s.add_argument("--out", default=os.path.join(ROOT, "library", "thumbs"))
+    s.add_argument("--size", type=int, default=200)
+    s.add_argument("--part")
+
+    s = sub.add_parser("library", help="export parts as standalone GLBs (default params)")
+    s.add_argument("--out", required=True)
+    s.add_argument("--part")
+
+
+def _build_commands(sub):
+    s = sub.add_parser("review", help="render assembly review views and record acceptance")
+    s.add_argument("recipe")
+    s.add_argument("--out", required=True)
+    s.add_argument("--accept", metavar="INSPECTION_NOTE")
+
+    s = sub.add_parser("build", help="export a reviewed creature (glb, fbx, usdz, obj, blend)")
+    s.add_argument("--review")
+    s.add_argument("recipe")
+    s.add_argument("--out", required=True)
+    s.add_argument("--contacts", action="store_true", help="include walk stance samples in the build report")
+    s.add_argument("--formats", default="glb,blend")
+    s.add_argument("--no-anim", action="store_true")
+    s.add_argument("--preview", action="store_true")
+    s.add_argument("--runtime-motion", action="store_true", help="export rig and runtime IK bindings without baked clips")
+
     s = sub.add_parser("character", help="compile a classified creature into neutral-clay assets")
-    s.add_argument("brief"); s.add_argument("--out", required=True)
+    s.add_argument("brief")
+    s.add_argument("--out", required=True)
+
+
+def _media_commands(sub):
+    s = sub.add_parser("render", help="render still views")
+    s.add_argument("recipe")
+    s.add_argument("--out", required=True)
+    s.add_argument("--size", type=int, default=512)
+    s.add_argument("--engine", default="workbench")
+    s.add_argument("--preview", action="store_true")
+    s.add_argument("--views", default="front,side,threequarter")
+    s.add_argument("--mask", action="store_true")
+    s.add_argument("--pose")
+    s.add_argument("--focus")
+
+    for name, seconds, helptext in (("animate", 4.0, "render a clip to video"),
+                                    ("turntable", 6.0, "render a turntable video")):
+        s = sub.add_parser(name, help=helptext)
+        s.add_argument("recipe")
+        s.add_argument("--out", required=True)
+        s.add_argument("--size", type=int, default=420)
+        s.add_argument("--engine", default="workbench")
+        s.add_argument("--preview", action="store_true")
+        s.add_argument("--review")
+        s.add_argument("--seconds", type=float, default=seconds)
+        s.add_argument("--view", default="threequarter")
+        s.add_argument("--inplace", action="store_true")
+        if name == "animate":
+            s.add_argument("--clip", default="walk", help="e.g. walk, crawl, swim, fly, or glide when supported")
+
+    s = sub.add_parser("renderjobs", help="batch renders for the AI fitter")
+    s.add_argument("jobs")
+    s.add_argument("--size", type=int, default=256)
+
+    s = sub.add_parser("gallery", help="contact sheet of several recipes")
+    s.add_argument("recipes", nargs="+")
+    s.add_argument("--out", required=True)
+    s.add_argument("--size", type=int, default=320)
+    s.add_argument("--cols", type=int, default=0)
+    s.add_argument("--view", default="threequarter")
+    s.add_argument("--engine", default="workbench")
+    s.add_argument("--pose")
+    s.add_argument("--preview", action="store_true")
+
+
+def _animation_commands(sub):
+    from .animation_catalog import ARCHETYPES
+
     s = sub.add_parser("animations", help="select library animations for a completed creature")
     animation = s.add_subparsers(dest="animation_command", required=True)
     s = animation.add_parser("list", help="show compatibility and native binding status")
-    from .animation_catalog import ARCHETYPES
     s.add_argument("recipe", metavar="CREATURE")
     s.add_argument("--type", dest="archetype", choices=ARCHETYPES, help="inspect a specific body-plan deck")
     s = animation.add_parser("bake", help="bake selected native bindings to a new GLB")
-    s.add_argument("recipe", metavar="CREATURE"); s.add_argument("--entry", action="append", required=True)
-    s.add_argument("--out", required=True); s.add_argument("--review")
-    s.add_argument("--accept-review", action="store_true",
-                   help="export after reviewing contact or deformation findings")
-    s = sub.add_parser("normalize"); s.add_argument("recipe"); s.add_argument("--out")
-    s = sub.add_parser("apply"); s.add_argument("recipe"); s.add_argument("ops"); s.add_argument("--out", required=True)
-    s = sub.add_parser("review"); s.add_argument("recipe"); s.add_argument("--out", required=True); s.add_argument("--accept", metavar="INSPECTION_NOTE")
-    s = sub.add_parser("build"); s.add_argument("--review"); s.add_argument("recipe"); s.add_argument("--out", required=True)
-    s.add_argument("--contacts", action="store_true", help="include walk stance samples in the build report")
-    s.add_argument("--formats", default="glb,blend"); s.add_argument("--no-anim", action="store_true"); s.add_argument("--preview", action="store_true")
-    s.add_argument("--runtime-motion", action="store_true", help="export rig and runtime IK bindings without baked clips")
-    for name in ("render", "animate", "turntable"):
-        s = sub.add_parser(name)
-        s.add_argument("recipe"); s.add_argument("--out", required=True)
-        s.add_argument("--size", type=int, default=512 if name == "render" else 420)
-        s.add_argument("--engine", default="workbench"); s.add_argument("--preview", action="store_true")
-        if name == "render":
-            s.add_argument("--views", default="front,side,threequarter"); s.add_argument("--mask", action="store_true")
-            s.add_argument("--pose"); s.add_argument("--focus")
-        else:
-            s.add_argument("--review"); s.add_argument("--seconds", type=float, default=4.0 if name == "animate" else 6.0)
-            s.add_argument("--view", default="threequarter"); s.add_argument("--inplace", action="store_true")
-            if name == "animate":
-                s.add_argument("--clip", default="walk", help="e.g. walk, crawl, swim, fly, or glide when supported")
-    s = sub.add_parser("renderjobs"); s.add_argument("jobs"); s.add_argument("--size", type=int, default=256)
-    s = sub.add_parser("gallery"); s.add_argument("recipes", nargs="+"); s.add_argument("--out", required=True)
-    s.add_argument("--size", type=int, default=320); s.add_argument("--cols", type=int, default=0); s.add_argument("--view", default="threequarter")
-    s.add_argument("--engine", default="workbench"); s.add_argument("--pose"); s.add_argument("--preview", action="store_true")
-    s = sub.add_parser("thumbs"); s.add_argument("--out", default=os.path.join(ROOT, "library", "thumbs")); s.add_argument("--size", type=int, default=200); s.add_argument("--part")
-    s = sub.add_parser("library"); s.add_argument("--out", required=True); s.add_argument("--part")
-    s = sub.add_parser("test"); s.add_argument("--fast", action="store_true")
-    a = ap.parse_args(argv)
+    s.add_argument("recipe", metavar="CREATURE")
+    s.add_argument("--entry", action="append", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--review")
+    s.add_argument("--accept-review", action="store_true", help="export after reviewing contact or deformation findings")
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(prog="pf", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for group in (_recipe_commands, _part_commands, _build_commands, _media_commands, _animation_commands):
+        group(sub)
+    s = sub.add_parser("test", help="run the test suite (source checkout)")
+    s.add_argument("--fast", action="store_true")
+    return ap
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
     code = globals()["cmd_" + a.cmd](a)
     return code or 0

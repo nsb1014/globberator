@@ -1,6 +1,6 @@
 """Horns and ears. Surface frame: +Y out of the body, +Z toward the head, +X lateral."""
 import math
-from ..kit import V, UP, BACK, RIGHT, rot, curve_points, taper, lerp
+from ..kit import V, UP, BACK, RIGHT, rot, curve_points, taper
 from . import Part
 
 

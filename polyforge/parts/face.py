@@ -4,7 +4,7 @@ Sculpted clay style: eyeballs sit under lofted lids, muzzles have carved
 nostrils, jaws are rounded masses. Each sculpt region is remeshed separately.
 """
 import math
-from ..kit import V, UP, BACK, RIGHT, FORWARD, rot, curve_points, taper, lerp
+from ..kit import V, UP, BACK, RIGHT, rot, curve_points, taper, lerp
 from . import Part
 
 

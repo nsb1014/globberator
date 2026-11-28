@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
 
-from . import catalog, finish, kit, placement
+from . import catalog, finish, kit
 from . import recipe as R
 from .spine import Spine, up_of, RIGHT, BACK
 

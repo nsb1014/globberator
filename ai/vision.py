@@ -8,10 +8,6 @@ from PIL import Image
 NORM = 128
 
 
-def load_rgba(path):
-    return np.asarray(Image.open(path).convert("RGBA"), dtype=np.float32) / 255.0
-
-
 def segment(path, max_side=384):
     """Foreground mask of a reference image.
 
@@ -135,18 +131,3 @@ def silhouette_score(ref_mask, render_mask):
     prop = math.exp(-abs(math.log(max(ar_a, 1e-3) / max(ar_b, 1e-3))) * 2.0)
     return iou(a, b), prop
 
-
-def contact_sheet(paths, labels, out, cell=128, cols=8):
-    from PIL import ImageDraw
-    rows = (len(paths) + cols - 1) // cols
-    sheet = Image.new("RGB", (cols * cell, rows * (cell + 14)), (30, 33, 38))
-    draw = ImageDraw.Draw(sheet)
-    for i, (p, lab) in enumerate(zip(paths, labels)):
-        x, y = (i % cols) * cell, (i // cols) * (cell + 14)
-        try:
-            sheet.paste(Image.open(p).convert("RGB").resize((cell, cell)), (x, y))
-        except OSError:
-            pass
-        draw.text((x + 3, y + cell + 1), lab[:20], fill=(230, 230, 230))
-    sheet.save(out)
-    return out

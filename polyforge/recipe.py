@@ -6,7 +6,6 @@ Blender's Z-up happens only when objects are created (kit.to_blender).
 `normalize` fills defaults, clamps everything into the allowed (style) ranges
 and reports each change as a warning, so the AI loop can learn from it.
 """
-import copy
 import json
 
 from . import catalog, placement

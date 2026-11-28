@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(1, ROOT)
 
 import optimize  # noqa: E402
-import pf  # noqa: E402
+import runner  # noqa: E402
 import vision  # noqa: E402
 
 PERTURB = {"body_w": 1.3, "body_len": 0.8, "leg_len": 0.78}
@@ -184,12 +184,12 @@ def main():
     rows = []
     for path in args.recipes:
         name = Path(path).stem
-        truth, _ = pf.normalize(json.load(open(path)))
+        truth, _ = runner.normalize(json.load(open(path)))
         work = os.path.join(args.out, name)
         os.makedirs(work, exist_ok=True)
         tpath = os.path.join(work, "truth.json")
         json.dump(truth, open(tpath, "w"))
-        ref = pf.render_jobs([{"recipe": tpath, "out": work, "views": [args.view], "mask": False}], 384)[0]["images"][0]
+        ref = runner.render_jobs([{"recipe": tpath, "out": work, "views": [args.view], "mask": False}], 384)[0]["images"][0]
         ref_mask = vision.segment(ref)
         knobs = optimize.default_knobs(truth, fit_camera=False)
         x = [PERTURB.get(k.name, k.x0) for k in knobs]

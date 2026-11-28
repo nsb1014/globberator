@@ -40,7 +40,7 @@ import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import optimize  # noqa: E402
-import pf  # noqa: E402
+import runner  # noqa: E402
 import vision  # noqa: E402
 
 WEIGHTS = {"features": 4, "silhouette": 3, "proportion": 2}
@@ -72,7 +72,7 @@ class Run:
         path = os.path.join(self.work, tag + ".json")
         json.dump(recipe, open(path, "w"), indent=1)
         views = ["%g,%g" % cam] + list(extra_views)
-        res = pf.render_jobs([{"recipe": path, "out": os.path.join(self.work, tag), "views": views, "mask": True, "quality": "final"}], 384)[0]
+        res = runner.render_jobs([{"recipe": path, "out": os.path.join(self.work, tag), "views": views, "mask": True, "quality": "final"}], 384)[0]
         self.renders += 2 * len(views)
         imgs = res["images"]
         return {"preview": imgs[0], "mask": imgs[1], "extra": [(v, imgs[2 + 2 * i]) for i, v in enumerate(extra_views)], "report": res["report"]}
@@ -90,7 +90,7 @@ class Run:
         self.ref_mask = vision.segment(a.image)
         Image.fromarray((self.ref_mask * 255).astype(np.uint8)).save(os.path.join(self.out, "reference_mask.png"))
         self.log("reference segmented: %d%% foreground" % int(self.ref_mask.mean() * 100))
-        catalog = pf.describe()
+        catalog = runner.describe()
         use_llm = not a.no_llm
         if use_llm:
             import model
@@ -127,7 +127,7 @@ class Run:
         if a.yaw is not None and a.init:
             analysis["view_yaw"], analysis["view_pitch"] = a.yaw, a.pitch
         cam = (analysis["view_yaw"] if analysis.get("view_yaw") is not None else 38.0, analysis.get("view_pitch") if analysis.get("view_pitch") is not None else 16.0)
-        recipe, warnings = pf.normalize(recipe)
+        recipe, warnings = runner.normalize(recipe)
         self.first_pass_valid = not warnings
         if use_llm and a.part_rounds:
             ranked = sorted(analysis["features"], key=lambda f: -f["importance"])
@@ -139,7 +139,7 @@ class Run:
                         continue
                     self.refine_part(item, a.part_rounds, index)
                     reviewed.add(index)
-            recipe, warnings = pf.normalize(recipe)
+            recipe, warnings = runner.normalize(recipe)
         best = None
         gaps = set(f["name"] for f in analysis["features"] if f.get("part") == "none")
         stall = 0
@@ -155,14 +155,14 @@ class Run:
                 knobs = optimize.default_knobs(recipe, part_uids, fit_camera=not a.fixed_camera)
                 recipe, fs, f0, xs, cam = fitter.fit(recipe, knobs, rounds=a.fit_rounds, log=self.log)
                 self.renders += fitter.evals
-                recipe, warnings = pf.normalize(recipe)
+                recipe, warnings = runner.normalize(recipe)
                 self.log("  fitted %s (%d renders), camera %.0f,%.0f" % ({k: v for k, v in xs.items() if abs(v - (0 if k in ('neck_raise', 'cam_yaw') else 1)) > 1e-6}, fitter.evals, cam[0], cam[1]))
             # 2. render + score
             rnd = self.render(recipe, "it%d" % it, cam, ["threequarter", "side", "front"])
             warnings = list(dict.fromkeys(warnings + rnd["report"]["warnings"]))
             if use_llm:
                 closeup = os.path.join(self.work, "head%d" % it)
-                pf.run(["render", os.path.join(self.work, "it%d.json" % it), "--focus", "head", "--views", "side", "--out", closeup])
+                runner.run(["render", os.path.join(self.work, "it%d.json" % it), "--focus", "head", "--views", "side", "--out", closeup])
                 rnd["extra"].append(("head_side", os.path.join(closeup, "side.png")))
                 self.renders += 1
             scores = self.numeric_scores(rnd)
@@ -202,7 +202,7 @@ class Run:
                 except json.JSONDecodeError:
                     ops = []
                 if ops:
-                    new, errs, warns = pf.apply_ops(recipe, ops)
+                    new, errs, warns = runner.apply_ops(recipe, ops)
                     for e in errs:
                         self.log("  op error: " + e)
                     self.log("  applied %d ops" % (len(ops) - len(errs)))
@@ -215,7 +215,7 @@ class Run:
     def refine_part(self, item, rounds, index):
         import model
         pid = item.get("part", item.get("tip"))
-        controls = pf.describe(pid)["parts"][0]["params"]
+        controls = runner.describe(pid)["parts"][0]["params"]
         allowed = ("segments", "radii", "tip_params") if "segments" in item else ("params",)
         draft = {k: item[k] for k in (*allowed, "part", "tip", "motion") if k in item}
         for i in range(rounds + 1):
@@ -224,7 +224,7 @@ class Run:
             path = os.path.join(work, "input.json")
             with open(path, "w") as out:
                 json.dump(draft, out)
-            pf.run(["part", path, "--out", work, "--views", "front,side"])
+            runner.run(["part", path, "--out", work, "--views", "front,side"])
             self.renders += 2
             with open(os.path.join(work, "shape.json")) as out:
                 draft = json.load(out)
@@ -256,17 +256,17 @@ class Run:
         for v, p in best["render"]["extra"]:
             shutil.copy(p, os.path.join(self.out, "best_%s.png" % v))
         name = (best["recipe"].get("name") or "creature").lower().replace(" ", "_")
-        pf.run(["review", rp, "--out", self.out])
+        runner.run(["review", rp, "--out", self.out])
         self.renders += 4
         if best["accepted"]:
-            pf.run(["review", rp, "--out", self.out, "--accept", best["review_note"] or "Reviewed against reference"])
+            runner.run(["review", rp, "--out", self.out, "--accept", best["review_note"] or "Reviewed against reference"])
         if not self.args.no_export and not best["accepted"]:
             self.log("export skipped: the creature has not passed visual review. Inspect the review views in %s, then "
                      "rerun with --accept \"note\" (or run pf.py review %s --out %s --accept \"note\" and pf.py build)." % (self.out, rp, self.out))
         if not self.args.no_export and best["accepted"]:
-            pf.build(rp, self.out, name, "glb,fbx,usdz,blend")
-            pf.video("turntable", rp, os.path.join(self.out, "turntable.mp4"), seconds=6, size=420)
-            pf.video("animate", rp, os.path.join(self.out, "walk.mp4"), clip="walk", seconds=4, size=420)
+            runner.build(rp, self.out, name, "glb,fbx,usdz,blend")
+            runner.video("turntable", rp, os.path.join(self.out, "turntable.mp4"), seconds=6, size=420)
+            runner.video("animate", rp, os.path.join(self.out, "walk.mp4"), clip="walk", seconds=4, size=420)
         report = {
             "visual_review": {"accepted": best["accepted"], "note": best["review_note"]},
             "best_scores": best["scores"], "tolerance": self.args.tolerance, "camera": best["camera"],
@@ -303,7 +303,7 @@ def one_shot(args):
         stage = Path(temp)
         brief_path = stage / "character-brief.json"
         brief_path.write_text(json.dumps(brief, indent=2) + "\n")
-        pf.run(["character", str(brief_path), "--out", str(stage)])
+        runner.run(["character", str(brief_path), "--out", str(stage)])
         report_path = stage / "report.json"
         report = json.loads(report_path.read_text())
         report["classification"] = {"model": model, "requests": int(model is not None),

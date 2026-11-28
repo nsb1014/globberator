@@ -1,6 +1,5 @@
 """Visual review identity for a normalized creature recipe."""
 import hashlib
-import json
 
 from . import recipe
 

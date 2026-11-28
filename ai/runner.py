@@ -1,4 +1,4 @@
-"""Thin wrapper around the Globberator Blender CLI (pf.py).
+"""Run the Globberator CLI (pf.py) in a subprocess for the AI scripts.
 
 Uses `python3 pf.py` (Blender as the bpy module) by default. Set PF_BLENDER to a
 Blender executable to run through a regular Blender install instead.

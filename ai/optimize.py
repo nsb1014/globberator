@@ -3,13 +3,11 @@ the reference silhouette. Discrete choices (which parts) are the LLM's job;
 proportions are cheaper to fit numerically."""
 import copy
 import json
-import math
 import os
-import tempfile
 
 import numpy as np
 
-import pf
+import runner
 import vision
 
 
@@ -105,7 +103,7 @@ class Fitter:
             path = os.path.join(self.work, "cand_%d.json" % i)
             json.dump(r, open(path, "w"))
             jobs.append({"recipe": path, "out": os.path.join(self.work, "cand_%d" % i), "views": ["%g,%g" % cam], "mask": True, "preview": False})
-        res = pf.render_jobs(jobs, self.size)
+        res = runner.render_jobs(jobs, self.size)
         self.evals += len(jobs)
         scores = []
         for r in res:

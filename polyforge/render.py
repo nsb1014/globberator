@@ -143,21 +143,3 @@ def render(path, transparent=False):
         raise RuntimeError(f"Blender did not write a render to {path}")
     return path
 
-
-def render_views(objects, out_dir, views, engine="workbench", size=512, mask=False, prefix=""):
-    import os
-    os.makedirs(out_dir, exist_ok=True)
-    cam = setup(engine, size)
-    lo, hi = bounds(objects)
-    outs = []
-    for v in views:
-        yaw, pitch = view_angles(v)
-        frame(cam, lo, hi, yaw, pitch)
-        tag = prefix + v.replace(",", "_")
-        floor(True)
-        outs.append(render(os.path.join(out_dir, tag + ".png")))
-        if mask:
-            floor(False)
-            outs.append(render(os.path.join(out_dir, tag + "_rgba.png"), transparent=True))
-            floor(True)
-    return outs

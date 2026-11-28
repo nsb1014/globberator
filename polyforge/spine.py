@@ -7,7 +7,7 @@ included) and a fractional vertebra index used for skin weights.
 import math
 from bisect import bisect_left, bisect_right
 
-from mathutils import Vector, Matrix
+from mathutils import Vector
 
 SUB = 9
 CAP = 8

@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: Phases 0–5 done on `ccr-9ae37f36-7d3sen` · Next: Phase 6 (core code tidy) · Baseline: `main` at 47fa164
+Status: Phases 0–6 done on `ccr-9ae37f36-7d3sen` · Next: Phase 7 (rename) · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -157,13 +157,17 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
   - `tests/ai/test_model_protocol.py` passes with a stub adapter. It covers no model configured, round trips, and invalid, failed and non-JSON replies.
   - End to end with the stub, `globber.py` completes the one-shot path (it builds the character and records the adapter's model and usage) and the full draft, fit and critique loop.
 
-### Phase 6: Core code tidy (behavior-preserving)
+### Phase 6: Core code tidy ✅
 
-- `cli.py`: replace the dense one-line `add_parser` chains with a table of commands and their help text.
-- `ai/`: make it a package. Resolve the duplicate `ai/pf.py` wrapper versus the root `pf.py`.
-- Audit the compatibility layers: v1 migration, legacy paint, `head.LEGACY` and `COMPLEMENTARY`. Keep what shipped recipes need and delete the rest, with tests that load every example.
-- Construction modes: document when to use each one. Consider merging `skin` into `solid` only after the serpent case has an answer. That would be its own proposal, not part of this refactor.
-**Exit:** fast suite green, and every example builds, rigs and exports the same as at baseline.
+- **CLI:** `cli.py` argument setup is split into one function per command group, with one statement per line and help text on every command. `pf.py --help` now lists all 20 commands. The hand-written command list in the docstring had drifted (it was missing `part`, `attach`, `review` and others), so it was removed. **Verified:** every subcommand's arguments, defaults, types, choices and required flags were snapshotted before and after. The snapshots are identical.
+- **Dead code:** removed four functions nothing called (`ops.showcase_recipe`, `render.render_views`, `vision.load_rgba` and `vision.contact_sheet`), plus 10 unused imports and 2 unused locals. pyflakes is clean apart from Blender property annotations and the installer's deliberate SciPy presence check.
+- **`ai/`:** `ai/pf.py` was renamed `ai/runner.py`. It runs the CLI in a subprocess, which isn't a duplicate of the root `pf.py`, but the shared name was confusing. The scripts stay plain scripts, so the documented commands are unchanged.
+- **Compatibility layers kept:** the version 1 recipe migration, ignored legacy paint fields, old part IDs that load outside the palette, the old .blend collection name, and the skin construction mode. No file in the repo needs them, but users' existing recipes and .blend files may, and they are small. Merging construction modes stays out of scope.
+- **Verified:**
+  - The fast suite passes 3988/3988.
+  - The protocol tests pass.
+  - A stub one-shot run of `globber.py` succeeds.
+  - `benchmark.py --help` runs.
 
 ### Phase 7: Rename `polyforge` to `globberator`
 

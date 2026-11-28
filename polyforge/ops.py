@@ -261,24 +261,3 @@ def apply_all(src, ops):
             errors.append("op %d (%s): %s" % (i, op.get("op", "?"), e))
     return r, errors
 
-
-def showcase_recipe(part_id):
-    """Small neutral creature wearing one part (thumbnails, tests)."""
-    r = R.default_recipe()
-    r["name"] = part_id
-
-    part = catalog.get(part_id)
-    if part is None:
-        return r
-    if part.preset:
-        r["limbs"] = [{"uid": "l", "family": part_id, **part.hint}]
-    elif part.attach == "tip" or part.host == "limb":
-        arm = part.cap != "foot"
-        r["limbs"] = [{"uid": "l", "u": 0.62 if arm else 0.45, "theta": 0.0 if arm else -60.0,
-                       "segments": [[0.25, 0.0, 0.1], [0.15, -0.05, 0.25]] if arm else [[0.12, -0.25, 0.05], [0.0, -0.25, 0.05]],
-                       "radii": [0.09, 0.07, 0.05], "tip": part_id if part.attach == "tip" else ""}]
-        if part.host == "limb":
-            r["parts"] = [{"uid": "p", "part": part_id, "on": "l", "u": .54, "theta": -80}]
-    else:
-        r["parts"] = [{"uid": "p", "part": part_id, "u": part.hint["u"], "theta": part.hint["theta"]}]
-    return r

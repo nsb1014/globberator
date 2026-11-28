@@ -16,7 +16,7 @@ armature space, so recording them yields in-place clips.
 """
 import math
 
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Matrix, Vector
 
 from .runtime_motion import HOOFED_WALK, sample_lift
 

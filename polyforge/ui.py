@@ -14,7 +14,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProp
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
-from . import builder, catalog, export, ops, placement
+from . import builder, catalog, export, ops
 from . import recipe as R
 from .spine import Spine
 
@@ -131,9 +131,9 @@ def sync_edit(scene):
         r = get_recipe(scene)
         p = selected_part(scene, r)
         l = selected_limb(scene, r)
-        target, part = None, None
+        part = None
         if p:
-            target, part = p, catalog.get(p["part"])
+            part = catalog.get(p["part"])
             e.u, e.theta, e.offset, e.scale = p["u"], p["theta"], p["offset"], p["scale"]
             e.rot = [math.radians(a) for a in p["rot"]]
             params = p["params"]
@@ -470,7 +470,6 @@ class PF_OT_vertebra(bpy.types.Operator):
     def execute(self, context):
         s = context.scene
         r = get_recipe(s)
-        n = len(r["spine"])
         if self.action == "add_head":
             op = {"op": "insert_vertebra", "index": -1}
         elif self.action == "add_tail":

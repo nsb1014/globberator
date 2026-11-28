@@ -236,7 +236,7 @@ _PARTS_1 = [
 
 
 # --------------------------------------------------------------------------
-# Additional isolated vertebrate morphology parts in the PolyForge native frame
+# Additional isolated vertebrate morphology parts in the native part frame
 # --------------------------------------------------------------------------
 
 def _lobed_digit(g, base, yaw, roll, length, width, size, deploy):

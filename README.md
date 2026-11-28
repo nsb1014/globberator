@@ -1,218 +1,88 @@
 # Globberator
 
-A Spore-style creature builder that runs inside Blender. You assemble creatures from a library of sculpted parts on a bendable spine. The body, limbs and every skin part fuse into one sculpted surface. The creature rigs itself, animates procedurally, and exports to glTF/GLB, FBX, USD or OBJ, so any engine can use it. An AI loop builds a creature from a reference image within the library's style.
+A Spore-style creature builder that runs inside Blender. You assemble a creature from a library of sculpted parts on a bendable spine. The body, limbs and skin parts fuse into one neutral-clay surface. The creature rigs itself, animates procedurally, and exports to glTF/GLB, FBX, USD or OBJ for any engine. An AI loop can build a creature from a reference image within the library's style.
 
 ![Part library](preview/parts.png)
 
+The Python package is named `polyforge`. It will be renamed `globberator` in a later release.
+
 ## Install
 
-**Into Blender (the editor).** Requires Blender 4.2 or later with `scipy` available to Blender's Python.
+**Blender editor.** Requires Blender 4.2 or later, with SciPy available to Blender's Python.
 
 ```sh
-<blender python> -m pip install scipy          # once
-blender -b -P tools/install.py                  # installs the add-on + app template
-blender --app-template Globberator                # opens Blender as Globberator
+<blender python> -m pip install scipy     # once
+blender -b -P tools/install.py             # install the add-on and app template
+blender --app-template Globberator         # open Blender as Globberator
 ```
 
-The editor lives in the 3D viewport sidebar, under the **Globberator** tab.
+The editor is in the 3D viewport sidebar, under the **Globberator** tab.
 
-**Headless (CLI, tests, AI loop).** Uses Blender as a Python module:
+**Command line, headless.** Uses Blender as a Python module.
 
 ```sh
 pip install bpy numpy scipy pillow
 python3 pf.py --help
 ```
 
-Any command also runs through a regular Blender: `blender -b -P pf.py -- <command>`. Existing recipes and Blender files use the same data format.
+Every command also runs through a regular Blender: `blender -b -P pf.py -- <command>`.
 
-## Using the editor
-
-1. **Creature panel:** start a new creature or open an example. **Preview** rebuilds fast. **Sculpt** fuses the skin into one remeshed surface, which is what exports use. Spine edits keep the floor fixed so the legs don't jump. Leg edits re-find the floor automatically, and **Reground** re-finds it on demand.
-2. **Parts panel.** Pick a shape and click a host surface. Research limbs place an articulated joint chain with its sculpt. Limb tips attach at the host limb's end, and sucker rows attach to a limb surface. Select the radial bell to change the body plan. Paired families place reflected twins. Families with flexible symmetry place one centered instance when dropped within 12 degrees of the midline.
-3. **Selection panel.** Use **Isolate shape** to inspect one part or limb and edit its controls. Limbs have editable joint offsets and radii. Switch back to the creature to change instance scale, rotation, or placement. **Move to surface** picks a new location for the selected instance and its twin.
-4. **Spine.** Edit body rings. A saved body attachment records two ring IDs and its fractional position between them. A distant edit to the spine preserves that binding. Widening its own strip carries the part outward.
-5. **Animate & export panel:** bake idle, walk, run, roar, wave and hop, play them, and export GLB, FBX, USDZ or OBJ.
-
-Every edit goes through the recipe, so Blender's undo covers it.
-
-## How it works
-
-- **Recipe:** a small JSON file holding the spine, limbs, parts and shape controls The editor and the AI change it through the same operations (`polyforge/ops.py`). `polyforge/recipe.py` clamps every value into the library's style ranges and enforces the placement rules.
-- **Parts** (`polyforge/parts/`) are modelled in code with the sculpt kit (`polyforge/kit.py`): smooth PCHIP lofts and dense ovals, boolean carving, then a voxel remesh, smoothing and decimation per sculpt region (`polyforge/finish.py`). Thin plates use subdivision instead. Parameters are exact, because each part is rebuilt from its parameters and cached.
-- **Builder** (`polyforge/builder.py`):
-  - Sweeps the spine body and smooth limbs, places the parts, and voxel-remeshes the body, limbs and all skin-slot regions into one surface. Detail parts (eyes, horns, hooves, teeth) stay as separate finished meshes.
-  - Builds the armature (spine chain, limb chains, part and jaw bones) and computes skin weights that blend across joints and where limbs meet the body.
-  - Uses one neutral clay material for the body and all parts. Legacy recipe paint fields are ignored on load.
-- **Animation** (`polyforge/animator.py`):
-  - Footprint gait planning for 0 to 8 or more legs, with FABRIK leg IK and a standing clearance chosen once for each walk.
-  - Spine, tail and neck motion, plus part behaviours: eyes look and blink, jaws open, ears flop, wings flap.
-  - Role-based actions (roar, wave, hop) that work on any creature.
-  - `polyforge/baker.py` bakes each clip to an action on its own NLA track, so every exporter carries all clips.
-
-### Animation library
-
-The [creature animation library](animation_library/README.md) includes original
-pose sheets for 15 body plans and a post-build selector. Use `pf.py animations list` to match a
-completed creature to motion entries, then `pf.py animations bake` to export the
-selected native clips with a contact and deformation report.
-
-## Commands
-
-For a reference-driven build, follow the [agent workflow](AGENTS.md) from target selection through independent review. Library images show part shapes. The repository ships no example creatures; build each one from the part and animation libraries. The workflow matches geometry and exports uniform clay assets for separate coloring in downstream tools.
-
-### One-shot characters
-
-For an upright humanoid, pass a single reference image and an output directory.
-
-```sh
-PF_BLENDER=blender python3 ai/forge.py reference.png --one-shot --out out/character
-```
-
-The one-shot command makes one structured classification request through the existing hosted classifier. It uses the `anthropic` package, `ANTHROPIC_API_KEY`, and the model selected by `GLOBBERATOR_MODEL`. A pipeline that already classifies the image can pass `--brief brief.json` and skip inference. See the [classification schema](polyforge/character_brief.py).
-
-The original brief produces the humanoid preset. For the experimental general path, use `--one-shot --general` or supply a version 2 brief. It records the anatomical body plan, relative proportions, locomotion profile, and desired features by host, function, and silhouette. The compiler reports unresolved features and produces Blender actions, a .blend, and an animated GLB. Root travel is in the clip report.
-
-The compiler handles proportions, paired limbs, face, hair, footwear, and rigging. It writes a neutral-clay `character.glb` with skin weights and an accompanying `character.motion.json` with role bindings and reusable pose rules. The GLB contains no baked clips. The export also includes `recipe.json`, `preview.png`, the classification, and `report.json`. The one-shot preset supports upright humanoids.
-
-Changing the head fraction recomputes the body proportions and attachment positions. The recipe `scale` controls resize joint chains and attached hands or footwear together. The Blender builder regenerates and weights the mesh, and the runtime controller measures the resulting skeleton on bind.
-
-For a generic skin limb, `root_blend` controls how the root loft enters the body and how strongly the final sculpt smooths the join. Values range from 0 to 1. The minotaur uses it on shoulders and hips without changing joint positions as the value varies.
-
-### Runtime motion in Godot
-
-Export any creature recipe with `pf.py build RECIPE --runtime-motion --formats glb --out DIR` to get a rigged GLB and its motion JSON. The editable `poses` section describes ground-relative steps, lift and stride scaled by leg length, a limb-relative reach pose, and spring settings. The `limbs` and `parts` sections bind named joints to roles for the generated body.
-
-Add [creature_motion.gd](godot/creature_motion.gd) below the imported `Skeleton3D` and call `configure()` with the parsed motion JSON. Call `drive("walk", forward_speed)` or `drive("run", forward_speed)` with the speed of the actor that owns movement. The skeleton modifier groups legs by length, holds stance targets in world space, and solves the current chains. Set `ground_at` to a callable that returns ground height at a world position for uneven terrain. Call `reach(limb_id, world_target)` for a grasper or `set_part_amount(part_id, amount)` for a hinged part. Uncontrolled chains receive spring motion.
-
-Blender handles mesh generation, assembly, and skin weighting at build time. Godot loads the finished asset and evaluates motion from its bindings. Call `configure()` again if you replace the imported asset with a rebuilt version. The editor's explicit baked export is still available for compatible playback tools.
-
-Arm swing follows the nearest same-side leg's step phase when a leg is available. The solver uses a rigid span for one segment, a single bend for two segments, and the authored bend directions to guide longer chains.
-
-Run the headless runtime checks on freshly generated fixtures.
-
-```sh
-blender -b --python-exit-code 1 -P tests/godot/make_fixtures.py -- out/runtime-fixtures
-godot --headless --path tests/godot --script runtime_motion.gd -- "$PWD/out/runtime-fixtures"
-```
-
-### Recipe and library commands
+## Quick start
 
 ```sh
 mkdir -p out/asset
 python3 pf.py new --name "My creature" --out out/asset/recipe.json
-python3 pf.py search "human hand"            # active families, attachment types and thumbnails
-python3 pf.py review out/asset/recipe.json --out out/asset/review
-# Inspect the four images, then record your observations.
-python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "$REVIEW_NOTE"
-python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats glb,fbx,usdz,blend
-python3 pf.py render out/asset/recipe.json --out out/asset/renders --views front,side,threequarter [--engine cycles]
-python3 pf.py animate out/asset/recipe.json --review out/asset/review/review.json --clip walk --out out/asset/walk.mp4
-python3 pf.py turntable out/asset/recipe.json --review out/asset/review/review.json --out out/asset/turntable.mp4
-python3 pf.py gallery out/*/recipe.json --out out/gallery.png
-python3 pf.py library --out out/parts       # each part as its own GLB, for engines that assemble parts themselves
-python3 pf.py describe                       # family index, placement rules and operations
-python3 pf.py describe --part horn_sweep     # controls and ranges for one family
-python3 pf.py surface RECIPE X Y Z          # estimate u/theta for a body landmark
-python3 pf.py test [--fast]
-
-# Image -> creature (needs ANTHROPIC_API_KEY)
-pip install anthropic
-python3 ai/forge.py photo.png --out runs/photo
-python3 ai/forge.py photo.png --out runs/x --init out/asset/recipe.json --no-llm --accept "checked the review views"   # numeric fit only; --accept lets it export
-python3 ai/benchmark.py --recipes A.json B.json  # known-recipe numeric fit on your own recipes, no API key needed
-python3 ai/benchmark.py --reference held-out.png --out runs/held-out
+python3 pf.py search "webbed foot"                     # find parts by shape, anatomy or function
+python3 pf.py describe --part foot_webbed_long         # exact controls and ranges
+python3 pf.py attach out/asset/recipe.json SHAPE.json --u .3 --theta -40 --out out/asset/recipe.json
+python3 pf.py review out/asset/recipe.json --out out/asset/review          # render review views
+python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "what you checked"
+python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats glb,blend
+python3 pf.py animations list out/asset/export/CREATURE.blend               # matching motions from the animation library
 ```
 
-## Edit one shape
+The repository has no example creatures. Build each one from the part library and match its motion with the animation library.
 
-A shape file holds local geometry. A surface part uses `part` and `params`. A limb uses `segments`, `radii`, `tip` and `tip_params`; set `motion` to `tail` for a flexible chain. Fit belongs to the instance. Recipes may define local templates under `shapes` and instantiate one by name. Normalization expands them to independently editable instances.
+## Commands
 
-```sh
-python3 pf.py part out/asset/recipe.json --uid LIMB_UID --out out/fore
-# Edit the local joint offsets or radii in out/fore/shape.json.
-python3 pf.py part out/fore/shape.json --out out/fore-review
-python3 pf.py attach out/asset/recipe.json out/fore-review/shape.json --uid extra_leg --u .37 --theta -40 --out out/six-legged.json
-```
+| Command | Purpose |
+| --- | --- |
+| `new`, `normalize`, `apply` | Start a recipe, clamp it into the style ranges, apply editor operations |
+| `search`, `describe` | Find part families, and read their controls, placement rules and operations |
+| `part`, `attach`, `surface` | Inspect or extract one shape, attach it to a creature, locate a body landmark |
+| `review` | Render assembly review views and record acceptance. Building, animating and turntables require an accepted review. |
+| `build` | Export GLB, FBX, USDZ, OBJ or .blend, with optional runtime-motion bindings and contact report |
+| `render`, `animate`, `turntable`, `gallery` | Stills, clip videos, turntables, contact sheets |
+| `animations list`, `animations bake` | Select and bake animation-library motions for a completed creature |
+| `character` | Compile a classified humanoid brief into a rigged clay character |
+| `library`, `thumbs` | Export parts as standalone GLBs, render palette thumbnails |
+| `test [--fast]` | Run the test suite from a source checkout |
 
-Version 1 recipes migrate on load with their original placement. Version 2 saves the ring binding and a derived `u` for the slider. To slide an existing instance, use `set_limb` or `set_part` with a new `u`. To refit the creation floor after a limb edit, apply `{"op":"reground"}`.
+## Documentation
 
-Use `horn_sweep` for unbranched horns and `ear_pinna` for adjustable ear profiles. Existing bull and minotaur recipes continue to load their original horn and ear IDs. Branched antlers and articulated pincers have dedicated models.
-
-## Part library
-
-The library has 321 active families. 54 original measured families are specified in [part_library.json](polyforge/data/part_library.json). 16 complementary shapes cover gaps such as cloven hooves, horns, bat wings, turtle shells and trunks. The expanded families are grouped by body region in [polyforge/parts/regional](polyforge/parts/regional). Every family appears in the editor palette and in search, and the AI loop can use it. Older recipes still resolve their original part IDs.
-
-The library ships read-only: using the tool never changes it. New or revised parts are added during development through the [research process](research/README.md), which includes a worked example.
-
-Use `pf.py search` to find active families by plain-language terms, then `pf.py describe --part` for exact controls. Search returns an empty list when no family matches all terms. Use the result's `shape` object with `pf.py part` to inspect an individual part.
-
-For a simple rounded boot, `pf.py search "boot"` supplies `{"part":"foot_hoof","params":{"split":0}}`. On a limb, set `tip_params.split` or use **Groove width** in Blender's Selection panel. Zero closes the toe and sole. Higher values widen the groove, with `0.6` as the cloven default.
-
-The sculpts use the recipe frame with +Y up, +Z forward, and the local origin at the mount. A paired model is authored on the +X side. The clay views show a neutral pose.
-
-The muzzle, nose pad, camera-eye lids, padded paw, grasping foot, jaw base and feathered wing base use authored subdivision cages. The jaw retains its procedural tooth rows and hinge. The wing retains folding and feather controls. In the editor, drop a nose pad on the tip of a muzzle to seat it in the muzzle's frame. Recipes can specify the same host with `"on": "<muzzle uid>"`.
-
-To inspect an individual model, pass a small JSON shape such as `{"part": "eye_camera", "params": {"slit": 0.3}}` to `pf.py part`. To export its default standalone GLB, use `pf.py library --part eye_camera --out out/parts`. Research limbs also accept an editable family payload such as `{"family": "leg_jumping", "params": {"fold": 0.8}}`.
-
-The image loop defaults to Claude Haiku and accepts a model override through `GLOBBERATOR_MODEL`. It starts with a compact family index. For an identified feature, it requests that family's controls and critiques isolated views before the assembly fit. `--part-rounds` sets the local revision budget. The held-out benchmark writes first-pass validity, edit turns, renders and token usage. Review the rendered views against the input image to record artistic acceptance.
-
-## Review assembly before animation
-
-### Metaball construction
-
-Set `"construction": "metaball"` on a recipe to use the continuous soft-skin builder. It builds a closed surface over the spine and soft limb chains. Hooves, flukes, wing membranes, and other authored details retain their own geometry and mounts. The same pivots drive skin weights and Blender poses. Existing recipes retain their selected construction mode.
-
-Use a recipe's biological locomotion profile to request the appropriate motion. The new profiles include `axial_vertical`, `axial_lateral`, `paddling`, `flight`, and `crawl`. The baker derives the available clips from the rig. Swim, powered flight, and glide use Blender actions. The Blender exporter writes editable .blend files and animated GLBs. The Godot bindings path remains available for existing workflows.
-
-```sh
-blender -b -t 2 --python-exit-code 1 -P tools/metaball_compare.py -- out/metaball-compare humanoid swimmer flyer --renders
-blender -b --python-exit-code 1 -P tests/blender/blender_locomotion.py
-blender -b --python-exit-code 1 -P tests/blender/test_asset_validation.py
-python3 -m polyforge.asset_validation held-out.json --out out/fidelity.json
-```
-
-The first command builds each test rig with both solid and metaball construction, bakes and reimports it, then writes paired pose section measurements. `--renders` adds eight rest views and labeled pose samples. The fidelity report takes reference and rendered masks, independently marked landmarks, and a visual review record. Missing evidence stays pending. The proposed new default depends on passing the baseline, motion, and likeness gates.
-
-To aggregate a frozen, annotated reference set, run `python3 ai/benchmark.py --held-out index.json --out out/held-out`. The index maps case names to reference, candidate, and incumbent views and their review evidence. A case can declare `required_views`, a separate `validation_report`, and `accepted_families` keyed by feature ID. The aggregate reports rig validity, likeness, joint first-pass results, and top-five retrieval separately.
-
-Set `"mirror": false` on an attachment or limb to keep it on its authored side. An optional limb `bend_limits` list gives a degree range `[min, max]` or `null` for each internal joint, counted outward from the host. A zero-degree angle is straight. Blender preserves the limit when it has to shorten a reach or step target.
-
-New recipes and the one-shot character compiler use solid construction. To apply it to an existing recipe, set the top-level `"construction": "solid"`. The rounded torso follows the body pivot. Tapered limb segments overlap around the joint centers, and each segment or attached part follows a single bone. Keep the older construction for characters whose body itself needs to undulate along the spine, such as the serpent.
-
-Shape the torso with the spine. Each leg owns its joint chain and foot, and each tail owns its flexible chain and attached ornaments. The leg solver poses the torso first, selects standing clearance from leg reach and stride, then solves the limbs. The legless gait retains spine undulation. Walk previews use a stationary camera with world travel.
-
-For agent-built assets, the modeling agent calls a fresh subagent to inspect the reference and renders independently. The [agent review instructions](AGENTS.md) cover what to share, which views to render, and how to verify fixes.
-
-In Blender, use **Render assembly review views** in **Animate & export**. Inspect the front, side, three-quarter and head views against the reference or intended anatomy, then accept the assembly. Check the eye relative to the jaw and horn roots, wing roots relative to the shoulders, foot placement and tail attachment wherever applicable. Recipe edits invalidate the previous acceptance.
-
-For the CLI, generate and inspect the views, then record the observed result. Pass the resulting review file to build, animate or turntable commands. Commands also discover a review.json beside the input recipe. Static modeling and inspection remain available while review is pending.
-
-```sh
-python3 pf.py review out/asset/recipe.json --out out/asset/review
-python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "Eyes ahead of horn roots; both wings seated at shoulders"
-python3 pf.py animate out/asset/recipe.json --review out/asset/review/review.json --clip walk --out out/asset/walk.mp4
-```
-
-## Verify the exported walk
-
-```sh
-python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats glb --contacts
-blender -b --python-exit-code 1 -P tests/blender/export_contact.py -- out/asset/export/CREATURE.glb
-```
-
-The build report supplies stance timing and travel for the in-place clip. The Blender check locates rigidly weighted sole vertices in the imported mesh, measures their height and world-space drift during stance, and requires each foot to lift. The regular test suite runs the same check on a legged fixture.
+| Page | Covers |
+| --- | --- |
+| [Editor](docs/editor.md) | The Blender panels and the editing workflow |
+| [Recipes and parts](docs/recipes-and-parts.md) | The recipe format, placement, shapes, construction modes and the part library |
+| [Animation](docs/animation.md) | Procedural motion, baked clips, the animation library and the Godot runtime |
+| [AI loop](docs/ai-loop.md) | Image-to-creature fitting, one-shot characters and benchmarks |
+| [Architecture](docs/architecture.md) | How the pieces fit together, and the module map |
+| [Agent workflow](AGENTS.md) | Reference-driven builds with independent review |
+| [Tests](tests/README.md) | The suite, integration scripts and development tools |
+| [Research process](research/README.md) | Adding parts to the library, a development task |
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `polyforge/` | The Blender add-on: kit, parts, recipe, placement, builder, animator, baker, export, render, UI, CLI |
+| `polyforge/` | The Blender add-on: sculpt kit, parts, recipe, builder, animator, baker, export, render, UI, CLI |
+| `polyforge/data/` | Read-only package data: the measured part spec and part comparisons |
+| `animation_library/` | Original pose sheets, decks and manifest for 15 body plans |
+| `godot/` | Runtime motion controller for Godot 4 |
+| `ai/` | Image-to-recipe loop, numeric fitting and benchmarks |
+| `library/` | Palette thumbnails and clay references for the parts |
+| `tests/` | Test suite, plain test rigs, and Blender and Godot integration scripts |
+| `tools/` | Installer and development tools |
+| `research/` | The process for adding parts, with a worked example |
 | `app_template/` | Starts Blender as Globberator |
-| `tools/` | Development tools: `install.py` (installs the add-on and app template), part structure checks, the animation library renderer, construction comparisons |
-| `tests/` | The test suite (`pf.py test`), the plain test rigs, and the Blender and Godot integration scripts; see [tests/README.md](tests/README.md) |
 | `pf.py` | Command-line entry point |
-| `ai/` | Image-to-recipe loop (Claude + numeric fitting), scoring, benchmark |
-| `library/thumbs/` | Part thumbnails used by the editor palette |
-| `library/references/` | Generated clay reference images for the 54 measured families |
-| `polyforge/data/` | Read-only package data, including the measured part spec |
-| `research/` | The development process for adding parts, with a worked example |

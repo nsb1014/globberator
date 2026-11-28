@@ -13,20 +13,20 @@ from .character import _verify_glb
 
 
 def completed_blend(path):
-    """Load one completed PolyForge creature, preserving its rig and mesh data."""
+    """Load one completed Globberator creature, preserving its rig and mesh data."""
     bpy.ops.wm.open_mainfile(filepath=str(Path(path).resolve()), load_ui=False, use_scripts=False)
     scene = bpy.context.scene
     rigs = [obj for obj in scene.objects if obj.type == "ARMATURE" and "polyforge_rig" in obj]
     if len(rigs) != 1:
-        raise ValueError("Expected one completed PolyForge armature in the Blender file")
+        raise ValueError("Expected one completed Globberator armature in the Blender file")
     arm = rigs[0]
     meshes = [obj for obj in scene.objects if obj.type == "MESH"
               and any(mod.type == "ARMATURE" and mod.object == arm for mod in obj.modifiers)]
     if not 1 <= len(meshes) <= 2 or any(obj.parent != arm for obj in meshes):
-        raise ValueError("Expected the normal PolyForge skin and optional detail mesh parented to the armature")
+        raise ValueError("Expected the normal Globberator skin and optional detail mesh parented to the armature")
     rig = baker.rig_of(arm)
     if not set(rig["names"]) <= {bone.name for bone in arm.data.bones}:
-        raise ValueError("The completed rig is missing bones declared in its PolyForge metadata")
+        raise ValueError("The completed rig is missing bones declared in its Globberator metadata")
     skin = next((obj for obj in meshes if obj.name.endswith("_skin")), meshes[0])
     return {
         "armature": arm, "skin": skin, "parts": next((obj for obj in meshes if obj != skin), None),

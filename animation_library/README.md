@@ -21,16 +21,16 @@ coasting, and tight turns.
 ## Use a finished creature
 
 Build a reviewed creature with both its Blender rig and its exported recipe.
-The output name comes from the recipe's creature name. This example builds Bull.
+The .blend is named after the recipe's creature name (CREATURE below).
 
 ```sh
 python3 pf.py review out/asset/recipe.json --out out/asset/review
 # Inspect the renders, then record the result.
 python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "Reviewed silhouette and articulation"
 python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats blend
-python3 pf.py animations list out/bull/bull.blend
-python3 pf.py animations bake out/bull/bull.blend \
-  --review out/bull-review/review.json --entry hoofed_quadruped.walk --out out/bull-motion
+python3 pf.py animations list out/asset/export/CREATURE.blend
+python3 pf.py animations bake out/asset/export/CREATURE.blend \
+  --review out/asset/review/review.json --entry hoofed_quadruped.walk --out out/asset/motion
 ```
 
 With the Blender CLI, substitute `blender -b --python-exit-code 1 -P pf.py --`

@@ -1,0 +1,72 @@
+# Recipes and parts
+
+## The recipe
+
+A recipe is a small JSON file holding a creature's spine, limbs, parts and shape controls. It is the product: the same recipe always builds the same creature. The editor and the AI loop change it through the same operations (`polyforge/ops.py`), and `polyforge/recipe.py` clamps every value into the library's style ranges and enforces placement rules. `pf.py normalize` reports anything it clamped or removed.
+
+- **Spine:** rings `{y, z, w, h}` from rear to front. `w` and `h` are the ring's half-width and half-depth. The authored frame is +Y up and +Z forward, before grounding.
+- **Limbs:** a joint chain (`segments`, `radii`) attached at `u` along the spine and angle `theta` around it, with an optional `tip` part (foot, hand, claw, fin) that sets the limb's animation role. Set `motion: "tail"` for a flexible chain, or `family` to use a research limb's joint chain.
+- **Parts:** a part ID with `params`, placed at `u`, `theta`, `offset`, `rot` and `scale`. Use `on` to host it on a limb, or on a muzzle for a nose pad.
+
+`u` runs along the spine from its first ring to its last. On a vertical spine pointing up, `theta -90` faces forward and `theta 90` faces back. Use `pf.py surface RECIPE X Y Z` to estimate `u` and `theta` for a landmark, and check the coordinates before trusting a named socket.
+
+Placement details:
+- Off-midline attachments are reflected to a twin. Set `"mirror": false` to keep one on its authored side.
+- A limb's optional `bend_limits` gives a degree range `[min, max]` (or `null`) for each internal joint, counted outward from the host. The solver keeps the limit when it has to shorten a reach or step.
+- `root_blend` (0 to 1) controls how a generic skin limb's root enters the body and how strongly the sculpt smooths the join.
+- Version 1 recipes migrate on load with their original placement. Version 2 saves the ring binding plus a derived `u` for the slider. To slide an instance, use `set_limb` or `set_part` with a new `u`. To refit the floor after a limb edit, apply `{"op": "reground"}`.
+
+`pf.py describe` lists every operation and its fields. Apply a JSON array of operations with `pf.py apply RECIPE OPS.json --out NEXT.json`.
+
+## Shapes
+
+A shape file holds one part's or limb's local geometry. A surface part uses `part` and `params`. A limb uses `segments`, `radii`, `tip` and `tip_params`. Fit belongs to the instance, not the shape. Recipes can define local templates under `shapes` and instantiate them by name. Normalization expands them into independently editable instances.
+
+```sh
+python3 pf.py part out/asset/recipe.json --uid LIMB_UID --out out/limb   # extract one instance
+# Edit the joint offsets or radii in out/limb/shape.json.
+python3 pf.py part out/limb/shape.json --out out/limb-review               # preview the edited shape
+python3 pf.py attach out/asset/recipe.json out/limb-review/shape.json --uid extra_leg --u .37 --theta -40 --out out/asset/recipe.json
+```
+
+To inspect any part on its own, pass a small shape such as `{"part": "eye_camera", "params": {"slit": 0.3}}` to `pf.py part`. Research limbs also accept a family payload, such as `{"family": "leg_jumping", "params": {"fold": 0.8}}`. `pf.py library --part PART_ID --out DIR` exports a part's default GLB.
+
+## Construction modes
+
+| Mode | Recipe field | Use it for |
+| --- | --- | --- |
+| Solid | `"construction": "solid"`, the default for new recipes | Most creatures. A rounded torso follows the body pivot, tapered limb segments overlap at the joints, and each segment or part follows one bone, so segments keep their shape when joints rotate. |
+| Metaball | `"construction": "metaball"` | Soft continuous skin over the spine and limb chains, for swimmers, fliers and other soft bodies. Hooves, flukes, membranes and other authored details keep their own geometry. |
+| Skin | No `construction` field | The original voxel-fused skin. Use it when the body itself must undulate along the spine, as with a legless creature. |
+
+## The part library
+
+The library has 321 active families:
+- 54 measured families, specified in [part_library.json](../polyforge/data/part_library.json)
+- 16 complementary shapes, covering cloven hooves, horns, bat wings, turtle shells, trunks and more
+- the expanded families, grouped by body region in [polyforge/parts/regional](../polyforge/parts/regional)
+
+Every family is in the palette and in search, and the AI loop can use it. Older recipes still resolve their original part IDs.
+
+Find parts by plain language, then read the exact controls:
+
+```sh
+python3 pf.py search "gill cover"            # also accepts --host, --function and --shape filters
+python3 pf.py describe --part hinged_gill_cover
+```
+
+Each search result includes:
+- its description, host, function and attachment type
+- a thumbnail path
+- for expanded families, the `closest` families and how the part `differs` from them
+- a `shape` object ready for `pf.py part` or `attach`
+
+An empty result means no family matched every term. Try a simpler term, or model the feature as custom geometry.
+
+Part sculpts use the part frame: +Y up, +Z forward, origin at the mount, and paired parts authored on +X. Parts are modelled in code with the sculpt kit (`polyforge/kit.py`): smooth lofts and ovals, boolean carving, then a voxel remesh, smoothing and decimation per sculpt region (`polyforge/finish.py`). Thin plates and authored cages use subdivision instead.
+
+The library ships read-only. Using the tool never changes it. New parts are added during development through the [research process](../research/README.md).
+
+## Review before export
+
+`pf.py review RECIPE --out DIR` renders front, side, three-quarter and head views. Inspect them, then record what you checked with `--accept "NOTE"`. `build`, `animate` and `turntable` require an accepted review that matches the current recipe. Pass it with `--review DIR/review.json`, or place `review.json` beside the recipe. Any recipe edit invalidates the acceptance. Static modeling and inspection stay available while a review is pending.

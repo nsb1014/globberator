@@ -1,6 +1,6 @@
 # Globberator refactoring plan
 
-Status: Phases 0–4 done on `ccr-9ae37f36-7d3sen` · Next: Phase 5 (docs) · Baseline: `main` at 47fa164
+Status: Phases 0–5 done on `ccr-9ae37f36-7d3sen` · Next: Phase 6 (core code tidy) · Baseline: `main` at 47fa164
 
 ## Goal
 
@@ -138,14 +138,14 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
   - The animation `--check` passes.
   - The Godot scripts were not run, because Godot isn't installed here.
 
-### Phase 5: Docs
+### Phase 5: Docs ✅
 
-- Rewrite `README.md` as a short overview: what it is, install, quick start, a command table and the layout.
-- Move the details into `docs/`: `editor.md`, `recipes-and-parts.md`, `animation-and-runtime.md`, `ai-loop.md` and `architecture.md`. `architecture.md` replaces the stale `PLAN.md`.
-- Trim `AGENTS.md` to agent-specific workflow that links to `docs/`.
-- Use one name throughout.
-
-**Exit:** no doc describes removed features or the old Godot-first design.
+- `README.md` is now a short overview: what Globberator is, install, quick start, a command table, a documentation index and the layout.
+- The details moved to `docs/`: `editor.md`, `recipes-and-parts.md`, `animation.md`, `ai-loop.md` and `architecture.md`. `architecture.md` replaces `PLAN.md` (deleted), which described the original Godot-first design.
+- `AGENTS.md` went from 1316 to 553 words: rules, runtime, build, review and motion, with links into `docs/`. Search results' `closest` and `differs` fields are now part of choosing parts.
+- The docs use one product name. The Python package is noted as `polyforge` until Phase 7. User-facing "PolyForge" strings were renamed, except `LEGACY_COLLECTION`, which older .blend files need.
+- Removed leftover references to the deleted examples.
+- **Verified:** every relative link in the docs resolves, and the fast suite passes 3988/3988.
 
 ### Phase 6: Core code tidy (behavior-preserving)
 

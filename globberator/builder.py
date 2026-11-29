@@ -152,8 +152,15 @@ def joint_weights(vertices, joints, bones, zone=.12):
         fraction = t * t * (3 - 2 * t)
         columns.append(remaining * (1 - fraction))
         remaining = remaining * fraction
+    if len(bones) > len(spans):
+        # Bones are one per joint: the last one (a foot, hand or claw) carries everything
+        # past the final joint, blended across a plane through it like the inner joints.
+        half = zone * lengths[-1]
+        t = np.clip(.5 + (points - joints[-1]) @ directions[-1] / (2 * half), 0, 1)
+        fraction = t * t * (3 - 2 * t)
+        columns.append(remaining * (1 - fraction))
+        remaining = remaining * fraction
     columns.append(remaining)
-    # Chain bones are one per joint; the last segment's bone also carries the tip.
     return [tuple((bones[k], round(float(c[i]), 3)) for k, c in enumerate(columns) if c[i] > 1e-3)
             for i in range(len(points))]
 

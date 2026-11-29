@@ -18,6 +18,8 @@ import math
 
 from mathutils import Matrix, Vector
 
+from . import leg_pose
+
 # Walk timing for hoofed bipeds: cycle period (s), stance duty, stride, and swing
 # lift keys [phase, height, slope], plus pelvis and arm shaping.
 HOOFED_WALK = {"ground_relative": True, "period": 2.0, "duty": .69, "stride": .82,
@@ -102,7 +104,7 @@ TURNS = {"turn_left_90": 90.0, "turn_right_90": -90.0, "turn_left_180": 180.0, "
 CURVE_RATE = {"walk": .6, "run": .9}     # radians per second for walk_turn_* and run_turn_*
 TURN_RATE = 1.6                          # peak turn-in-place rate, radians per second
 PATH_TURN_RATE = 1.2
-SPRAWL_LIMIT = .35  # legs reaching further sideways than this (in leg lengths) sprawl like an arthropod's
+SPRAWL_LIMIT = leg_pose.SPRAWL_LIMIT  # see leg_pose.sprawls
 SIDESTEP = 3.0      # sideways and turning foot travel counts triple when choosing step rate
 SIDESTEP_CAP = 3.2  # quick short steps may reach this multiple of the natural step rate
 STANCE_SHARE = .3   # a foot's sideways half-stride may use this share of its rest distance
@@ -1426,8 +1428,7 @@ class Animator:
         """
         center = previous + chord * along
         side = st["side"] or 1.0
-        sprawl = (st["rest_j"][-1] - st["rest_j"][0]).x * side / max(st["length"], 1e-6)
-        if sprawl > SPRAWL_LIMIT:
+        if leg_pose.sprawls(st["rest_j"], side, st["length"], SPRAWL_LIMIT):
             return center + pole * radius
         across = gp.b @ RIGHTV
         other = chord.cross(pole)

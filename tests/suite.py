@@ -1084,6 +1084,23 @@ def test_leg_outline(t):
             found = leg_pose.outline_problems(outline.report(), f"{label} {clip}")
             t.check(not found, f"{label} {clip} leg surface stays inside its rest outline {found or ''}")
 
+        # Controls on the last clip's final pose. Every vertex carried rigidly by its own
+        # bone has no surface defect, so it must pass; a knee pushed outward must not.
+        rigid = leg_pose.Outline(anim, rest, owners)
+        carried = [anim.G[o] @ (p - anim.rest[o]) if o is not None else p for p, o in zip(rest, owners)]
+        rigid.add(anim, carried)
+        t.check(rigid.report()["max_outline_poke_leg_lengths"] < .02,
+                f"{label} outline reads rigidly carried legs as clean ({rigid.report()})")
+        leg = next(st for st in anim.legs if st["side"])
+        knee = leg["bones"][1]
+        out = Vector((leg["side"] * .05 * leg["length"], 0, 0))
+        bulged = [c + anim.G[knee].b @ out if o == knee and (p - anim.rest[knee]).length < .25 * leg["length"] else c
+                  for c, p, o in zip(carried, rest, owners)]
+        bulge = leg_pose.Outline(anim, rest, owners)
+        bulge.add(anim, bulged)
+        t.check(bulge.report()["max_outline_poke_leg_lengths"] > leg_pose.MAX_OUTLINE_POKE,
+                f"{label} outline catches a knee bulging outward ({bulge.report()})")
+
 
 def test_part_files(t):
     from globberator import part_info

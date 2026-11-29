@@ -155,14 +155,30 @@ def forward_problems(report, clip):
     return []
 
 
-# How far a slice of the visible leg surface may move outside its rest outline, across
-# the leg's bend plane. The plane is carried with the leg's hip-to-ankle line, so
-# swinging and leaning as a whole don't count; bulges, kinks and bowed knees do.
+# How far a slice of the visible leg surface may move outside its rest outline, measured
+# across the leg (see Outline). The frame is carried with the leg's hip-to-ankle line, so
+# swinging, bending and leaning as a whole don't count; bulges, kinks and bowed knees do.
 MAX_OUTLINE_POKE = .03
 SLICES = 12
 
 
-SPRAWL = .35     # matches the animator: legs reaching further sideways sweep around the hip
+SPRAWL_LIMIT = .35   # in leg lengths: legs reaching further sideways sweep around the hip
+
+
+def sprawls(rest_joints, side, length, limit=SPRAWL_LIMIT):
+    """True for a leg that sprawls like an arthropod's: some joint reaches more than
+    `limit` leg lengths sideways from the hip, or an inner joint rests above the hip.
+
+    A hanging leg's knee is always below its hip; a sprawling leg's knee arches up and
+    out, and its knee sweeps around the hip as the foot swings. The animator and the
+    leg checks both use this, so they agree on which legs are which.
+    """
+    hip = rest_joints[0]
+    length = max(length, 1e-6)
+    side = side or 1.0
+    if max((joint.x - hip.x) * side for joint in rest_joints[1:]) > limit * length:
+        return True
+    return any(joint.y > hip.y + .02 * length for joint in rest_joints[1:-1])
 
 
 def _frame(line, reference):
@@ -212,13 +228,21 @@ class Outline:
             hip, ankle = rest[0], rest[-1]
             axis = ankle - hip
             span = max(axis.length_squared, 1e-12)
-            normal = _bend_normal(rest, leg["side"])
             from mathutils import Vector
-            sprawl = (ankle.x - hip.x) * leg["side"] / max(leg["length"], 1e-6)
-            # Ordinary legs swing about the body's sideways axis, sprawling legs about the vertical.
-            reference = Vector((0, 1, 0)) if sprawl > SPRAWL else Vector((1, 0, 0))
+            # Measure each slice along the direction the animator holds still. Ordinary
+            # legs keep their sideways offsets as they bend (their knees move fore and aft),
+            # so slices are measured sideways. Sprawling legs keep their bend plane, carried
+            # around the vertical as they sweep, so slices are measured along its normal.
+            if sprawls(rest, leg["side"], leg["length"]):
+                reference = Vector((0, 1, 0))
+                u, h = _frame(axis.normalized(), reference)
+                bend = _bend_normal(rest, leg["side"])
+                weights = (bend.dot(u), bend.dot(h))
+            else:
+                reference = Vector((1, 0, 0))
+                weights = (1.0, 0.0)
             u, h = _frame(axis.normalized(), reference)
-            weights = (normal.dot(u), normal.dot(h))
+            normal = u * weights[0] + h * weights[1]
             slices = {}
             for i, owner in enumerate(owners):
                 if owner in bones:

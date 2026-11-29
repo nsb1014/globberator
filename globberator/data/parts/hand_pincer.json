@@ -1,6 +1,6 @@
 {
   "id": "hand_pincer",
-  "purpose": "",
+  "purpose": "A crab or scorpion style claw: a rounded base with two prongs that close into a pincer. Use it for a claw on a limb tip.",
   "category": "hand",
   "summary": "Crab / scorpion pincer with a hinged finger.",
   "search_terms": "hand pincer",
@@ -21,17 +21,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the claw.",
+      "at_min": "A very small claw, far smaller than the default in the same frame.",
+      "at_max": "A large claw, several times the default width in the same frame."
     },
     "bulk": {
       "min": 0.5,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Thickness of the claw base and prongs.",
+      "at_min": "A slim base with narrow prongs.",
+      "at_max": "A round, bulbous base with thicker prongs that sit high on the base."
     }
   },
   "hinges": [
@@ -50,5 +50,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/tips.py:175 (hand_pincer)",
-  "limits": []
+  "limits": [
+    "The prongs are thin and taper to points; they are small against a large base.",
+    "The renders show two prongs only; no teeth or serrations are visible on them."
+  ]
 }

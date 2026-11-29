@@ -1,6 +1,6 @@
 {
   "id": "tongue",
-  "purpose": "",
+  "purpose": "A rounded tongue pad fixed at the front of the mouth floor. Use it for a sticky tongue that can be long or forked. The renders show the tongue alone, at rest.",
   "category": "feeding",
   "summary": "Projectile sticky tongue fixed at the front of the jaw (frog) or forked flicking tongue (iguana); inside the mouth at rest.",
   "search_terms": "tongue",
@@ -28,33 +28,33 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tongue.",
+      "at_min": "A very small flat pad.",
+      "at_max": "A much larger flat pad, long from front to back with a rounded front end."
     },
     "fork": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Splits the front tip into two separate lobes that project forward and to each side.",
+      "at_min": "A single unforked tip, the same as the default.",
+      "at_max": "The tip is split into two small pointed lobes that stick out forward and to the sides."
     },
     "tip_pad": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the fullness of the front underside of the tip.",
+      "at_min": "The front underside is thinner and more tapered.",
+      "at_max": "The front underside is fuller and rounder, with a visible bulge at the front."
     },
     "extend": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Stretches the tongue forward from the mouth floor into a long rod.",
+      "at_min": "A short, flat pad, the same as the default.",
+      "at_max": "A long, slim rod that reaches far forward and tapers to a rounded tip."
     }
   },
   "fit": {
@@ -71,5 +71,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "The renders show the tongue at rest, so its projectile action is not visible here.",
+    "tip_pad has only a small visible effect, limited to the front underside."
+  ]
 }

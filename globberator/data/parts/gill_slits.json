@@ -1,6 +1,6 @@
 {
   "id": "gill_slits",
-  "purpose": "",
+  "purpose": "A row of vertical gill slits on an oval pad behind the head. Use it for a slit row where water leaves the mouth.",
   "category": "feeding",
   "summary": "Row of vertical slits behind the head where water leaves the mouth.",
   "search_terms": "gill slits",
@@ -27,26 +27,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the slit pad.",
+      "at_min": "A very small oval pad with tiny grooves, far smaller than the default in the same frame.",
+      "at_max": "A large oval pad with wide, clearly spaced grooves, several times the default width."
     },
     "spacing": {
       "min": 0.5,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Distance between neighbouring slits across the pad.",
+      "at_min": "Slits bunch close together in the middle of the pad.",
+      "at_max": "Slits spread out across most of the pad length, with the outer slits near its ends."
     },
     "count": {
       "min": 3,
       "max": 6,
       "default": 5,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Number of slits. 3 gives three slits, 5 gives five, 6 gives six.",
+      "at_min": "Three slits, with wide gaps between them.",
+      "at_max": "Six slits in a tighter row."
     }
   },
   "fit": {
@@ -63,5 +63,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "The slits appear as shallow dark grooves on an oval pad, not as deep openings.",
+    "The pad is a single oval block; the renders show no separate gill filaments."
+  ]
 }

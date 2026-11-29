@@ -1,6 +1,6 @@
 {
   "id": "ventral_protrusible_suction_mouth",
-  "purpose": "",
+  "purpose": "A mouth on the underside of the head, carried on a tubular collar that ends in a flared oral lip ring. Choose it over the closest parts when the mouth sits under the head with a flared lip ring at its end.",
   "category": "feeding",
   "summary": "Elliptical ventral mouth with a protruding collar.",
   "search_terms": "ventral oral collar with flared tube",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole mouth.",
+      "at_min": "A small mouth with a short collar.",
+      "at_max": "A large mouth, with a taller collar and a wider base."
     },
     "reach": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.82,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lengthens the collar tube that carries the mouth outward.",
+      "at_min": "A short, mostly flat ring with a broad brim sticking out below the head.",
+      "at_max": "A longer tube with a narrower neck, ending in the same flared lip ring."
     },
     "flare": {
       "min": 0.78,
       "max": 1.2,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens the flared base and lip ring of the collar.",
+      "at_min": "A narrower lip ring and base.",
+      "at_max": "A wider lip ring that flares out more at the base."
     }
   },
   "closest": [
@@ -62,5 +62,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:844 (ventral_protrusible_suction_mouth)",
-  "limits": []
+  "limits": [
+    "Reach between 0.82 and 1.0 looks nearly the same.",
+    "At reach 0 the collar folds into a flat brim that hangs out below the mouth.",
+    "flare changes only the base and lip width, and the effect is small."
+  ]
 }

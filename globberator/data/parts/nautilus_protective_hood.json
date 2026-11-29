@@ -1,6 +1,6 @@
 {
   "id": "nautilus_protective_hood",
-  "purpose": "",
+  "purpose": "A muscular cover for a shell aperture. Pick it over carapace when a cover must change position relative to a shell rim. Deployment sets its pose.",
   "category": "aesthetics",
   "summary": "Two-lobed muscular cover above the nautilus aperture.",
   "search_terms": "muscular aperture hood",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole cover uniformly.",
+      "at_min": "A small oval cover, about 60 percent of the default size.",
+      "at_max": "A large oval cover, about 1.6 times the default size."
     },
     "deployment": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.85,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the cover from tall and notched to flat and low.",
+      "at_min": "Tall, with a notch at the top: a two-lobed cover standing up.",
+      "at_max": "A flat, low oval lying close to the shell, nearly the same as the default."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:78 (nautilus_protective_hood)",
-  "limits": []
+  "limits": [
+    "In the default pose the render shows one flat oval with a central crease, not two clear lobes.",
+    "The two-lobed outline appears only at low deployment."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "nose_pad",
-  "purpose": "",
+  "purpose": "A moist nose pad with two nostrils at the front of the muzzle. Use for a nose pad with bean-shaped nostrils; projection sets how far it bulges.",
   "category": "sensory",
   "summary": "Moist nose pad with comma-shaped nostrils (fox, cat) or a flat ape nose.",
   "search_terms": "nose pad",
@@ -28,17 +28,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the nose pad uniformly.",
+      "at_min": "A small pad, about 40 percent of the default size.",
+      "at_max": "A large pad, about three times the default size, with deep nostrils."
     },
     "projection": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the pad bulges out from the face.",
+      "at_min": "A flatter pad, with the nostrils set into a flatter face.",
+      "at_max": "A rounder, more bulging pad, with the nostrils still on its front face."
     }
   },
   "fit": {
@@ -55,5 +55,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:330 (nose_pad)",
-  "limits": []
+  "limits": [
+    "The default is a rounded, three-sided pad; a flat, ape-style nose is not shown in these renders.",
+    "projection changes the bulge of the pad more than the shape of the nostrils."
+  ]
 }

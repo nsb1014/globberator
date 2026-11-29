@@ -1,6 +1,6 @@
 {
   "id": "erectile_nectar_brush_tongue",
-  "purpose": "",
+  "purpose": "Brush-tipped distal tongue with rows of fine papillae that stand out to collect nectar. Pick it over tongue or tentacle_fringe when the tip must be a brush.",
   "category": "feeding",
   "summary": "Distal brush with erectable filamentous papillae.",
   "search_terms": "cylindrical distal tongue with brush papillae",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tongue tip.",
+      "at_min": "A small brush, much smaller than the default.",
+      "at_max": "A large brush, well above the default size, with longer papillae."
     },
     "length": {
       "min": 0.78,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lengthens or shortens the tongue shaft and the brush along it.",
+      "at_min": "A shorter tongue, with the brush covering a shorter length.",
+      "at_max": "A longer tongue, with the brush spread along a longer length."
     },
     "erect": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.72,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the papillae stand off the tongue, from lying back to standing out.",
+      "at_min": "Papillae are short and lie close along the tongue.",
+      "at_max": "Papillae stand further out, forming a wider fringe of spines around the tongue."
     }
   },
   "closest": [
@@ -61,5 +61,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1331 (erectile_nectar_brush_tongue)",
-  "limits": []
+  "limits": [
+    "At low erect values the papillae are short and lie close, so the brush barely shows from the front."
+  ]
 }

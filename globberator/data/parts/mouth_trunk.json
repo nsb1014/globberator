@@ -1,6 +1,6 @@
 {
   "id": "mouth_trunk",
-  "purpose": "",
+  "purpose": "A long flexible trunk or proboscis at the mouth. Use for a trunk-like feeding or sensing organ; set length and droop for its reach and arch.",
   "category": "mouth",
   "summary": "Long flexible trunk or proboscis that curls up when 'opened'.",
   "search_terms": "mouth trunk",
@@ -21,25 +21,25 @@
       "min": 0.3,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the trunk reaches out from the face.",
+      "at_min": "A short, curved stub.",
+      "at_max": "A very long, arched trunk that extends well past the head."
     },
     "thickness": {
       "min": 0.4,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the width of the trunk along its whole length.",
+      "at_min": "A thin, tapered trunk.",
+      "at_max": "A thick trunk with a wide base and a blunt tip."
     },
     "droop": {
       "min": 0.0,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how strongly the trunk bends away from straight.",
+      "at_min": "Nearly straight, standing up from the base with little arch.",
+      "at_max": "A deeper arch than the default, with the tip swept further out."
     }
   },
   "hinges": [
@@ -63,5 +63,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/face.py:179 (mouth_trunk)",
-  "limits": []
+  "limits": [
+    "Above the default, droop changes the arch only slightly.",
+    "At high thickness the base becomes wide and the tip stays blunt.",
+    "The jaw hinge is not shown in these renders, so the opened pose is not seen here."
+  ]
 }

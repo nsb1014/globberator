@@ -1,6 +1,6 @@
 {
   "id": "terminal_clavus",
-  "purpose": "",
+  "purpose": "A broad rear fan that acts as a terminal rudder across the rear trunk margin, with a scalloped free edge. Choose it over the closest parts when the rear fin should be a wide fan across the full rear margin.",
   "category": "locomotion",
   "summary": "Broad terminal rudder with a full-depth seat and scalloped ossicle-supported margin.",
   "search_terms": "terminal clavus",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fan, height and depth together.",
+      "at_min": "A small crescent fan with the same scalloped rear edge.",
+      "at_max": "A large crescent fan, much taller and deeper than the default."
     },
     "turn": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts the broad face of the fan sideways, so the fan bulges toward one side of the midline.",
+      "at_min": "The fan bulges to one side in the front view, and its scalloped edge is less visible in the three-quarter view.",
+      "at_max": "The fan bulges to the other side in the front view, and its scalloped edge shows broadly in the three-quarter view."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:586 (terminal_clavus)",
-  "limits": []
+  "limits": [
+    "The fan is a thin plate, so the front view shows only a narrow sliver."
+  ]
 }

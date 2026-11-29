@@ -1,6 +1,6 @@
 {
   "id": "fin_median",
-  "purpose": "",
+  "purpose": "Tall, upright fin on the midline of the back, with a curved trailing edge. Use it for a single sail-like fin; set ventral to 1 to put it on the underside.",
   "category": "locomotion",
   "summary": "Upright fin on the midline: tall first dorsal, small second dorsal, ventral anal fin.",
   "search_terms": "dorsal fin top midline back sail",
@@ -28,26 +28,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fin.",
+      "at_min": "A small fin, a short sliver with a curved edge.",
+      "at_max": "A tall fin, about three times the default size, with a long tip."
     },
     "sweep": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.6,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the fin's tip forward or back, changing how much the trailing edge curves.",
+      "at_min": "A more even triangle; the tip sits over the middle of the base with a fairly straight rear edge.",
+      "at_max": "A hooked fin with the tip swept back and a deep concave trailing edge; close to the default."
     },
     "ventral": {
       "min": 0,
       "max": 1,
       "default": 0,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Flips the fin from the top of the back (0) to the underside (1).",
+      "at_min": "The fin stands up from the back, as in the default.",
+      "at_max": "The fin points down from the belly and hangs below the body."
     }
   },
   "fit": {
@@ -64,5 +64,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:598 (fin_median)",
-  "limits": []
+  "limits": [
+    "Each render shows one fin; no separate second dorsal or anal fin appears."
+  ]
 }

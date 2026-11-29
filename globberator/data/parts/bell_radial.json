@@ -1,6 +1,6 @@
 {
   "id": "bell_radial",
-  "purpose": "",
+  "purpose": "A radially symmetric bell with a scalloped rim, used as the core body of a jellyfish-style swimmer.",
   "category": "locomotion",
   "summary": "Radially symmetric swimming bell (shallow dome, scalloped rim) that pulses to swim.",
   "search_terms": "bell radial",
@@ -27,35 +27,35 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole bell.",
+      "at_min": "A small bell at 0.4 of the default size.",
+      "at_max": "A large bell at 3 times the default size."
     },
     "dome": {
       "min": 0.2,
       "max": 1.5,
       "default": 0.45,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets bell height, from a flat disc to a tall dome.",
+      "at_min": "A low, flat disc with a wavy rim.",
+      "at_max": "A tall, rounded dome with the scalloped rim at its base."
     },
     "lobes": {
       "min": 4,
       "max": 16,
       "default": 8,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of scallops around the rim. Whole numbers only, each one a count of scallops.",
+      "at_min": "4 broad scallops around the rim.",
+      "at_max": "16 narrow, closely spaced scallops around the rim."
     },
     "translucent": {
       "min": 0,
       "max": 1,
       "default": 1,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "A 0 or 1 switch for the wall thickness in the code: 0 is thicker, 1 is thinner.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "fit": {
@@ -72,5 +72,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:743 (bell_radial)",
-  "limits": []
+  "limits": [
+    "translucent has no visible effect in the neutral clay renders.",
+    "At lobes 4 the scallops are broad and the bell looks lopsided in the three-quarter view."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "pincer_crescent",
-  "purpose": "",
+  "purpose": "A broad crab-style claw with a curved fixed finger and a hinged opposing finger, used as a limb tip for grasping. Use it when a broad, curved pinching claw is wanted.",
   "category": "hand",
   "summary": "Broad crab claw with recurved tips and a hinged opposing finger.",
   "search_terms": "crab claw pincer crescent grasping hinged claw",
@@ -21,33 +21,33 @@
       "min": 0.4,
       "max": 3,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the claw; the shape stays the same.",
+      "at_min": "Small claw, same shape.",
+      "at_max": "Large claw, same shape."
     },
     "bulk": {
       "min": 0.84,
       "max": 1.25,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Thickness of the claw body and fingers.",
+      "at_min": "Slim claw with narrow fingers.",
+      "at_max": "Thick claw body; the hinged finger and body look broad."
     },
     "hook": {
       "min": 0.3,
       "max": 1.3,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Inward curl of the finger tips.",
+      "at_min": "Tips curl little and stay open.",
+      "at_max": "Tips curl inward more sharply, narrowing the gap."
     },
     "serration": {
       "min": 0,
       "max": 1,
       "default": 0.58,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Number and size of knobs on the inner edges of the fingers.",
+      "at_min": "Fewer, smaller knobs on the inner edges.",
+      "at_max": "More and larger knobs on the inner edges."
     }
   },
   "hinges": [
@@ -69,5 +69,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/anatomy.py:75 (pincer_crescent)",
-  "limits": []
+  "limits": [
+    "hook changes only the finger tips; the claw body stays the same."
+  ]
 }

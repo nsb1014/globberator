@@ -1,6 +1,6 @@
 {
   "id": "lobed_fin_with_distal_ray_fan",
-  "purpose": "",
+  "purpose": "A paired fin with a thick, fleshy lobe near the body that runs into a flat fan of fin rays. Pick it when the fin needs a movable joint between the lobe and the ray fan. Use fin_paired for a plain paired fin and avian_swim_flipper for a bird-like flipper.",
   "category": "locomotion",
   "summary": "Muscular lateral fin lobe continuing into a jointed asymmetrical distal ray fringe.",
   "search_terms": "lobed fin with distal ray fan",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the fin.",
+      "at_min": "A small fin, about 0.6 times the default size.",
+      "at_max": "A large fin, about 1.6 times the default size."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bend of the ray fan away from the lobe at the distal joint.",
+      "at_min": "No visible change from the default; the ray fan lies straight in line with the lobe.",
+      "at_max": "The ray fan bends sharply down and away from the lobe, at about 45 degrees."
     }
   },
   "hinges": [
@@ -61,5 +61,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:775 (lobed_fin_with_distal_ray_fan)",
-  "limits": []
+  "limits": [
+    "fold below its default of 0.1 shows no visible change; the fan stays in line with the lobe.",
+    "The fan is a flat blade with fine ray ridges; it does not show separate rays at small sizes."
+  ]
 }

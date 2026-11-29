@@ -1,6 +1,6 @@
 {
   "id": "supraorbital_ridge",
-  "purpose": "",
+  "purpose": "Bony brow ridge over the eyes, either one continuous arch or two shelves with a divided middle. Use it for a heavy brow or a sharper shelf over the eyes.",
   "category": "aesthetics",
   "summary": "Bony ridge over the eyes: heavy ape brow torus, hawk supraorbital shelf.",
   "search_terms": "brow ridge eyebrow bone eye ridge",
@@ -28,26 +28,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole ridge.",
+      "at_min": "Small, thin arch over the eyes.",
+      "at_max": "Large, heavy arch spanning the brow."
     },
     "overhang": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Thickens the shelves and sets how far they project forward.",
+      "at_min": "Thin, low ridge with a narrow profile.",
+      "at_max": "Thick, full ridge with heavier shelves in both views."
     },
     "split": {
       "min": 0,
       "max": 1,
       "default": 0,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Switches the midline: 0 keeps the ridge joined, 1 divides it into two shelves.",
+      "at_min": "One continuous ridge joined at the centre.",
+      "at_max": "Two separate shelves with rounded inner ends and a gap at the centre."
     }
   },
   "fit": {

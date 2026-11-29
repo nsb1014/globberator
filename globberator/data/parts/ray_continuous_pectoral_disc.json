@@ -1,6 +1,6 @@
 {
   "id": "ray_continuous_pectoral_disc",
-  "purpose": "",
+  "purpose": "A flat ray-like body core with one continuous pectoral disc running out to the wing tips. Pick it for a whole ray body where the wing and core are one smooth shape. Use fin_paired for separate paired fins.",
   "category": "locomotion",
   "summary": "Whole ray core and pectoral disc with a continuous leading edge.",
   "search_terms": "flat triangular disc",
@@ -21,17 +21,17 @@
       "min": 0.8,
       "max": 8.0,
       "default": 4.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the width of the disc from wing tip to wing tip, across the body.",
+      "at_min": "Very small disc, a thin flat sliver.",
+      "at_max": "Very wide disc, with the wing tips far out to each side."
     },
     "tip_lift": {
       "min": -0.12,
       "max": 0.16,
       "default": 0.015,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the wing tips up or down, shaping the leading edge of the disc.",
+      "at_min": "Wing tips droop down and back, with a low, flat edge.",
+      "at_max": "Wing tips curl up at the outer edges, making a raised rim."
     }
   },
   "closest": [
@@ -52,5 +52,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:177 (ray_continuous_pectoral_disc)",
-  "limits": []
+  "limits": [
+    "At the minimum span the disc is only a thin sliver and is hard to see at full-body scale."
+  ]
 }

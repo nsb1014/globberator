@@ -1,6 +1,6 @@
 {
   "id": "nautilus_coiled_shell",
-  "purpose": "",
+  "purpose": "A coiled shell with a large open front aperture and a rounded inner end. Pick it over shell when the coil must end in an open front aperture rather than a closed dome.",
   "category": "aesthetics",
   "summary": "Planispiral shell wrapping an open anterior living chamber.",
   "search_terms": "coil aperture",
@@ -21,9 +21,9 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole shell uniformly.",
+      "at_min": "A small coil, about 60 percent of the default size.",
+      "at_max": "A large coil, about 1.6 times the default size, with a wide open front."
     }
   },
   "closest": [
@@ -44,5 +44,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:57 (nautilus_coiled_shell)",
-  "limits": []
+  "limits": [
+    "Size is the only control; the coil shape is fixed.",
+    "The older inner chamber walls are not modelled, so the inside of the coil is a simplified cavity."
+  ]
 }

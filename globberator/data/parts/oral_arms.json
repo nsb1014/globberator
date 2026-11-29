@@ -1,6 +1,6 @@
 {
   "id": "oral_arms",
-  "purpose": "",
+  "purpose": "Frilled arms that hang from a central disc. Use for a set of feeding arms; count sets how many arms there are.",
   "category": "feeding",
   "summary": "Frilled arms hanging from a four-lobed central mouth under a bell.",
   "search_terms": "oral arms",
@@ -28,26 +28,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the arms and disc uniformly.",
+      "at_min": "A small set of short arms.",
+      "at_max": "A large set of arms, about three times the default size."
     },
     "frill": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.6,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the wavy frill along each arm.",
+      "at_min": "Smooth, straight arms with a narrow, ribbon-like shape.",
+      "at_max": "Arms with deep, rounded lobes along their length."
     },
     "count": {
       "min": 2,
       "max": 5,
       "default": 4,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of arms: 2, 3, 4 or 5. Each whole number adds one arm.",
+      "at_min": "Two arms hanging down from the disc.",
+      "at_max": "Five arms spread around the disc."
     }
   },
   "fit": {
@@ -64,5 +64,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "The renders show the arms on a flat disc; the bell and four-lobed mouth named in the summary are not shown."
+  ]
 }

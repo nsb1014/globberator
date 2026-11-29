@@ -1,6 +1,6 @@
 {
   "id": "imbricated_scale_armor",
-  "purpose": "",
+  "purpose": "A curved patch of overlapping, staggered oval scales over the body. Pick it for a scaly covering that overlaps like roof tiles. Use plate for sparse, separate upright plates.",
   "category": "aesthetics",
   "summary": "Curved patch of staggered, overlapping pangolin scales.",
   "search_terms": "imbricated scale armor",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the scale patch. Scale shape and count stay the same.",
+      "at_min": "A small patch, about half the default size, with the same scale layout.",
+      "at_max": "A large patch, about 1.8 times the default size, with the same scale layout."
     },
     "wrap": {
       "min": 0.95,
       "max": 2.1,
       "default": 1.62,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the patch curls around the body. Low values lie flat; high values wrap into a deeper arch.",
+      "at_min": "A nearly flat, slightly curved sheet of scales.",
+      "at_max": "A deep arch that wraps around the surface, with its edges turning down."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:321 (imbricated_scale_armor)",
-  "limits": []
+  "limits": [
+    "At wrap 0.95 the patch is nearly flat and reads as a sheet of scales.",
+    "At size 0.5 the individual scales are very small."
+  ]
 }

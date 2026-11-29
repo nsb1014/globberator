@@ -1,6 +1,6 @@
 {
   "id": "tail_feather_fan",
-  "purpose": "",
+  "purpose": "Fan of broad tail feathers that spreads for steering and braking. Use it for a wide, open tail fan.",
   "category": "locomotion",
   "summary": "Fan of tail feathers that spreads for steering and braking.",
   "search_terms": "bird tail fan tail feathers",
@@ -27,27 +27,27 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fan.",
+      "at_min": "Small cone-shaped fan.",
+      "at_max": "Large fan."
     },
     "feathers": {
       "min": 8,
       "max": 14,
       "default": 12,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of feathers in the fan.",
+      "at_min": "Fewer feathers, more widely spaced.",
+      "at_max": "More feathers, narrower and packed closer together."
     },
     "spread_deg": {
       "min": 10,
       "max": 120,
       "default": 40,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the angle the fan opens through, in degrees.",
+      "at_min": "Narrow, nearly closed teardrop.",
+      "at_max": "Wide open fan, nearly flat when seen from the front."
     }
   },
   "fit": {
@@ -64,5 +64,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:631 (tail_feather_fan)",
-  "limits": []
+  "limits": [
+    "The front view is nearly flat at every setting; the spread shows mainly in the three-quarter view."
+  ]
 }

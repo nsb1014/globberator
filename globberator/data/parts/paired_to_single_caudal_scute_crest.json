@@ -1,6 +1,6 @@
 {
   "id": "paired_to_single_caudal_scute_crest",
-  "purpose": "",
+  "purpose": "Raised crocodile-style dorsal scutes along the tail, arranged in offset side rows and a central row. Pick it over salamander_axial_fin when the tail ridge should be separate scutes rather than one continuous fin.",
   "category": "aesthetics",
   "summary": "Separate crocodilian dorsal scutes moving from two lateral ranks into one median crest.",
   "search_terms": "paired to single caudal scute crest",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the scutes; the shape stays the same.",
+      "at_min": "Small scutes, same shape.",
+      "at_max": "Large scutes, same shape."
     },
     "bend": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sideways shift of the scute rows along the tail.",
+      "at_min": "Scutes form two offset groups; the central scute is not centered in the front view.",
+      "at_max": "Scute groups shift slightly sideways in the front view."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1342 (paired_to_single_caudal_scute_crest)",
-  "limits": []
+  "limits": [
+    "bend has a small visible effect in these renders."
+  ]
 }

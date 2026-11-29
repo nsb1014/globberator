@@ -1,6 +1,6 @@
 {
   "id": "dolphin_dorsal",
-  "purpose": "",
+  "purpose": "Tall, hooked dorsal fin for the back of a dolphin-like swimmer. Use it for one fin with a wide base and a curved, pointed tip.",
   "category": "locomotion",
   "summary": "Falcate bottlenose dorsal fin with a wide base.",
   "search_terms": "dolphin cetacean swept falcate dorsal fin",
@@ -21,9 +21,9 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fin: height, length and base width together.",
+      "at_min": "A small fin, much smaller than the default, with the same hooked shape.",
+      "at_max": "A large fin, well above the default size, with a long hooked tip."
     }
   },
   "fit": {

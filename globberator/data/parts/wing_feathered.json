@@ -1,6 +1,6 @@
 {
   "id": "wing_feathered",
-  "purpose": "",
+  "purpose": "A bird wing on a shoulder, elbow and wrist chain, with separate slotted flight feathers. Use it when the wing needs visible flight feathers and a fold along the body.",
   "category": "locomotion",
   "summary": "Bird wing on a shoulder-elbow-wrist chain, with separate slotted primaries; folds along the body.",
   "search_terms": "bird wing flight feathers feathered wing",
@@ -28,34 +28,34 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole wing, from the shoulder to the tip.",
+      "at_min": "A very small wing.",
+      "at_max": "A very large wing that fills the frame."
     },
     "primaries": {
       "min": 6,
       "max": 11,
       "default": 10,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how many separate flight feathers make up the outer wing. Each whole number is one primary feather.",
+      "at_min": "Six primaries, each feather wider.",
+      "at_max": "Eleven primaries, with more and slightly narrower feathers."
     },
     "slots": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.6,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how broad the feathers are and how much they overlap.",
+      "at_min": "Broader feathers that overlap more closely.",
+      "at_max": "Narrower feathers with slightly more gaps between them, visible up close."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Folds the wing: 1 folds the primaries along the body, and 0 spreads them out.",
+      "at_min": "The wing is spread wide, with the primaries reaching out and down.",
+      "at_max": "The wing is folded, with the primaries bunched and the wing shorter."
     }
   },
   "chain": {
@@ -106,5 +106,9 @@
     }
   },
   "source": "globberator/parts/research_locomotion.py:432 (wing_feathered)",
-  "limits": []
+  "limits": [
+    "slots has a small visible effect, seen only up close.",
+    "primaries at 10 and 11 look nearly the same at these views.",
+    "From the front the wing is a flat sliver; judge its shape from the three-quarter view."
+  ]
 }

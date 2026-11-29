@@ -1,6 +1,6 @@
 {
   "id": "whiskers",
-  "purpose": "",
+  "purpose": "A fan of long, slender whiskers rooted on a small pad beside the nose. Use it for a set of whiskers on a muzzle, with the number, spread and droop set by its controls.",
   "category": "sensory",
   "summary": "Fan of long stiff vibrissae from a whisker pad beside the nose.",
   "search_terms": "whiskers",
@@ -28,35 +28,35 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the pad and all whiskers together.",
+      "at_min": "A small pad with tiny whiskers.",
+      "at_max": "A large pad with long whiskers."
     },
     "count": {
       "min": 3,
       "max": 12,
       "default": 6,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how many whiskers grow from the pad. Each whole number is one whisker.",
+      "at_min": "Three whiskers, widely spaced.",
+      "at_max": "Twelve whiskers packed close together in a dense fan."
     },
     "spread_deg": {
       "min": 10,
       "max": 60,
       "default": 35,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the angle of the fan; the outer whiskers spread further apart.",
+      "at_min": "A narrow fan, with the whiskers running nearly parallel.",
+      "at_max": "A wide fan, with the outer whiskers angling sharply up and down."
     },
     "droop": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the whiskers downward toward their tips.",
+      "at_min": "The whiskers stay nearly straight and reach outward.",
+      "at_max": "The whiskers curve down more strongly toward their tips."
     }
   },
   "fit": {
@@ -73,5 +73,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:464 (whiskers)",
-  "limits": []
+  "limits": [
+    "The root pad is a small oval that does not change with count or spread.",
+    "At the default droop the whiskers are visibly curved, not straight."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "paw_padded",
-  "purpose": "",
+  "purpose": "A padded paw with a central sole pad and digit pads, used as a limb tip. Pick it when a paw with a large sole pad is wanted.",
   "category": "locomotion",
   "summary": "Paw with a central pad and four digital pads.",
   "search_terms": "animal paw cat paw dog paw toe pads",
@@ -29,26 +29,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the paw; the shape stays the same.",
+      "at_min": "Small paw, same shape.",
+      "at_max": "Large paw, same shape."
     },
     "toe_pads": {
       "min": 3,
       "max": 5,
       "default": 4,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Number of digit pads, a whole number. 3 gives three digit pads, 4 gives four, 5 gives five.",
+      "at_min": "Three digit pads: two outer pads and one central pad.",
+      "at_max": "Five narrow digit pads packed close together."
     },
     "spread": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.4,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Angle of the outer digits, fanning them apart.",
+      "at_min": "Digits sit close together; outer pads tuck toward the middle.",
+      "at_max": "Outer digits swing outward, leaving gaps between the pads."
     }
   },
   "fit": {
@@ -60,5 +60,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:194 (paw_padded)",
-  "limits": []
+  "limits": [
+    "toe_pads changes the digit count only; the sole and foot outline stay the same."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "deployable_ray_fan_wing",
-  "purpose": "",
+  "purpose": "A long, thin pectoral fan with a compact root and a membrane between its rays. Pick it over fin_paired, bat_flight_wing or avian_swim_flipper when the fan must spread and close.",
   "category": "locomotion",
   "summary": "Elongated flyingfish pectoral fan with a compact root and adjustable spread.",
   "search_terms": "deployable ray fan wing",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the fan.",
+      "at_min": "A small fan, about 0.6 of the default length.",
+      "at_max": "A long fan, about 1.6 times the default length."
     },
     "spread": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.88,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Opens the rays away from the root and widens the membrane.",
+      "at_min": "A narrow sliver angled sharply away from the root.",
+      "at_max": "Nearly the same as the default, with a slightly fuller top edge."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:993 (deployable_ray_fan_wing)",
-  "limits": []
+  "limits": [
+    "The fan is very thin and reads as a sliver from the front view.",
+    "Spread near its maximum has little visible effect."
+  ]
 }

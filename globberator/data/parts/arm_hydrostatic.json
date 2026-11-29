@@ -1,6 +1,6 @@
 {
   "id": "arm_hydrostatic",
-  "purpose": "",
+  "purpose": "A boneless arm that bends anywhere along its length and ends in a fine tip, used for grasping. Use it when the arm should curl freely rather than at fixed joints.",
   "category": "manipulation",
   "summary": "Boneless arm that bends anywhere along its length and tapers to a fine tip.",
   "search_terms": "arm hydrostatic",
@@ -29,25 +29,25 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole arm and its tip together.",
+      "at_min": "A tiny, short curled arm at 0.4 of the default size.",
+      "at_max": "A large arm at 3 times the default size."
     },
     "curl": {
       "min": 0.0,
       "max": 1.5,
       "default": 0.8,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the outer part of the arm into a coil near the tip.",
+      "at_min": "The arm runs nearly straight, tapering to a point at the far end.",
+      "at_max": "The outer part curls into a tight coil at the far end."
     },
     "taper": {
       "min": 0.05,
       "max": 0.5,
       "default": 0.15,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the thickness of the tip end of the arm.",
+      "at_min": "The tip ends in a thin, fine point.",
+      "at_max": "The tip is thicker and ends in a blunt, rounder end."
     }
   },
   "chain": {
@@ -100,5 +100,8 @@
     }
   },
   "source": "globberator/parts/research_manipulation.py:200 (arm_hydrostatic)",
-  "limits": []
+  "limits": [
+    "The root end is a flat, faceted cut where the arm meets the body.",
+    "At curl 1.5 the coil is tight and sits only at the far end of the arm."
+  ]
 }

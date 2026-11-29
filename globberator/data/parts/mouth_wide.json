@@ -1,6 +1,6 @@
 {
   "id": "mouth_wide",
-  "purpose": "",
+  "purpose": "A very wide, lipless gape across the front of the head. Use for a broad mouth opening that sits flush with the skin.",
   "category": "feeding",
   "summary": "Very wide lipless gape spanning the head (frog).",
   "search_terms": "wide mouth frog gape oral opening",
@@ -27,17 +27,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the gape uniformly.",
+      "at_min": "A small oval with a short gape line.",
+      "at_max": "A large lens shape, about three times the default size."
     },
     "curve": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the gape line across the face.",
+      "at_min": "The top of the lens is strongly domed, and the gape line sweeps low across the front.",
+      "at_max": "The top is flatter and wider, and the gape line curves down at the centre."
     }
   },
   "fit": {
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "The mouth is a shallow line on a lens-shaped face; it does not open into a visible cavity."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "talons",
-  "purpose": "",
+  "purpose": "Grasping foot with four long curved claws, three forward and one back. Use it for a clutching foot.",
   "category": "manipulation",
   "summary": "Grasping foot with four long curved talons (three forward, one back, the back one largest).",
   "search_terms": "bird foot perching foot toes hallux",
@@ -28,25 +28,25 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole foot and its claws.",
+      "at_min": "Very small foot with short claws.",
+      "at_max": "Large foot with long claws."
     },
     "curve": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.8,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how strongly each claw hooks toward its tip.",
+      "at_min": "Claws nearly straight, pointing out and forward.",
+      "at_max": "Claws strongly hooked at the tip."
     },
     "grip": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shortens the toes and draws the claws together: 0 spread, 1 closed.",
+      "at_min": "Claws spread out in a fan.",
+      "at_max": "Toes shorter and bunched, with the claws converging toward the centre."
     }
   },
   "fit": {
@@ -58,5 +58,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_manipulation.py:281 (talons)",
-  "limits": []
+  "limits": [
+    "At grip 1 the toes shorten and converge, so the claws do not spread."
+  ]
 }

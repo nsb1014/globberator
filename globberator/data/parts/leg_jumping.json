@@ -1,6 +1,6 @@
 {
   "id": "leg_jumping",
-  "purpose": "",
+  "purpose": "A long hind leg with a thigh, a long shank, an elongated ankle and a webbed five-toed foot. Pick it for a leg that is folded at rest and extends for a jump. Use fold to set how far it is folded.",
   "category": "locomotion",
   "summary": "Long hind leg folded in a Z at rest (thigh, shank, elongated ankle) that extends to jump.",
   "search_terms": "leg jumping",
@@ -28,17 +28,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the leg.",
+      "at_min": "A small leg, about 0.4 times the default size.",
+      "at_max": "A large leg, about three times the default size."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.8,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the leg is folded. Low values straighten the leg; high values fold the thigh and shank into a tight Z.",
+      "at_min": "A nearly straight leg with the foot hanging below the body.",
+      "at_max": "A tightly folded leg with the thigh angled forward and the foot tucked back under the shank."
     }
   },
   "chain": {
@@ -84,5 +84,8 @@
     }
   },
   "source": "globberator/parts/research_legs.py:396 (_build)",
-  "limits": []
+  "limits": [
+    "At fold 0 the leg is nearly straight and reads as a long stilt-like leg, not a folded one.",
+    "The foot has five webbed toes at every fold setting."
+  ]
 }

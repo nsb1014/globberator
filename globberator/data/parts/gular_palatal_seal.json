@@ -1,6 +1,6 @@
 {
   "id": "gular_palatal_seal",
-  "purpose": "",
+  "purpose": "Two opposed soft folds at the back of the mouth that can meet to seal the throat. Pick it over mouth_wide, jaws_toothed or dewlap when a throat valve is needed.",
   "category": "feeding",
   "summary": "Two opposed posterior oral folds across the pharyngeal opening.",
   "search_terms": "paired transverse folds across the pharynx",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the fold pair.",
+      "at_min": "Small folds, a fraction of the default size in the same frame.",
+      "at_max": "Large folds, clearly bigger than the default in the same frame."
     },
     "width": {
       "min": 0.79,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the folds across the throat, side to side.",
+      "at_min": "Narrow folds, shorter across than the default.",
+      "at_max": "Wide folds that extend farther across the throat."
     },
     "opening": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.64,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Gap between the upper fold and the hinged lower fold.",
+      "at_min": "The two folds touch, with no visible gap between them.",
+      "at_max": "The lower fold drops away from the upper fold, leaving a wide gap."
     }
   },
   "hinges": [
@@ -69,5 +69,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:983 (gular_palatal_seal)",
-  "limits": []
+  "limits": [
+    "The part is two smooth crescent shapes; the render shows no palate or tongue around them.",
+    "At the minimum opening the folds meet, so the throat gap is closed in the renders."
+  ]
 }

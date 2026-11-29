@@ -1,6 +1,6 @@
 {
   "id": "horn_tusk",
-  "purpose": "",
+  "purpose": "A single long tusk that projects from the mouth area of the head. Pick it for one curved, pointed tusk. Its bend and length are adjustable.",
   "category": "horn",
   "summary": "Ivory tusk curving out and up from the mouth (boar, elephant; walrus when curve is negative).",
   "search_terms": "horn tusk",
@@ -20,25 +20,25 @@
       "min": 0.3,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall length of the tusk, from a short stub to a long spike.",
+      "at_min": "A short, stubby tusk with a small pointed tip.",
+      "at_max": "A very long, slender spike, about three times the default length."
     },
     "thickness": {
       "min": 0.5,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the tusk at its base.",
+      "at_min": "A slender, thin tusk that tapers evenly to a point.",
+      "at_max": "A wide, faceted base that tapers to a fine tip."
     },
     "curve": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.7,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bend of the tusk. Negative values make it run nearly straight out and up; positive values bend it into a tighter arc.",
+      "at_min": "A nearly straight tusk angled outward and up from the base.",
+      "at_max": "A tighter arc, with the tip curving back toward the base."
     }
   },
   "fit": {
@@ -55,5 +55,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/head.py:72 (horn_tusk)",
-  "limits": []
+  "limits": [
+    "Curve shows mainly in the three-quarter view; the front view changes little.",
+    "At thickness 2.0 the base becomes a broad, faceted cone."
+  ]
 }

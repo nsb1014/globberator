@@ -1,6 +1,6 @@
 {
   "id": "crest_dorsal",
-  "purpose": "",
+  "purpose": "A row of tall, rear-swept spines running from the nape along the back. Use it for a continuous dorsal crest of spines.",
   "category": "aesthetics",
   "summary": "Row of tall pointed scales from the nape along the back, largest over the neck.",
   "search_terms": "dorsal crest back ridge",
@@ -27,26 +27,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole crest.",
+      "at_min": "A short crest, about 0.4 of the default length.",
+      "at_max": "A long crest, about three times the default length."
     },
     "spines": {
       "min": 4,
       "max": 60,
       "default": 30,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how many spines form the row.",
+      "at_min": "Four separate spines, each large and widely spaced.",
+      "at_max": "Sixty close spines forming a dense, comb-like row."
     },
     "falloff": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.7,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how quickly the spines shrink toward the tail end.",
+      "at_min": "Tail-end spines stay tall, so the crest ends in a full-height edge.",
+      "at_max": "Tail-end spines shrink fast, so the crest tapers to a point."
     }
   },
   "regions": {
@@ -67,5 +67,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_aesthetics.py:64 (crest_dorsal)",
-  "limits": []
+  "limits": [
+    "At 60 spines the blades pack so close they read as one fine ridge."
+  ]
 }

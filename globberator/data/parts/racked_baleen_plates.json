@@ -1,6 +1,6 @@
 {
   "id": "racked_baleen_plates",
-  "purpose": "",
+  "purpose": "Paired rows of hanging filter plates on the palate, forming a curtain inside the mouth. Pick it for a filter-feeding mouth lined with plates, rather than a mouth with teeth, which is the closest part, jaws_toothed.",
   "category": "feeding",
   "summary": "Paired palatal racks with transverse plates and medial fringes.",
   "search_terms": "paired palatal curtains of transverse plates",
@@ -21,26 +21,26 @@
       "min": 0.6,
       "max": 1.8,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole plate assembly on the palate.",
+      "at_min": "Small, shallow pair of plate racks.",
+      "at_max": "Large racks with deep plates that hang well below the palate."
     },
     "plates": {
       "min": 22,
       "max": 48,
       "default": 39,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Number of hanging plates in each rack. The value is a count per side.",
+      "at_min": "22 plates per side, widely spaced with visible gaps.",
+      "at_max": "48 plates per side, densely packed and finely fringed."
     },
     "curtain": {
       "min": 0.65,
       "max": 1.4,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the plates hang down from the palate rail.",
+      "at_min": "Plates hang only slightly, a shallow curtain.",
+      "at_max": "Plates hang deep, forming a large curtain under the rail."
     }
   },
   "closest": [
@@ -61,5 +61,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:288 (racked_baleen_plates)",
-  "limits": []
+  "limits": [
+    "At high plate counts the plates are packed tightly, so the gaps between them are hard to see at full-body scale."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "wing_membrane_insect",
-  "purpose": "",
+  "purpose": "A thin, veined flight wing that lies back along the body when folded. Use it for a membranous insect-style wing where the fold and vein count are set separately.",
   "category": "locomotion",
   "summary": "Thin veined flight wing folded under the elytron at rest.",
   "search_terms": "wing membrane insect",
@@ -28,26 +28,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole wing.",
+      "at_min": "A small teardrop-shaped wing.",
+      "at_max": "A large, long teardrop-shaped wing."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the wing's angle: at 0 it stands up nearly vertical, and at 1 it lies back flatter.",
+      "at_min": "The wing stands nearly upright and looks like a thin line from the front.",
+      "at_max": "The wing lies back flat and points out to the side, as at the default."
     },
     "veins": {
       "min": 0,
       "max": 8,
       "default": 4,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how many longitudinal veins run along the wing. Each whole number is one vein, and every second vein has a short branch.",
+      "at_min": "No veins; the wing is a plain membrane.",
+      "at_max": "Eight veins, closely spaced across the wing."
     }
   },
   "fit": {
@@ -64,5 +64,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:531 (wing_membrane_insect)",
-  "limits": []
+  "limits": [
+    "From the front the wing is almost edge-on, so judge its shape from the three-quarter view.",
+    "Veins show as thin ridges and are hard to see at small sizes."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "tympanum",
-  "purpose": "",
+  "purpose": "A round eardrum set into the skin behind the eye on the side of the head. Use it for a simple sound-receiving disc. Set rim and recess to change how far it stands out from the skin.",
   "category": "sensory",
   "summary": "Flush round eardrum behind the eye with a slight rim (frogs, iguanas).",
   "search_terms": "tympanum",
@@ -28,25 +28,25 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole disc.",
+      "at_min": "A small disc with a faint rim.",
+      "at_max": "A large disc, with its rim and recess at the same proportions."
     },
     "rim": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.4,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises a ring around the edge of the disc.",
+      "at_min": "The edge is a smooth, gentle slope with no raised ring.",
+      "at_max": "A tall raised ring around the edge, with a deep inner wall."
     },
     "recess": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sinks the centre of the disc, deepening the inner dish.",
+      "at_min": "A shallow, nearly flat centre.",
+      "at_max": "A deeper inner dish, with a dark inner wall along one side."
     }
   },
   "fit": {
@@ -63,5 +63,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:309 (tympanum)",
-  "limits": []
+  "limits": [
+    "The outline is an irregular rounded shape, not a true circle, at every setting.",
+    "At the default rim the disc stands out as a raised ring rather than sitting flush with the skin.",
+    "At size 0.4 the rim and recess details are barely visible."
+  ]
 }

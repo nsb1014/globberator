@@ -1,6 +1,6 @@
 {
   "id": "segmented_caudad_clasper",
-  "purpose": "",
+  "purpose": "A flat pelvic seat with a long grooved shaft running back from it and a small terminal fold at the tip. Pick it for an elongate male pelvic clasper on a fin seat. Use fin_paired, tail_segmented or hand_pincer for other appendages.",
   "category": "aesthetics",
   "summary": "Catshark pelvic fin seat with longitudinally grooved clasper and terminal fold.",
   "search_terms": "segmented caudad clasper",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole clasper: seat, shaft and terminal fold.",
+      "at_min": "Small clasper with a short shaft on a small seat.",
+      "at_max": "Large clasper with a long shaft on a wide seat."
     },
     "release": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the terminal fold out from the tip of the shaft.",
+      "at_min": "Terminal fold lies close to the shaft with little separation.",
+      "at_max": "Terminal fold is turned further out, showing as a separate flap at the tip in the three-quarter view."
     }
   },
   "hinges": [
@@ -66,5 +66,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1513 (segmented_caudad_clasper)",
-  "limits": []
+  "limits": [
+    "Release changes the terminal fold only slightly; the shaft and seat stay the same."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "wing_bat",
-  "purpose": "",
+  "purpose": "A bat-style membrane wing on a single arm, with finger struts running out to a thin membrane. Use it for a membrane wing with visible spars; the scallop option gives a raised, scalloped profile.",
   "category": "wing",
   "summary": "Membrane wing with finger struts and an optional raised, scalloped profile.",
   "search_terms": "wing bat",
@@ -21,33 +21,33 @@
       "min": 0.4,
       "max": 4.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the length of the wing from the arm base to the tip.",
+      "at_min": "A very short wing, a small pointed flap.",
+      "at_max": "A very long, narrow wing that reaches far from the base."
     },
     "chord": {
       "min": 0.4,
       "max": 2.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the width of the membrane from leading edge to trailing edge.",
+      "at_min": "A narrow strip of membrane along the arm.",
+      "at_max": "A broad membrane with deeper points along its trailing edge."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Folds the outer wing, so the tip swings out and the membrane collapses.",
+      "at_min": "The wing is open, with its tip above the base and the membrane spread.",
+      "at_max": "The outer wing is folded over; the tip points out to the side and the membrane sits close to the arm."
     },
     "scallop": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Switches to a raised profile with scalloped edges between the finger spars.",
+      "at_min": "A flat membrane with straight edges and angled spars.",
+      "at_max": "A raised, scalloped membrane with rounded lobes between the spars, and a thicker arm."
     }
   },
   "fit": {
@@ -64,5 +64,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/body.py:100 (wing_bat)",
-  "limits": []
+  "limits": [
+    "From the front the wing is almost edge-on, so judge its shape from the three-quarter view.",
+    "At fold 1 most of the membrane is hidden from the front view."
+  ]
 }

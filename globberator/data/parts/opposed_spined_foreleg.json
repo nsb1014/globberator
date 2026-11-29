@@ -1,6 +1,6 @@
 {
   "id": "opposed_spined_foreleg",
-  "purpose": "",
+  "purpose": "A long limb ending in a spined clamp: the hinged lower segment folds against the spined upper one to grip. Pick it over leg_arthropod, stomatopod_hammer_limb or arm_grasping when the limb must grip with opposed spines.",
   "category": "manipulation",
   "summary": "A long coxa carries a mantis femur and opposing spined tibia.",
   "search_terms": "opposed spined foreleg",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole limb uniformly.",
+      "at_min": "A small limb, about half the default size.",
+      "at_max": "A large limb, about 1.8 times the default size."
     },
     "open": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.25,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Opens the hinged lower segment of the clamp.",
+      "at_min": "Clamp closed: the lower segment is tucked against the upper one.",
+      "at_max": "Clamp wide open: the lower segment swings out and down."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:495 (opposed_spined_foreleg)",
-  "limits": []
+  "limits": [
+    "The default is only partly open; the clamp opens widely only at higher values.",
+    "The spines are small and read clearly only in close views."
+  ]
 }

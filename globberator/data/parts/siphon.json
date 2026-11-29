@@ -1,6 +1,6 @@
 {
   "id": "siphon",
-  "purpose": "",
+  "purpose": "A short, muscular funnel on a rounded base beside the head that aims a water jet. Pick it for a jet funnel whose direction can be set.",
   "category": "locomotion",
   "summary": "Short muscular funnel beside the head that aims a water jet.",
   "search_terms": "siphon",
@@ -27,18 +27,18 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole siphon: rounded base and funnel.",
+      "at_min": "Small base with a short, narrow funnel.",
+      "at_max": "Large base with a wide, long funnel."
     },
     "aim_deg": {
       "min": 0,
       "max": 90,
       "default": 30,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Angle in degrees that turns the funnel tube away from the base.",
+      "at_min": "0 degrees: the funnel runs straight out, low and to the rear of the base.",
+      "at_max": "90 degrees: the funnel curves up and its opening faces up and away."
     }
   },
   "fit": {
@@ -55,5 +55,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:676 (siphon)",
-  "limits": []
+  "limits": [
+    "At aim_deg 90 the opening faces up and away, so it is hidden in the front view."
+  ]
 }

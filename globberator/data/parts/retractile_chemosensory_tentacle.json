@@ -1,6 +1,6 @@
 {
   "id": "retractile_chemosensory_tentacle",
-  "purpose": "",
+  "purpose": "A short facial tentacle that extends out of a small canal and retracts into it. Pick it for a sensory tentacle that is hidden at rest. Use whiskers, tentacle_fringe or nostril_slit for other facial sensory parts.",
   "category": "sensory",
   "summary": "Short eversible facial tentacle in a recessed aperture.",
   "search_terms": "facial canal and eversible tentacle",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tentacle and its base.",
+      "at_min": "Small base with a short, thin tentacle.",
+      "at_max": "Large base with a long, thick tentacle."
     },
     "reach": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.68,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Extends the tentacle out of its canal.",
+      "at_min": "Retracted. Only a small rimmed opening shows on the base.",
+      "at_max": "Fully extended, a long tentacle reaching out from the base."
     },
     "curl": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.25,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the extended tentacle sideways and tip-wise.",
+      "at_min": "Tentacle runs straight out to one side.",
+      "at_max": "Tentacle bends back and its tip hooks down."
     }
   },
   "closest": [
@@ -62,5 +62,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:939 (retractile_chemosensory_tentacle)",
-  "limits": []
+  "limits": [
+    "Reach from 0 to the default 0.68 changes the visible tentacle more than reach from the default to max 1.0.",
+    "At reach 0 only a small rimmed opening shows, with no tentacle."
+  ]
 }

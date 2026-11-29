@@ -1,6 +1,6 @@
 {
   "id": "beak_hooked",
-  "purpose": "",
+  "purpose": "A hooked, tearing beak with a pointed upper tip above a lower jaw. Use it for a raptor-style hooked bill.",
   "category": "feeding",
   "summary": "Hooked tearing beak with a cere (hawk) or a parrot-like beak hidden among the arms (octopus).",
   "search_terms": "hooked bill raptor beak",
@@ -29,35 +29,35 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole beak, upper bill and lower jaw together.",
+      "at_min": "A small beak at 0.4 of the default size.",
+      "at_max": "A large beak at 3 times the default size, with a long hooked tip."
     },
     "hook": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.8,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the upper tip extends and how far it curves down.",
+      "at_min": "The upper tip is blunt and rounded, with no hook.",
+      "at_max": "The upper tip is long and curves sharply down to a point."
     },
     "cere": {
       "min": 0,
       "max": 1,
       "default": 1,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "A 0 or 1 switch for the fleshy ridge (cere) at the base of the upper bill. 0 gives a smaller ridge, 1 a broader one.",
+      "at_min": "The base ridge is smaller and the upper bill edge looks smooth.",
+      "at_max": "A broader ridge runs along the upper bill edge at its base."
     },
     "tomial_tooth": {
       "min": 0,
       "max": 1,
       "default": 1,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "A 0 or 1 switch for the small side teeth on the lower bill edge. 0 gives a shorter tooth, 1 a longer one.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "hinges": [
@@ -81,5 +81,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "At hook 0 the upper tip is blunt, with no hook.",
+    "The cere control makes only a small change in the renders.",
+    "tomial_tooth has no visible effect in the default pose."
+  ]
 }

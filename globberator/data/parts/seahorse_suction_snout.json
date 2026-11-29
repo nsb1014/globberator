@@ -1,6 +1,6 @@
 {
   "id": "seahorse_suction_snout",
-  "purpose": "",
+  "purpose": "A slender tube-like snout with a rounded swelling at the back and a rimmed mouth opening at the tip. Pick it for a tubular feeding snout ending in a small opening. Use muzzle for a general snout.",
   "category": "feeding",
   "summary": "Slender cranial tube with an inset terminal oral cavity.",
   "search_terms": "tube with terminal opening",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.8,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole snout.",
+      "at_min": "Small snout with a short tube and small mouth rim.",
+      "at_max": "Large snout with a thick tube and wide mouth rim."
     },
     "length": {
       "min": 0.75,
       "max": 1.32,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lengthens the tube forward from the rounded base.",
+      "at_min": "Short tube; the mouth rim sits close to the rounded base.",
+      "at_max": "Long tube; the mouth rim sits far forward on a narrow neck."
     },
     "opening": {
       "min": 0.28,
       "max": 1,
       "default": 0.73,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens the mouth opening at the tip.",
+      "at_min": "Mouth is a narrow slit inside the rim.",
+      "at_max": "Mouth is a round, wide opening inside the rim."
     }
   },
   "closest": [
@@ -60,5 +60,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:46 (seahorse_suction_snout)",
-  "limits": []
+  "limits": [
+    "Length changes the tube mainly in the three-quarter view; the front view changes little."
+  ]
 }

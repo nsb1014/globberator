@@ -1,6 +1,6 @@
 {
   "id": "intracranial_jaw_hinge",
-  "purpose": "",
+  "purpose": "A two-part skull where the front skull segment can lift on its own hinge above the rear braincase. Pick it when the front of the head should move independently of the back.",
   "category": "feeding",
   "summary": "Anterior cranial sector articulates independently of the posterior braincase.",
   "search_terms": "anterior and posterior cranial sectors with a hinge",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the skull.",
+      "at_min": "A small skull, about two-thirds the default size.",
+      "at_max": "A large skull, about 1.65 times the default size."
     },
     "breadth": {
       "min": 0.79,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the skull across its sides.",
+      "at_min": "A slightly narrower skull with a more rounded side profile.",
+      "at_max": "A slightly wider skull, with a flatter top."
     },
     "elevate_deg": {
       "min": 0.0,
       "max": 16.0,
       "default": 7.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lift of the front skull segment on its hinge.",
+      "at_min": "The front segment sits level with the rear braincase.",
+      "at_max": "The front segment sits slightly higher, leaving a small step on the roof."
     }
   },
   "hinges": [
@@ -68,5 +68,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1379 (intracranial_jaw_hinge)",
-  "limits": []
+  "limits": [
+    "breadth changes the skull width only slightly, mostly in the front view.",
+    "elevate_deg changes the front segment only slightly; the step is small at every setting."
+  ]
 }

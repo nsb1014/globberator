@@ -1,6 +1,6 @@
 {
   "id": "lateral_headfoil_sensor_seats",
-  "purpose": "",
+  "purpose": "A flattened, continuous crossbar across the front of the head, with small seats at both ends. Pick it for a single wide bar-shaped head piece. Use eye_camera for separate, individual eyes.",
   "category": "sensory",
   "summary": "Continuous flattened cranial crossbar with lateral eye seats.",
   "search_terms": "continuous transverse cranial crossbar",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the crossbar.",
+      "at_min": "A small, short crossbar, about 0.65 times the default size.",
+      "at_max": "A large, long crossbar, about 1.65 times the default size."
     },
     "spread": {
       "min": 0.8,
       "max": 1.28,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the crossbar from one end to the other.",
+      "at_min": "A narrower bar with its ends closer together.",
+      "at_max": "A wider bar with its ends pushed farther apart."
     },
     "notch": {
       "min": 0.65,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Depth of the small indentations along the leading edge of the bar.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -62,5 +62,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:586 (lateral_headfoil_sensor_seats)",
-  "limits": []
+  "limits": [
+    "notch has no visible effect in the default pose.",
+    "The eye seats at the ends are small bumps and are hard to read at these sizes."
+  ]
 }

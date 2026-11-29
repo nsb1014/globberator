@@ -1,6 +1,6 @@
 {
   "id": "tail_segmented",
-  "purpose": "",
+  "purpose": "Chain of hinged ring segments that arches over the back, for a jointed tail that curls up. Use it when the tail must curl over the back.",
   "category": "manipulation",
   "summary": "Chain of hinged ring segments that arches up over the back to aim a stinger.",
   "search_terms": "tail segmented",
@@ -27,26 +27,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole chain.",
+      "at_min": "Small chain of tiny segments.",
+      "at_max": "Large chain of thick segments."
     },
     "segments": {
       "min": 3,
       "max": 8,
       "default": 5,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of segments in the chain.",
+      "at_min": "Three long, thick segments.",
+      "at_max": "Eight shorter segments forming a finer chain."
     },
     "arch": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.8,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Curls the chain up and over: 0 straight, 1 curled tightly.",
+      "at_min": "Straight, near-upright chain.",
+      "at_max": "Chain curls strongly, with the tip tucked back toward the base."
     }
   },
   "chain": {

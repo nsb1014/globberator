@@ -1,6 +1,6 @@
 {
   "id": "crossed_bill_tips",
-  "purpose": "",
+  "purpose": "Two curved bill tips that cross past each other at the front. Use it over beak_hooked or hand_pincer when the tips should cross sideways.",
   "category": "feeding",
   "summary": "Thin opposing bill tips that sweep laterally past each other.",
   "search_terms": "opposed bills with a lateral overcross",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole bill pair.",
+      "at_min": "A small pair, about 0.65 of the default size.",
+      "at_max": "A large pair, about 1.65 times the default size."
     },
     "crossing": {
       "min": 0.86,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the sideways offset of the bill tips, which sets how far they cross.",
+      "at_min": "Tips sit slightly closer to the centre, with a small change in overlap.",
+      "at_max": "Tips sit slightly further out, with a small change in overlap."
     },
     "gape_deg": {
       "min": 0.0,
       "max": 19.0,
       "default": 3.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Rotates the lower bill down about its hinge, opening a gap between the tips.",
+      "at_min": "No visible change from the default.",
+      "at_max": "The lower bill swings down and away, opening a clear gap between the tips."
     }
   },
   "hinges": [
@@ -68,5 +68,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:473 (crossed_bill_tips)",
-  "limits": []
+  "limits": [
+    "Crossing changes the tip position only slightly across its range.",
+    "Gape at 0 and 3 degrees looks nearly the same."
+  ]
 }

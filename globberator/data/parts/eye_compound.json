@@ -1,6 +1,6 @@
 {
   "id": "eye_compound",
-  "purpose": "",
+  "purpose": "Faceted compound eye bulging from the side of the head. Use it for a large, many-faceted domed eye.",
   "category": "sensory",
   "summary": "Faceted compound eye bulging from the side of the head.",
   "search_terms": "eye compound",
@@ -27,17 +27,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole eye.",
+      "at_min": "A small faceted disc, a fraction of the default size.",
+      "at_max": "A large domed eye, several times the default size, with clear facets."
     },
     "bulge": {
       "min": 0.2,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the facet dome rises from the eye's base.",
+      "at_min": "A low, nearly flat facet field with a thin rim.",
+      "at_max": "A more curved dome; facets on the outer edge tilt more steeply."
     }
   },
   "fit": {
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:135 (eye_compound)",
-  "limits": []
+  "limits": [
+    "The facets stay the same size at every bulge setting; only the dome changes."
+  ]
 }

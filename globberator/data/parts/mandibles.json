@@ -1,6 +1,6 @@
 {
   "id": "mandibles",
-  "purpose": "",
+  "purpose": "Paired jaws that close sideways, for gripping and cutting food. Use for insect or arachnid-style biting jaws; curl and tines set the shape.",
   "category": "feeding",
   "summary": "Jaws that close sideways: small pincer chelicerae (scorpion) to huge branched stag-beetle mandibles.",
   "search_terms": "mandibles",
@@ -28,35 +28,35 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole jaw pair uniformly.",
+      "at_min": "A small hooked pincer, about 40 percent of the default size.",
+      "at_max": "A large jaw, about three times the default size, with a long tapered tip."
     },
     "curl": {
       "min": 0.0,
       "max": 1.5,
       "default": 0.7,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how sharply the jaw curls. Low values hook the tip back; high values straighten the jaw.",
+      "at_min": "The jaw forms a tight hook, with the tip turned back and down.",
+      "at_max": "The jaw runs nearly straight out from the head as a long, tapering spike."
     },
     "tines": {
       "min": 0,
       "max": 3,
       "default": 1,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the count of small tines on the inner edge of the jaw: 0 none, 1 one (default), 2 two, 3 three.",
+      "at_min": "No tines; the jaw is a single smooth hook.",
+      "at_max": "Three short spurs along the inner edge, spaced along the jaw."
     },
     "chelate": {
       "min": 0,
       "max": 1,
       "default": 0,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Switch for a small extra pincer on the jaw: 0 off, 1 on. The renders show no visible change.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "fit": {
@@ -73,5 +73,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "chelate has no visible effect in the default pose.",
+    "Tines are small spurs; they do not read as large branches even at maximum."
+  ]
 }

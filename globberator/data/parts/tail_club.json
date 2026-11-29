@@ -1,6 +1,6 @@
 {
   "id": "tail_club",
-  "purpose": "",
+  "purpose": "Rounded knob with spikes on each side, for a tail tip. Place it at the rear tip (u near 0).",
   "category": "tail",
   "summary": "Bony knobbed club for the tail tip (ankylosaurus); place at the rear tip (u near 0).",
   "search_terms": "tail club",
@@ -20,17 +20,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole club.",
+      "at_min": "Small ball with short bumps.",
+      "at_max": "Large ball with long spikes."
     },
     "spikes": {
       "min": 0.0,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets spike length and thickness on both sides of the ball.",
+      "at_min": "Only tiny points at the sides.",
+      "at_max": "Longer, thicker spikes pointing out to each side."
     }
   },
   "fit": {
@@ -47,5 +47,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/body.py:225 (tail_club)",
-  "limits": []
+  "limits": [
+    "The summary says knobbed, but the renders show a smooth ball with two spikes and no separate knobs.",
+    "At spikes 0 the spikes are reduced to small points on each side."
+  ]
 }

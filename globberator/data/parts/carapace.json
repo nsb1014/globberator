@@ -1,6 +1,6 @@
 {
   "id": "carapace",
-  "purpose": "",
+  "purpose": "A domed, toothed shell that covers the back as a hard dorsal plate. Use it for a broad, hard dorsal cover rather than a row of spines.",
   "category": "aesthetics",
   "summary": "Hard dorsal shield: broad toothed crab carapace or beetle pronotum.",
   "search_terms": "carapace",
@@ -28,26 +28,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole shell uniformly.",
+      "at_min": "A small shell, about a third of the default width.",
+      "at_max": "A large shell, about three times the default width."
     },
     "rim_teeth": {
       "min": 0,
       "max": 9,
       "default": 5,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of scalloped teeth along the front rim, from 0 to 9.",
+      "at_min": "Zero teeth: the front rim is a smooth, unbroken edge.",
+      "at_max": "Nine teeth: the rim has many close, narrow ridges."
     },
     "dome": {
       "min": 0.1,
       "max": 1.0,
       "default": 0.4,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the shell rises above its rim.",
+      "at_min": "A low, nearly flat plate with a shallow lobed edge.",
+      "at_max": "A tall, rounded cap with deep ridges running down its sides."
     }
   },
   "fit": {
@@ -64,5 +64,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_aesthetics.py:33 (carapace)",
-  "limits": []
+  "limits": [
+    "At size 0.4 the rim teeth are too small to see clearly.",
+    "At dome 1 the shell is a tall cap rather than a flat plate."
+  ]
 }

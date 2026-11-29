@@ -1,6 +1,6 @@
 {
   "id": "mane",
-  "purpose": "",
+  "purpose": "A row of tufted clumps along the neck or top of the head, for a shaggy crest. Use when the crest should read as a dense line of tufts.",
   "category": "detail",
   "summary": "Shaggy mane of soft clumps over the neck or head (lions, minotaurs, horses).",
   "search_terms": "neck mane neck fur",
@@ -20,25 +20,25 @@
       "min": 0.3,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole mane uniformly.",
+      "at_min": "A tiny cluster of small tufts.",
+      "at_max": "A large crest of tufts, about three times the default size."
     },
     "length": {
       "min": 0.3,
       "max": 2.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the tufts reach out from their clumps.",
+      "at_min": "Low, short bumps with little reach.",
+      "at_max": "Long, sharp-tipped spikes that stick out from the body."
     },
     "spread": {
       "min": 0.2,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the clumps fan apart sideways.",
+      "at_min": "The clumps stack close together in a compact block.",
+      "at_max": "The clumps splay apart, with the outer ones turned outward."
     }
   },
   "fit": {
@@ -55,5 +55,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/body.py:57 (mane)",
-  "limits": []
+  "limits": [
+    "The clumps read as solid lobes with pointed tips, not as soft hair.",
+    "At minimum spread the clumps press together into one compact block."
+  ]
 }

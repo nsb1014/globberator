@@ -1,6 +1,6 @@
 {
   "id": "muzzle",
-  "purpose": "",
+  "purpose": "A rounded mass at the front of the head that carries a nose pad. Use for a blunt front to the head; the default render is short, not long.",
   "category": "feeding",
   "summary": "Long tapering mammal muzzle carrying the nose pad and jaws.",
   "search_terms": "snout muzzle face projection",
@@ -27,17 +27,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole muzzle uniformly.",
+      "at_min": "A small, rounded knob.",
+      "at_max": "A large rounded head front, about three times the default size."
     },
     "taper": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.6,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how sharply the front narrows toward the nose.",
+      "at_min": "The front narrows to a more pointed tip, with a small nose point.",
+      "at_max": "The front is broader and rounder, with a blunter nose tip."
     }
   },
   "regions": {
@@ -57,5 +57,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "The default render is a short, blunt form, not the long snout the summary describes.",
+    "The nose pad and jaws are not in these renders, so their placement is not shown.",
+    "Between the default and maximum, taper changes the front only slightly."
+  ]
 }

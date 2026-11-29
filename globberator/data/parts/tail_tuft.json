@@ -1,6 +1,6 @@
 {
   "id": "tail_tuft",
-  "purpose": "",
+  "purpose": "Hairy tuft for a tail tip. Place it at the rear tip (u near 0).",
   "category": "tail",
   "summary": "Hairy tuft for the tail tip (lions, bulls, donkeys); place at the rear tip (u near 0).",
   "search_terms": "tail tuft",
@@ -20,17 +20,17 @@
       "min": 0.3,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tuft.",
+      "at_min": "Small tuft.",
+      "at_max": "Large tuft."
     },
     "length": {
       "min": 0.3,
       "max": 2.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the length of the strands in the tuft.",
+      "at_min": "Short, lumpy cap with stubby strands.",
+      "at_max": "Long strands that splay outward."
     }
   },
   "fit": {
@@ -47,5 +47,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/body.py:236 (tail_tuft)",
-  "limits": []
+  "limits": [
+    "At length 0.3 the tuft is a small lumpy cap, not a set of separate strands."
+  ]
 }

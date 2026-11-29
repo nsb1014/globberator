@@ -1,6 +1,6 @@
 {
   "id": "centipede_forcipules",
-  "purpose": "",
+  "purpose": "A pair of long, hooked, jointed prey claws on a midline plate at the front of the body. Pick it over mandibles when the pair should be long, jointed and hooked.",
   "category": "feeding",
   "summary": "Paired hooked forcipules joined by a midline coxosternite.",
   "search_terms": "centipede forcipules",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole forcipule pair.",
+      "at_min": "A small pair, about half the default width.",
+      "at_max": "A large pair, about 1.8 times the default width."
     },
     "open": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Splays the two claw tips apart, widening the gap between them.",
+      "at_min": "Claw tips meet with a narrow gap, as in the default.",
+      "at_max": "Claw tips swing outward, leaving a wide gap between them."
     }
   },
   "closest": [
@@ -52,5 +52,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:178 (centipede_forcipules)",
-  "limits": []
+  "limits": [
+    "The midline plates show as small beads and are hard to read at small size."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "stinger",
-  "purpose": "",
+  "purpose": "Bulbous venom vesicle ending in a curved barb, placed at a tail tip. Use it for a sting at the end of a tail.",
   "category": "manipulation",
   "summary": "Bulbous venom vesicle ending in a curved sharp barb, on the tail tip.",
   "search_terms": "stinger",
@@ -27,25 +27,25 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole stinger, bulb and barb together.",
+      "at_min": "Very small, a tiny knob with a short barb.",
+      "at_max": "Large, the bulb and barb are about three times the default size."
     },
     "bulb": {
       "min": 0.3,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens the venom bulb in the middle of the stinger.",
+      "at_min": "Slim, elongated bulb with a visible band where it meets the base.",
+      "at_max": "Wide, round bulb with the barb sweeping over a broad body."
     },
     "hook": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.7,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the barb: 0 leaves a straight point, 1 bends it into a long hook.",
+      "at_min": "Straight, tapered point rising above the bulb with no curl.",
+      "at_max": "Long curved barb sweeping back and down over the bulb."
     }
   },
   "fit": {
@@ -57,5 +57,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_manipulation.py:388 (stinger)",
-  "limits": []
+  "limits": [
+    "At hook 0 the tip is a straight point with no curved barb."
+  ]
 }

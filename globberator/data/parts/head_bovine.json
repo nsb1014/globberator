@@ -1,6 +1,6 @@
 {
   "id": "head_bovine",
-  "purpose": "",
+  "purpose": "A heavy, integrated head with a broad muzzle, nostril pad and hinged lower jaw. Use it for a blunt, wide-faced head on the body.",
   "category": "head",
   "summary": "Integrated bovine skull with ridged brows, cheeks, muzzle and hinged lower jaw.",
   "search_terms": "bovine bull cattle cow skull head muzzle heavy brow jaw hinge",
@@ -22,33 +22,33 @@
       "min": 0.4,
       "max": 3,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the head.",
+      "at_min": "A very small head, far smaller than the default in the same frame.",
+      "at_max": "A large head, several times the default width in the same frame."
     },
     "snout": {
       "min": 0.78,
       "max": 1.4,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Length of the head forward of the eyes, which moves the muzzle and lower jaw forward or back.",
+      "at_min": "A shorter head; the muzzle sits closer to the eyes.",
+      "at_max": "A longer head; the muzzle and lower jaw project farther forward."
     },
     "brow": {
       "min": 0.55,
       "max": 1.5,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Depth and prominence of the brow above the eyes.",
+      "at_min": "The brow is flatter, with less ridge above the eyes.",
+      "at_max": "The brow sits slightly more prominent above the eyes."
     },
     "muzzle": {
       "min": 0.8,
       "max": 1.35,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width and depth of the muzzle and nostril pad.",
+      "at_min": "A narrower, shallower nostril pad.",
+      "at_max": "A wider, deeper nostril pad that extends farther across the face."
     }
   },
   "hinges": [
@@ -76,5 +76,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/anatomy.py:28 (head_bovine)",
-  "limits": []
+  "limits": [
+    "Brow ridges are subtle in these renders; the head reads as a broad, rounded skull.",
+    "brow has only a slight effect on the render, most visible at the eye ridge in the three-quarter view."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "hinged_gill_cover",
-  "purpose": "",
+  "purpose": "A movable, arched gill cover with a fixed front hinge and a free rear edge. Pick it over gill_slits or paired_branchial_plumes when an overlapping plate is needed.",
   "category": "sensory",
   "summary": "Arched opercular plate on an anterior hinge with a free rear edge.",
   "search_terms": "anterior hinge and curved gill cover",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the gill cover.",
+      "at_min": "A small plate, far smaller than the default in the same frame.",
+      "at_max": "A large plate, several times the default width in the same frame."
     },
     "width": {
       "min": 0.78,
       "max": 1.19,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the plate, from the hinge outward to the rear edge.",
+      "at_min": "A narrower plate; its rear edge sits closer to the hinge.",
+      "at_max": "A wider plate; its rear edge extends farther from the hinge."
     },
     "open_deg": {
       "min": 0.0,
       "max": 23.0,
       "default": 5.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Angle of the plate about its hinge, so the free rear edge swings outward.",
+      "at_min": "The plate sits more closed against the body.",
+      "at_max": "The plate stands farther from the hinge, with its rear edge swung outward."
     }
   },
   "hinges": [
@@ -68,5 +68,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:384 (hinged_gill_cover)",
-  "limits": []
+  "limits": [
+    "The hinge shows as a thin upright strip on the front edge of the plate.",
+    "open_deg and width change the plate only modestly in these renders."
+  ]
 }

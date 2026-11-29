@@ -1,6 +1,6 @@
 {
   "id": "paired_mobile_mandibular_rami",
-  "purpose": "",
+  "purpose": "Two lower jaw rami that move separately, joined across the front by a soft bridge. Pick it over jaws_toothed or mouth_wide when each side of the lower jaw should move on its own.",
   "category": "feeding",
   "summary": "Separate forward-swept jaw rami connected by a compliant anterior bridge.",
   "search_terms": "separately moving jaw rami joined by a soft bridge",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the pair of rami and bridge; the shape stays the same.",
+      "at_min": "Small pair of rami and bridge, same shape.",
+      "at_max": "Large pair of rami and bridge, same shape."
     },
     "spread_deg": {
       "min": 0.0,
       "max": 20.0,
       "default": 7.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Angle the two rami make with the midline.",
+      "at_min": "Rami angle in toward the midline and nearly meet; no open bridge shows.",
+      "at_max": "Rami splay outward; the bridge is a straight bar spanning both rami."
     },
     "advance": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.3,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Forward position of the bridge as the rami advance.",
+      "at_min": "Bridge sits slightly farther back.",
+      "at_max": "Bridge sits slightly farther forward; the change is small."
     }
   },
   "hinges": [
@@ -74,5 +74,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1090 (paired_mobile_mandibular_rami)",
-  "limits": []
+  "limits": [
+    "advance has a small visible effect in these renders."
+  ]
 }

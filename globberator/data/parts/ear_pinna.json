@@ -1,6 +1,6 @@
 {
   "id": "ear_pinna",
-  "purpose": "",
+  "purpose": "Outer ear flap on the side of the head, with a cupped inner bowl. Use it for a visible external ear; shape it with point, cup and flat.",
   "category": "sensory",
   "summary": "External ear flap: tall pointed cone (fox, cat) or flat rounded ear close to the head (ape).",
   "search_terms": "outer ear mammal ear flap",
@@ -28,33 +28,33 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole ear.",
+      "at_min": "A very small ear, a fraction of the default height.",
+      "at_max": "A large ear, about three times the default height, with the same shape."
     },
     "point": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.7,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sharpens the top of the ear from a rounded flap into a tapered point.",
+      "at_min": "A rounded, oval flap with a broad top.",
+      "at_max": "A tall, narrow flap that tapers to a point at the top."
     },
     "cup": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.6,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Deepens the inner bowl of the ear and its lower ridge.",
+      "at_min": "A shallow shell with a nearly flat inner surface and a small ridge at the bottom.",
+      "at_max": "A deep bowl with a dark inner hollow and a curved ridge across its lower part."
     },
     "flat": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lowers the ear's height and depth so it lies closer to the head.",
+      "at_min": "The same as the default: full height and depth.",
+      "at_max": "A smaller, shallower ear, about three-quarters of the default height, lying flatter against the side."
     }
   },
   "fit": {
@@ -71,5 +71,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:275 (ear_pinna)",
-  "limits": []
+  "limits": [
+    "At the minimum size the inner ridge and bowl are too small to read."
+  ]
 }

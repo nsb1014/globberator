@@ -1,6 +1,6 @@
 {
   "id": "segmented_spinelet_dorsal",
-  "purpose": "",
+  "purpose": "A short row of three separate dorsal spines, each with a thin membrane trailing behind it. Pick it for a dorsal fin made of distinct spine-and-web modules. Use fin_median or crest_dorsal for a continuous fin or crest.",
   "category": "locomotion",
   "summary": "Short bichir dorsal run with three leading spines, trailing membranes and separate hinges.",
   "search_terms": "segmented spinelet dorsal",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole row of spines and webs.",
+      "at_min": "Small row of three short spines and webs.",
+      "at_max": "Large row of three long spines with broad webs."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.05,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts each spine and its web over, flattening the row toward the body.",
+      "at_min": "Spines stand upright, close to the default.",
+      "at_max": "Spines and webs tilt over and lie lower, shorter in the front view."
     }
   },
   "hinges": [
@@ -70,5 +70,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:470 (segmented_spinelet_dorsal)",
-  "limits": []
+  "limits": [
+    "At fold 1 the three spines lean over and overlap in the three-quarter view, so the separate modules are harder to read."
+  ]
 }

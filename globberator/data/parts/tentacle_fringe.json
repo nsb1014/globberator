@@ -1,6 +1,6 @@
 {
   "id": "tentacle_fringe",
-  "purpose": "",
+  "purpose": "Ring of many fine hanging tentacles around a bell margin. Use it for a fringe of many thin strands.",
   "category": "feeding",
   "summary": "Ring of many fine tentacles around a bell margin.",
   "search_terms": "tentacle fringe",
@@ -27,26 +27,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fringe.",
+      "at_min": "Small, short fringe.",
+      "at_max": "Large fringe with long strands."
     },
     "sway": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how much the strands bend sideways: 0 straight, 1 wavy.",
+      "at_min": "Strands hang straight and parallel.",
+      "at_max": "Strands bend and wave, spreading outward."
     },
     "count": {
       "min": 56,
       "max": 104,
       "default": 80,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of strands around the ring.",
+      "at_min": "Sparser strands with gaps between them.",
+      "at_max": "Dense curtain with strands close together."
     }
   },
   "fit": {
@@ -63,5 +63,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "The count control changes strand density only; the outline of the ring does not change."
+  ]
 }

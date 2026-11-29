@@ -1,6 +1,6 @@
 {
   "id": "radial_acoustic_face_disc",
-  "purpose": "",
+  "purpose": "A heart-shaped, shallow facial ruff around the eyes that funnels sound. Pick it for a broad, smooth face disc with a notch above the eyes. Use ear_pinna or mane for other sound-collecting or mane-like shapes.",
   "category": "sensory",
   "summary": "Continuous heart-shaped facial ruff with a radial feather wall.",
   "search_terms": "heart-shaped radial ruff and lateral recesses",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole face disc.",
+      "at_min": "Small heart-shaped disc, about two-thirds of the default width.",
+      "at_max": "Large disc, much wider and deeper than the default."
     },
     "spread": {
       "min": 0.87,
       "max": 1.19,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens the heart outline sideways, without changing the depth.",
+      "at_min": "Narrower heart outline, with a smaller top width.",
+      "at_max": "Wider heart outline with broader lobes at the top."
     },
     "cup": {
       "min": 0.75,
       "max": 1.26,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Deepens the bowl by raising the rim relative to the centre.",
+      "at_min": "Shallow disc with a low rim.",
+      "at_max": "Deeper bowl with a raised rim that stands out in the three-quarter view."
     }
   },
   "closest": [
@@ -61,5 +61,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:752 (radial_acoustic_face_disc)",
-  "limits": []
+  "limits": [
+    "The radial feather relief is barely visible in the renders; the disc reads as a smooth bowl.",
+    "The lateral ear recesses are not clearly visible at full-body scale."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "fin_paired",
-  "purpose": "",
+  "purpose": "Long, swept side fin on the lower flank, used as a paddle or steering fin. Use it for a flat, wing-like side fin, not an upright fin.",
   "category": "locomotion",
   "summary": "Swept fin on the lower flank (pectoral, pelvic); wing-like for lift and steering.",
   "search_terms": "pectoral fin side fin flipper",
@@ -29,26 +29,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fin.",
+      "at_min": "A small fin, a short paddle.",
+      "at_max": "A large fin, about three times the default size."
     },
     "sweep": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Adjusts how far the fin's tip sweeps back along the body; the effect is subtle.",
+      "at_min": "A slightly different outline in the three-quarter view; the front view looks almost the same as the default.",
+      "at_max": "Nearly the same as the default in both views."
     },
     "droop_deg": {
       "min": 0,
       "max": 45,
       "default": 20,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts the fin down from flat (0 degrees) to steeply hanging (45 degrees).",
+      "at_min": "The fin lies nearly flat and horizontal along the flank.",
+      "at_max": "The fin hangs steeply downward from the flank, close to diagonal."
     }
   },
   "fit": {
@@ -65,5 +65,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:566 (fin_paired)",
-  "limits": []
+  "limits": [
+    "The sweep control has little visible effect; the front view barely changes across its range."
+  ]
 }

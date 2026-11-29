@@ -1,6 +1,6 @@
 {
   "id": "waterline_split_eye",
-  "purpose": "",
+  "purpose": "A round eye with two openings on one globe, one facing air and one facing water. Choose it over the closest parts when one globe should carry two optical apertures.",
   "category": "sensory",
   "summary": "Single globular orbit with two asymmetrical optical apertures.",
   "search_terms": "two optical apertures on one globe",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole eye.",
+      "at_min": "A small eye with the same two openings.",
+      "at_max": "A large, round eye with the same two openings."
     },
     "split_height": {
       "min": -0.005,
       "max": 0.006,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts the openings and the band between them up or down the globe.",
+      "at_min": "The upper opening and the band between the openings sit lower on the globe.",
+      "at_max": "The upper opening and the band between the openings sit higher; the lower opening moves up a little."
     },
     "flatten": {
       "min": 0.8,
       "max": 1.18,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Deepens the dents of both openings, making them darker and more recessed.",
+      "at_min": "Shallow, soft openings.",
+      "at_max": "Deeper openings; the upper one shows as a thin dark slit."
     }
   },
   "closest": [
@@ -61,5 +61,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:638 (waterline_split_eye)",
-  "limits": []
+  "limits": [
+    "split_height changes the openings only by a small amount.",
+    "The openings are shallow dents on the globe, and they are barely visible at small sizes."
+  ]
 }

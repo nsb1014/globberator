@@ -1,6 +1,6 @@
 {
   "id": "sawfish_toothed_rostrum",
-  "purpose": "",
+  "purpose": "A long, flat blade-like rostrum with a row of small teeth along each edge, carried in front of the mouth. Pick it for a toothed snout blade that sits ahead of the mouth. Use jaws_toothed for teeth set inside the jaws.",
   "category": "feeding",
   "summary": "Flat anterior rostrum with independently counted lateral tooth rows.",
   "search_terms": "flat rostral blade with lateral teeth",
@@ -21,35 +21,35 @@
       "min": 0.6,
       "max": 1.8,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole rostrum, including the base and teeth.",
+      "at_min": "Short, slim rostrum with a small rounded base.",
+      "at_max": "Long, wide rostrum with a large rounded base and visible teeth."
     },
     "taper": {
       "min": 0.05,
       "max": 0.34,
       "default": 0.15,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Narrows the blade toward the tip.",
+      "at_min": "Blade stays wider up to the tip, ending in a blunt point.",
+      "at_max": "Blade narrows more toward the tip."
     },
     "left_teeth": {
       "min": 22,
       "max": 29,
       "default": 26,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Number of teeth along the left edge of the rostrum.",
+      "at_min": "22 teeth on the left edge: larger teeth, more widely spaced.",
+      "at_max": "29 teeth on the left edge: smaller teeth, more closely spaced."
     },
     "right_teeth": {
       "min": 22,
       "max": 29,
       "default": 25,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Number of teeth along the right edge of the rostrum.",
+      "at_min": "22 teeth on the right edge: larger teeth, more widely spaced.",
+      "at_max": "29 teeth on the right edge: smaller teeth, more closely spaced."
     }
   },
   "closest": [
@@ -70,5 +70,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:137 (sawfish_toothed_rostrum)",
-  "limits": []
+  "limits": [
+    "Tooth-count changes (left_teeth, right_teeth) show only at close range; each tooth is small at full-body scale.",
+    "The taper change is mild; the blade tip narrows only slightly from min to max."
+  ]
 }

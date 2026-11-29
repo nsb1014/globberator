@@ -1,6 +1,6 @@
 {
   "id": "serial_caudal_finlets",
-  "purpose": "",
+  "purpose": "Two opposing rows of small, separate finlets along the tail, one row above and one below. Pick it for a row of detached tail finlets with gaps between them. Use fin_median or tail_fin_heterocercal for a continuous tail fin.",
   "category": "locomotion",
   "summary": "Eight independently rooted finlets in each of two opposing caudal banks.",
   "search_terms": "serial caudal finlets",
@@ -21,9 +21,9 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales all finlets in both rows.",
+      "at_min": "Tiny finlets in two short rows.",
+      "at_max": "Large finlets, with bigger gaps and a wider footprint along the tail."
     }
   },
   "hinges": [
@@ -127,5 +127,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:441 (serial_caudal_finlets)",
-  "limits": []
+  "limits": [
+    "At size 0.6 the finlets are very small and hard to see at full-body scale."
+  ]
 }

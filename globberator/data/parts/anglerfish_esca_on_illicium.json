@@ -1,6 +1,6 @@
 {
   "id": "anglerfish_esca_on_illicium",
-  "purpose": "",
+  "purpose": "A median dorsal stalk on the head that ends in a forked bait lure. Use it for a soft lure on a stalk. The closest part is antenna_segmented, which is a jointed sensor.",
   "category": "feeding",
   "summary": "Pivoted median dorsal ray carrying a bifid terminal bait.",
   "search_terms": "curved ray with bifid bait",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.8,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole lure, stalk and bait together.",
+      "at_min": "A small, short lure with a small bait at the top.",
+      "at_max": "A large lure with a long arching stalk and a wide bait."
     },
     "flex": {
       "min": 0,
       "max": 1,
       "default": 0.3,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the stalk tip down and forward, flattening or raising the arch.",
+      "at_min": "The stalk arches higher and the bait sits high above the base.",
+      "at_max": "The stalk lies flatter and the bait sits lower, with a short tip above it from the front."
     }
   },
   "hinges": [
@@ -59,5 +59,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:197 (anglerfish_esca_on_illicium)",
-  "limits": []
+  "limits": [
+    "The bait lobes are thin, so they read as flat paddles from the front.",
+    "At size 0.6 the lure is small and its bait loses detail."
+  ]
 }

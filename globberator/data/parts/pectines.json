@@ -1,6 +1,6 @@
 {
   "id": "pectines",
-  "purpose": "",
+  "purpose": "A comb of backward-pointing teeth on a stalk under the body, used as a ground-sensing organ. Use it when a comb-shaped sensory organ is wanted.",
   "category": "sensory",
   "summary": "Comb-shaped ground-sensing organ under the body, teeth pointing back.",
   "search_terms": "pectines",
@@ -27,27 +27,27 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the comb; the shape stays the same.",
+      "at_min": "Small comb, same shape.",
+      "at_max": "Large comb, same shape."
     },
     "teeth": {
       "min": 6,
       "max": 30,
       "default": 16,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Number of comb teeth, a whole number from 6 to 30; the count sets how many teeth line the stalk.",
+      "at_min": "Six widely spaced teeth.",
+      "at_max": "Thirty closely packed, thin teeth."
     },
     "splay_deg": {
       "min": 0,
       "max": 45,
       "default": 20,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turn of the comb about its base, in degrees.",
+      "at_min": "Comb lies nearly flat, teeth pointing back along the stalk.",
+      "at_max": "Stalk tilts down and the teeth hang steeply below it."
     }
   },
   "fit": {

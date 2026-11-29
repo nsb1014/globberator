@@ -1,6 +1,6 @@
 {
   "id": "dolphin_gape",
-  "purpose": "",
+  "purpose": "Thin, curved mouth line on the side of a long, closed snout. Use it to show a closed mouth seam, not an open mouth.",
   "category": "mouth",
   "summary": "Shallow lip seam for a closed bottlenose rostrum.",
   "search_terms": "dolphin mouth smile crease long snout rostrum",
@@ -21,9 +21,9 @@
       "min": 0.45,
       "max": 1.6,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the seam's length and thickness together.",
+      "at_min": "A short, faint seam covering a small part of the snout.",
+      "at_max": "A long seam running most of the way along the snout side, slightly thicker."
     }
   },
   "fit": {
@@ -40,5 +40,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/pilots.py:34 (dolphin_gape)",
-  "limits": []
+  "limits": [
+    "The seam is very thin and is hard to see at small scales."
+  ]
 }

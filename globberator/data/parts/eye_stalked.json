@@ -1,6 +1,6 @@
 {
   "id": "eye_stalked",
-  "purpose": "",
+  "purpose": "Eye on a movable stalk that rises from the head and folds down into a socket. Use it for an eye that stands up on a stalk and can be withdrawn.",
   "category": "sensory",
   "summary": "Eye on a movable stalk that folds down into a socket.",
   "search_terms": "eye stalked",
@@ -27,25 +27,25 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole eye and stalk.",
+      "at_min": "A small eye on a short stub stalk.",
+      "at_max": "A large eye on a long stalk, with a bulb at the base."
     },
     "stalk": {
       "min": 0.2,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how long the stalk is between the head and the eye.",
+      "at_min": "A short stalk; the eye sits close to the head.",
+      "at_max": "A tall, slightly curved stalk; the eye stands well above the head."
     },
     "retract": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Folds the stalk down and draws the eye into a short, rounded socket.",
+      "at_min": "The default: the stalk stands fully up.",
+      "at_max": "The eye sits low and compact against the head; the stalk is almost hidden."
     }
   },
   "fit": {
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:204 (eye_stalked)",
-  "limits": []
+  "limits": [
+    "At retract 1 the stalk is almost hidden, so the stalk control barely shows."
+  ]
 }

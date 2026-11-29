@@ -1,6 +1,6 @@
 {
   "id": "postincisor_oral_seal",
-  "purpose": "",
+  "purpose": "Upper and lower lip folds that meet behind two upper and two lower external incisor blocks, so the teeth can touch the substrate while the mouth stays sealed. Pick it over jaws_toothed or mouth_wide when the incisors should stick out of the mouth.",
   "category": "feeding",
   "summary": "Lips seat behind teeth that protrude for substrate contact.",
   "search_terms": "external incisors and separate recessed lip folds",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the lip and incisor set; the shape stays the same.",
+      "at_min": "Small lip and incisor set, same shape.",
+      "at_max": "Large lip and incisor set, same shape."
     },
     "gape": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.48,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Opening between the upper and lower lip folds.",
+      "at_min": "Lips nearly touch; the lower lip sits close under the upper.",
+      "at_max": "Lower jaw drops away, leaving a wide gap between the lip folds."
     },
     "projection": {
       "min": 0.76,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the incisor blocks reach forward and down.",
+      "at_min": "Incisor blocks are shorter and project less.",
+      "at_max": "Incisor blocks project farther forward and down."
     }
   },
   "hinges": [
@@ -69,5 +69,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1356 (postincisor_oral_seal)",
-  "limits": []
+  "limits": [
+    "projection changes only the incisor blocks; the lip folds stay the same."
+  ]
 }

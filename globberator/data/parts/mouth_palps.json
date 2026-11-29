@@ -1,6 +1,6 @@
 {
   "id": "mouth_palps",
-  "purpose": "",
+  "purpose": "Short jointed feelers on the underside of the mouth, for handling food. Use for a pair of small jointed mouth palps; segments sets the joint count.",
   "category": "feeding",
   "summary": "Short jointed mouth feelers or plates that handle food (beetle palps, crab maxillipeds).",
   "search_terms": "mouth palps",
@@ -28,26 +28,26 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the palp uniformly.",
+      "at_min": "A tiny, short palp.",
+      "at_max": "A large palp, about three times the default size."
     },
     "segments": {
       "min": 2,
       "max": 4,
       "default": 3,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of joints: 2, 3 or 4. Each joint adds one bead-like ring along the palp.",
+      "at_min": "Two segments, with one ring in the middle of the palp.",
+      "at_max": "Four segments, with three rings along the palp."
     },
     "plate": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Flattens the palp into a wide, thin blade.",
+      "at_min": "Round, jointed palp, the same as the default.",
+      "at_max": "A wide, flat blade with the joint rings still visible at its edges."
     }
   },
   "fit": {
@@ -64,5 +64,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_feeding.py:10 (build)",
-  "limits": []
+  "limits": [
+    "At maximum plate the palp becomes a flat, wide blade and loses its jointed look."
+  ]
 }

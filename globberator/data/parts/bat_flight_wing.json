@@ -1,6 +1,6 @@
 {
   "id": "bat_flight_wing",
-  "purpose": "",
+  "purpose": "A bat-style flight wing: a scalloped membrane on a jointed arm, with long finger spars and a small free thumb. Use it for a flapping membrane wing.",
   "category": "wing",
   "summary": "Jointed mammalian membrane with tapered digit spars and a free thumb.",
   "search_terms": "bat wing webbed fingers scalloped membrane web skeletal wing",
@@ -22,25 +22,25 @@
       "min": 0.35,
       "max": 2.4,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole wing, arm and membrane together.",
+      "at_min": "A tiny, flat wing at 0.35 of the default size.",
+      "at_max": "A large wing at 2.4 times the default size, spread wide over a long arm."
     },
     "chord": {
       "min": 0.65,
       "max": 1.4,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the membrane depth from front to back, so the wing gets wider or narrower.",
+      "at_min": "The membrane is shallow and narrow, lying close to the finger spars.",
+      "at_max": "The membrane is deeper and bulges higher above the finger spars."
     },
     "thickness": {
       "min": 0.65,
       "max": 1.6,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets membrane depth in the code, but the renders show no change.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "chain": {
@@ -74,5 +74,8 @@
     }
   },
   "source": "globberator/parts/pilots.py:95 (bat_flight_wing)",
-  "limits": []
+  "limits": [
+    "From the front the wing is a thin line, so it reads well only from the side or top.",
+    "thickness has no visible effect in the default pose."
+  ]
 }

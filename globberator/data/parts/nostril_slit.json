@@ -1,6 +1,6 @@
 {
   "id": "nostril_slit",
-  "purpose": "",
+  "purpose": "A flush slit nostril with a skin lip under the front of the snout. Use for a slit that sits in the skin, not a raised nostril; flap sets the lip.",
   "category": "sensory",
   "summary": "Flush slit nostril with a skin flap under the snout (sharks).",
   "search_terms": "nostril slit",
@@ -27,17 +27,17 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the slit uniformly.",
+      "at_min": "A small slit, about 40 percent of the default size.",
+      "at_max": "A long slit, about three times the default size."
     },
     "flap": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the size of the skin lip beside the slit.",
+      "at_min": "A thin lip, with the slit a narrow dark groove.",
+      "at_max": "A thicker lip, with a wider and darker slit opening."
     }
   },
   "fit": {
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:436 (nostril_slit)",
-  "limits": []
+  "limits": [
+    "The slit stays flush with the skin; no raised nostril is shown.",
+    "flap changes the lip and the slit opening only slightly between the default and maximum."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "tadpole_scraping_oral_disc",
-  "purpose": "",
+  "purpose": "Shallow, flat, round oral disc with transverse rows of small teeth and paired jaw sheaths. Pick it over suckers, mouth_wide or jaws_toothed when the mouth is a flat scraping disc.",
   "category": "feeding",
   "summary": "Shallow larval oral disc with transverse scraper rows and jaw sheaths.",
   "search_terms": "oral disc with transverse labial teeth",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole disc.",
+      "at_min": "Small disc.",
+      "at_max": "Large, wide disc."
     },
     "width": {
       "min": 0.8,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Makes the disc narrower or wider across.",
+      "at_min": "Narrower oval disc.",
+      "at_max": "Wider, flatter oval disc."
     },
     "gape": {
       "min": 0.25,
       "max": 1.0,
       "default": 0.55,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the upper and lower jaw sheaths are apart.",
+      "at_min": "Upper and lower sheaths sit close together.",
+      "at_max": "Upper and lower sheaths sit farther apart with a wider gap."
     }
   },
   "closest": [
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:897 (tadpole_scraping_oral_disc)",
-  "limits": []
+  "limits": [
+    "The labial teeth are too small to resolve at the default render scale."
+  ]
 }

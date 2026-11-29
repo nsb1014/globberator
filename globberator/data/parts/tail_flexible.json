@@ -1,6 +1,6 @@
 {
   "id": "tail_flexible",
-  "purpose": "",
+  "purpose": "Long, continuous tapering tail for balance and steering. Use it for a smooth tail with no joints.",
   "category": "locomotion",
   "summary": "Tapering tail of many vertebrae used for balance and steering; bushy in foxes, slim in cats, long and compressed in iguanas.",
   "search_terms": "tail flexible",
@@ -28,33 +28,33 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tail.",
+      "at_min": "Small, thin tail.",
+      "at_max": "Large, thick tail."
     },
     "taper": {
       "min": 0.1,
       "max": 1.0,
       "default": 0.6,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets tip thickness relative to the base.",
+      "at_min": "Tail narrows to a fine point at the tip.",
+      "at_max": "Tail stays thick to a blunt, rounded tip."
     },
     "brush": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swells the middle of the tail into a fuller, bushy section.",
+      "at_min": "Same as the default: a slim, even tail.",
+      "at_max": "Middle of the tail swells into a thick, bushy section."
     },
     "compress": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Flattens the cross-section from round toward side-to-side.",
+      "at_min": "Same as the default: round cross-section.",
+      "at_max": "Flattened cross-section, seen as a thin blade from the front."
     }
   },
   "chain": {
@@ -102,5 +102,7 @@
     }
   },
   "source": "globberator/parts/research_locomotion.py:665 (tail_flexible)",
-  "limits": []
+  "limits": [
+    "The compress control changes only the cross-section; the path of the tail does not change."
+  ]
 }

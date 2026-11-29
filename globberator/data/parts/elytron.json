@@ -1,6 +1,6 @@
 {
   "id": "elytron",
-  "purpose": "",
+  "purpose": "Hard, domed wing case over the back of the abdomen that hinges up for flight. Use it for a shell-like cover that lifts open, not a flexible wing.",
   "category": "locomotion",
   "summary": "Hard domed wing case over the abdomen, meeting its twin on the midline; hinges up and out for flight.",
   "search_terms": "elytron",
@@ -27,34 +27,34 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole wing case.",
+      "at_min": "A small cap, a fraction of the default size.",
+      "at_max": "A large cover over the back, about three times the default size."
     },
     "dome": {
       "min": 0.2,
       "max": 1.5,
       "default": 0.8,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises the crown of the case from a flat plate to a tall dome.",
+      "at_min": "A very low, flat plate.",
+      "at_max": "A tall, rounded dome, taller than the default."
     },
     "open_deg": {
       "min": 0,
       "max": 60,
       "default": 0,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts the case on its hinge along the back, in degrees.",
+      "at_min": "The case lies flat over the back, closed.",
+      "at_max": "The case is raised steeply on its hinge, standing tilted up and narrow from the front."
     },
     "vault": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the case from a rounded shell into a flatter, tilted cover whose outer edge drops lower.",
+      "at_min": "The default rounded shell.",
+      "at_max": "A low, flat cover tilted sideways, with its outer edge lower than the crown."
     }
   },
   "fit": {
@@ -71,5 +71,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_locomotion.py:502 (elytron)",
-  "limits": []
+  "limits": [
+    "At dome 0.2 the case is a flat plate and reads as a thin cover."
+  ]
 }

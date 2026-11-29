@@ -1,6 +1,6 @@
 {
   "id": "leg_sprawling",
-  "purpose": "",
+  "purpose": "A reptile-style limb with a long upper segment, an elbow or knee that sits out to the side, and a clawed hand or foot. Pick it when the limb should spread out from the body rather than hang under it. The sprawl angle and number of digits are adjustable.",
   "category": "locomotion",
   "summary": "Reptile leg: upper segment nearly horizontal, elbow/knee out to the side, five clawed digits.",
   "search_terms": "leg sprawling",
@@ -29,27 +29,27 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the limb.",
+      "at_min": "A small limb, about 0.4 times the default size.",
+      "at_max": "A large limb, about three times the default size."
     },
     "sprawl_deg": {
       "min": 30,
       "max": 90,
       "default": 70,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Angle of the upper segment in whole degrees. Low values hang the segment steeply down; high values lay it nearly horizontal, sprawling out to the side.",
+      "at_min": "The upper segment hangs steeply downward, with the foot under the body.",
+      "at_max": "The upper segment lies nearly horizontal, with the elbow pushed out to the side."
     },
     "digits": {
       "min": 3,
       "max": 5,
       "default": 5,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Whole number count of digits on the hand or foot, from 3 to 5.",
+      "at_min": "Three clawed digits on the foot.",
+      "at_max": "No visible change from the default; five clawed digits."
     }
   },
   "chain": {
@@ -94,5 +94,7 @@
     }
   },
   "source": "globberator/parts/research_legs.py:396 (_build)",
-  "limits": []
+  "limits": [
+    "digits 5 is the default and the maximum; the front view changes little between them."
+  ]
 }

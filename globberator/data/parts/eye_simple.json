@@ -1,6 +1,6 @@
 {
   "id": "eye_simple",
-  "purpose": "",
+  "purpose": "Small simple eye: one bead, or a row of up to five beads. Use it for light-sensing spots rather than a large eye; set cluster for the count.",
   "category": "sensory",
   "summary": "Small bead eye or light-sensing spot: scorpion median and lateral eyes, jellyfish rhopalia, lizard parietal eye.",
   "search_terms": "simple eye eyespot ocellus",
@@ -28,18 +28,18 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole eye group.",
+      "at_min": "A tiny eye, a few small beads.",
+      "at_max": "A large eye group, with beads several times the default size."
     },
     "cluster": {
       "min": 1,
       "max": 5,
       "default": 2,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how many eyes sit in a row, from one to five; each eye gets smaller as the count rises.",
+      "at_min": "One large, single bead eye.",
+      "at_max": "Five eyes in a row along the body, each smaller than the default."
     }
   },
   "fit": {
@@ -56,5 +56,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:176 (eye_simple)",
-  "limits": []
+  "limits": [
+    "At high cluster counts each eye becomes small and the row becomes long."
+  ]
 }

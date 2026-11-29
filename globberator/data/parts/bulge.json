@@ -1,6 +1,6 @@
 {
   "id": "bulge",
-  "purpose": "",
+  "purpose": "A soft, low mass that blends into the body, for a muscle, hump or belly. Use it to add bulk to the body surface. Most of the mass sits under the skin.",
   "category": "detail",
   "summary": "Soft muscle mass or hump that blends into the body (shoulders, haunches, chest, humps, bellies).",
   "search_terms": "bulge",
@@ -20,33 +20,33 @@
       "min": 0.3,
       "max": 4.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens the mass across the body.",
+      "at_min": "A thin, flat, disc-like mass.",
+      "at_max": "A broad, wide mass."
     },
     "height": {
       "min": 0.3,
       "max": 4.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the mass outward from the surface.",
+      "at_min": "The mass sits lower and its visible bulk is slightly smaller.",
+      "at_max": "The mass sits farther out and its visible bulk is slightly larger."
     },
     "length": {
       "min": 0.3,
       "max": 4.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Stretches the mass along the length of the body.",
+      "at_min": "A short, round mass.",
+      "at_max": "A long, cigar-shaped mass that runs diagonally in the three-quarter view."
     },
     "taper": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts the mass a small amount along the body's length.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "fit": {
@@ -63,5 +63,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/body.py:263 (bulge)",
-  "limits": []
+  "limits": [
+    "Rendered alone the whole mass shows; on a body most of it is buried by design.",
+    "taper has no visible effect in the default pose."
+  ]
 }

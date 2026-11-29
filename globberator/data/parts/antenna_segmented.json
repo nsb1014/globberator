@@ -1,6 +1,6 @@
 {
   "id": "antenna_segmented",
-  "purpose": "",
+  "purpose": "A jointed sensory feeler with visible ring segments and an optional club at the tip. Use it for a segmented antenna that bends near its base.",
   "category": "sensory",
   "summary": "Jointed feeler: elbowed with a lamellate club (beetle) or a long whip (crab).",
   "search_terms": "antenna segmented",
@@ -28,35 +28,35 @@
       "min": 0.4,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole feeler.",
+      "at_min": "A tiny, short, curved feeler at 0.4 of the default size.",
+      "at_max": "A large feeler at 3 times the default size."
     },
     "segments": {
       "min": 3,
       "max": 12,
       "default": 10,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of segment rings along the feeler. Whole numbers only, each one a count of segments.",
+      "at_min": "3 segments: a few large rings, so the feeler looks smooth-tapered.",
+      "at_max": "12 segments: many small rings along the length of the feeler."
     },
     "elbow_deg": {
       "min": 0,
       "max": 120,
       "default": 0,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the bend angle near the base third of the feeler. Whole numbers only, each one a number of degrees.",
+      "at_min": "0 degrees: a single smooth curve with no extra bend.",
+      "at_max": "120 degrees: a sharp bend near the base, with the outer part hanging nearly straight down."
     },
     "club": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Adds a small fan of four lamellae at the tip, like a beetle antenna club.",
+      "at_min": "No club: the tip tapers to a fine point.",
+      "at_max": "A small fan of four lamellae at the tip."
     }
   },
   "fit": {
@@ -73,5 +73,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/research_sensory.py:232 (antenna_segmented)",
-  "limits": []
+  "limits": [
+    "At elbow_deg 120 the outer part hangs nearly straight down from the bend.",
+    "At segments 3 the feeler looks like a smooth horn with only two or three joints."
+  ]
 }

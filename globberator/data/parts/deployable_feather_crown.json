@@ -1,6 +1,6 @@
 {
   "id": "deployable_feather_crown",
-  "purpose": "",
+  "purpose": "Paired long crown feathers that lie folded back at rest and lift into an upright fan. Pick it over mane, wing_feathered or crest_dorsal when the crest should raise and fold.",
   "category": "aesthetics",
   "summary": "Paired curved crest feathers folding toward the nape.",
   "search_terms": "folding paired crown feathers",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the feather crown.",
+      "at_min": "A small crown, about 0.65 of the default size.",
+      "at_max": "A large crown, about 1.65 times the default size."
     },
     "deploy": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.85,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts the feathers from a low, swept-back stack to a raised curved fan.",
+      "at_min": "Feathers lie low and swept back, close to the head.",
+      "at_max": "Feathers stand more upright, forming a higher fan."
     },
     "reach": {
       "min": 0.75,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the feather length from the root.",
+      "at_min": "Shorter feathers, about three quarters of the default length.",
+      "at_max": "Longer feathers, about 1.25 times the default length, rising higher."
     }
   },
   "closest": [
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:494 (deployable_feather_crown)",
-  "limits": []
+  "limits": [
+    "Between deploy 0.85 and 1 the lift changes only a little."
+  ]
 }

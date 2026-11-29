@@ -1,6 +1,6 @@
 {
   "id": "immersed_lower_bill_blade",
-  "purpose": "",
+  "purpose": "A narrow, flattened lower bill that runs well ahead of the upper bill, like a long blade for skimming at the surface. Pick it when the lower bill should be the long, cutting part of the mouth.",
   "category": "feeding",
   "summary": "Narrow lower bill projects ahead of the upper bill during skimming.",
   "search_terms": "thin extended lower jaw blade",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of both bills together.",
+      "at_min": "A small pair of bills, about two-thirds the default size.",
+      "at_max": "A large pair of bills, about 1.65 times the default size."
     },
     "reach": {
       "min": 0.77,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the lower bill extends forward past the upper bill.",
+      "at_min": "The lower bill ends only slightly past the upper bill.",
+      "at_max": "The lower bill extends far ahead of the upper bill, with a long tip."
     },
     "gape": {
       "min": 0.045,
       "max": 0.3,
       "default": 0.125,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the lower bill drops away from the upper bill.",
+      "at_min": "The bills nearly meet, with only a narrow opening.",
+      "at_max": "The lower bill hangs well below the upper bill, leaving a wide opening."
     }
   },
   "hinges": [
@@ -68,5 +68,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:615 (immersed_lower_bill_blade)",
-  "limits": []
+  "limits": [
+    "Reach changes the lower bill mainly in the three-quarter view; the front view shows little change.",
+    "At gape 0.3 the lower bill drops far below the upper bill."
+  ]
 }

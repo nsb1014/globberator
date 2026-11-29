@@ -1,6 +1,6 @@
 {
   "id": "annular_suction_mouth",
-  "purpose": "",
+  "purpose": "A round oral disc with a recessed center and concentric rows of teeth, used to attach and feed. The closest parts are suckers, mouth_wide and jaws_toothed.",
   "category": "feeding",
   "summary": "Rimmed suction disc with a deep oral bowl and circlet teeth.",
   "search_terms": "annular oral cup with circumoral teeth",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole disc, rim and teeth together.",
+      "at_min": "A small disc with fine rim spikes.",
+      "at_max": "A large disc with the rim and inner teeth scaled up."
     },
     "flare": {
       "min": 0.78,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens or narrows the disc radius, so the rim spreads outward or closes in.",
+      "at_min": "The disc is narrower, with the rim drawn in toward the center.",
+      "at_max": "The disc is wider, with the rim spread farther outward."
     },
     "depth": {
       "min": 0.72,
       "max": 1.2,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes how deep the oral bowl is below the rim.",
+      "at_min": "The bowl is shallower and the rim looks flatter in the side view.",
+      "at_max": "The bowl is deeper, and a thicker side wall shows in the side view."
     }
   },
   "closest": [
@@ -62,5 +62,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:437 (annular_suction_mouth)",
-  "limits": []
+  "limits": [
+    "Depth changes only a little in the front view; it is clearer from the side.",
+    "The inner teeth are small and hard to see at size 0.65."
+  ]
 }

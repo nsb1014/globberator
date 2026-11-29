@@ -1,6 +1,6 @@
 {
   "id": "frill",
-  "purpose": "",
+  "purpose": "A flat, fan-shaped frill that stands out behind the head or neck for display. Use it for a broad shield-like plate on the body.",
   "category": "detail",
   "summary": "Fan-shaped neck frill or bony shield behind the head (triceratops, frilled lizard).",
   "search_terms": "frill",
@@ -20,17 +20,17 @@
       "min": 0.3,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the frill.",
+      "at_min": "A small disc-like plate, a fraction of the default width.",
+      "at_max": "A large plate, several times the default width in the same frame."
     },
     "tilt": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.4,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilt of the frill plate about its base, turning the face toward or away from the viewer.",
+      "at_min": "The plate tips so far that it appears nearly edge-on in the three-quarter view.",
+      "at_max": "The plate lies more open and flatter, and is shorter in the front view."
     }
   },
   "fit": {
@@ -47,5 +47,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/body.py:75 (frill)",
-  "limits": []
+  "limits": [
+    "The frill is one solid sheet with a scalloped top edge; separate ribs or bony ridges are not visible.",
+    "The frill has no thickness at its rim beyond a thin edge, so it reads as a plate, not a volume."
+  ]
 }

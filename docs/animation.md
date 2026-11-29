@@ -36,6 +36,41 @@ python3 tests/blender/export_contact.py -- out/asset/export/CREATURE.glb
 
 `--contacts` adds stance timing to the build report. The check finds rigidly weighted sole vertices in the reimported mesh, measures their height and world-space drift during stance, and requires each foot to lift.
 
+## Directional, turning and path clips
+
+Legged creatures can bake extra locomotion clips for game movement. Like the other extras, they're added alongside the regular clips.
+
+```sh
+python3 pf.py build RECIPE --review REVIEW.json --out DIR --directions 8 --turns
+python3 pf.py build RECIPE --review REVIEW.json --out DIR --path "0,1.5 1.5,3 3,3" [--path-clip run] [--terrain ground.obj]
+python3 pf.py animate RECIPE --review REVIEW.json --clip walk_back_left --out strafe.mp4
+python3 pf.py animate RECIPE --review REVIEW.json --clip turn_left_90 --view top --out turn.mp4
+python3 pf.py animate RECIPE --review REVIEW.json --clip walk --path path.json --view top --out path.mp4
+```
+
+| Clips | Flag | Kind |
+| --- | --- | --- |
+| `walk_back`, `walk_left`, `walk_right` and the same for `run` | `--directions 4` | Loops, in place with root travel, facing forward the whole time |
+| The above plus `walk_fwd_left`, `walk_fwd_right`, `walk_back_left`, `walk_back_right` and the same for `run` | `--directions 8` | Loops, as above |
+| `walk_turn_left`, `walk_turn_right`, `run_turn_left`, `run_turn_right` | `--turns` | Loops that curve while travelling, in place with root travel and heading |
+| `turn_left_90`, `turn_right_90`, `turn_left_180`, `turn_right_180` | `--turns` | One-shot turns on the spot, with the rotation as root motion |
+| `walk_path` or `run_path` | `--path POINTS` | One-shot walk along the points, with root motion, optionally over `--terrain` |
+
+**Directions.**
+- **Orientation:** the creature faces +Z, and **+X is its left**.
+- **Speed:** backward and sideways movement is slower than forward, from an elliptical speed limit. Runs slow down more than walks, and upright bodies more than wide stances, so strides stay within the legs' reach.
+- **The default `walk` and `run`** are unchanged.
+
+**Turns.**
+- **Speed:** the turn rate scales with the body. Long bodies, whose feet swing further, turn more slowly. Turning counts as movement when setting the stepping rate, so the feet keep pace.
+- **Accuracy:** turns finish within a fraction of a degree of the target angle.
+- **The report:** it gives each turn's final heading error and foot drift.
+
+**Paths.**
+- **The points:** recipe-space `x,z` points, with the creature starting at the origin facing +Z. Give them inline as `"0,1.5 1.5,3"`, or as a JSON file `[[0, 1.5], [1.5, 3]]`.
+- **Steering:** the creature steers toward a point ahead of it on the path, slows down for sharp turns, and stops at the last point.
+- **The report:** it gives the path length, the distance from the end, whether it finished, and foot drift.
+
 ## Uneven ground and reach targets
 
 Both bake as extra clips alongside the regular ones, and both work in the `animate` preview.

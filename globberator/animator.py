@@ -89,6 +89,35 @@ ACTIONS = {
 }
 
 
+# Directional travel: local direction (x, z) for each suffix. The creature faces +Z,
+# and +X is its left.
+DIRECTIONS = {
+    "back": (0.0, -1.0), "left": (1.0, 0.0), "right": (-1.0, 0.0),
+    "fwd_left": (.70710678, .70710678), "fwd_right": (-.70710678, .70710678),
+    "back_left": (.70710678, -.70710678), "back_right": (-.70710678, -.70710678),
+}
+STRAFE_4 = ("back", "left", "right")
+STRAFE_8 = (*STRAFE_4, "fwd_left", "fwd_right", "back_left", "back_right")
+TURNS = {"turn_left_90": 90.0, "turn_right_90": -90.0, "turn_left_180": 180.0, "turn_right_180": -180.0}
+CURVE_RATE = {"walk": .6, "run": .9}     # radians per second for walk_turn_* and run_turn_*
+TURN_RATE = 1.6                          # peak turn-in-place rate, radians per second
+PATH_TURN_RATE = 1.2
+
+
+def direction_scale(direction, base="walk", upright=False):
+    """Speed relative to forward travel, from an ellipse: full forward, slower
+    backward and sideways, smooth in between.
+
+    Runs slow down more than walks, and upright bodies more than wide stances,
+    so strides stay within the legs' sideways and backward reach.
+    """
+    back, side = {("walk", False): (.7, .6), ("walk", True): (.7, .6),
+                  ("run", False): (.6, .5), ("run", True): (.45, .4)}[base, upright]
+    along = direction.z / (1.0 if direction.z >= 0 else back)
+    across = direction.x / side
+    return 1.0 / math.sqrt(along * along + across * across)
+
+
 def _paddles(limb):
     return limb["role"] == "fin" or limb.get("motion_cap") == "paddle"
 
@@ -220,6 +249,10 @@ class Animator:
         self.ground = ground
         self.ground_pitch = self.ground_roll = 0.0
         self.reach_target = self.reach_arm = None
+        self.move_dir = BACKV.copy()     # travel direction in the creature frame
+        self.turn_goal = self.path = None
+        self.turned = 0.0
+        self.variant = ""
         self.rest = [Vector(v) for v in rig["rest"]]
         self.parents = rig["parents"]
         self.clips = available_clips(rig)
@@ -413,9 +446,95 @@ class Animator:
             st["swinging"] = False
             st["phase"] = st["prev_phase"] = st["offset"]
 
+    def ground_variant(self, name):
+        """Describe a directional, curving or turning clip name, or None if this rig can't play it."""
+        if not self.legs:
+            return None
+        if name in TURNS and "walk" in self.clips:
+            return {"turn": math.radians(TURNS[name])}
+        base, _, rest = name.partition("_")
+        if base not in ("walk", "run") or base not in self.clips:
+            return None
+        if rest in DIRECTIONS:
+            x, z = DIRECTIONS[rest]
+            return {"base": base, "direction": Vector((x, 0.0, z))}
+        if rest in ("turn_left", "turn_right"):
+            return {"base": base, "curve": CURVE_RATE[base] * (1 if rest == "turn_left" else -1)}
+        return None
+
+    def can_play(self, name):
+        return name in self.clips or self.ground_variant(name) is not None
+
+    def _play_variant(self, name, spec):
+        if "turn" in spec:
+            self.play("idle")
+            self.variant = name
+            self.turn_goal, self.turned = spec["turn"], 0.0
+            return True
+        self.play(spec["base"])
+        self.variant = name
+        if "direction" in spec:
+            self.move_dir = spec["direction"].copy()
+            upright = self.humanoid or len(self.legs) <= 2
+            self.target_speed = self.speed = self.speed * direction_scale(self.move_dir, spec["base"], upright)
+            self._prime()
+        if "curve" in spec:
+            self.target_turn = self.turn = spec["curve"]
+        return True
+
+    def follow_path(self, points, base="walk"):
+        """Steer along recipe-space points (x, z), starting from the current position, and stop at the end."""
+        if not self.legs or base not in self.clips:
+            raise ValueError(f"Path walks need legs and the {base!r} clip")
+        if len(points) < 1:
+            raise ValueError("A path needs at least one point")
+        self.play(base)
+        self.variant = base + "_path"
+        self.path = [Vector((float(x), 0.0, float(z))) for x, z in points]
+        self.path_index = 0
+        self.path_speed = self.speed
+        self.path_done = False
+
+    def _steer_path(self):
+        here = Vector((self.world.o.x, 0.0, self.world.o.z))
+        look = max(.5 * self.rig["body_len"], .4 * self.leg_len, .1)
+        last = len(self.path) - 1
+        while self.path_index < last and (self.path[self.path_index] - here).length < look:
+            self.path_index += 1
+        target = self.path[self.path_index] - here
+        remaining = (self.path[-1] - here).length
+        facing = self.world.b @ BACKV
+        error = math.atan2(target.x, target.z) - math.atan2(facing.x, facing.z)
+        error = (error + math.pi) % TAU - math.pi
+        limit = self._turn_limit(PATH_TURN_RATE, factor=1.5)
+        self.target_turn = clamp(2.5 * error, -limit, limit)
+        slow = clamp(1.0 - abs(error) / .8, .1, 1.0)     # slow right down for sharp turns
+        if self.path_index == last:
+            slow *= clamp(remaining / max(look, .01), 0.0, 1.0)
+            if remaining < .05 * max(self.rig["body_len"], .2):
+                self.path_done = True
+        self.target_speed = 0.0 if self.path_done else self.path_speed * slow
+
+    def _turn_limit(self, cap, factor=.5):
+        """Peak turn rate: long bodies swing their feet further when turning, so they turn more slowly."""
+        return clamp(factor * self.leg_len / max(.5 * self.rig["body_len"], .05), .3, cap)
+
+    def motion_done(self):
+        """True once a turn in place or a path walk has finished and the feet have settled."""
+        settled = abs(self.turn) < .02 and abs(self.speed) < .02 and not any(st["swinging"] for st in self.legs)
+        if self.turn_goal is not None:
+            return abs(self.turn_goal - self.turned) < math.radians(.1) and settled
+        if self.path is not None:
+            return self.path_done and settled
+        return False
+
     def play(self, name):
         if name not in self.clips:
-            return False
+            spec = self.ground_variant(name)
+            return self._play_variant(name, spec) if spec else False
+        self.move_dir = BACKV.copy()
+        self.turn_goal = self.path = None
+        self.variant = ""
         if name in ACTIONS:
             if self.clip in FREE_CLIPS:
                 self.play("idle")
@@ -475,7 +594,7 @@ class Animator:
             return
         self.gait_freq = self._freq(self.profile)
         stride = self.speed * self.duty / self.gait_freq
-        fwd = self.world.b @ BACKV
+        fwd = self.world.b @ self.move_dir
         for st in self.legs:
             p = (self.gait_clock + st["offset"]) % 1.0
             st["phase"] = st["prev_phase"] = p
@@ -516,10 +635,16 @@ class Animator:
             self._step_free(dt)
             self.pose()
             return
+        if self.turn_goal is not None:
+            limit = self._turn_limit(TURN_RATE, factor=2.0)
+            self.target_turn = clamp(3.0 * (self.turn_goal - self.turned), -limit, limit)
+        elif self.path is not None:
+            self._steer_path()
         self.speed = move_toward(self.speed, self.target_speed, dt * max(self.walk_speed, 0.3) * 3.0)
         self.turn = move_toward(self.turn, self.target_turn, dt * 4.0)
+        self.turned += self.turn * dt
         self.world.b = self.world.b @ rot(UPV, self.turn * dt)
-        self.world.o = self.world.o + (self.world.b @ BACKV) * self.speed * dt
+        self.world.o = self.world.o + (self.world.b @ self.move_dir) * self.speed * dt
         if self.ground:
             self._follow_ground(dt)
         if self.action:
@@ -576,7 +701,9 @@ class Animator:
         ref = self.run_speed if self.profile == "run" else self.walk_speed
         if self.profile == "crawl":
             ref *= CRAWL_SPEED_FACTOR
-        self.gait_freq = max(f * clamp(abs(self.speed) / max(ref, 0.01), 0.0, 1.6), 0.6 * f)
+        # Turning moves the feet too: their sideways speed is the turn rate times half the body length.
+        pace = max(abs(self.speed), abs(self.turn) * .5 * self.rig["body_len"])
+        self.gait_freq = max(f * clamp(pace / max(ref, 0.01), 0.0, 1.6), 0.6 * f)
         mv = self.moving()
         if mv:
             self.gait_clock += self.gait_freq * dt
@@ -636,7 +763,7 @@ class Animator:
 
     def _rest_footprint(self, st, ahead):
         fb = self.world.b @ rot(UPV, self.turn * ahead)
-        fo = self.world.o + (self.world.b @ BACKV) * self.speed * ahead
+        fo = self.world.o + (self.world.b @ self.move_dir) * self.speed * ahead
         return self._ground(fb @ (st["rest_j"][-1] + st["sole_local"]) + fo)
 
     # -------------------------------------------------------------- tracks
@@ -893,7 +1020,9 @@ class Animator:
                 off.x += lateral * 0.06 * self.leg_len
                 roll += lateral * 0.04
             lean = .018 if self.hoofed_biped and self.profile == "walk" else .05
-            pitch += lean * clamp(self.speed / max(self.walk_speed, 0.01), -1.0, 2.0)
+            pace = lean * clamp(self.speed / max(self.walk_speed, 0.01), -1.0, 2.0)
+            pitch += pace * self.move_dir.z
+            roll -= pace * self.move_dir.x
             roll += -self.turn * 0.06
             if self.ground:
                 # Quadrupeds and wider stances follow the slope; upright bodies stay nearly level.

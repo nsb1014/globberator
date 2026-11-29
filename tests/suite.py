@@ -812,6 +812,60 @@ def _terrain_mesh(slope, bumps=0.0, *, vertical=False):
     return obj
 
 
+def test_directional_motion(t):
+    from globberator import baker
+    from globberator.animator import DIRECTIONS, STRAFE_8, TURNS
+
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid)):
+        reset()
+        result = builder.build(make(), "preview")
+        rig = result["rig"]
+        for base in ("walk", "run"):
+            for direction in STRAFE_8:
+                name = f"{base}_{direction}"
+                an = Animator(rig)
+                an.play(name)
+                cycle = an.cycle_length()
+                an.advance_to(3 * cycle)            # baked loops start after the same warm-up
+                start, worst = an.world.o.copy(), 0.0
+                an.advance_to(5 * cycle)
+                travel = an.world.o - start
+                x, z = DIRECTIONS[direction]
+                for _ in range(20):
+                    an.step(cycle / 20)
+                    for leg in an.legs:
+                        if not leg["swinging"]:
+                            worst = max(worst, (an.posed_sole(leg) - leg["plant"]).length / leg["length"])
+                heading = (travel.x * x + travel.z * z) / max(travel.length, 1e-9)
+                t.check(heading > .99 and worst < .05, f"{label} {name} travels its direction with planted feet "
+                        f"(alignment {heading:.3f}, drift {worst:.3f})")
+        loops = baker.bake_variants(result["armature"], ["walk_left", "walk_turn_left", "run_turn_right"])
+        t.check(loops["walk_left"]["root_travel"]["samples"][-1][0] > 0,
+                f"{label} walk_left bakes travel toward the creature's left (+X)")
+        t.check(loops["walk_turn_left"]["root_travel"]["samples"][-1][3] > 0
+                and loops["run_turn_right"]["root_travel"]["samples"][-1][3] < 0,
+                f"{label} curving loops turn the right way")
+        for name in ("turn_left_90", "turn_right_180"):
+            turn = baker.bake_turn(result["armature"], name)
+            t.check(turn["finished"] and abs(turn["heading_error_degrees"]) < .5
+                    and math.hypot(turn["travel"][0], turn["travel"][2]) < .02
+                    and turn["max_stance_drift_leg_lengths"] < .05,
+                    f"{label} {name} turns {TURNS[name]:+.0f} degrees in place {turn}")
+        path = baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)])
+        t.check(path["finished"] and path["end_distance"] < .2 and path["max_stance_drift_leg_lengths"] < .05,
+                f"{label} path walk reaches the end with planted feet {path}")
+    reset()
+    legless = builder.build(test_rigs.legless(), "preview")
+    an = Animator(legless["rig"])
+    t.check(not an.can_play("walk_left") and not an.can_play("turn_left_90"),
+            "legless rigs do not offer directional or turning clips")
+    try:
+        baker.bake_turn(legless["armature"], "turn_left_90")
+        t.check(False, "turning a legless rig reports why")
+    except ValueError:
+        t.check(True, "turning a legless rig reports why")
+
+
 def test_terrain_and_reach(t):
     from globberator import baker
     from globberator.terrain import Terrain
@@ -934,6 +988,7 @@ def run(fast=False):
     test_library_catalog_original(t)
     test_library_motion(t)
     test_terrain_and_reach(t)
+    test_directional_motion(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

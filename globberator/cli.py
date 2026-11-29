@@ -63,7 +63,20 @@ def pose_at(res, spec):
 
 def play_clip(anim, clip):
     if not anim.play(clip):
-        raise ValueError(f"Clip {clip!r} is unavailable. Available clips: {', '.join(anim.clips)}")
+        raise ValueError(f"Clip {clip!r} is unavailable. Available clips: {', '.join(anim.clips)}"
+                         + ("; legged rigs also play walk_<direction>, run_<direction>, walk_turn_left/right, "
+                            "run_turn_left/right and turn_left/right_90/180" if anim.legs else ""))
+
+
+def parse_path(value):
+    """Path points (x, z) in recipe space: a JSON file of [[x, z], ...] or "x,z x,z ..."."""
+    if os.path.isfile(value):
+        points = json.load(open(value))
+    else:
+        points = [[float(n) for n in pair.split(",")] for pair in value.replace(";", " ").split()]
+    if not points or any(len(point) != 2 for point in points):
+        raise ValueError("A path is a list of x,z points, e.g. \"0,2 1.5,3.5 3,3.5\" or a JSON file [[0, 2], ...]")
+    return [(float(x), float(z)) for x, z in points]
 
 
 def head_bounds(res):
@@ -273,8 +286,8 @@ def cmd_build(a):
             report["contact"] = {"frames": contact_frames, "legs": {
                 rig["names"][l["bones"][-1]]: l["length"] for l in rig["limbs"] if l["role"] == "leg"}}
         _bake_extras(a, res, report)
-    elif a.terrain or a.reach_target:
-        raise ValueError("--terrain and --reach-target bake clips; drop --no-anim to use them")
+    elif a.terrain or a.reach_target or a.directions or a.turns or a.path:
+        raise ValueError("--terrain, --reach-target, --directions, --turns and --path bake clips; drop --no-anim")
     os.makedirs(a.out, exist_ok=True)
     name = (res["recipe"]["name"] or "creature").lower().replace(" ", "_")
     report["files"] = []
@@ -309,6 +322,47 @@ def _bake_extras(a, res, report):
             ground.remove()
         for item in report["terrain_clips"]:
             report["clips"][item["clip"]] = item["seconds"]
+    if a.directions:
+        from .animator import STRAFE_4, STRAFE_8
+        probe = Animator(res["rig"])
+        names = [f"{base}_{d}" for base in ("walk", "run") for d in (STRAFE_8 if a.directions == 8 else STRAFE_4)
+                 if probe.can_play(f"{base}_{d}")]
+        if not names:
+            report["warnings"].append("directions: this rig has no legged walk or run to make directional")
+        for name, item in baker.bake_variants(res["armature"], names).items():
+            report["clips"][name] = item["seconds"]
+    if a.turns:
+        from .animator import TURNS
+        probe = Animator(res["rig"])
+        curves = [f"{base}_turn_{side}" for base in ("walk", "run") for side in ("left", "right")
+                  if probe.can_play(f"{base}_turn_{side}")]
+        if not curves:
+            report["warnings"].append("turns: this rig has no legged walk to turn with")
+        else:
+            for name, item in baker.bake_variants(res["armature"], curves).items():
+                report["clips"][name] = item["seconds"]
+            report["turns"] = [baker.bake_turn(res["armature"], name) for name in TURNS]
+            for item in report["turns"]:
+                report["clips"][item["clip"]] = item["seconds"]
+    if a.path:
+        path_ground = None
+        if a.terrain:
+            from .terrain import Terrain
+            path_ground = Terrain.load(a.terrain)
+        try:
+            item = baker.bake_path(res["armature"], parse_path(a.path), a.path_clip,
+                                   path_ground.height if path_ground else None)
+            if path_ground:
+                problem = path_ground.coverage_problem(item["clip"])
+                if problem:
+                    report["warnings"].append("terrain: " + problem)
+        finally:
+            if path_ground:
+                path_ground.remove()
+        report["path"] = item
+        report["clips"][item["clip"]] = item["seconds"]
+        if not item["finished"]:
+            report["warnings"].append(f"path: the walk did not reach the end ({item['end_distance']} away)")
     if a.reach_target:
         reach = baker.bake_reach(res["armature"], a.reach_target, a.reach_limb)
         report["reach"] = reach
@@ -373,24 +427,38 @@ def _video(a, kind):
         from .terrain import Terrain
         ground = Terrain.load(a.terrain)     # stays in the scene so the video shows it
         ground.require_start()
-    an = Animator(res["rig"], ground=ground.height if ground else None)
     clip = getattr(a, "clip", "idle") if kind == "animate" else "idle"
-    if kind == "animate" and a.reach_target:
-        an.set_reach_target(a.reach_target, a.reach_limb)
-    play_clip(an, clip)
+    path = parse_path(a.path) if kind == "animate" and a.path else None
+
+    def make():
+        an = Animator(res["rig"], ground=ground.height if ground else None)
+        if kind == "animate" and a.reach_target:
+            an.set_reach_target(a.reach_target, a.reach_limb)
+        if path:
+            an.follow_path(path, clip if clip in ("walk", "run") else "walk")
+        else:
+            play_clip(an, clip)
+        if (an.ground_variant(clip) or {}).get("base"):
+            an.advance_to(3 * an.cycle_length())     # settle into the directional gait first
+        return an
+
+    an = make()
     free = clip in FREE_CLIPS
-    follow = kind == "animate" and (free or clip in GROUND_CLIPS) and not a.inplace
+    spec = an.ground_variant(clip) or {}
+    travels = bool(path) or clip in GROUND_CLIPS or "base" in spec or "turn" in spec   # moves or rotates
+    follow = kind == "animate" and (free or travels) and not a.inplace
     cam = render.setup(a.engine, a.size)
     write_pose(res["armature"], an)
+    if follow:
+        set_world(res, an)
     bpy.context.view_layer.update()
     lo, hi = render.bounds(objs(res))
-    if free:
-        # Hold the camera on one framing that includes the full stroke.
-        sample = Animator(res["rig"])
-        sample.play(clip)
+    if follow or free:
+        # Hold the camera on one framing that includes the whole motion.
+        sample = make()
         duration = a.seconds if follow else min(a.seconds, sample.cycle_length())
-        for _ in range(12):
-            sample.step(duration / 12)
+        for _ in range(16):
+            sample.step(duration / 16)
             write_pose(res["armature"], sample)
             if follow:
                 set_world(res, sample)
@@ -402,11 +470,7 @@ def _video(a, kind):
     fps = 30
     frames = tempfile.mkdtemp(prefix="pf_frames_")
     n = int(a.seconds * fps)
-    if follow and not free:
-        rise = ground.height(0.0, an.speed * a.seconds) - ground.height(0.0, 0.0) if ground else 0.0
-        travel = kit.to_blender(Vector((0, rise, an.speed * a.seconds)))
-        render.frame(cam, Vector(map(min, lo, lo + travel)), Vector(map(max, hi, hi + travel)), yaw, pitch)
-    elif free:
+    if follow or free:
         render.frame(cam, lo, hi, yaw, pitch)
     render.floor(not free and ground is None)
     for f in range(n):
@@ -573,9 +637,15 @@ def cmd_character(a):
 
 def _motion_options(s, terrain_clips=False):
     s.add_argument("--terrain", metavar="MESH", help="walk over this ground mesh (.blend, .obj, .ply, .stl, .glb, .gltf)")
+    s.add_argument("--path", metavar="POINTS", help='walk along recipe-space x,z points: "0,2 1.5,3.5" or a JSON file')
     if terrain_clips:
         s.add_argument("--terrain-clips", default="walk", help="comma-separated clips to bake over --terrain")
         s.add_argument("--terrain-seconds", type=float, default=4.0, help="length of each terrain clip")
+        s.add_argument("--path-clip", default="walk", choices=("walk", "run"), help="gait for --path")
+        s.add_argument("--directions", type=int, choices=(4, 8),
+                       help="bake directional walk and run loops: 4 (back, left, right) or 8 (adds diagonals)")
+        s.add_argument("--turns", action="store_true",
+                       help="bake turns in place (90 and 180 degrees, both ways) and curving walk and run loops")
     s.add_argument("--reach-target", metavar="XYZ", type=float, nargs=3,
                    help="reach toward this recipe-space point (creature at the origin, facing +Z)")
     s.add_argument("--reach-limb", metavar="UID", help="arm to reach with (default: the arm nearest the target)")

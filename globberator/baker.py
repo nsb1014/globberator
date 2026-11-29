@@ -5,8 +5,10 @@ import math
 
 import bpy
 
+from mathutils import Vector
+
 from .animator import (
-    ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS,
+    ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS, TURNS,
     Animator, available_clips, write_pose,
 )
 from . import file_format
@@ -22,14 +24,15 @@ def rig_of(arm):
 
 def _record(arm, rig, clip, contacts=None):
     an = Animator(rig)
-    if clip not in an.clips:
+    if not an.can_play(clip):
         raise ValueError(f"Clip {clip!r} is unavailable. Available clips: {', '.join(an.clips)}")
+    variant = (an.ground_variant(clip) or {}).get("base") is not None   # directional or curving loop
     loop, frames, dt = True, 0, 1.0 / FPS
     if clip == "idle":
         an.play("idle")
         an.advance_to(IDLE_LOOP)
         length = IDLE_LOOP
-    elif clip in GROUND_CLIPS:
+    elif clip in GROUND_CLIPS or variant:
         an.play(clip)
         cyc = an.cycle_length() if an.legs or clip == "crawl" else 1.0 / max(an._slither_rate(), 0.05)
         frames = max(8, round(cyc * FPS))
@@ -51,7 +54,7 @@ def _record(arm, rig, clip, contacts=None):
         frames = round(length * FPS)
         dt = length / frames
     poses = []
-    roots = [] if clip in (*FREE_CLIPS, *GROUND_CLIPS) else None
+    roots = [] if clip in (*FREE_CLIPS, *GROUND_CLIPS) or variant else None
     initial = an.world.inv()
     for f in range(frames + 1):
         if contacts is not None and clip == "walk" and f < frames:
@@ -197,21 +200,30 @@ def _add_track(arm, name, act):
         pb.matrix_basis.identity()
 
 
-def bake_terrain(arm, clip, ground, seconds=4.0, name=None):
-    """Bake a one-shot `clip` (walk, run or crawl) walking straight ahead over `ground`.
+def bake_variants(arm, names):
+    """Bake directional (walk_left, run_back_right ...) and curving (walk_turn_left ...)
+    loops as extra in-place clips. Returns each clip's length and root travel."""
+    out = {}
+    for name in names:
+        act = bake(arm, name)
+        _add_track(arm, name, act)
+        out[name] = {"seconds": act[file_format.ACTION_LENGTH],
+                     "root_travel": json.loads(act[file_format.ACTION_ROOT_TRAVEL])}
+    return out
 
-    The clip carries root motion, so the creature climbs and descends with the
-    terrain in any engine. Returns the clip name, length and contact measurements.
+
+def _bake_root_motion(arm, rig, an, name, *, seconds=None, max_seconds=12.0, hold=.25):
+    """Record a one-shot clip that carries root motion, with contact measurements.
+
+    Runs for `seconds`, or until the animator reports the motion done (then holds
+    briefly), capped at `max_seconds`.
     """
-    rig = rig_of(arm)
-    an = Animator(rig, ground=ground)
-    if clip not in GROUND_CLIPS or clip not in an.clips:
-        raise ValueError(f"Terrain clips are walk, run or crawl on this rig; available: {', '.join(an.clips)}")
-    an.play(clip)
-    frames = max(2, round(seconds * FPS))
     dt = 1.0 / FPS
+    limit = round((seconds if seconds is not None else max_seconds) * FPS)
     poses, drift, sink, lift, stance = [], 0.0, 0.0, {}, 0
-    for f in range(frames + 1):
+    done_at = None
+    f = 0
+    while True:
         for leg in an.legs:
             sole = an.posed_sole(leg)
             ground_y = an._ground(sole).y
@@ -224,17 +236,64 @@ def bake_terrain(arm, clip, ground, seconds=4.0, name=None):
                 sink = max(sink, (ground_y - sole.y) / max(leg["length"], .01))
         write_pose(arm, an, root_motion=True)
         poses.append(_snapshot(arm))
-        if f < frames:
-            an.step(dt)
-    name = name or f"{clip}_terrain"
+        if seconds is None and done_at is None and an.motion_done():
+            done_at = f
+        if f >= limit or (done_at is not None and f - done_at >= round(hold * FPS)):
+            break
+        an.step(dt)
+        f += 1
     act = _keyframe(arm, name, poses)
     act[file_format.ACTION_LOOP] = False
-    act[file_format.ACTION_LENGTH] = frames / FPS
+    act[file_format.ACTION_LENGTH] = f / FPS
     _add_track(arm, name, act)
-    return {"clip": name, "seconds": frames / FPS, "travel": [round(float(v), 4) for v in an.world.o],
+    facing = an.world.b @ BACKV
+    return {"clip": name, "seconds": f / FPS, "travel": [round(float(v), 4) for v in an.world.o],
+            "heading_degrees": round(math.degrees(math.atan2(facing.x, facing.z)), 3),
+            "finished": seconds is not None or done_at is not None,
             "stance_samples": stance, "max_stance_drift_leg_lengths": round(drift, 5),
             "max_sink_leg_lengths": round(sink, 5),
             "min_swing_lift": round(min(lift.values()), 5) if lift else None}
+
+
+def bake_terrain(arm, clip, ground, seconds=4.0, name=None):
+    """Bake a one-shot `clip` (walk, run or crawl) walking straight ahead over `ground`.
+
+    The clip carries root motion, so the creature climbs and descends with the
+    terrain in any engine. Returns the clip name, length and contact measurements.
+    """
+    rig = rig_of(arm)
+    an = Animator(rig, ground=ground)
+    if clip not in GROUND_CLIPS or clip not in an.clips:
+        raise ValueError(f"Terrain clips are walk, run or crawl on this rig; available: {', '.join(an.clips)}")
+    an.play(clip)
+    return _bake_root_motion(arm, rig, an, name or f"{clip}_terrain", seconds=seconds)
+
+
+def bake_turn(arm, name):
+    """Bake a turn in place (turn_left_90, turn_right_180 ...) with its rotation as root motion."""
+    rig = rig_of(arm)
+    an = Animator(rig)
+    if name not in TURNS or not an.can_play(name):
+        raise ValueError(f"{name!r} needs legs and one of: {', '.join(TURNS)}")
+    an.play(name)
+    report = _bake_root_motion(arm, rig, an, name)
+    report["heading_error_degrees"] = round(report["heading_degrees"] - TURNS[name], 3)
+    return report
+
+
+def bake_path(arm, points, base="walk", ground=None, name=None):
+    """Bake a one-shot walk (or run) that steers along recipe-space points (x, z), optionally over `ground`."""
+    rig = rig_of(arm)
+    an = Animator(rig, ground=ground)
+    an.follow_path(points, base)
+    length = sum(((Vector((x1, 0, z1)) - Vector((x0, 0, z0))).length
+                  for (x0, z0), (x1, z1) in zip([(0.0, 0.0), *points], points)))
+    budget = 6.0 + 3.0 * length / max(an.path_speed, .05)
+    report = _bake_root_motion(arm, rig, an, name or f"{base}_path", max_seconds=budget)
+    end = Vector((an.world.o.x, 0.0, an.world.o.z))
+    report["end_distance"] = round((end - an.path[-1]).length, 4)
+    report["path_length"] = round(length, 4)
+    return report
 
 
 def bake_reach(arm, target, limb=None, name="reach_target"):

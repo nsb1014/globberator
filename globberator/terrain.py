@@ -86,7 +86,7 @@ class Terrain:
             raise ValueError(f"{clip}: {share:.0%} of ground samples missed the terrain. Check the mesh "
                              "orientation: Blender +Z is up and the creature walks toward Blender -Y (recipe +Z).")
         return (f"{clip}: {share:.0%} of ground samples fell outside the terrain and used its lowest point; "
-                "extend the mesh along the walk or shorten --terrain-seconds")
+                "extend the mesh to cover the whole walk")
 
     def require_start(self):
         """Fail clearly when there is no ground under the creature's starting point."""

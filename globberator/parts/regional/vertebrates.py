@@ -1263,6 +1263,40 @@ _PARTS_7 = [
 ]
 
 
+def kneecap(g, p):
+    """Rounded cap over the front of a knee or elbow, mounted on a limb segment.
+
+    Part frame: +Y points out of the limb, +Z runs down the limb. The broad upper
+    end sits over the joint and the cap narrows to a blunt point below it; the
+    underside is buried in the limb so the joint stays covered as it bends.
+    """
+    size, width, projection = p["size"], p["width"], p["projection"]
+    g.setup(finish="subsurf_low")
+    # Station along the limb: (z, half-width, outward bulge, buried depth).
+    stations = ((-.070, .012, .010, .012), (-.064, .036, .022, .018), (-.050, .052, .031, .022),
+                (-.030, .060, .035, .024), (-.008, .058, .034, .024), (.014, .048, .030, .022),
+                (.034, .034, .023, .019), (.050, .019, .014, .015), (.058, .006, .006, .010))
+    rings = []
+    for z, half, bulge, depth in stations:
+        ring = []
+        for i in range(28):
+            a = 2 * math.pi * i / 28
+            c, s = math.cos(a), math.sin(a)
+            # Sink the cap so the limb surface (y = 0) meets it partway up its dome.
+            y = (bulge * projection * s if s > 0 else depth * s) - .02
+            ring.append(V(half * width * c, y, z) * size)
+        rings.append(ring)
+    _closed_rings(g, rings)
+
+
+_PARTS_8 = [
+    Part("kneecap", "aesthetics", "Rounded kneecap that covers the front of a knee or elbow; mount it on the limb just below the joint.",
+         ["kneecap", "patella", "knee", "elbow", "joint", "cap"],
+         {"size": (.4, 3., 1.), "width": (.6, 1.5, 1.), "projection": (.3, 1.8, 1.)},
+         kneecap, orient="surface", host="limb", symmetry="pair", hint={"u": .56, "theta": 90.}),
+]
+
+
 PARTS = [
     *_PARTS_1,
     *_PARTS_2,
@@ -1271,5 +1305,6 @@ PARTS = [
     *_PARTS_5,
     *_PARTS_6,
     *_PARTS_7,
+    *_PARTS_8,
 ]
 TRAITS = {}

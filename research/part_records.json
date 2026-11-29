@@ -3305,6 +3305,28 @@
       "revisions": [
         "chelate pincer spur doubled in length so the control shows; structure gate passed again."
       ]
+    },
+    "kneecap": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "passed",
+        "motion": "passed",
+        "likeness": "pending"
+      },
+      "note": "Split out of leg_plantigrade, whose sculpt carried a fixed kneecap, so a kneecap is optional and fitted per creature. Fit: mounted on the test humanoid's plantigrade legs at u .56, theta 90 (just below the knee on the shin), seated with its dome partly buried. Motion: rides with the shin through walk and run and stays over the front of the knee in side, front and three-quarter renders. Likeness not scored."
+    },
+    "leg_plantigrade": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Measured family from the original library.",
+      "revisions": [
+        "Kneecap removed from the sculpt; use the separate kneecap part.",
+        "Pre-existing structure finding: knee_bend_deg 0 + incline_deg 0 + bare_foot 0 together leave 9 open edges at the bare stump."
+      ]
     }
   }
 }

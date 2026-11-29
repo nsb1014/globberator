@@ -41,7 +41,7 @@ To inspect any part on its own, pass a small shape such as `{"part": "eye_camera
 
 ## The part library
 
-The library has 321 active families:
+The library has 322 active families:
 - 54 measured families, specified in [part_library.json](../globberator/data/part_library.json)
 - 16 complementary shapes, covering cloven hooves, horns, bat wings, turtle shells, trunks and more
 - the expanded families, grouped by body region in [globberator/parts/regional](../globberator/parts/regional)

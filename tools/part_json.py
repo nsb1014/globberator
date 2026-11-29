@@ -3,7 +3,8 @@
 python3 tools/part_json.py --write     refresh generated fields, keep authored ones
 python3 tools/part_json.py --check     list stale, missing or unwritten files
 python3 tools/part_json.py --unused    list controls a part's builder never reads
-python3 tools/part_json.py --import DIR  copy reviewed authored text (DIR/<id>.json) into the files
+python3 tools/part_json.py --import PATH copy reviewed authored text (a <id>.json file, or a folder of them)
+                                       into the part files; it replaces what those parts have
 """
 import json
 import argparse
@@ -85,7 +86,10 @@ def main():
             part_info.path(part.id).write_text(part_info.dump(info), encoding="utf-8")
         print(f"wrote {len(catalog.PARTS)} files to {part_info.FOLDER}")
     if a.source:
-        for file in sorted(Path(a.source).glob("*.json")):
+        # Import only what you pass: a reviewed file, or a folder of them. Re-importing an
+        # old folder would overwrite corrections made in the part files since.
+        source = Path(a.source)
+        for file in sorted(source.glob("*.json")) if source.is_dir() else [source]:
             problems = import_text(file)
             print(file.stem, "imported" if not problems else "SKIPPED: " + "; ".join(problems))
     if a.check:

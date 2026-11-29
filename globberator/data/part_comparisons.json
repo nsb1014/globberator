@@ -742,6 +742,14 @@
       ],
       "differs": "Dorsal and anal fin membranes continue around the very tip through a caudal sector, preserving continuous ray-supported edging across a tight reversal."
     },
+    "kneecap": {
+      "closest": [
+        "bulge",
+        "plate",
+        "supraorbital_ridge"
+      ],
+      "differs": "A rigid cap mounted on a limb segment just below a joint, so it rides with the lower segment and stays over the front of the bending joint; bulge, plate and brow ridges sit on the body or head."
+    },
     "lamellar_climbing_digit": {
       "closest": [
         "foot_grasping",

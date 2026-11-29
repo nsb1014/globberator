@@ -183,6 +183,19 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
   - A stub one-shot run of `globber.py` succeeds, and `qualify_parts.py` passes.
   - The installer was run into a scratch Blender user folder that contained a planted `polyforge` add-on. The old add-on was removed, `globberator` installed and enabled, it registered its operators and five panels, and `globberator.new()` created a recipe.
 
+### Phase 8: Remove the Godot runtime layer ✅
+
+- **Removed:** `godot/creature_motion.gd` (the in-engine IK controller), `globberator/runtime_motion.py`, `pf.py build --runtime-motion`, and `tests/godot/`. The Godot export-contact check duplicated `tests/blender/export_contact.py`.
+- **One-shot humanoid:** it now bakes its clips and exports an animated GLB plus a .blend, the same as the general creature path. It used to export a GLB with no clips and a `character.motion.json` file that only the Godot controller could use.
+- **Animator constants:** the hoofed-walk timing and `sample_lift`, which the animator borrowed from `runtime_motion.py`, moved into `animator.py`. Comments now name the glTF axis convention instead of Godot's.
+- **Docs:** they describe Globberator as a Blender add-on that exports standard assets usable by any engine.
+- **Verified:**
+  - The animation fingerprints (54 clips on 9 test rigs, 90 frames each) are identical before and after.
+  - The fast suite passes 3988/3988.
+  - The CLI snapshot differs only by the removed `--runtime-motion` flag.
+  - A stub one-shot run produces `character.glb` with one skin and 6 baked clips (idle, walk, run, roar, wave, hop), plus `character.blend`.
+  - All 4 Blender integration scripts pass.
+
 ## Decision log
 
 | # | Question | Decision |
@@ -197,3 +210,4 @@ The core code (about 12.4k lines outside the candidates) is in reasonable shape.
 | 8 | CI | **Deferred.** Leave it out for now. |
 | 9 | AI model | **No default model and no vendor in code or docs.** The loop talks to any model or harness through an adapter command (Phase 5b). |
 | 10 | Naming | **`ai/forge.py` is renamed `ai/globber.py`.** |
+| 11 | Godot | **Remove the Godot runtime layer.** Globberator is a Blender add-on that outputs standard assets; baked glTF works in Godot and elsewhere (Phase 8). |

@@ -18,7 +18,24 @@ import math
 
 from mathutils import Matrix, Vector
 
-from .runtime_motion import HOOFED_WALK, sample_lift
+# Walk timing for hoofed bipeds: cycle period (s), stance duty, stride, and swing
+# lift keys [phase, height, slope], plus pelvis and arm shaping.
+HOOFED_WALK = {"ground_relative": True, "period": 2.0, "duty": .69, "stride": .82,
+               "lift": [[0, 0, 0], [.24, .13, .24], [.43, .16, 0], [.72, .095, -.30], [1, 0, 0]],
+               "arm_sweep": .105, "pelvis_dip": .032, "pelvis_dip_delay": .045, "knee_reserve": .30,
+               "arm_clearance": .09, "arm_flex": .035}
+
+
+def sample_lift(keys, phase):
+    """Smooth swing height from [phase, height, slope] keys."""
+    for a, b in zip(keys, keys[1:]):
+        if phase <= b[0]:
+            width = b[0] - a[0]
+            t = (phase - a[0]) / width
+            blend = t * t * (3 - 2 * t)
+            return (a[1] + (b[1] - a[1]) * blend
+                    + width * t * (1 - t) * ((1 - t) * a[2] - t * b[2]))
+    return keys[-1][1]
 
 IDLE_LOOP = 6.0
 TAU = 2 * math.pi
@@ -135,7 +152,7 @@ def bend_correction(incoming, outgoing, minimum, maximum):
 
 
 def euler(x, y, z):
-    """Godot's default YXZ basis: Ry * Rx * Rz."""
+    """YXZ Euler basis: Ry * Rx * Rz."""
     return rot(UPV, y) @ rot(RIGHTV, x) @ rot(BACKV, z)
 
 

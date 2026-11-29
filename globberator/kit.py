@@ -6,7 +6,7 @@ each sculpt region is voxel-remeshed into one clay surface, smoothed and
 decimated. Thin parts (ears, fins, wings) are finished with subdivision
 surfaces instead, because a voxel remesh would perforate them.
 
-Coordinates use the Godot convention (+Y up, +Z forward); `to_blender`
+Coordinates use the glTF convention (+Y up, +Z forward); `to_blender`
 converts when meshes are created and the glTF exporter converts back.
 
 Every primitive call produces the same cage topology for any parameter value.
@@ -19,7 +19,7 @@ from mathutils import Vector, Matrix
 from scipy.interpolate import PchipInterpolator
 
 UP = Vector((0, 1, 0))
-BACK = Vector((0, 0, 1))      # Godot Vector3.BACK (+Z, creature forward)
+BACK = Vector((0, 0, 1))      # +Z, creature forward
 FORWARD = Vector((0, 0, -1))
 RIGHT = Vector((1, 0, 0))
 

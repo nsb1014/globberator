@@ -35,16 +35,6 @@ python3 -m unittest tests/ai/test_model_protocol.py    # no Blender, no model
 
 Checks the `globberator-model/1` request and reply handling against `tests/ai/stub_adapter.py`. It covers having no model configured, round trips, and adapter errors.
 
-## Godot runtime
-
-Needs Godot 4 on the path.
-
-```sh
-python3 tests/godot/make_fixtures.py -- out/runtime-fixtures
-godot --headless --path tests/godot --script runtime_motion.gd -- "$PWD/out/runtime-fixtures"
-godot --headless --script tests/godot/export_contact.gd -- "$PWD/out/asset/export/CREATURE.glb"
-```
-
 ## Development tools (not tests)
 
 These report or preview rather than pass or fail. They live in `tools/`.

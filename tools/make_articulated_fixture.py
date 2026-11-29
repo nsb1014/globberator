@@ -13,7 +13,7 @@ from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from globberator import baker, builder, export, kit, recipe, runtime_motion
+from globberator import baker, builder, export, kit, recipe
 
 
 class ArticulatedBuilder(builder.Builder):
@@ -79,7 +79,6 @@ def main():
     result = ArticulatedBuilder(recipe.load(args.recipe), args.limb).build()
     name = args.recipe.stem
     export.export(result, str(args.out / f"{name}.glb"), animated=False)
-    runtime_motion.save(result["rig"], args.out / f"{name}.motion.json")
     baker.bake_all(result["armature"], clips=["walk", "run", "wave"])
     export.export(result, str(args.out / f"{name}-motion.glb"))
 

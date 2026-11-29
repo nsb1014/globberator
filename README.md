@@ -49,7 +49,7 @@ The repository has no example creatures. Build each one from the part library an
 | `search`, `describe` | Find part families, and read their controls, placement rules and operations |
 | `part`, `attach`, `surface` | Inspect or extract one shape, attach it to a creature, locate a body landmark |
 | `review` | Render assembly review views and record acceptance. Building, animating and turntables require an accepted review. |
-| `build` | Export GLB, FBX, USDZ, OBJ or .blend, with optional runtime-motion bindings and contact report |
+| `build` | Export GLB, FBX, USDZ, OBJ or .blend with baked clips, and an optional contact report |
 | `render`, `animate`, `turntable`, `gallery` | Stills, clip videos, turntables, contact sheets |
 | `animations list`, `animations bake` | Select and bake animation-library motions for a completed creature |
 | `character` | Compile a classified humanoid brief into a rigged clay character |
@@ -62,7 +62,7 @@ The repository has no example creatures. Build each one from the part library an
 | --- | --- |
 | [Editor](docs/editor.md) | The Blender panels and the editing workflow |
 | [Recipes and parts](docs/recipes-and-parts.md) | The recipe format, placement, shapes, construction modes and the part library |
-| [Animation](docs/animation.md) | Procedural motion, baked clips, the animation library and the Godot runtime |
+| [Animation](docs/animation.md) | Procedural motion, baked clips and the animation library |
 | [AI loop](docs/ai-loop.md) | Image-to-creature fitting, one-shot characters and benchmarks |
 | [Architecture](docs/architecture.md) | How the pieces fit together, and the module map |
 | [Agent workflow](AGENTS.md) | Reference-driven builds with independent review |
@@ -76,10 +76,9 @@ The repository has no example creatures. Build each one from the part library an
 | `globberator/` | The Blender add-on: sculpt kit, parts, recipe, builder, animator, baker, export, render, UI, CLI |
 | `globberator/data/` | Read-only package data: the measured part spec and part comparisons |
 | `animation_library/` | Original pose sheets, decks and manifest for 15 body plans |
-| `godot/` | Runtime motion controller for Godot 4 |
 | `ai/` | Image-to-recipe loop, numeric fitting and benchmarks |
 | `library/` | Palette thumbnails and clay references for the parts |
-| `tests/` | Test suite, plain test rigs, and Blender and Godot integration scripts |
+| `tests/` | Test suite, plain test rigs, and Blender integration scripts |
 | `tools/` | Installer and development tools |
 | `research/` | The process for adding parts, with a worked example |
 | `app_template/` | Starts Blender as Globberator |

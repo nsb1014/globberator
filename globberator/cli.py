@@ -255,7 +255,7 @@ def require_review(a, recipe=None):
 
 def cmd_build(a):
     from . import baker
-    baked = not (a.no_anim or a.runtime_motion)
+    baked = not a.no_anim
     if baked:
         require_review(a)       # check the gate before the (slow) sculpted build
     reset()
@@ -279,12 +279,6 @@ def cmd_build(a):
         fmt = fmt.strip()
         if fmt:
             report["files"].append(export.export(res, os.path.join(a.out, "%s.%s" % (name, fmt)), fmt, animated=baked))
-    if a.runtime_motion:
-        from . import runtime_motion
-
-        motion_path = os.path.join(a.out, name + ".motion.json")
-        runtime_motion.save(res["rig"], motion_path)
-        report["files"].append(motion_path)
     R.save(res["recipe"], os.path.join(a.out, name + ".recipe.json"))
     report["seconds"] = round(time.time() - t, 1)
     json.dump(report, open(os.path.join(a.out, name + ".report.json"), "w"), indent=2)
@@ -610,7 +604,6 @@ def _build_commands(sub):
     s.add_argument("--formats", default="glb,blend")
     s.add_argument("--no-anim", action="store_true")
     s.add_argument("--preview", action="store_true")
-    s.add_argument("--runtime-motion", action="store_true", help="export rig and runtime IK bindings without baked clips")
 
     s = sub.add_parser("character", help="compile a classified creature into neutral-clay assets")
     s.add_argument("brief")

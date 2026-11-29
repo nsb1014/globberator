@@ -1,9 +1,6 @@
 # Animation
 
-Every creature animates procedurally from its rig. There are three ways to use the motion:
-- baked Blender actions in the export
-- clips selected from the animation library
-- runtime bindings for Godot
+Every creature animates procedurally from its rig, and the motion is baked into standard animation clips. Exported GLB files carry a skinned mesh and its clips, so they import directly into game engines and tools that read glTF. You can also select clips from the animation library for a finished creature.
 
 ## Procedural motion
 
@@ -51,19 +48,3 @@ python3 pf.py animations bake CREATURE.blend --review REVIEW.json --entry hoofed
 - **Statuses:** `ready` entries have a native clip the rig supports. `reference_only` entries are pose guides for authoring new clips. `incompatible` and `unavailable` entries explain what is missing.
 - **Bake report:** the bake writes a new GLB and a report with contact and deformation findings. If a finding needs review, the export is held until you rerun with `--accept-review`.
 - **Open runtime gaps:** listed in the [checklist](../animation_library/CHECKLIST.md).
-
-## Runtime motion in Godot
-
-```sh
-python3 pf.py build RECIPE --review REVIEW.json --runtime-motion --formats glb --out DIR
-```
-
-This writes a rigged GLB with no baked clips, plus a motion JSON file. The JSON's `poses` section describes ground-relative steps, lift and stride scaled by leg length, a limb-relative reach pose, and spring settings. Its `limbs` and `parts` sections bind named joints to roles.
-
-Add [creature_motion.gd](../godot/creature_motion.gd) below the imported `Skeleton3D` and call `configure()` with the parsed motion JSON:
-- **Travel:** call `drive("walk", forward_speed)` or `drive("run", forward_speed)` with the speed of the actor that owns movement. The modifier groups legs by length, holds stance targets in world space and solves the chains.
-- **Uneven ground:** set `ground_at` to a callable that returns the ground height at a world position.
-- **Reaching and hinged parts:** call `reach(limb_id, world_target)` for a grasper, or `set_part_amount(part_id, amount)` for a hinged part. Uncontrolled chains get spring motion.
-- **Rebuilt assets:** call `configure()` again if you replace the imported asset with a rebuilt version.
-
-The integration checks are in [tests/README.md](../tests/README.md#godot-runtime).

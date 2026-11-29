@@ -7,7 +7,7 @@ import tempfile
 
 from mathutils import Vector
 
-from . import animator, baker, builder, catalog, export, recipe, render, runtime_motion
+from . import animator, baker, builder, catalog, export, recipe, render
 from .character_brief import validate
 from .spine import Spine
 
@@ -230,7 +230,7 @@ def _placement(feature, part, shape):
     return item
 
 
-def _verify_glb(path, expected=None, clips=()):
+def _verify_glb(path, clips=()):
     with path.open("rb") as f:
         magic, version, length = struct.unpack("<4sII", f.read(12))
         size, kind = struct.unpack("<I4s", f.read(8))
@@ -239,11 +239,6 @@ def _verify_glb(path, expected=None, clips=()):
         manifest = json.loads(f.read(size))
     if not manifest.get("meshes") or not manifest.get("skins"):
         raise ValueError("character GLB is missing a mesh or skin")
-    if expected is not None:
-        names = {node.get("name") for node in manifest.get("nodes", [])}
-        joints = {joint for limb in expected["limbs"] for joint in limb["joints"]} | set(expected["spine"])
-        if not joints <= names:
-            raise ValueError("character GLB is missing runtime joints")
     animations = {clip.get("name") for clip in manifest.get("animations", [])}
     if animations != set(clips):
         raise ValueError(f"character GLB has clips {sorted(animations)}, expected {sorted(clips)}")
@@ -275,37 +270,29 @@ def build(brief, out):
             or not report["triangles"]
             or any(not all(math.isfinite(v) for v in vertex.co) for obj in objects for vertex in obj.data.vertices)):
         raise ValueError(f"character geometry or rig validation failed: {report}")
-    bindings = runtime_motion.manifest(result["rig"]) if legacy else None
     if legacy:
-        clips = {}
+        names, missing = animator.available_clips(result["rig"]), []
     else:
         names, missing = _creature_clips(result["rig"], brief["locomotion"])
-        travel = {}
-        clips = baker.bake_all(result["armature"], clips=names, travel=travel)
+    travel = {}
+    clips = baker.bake_all(result["armature"], clips=names, travel=travel)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
         glb = stage / "character.glb"
-        export.export(result, str(glb), "glb", animated=not legacy)
-        _verify_glb(glb, bindings, clips)
+        export.export(result, str(glb), "glb", animated=True)
+        _verify_glb(glb, clips)
         recipe.save(source, stage / "recipe.json")
         camera = render.setup("workbench", 512)
         render.clay_camera(camera, objects, 30, 11)
         render.render(str(stage / "preview.png"))
-        files = ["character.glb", "recipe.json", "preview.png"]
-        if legacy:
-            recipe.save(bindings, stage / "character.motion.json")
-            files.append("character.motion.json")
-        else:
-            export.export(result, str(stage / "character.blend"), "blend")
-            files.append("character.blend")
+        export.export(result, str(stage / "character.blend"), "blend")
+        files = ["character.glb", "character.blend", "recipe.json", "preview.png"]
         for name in files:
             (stage / name).replace(out / name)
-    result = {"files": files, "validation": report, "visual_review": "not_performed"}
-    if legacy:
-        result["runtime_motion"] = "character.motion.json"
-    else:
-        result.update(clips=clips, root_travel=travel, features=choices, uncertainties=brief["uncertainties"],
-                      unresolved_clips=missing)
+    result = {"files": files, "validation": report, "visual_review": "not_performed",
+              "clips": clips, "root_travel": travel}
+    if not legacy:
+        result.update(features=choices, uncertainties=brief["uncertainties"], unresolved_clips=missing)
     return result

@@ -42,9 +42,9 @@ PF_BLENDER=blender python3 ai/globber.py reference.png --one-shot --out out/char
 A pipeline that has already classified the image can pass `--brief brief.json` and skip the model call. The format is defined in [character_brief.py](../globberator/character_brief.py). `pf.py character BRIEF.json --out DIR` runs the same compiler directly.
 
 The compiler handles proportions, paired limbs, face, hair, footwear and rigging. It writes:
-- `character.glb`: neutral clay with skin weights, and no baked clips
-- `character.motion.json`: role bindings and pose rules for the runtime controller
-- `recipe.json`, `preview.png`, the classification and `report.json`
+- `character.glb`: neutral clay with skin weights and baked clips
+- `character.blend`: the editable Blender file
+- `recipe.json`, `preview.png`, the classification and `report.json`, which lists the clips and root travel
 
 Changing the head fraction recomputes the body proportions and attachment positions. The recipe's `scale` controls resize joint chains together with their hands or footwear.
 

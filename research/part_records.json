@@ -1,0 +1,3292 @@
+{
+  "about": "Development records for the expanded families, restored from the research backlog and qualification ledger with source links removed. The tool never reads this file. gates_at_promotion shows which checks each part had passed when every part was promoted to active; fit_test says how to run the fit check for parts that never had it.",
+  "target_families": 300,
+  "groups": [
+    {
+      "id": "terrestrial_mammals",
+      "label": "Terrestrial, arboreal and semiaquatic mammals",
+      "gap": "The baseline concentrates on digitigrade carnivorans and an ape.",
+      "next_sources": "Compare monotreme feet, xenarthran armor, ungulate feet and digging specialists with scale-bearing museum views."
+    },
+    {
+      "id": "flying_mammals",
+      "label": "Bats",
+      "gap": "The complementary membrane-wing family has no underlying bat species record in the original research.",
+      "next_sources": "Compare wing, thumb, tail membrane and nose-leaf landmarks across families with spread and folded specimen views."
+    },
+    {
+      "id": "marine_mammals",
+      "label": "Cetaceans, pinnipeds and sirenians",
+      "gap": "The original species census has no marine mammals.",
+      "next_sources": "Compare fluke, flipper, blowhole, baleen and muzzle architectures across these groups."
+    },
+    {
+      "id": "birds",
+      "label": "Birds",
+      "gap": "The legacy bird model rests on a raptor. Bill, foot and wing diversity is poorly sampled.",
+      "next_sources": "Use museum specimen views and feeding studies of shorebirds, waterfowl, penguins, parrots, pelicans and nectar feeders."
+    },
+    {
+      "id": "reptiles",
+      "label": "Reptiles",
+      "gap": "The original reptile evidence is one iguana. Snake, crocodilian, gecko and turtle mechanics lack numeric source rows.",
+      "next_sources": "Capture gecko toe underside, turtle shell profile, crocodilian jaw articulation and snake scale or jaw landmarks."
+    },
+    {
+      "id": "amphibians",
+      "label": "Amphibians",
+      "gap": "The frog baseline excludes salamanders and caecilians.",
+      "next_sources": "Find larval-to-adult gill views, toe-pad structures, and limbless head morphology in specimen collections."
+    },
+    {
+      "id": "cartilaginous_fish",
+      "label": "Sharks, rays and chimaeras",
+      "gap": "One shark dominates the legacy description of fins and gill openings.",
+      "next_sources": "Document ray pectoral continuity and cephalic lobes, sawfish rostra and chimaera fin and face morphology."
+    },
+    {
+      "id": "bony_fish",
+      "label": "Ray-finned and lobe-finned fishes",
+      "gap": "The original fish sample contains no bony fish.",
+      "next_sources": "Sample caudal alternatives, opercula, hinged hyoids, suction attachments, lures and benthic fin supports."
+    },
+    {
+      "id": "insects",
+      "label": "Insects",
+      "gap": "The beetle supplies most legacy insect features.",
+      "next_sources": "Compare dorsal and ventral wing, mouthpart, leg and ovipositor structures across contrasting orders and life stages."
+    },
+    {
+      "id": "crustaceans",
+      "label": "Crustaceans",
+      "gap": "The legacy crab has no published comparison against swimmers, filter feeders or non-chelate grasping limbs.",
+      "next_sources": "Measure separated swimmerets, tail fans, raptorial appendages, barnacle cirri and scraper mouthparts."
+    },
+    {
+      "id": "other_arthropods",
+      "label": "Arachnids, horseshoe crabs, myriapods and sea spiders",
+      "gap": "Original evidence covers one scorpion only.",
+      "next_sources": "Gather reference views of spider pedipalps and spinnerets, book gills, ovigers and anterior centipede limb modifications."
+    },
+    {
+      "id": "molluscs",
+      "label": "Molluscs",
+      "gap": "The legacy octopus does not cover shelled cephalopods, walking or crawling molluscs, hinged shells, or gilled mantle openings.",
+      "next_sources": "Capture gastropod opercula, bivalve valves and hinges, segmented chiton plates and nautilus shell-to-hood contact."
+    },
+    {
+      "id": "echinoderms",
+      "label": "Echinoderms",
+      "gap": "The original project has no echinoderm source rows.",
+      "next_sources": "Compare oral and aboral views of sea stars, brittle stars, urchins, crinoids and sea cucumbers."
+    },
+    {
+      "id": "cnidarians",
+      "label": "Cnidarians and ctenophores",
+      "gap": "The legacy census has a single scyphozoan and no attached or branching body plans.",
+      "next_sources": "Record marginal appendage patterns, comb rows and colonial modules using licensing-verified microscopy or drawings."
+    },
+    {
+      "id": "worms",
+      "label": "Annelids, nemerteans, flatworms and allied worm forms",
+      "gap": "Existing records cover one earthworm.",
+      "next_sources": "Find scale-bearing views for parapodia, chaeta arrangements, sucker discs, branchial crowns and eversible structures."
+    },
+    {
+      "id": "other_invertebrates",
+      "label": "Other invertebrate body plans",
+      "gap": "Sponges, bryozoans, tunicates and several other visible structural groups are unrepresented in the legacy data.",
+      "next_sources": "Sample specimen scans or anatomy diagrams for siphon pairs, skeletal fans, lophophores and colony-to-module joints."
+    },
+    {
+      "id": "jawless_fish",
+      "label": "Lampreys and hagfish",
+      "gap": "Jawless attachment and feeding structures are distinct from paired jaws and gill covers.",
+      "next_sources": "Use oral-disc views and resting versus attached profiles for living jawless fish."
+    }
+  ],
+  "parts": {
+    "ambulacral_tube_feet": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Same live taxon side macro of loaded and withdrawn feet is needed to score actual stroke and pad height. Deployed mesh fits a groove fixture. A working retraction or contact sequence is pending."
+    },
+    "anglerfish_esca_on_illicium": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Confirm origin and lure profile using a labeled specimen and deployed video."
+    },
+    "annelid_terminal_holdfast_discs": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The two different ventral discs mount at the body ends. A measured crawling cycle with alternating planted anchors and release is open."
+    },
+    "annular_suction_mouth": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Attachment and feeding",
+      "reference_animal": "Sea lamprey (Petromyzon marinus)",
+      "model_scope": "One annular oral disc with coarse tooth fields and the central opening.",
+      "fit_test": "Ventral snout ring against flat and curved contact plates. Check that the lip seats continuously and that the oral opening and tooth fields stay inside the seal.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Tooth sectors and rim papillae are coarse approximations. The head-side depth is inferred and suction mechanics remain untested."
+    },
+    "antenniform_feeling_leg": {
+      "workstream": "arthropods",
+      "function": "Tactile exploration",
+      "reference_animal": "Tailless whip scorpion (Phrynus marginemaculatus)",
+      "model_scope": "One serial tactile foreleg with proximal leg geometry and a coarsely articulated distal chain.",
+      "fit_test": "Reuse a lateral prosoma socket and walking-leg envelopes. Check sweeps along the substrate without intersection during a change in height.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Tarsal segments are shown at reduced count. Depth, sweep and the tiny free tip are authored approximations. No measured living leg motion is claimed."
+    },
+    "anuran_terminal_adhesive_pads": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Five separate pad outlines are readable on the fixture. Loaded pad contact, peel and release cannot be scored without a substrate."
+    },
+    "asteroid_pedicellaria": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Species-specific jaw micrographs resolving crossed articulation and scale are needed, plus a motion clearance check for opening and closing."
+    },
+    "asymmetric_shell_holdfast": {
+      "workstream": "arthropods",
+      "function": "Anchoring within a borrowed shell",
+      "reference_animal": "Common hermit crab (Pagurus bernhardus)",
+      "model_scope": "Terminal abdominal stub and asymmetric uropods with coarse distal rasp pads.",
+      "fit_test": "Reuse a compliant terminal abdomen mount and a helical cavity insert. Check holdfast contact and free withdrawal across two shell sizes.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Gross lateral asymmetry is supported by the drawings and text. The texture pattern, detailed pad thickness, and contact under load on a shell columella are inferred."
+    },
+    "avian_swim_flipper": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Shoulders retained contact at four reimported swim frames. Foil section, sweep and flex still need a scaled underwater sequence."
+    },
+    "barbed_caudal_sting": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Tail defense",
+      "reference_animal": "Southern stingray (Hypanus americanus)",
+      "model_scope": "One sting section with a buried longitudinal root and serrated margins, plus a coarse sheath only where visible.",
+      "fit_test": "A flexible tail segment bending under the attachment. Check that the root stays seated and both free margins clear the tail.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Relief is stylized at coarse scale. Edge counts, contact with a bending tail, and tissue detail remain unverified."
+    },
+    "bark_bracing_rectrix_pair": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Bracing below the feet during vertical climbing",
+      "reference_animal": "Pileated woodpecker (Dryocopus pileatus)",
+      "model_scope": "Rectrix root, central support pair and immediately adjacent feather margins.",
+      "fit_test": "Use a movable rump block and rough vertical plane. Check two stable tail-tip contacts through the braced pose and clean release.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Comparative shaft data explains the geometry. Pileated rectrix widths and relative tip projection remain inferred without a spread specimen. Actual bending stiffness, bark pressure and contact remain pending."
+    },
+    "barrel_osculum_funnel": {
+      "workstream": "other_invertebrates",
+      "function": "Excurrent water release",
+      "reference_animal": "Giant barrel sponge (Xestospongia muta)",
+      "model_scope": "A rim and short external wall funnel with a visible recess.",
+      "fit_test": "Attach to a thick wall cylinder and inspect lip seating and cavity continuity at two wall thicknesses.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The collar is an open model sector; the deep chamber, microbial structures and rest of the sponge are excluded. Wall corrugation and thickness are inferred. Measured profile alignment remains pending."
+    },
+    "basal_pedal_attachment_disc": {
+      "workstream": "other_invertebrates",
+      "function": "Adhesion by the column base",
+      "reference_animal": "Frilled anemone (Metridium senile)",
+      "model_scope": "One column-to-disc transition with a flexible outer flange.",
+      "fit_test": "Use a soft column mount and planar and stepped substrates to check spread contact and local edge lift.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The model uses a localized lift parameter to vary the free edge. Basal contact face microstructure and adhesion are out of scope. A matched loaded edge-lift pose remains open."
+    },
+    "bat_noseleaf": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Measure the blade and base separately in front and side for two phyllostomid taxa."
+    },
+    "bifid_proboscis_gutter": {
+      "workstream": "other_invertebrates",
+      "function": "Surface deposit gathering",
+      "reference_animal": "Green spoon worm (Bonellia viridis)",
+      "model_scope": "The distal fork and a length of the main gutter-bearing ribbon.",
+      "fit_test": "Use a head-ring mount and sediment plane to assess lobe contact and whether both groove branches remain open in a bent pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The model depicts exterior shape and grooves only. Groove depths and outstretched live pose are inferred from preserved images and descriptions. The local substrate contact path is untested."
+    },
+    "bilateral_mystacial_pads": {
+      "workstream": "game_pets",
+      "function": "Species recognition",
+      "reference_animal": "Felis catus",
+      "model_scope": "A shallow continuous surface with paired lobe relief and simplified visible follicle dimples. Separate whiskers can be placed on top.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "passed",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Exact follicle count, concealed lower pad contours and fur compression are undetermined. The photographs do not provide calibrated profile depth or active whisking movement."
+    },
+    "bill_edge_filter": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Filter feeding",
+      "reference_animal": "Chilean flamingo (Phoenicopterus chilensis)",
+      "model_scope": "One paired upper and lower bill-edge assembly with visible coarse lamellae.",
+      "fit_test": "Reuse a small jaw hinge and opposing bill edges. Check comb orientation and inter-row clearance through the intended opening.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Coarse repeated units exaggerate relief and omit deep submarginal fields. Material, filtration and live gait are not simulated. Near-closed interference still needs checking."
+    },
+    "bill_supported_hollow_casque": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Cranial display",
+      "reference_animal": "Great hornbill (Buceros bicornis)",
+      "model_scope": "One dorsal casque shell with basal border and cavity.",
+      "fit_test": "A forehead and upper bill saddle joined by a short facial patch. Verify the broad seat, free lip clearance and cavity wall thickness.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Interior wall and density are inferred from the structure class. An open underside serves the swappable fixture. The biological air volume is not simulated."
+    },
+    "bipectinate_sensory_antenna": {
+      "workstream": "arthropods",
+      "function": "Airborne chemical sensing",
+      "reference_animal": "Silkworm moth (Bombyx mori)",
+      "model_scope": "One antennal stalk and flagellum with paired macroscopic rami.",
+      "fit_test": "Reuse a head antenna socket and opposing antenna proxy. Check clearances through basal swivel and at different ramus spreads.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The authored approximate basket angle and branch count are not measured from the WT-M projection. No individual sensilla or internal segments are modeled."
+    },
+    "biramous_chaetal_parapodium": {
+      "workstream": "other_invertebrates",
+      "function": "Segmental crawling and paddling",
+      "reference_animal": "King ragworm (Alitta virens)",
+      "model_scope": "One paired-ramus mount and coarse chaetal fans with visible root spacing.",
+      "fit_test": "Use a short annelid trunk section and adjacent parapodium proxy to check ramus spacing and sweep clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Depth of the two fleshy branches, bristle-count simplification and fitted orientation are inferred. Internal aciculae are excluded. Same-specimen three-quarter outline and live loaded locomotor sweep remain open."
+    },
+    "bovine_four_quarter_udder": {
+      "workstream": "game_farm",
+      "function": "Species recognition",
+      "reference_animal": "Bos taurus",
+      "model_scope": "One fused gland body with a recessed midline and each teat fused into its ventral base.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Match calibrated side and rear views of one cow to resolve the upper attachment shape, fore/hind quarter proportions and effects of lactation or breed. Hind legs and fore udder continuity are partly obscured in the current views."
+    },
+    "burrowing_forefoot": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Digging",
+      "reference_animal": "Eastern mole (Scalopus aquaticus)",
+      "model_scope": "One forefoot with the broadened palm, medial support and digit row.",
+      "fit_test": "Reuse a wrist mount and a planar substrate. Check orientation and free digit clearance in representative compacting and scratching poses.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The article text supports the macroscopic anatomy. Direct image comparison of the supplementary video and independently measured claw-to-palm ratios are pending. The pose control is roll at the local attachment. Coordinated shoulder and wrist kinematics are outside this mesh."
+    },
+    "byssal_tether_fan": {
+      "workstream": "other_invertebrates",
+      "function": "Substrate anchorage",
+      "reference_animal": "Blue mussel (Mytilus edulis)",
+      "model_scope": "A root bundle, a small fan of discrete tethers and one plaque per tether.",
+      "fit_test": "Fit the fan through an adjustable valve notch and seat plaques on stepped substrate faces with slack and taut configurations.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The tether fan uses 19 representative exterior tethers. It omits byssal fabrication, chemistry and internal attachments. Slack and spread are synthetic controls. Contact properties and tissue proportions are unverified."
+    },
+    "centipede_forcipules": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Exact S. gigantea joint locations, hidden articulation shape, lateral profile and bilateral clearance in a closure sequence remain unresolved."
+    },
+    "ceratal_field": {
+      "workstream": "other_invertebrates",
+      "function": "Exposed respiratory surface",
+      "reference_animal": "Opalescent nudibranch (Hermissenda opalescens)",
+      "model_scope": "One repeatable lateral sector with discrete papilla roots and tapered papillae.",
+      "fit_test": "Use a curved body strip with adjustable root spacing and check silhouette, host contact and clearance between rows.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The modeled field uses two representative fascicles, with individual positions and angles inferred. Texture, coloration and internal features are omitted. The distinction from repeated generic tentacles is the graded multirow seat on one local body flank. If an existing field placement mechanism yields the same result, this draft can merge."
+    },
+    "cervical_rib_hood": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Defensive display",
+      "reference_animal": "Spectacled cobra (Naja naja)",
+      "model_scope": "One cervical hood panel assembly with paired ribs.",
+      "fit_test": "Use a short flexible neck sleeve and check folded edge overlap and open clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Local +Y follows the upright neck. The regular sleeve and pose slider are modeling approximations. Actual rib timing, thickness, rotation and collar-to-neck fit remain unverified."
+    },
+    "chicken_paired_wattles": {
+      "workstream": "game_farm",
+      "function": "Species recognition",
+      "reference_animal": "Gallus gallus domesticus",
+      "model_scope": "Two mirrored continuous lenticular lobes with paired upper seats and independent distal margins. Drop and splay are static shape controls.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Acquire a straight-on specimen view with both root lines and a calibrated side view. Jaw-open behavior, gravity-driven asymmetry and thickness are inferred."
+    },
+    "chicken_single_comb": {
+      "workstream": "game_farm",
+      "function": "Species recognition",
+      "reference_animal": "Gallus gallus domesticus",
+      "model_scope": "One crown-seat mesh, caliper-like skin thickness, and a height/cant variation for the free portion.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Measure comb crest and seat in independent orthogonal views of one specified breed. Thickness, small surface bumps and natural flop during movement are unverified."
+    },
+    "chiton_pedal_sole": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Fig. 2A supports projected size and external boundaries on a preserved specimen. Live soft-tissue compression, longitudinal profile and mantle/foot integration are unresolved."
+    },
+    "chiton_valved_dorsum": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The curled comparison uses an inferred constant-curvature body. Measured curl angles, hard-shell contact and preservation of overlap at the lateral skirts need bend-state specimen matching."
+    },
+    "closing_ventral_brood_folds": {
+      "workstream": "aquatic_vertebrates",
+      "function": "External egg enclosure",
+      "reference_animal": "Broadnosed pipefish (Syngnathus typhle)",
+      "model_scope": "One paired brood enclosure with seam edges and a shallow internal cavity.",
+      "fit_test": "A narrow ventral trunk saddle with an interchangeable clutch volume. Check closure, fold clearance, and an empty pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Per-embryo compartments and mucosal tissue are omitted. Exact flap thickness and the loaded-to-empty motion are inferred."
+    },
+    "clubbed_halter_balance_organ": {
+      "workstream": "arthropods",
+      "function": "Flight sensing",
+      "reference_animal": "Housefly (Musca domestica)",
+      "model_scope": "One stalk, terminal knob and basal bulb with its local hinge.",
+      "fit_test": "Reuse a thorax patch with forewing root and calypter proxies. Sweep the club and check nearby clearances.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Default rod/club dimensions and travel are inferred. The Musca macro obscures the root and does not support a measured range."
+    },
+    "clustered_articulated_spinnerets": {
+      "workstream": "arthropods",
+      "function": "Silk placement",
+      "reference_animal": "Golden silk orb-weaver (Trichonephila clavipes)",
+      "model_scope": "Posterior abdominal patch and visible spinneret segments, without individual spigots.",
+      "fit_test": "Reuse a tapered abdomen fixture and a small silk target proxy. Check joint clearance and convergence of the spinneret tips.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Topological arrangement is supported. Coarse hinges, working orientation, unoccluded side profiles and exact scale are inferred. Individual silk spigots are omitted."
+    },
+    "coiling_siphoning_proboscis": {
+      "workstream": "arthropods",
+      "function": "Liquid feeding",
+      "reference_animal": "Monarch butterfly (Danaus plexippus)",
+      "model_scope": "One joined flexible tube, its visible seam and paired proximal roots.",
+      "fit_test": "Reuse a head-front patch with labial palp proxies. Check coil nesting and clearance as it unrolls toward a flat feeding surface.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Paired external seam is coarse. The model preserves approximately the centerline length through authored poses. Hidden contact surfaces and natural curvature progression were not measured."
+    },
+    "compound_ventral_suction_disc": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Substrate adhesion",
+      "reference_animal": "Northern clingfish (Gobiesox maeandricus)",
+      "model_scope": "One ventral disc rim, its supported anterior and posterior regions, and coarse papilla fields.",
+      "fit_test": "A short belly saddle over a transparent plane and a convex cobble, with rim contact and release checked separately.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Papilla density and crown relief are simplified. Released rim and pressure response are inferred."
+    },
+    "contractile_defense_skirt": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Closing ventral gaps when a body curls",
+      "reference_animal": "European hedgehog (Erinaceus europaeus)",
+      "model_scope": "One circumferential soft-tissue skirt and its transition to a low-resolution spine-bearing surface.",
+      "fit_test": "Use a domed torso and small ventral clearance proxies. Check that the rim rolls inward, closes around the underside and leaves a persistent seam.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The diagram supports the perimeter musculature. External lip variation and rate of closure remain uncalibrated. The geometry excludes the head and limbs. A tuck sequence and pressure fixture remain pending."
+    },
+    "covert_train_elevation": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Raising a dorsal display while supporting it with the true tail",
+      "reference_animal": "Indian peafowl (Pavo cristatus)",
+      "model_scope": "One dorsal covert fan above a separate rectrix support plane and both root tiers.",
+      "fit_test": "Use two roots on a rump block. Check the visible support overlap when elevated and ensure margin clearance when the train lowers.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The modeled feather number is a coarse proxy. The source contains mature and immature displays with many more visible feathers. The clay model includes terminal width, without iridescence or color-pattern eyespots. Tail root contact and feather-on-feather mechanics require a local body fixture and related pose references."
+    },
+    "crinoid_pinnulate_arm": {
+      "workstream": "other_invertebrates",
+      "function": "Suspension feeding and particle transport",
+      "reference_animal": "Rosy feather star (Antedon bifida)",
+      "model_scope": "A repeatable articulated arm section with several pinnules and coarse visible grooves.",
+      "fit_test": "Use an arm-base hinge and neighboring arm proxy to check joint bending and pinnule spacing at two segment sizes.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The draft is an arm sector, with approximate size and groove width. Pinnule joints, individual tube feet and tissue-layer detail are simplified or omitted. The bend control approximates gross curl without skeletal joint constraints."
+    },
+    "crossed_bill_tips": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Prying open cone scales",
+      "reference_animal": "Red crossbill (Loxia curvirostra)",
+      "model_scope": "Opposing bill tips with uninterrupted seats into the basal bill and lateral contact faces.",
+      "fit_test": "Jaw hinge with limited lateral deflection and a wedge proxy. Check crossed clearance and a supported levering contact without tip collision.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Crossing side is baked into the modeled individual. Tip overlap, lower hinge excursion, and hidden palate surface are estimates."
+    },
+    "crustacean_swimmerets": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The phase control gives illustrative phase snapshots. Relative phases, vane deformation, setal fringe and host/neighbor clearance throughout the real power and recovery cycles need reference tracking."
+    },
+    "crustacean_tail_fan": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Available taxonomic plates show dissected or single spread poses. Resting and deployed uropod rotation arcs, setal width, and pivot clearances could not be calibrated."
+    },
+    "ctenophore_comb_tracks": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Need same-specimen adult apical and both bilateral views, and quantitative microscopy for plate spacing, row divergence and pairing."
+    },
+    "ctenophore_oral_lobes": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Need paired lateral and oral views of the same adult with free lobe edges and width of attachment seen."
+    },
+    "cubomedusan_tentacle_pedalium": {
+      "workstream": "other_invertebrates",
+      "function": "Load transfer at a tentacle root",
+      "reference_animal": "Four-handed box jellyfish (Chiropsalmus quadrumanus)",
+      "model_scope": "One pedaliar blade with its bell seat and branching tentacle seats.",
+      "fit_test": "Use a corner of a square bell and short tentacle stubs to check seated alignment and clearance during corner flex.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The draft stops at the seven seat ends. Full tentacles are outside scope. Internal structures and curvature in loaded poses are unresolved. Cross-sectional thickness and depth of the attachment inset are inferred."
+    },
+    "dendritic_oral_collecting_tentacle": {
+      "workstream": "other_invertebrates",
+      "function": "Particle collection and delivery to the mouth",
+      "reference_animal": "Orange-footed sea cucumber (Cucumaria frondosa)",
+      "model_scope": "One complete branch tree, supple stalk and oral-ring root.",
+      "fit_test": "Use a ring around a mouth opening, add adjacent stems and check folded branch clearance through the mouth rim.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Branch count and distribution are inferred from the silhouette of a whole crown. Folded fronds are supported by a pose control but not a recorded insertion sequence. Cilia and mucus are outside the geometry."
+    },
+    "deployable_feather_crown": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Threat and social display",
+      "reference_animal": "Sulphur-crested cockatoo (Cacatua galerita)",
+      "model_scope": "One dorsal crown row with visible primary crest feathers and local root pivots.",
+      "fit_test": "Skull crown patch with short cover feathers. Check overlap in both extreme poses and clearance over the forehead.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Actual feather count, basal quill positions and fully folded profile are inferred from limited views. The deployment control morphs authored feathers and does not bind them to an animated rig."
+    },
+    "deployable_ray_fan_wing": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Gliding lift",
+      "reference_animal": "Atlantic flyingfish (Cheilopogon melanurus)",
+      "model_scope": "One ray-and-membrane pectoral fan with a shoulder seat and spread control.",
+      "fit_test": "A curved flank strip with a reference pelvic-fin marker. Check the stored profile, full fan opening and clearance to the neighboring fin.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Ray branching, gliding camber and exact spread angle are inferred. The draft does not include neighboring pelvic fins."
+    },
+    "deployable_water_carrying_feather": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Holding water in abdominal plumage",
+      "reference_animal": "Namaqua sandgrouse (Pterocles namaqua)",
+      "model_scope": "A short shaft and an enlarged repeatable patch of adjacent inner and outer barbs.",
+      "fit_test": "Use a shaft clamp and dry and wet target envelope gauges. Check geometry change and preservation of a measurable open volume between filaments.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The mesh is an enlarged explanatory slice with sampled barbs. It has no inferred material properties or fluid model. The relative dimensions and wet-state geometry need matched microscope image registration. The dry and wet controls are static shape endpoints. Surface tension and water capacity were not evaluated."
+    },
+    "detached_pectoral_walking_rays": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Substrate walking",
+      "reference_animal": "Northern sea robin (Prionotus carolinus)",
+      "model_scope": "A pectoral root with a proxy fin web and the independent lower walking rays.",
+      "fit_test": "An inclined sediment plane and a lateral girdle plate. Test alternating ray contacts while keeping the main web free of the surface.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The main web is a local proxy. Distal taste papillae and contact-scale kinematics are omitted."
+    },
+    "distal_bill_flexure": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Probing and tip pickup",
+      "reference_animal": "Common snipe (Gallinago gallinago)",
+      "model_scope": "Upper bill with a local flex zone and opposing lower tip.",
+      "fit_test": "Rigid basal bill and lower jaw on a probe channel. Measure local tip opening, heel alignment and substrate channel clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The photograph documents one position. Neutral profile, cross sections and in-substrate clearance are inferred. Runtime motion and specimen-relative fit remain pending."
+    },
+    "distal_tentacle_club": {
+      "workstream": "other_invertebrates",
+      "function": "Prey capture",
+      "reference_animal": "European squid (Loligo vulgaris)",
+      "model_scope": "One stalk-to-club transition, the distal club and representative sucker seats.",
+      "fit_test": "Seat the stalk on an oral-ring sector and check club orientation, reach and clearance against two adjacent arm stubs.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Section depths and absolute dimensions are inferred. Species-matched oral and edge views and a local prey-capture pose remain open. Four rows show representative cups. Fine teeth, protective membranes and trabeculae are out of scope."
+    },
+    "dorsal_brood_cell_patch": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Brood retention",
+      "reference_animal": "Surinam toad (Pipa pipa)",
+      "model_scope": "A reusable skin patch with rounded brood-cell recesses only.",
+      "fit_test": "Use two dorsal curvatures and verify cell edges stay open without cutting through the host.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Cavity depth is design-inferred. Host curvature fit and mature empty-cell landmarks need independent review."
+    },
+    "dragon_cheek_frill": {
+      "workstream": "game_fantasy",
+      "function": "Species recognition",
+      "reference_animal": "Dragon design, with frill-necked lizard membrane folds as the construction reference",
+      "model_scope": "One small swept cheek membrane with radial relief and a single fleshy root.",
+      "fit_test": "Use a mirrored convex cheek seat. Check the inward edge and free swept membrane at compact and spread settings.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Cheek mounting, four fantasy support ridges and three scallops are design choices. Spread is a shape control. Host clearance, driven motion and calibrated design likeness remain pending."
+    },
+    "echinoid_oral_teeth": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "A same-taxon paired oral macro with opening and closing states is needed to resolve exposed tooth proportions and constrain a runtime closure."
+    },
+    "elongate_lagomorph_hindfoot": {
+      "workstream": "game_pets",
+      "function": "Species recognition",
+      "reference_animal": "Oryctolagus cuniculus",
+      "model_scope": "One closed skin from ankle cuff through the metatarsus to four contiguous toes with shallow commissures. Claws and plantar fur are omitted from the clay part.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "passed",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The skeletal views support segment proportions and toe count. True soft-tissue cross-sections, interdigital depths, sole shape under load and toe motion remain unmeasured."
+    },
+    "erectile_nectar_brush_tongue": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Nectar uptake and retention",
+      "reference_animal": "Pallas's long-tongued bat (Glossophaga soricina)",
+      "model_scope": "One distal tongue segment with papilla rows and lay-flat and extended poses.",
+      "fit_test": "Mouth-tip guide and liquid-surface proxy. Check papilla clearance during withdrawal and expanded brush reach.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Papilla count is coarsened and blood-vessel-driven erection is represented as a pose control. No fluid stroke has been simulated."
+    },
+    "eversible_forked_osmeterium": {
+      "workstream": "arthropods",
+      "function": "Defensive display",
+      "reference_animal": "Black swallowtail (Papilio polyxenes)",
+      "model_scope": "One forked eversible form with an anterior thoracic slit rim.",
+      "fit_test": "Reuse a curved prothorax patch and head envelope. Check base seating, branch separation, and closure at the retracted pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The deployed form is based on photographs. Stored volume, internal inversion and material response are inferred; the control represents a static range of visibility."
+    },
+    "eversible_palpal_adhesive_pad": {
+      "workstream": "arthropods",
+      "function": "Temporary adhesion",
+      "reference_animal": "Common sun spider (Galeodes arabs)",
+      "model_scope": "One distal palp housing and coarse eversible adhesive pad.",
+      "fit_test": "Reuse a palp rod mount and a contact plate. Check housing closure and surface seating through extension.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Galeodes araneoides is an observed congener of the original G. arabs lead. The static pose control approximates exposure. Internal inversion, adhesive action, and detailed cuticle remain unverified."
+    },
+    "eversible_scalid_introvert": {
+      "workstream": "other_invertebrates",
+      "function": "Temporary sediment anchorage",
+      "reference_animal": "Priapulid worm (Priapulus caudatus)",
+      "model_scope": "One external rolling sleeve and several coarse rows of hook-shaped scalids.",
+      "fit_test": "Use a compliant trunk collar and sediment tube proxy to check sleeve expansion, contact order and clearance during retraction.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The exposed introvert is local only. Five example bands preserve the regular spatial arrangement at preview scale. No internal structures are modeled. Protrusion is a static profile control, and live retraction remains open."
+    },
+    "eversible_ventral_tube_pair": {
+      "workstream": "arthropods",
+      "function": "Substrate adhesion",
+      "reference_animal": "Globular springtail (Sminthurus viridis)",
+      "model_scope": "One ventral tube and two eversible distal vesicles at coarse scale.",
+      "fit_test": "Reuse an abdomen underside patch and a flat contact plane. Check retracted packing and paired reach at two body heights.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The external short sleeve and two gross extension envelopes are modeled. Papillae, internal anatomy, inversion under pressure and dynamic adhesion are outside the scope."
+    },
+    "everting_jaw_crown": {
+      "workstream": "other_invertebrates",
+      "function": "Prey grasp during pharynx eversion",
+      "reference_animal": "Bloodworm (Glycera dibranchiata)",
+      "model_scope": "The visible everted cuff and four jaw seats with coarse hook forms.",
+      "fit_test": "Use an annelid mouth ring and test sleeve extrusion and jaw clearance at the free end of the everted cuff.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "This static local draft represents the external cuff and visible tips only. The final extrusion path, detailed folds and through-stroke gape remain pending."
+    },
+    "expandable_burrowing_foot_wedge": {
+      "workstream": "other_invertebrates",
+      "function": "Burrowing anchorage",
+      "reference_animal": "Atlantic jackknife clam (Ensis leei)",
+      "model_scope": "One extensible pedal wedge, its base, and the expanded distal profile.",
+      "fit_test": "Use two adjustable valve lips and a substrate plane to check deployed anchor width and withdrawal clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Cross sections and absolute dimensions are inferred. Dilation and extension are independent static controls. The model covers the external foot only, without tissue anatomy or sediment simulation."
+    },
+    "expandable_trunk_envelope": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Defensive inflation",
+      "reference_animal": "Guineafowl puffer (Arothron meleagris)",
+      "model_scope": "The abdominal and flank envelope with fixed attachment boundaries and an inflated shape key.",
+      "fit_test": "Short shoulder and posterior rings with belly and flank sections between, using dummy fin roots to check displacement and clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The two examples are different animals and views. Skin thickness, expansion ratios, and locations of pectoral and caudal attachments are inferred."
+    },
+    "external_egg_suspension_stalks": {
+      "workstream": "aquatic_vertebrates",
+      "function": "External egg attachment",
+      "reference_animal": "Banjo catfish (Aspredo aspredo)",
+      "model_scope": "A small repeatable set of ventral stalks with removable egg surrogates.",
+      "fit_test": "A curved abdominal skin coupon with staggered stalks. Check stalk seating, egg separations and nearby belly clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Egg and stalk dimensions are qualitative. Maternal tissue detail, ovum-stage change and vascular detail are omitted."
+    },
+    "externally_opening_cheek_pouch": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Collecting and carrying food",
+      "reference_animal": "Plains pocket gopher (Geomys bursarius)",
+      "model_scope": "One cheek pouch and its external lip, with empty and filled forms.",
+      "fit_test": "Muzzle patch with oral corner marker and small seed proxies. Check independent entry and clearance of the filled pocket against the jaw.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Depth, internal wall, expansion and partial turning pose are inferred. A source for exact everted G. pinetis contour was not available."
+    },
+    "five_row_bossed_scutes": {
+      "workstream": "aquatic_vertebrates",
+      "function": "External armor",
+      "reference_animal": "Atlantic sturgeon (Acipenser oxyrinchus)",
+      "model_scope": "A scute module with row-specific section and footprint, repeated over one short trunk station.",
+      "fit_test": "A tapered five-sided trunk coupon with three scutes per row and flex sufficient to check neighboring scute clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Microscopic alveoli are represented at coarse resolution. Variation in exact section, spacing and angle needs matched specimen sections."
+    },
+    "flank_spike_fringe": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Lateral defense",
+      "reference_animal": "Texas horned lizard (Phrynosoma cornutum)",
+      "model_scope": "One tapered side strip with separately oriented spike roots.",
+      "fit_test": "Use two curved flank patches and check spike clearance around forelimb and hindlimb cutouts.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The underside row and actual flank seam are partly obscured. A scaled side view, paired mount and limb clearance remain open."
+    },
+    "flattened_leaf_tail": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Crypsis",
+      "reference_animal": "Satanic leaf-tailed gecko (Uroplatus phantasticus)",
+      "model_scope": "One flattened caudal blade rooted at a short stalk.",
+      "fit_test": "Check two tail socket widths and that the notch silhouette survives moderate bend.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The oblique photo supports the dorsal shape. A calibrated lateral thickness and seated bend check are still needed."
+    },
+    "folded_anterior_pseudotentacles": {
+      "workstream": "other_invertebrates",
+      "function": "Sensory positioning",
+      "reference_animal": "Bifurcated flatworm (Pseudoceros bifurcus)",
+      "model_scope": "An anterior sheet segment with two raised folds and a continuous free perimeter.",
+      "fit_test": "Use a low flexible body sheet and substrate plane to check fold continuity, profile and free-edge clearance during a turn.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The ventral profile and cross section are inferred. The part stops near the first unmodified body sheet seam. Pigmentation, eyespots and whole-body glide are outside scope."
+    },
+    "folding_fringe_swimming_oar": {
+      "workstream": "arthropods",
+      "function": "Swimming propulsion",
+      "reference_animal": "Lesser water boatman (Sigara striata)",
+      "model_scope": "One distal hindleg with coarse deployable fringe, its base and tarsal joint.",
+      "fit_test": "Reuse an aquatic hindleg hinge and swept envelopes for body and opposite leg. Check folded and spread fringe clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The same-family Corixa punctata replaces the initial Sigara striata reference because its tarsal plates and fringe motions are documented. Hairs and joint range are coarsened. Hydrodynamic output and flexible contact are unverified."
+    },
+    "folding_peduncular_scalpel": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Lateral defense",
+      "reference_animal": "Blue tang (Acanthurus coeruleus)",
+      "model_scope": "One peduncular blade, local pivot, and receiving slot, with a mirrored install.",
+      "fit_test": "A short elliptical peduncle with blade on each flank. Check flush rest and clearance to the tail base on deployment.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Soft tissue mechanics and species-matched deployment extremes are inferred. The surface and edges are rounded for visual review."
+    },
+    "folding_pleonal_apron": {
+      "workstream": "arthropods",
+      "function": "Abdominal coverage and brood shelter",
+      "reference_animal": "European green crab (Carcinus maenas)",
+      "model_scope": "One female pleonal apron with major segment seams and hinge edge.",
+      "fit_test": "Reuse a sternum plate and posterior hinge. Check closed fit, edge clearance and useful opening with two body widths.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Ventral macro constrains the closed contour only. Pose, thickness, seat overlap and segment count across partly hidden proximal regions remain authored approximations."
+    },
+    "folding_rostral_sheath": {
+      "workstream": "arthropods",
+      "function": "Sap feeding",
+      "reference_animal": "Brown marmorated stink bug (Halyomorpha halys)",
+      "model_scope": "External labial sheath, hinge seams and visible groove.",
+      "fit_test": "Reuse a ventral head and thorax saddle with forecoxa proxies. Check fitted storage and articulation against a curved stem.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The flexible hinge membranes and out-of-plane curvature are inferred. The model represents only the external labial cover and its coarse groove."
+    },
+    "foot_carried_shell_operculum": {
+      "workstream": "other_invertebrates",
+      "function": "Aperture closure",
+      "reference_animal": "Tapestry turban snail (Turbo petholatus)",
+      "model_scope": "The opercular plate, its attachment pad and the local closure edge.",
+      "fit_test": "Use a foot stub and variable shell lip, and test plate alignment, edge seating and clearance along the withdrawal path.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Withdrawal control rotates the plate around an inferred local foot axis. Exact shell-envelope contact and live closure remain unresolved. The foot proxy is limited to the attachment under the plate."
+    },
+    "fossorial_tibial_shovel": {
+      "workstream": "arthropods",
+      "function": "Excavation",
+      "reference_animal": "European mole cricket (Gryllotalpa gryllotalpa)",
+      "model_scope": "One distal foreleg with shovel teeth, tarsal root and tarsus.",
+      "fit_test": "Reuse a femoral hinge mount and a substrate plane. Check shovel pitch and tarsal clearance through a backward sweep.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Single projected macro supports margins and the tarsal offset. Thickness, exact taper and tarsal flexion are authored. The tip orientation is local and the specimen’s absolute scale is unavailable."
+    },
+    "free_climbing_wing_digits": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Gripping a branch with the juvenile wing",
+      "reference_animal": "Hoatzin (Opisthocomus hoazin)",
+      "model_scope": "Two distal wing digits, unguals and transition into the wing hand.",
+      "fit_test": "Use a wrist hinge, a short wing panel and a branch cylinder. Check that both tips can contact the cylinder without wing-edge collision.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The prenatal scan and nestling activity evidence fix gross topology. A scaled adult-style aerodynamic wing is outside scope. Feather emergence and exact claw-to-wrist dimensions remain inferred."
+    },
+    "fused_double_siphon": {
+      "workstream": "other_invertebrates",
+      "function": "Intake and discharge through a shared extension",
+      "reference_animal": "Pacific geoduck (Panopea generosa)",
+      "model_scope": "One shared sleeve, the septal edge and two short aperture recesses.",
+      "fit_test": "Use a soft circular mantle collar and test tight and loose sleeve bends, keeping the two rim openings and separating bridge clear.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The channels end as shallow exterior recesses. Internal organs and hydraulics are out of scope. Reference samples are from different poses or specimens. Extension and bend calibration are open."
+    },
+    "fused_polygonal_trunk_armor": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Rigid trunk enclosure",
+      "reference_animal": "Yellow boxfish (Ostracion cubicus)",
+      "model_scope": "A trunk armor shell section with a dorsal and a ventrolateral corner, visible sutures, and one fin opening.",
+      "fit_test": "A faceted torso mandrel with a replaceable fin root. Check uninterrupted corner, aperture clearance, and seam thickness.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Scute variation and suture teeth are simplified. Geometric positions and aperture dimensions are inferred."
+    },
+    "gape_interlocking_mandibular_tusks": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Intraspecific display and contact",
+      "reference_animal": "Strap-toothed beaked whale (Mesoplodon layardii), adult male",
+      "model_scope": "One bilateral pair of rooted strap-shaped teeth and their mandible interfaces.",
+      "fit_test": "Short mandibular mount and upper rostrum with a hinge. Check medial passage around the rostrum and usable opening before impingement.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Tooth root depth and dorsal overcross are approximate. No jaw-stop angle or mechanical bite limit was validated."
+    },
+    "goby_pelvic_disc": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Need scaled lateral baseline plus free and attached views of the same species to qualify body-to-rim shape and contact."
+    },
+    "ground_braced_tail": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Weight-bearing tail support",
+      "reference_animal": "Red kangaroo (Osphranter rufus)",
+      "model_scope": "Tail root, proximal arc and ground-bearing ventral segment.",
+      "fit_test": "Use a pelvic block, two forefoot supports and floor. Check continuous ventral contact in the support pose and clearance during recovery.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The lateral walking view supports the sagittal profile. Transverse flattening and exact contact pressure are inferred. The brace control gives static endpoints. No timing or force simulation is claimed."
+    },
+    "ground_contact_pectoral_crutch": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Amphibious support and propulsion",
+      "reference_animal": "Great blue-spotted mudskipper (Boleophthalmus pectinirostris)",
+      "model_scope": "One pectoral crutch with seated proximal hinge, elbow-like flexion, and distal contact fan.",
+      "fit_test": "A lower flank mount over a flat mud plane, with clearance and fore-aft contact checked through a paired step.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Individual skeletal elements and true pectoral-to-substrate kinematics are not recovered from the still views. Control angles and reconstructed cross-sections are qualitative."
+    },
+    "gular_palatal_seal": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Keeping water out of the throat during open-jaw submersion",
+      "reference_animal": "American alligator (Alligator mississippiensis)",
+      "model_scope": "One opposing dorsal and ventral valve pair around the rear mouth.",
+      "fit_test": "Short palate, tongue bed and hinged jaw with pharynx opening. Check fold contact across the opening in submerged poses and passage clearance in the released pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Closure is parameterized and no pressure seal has been demonstrated. Soft-tissue deformation and velar chord are outside this isolated draft."
+    },
+    "hindfoot_excavation_spade": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Burrowing contact",
+      "reference_animal": "Eastern spadefoot (Scaphiopus holbrookii)",
+      "model_scope": "One medial heel spade and adjoining heel seat.",
+      "fit_test": "Fit it to a hindfoot base and check backwards substrate contact without crossing adjacent digits.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The photograph does not supply physical scale or a loaded digging pose. Backwards substrate contact and neighboring digits are pending."
+    },
+    "hinged_bivalve_valves": {
+      "workstream": "other_invertebrates",
+      "function": "Protection and controlled shell opening",
+      "reference_animal": "Great scallop (Pecten maximus)",
+      "model_scope": "A pair of unequal valve shells, their opposed rims and a shared hinge axis.",
+      "fit_test": "Use an adjustable hinge bar and compressed mantle proxy to check closed rim contact, open clearance and preserved hinge alignment.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Pose control rotates around an inferred transverse line. Hinge ligament, mantle body and finer growth sculpture are out of scope. Seam interlock and live gape under load await corresponding reference and local fixture."
+    },
+    "hinged_book_gill_stack": {
+      "workstream": "arthropods",
+      "function": "Respiratory water circulation",
+      "reference_animal": "Atlantic horseshoe crab (Limulus polyphemus)",
+      "model_scope": "One gill-bearing plate with coarse repeated lamellae, mounted beside simple neighbor proxies.",
+      "fit_test": "Reuse ventral abdominal hinge blocks. Check adjacent plate overlap and lamellar stack clearance through the ventilatory stroke.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Twenty-one visible lamellae represent coarser than natural layer density. The ventilatory arc and adjacent stack clearance are unverified. Fine gas-exchange surfaces and setae are omitted."
+    },
+    "hinged_gill_cover": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Respiration",
+      "reference_animal": "Bluegill (Lepomis macrochirus)",
+      "model_scope": "One opercular flap and its attachment. Mirror the authored side.",
+      "fit_test": "Reuse a cheek patch with a gill opening. Check rear-edge overlap and clearance at closed and open poses.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Medial face, hinge axis, thickness, and pose angles are inferred. A cover and abstract describe pumping without a quantified open pose."
+    },
+    "hinged_plastral_lobe": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Shell closure",
+      "reference_animal": "Eastern box turtle (Terrapene carolina)",
+      "model_scope": "One anterior plastral door with its hinge seat.",
+      "fit_test": "Use a short shell rim and plastron segment to check closed edge fit and hinge clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Slider poses approximate the hinge. Closed rim fit and exact full live rotation are pending."
+    },
+    "hollow_quill_rattle": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Making a rattle with the tail",
+      "reference_animal": "Crested porcupine (Hystrix cristata)",
+      "model_scope": "One small cluster of open-ended quills with individually attached stalks on a distal tail patch.",
+      "fit_test": "Use an oscillating tail mount. Check that cup rims can touch neighboring quills during offset motion and that stalks and openings remain clear at rest.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The cup count and geometry are proxies. Exact wall thickness, sound, and free-space collisions are pending. One enlarged final cross section includes both inner and outer wall surfaces."
+    },
+    "hoof_frog_heel_assembly": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Providing heel support inside a hoof capsule",
+      "reference_animal": "Domestic horse (Equus ferus caballus)",
+      "model_scope": "Capsule rim, caudal heel buttresses, frog and sole recess.",
+      "fit_test": "Use a straight distal leg mount and ground plate. Check the heel, frog and lower wall elevations against the measured hoof and keep the grooves open.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The illustrated solar topology supports the part. The draft does not resolve internal laminae, connective tissue, sole load distribution or a specimen-specific contour. An independently measured unshod specimen and floor plane contact assessment are pending."
+    },
+    "hooked_soft_abdominal_proleg": {
+      "workstream": "arthropods",
+      "function": "Substrate grasping",
+      "reference_animal": "Tobacco hornworm (Manduca sexta)",
+      "model_scope": "One fleshy abdominal lobe, compliant sole and coarse crochet row.",
+      "fit_test": "Reuse an abdomen underside patch and two twig sizes. Check pad compression, root seating and hook clearance on lift.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Schematic external landmarks informed a coarse flexible lobe. Crochet count, soft-tissue response and actual load-dependent grip were not measured."
+    },
+    "horseshoe_crab_telson_spike": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The revised telson seats in the adult CT host. All 255 sampled joint poses and 55 test animation reimport frames retain intended contact and show no off-seat collision. Independent specimen likeness and live righting remain unverified."
+    },
+    "imbricated_scale_armor": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The lattice depends on a specified analytic host, including taper. Binding to a specimen-calibrated skin UV, regional scale and mantle boundaries, and deformation during curling remain pending."
+    },
+    "immersed_lower_bill_blade": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Surface skimming prey capture",
+      "reference_animal": "Black skimmer (Rynchops niger)",
+      "model_scope": "Opposing bill shells including the elongated lower blade and its narrow cross section.",
+      "fit_test": "A jaw pivot above a plane. Check that the lower blade enters the plane while the upper bill clears it in the working pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Depth beneath water and jaw opening angles are illustrative. Foil thickness and bill attachment were estimated from the profile."
+    },
+    "individually_lobate_swim_toes": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Foot-propelled diving",
+      "reference_animal": "Great crested grebe (Podiceps cristatus)",
+      "model_scope": "One foot with several independently twisting lobed digits attached to a common ankle.",
+      "fit_test": "An ankle gimbal in a projected stroke plane. Check free lobe edge clearance between adjacent toes.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The coot illustrates the queue family, whose initial reference query lists great crested grebe. Coot joint constrictions are the chosen morphology. The source figure captions and discussion were inspected. An adult orthogonal specimen and underwater endpoints are pending. The common deploy control pairs distinct static orientations per ray. Continuous stroke and lobe clearances remain pending."
+    },
+    "interdigitating_sieve_teeth": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Retaining small prey while draining water",
+      "reference_animal": "Crabeater seal (Lobodon carcinophaga)",
+      "model_scope": "One upper and lower postcanine segment with coarse interlocking cusps.",
+      "fit_test": "A small jaw hinge with matching alveolar strips. Sweep near closure and check for unblocked connecting gaps and cusp collision.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The anatomical specimen shows a static gap. Exact tooth counts, upper-to-lower offset and drain paths under biting load remain unverified."
+    },
+    "interlocking_caudal_rattle": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Sound display",
+      "reference_animal": "Western diamondback rattlesnake (Crotalus atrox)",
+      "model_scope": "Rattle chain from its terminal tail seat with adjustable segment count.",
+      "fit_test": "Use a short tail stump and check ring retention and visible clearance during a small tip oscillation.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Hollow wall thickness, captive joint play and sound are inferred. The exported nested pose does not establish dynamics."
+    },
+    "interlocking_dorsal_spines": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Defensive deployment",
+      "reference_animal": "Reef triggerfish (Rhinecanthus rectangulus)",
+      "model_scope": "Two articulated dorsal spines, their lock surfaces, and a shallow receiving groove.",
+      "fit_test": "A short dorsal patch with the groove floor visible in section. Test raised lock contact, release, and the lowered silhouette.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Internal lock surfaces are inferred from family-level comparative osteology. Species-matched lock geometry and fully seated folded pose remain pending."
+    },
+    "interlocking_feather_vane_patch": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Maintaining a closed flight-feather vane under bending",
+      "reference_animal": "Rock pigeon (Columba livia)",
+      "model_scope": "An enlarged local strip with two neighboring barbs and repeated opposed barbules.",
+      "fit_test": "Use paired mounts on a vane bend jig. Check repeatable hook engagement at rest and measurable edge separation through the release pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The geometry is enlarged. Native barbule density, nanoscopic detail and material mechanics are omitted. The opening control moves the bars apart. Exact hook-to-flange collision geometry and phasing remain pending."
+    },
+    "intracranial_jaw_hinge": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Gape expansion during suction feeding",
+      "reference_animal": "West Indian Ocean coelacanth (Latimeria chalumnae)",
+      "model_scope": "Anterior cranial segment, its joint seat and adjacent roof seam.",
+      "fit_test": "Posterior braincase block and lower jaw hinge. Sweep small upper rotations and verify roof-edge contact at rest and gape clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The blocks are schematic. Exact live articulation and gape coupling have conflicting interpretations and are unverified here. A lower jaw is outside this isolated model."
+    },
+    "inward_claw_bearing_forefoot": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Walking with claws clear of the ground",
+      "reference_animal": "Giant anteater (Myrmecophaga tridactyla)",
+      "model_scope": "Distal forelimb, flexed middle digit cluster and dorsal support landmarks.",
+      "fit_test": "Use a wrist joint and floor plate. Check claw clearance in stance and compare ground contact at the knuckle line with a lifted reference pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The elongated claw size order is source-backed. Relative skin and pad measures are proxy estimates. The static curl translates the claw tip with its digit envelope. Dynamic stance pressure and real contact are pending."
+    },
+    "joined_terminal_median_fin_rim": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Undulatory propulsion",
+      "reference_animal": "European eel (Anguilla anguilla)",
+      "model_scope": "The rear taper and a continuous rayed membrane around its terminal contour.",
+      "fit_test": "A short segmented tail-end fixture. Check the dorsal, ventral and tip transitions at rest and maximum bend.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Ray relief stands in for pliable ray structure. Side-to-side thickness, exact ray attachments and 3D ray paths are inferred. Species-matched bent close-up remains unavailable."
+    },
+    "lamellar_climbing_digit": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Climbing adhesion",
+      "reference_animal": "Tokay gecko (Gekko gecko)",
+      "model_scope": "One digit with modeled pad boundaries and coarse lamellae, repeatable across a compatible foot.",
+      "fit_test": "Reuse a digit base and a flat contact plane. Check substrate clearance and the release pose using the study's hyperextension references.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Toe scales are sculpted as relief. Adhesive force, exact release path and tip attachment across foot types require study."
+    },
+    "latched_ventral_springfork": {
+      "workstream": "arthropods",
+      "function": "Saltatorial propulsion",
+      "reference_animal": "Globular springtail (Dicyrtomina ornata)",
+      "model_scope": "One ventral springfork with basal lever, paired distal prongs and a coarse catch interface.",
+      "fit_test": "Reuse a curved abdomen underside with catch and substrate proxies. Check stowed seating and clearance through the release arc.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Reference species informs the latch arrangement. External proportions are additionally informed by a congener and remain inferred. The hinge range is a static comparison and does not model latch release force or stored energy."
+    },
+    "lateral_abdominal_display_flaps": {
+      "workstream": "arthropods",
+      "function": "Visual display",
+      "reference_animal": "Peacock spider (Maratus volans)",
+      "model_scope": "Abdominal display plate and paired lateral flaps with fold lines.",
+      "fit_test": "Reuse an abdomen patch on a pitching stalk. Check side clearance and silhouette as both flaps spread and refold.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The draft captures gross shape in clay. The display cuticle contour, fold axis, folds against a scaled host and calibrated front/profile likeness remain open."
+    },
+    "lateral_headfoil_sensor_seats": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Wide baseline vision and chemoreception",
+      "reference_animal": "Scalloped hammerhead (Sphyrna lewini)",
+      "model_scope": "One transverse head extension with bilateral eye and nare seats.",
+      "fit_test": "Short rostral skull block with separate eye and nare proxies. Check symmetry, front edge sweep and exposed optical axes.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Eye placement uses gross position only. Anterior channels are stylized and undercut seating was inferred. Reference is uncalibrated."
+    },
+    "leading_edge_alula_hinge": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Opening an independently controlled wing leading-edge panel",
+      "reference_animal": "Rock pigeon (Columba livia)",
+      "model_scope": "One tapered alula cluster, root hinge and short wing edge segment.",
+      "fit_test": "Use a wing wrist mount and fixed leading-edge section. Check closure when flush and measurable slot height without feather-body clipping when raised.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The cited work describes the broader avian range of two to six feathers. Four vanes are a draft, not a counted specimen reconstruction. Exact hinge axis direction and distal profile need registered dorsal and edge-on specimen views. Operating poses are static geometry. The aerodynamic field is outside this fixture."
+    },
+    "limb_girdle_skin_fold": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Accommodating motion under a thick external shoulder fold",
+      "reference_animal": "Greater one-horned rhinoceros (Rhinoceros unicornis)",
+      "model_scope": "One shoulder fold with torso-fixed and humerus-following attachment regions.",
+      "fit_test": "Use a curved torso surface and rotating upper limb. Check fold continuity, clearance under the lip and crease depth across poses.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The lifelike fold location is source-supported. Independent simultaneous side views in opposing stride positions remain pending. The lower margin shifts with stride parameter as an inference, without simulated skin mechanics."
+    },
+    "lobed_fin_with_distal_ray_fan": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Articulated swimming and orientation",
+      "reference_animal": "West Indian Ocean coelacanth (Latimeria chalumnae)",
+      "model_scope": "One proximal pectoral lobe, its distal flex region and the continuous ray fan.",
+      "fit_test": "A lateral girdle puck with a curved trunk section behind it. Verify internal flex and folded fin-to-trunk clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The flex axis and solid skin thickness are inferred. Full-fold lobe-to-web overlap and trunk clearance require fit review."
+    },
+    "mantle_ribbon_fin": {
+      "workstream": "other_invertebrates",
+      "function": "Swimming by fin undulation",
+      "reference_animal": "Common cuttlefish (Sepia officinalis)",
+      "model_scope": "One lateral ribbon with its root seam and tapered ends.",
+      "fit_test": "Reuse a curved mantle flank and check seam contact and free-edge displacement along the complete ribbon at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Fin-wave phase is a static geometry control. Ray-free thickness, wave amplitude, wavelength and local root curvature are inferred. Recorded phase progression and measured outline comparison remain open."
+    },
+    "modified_anal_ray_gonopodium": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Reproductive coupling",
+      "reference_animal": "Eastern mosquitofish (Gambusia holbrooki)",
+      "model_scope": "An anal fin base, its modified articulated ray bundle, and simplified terminal details.",
+      "fit_test": "A ventral strip with the pelvic fin edge as a clearance marker. Check resting and forward-rotated poses.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Unmodeled small terminal structures, contact angles, and exact segment counts require a clear native-view adult macro."
+    },
+    "monotreme_bill": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Find top and side images with a scale and check the soft bill-skull transition."
+    },
+    "multianchor_glide_membrane": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Gliding across a limb-to-limb and tail web",
+      "reference_animal": "Sunda colugo (Galeopterus variegatus)",
+      "model_scope": "One interconnected membrane, from wrist and ankle anchor patches to the central tail edge.",
+      "fit_test": "Use torso, wrist, ankle and tail mounts. Check that panels remain joined in spread and folded poses and clear the limb tips.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The available gliding drawing is oblique. Registered dorsal/ventral photographs, individual digit webbing and calibrated anchor spans remain pending. The local draft omits hands and feet so that independent appendages can supply the digit margins. The spread control is a static envelope. Motion and matching anchor travel remain pending."
+    },
+    "multicirral_filter_fan": {
+      "workstream": "arthropods",
+      "function": "Suspension feeding",
+      "reference_animal": "Acorn barnacle (Semibalanus balanoides)",
+      "model_scope": "One mirrored serial array of coarse paired cirri, with ramus fork and setal outlines.",
+      "fit_test": "Reuse a tapered opening rim and soft body root rail. Check retraction packing and deployment sweep through two aperture shapes.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The source frames show active and passive extension and terminal outlines. The gross curve and coarse setae are inferred in depth. Root packaging, live flex, calibrated length ratios and setal density remain open."
+    },
+    "mussel_mantle_lure": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Need the opposite side and onset of display in the same specimen to distinguish fold sidedness, thickness and valve clearance."
+    },
+    "nail_rim_cushion_foot": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Distributing load under a columnar limb",
+      "reference_animal": "African savanna elephant (Loxodonta africana)",
+      "model_scope": "One forefoot shell, continuous plantar cushion and perimeter nail seats.",
+      "fit_test": "Use an axial limb mount and floor plate. Check that the wall, cushion and nails meet continuously with only the expected surfaces touching the floor.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Nail count varies. Three seats represent the cited hindfoot condition. Reference captions and anatomy text were inspected. Nail orientation and exact transverse profile still require registered comparisons. The spread control is a sculpting variation, without validated compliance."
+    },
+    "nasal_tactile_rosette": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Tactile food search",
+      "reference_animal": "Star-nosed mole (Condylura cristata)",
+      "model_scope": "One full nasal rosette with paired ray roots and a two-aperture hub.",
+      "fit_test": "Short snout block and a contact plane. Check ray order, root overlap, and room for central rays to contact while leaving nostrils open.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Exact active reach of each ray and the microscopic Eimer organs are outside this draft. Ray curvature in the contact pose is inferred."
+    },
+    "nautilus_coiled_shell": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The adult whorl and aperture were revised after visual review. An independent Fernbank near-lateral study scores 0.728 IoU after approximate two-landmark orientation, with camera tilt uncalibrated. Aperture and live hood contact remain unresolved."
+    },
+    "nautilus_digital_tentacles": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "failed"
+      },
+      "note": "The revised cirri clear both shell and hood in 18 sampled size/deployment configurations and in the exported endpoint builds. Same-animal live trajectories and the obscured mouth seat remain unverified. Both cirrus banks emerge without visible shell puncture. They remain unusually regular and straight compared with the curved, densely overlapping specimen fan."
+    },
+    "nautilus_protective_hood": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "failed"
+      },
+      "note": "The fuller hood covers all 8,384 sampled aperture rays at full withdrawal. Both ordinary Blender recipe endpoint exports retain that fit. Hidden seat anatomy and biological deformation remain unverified. The closed hood fills the opening. In emerged views the hood is still too flat and separated from the head relative to the reference."
+    },
+    "nested_antennal_shovels": {
+      "workstream": "arthropods",
+      "function": "Sediment displacement and shielding",
+      "reference_animal": "European slipper lobster (Scyllarides latus)",
+      "model_scope": "One flattened antennal assembly with its proximal attachment and coarse plate seams.",
+      "fit_test": "Reuse a cephalic front patch and eye stalk proxy. Check plate overlap and swept clearance at the eye and opposite antenna.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The overhead illustration exposes the outline and overlap but not the hidden articulation or plate underside. Cephalic fit, opposite-antenna clearance and measured thickness remain open."
+    },
+    "odonate_prehensile_labium": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The two static transformations reproduce the inferred postmentum and prementum fold. Exact A. junius head articulation, lateral offsets, closed palp contact and timing remain pending."
+    },
+    "offset_two_toe_running_foot": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Carrying stance on a central toe with lateral support",
+      "reference_animal": "Common ostrich (Struthio camelus)",
+      "model_scope": "Distal tarsus and both toe chains with their plantar contact regions.",
+      "fit_test": "Use a ground plate and a tarsal rotation mount. Check load contact on the central toe and preservation of the separate lateral contact as the foot rolls.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The sole tread and small cornified papillae are omitted at fixture scale. Reference figure captions and anatomy text were inspected. Matched body loads and stride timing remain pending."
+    },
+    "open_ended_tusk_shell": {
+      "workstream": "other_invertebrates",
+      "function": "Protection with two exposed ends",
+      "reference_animal": "Elephant tusk shell (Antalis elephantina)",
+      "model_scope": "The curved tapered shell and two finished lips.",
+      "fit_test": "Pass an axial body proxy through the shell and check fit at the broad end, narrow aperture clearance and wall thickness.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Radius, rib relief and fixed wall thickness are coarse inferences from external features. The generic through-bore omits small growth irregularities and internal shell changes."
+    },
+    "ophiuroid_jointed_arm": {
+      "workstream": "other_invertebrates",
+      "function": "Walking and bracing",
+      "reference_animal": "Common brittle star (Ophiothrix fragilis)",
+      "model_scope": "A repeatable plate-covered arm segment series with lateral spine seats.",
+      "fit_test": "Use a central disc edge socket and thin substrate to check spine clearance, plate overlap and allowable bend with ground contact.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The sweep is a posed curve with independently seated hard surface islands. Dorsal and ventral armor outline, segment counts and spine axes remain simplified. The underlying articulating ossicles and oral tube feet are outside scope."
+    },
+    "opposed_spined_foreleg": {
+      "workstream": "arthropods",
+      "function": "Prey grasping",
+      "reference_animal": "European mantis (Mantis religiosa)",
+      "model_scope": "One foreleg from coxa through tarsal junction and the coarse opposed spine rows.",
+      "fit_test": "Reuse a thorax forecoxa socket. Sweep tibial flexion and check spine interleaving and folded clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The model represents gross spine rows and an authored flexion arc. Tooth counts, hinge limits, spine clearance against a specimen and detailed distal joints remain unverified."
+    },
+    "opposed_terminal_forceps": {
+      "workstream": "arthropods",
+      "function": "Grasping and display",
+      "reference_animal": "European earwig (Forficula auricularia)",
+      "model_scope": "Paired cerci and their terminal abdominal sockets.",
+      "fit_test": "Reuse a posterior tergite patch. Check independent movement, tip alignment, and closure around cylinders of two widths.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Modeled one large-cercus adult male form with approximate rest and spread angles. Individual asymmetry and mechanical loads are unverified."
+    },
+    "opposed_toe_bundles": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Branch grip",
+      "reference_animal": "Veiled chameleon (Chamaeleo calyptratus)",
+      "model_scope": "One grasping foot with an opposing pair of fused-base toe bundles.",
+      "fit_test": "Place on two branch diameters and check bundle closure and wrist rotation.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The source shows grip on one branch. Two-diameter seating, actual contact and mounted handedness remain to be measured."
+    },
+    "oral_jet_nozzle": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Directed prey capture with a water jet",
+      "reference_animal": "Banded archerfish (Toxotes jaculatrix)",
+      "model_scope": "Palatal channel, opposing tongue seat and the terminal lip opening.",
+      "fit_test": "A jaw hinge and matching palate patch. Check near-closure along both channel edges, the anterior exit and available gape.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The internal channel is stylized. Published morphology supports a blowpipe hypothesis but does not completely settle the dynamic flow path. No water jet behavior is modeled."
+    },
+    "overhanging_pronotal_crown": {
+      "workstream": "arthropods",
+      "function": "Display silhouette",
+      "reference_animal": "Brazilian treehopper (Bocydium globulare)",
+      "model_scope": "One branched pronotal crown and its small thoracic seat.",
+      "fit_test": "Reuse a head and anterior thorax mock-up with wing-root proxies. Check free ends overhang the head and thorax while the base seats locally.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The crown omits fine setae and infers thickness and exact branch separation from projected views. Function of the ornament is unresolved."
+    },
+    "overlapping_acoustic_tegmina": {
+      "workstream": "arthropods",
+      "function": "Sound production",
+      "reference_animal": "Field cricket (Gryllus campestris)",
+      "model_scope": "Two local tegmen regions with coarse raised contact features and nearby panel relief.",
+      "fit_test": "Reuse paired forewing root mounts. Check file-to-scraper contact during a short wing sweep and clearance at rest.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The draft coarsens files and veins and uses authored opening and raising angles. True tooth contact, flex, acoustic output and source-normalized measurements are unverified."
+    },
+    "paired_antennal_breathing_tube": {
+      "workstream": "arthropods",
+      "function": "Respiratory water intake",
+      "reference_animal": "Masked crab (Corystes cassivelaunus)",
+      "model_scope": "Paired antennal elements with coarse opposed fringe and shared channel seat.",
+      "fit_test": "Reuse a forward head saddle with substrate plane. Check channel continuity when apposed and separation through the opening arc.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The open range, coarse bristle geometry and clearance are authored. Tube closure and water transport are unverified."
+    },
+    "paired_branchial_plumes": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Need head-on and exact lateral gill macro views of the same adult, with visible bases and filament scale."
+    },
+    "paired_caudal_peduncle_keels": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Caudal flow conditioning",
+      "reference_animal": "Atlantic bluefin tuna (Thunnus thynnus)",
+      "model_scope": "An opposed pair of long tapered keel surfaces, optionally with coarse accessory keels if shown.",
+      "fit_test": "An elliptical tail-stalk coupon and a dummy caudal base. Check root overlap and the fading edges in side and top views.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Accessory offsets and transverse rake are inferred from qualitative sources. No species-matched measured cross-section."
+    },
+    "paired_cervical_display_sacs": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Inflated courtship display",
+      "reference_animal": "Greater sage-grouse (Centrocercus urophasianus)",
+      "model_scope": "Two exposed sac membranes and their local collar opening boundaries.",
+      "fit_test": "Upper throat and neck patch with a rigid center feather strip. Check flush seating at rest and synchronized expansion through separate apertures.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The zero setting minimizes visible dome relief. Internal air-sac origin, precise rest folds, feather interactions and airflow have not been measured."
+    },
+    "paired_dorsal_nasal_tubes": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Olfactory airflow",
+      "reference_animal": "Northern fulmar (Fulmarus glacialis)",
+      "model_scope": "One dorsal double-barrel nasal housing and its basal saddle.",
+      "fit_test": "Upper bill patch with two short airway proxies. Check partition thickness, parallel airway entrances and edge contact across taper.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The photograph does not resolve separate bore depth or distal opening shape. The partition, double passage interior and airway depth are inferred."
+    },
+    "paired_labellar_sponge": {
+      "workstream": "arthropods",
+      "function": "Liquid uptake",
+      "reference_animal": "Housefly (Musca domestica)",
+      "model_scope": "Paired labellar pads, coarse channel relief and the distal proboscis joint.",
+      "fit_test": "Reuse a short proboscis tip and a flat plate. Check pad closure, spread and contact with the plate.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "A flattened mount informs face-on proportions. Thickness, folding axis and the simplified channel relief are inferred. The geometry is a visual surface model."
+    },
+    "paired_mobile_mandibular_rami": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Swallowing large prey",
+      "reference_animal": "Ball python (Python regius)",
+      "model_scope": "Paired mandibular rami, anterior connective bridge and local joint seats.",
+      "fit_test": "Rear skull block with bilateral carriers and a blunt prey proxy. Exercise independent movement and check bridge stretch, contact and gap.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Ranges and advances are illustrative, not tissue measurements. The setting regenerates a compliant bridge between rami. Rigged skin-bridge deformation still needs validation."
+    },
+    "paired_nectar_trapping_tongue": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Nectar extraction",
+      "reference_animal": "Ruby-throated hummingbird (Archilochus colubris)",
+      "model_scope": "A short distal tongue module with paired open grooves, compliant margins and coarse fringes.",
+      "fit_test": "Slender bill-tip channel and a transparent liquid-surface proxy. Check both groove margins and retraction through the bill.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Approximate shape of tip grooves and lamellae. No fluid loading and no held-out measurement of tip slit closure. Dimensions use a reusable part scale."
+    },
+    "paired_shaft_contour_feather": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Providing overlapping loose contour cover",
+      "reference_animal": "Emu (Dromaius novaehollandiae)",
+      "model_scope": "One intact double-shaft body feather and a small repeatable overlap patch.",
+      "fit_test": "Use a single root socket and two neighboring copies on a curved torso. Check separate contours and uninterrupted planned overlap at their free edges.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The detailed barb extent, angles and shaft lengths are proxy values. An orthogonal calibrated image of a single feather remains pending. No flexible fabric or keratin mechanics are modeled."
+    },
+    "paired_shell_aperture_valves": {
+      "workstream": "arthropods",
+      "function": "Closing a protective shell opening",
+      "reference_animal": "Acorn barnacle (Semibalanus balanoides)",
+      "model_scope": "Two scuta and two terga with coarse seams and soft edge seat.",
+      "fit_test": "Reuse a shallow conical shell rim and a cirral emergence envelope. Check closure at the seam and usable open clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The fixed soft seat and plate articulation are coarse inferences. Aperture fit with the cirral fan, matching mineral contours and soft closure remain open."
+    },
+    "paired_to_single_caudal_scute_crest": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Tail protection and outline",
+      "reference_animal": "Saltwater crocodile (Crocodylus porosus)",
+      "model_scope": "A short dorsal caudal scute array through the two-to-one transition, with individual surface roots.",
+      "fit_test": "A laterally bending oval tail coupon with adjoining row segments. Check the middle transition for gaps and clipping.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The exact number of scutes and tail-relative coordinates are local exemplar values. Host curvature is inferred."
+    },
+    "partially_fused_perching_foot": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Perching with linked proximal digits",
+      "reference_animal": "Belted kingfisher (Megaceryle alcyon)",
+      "model_scope": "Tarsal tip, joined forward digit sleeve, free tips and rear countergrip.",
+      "fit_test": "Use a small perch cylinder. Check paired proximal motion and available distal flexion without tearing the junction.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Adult accession and calibrated view registration remain pending. The curl control adjusts geometry without a validated branch grasp or force model."
+    },
+    "passive_lateral_glide_fringe": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Glide control",
+      "reference_animal": "Kuhl's flying gecko (Gekko kuhli)",
+      "model_scope": "One flank membrane with proximal limb-edge attachment sites.",
+      "fit_test": "Use a flank with one bent limb mount to check deployment and folding; reuse the patagium if its seat can reproduce this topology.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The photo establishes the outline at rest. Deployed camber, fold angles and wing edge deformation remain design estimates."
+    },
+    "pedal_swimming_wings": {
+      "workstream": "other_invertebrates",
+      "function": "Flapping propulsion",
+      "reference_animal": "Sea angel (Clione limacina)",
+      "model_scope": "One paddle lobe, its fleshy root and a mirrored mount.",
+      "fit_test": "Use a flexible neck cylinder to check paired roots and leading-edge clearance through the stroke at two widths.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Stroke and twist are independent static mesh controls. Root thickness and curvature are inferred. Matched local views from the same animal and a two-wing sweep remain pending."
+    },
+    "pedicled_ribbed_denticle_field": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Near-surface flow and abrasion resistance",
+      "reference_animal": "Shortfin mako (Isurus oxyrinchus)",
+      "model_scope": "A flank microgeometry patch of repeatable denticles with two section profiles if supported by the images.",
+      "fit_test": "Two gently curved skin coupons at macro scale. Check crown clearance, consistent direction and retained openings between bases.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Geometry is magnified for review. Exact overlap, scale flexibility and numerical riblet dimensions were not calibrated."
+    },
+    "pelican_expandable_buccal_pouch": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Compare resting and loaded bill side views along with a frontal open profile."
+    },
+    "pelvic_shield_spine_pair": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Ventral defense",
+      "reference_animal": "Three-spined stickleback (Gasterosteus aculeatus)",
+      "model_scope": "A single ventral pelvic shield and its two lateral spine seats, with movable spines.",
+      "fit_test": "A belly strip keyed to one girdle plate. Check each spine clears the opposite side and folds to its own rest path.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Shield cross-section and joint clearances are inferred. Spine thickness and tooth spacing are approximate. This is a rigid skeletal study."
+    },
+    "pendulous_folded_pinna": {
+      "workstream": "game_pets",
+      "function": "Species recognition",
+      "reference_animal": "Canis lupus familiaris",
+      "model_scope": "One closed variable-thickness cartilage sheet with a proximal roll and a shallow asymmetrical cup.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "passed",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The hidden auricular concha, underside thickness and exact basal fold remain inferred. The available photographs show a static drape. Dynamic ear carriage remains pending."
+    },
+    "pendulous_nasal_vestibule": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Warming and filtering inhaled air",
+      "reference_animal": "Saiga antelope (Saiga tatarica)",
+      "model_scope": "One soft nasal exterior with paired rimmed passages and short internal extensions.",
+      "fit_test": "Upper muzzle patch with lip and nare duct proxies. Check breathing passage continuity, overhang and clearance through lip opening.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The external silhouette was observed. Left-right opening shapes and the soft tissue cutout depth need matching frontal and underside references. No airflow simulated."
+    },
+    "perforated_shell_vent_row": {
+      "workstream": "other_invertebrates",
+      "function": "Water exchange through the shell",
+      "reference_animal": "Red abalone (Haliotis rufescens)",
+      "model_scope": "A shell sector containing open collars and sealed predecessors.",
+      "fit_test": "Mount the sector on matched mantle and shell edge proxies and verify that open sites have clear through-passages across different curvatures.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Uniform sector thickness and two sealed-site profiles are simplified. No fitted whole shell or living tissue is modeled. No measured pore spacing and matched silhouette are available."
+    },
+    "perianal_tooth_ring": {
+      "workstream": "other_invertebrates",
+      "function": "Aperture defense",
+      "reference_animal": "Surf redfish sea cucumber (Actinopyga mauritiana)",
+      "model_scope": "A ring of external tooth plates, their contact bases and a soft rim patch.",
+      "fit_test": "Use a deformable rear opening of two diameters and verify free-tip spacing and plate seat through opening and contraction.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The five-tooth arrangement is supported. Exact terminal morphology and changes through closure are open. This is an exterior opening ring with no internal tissue. The single control varies spread in the soft rim and relative position of the teeth."
+    },
+    "petalled_pusher_foot": {
+      "workstream": "arthropods",
+      "function": "Purchase in soft sediment",
+      "reference_animal": "Atlantic horseshoe crab (Limulus polyphemus)",
+      "model_scope": "One pusher-leg extremity with individually seated terminal flaps.",
+      "fit_test": "Reuse a distal leg mount and loose-substrate proxy. Check deployment and clearance when pushing and withdrawing.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Taper and process twist are authored from projected views. Degree and dynamics of the splay, contacts with sediment, and opposing-finger motion are unverified."
+    },
+    "pinnate_polyp_bearing_leaf": {
+      "workstream": "other_invertebrates",
+      "function": "Positioning feeding polyps into flow",
+      "reference_animal": "Phosphorescent sea pen (Pennatula phosphorea)",
+      "model_scope": "One leaf with a short rachis mount and representative polyp seats.",
+      "fit_test": "Use a spine cylinder and neighboring leaves to test mount rotation and clearance for expanded polyps.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The draft includes one leaf and short polyp cups. Whole colony and full fine tentacles are omitted. Exact leaf-to-rachis curvature, independent polyp extension and local fit remain open."
+    },
+    "posterior_burrow_plug": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Occluding a burrow opening with the rump",
+      "reference_animal": "Common wombat (Vombatus ursinus)",
+      "model_scope": "Rump envelope over the caudal pelvis, ending at the outer boundaries of the hindlimb fold.",
+      "fit_test": "Use a pelvic block, hinged upper legs and adjustable tunnel aperture. Check caudal wall overlap and a clear inward hinge path for the legs.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "No calibrated dorsal or caudal scan of the cutaneous structure was available. Absolute soft tissue dimensions and posterior shield thickness remain inferred. The built geometry models the external envelope. Inner plates and behavior remain outside the tested scope."
+    },
+    "postincisor_oral_seal": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Excavation with the incisors",
+      "reference_animal": "Naked mole-rat (Heterocephalus glaber)",
+      "model_scope": "Paired upper and lower lip seals and visible incisor seat proxies.",
+      "fit_test": "Front muzzle and jaw hinge with a substrate proxy. Check the posterior lip seam closes independently of exposed incisor movement.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Fold thickness, incisor position and occlusion are coarse. Host anatomy and interaction with excavation substrate remain untested."
+    },
+    "pressure_erectile_dermal_spine_field": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Inflation-linked defense",
+      "reference_animal": "Long-spine porcupinefish (Diodon holocanthus)",
+      "model_scope": "A repeatable patch of spine roots and exposed shafts driven by local skin expansion.",
+      "fit_test": "One elastic flank coupon with a bounded area change. Check skin penetration at both poses and tip clearance between neighbors.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "This is a qualitative posture control. Specimen-specific skin mechanics, pressure and root attachments have not been fitted."
+    },
+    "projectile_tongue_skeleton": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Long-range adhesive prey capture",
+      "reference_animal": "Ensatina (Ensatina eschscholtzii)",
+      "model_scope": "Tongue pad, projection stalk and simplified internal skeletal supports.",
+      "fit_test": "Short jaw and oral pocket with a guide near the floor. Check pad clearance through the mouth and seat recovery in withdrawal.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The internal support struts are displayed for inspection. Excursion, tissue thickness and length ratios are inferred. The projector mechanism is outside the scope of this draft."
+    },
+    "racked_baleen_plates": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Study a museum rack and open-mouth view to resolve plate taper and row arc, recording the visibility threshold."
+    },
+    "radial_acoustic_face_disc": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Directional hearing",
+      "reference_animal": "Barn owl (Tyto alba)",
+      "model_scope": "One mirrored facial-disc hem with radial feather structure, raised perimeter segment and ear recess boundary.",
+      "fit_test": "Orbital and cheek fixture with a recessed ear opening. Check facial edge continuity, ear access and clearance around the eye.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "No held-out specimen section or matched side view. Acoustic effect, concealed ear geometry and feather number remain untested."
+    },
+    "radial_crushing_tooth_plates": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Crushing hard prey",
+      "reference_animal": "Australian lungfish (Neoceratodus forsteri)",
+      "model_scope": "One pair of upper and lower crushing plates on one side, with linked radial ridges.",
+      "fit_test": "A hinged jaw pair with palate and mandibular bases. Check opposing ridge registration and clearance as contact approaches.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The source establishes ridge arrangements at different developmental stages. Reciprocal adult engagement and the jaw fixture remain unverified."
+    },
+    "radially_folding_hindwing": {
+      "workstream": "arthropods",
+      "function": "Compact flight-wing storage",
+      "reference_animal": "European earwig (Forficula auricularia)",
+      "model_scope": "One fan membrane with coarse crease network, root and folded package.",
+      "fit_test": "Reuse a hindwing hinge and forewing covers. Check the fan during folding and packed clearance under the covers.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Open and folded endpoint specimens inform a simplified static morph. The draft does not establish physical crease trajectories, coupled hinge motion or compact fit in the forewing covers."
+    },
+    "raised_trunk_annuli": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Burrowing body flexion",
+      "reference_animal": "Iberian worm lizard (Blanus cinereus)",
+      "model_scope": "Short body sleeve with raised annuli and continuous valleys.",
+      "fit_test": "Test extension and bending on a tapered trunk sample with a solid interior surface.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Depth and annular count per unit length are stylized. Bend is an adjustable sculpt state, and real axial kinematics remain open."
+    },
+    "ray_cephalic_lobes": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Need matched frontal/dorsal footage of the same species with head roots visible through roll. Parametric endpoints continue to be static shapes."
+    },
+    "ray_continuous_pectoral_disc": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The skin slot now supports ordinary Blender recipe export and reimport at 4.2 m and 2.4 m span. Independently measured body fit and the bank and stroke motions remain open."
+    },
+    "ray_fan_with_ventral_sword": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Sexual display",
+      "reference_animal": "Green swordtail (Xiphophorus hellerii)",
+      "model_scope": "One caudal ray fan with several continuous ventral rays forming the terminal extension.",
+      "fit_test": "A small caudal peduncle hinge. Compare ray continuity, extension clearance, and change of fan spread.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Ray branching and segment sutures are simplified. Available specimen references do not calibrate 3D camber."
+    },
+    "recursive_basket_arm_fork": {
+      "workstream": "other_invertebrates",
+      "function": "Branching suspension capture",
+      "reference_animal": "Northern basket star (Gorgonocephalus arcticus)",
+      "model_scope": "A parent-to-daughter junction template and two stages of repeated branching.",
+      "fit_test": "Use an arm stub with a neighboring branch proxy to test paired branch curl, branch-root fit and clearance in contracted and spread states.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The model includes two forks through a single shared mesh. More distal branch generations are omitted. Vertebral joint anatomy, small spines and load-dependent prey handling are outside scope. Angular controls are geometric poses, without independent joint constraints."
+    },
+    "reptile_rib_patagium": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The spread and folded Blender studies show a close flank tuck. Individual fingers gripping the dorsal leading edge and the fold sequence still need validation."
+    },
+    "retractile_chemosensory_tentacle": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Chemical sampling",
+      "reference_animal": "Ringed caecilian (Siphonops annulatus)",
+      "model_scope": "One sensory tentacle, short canal lining and facial aperture.",
+      "fit_test": "Snout patch with orbit and nare markers. Verify the rest pose seats close to the surface and the protruded tentacle clears adjacent structures.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The everted excursion, hidden sheath shape and motion curve are inferred. The source taxon was changed from the proposed ringed caecilian to Dermophis because its tentacular apparatus is directly illustrated."
+    },
+    "retractile_circumanal_gill_wreath": {
+      "workstream": "other_invertebrates",
+      "function": "Respiration",
+      "reference_animal": "Willan’s dorid (Chromodoris willani)",
+      "model_scope": "An annular pocket rim and a representative set of pinnate plumes around a central recess.",
+      "fit_test": "Seat the pocket in a domed mantle patch and check plume nesting and central clearance in spread and withdrawn states.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The collar and nine plumes depict one local gill assembly. Curvature and branch count are inferred and simplified. Extension is a static geometry control, with no live retraction path or water exchange model."
+    },
+    "retractile_lamellate_rhinophore": {
+      "workstream": "other_invertebrates",
+      "function": "Chemical sensing",
+      "reference_animal": "Sea lemon (Doris pseudoargus)",
+      "model_scope": "One rhinophore, coarse lamellae and a pocket collar.",
+      "fit_test": "Fit to a dorsal mantle patch with different curvatures and check clearance at the pocket rim in both states.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Relative diameter and sheath wall depth are inferred. Shortening control approximates the visible withdrawn state and does not simulate soft tissues. Calibrated matched retraction views are pending."
+    },
+    "rhinoceros_beetle_opposed_horns": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Confirm neck pivot and minimum horn clearance with lateral male specimen photographs."
+    },
+    "rigid_eyestalk_antenna_crown": {
+      "workstream": "arthropods",
+      "function": "Lateral sensory placement",
+      "reference_animal": "Stalk-eyed fly (Teleopsis dalmanni)",
+      "model_scope": "One rigid lateral head projection with terminal eye inset and an antennal socket.",
+      "fit_test": "Reuse a head capsule patch and a short antenna stub. Check distal eye exposure and antennal socket clearance at different stalk lengths.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "One side is authored. The posterior process depth, exact lens inset and antennal socket depth are inferred; individual eye facets and the antenna are outside the scope."
+    },
+    "rolling_overlap_tergite_row": {
+      "workstream": "arthropods",
+      "function": "Protective enrolment",
+      "reference_animal": "Common pill woodlouse (Armadillidium vulgare)",
+      "model_scope": "Three consecutive tergites with flanges and repeatable intersegment interfaces.",
+      "fit_test": "Reuse a three-ring flexible trunk rail. Check overlap and collision from flat posture through tightly curled posture.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The shell series is an authored three-ring local patch. Articulatory stop geometry and continuous interplate clearance remain unverified."
+    },
+    "rolling_trunk_band_armor": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Maintaining protective cover while the trunk curls",
+      "reference_animal": "Southern three-banded armadillo (Tolypeutes matacus)",
+      "model_scope": "Fixed front and rear shield margins plus the mobile-band belt.",
+      "fit_test": "Use two short trunk blocks and a flexing waist. Check overlap continuity in extension and curl, with no interpenetration between band rims.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The rigid panels model envelope and seams, with surface tiles and ventral closure outside this draft. The paper uses one abnormal specimen. Only the reported normal side and independent species description informed the count. Inter-band clearance under rotation and contact between the curled end shields need a local swept fixture."
+    },
+    "rotating_hindflipper_foot": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Swimming and terrestrial support",
+      "reference_animal": "California sea lion (Zalophus californianus)",
+      "model_scope": "One posterior ankle and webbed foot, with a rotation axis and adjustable spread.",
+      "fit_test": "A pelvis stub over a floor plane with a companion foot proxy. Check stance, fold clearances, and the rearward swimming pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Live tarsal rotation and stance contact angles are inferred. The cuff is a local skin proxy, with separate moving web geometry."
+    },
+    "rotating_ocular_turret": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Independent wide-angle vision",
+      "reference_animal": "Veiled chameleon (Chamaeleo calyptratus)",
+      "model_scope": "One moving cutaneous turret with pupil aperture, globe proxy and basal collar.",
+      "fit_test": "Spherical orbit seat and brow patch. Sweep gaze and check aperture-to-globe alignment and continuous collar seating.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Smooth geometry omits lid scales. Hidden internal globe is integrated as a visible corneal proxy. Pose sweep and mechanism are stylized."
+    },
+    "sabellid_radiolar_crown": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Matched axial and lateral views of one deployed adult are needed to measure the lobe stagger and feather density. Crown withdrawal through the tube is pending."
+    },
+    "salamander_axial_fin": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Need lateral-to-dorsal registered point correspondence and continuous contour at the trunk and dorsal crest."
+    },
+    "sand_fringe_digit": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Loose sand traction",
+      "reference_animal": "Mojave fringe-toed lizard (Uma scoparia)",
+      "model_scope": "One long toe with lateral fringe scale rows.",
+      "fit_test": "Use a toe socket and ground plane to check loaded contact and neighboring toe clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Exact counts, in-sand contact and mating clearance remain unmeasured."
+    },
+    "sawfish_toothed_rostrum": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "failed"
+      },
+      "note": "The rebuilt head collar removes the earlier silhouette step at both tested scales. A faint scalloped shading boundary remains. The new SMNK-PISC 532 held-out dorsal silhouette improved from .791 to .808 IoU, below the .85 threshold."
+    },
+    "sea_spider_ovigers": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The base lies next to the first walking-leg process in the labeled specimen. A complete sex-matched head/oviger pose with scale, articulation limits and a visible grooming or brooding sequence remain pending."
+    },
+    "sea_star_rayed_core": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "passed",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "A rounded connected core and distinct oral grooves passed Blender structure and two-scale core construction. The fresh review confirmed the five rays and mouth and found moderate surface relief differences. Pose-matched quantitative verification and independent ray motion remain open."
+    },
+    "seahorse_coronet": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Compare side and front views across seahorse species for base width and crown variation."
+    },
+    "seahorse_grasping_tail": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The plated tail keeps its authored surface and rig role. Still needs a measured two-diameter holdfast grip with no penetration and a swim sequence."
+    },
+    "seahorse_suction_snout": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Collect lateral profiles of two more seahorse species and an open-mouth frame."
+    },
+    "sediment_lunule_test_sector": {
+      "workstream": "other_invertebrates",
+      "function": "Test perforation in burrowing",
+      "reference_animal": "Five-slotted sand dollar (Mellita quinquiesperforata)",
+      "model_scope": "One flattened test sector and a lunule with both surface rims and a continuous inner wall.",
+      "fit_test": "Mount the sector in flat and shallow-curved test proxies and inspect unobstructed passage and rim seating.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Only one lunule and its surrounding skeletal sector are modeled. Spines, grooves and tissue are omitted. This shares perforated-shell construction with the abalone vent row. A separate family remains conditional on an independently supported asymmetric oral and aboral rim and broad test-sector fit."
+    },
+    "segmented_caudad_clasper": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Reproductive coupling",
+      "reference_animal": "Small-spotted catshark (Scyliorhinus canicula)",
+      "model_scope": "One posterior pelvic-fin seat and an articulated grooved clasper.",
+      "fit_test": "A pelvis coupon with matched support on the opposite side. Check folding beside the pelvic fin and free opening of the distal region.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The visible surface is simplified. Terminal texture, anatomical left/right hinge range, and cartilage segmentation are inferred. Direct comparative figure display was blocked by the publishers."
+    },
+    "segmented_grasping_cirrus": {
+      "workstream": "other_invertebrates",
+      "function": "Skeletal grasp of a support",
+      "reference_animal": "Rosy feather star (Antedon bifida)",
+      "model_scope": "One socket, the segmented chain and the terminal hook.",
+      "fit_test": "Seat the root on a small calyx patch and compare contact wrap and clearance around two support diameters.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The small opposing process and exact root width require closer same-taxon views. Grip numerically changes a whole-chain arc and is not a simulation of individual live joint loading."
+    },
+    "segmented_spinelet_dorsal": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Dorsal support and folding",
+      "reference_animal": "Senegal bichir (Polypterus senegalus)",
+      "model_scope": "A spine-and-web module repeated along a short run, with separate pivots and shared root spacing control.",
+      "fit_test": "A curved dorsal strip supporting three modules with controlled overlap at rest and separation when raised.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Articular canal and bifid spine tip are omitted. The degree of neighbor attachment and fold profile need a clearer specimen pose."
+    },
+    "septate_coral_polyp_cup": {
+      "workstream": "other_invertebrates",
+      "function": "Skeletal support and refuge for a polyp",
+      "reference_animal": "Devonshire cup coral (Caryophyllia smithii)",
+      "model_scope": "One corallite wall, coarse septa and outer basal seat.",
+      "fit_test": "Seat the cup on a variable-angle rock wedge and check rim and septal clearance against a soft polyp proxy.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The model simplifies septal relief into a small number of height levels. Distinct pali and fine columella structure remain unresolved. The polyp itself and its retraction are outside the rigid cup model."
+    },
+    "serial_caudal_finlets": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Posterior flow control",
+      "reference_animal": "Yellowfin tuna (Thunnus albacares)",
+      "model_scope": "One finlet module and a repeated row with progressively smaller bases.",
+      "fit_test": "A tapered posterior trunk section with opposing rows and clearance to the first caudal root throughout a tail beat.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Both banks use eight finlets within the reported range. Depth, decreasing projected heights and hinge angles are draft estimates."
+    },
+    "serrated_primary_leading_edge": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Modifying the exposed edge of a flight vane",
+      "reference_animal": "Barn owl (Tyto alba)",
+      "model_scope": "One primary leading-edge segment with a repeatable curved tooth row.",
+      "fit_test": "Use a curved vane coupon and neighboring feather plane. Bend the coupon and check visible tooth pitch, lift and neighboring-vane clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The sample count is a draft. Absolute pitch and inclination need a registered specimen coupon. The model does not include flow or acoustic effects."
+    },
+    "setal_antennal_capture_scoop": {
+      "workstream": "arthropods",
+      "function": "Suspension feeding",
+      "reference_animal": "Pacific mole crab (Emerita analoga)",
+      "model_scope": "One curved secondary antenna with coarse setal field and a mirrored partner.",
+      "fit_test": "Reuse a head patch, sediment surface and mouth target. Check the scoops clear the sediment when open and converge toward the mouth without crossing.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Only one antenna is authored and can be mirrored. Depth, exact feather count and folded oral reach remain inferred. Capture performance is unverified."
+    },
+    "shared_colonial_cloacal_rim": {
+      "workstream": "other_invertebrates",
+      "function": "Shared colonial excurrent outlet",
+      "reference_animal": "Star ascidian (Botryllus schlosseri)",
+      "model_scope": "One tunic tile with a common raised outlet and a surrounding ring of simple intake rims.",
+      "fit_test": "Mount onto a flat or mildly curved panel and join two tiles to check rim clearance and continuity of the communal sheet between them.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The nine-zooid module uses simplified exterior openings only. Shared internal channel, vascular structures and budding are outside scope. Tunic thickness and morphology of linked neighboring units remain unverified."
+    },
+    "sheathed_tentacle_with_tentilla": {
+      "workstream": "other_invertebrates",
+      "function": "Suspension prey capture and tentacle storage",
+      "reference_animal": "Sea gooseberry (Pleurobrachia pileus)",
+      "model_scope": "One superficial sheath collar and a length of tentacle with representative tentilla.",
+      "fit_test": "Use a curved comb-jelly wall and a pair of neighboring comb-row strips to check tentacle seating and clearance through deployment.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Only the external sheath collar and deployed tentacle segment are modeled. Internal sheath and tissue turnover are out of scope. Filament length and lateral-branch splay are inferred and simplified. The extension control does not show the full withdrawal mechanism."
+    },
+    "shell_seated_foreflipper": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Underwater propulsion",
+      "reference_animal": "Green sea turtle (Chelonia mydas)",
+      "model_scope": "One shoulder-to-tip foreflipper with elbow deformation and a broad trailing blade.",
+      "fit_test": "A short anterior shell and plastron bridge around one shoulder mount. Check shell lip and neck-patch clearance on recovery.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Shoulder skin blending, digit scale creases and ground-state profile need a close living reference. Flex and stroke controls are qualitative."
+    },
+    "sliding_sabre_ovipositor": {
+      "workstream": "arthropods",
+      "function": "Egg placement",
+      "reference_animal": "Great green bush-cricket (Tettigonia viridissima)",
+      "model_scope": "One external blade assembly and its terminal seat, with coarse longitudinal valve boundaries.",
+      "fit_test": "Reuse a terminal abdomen cradle and substrate slot. Check clearance during limited valve sliding and basal placement.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The blade length and valve stroke are authored relative dimensions. Internal guide grooves, substrate clearance, measured slip and matched lateral likeness remain open."
+    },
+    "solid_axial_swim_paddle": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Lateral undulatory swimming",
+      "reference_animal": "Yellow-bellied sea snake (Hydrophis platurus)",
+      "model_scope": "One distal axial paddle and a transition from the rounded rear trunk.",
+      "fit_test": "A short proximal tail mount with two hinges and width markers. Check lateral bend and stable taper from both views.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Matched cross-sections and swimming bend angles are unavailable. Standard neutral geometry omits scale surfaces."
+    },
+    "spiny_tail_whorls": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Tail protection",
+      "reference_animal": "Egyptian spiny-tailed lizard (Uromastyx aegyptia)",
+      "model_scope": "One modular spine ring plus its repeated tail sleeve layout.",
+      "fit_test": "Use a tapered two-joint tail segment and check neighboring rings at rest and bend.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Rear coverage, seated flexion and exact contact clearances need independent specimen views. The local bend is not modeled."
+    },
+    "splayed_two_toe_sole": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Spreading weight on yielding ground",
+      "reference_animal": "Dromedary (Camelus dromedarius)",
+      "model_scope": "Two distal toe lobes, nail seats and continuous proximal pad.",
+      "fit_test": "Use a distal leg socket and contact plate. Compare cleft widths between poses and check that the proximal pad remains joined.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The source describes internal pads on either side of a septum. The shared exterior heel skin is modeled as one mesh. Source captions and anatomy text were inspected. A synchronized side and plantar loaded-to-lifted pair has not been calibrated. The splay control changes shape across two geometric endpoints without a tissue model."
+    },
+    "split_axis_bark_grip_foot": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Gripping opposing sides of a vertical support",
+      "reference_animal": "Great spotted woodpecker (Dendrocopos major)",
+      "model_scope": "Tarsal tip and four digit bases arranged as opposing pairs with curved final joints.",
+      "fit_test": "Use a tarsal hinge and two diameters of vertical cylinder. Check two opposing contact pairs and root clearance during release.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The queue query names a great spotted woodpecker. The pileated example has a published posture description. The geometry models an outer toe pivot. Functional gripping, coupled hallux motion and pressure are pending."
+    },
+    "split_waterline_compound_eye": {
+      "workstream": "arthropods",
+      "function": "Aerial and submerged vision",
+      "reference_animal": "Whirligig beetle (Gyrinus substriatus)",
+      "model_scope": "One dorsal and ventral lobe pair with the separating rim and shared saddle.",
+      "fit_test": "Reuse a lateral head patch and a waterline plane. Check lobe placement and sightline clearance above and below.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Species-labeled lateral SEM and genus-level dorsal and ventral microscopy support the external geometry. Corneal facet size, host fit, waterline sightlines and calibrated lateral likeness remain open."
+    },
+    "square_stop_canine_muzzle": {
+      "workstream": "game_pets",
+      "function": "Species recognition",
+      "reference_animal": "Canis lupus familiaris",
+      "model_scope": "A closed rostral shell with a shaped commissure and a seated nostril-bearing rhinarium.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "passed",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Nose leather, nostril floor and oral depth are stylized. Closed-mouth only. A registered side silhouette and another measured frontal specimen remain pending."
+    },
+    "staggered_ascidian_siphon_pair": {
+      "workstream": "other_invertebrates",
+      "function": "Separate intake and excurrent flow",
+      "reference_animal": "Clubbed tunicate (Styela clava)",
+      "model_scope": "A tunic sector with two independent short siphon collars and their rims.",
+      "fit_test": "Use a tapered tunic sac to check offset seating and exercise opening and closure of each aperture independently.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The shared tunic stub and recesses are local. Opening controls are independent but stop short of full closure and do not simulate flow. Siphon-axis and lip-depth details are inferred."
+    },
+    "stalked_camouflage_blades": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Outline disruption",
+      "reference_animal": "Leafy seadragon (Phycodurus eques)",
+      "model_scope": "One localized cluster of individually rooted stalked blades from the trunk-to-tail region.",
+      "fit_test": "An armored taper coupon that bends laterally. Check stalk rooting and free blade clearance on concave and convex bends.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Blade count refers to the local coupon only. Exact angle, edge wear and flow response remain inferred."
+    },
+    "stalked_dorsal_elytral_scale": {
+      "workstream": "other_invertebrates",
+      "function": "Overlapping dorsal protection",
+      "reference_animal": "Imbricated scale worm (Harmothoe imbricata)",
+      "model_scope": "One scale, its flexible underside stalk and the overlap margin.",
+      "fit_test": "Use two trunk segments with staggered dorsal sockets and side limb stubs to check overlap and clearance over body bends.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Stalk thickness, offset and detailed ventral shape are inferred. Microscale papillae are simplified. The part is one scale, not the armored trunk."
+    },
+    "stalked_jet_nectophore": {
+      "workstream": "other_invertebrates",
+      "function": "Modular jet propulsion",
+      "reference_animal": "Siphonophore (Nanomia bijuga)",
+      "model_scope": "One bell module with its exterior cavity, outlet lip and offset colony seat.",
+      "fit_test": "Use a short colony stalk and a neighboring bell stub to compare outlet directions and clearance as the lip deflects.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The module includes the exterior seat, shell and short visible cavity. Internal canals are out of scope. Static tilt and constriction display different outlet geometry. They do not reproduce locomotion or fluid behavior."
+    },
+    "stalked_tube_operculum": {
+      "workstream": "other_invertebrates",
+      "function": "Tube closure",
+      "reference_animal": "Common serpulid worm (Serpula vermicularis)",
+      "model_scope": "One stopper crown, flexible stalk and attachment pad.",
+      "fit_test": "Use two tube bore sizes and a crown-base insert to check stalk clearance and a flush stopper seat during retraction.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The model supports independent stopper width and stalk length. No actual time-dependent retraction is implemented. The sculpt is intentionally scale-adjustable. The published reference across the stopper is about 4 mm, whereas the default modeled rim is larger. Stopping position and contact with a measured tube rim remain unverified."
+    },
+    "stiff_to_membranous_forewing": {
+      "workstream": "arthropods",
+      "function": "Flight and dorsal coverage",
+      "reference_animal": "Brown marmorated stink bug (Halyomorpha halys)",
+      "model_scope": "One continuous forewing with thickened base, thin tip and overlap margin.",
+      "fit_test": "Reuse paired thoracic hinges and dorsal abdomen arc. Check tip overlap and edge clearance when opening.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Thickness, curvature and raised-pose angle are authored. The apical venation is summarized by relief. Paired wing overlap, flex and specimen thickness are pending."
+    },
+    "stomatopod_hammer_limb": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The paired thoracic sockets and the hidden side of the proximal merus have inferred geometry. The preview rotates one distal cluster. Real strike timing depends on a coupled multi-link system."
+    },
+    "stridulating_wing_feather_pair": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Making sound through contact between wings",
+      "reference_animal": "Club-winged manakin (Machaeropterus deliciosus)",
+      "model_scope": "Two modified secondaries and their neighboring wing-root positions.",
+      "fit_test": "Use a small moving wing plate. Check sweep overlap over the ridged zone and clear space before and after contact.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The two features form the isolated local contact. Opposed wing motion, actual vibration, and the seventh secondary remain outside this draft. Ridge pitch and relative reach are uncalibrated. No acoustic claim is made for the draft."
+    },
+    "subchelate_palm_fold": {
+      "workstream": "arthropods",
+      "function": "Local grasping",
+      "reference_animal": "Beachflea (Orchestia gammarellus)",
+      "model_scope": "One propodal palm and its folding dactyl, authored with the preceding segment stub.",
+      "fit_test": "Reuse an appendage socket and contact cylinders. Check folded contact along the palm and sweep clearance against the preceding segment.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "One projection constrains the prominent palm and curved dactyl. Their thickness, true closed contact and lateral play are inferred."
+    },
+    "subumbrella_velarial_shelf": {
+      "workstream": "other_invertebrates",
+      "function": "Jet flow constriction during swimming",
+      "reference_animal": "Mangrove box jellyfish (Tripedalia cystophora)",
+      "model_scope": "One continuous inward shelf band with corner transitions and a free outlet edge.",
+      "fit_test": "Use a four-cornered bell-rim fixture and check continuous attachment and outlet clearance when the fixture contracts.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The muscle, canals and unseen cross sections are simplified. Static contraction and bias do not reproduce pressure, water flow or full directional variation. The bell rim is a fixture outside the isolated geometry."
+    },
+    "suction_disc_tarsal_palette": {
+      "workstream": "arthropods",
+      "function": "Temporary attachment",
+      "reference_animal": "Great diving beetle (Dytiscus marginalis)",
+      "model_scope": "One fore tarsal palette and a coarse field of major and minor suction discs.",
+      "fit_test": "Reuse a distal leg mount and a curved contact target. Check palette tilt and disc contact without forcing adjacent leg segments through the target.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Arrangement outside the specimen crop is inferred. Disc counts are substantially coarsened. Surface fit, elastic sealing, and specimen joint travel are unverified."
+    },
+    "suid_rostral_disc": {
+      "workstream": "game_farm",
+      "function": "Species recognition",
+      "reference_animal": "Sus scrofa domesticus",
+      "model_scope": "A single oval terminal pad blends into a compact proximal collar. The paired blind recesses record the visible openings.",
+      "fit_test": "Use a local host surface or distal limb seat. Check the embedding of the root and exposed identifying features at two scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Verify rim projection and nostril orientation on calibrated side and frontal views of the same living animal. Fixed tissue and close perspective can alter the apparent outline. Airway continuation and pad deformation are unverified."
+    },
+    "surface_float_sail": {
+      "workstream": "other_invertebrates",
+      "function": "Surface flotation and wind-driven drift",
+      "reference_animal": "Portuguese man o’ war (Physalia physalis)",
+      "model_scope": "The inflatable sac envelope, dorsal sail and short attachment strip.",
+      "fit_test": "Use a waterline plane and two ventral colony stubs to check sail freeboard, ventral seating and profile across leeward bends.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The model describes only the exterior float. Colony appendages and internal structure are excluded. Crest lean is a signed geometric control. Fluid buoyancy and wind response are outside the static attachment model. Waterline and ventral contact fixture checks are open."
+    },
+    "suspended_thermal_pit": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Infrared sensing",
+      "reference_animal": "Western diamondback rattlesnake (Crotalus atrox)",
+      "model_scope": "One pit aperture, its rim, chamber walls and membrane.",
+      "fit_test": "Loreal cheek patch with eye and nare markers. Check distinct inferred landmarks, continuous membrane seat and chamber separation.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Membrane depth, wall thickness and vent geometry are inferred. No sensing simulation or tissue model is included."
+    },
+    "suspensory_hook_manus": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Hanging beneath a branch",
+      "reference_animal": "Brown-throated three-toed sloth (Bradypus variegatus)",
+      "model_scope": "Forefoot from wrist to hook row with reconstructed inner contact arcs.",
+      "fit_test": "Use a wrist mount and two branch diameters. Check hook contact and palm clearance under the branch and during withdrawal.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Paper photographs establish pose and contact context. A scale-bearing palmar view and ungual angle calibration remain pending. Static curling geometry omits tendon loading and skin compliance."
+    },
+    "swallowing_orbit_plunger": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Manipulating prey during swallowing",
+      "reference_animal": "Northern leopard frog (Lithobates pipiens)",
+      "model_scope": "One mobile orbit insert with a globe proxy and compliant palate-facing membrane.",
+      "fit_test": "Orbit and palate patch with a soft bolus proxy. Verify retracted eye travel presses on the palate-facing layer without breaking its perimeter.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Model uses past taxon name only in cited article title. Globe drive, contact tissue mechanics, and prey displacement are approximate."
+    },
+    "syndactyl_grooming_toes": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Grooming with a paired digit comb",
+      "reference_animal": "Red-necked wallaby (Notamacropus rufogriseus)",
+      "model_scope": "Shared sheath of digits II and III, paired distal claws and adjacent foot attachment.",
+      "fit_test": "Use a foot-side mount and a curved fur proxy. Check shared proximal motion, claw tip spacing and clearance of the free adjacent digit.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The queue references a red-necked wallaby. The published right-foot specimen used here is a brush-tailed rock-wallaby. The adult skin surface and exact claw spacing remain estimated. Published skeletal and soft-tissue records establish topology. Only the paired unit is modeled. Adjacent load-bearing digits remain fixture objects."
+    },
+    "tadpole_scraping_oral_disc": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Substrate grazing",
+      "reference_animal": "American bullfrog (Lithobates catesbeianus), premetamorphic larva",
+      "model_scope": "One complete oral disc with coarse tooth rows, sheaths and peripheral papillae.",
+      "fit_test": "Short larval snout surface and flat feeding plane. Check scraper access, margin contact and opening between the two sheaths.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Microscopic relief is deliberately coarsened. Exact papilla number and disc wall depth have not been measured. Explicitly premetamorphic."
+    },
+    "tarsal_spur_socket": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Carrying a contact projection on the leg shaft",
+      "reference_animal": "Red junglefowl (Gallus gallus)",
+      "model_scope": "One tarsal spur core, outer sheath and surrounding raised mount.",
+      "fit_test": "Use a cylindrical tarsal segment plus hinged toe proxies. Check sheath seating and distal clearance through toe flexion.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "This draft uses domestic descendants as the directly measured reference for the red junglefowl queue query. The effect of age and species on length and curvature is pending. No contact or mechanical resistance is claimed."
+    },
+    "terminal_clavus": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Rear trunk steering",
+      "reference_animal": "Ocean sunfish (Mola mola)",
+      "model_scope": "The posterior truncation edge and clavus, with coarse marginal nodes where visible.",
+      "fit_test": "A truncated disk-shaped body section with dorsal and anal fin markers at the two junctions.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Skin/ossicle distinction is represented as coarse external relief. Deflection range and hidden section remain inferred."
+    },
+    "tibial_basket_pollen_press": {
+      "workstream": "arthropods",
+      "function": "Pollen carrying",
+      "reference_animal": "Western honey bee (Apis mellifera)",
+      "model_scope": "One hind tibial basket with coarse marginal hairs and the attached basitarsal press.",
+      "fit_test": "Reuse a distal leg fixture. Check basket exposure, press alignment and free rotation with an optional pollen load proxy.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The external basin, hair field and hinge are stylized at part scale. Exact press motion and pellet contact are unverified. Individual setal dimensions are simplified."
+    },
+    "toad_stellate_digit_organs": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "Four mounted primary branches carry sixteen terminal lobules. Adult macro proportions and the minimum useful render scale are open."
+    },
+    "totipalmate_hallux_swim_web": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Foot-propelled diving",
+      "reference_animal": "Double-crested cormorant (Nannopterum auritum)",
+      "model_scope": "One foot extending from the ankle through the four connected digits, with poseable web junctions.",
+      "fit_test": "A tarsus clamp that rolls through a stroke. Check the hallux-to-inner-digit web for twists and overlap.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Great cormorant illustrates the same topology named in the queue for double-crested cormorant. Figure captions and adult topology descriptions were inspected. Relative adult toe lengths and angles need an orthogonal adult specimen. The splay parameter rebuilds poses and web junctions. Hydrodynamics and recovery motion remain pending."
+    },
+    "traveling_wave_anal_ribbon": {
+      "workstream": "aquatic_vertebrates",
+      "function": "Low-speed propulsion and reversal",
+      "reference_animal": "Black ghost knifefish (Apteronotus albifrons)",
+      "model_scope": "A local length of anal ribbon with phased ray deformation and a fixed root edge.",
+      "fit_test": "A gently curved belly rail with wave amplitude sampled along six stations. Check root motion and clearance at the posterior end.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "This is a local excerpt with 32 coarse visible ray bands. Direction follows increasing or decreasing phase. No observed speed, phase speed or signed force is imposed."
+    },
+    "unicorn_spiral_horn": {
+      "workstream": "game_fantasy",
+      "function": "Species recognition",
+      "reference_animal": "Unicorn design, with narwhal tusk as the helix reference",
+      "model_scope": "Single tapered forehead horn with one raised spiral.",
+      "fit_test": "Sample a convex forehead seat. Check a centered inset root and free external tip at both scales.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The forehead mounting, enlarged spiral relief and final curvature belong to the original fantasy design. Fit on a forehead and measured design correspondence remain pending."
+    },
+    "urchin_radial_spines": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "A mounted static field fits a test fixture. Rotation about individually verified tubercles and a normal recipe seat for the full field are pending."
+    },
+    "urchin_test": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "passed",
+        "motion": "not_applicable",
+        "likeness": "passed"
+      },
+      "note": "The watertight test kept its 420 pores through two ordinary Blender builds, with 180 of 180 companion spine bases contacting their seats. Figure 18 silhouette IoU cleared .85 in all three measured views and normalized landmark error stayed within .05. The fresh independent review reported no major issue. Tubercles remain stylized."
+    },
+    "valve_foramen_pedicle": {
+      "workstream": "other_invertebrates",
+      "function": "Flexible shell tether",
+      "reference_animal": "European lamp shell (Terebratulina retusa)",
+      "model_scope": "One flexible pedicle, its flared attachment and an isolated valve-foramen collar.",
+      "fit_test": "Use two rigid shell patches and alternate rock profiles to check pedicle bend and contact without fouling the shell lips.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The part uses a local foramen sector. Both complete valves and internal musculature are outside scope. The distal contact, bend range and precise notch width require independent specimen views."
+    },
+    "valved_dorsal_spiracle": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Water intake for respiration",
+      "reference_animal": "Little skate (Leucoraja erinacea)",
+      "model_scope": "One spiracle with the rim, short passage and moving intake flap.",
+      "fit_test": "Dorsal eye and head patch with a guide volume inside the passage. Check open area, closed seating and eye clearance.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "External shape has caption-level evidence. Internal flap cross-section, root and tested range are provisional. No fluid seal was tested."
+    },
+    "vascular_flank_filaments": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "External respiratory surface",
+      "reference_animal": "Hairy frog (Trichobatrachus robustus)",
+      "model_scope": "One small patch of coarse, tapered integumentary filaments.",
+      "fit_test": "Use a hip or flank patch to verify coverage and avoid crossing the nearby leg joint.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Detail geometry is stylized from a comparative illustration. Filament diameters, full host coverage and contact clearance remain unmeasured."
+    },
+    "ventral_brooding_drape": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Closing a warm cover over a foot-supported egg",
+      "reference_animal": "Emperor penguin (Aptenodytes forsteri)",
+      "model_scope": "Abdominal drape, flexing lower edge and two foot-top contact proxies.",
+      "fit_test": "Use a curved ventral mount, foot platform and egg ellipsoid. Check that the lip closes around the egg during coverage and clears it during transfer.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The evidence establishes topology. A scale-bearing edge-on transfer image and exact object contact surface are unresolved. Skin fold stretch, heat transfer, and egg handling are outside the local static geometry."
+    },
+    "ventral_pouch_opening": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Supporting an offspring in a trunk-side recess",
+      "reference_animal": "Common brushtail possum (Trichosurus vulpecula)",
+      "model_scope": "Pouch entrance, flexible lip and shallow cavity on a localized abdominal patch.",
+      "fit_test": "Use a curved abdominal panel and an inert ellipsoid. Check passage in the open pose, controlled closure around the entrance and watertight rim attachment.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The source is the common opossum and documents a different species than the brushtail possum queried in the queue. Depth, stretch and exact radius remain inferred. The isolated morph includes only the outer opening and inner wall."
+    },
+    "ventral_protrusible_suction_mouth": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Benthic suction feeding",
+      "reference_animal": "White sturgeon (Acipenser transmontanus)",
+      "model_scope": "The ventral lip ring, its collar and simplified protrusion carriers.",
+      "fit_test": "Ventral rostrum patch with a clearance floor. Check that the collar folds at rest and that the projecting rim reaches and faces the substrate.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The posed anatomical linkage, excursion and inner aperture are inferred. The physical model is limited to the exposed lip and collar, with no study-driven angle calibration."
+    },
+    "ventral_tail_contact_strip": {
+      "workstream": "vertebrate_locomotion",
+      "function": "Wrapping and gripping a branch with a tail pad",
+      "reference_animal": "Common ringtail possum (Pseudocheirus peregrinus)",
+      "model_scope": "One distal tail chain with a ventral contact strip and defined proximal transition.",
+      "fit_test": "Use a tail root and branch cylinders. Check that only the ventral strip bears on the branch through a partial-to-full wrap and remains continuous under curvature.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Description confirms that the underside is naked. Contact-strip width, texture, and flattened cross-section remain inference. The single coil parameter produces geometric endpoints without grip friction or load simulation."
+    },
+    "ventral_traction_scute_row": {
+      "workstream": "reptiles_and_amphibians",
+      "function": "Belly traction",
+      "reference_animal": "Corn snake (Pantherophis guttatus)",
+      "model_scope": "Several repeatable transverse ventral scutes with a flexible carrier.",
+      "fit_test": "Test flat contact and bend on two curved belly strips while preserving overlap direction.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Cross-sectional thickness, root seating and friction are inferred. The photo substantiates external arrangement."
+    },
+    "vertical_fang_chelicera": {
+      "workstream": "arthropods",
+      "function": "Feeding articulation",
+      "reference_animal": "Chilean rose tarantula (Grammostola rosea)",
+      "model_scope": "One cheliceral basal segment and articulated fang with its stow groove.",
+      "fit_test": "Reuse a prosoma front underside and mirror the assembly. Check bilateral folding and passage through a neutral jaw-opening range.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "An opened pair is visible in the close-up. Groove depth, anatomical hinge axes, enclosed pose clearance and a matched silhouette remain unmeasured."
+    },
+    "waterline_split_eye": {
+      "workstream": "heads_feeding_sensory",
+      "function": "Simultaneous aerial and aquatic vision",
+      "reference_animal": "Largescale four-eyes (Anableps anableps)",
+      "model_scope": "One dual-aperture eye and its globe surface. Use neutral clay geometry for the surface and sectional evidence for hidden optics.",
+      "fit_test": "Dorsolateral orbital socket with a waterline proxy. Check the aperture separator remains at the surface in a level swimming pose.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Neutral clay uses aperture and split relief in place of pigmentation and transparency. Optical performance is deliberately outside scope."
+    },
+    "wyvern_tail_spade": {
+      "workstream": "game_fantasy",
+      "function": "Species recognition",
+      "reference_animal": "Wyvern design, with Rhamphorhynchus fossil tail vane as the construction reference",
+      "model_scope": "Rounded spade-shaped tail tip with an integrated tapered stalk.",
+      "fit_test": "Mount a tapered tail tip on a short rearward chain. Check the inset and transform when the final segment direction changes.",
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "not_applicable",
+        "likeness": "pending"
+      },
+      "note": "The hooked shoulders and stylized thickness belong to the fantasy design. Exported tail articulation and clearance under large neighboring tail bends remain pending."
+    },
+    "zooid_lophophore_crown": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "The open shape and oral collar fit a geometric zooid fixture. Multiple scaled expanded views and a retraction sequence are needed to verify profile and motion in a full zooid."
+    }
+  }
+}

@@ -21,16 +21,16 @@ coasting, and tight turns.
 ## Use a finished creature
 
 Build a reviewed creature with both its Blender rig and its exported recipe.
-The output name comes from the recipe's creature name. This example builds Bull.
+The .blend is named after the recipe's creature name (CREATURE below).
 
 ```sh
-python3 pf.py review examples/bull.json --out out/bull-review
+python3 pf.py review out/asset/recipe.json --out out/asset/review
 # Inspect the renders, then record the result.
-python3 pf.py review examples/bull.json --out out/bull-review --accept "Reviewed silhouette and articulation"
-python3 pf.py build examples/bull.json --review out/bull-review/review.json --out out/bull --formats blend
-python3 pf.py animations list out/bull/bull.blend
-python3 pf.py animations bake out/bull/bull.blend \
-  --review out/bull-review/review.json --entry hoofed_quadruped.walk --out out/bull-motion
+python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "Reviewed silhouette and articulation"
+python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats blend
+python3 pf.py animations list out/asset/export/CREATURE.blend
+python3 pf.py animations bake out/asset/export/CREATURE.blend \
+  --review out/asset/review/review.json --entry hoofed_quadruped.walk --out out/asset/motion
 ```
 
 With the Blender CLI, substitute `blender -b --python-exit-code 1 -P pf.py --`
@@ -54,7 +54,7 @@ apply to that motion, such as a stance-foot check for flight.
 
 ## Add a native binding
 
-1. Implement the action in [animator.py](../polyforge/animator.py). Return its
+1. Implement the action in [animator.py](../globberator/animator.py). Return its
    clip name from `available_clips(rig)` for supported rigs and add any new
    implementation-level requirement to `MOTION_CAPABILITIES`. Test it on the
    intended anatomy and preview for contact drift and deformation.
@@ -64,7 +64,7 @@ apply to that motion, such as a stance-foot check for flight.
 3. Run `python3 tools/render_animation_library.py --check` and
    `blender -b -t 4 --python-exit-code 1 -P pf.py -- test --fast`.
    Add any new capability case to `test_library_motion` in
-   [tests.py](../polyforge/tests.py).
+   [tests/suite.py](../tests/suite.py).
 
 The runtime sets the exported clip timing. The schematic retains its own
 duration, stylization, and pose labels.
@@ -72,7 +72,7 @@ duration, stylization, and pose labels.
 ## Original studies and regeneration
 
 Deck JSON files define the entries, durations, and authored phase overrides.
-[animation_studies.py](../polyforge/animation_studies.py) defines the standard
+[animation_studies.py](../globberator/animation_studies.py) defines the standard
 phase labels and pose geometry. Every entry is an
 original authored study. Its poses are generated from parametric body plans and
 general motion principles such as footfall order, stroke phase, and body waves.

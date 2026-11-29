@@ -1,61 +1,59 @@
-# PolyForge anatomy research
+# Research process for new parts
 
-The original buildable anatomy families are derived from `species/*.json` through `build_library.py`. Those numeric records document normalized attachments, joint descriptions, proportions and image credits. Some measurements are estimates or appear in occluded areas. The species index preserves the original category totals and separately computes a count of distinct recorded part types per category.
+This is a development process. The part library ships read-only with the
+add-on: using the tool (editor, CLI, AI loop) never changes it. A new or revised
+part enters the library only through a development change that follows these
+steps.
 
-The expansion is tracked in [observations.json](observations.json). Each observation records anatomy, named root and extent landmarks, and a separate geometry inference with its own confidence and missing evidence. Sources are cited for anatomical facts. The ledger distributes no source images. Current observation, candidate, and merge totals are in the generated index.
+The [worked example](example/urchin_test.json) shows a full pass for one part
+(`urchin_test`), with the evidence each step produced, including a failed first
+review and the fix that followed.
 
-## What the counts mean
+## Where parts live
 
-The generated [index](index.json) inventories 79 active families at this revision. It has 54 families derived from 105 legacy species-part observations, 16 complementary families, six pilot parts, two anatomy drafts and one qualified research candidate. A separate set of 14 legacy observations is excluded with reasons in the [library specification](part_library.json). The census records the evidence available for each family. Active status means the family is available in the catalog. Geometry, attachment, and likeness qualifications are separate checks.
-
-The [qualification manifest](qualification.json) records the disposition and evidence for each candidate. A merge links source anatomy to a family without increasing the count. The report tracks an approximate 300-family planning target. The [coverage plan](coverage_plan.json) lists part gaps and also tracks which animal groups have been sampled.
+| Location | What it holds | How it changes |
+| --- | --- | --- |
+| `globberator/parts/regional/<region>.py` | Most families. Each is a builder function plus a `Part(...)` entry and optional `TRAITS`. | Add or edit the code. |
+| `globberator/data/part_library.json` and `globberator/parts/research_*.py` | The 54 original measured families: their attachment, symmetry and control ranges, with a builder per ID | Edit the JSON entry and its builder together, only when changing one of these families. |
+| `globberator/data/part_comparisons.json` | For each expanded family, its closest other families and how it differs. Shown by `pf.py search` and `pf.py describe`. | Add or update an entry with each new or changed part. |
+| `library/thumbs/` | Palette thumbnail for each family | `pf.py thumbs --part PART_ID` |
+| `research/part_records.json` | Development notes the tool never reads: per-part workstream, reference animal, model scope, fit test, the gates passed at promotion, plus the 17 animal-group coverage notes | Add an entry for each new part. Record gate results as checks are run. |
 
 ## Expand by part gap
 
-1. Start with a function, shape, joint or attachment the library cannot express. Compare the closest active parts and drafts first. Reuse controls for ordinary variation, and add a new family when a distinct construction or behavior warrants it.
-2. Choose an animal specimen that exposes the missing feature well. Acquire the smallest useful set of views around the part and its root. Let the feature determine which source to use.
-3. Model only the selected part. A bird may supply a bill edge while a fish supplies a gill cover. A whole body belongs in this workflow only when it is itself the target part, such as a continuous ray disc.
-4. Test on a reusable local fixture, such as a cheek patch, wrist, digit, or jaw hinge. Use the ordinary Blender attachment path and vary the scale or host shape. Include enough surrounding anatomy to assess seating, overlap and clearance. Expand the fixture when another component directly determines fit or movement.
+1. **Gap.** Start with a function, shape, joint or attachment the library cannot express. Compare the closest active parts first (`pf.py search`, `pf.py describe --part`). Reuse controls for ordinary variation. Add a new family only when the construction or behavior is genuinely different, and write the difference down as a one-line discriminator.
+2. **Observation.** Pick an animal that shows the feature well. Record the taxon, life stage and feature, the root, the extent and the profile landmarks, and the basis for each (text, viewed, measured or inferred). Put modeling assumptions and missing evidence in a separate inference note.
+3. **References.** Use the smallest set of views around the part and its root, plus one held-out view for scoring. See the reference rules below.
+4. **Model** only the selected part, in the part frame (+Y up, +Z forward, origin at the mount, pairs authored on +X). Add it to the right regional module.
+5. **Structure gate.** Run `tools/qualify_parts.py PART_ID`. It sweeps every control's bounds, rebuilds the defaults to check repeatability, reimports the GLB and renders eight neutral-clay views.
+6. **Fit gate.** Attach the part on an ordinary host at two scales or on two hosts, and check seating, overlap and clearance. The rigs in `tests/rigs.py` are suitable hosts.
+7. **Motion gate.** For a moving part, exercise its range around the joint or surface and check shape and attachment. A rigid part records `not_applicable`.
+8. **Likeness gate.** Score the held-out views in the same view, crop, orientation and scale (`globberator/asset_validation.py`). Pass requires a silhouette IoU of at least .85 where the outline is visible, a mean visible landmark error of at most .05 of the reference dimension, and a fresh independent review with no major findings. When an existing part covered the feature, score it the same way and check for regressions.
+9. **Decision.** In the same change as the part, add its closest families and its one-line difference to `globberator/data/part_comparisons.json`, and its notes and gate results to `research/part_records.json`. A part taken through likeness can keep a full record shaped like the worked example under `research/example/`. Then regenerate the part's thumbnail.
 
-The research queue in `part_gaps` covers six parallel workstreams. Each entry names an animal, the closest catalog parts, the feature to verify, the model boundary and a small local fixture. A source URL is a starting point for acquisition. A specimen search brief identifies the view or pose to find when a suitable source still needs locating. Leads enter the evidence ledger once the relevant views and rights have been checked.
+A failed gate is a normal outcome. Record the finding, revise, and repeat the affected gates. The example's first review failed in exactly this way.
 
-Use `coverage.part_gap_workstreams` in [the generated index](index.json) to assign each stream in parallel. Within a stream, group parts that can use the same wrist, jaw, fin seat or other fixture. If specimen evidence shows that an existing control can express a lead, record the merge decision and move on. Adopted leads stay in the plan as history and drop out of the queue. The planning total adds active families, modeled drafts and queued leads. It is an upper bound for this backlog before evidence review and merges. The active inventory measures progress toward the target.
+## Finishing checks on promoted parts
 
-See [game animal part coverage](game_animal_coverage.md) for reusable families and the added fantasy, farm, and pet anatomy.
+All expanded families were promoted to active before most of them had fit, motion or likeness checks. `research/part_records.json` shows each part's state at promotion (`gates_at_promotion`) and, for 199 of them, a `fit_test` describing the fixture and poses to use. To finish a part, run the missing gates above and record the results in its entry. The `groups` section lists where animal coverage is still thin, which is the place to start when choosing new gaps.
 
-## Inspect and qualify a draft
+## Reference rules
 
-Drafts support explicit IDs in `describe --part`, `library --part`, and recipe shapes. The palette, search and one-shot pipeline use the qualified catalog.
+The project holds no media licenses.
 
-The index and exact-ID description list `needs_revision` for observed failures and `needs_verification` for open evidence. Record a repaired check as pending until the revised mesh has been tested. Preserve earlier findings with their revision. A purely rigid or passive part can mark motion as `not_applicable`. Structure, fit, and likeness evidence are still required.
+- Use only references you may use without a license: your own photographs or scans, or material that is public domain or CC0.
+- Never commit reference images, frames, traced outlines or quotations. Commit only your own measurements and descriptions.
+- In the record, describe what each reference showed and its role (anatomy, authoring, holdout). Don't paste third-party text.
+- Generated clay studies are design aids, not evidence of anatomy.
 
-```sh
-blender -b -P pf.py -- describe --part seahorse_coronet
-blender -b -P pf.py -- library --part seahorse_coronet --out out/part-qualification/inspect
-blender -b -t 2 --python-exit-code 1 -P tools/tests/qualify_parts.py -- --out out/part-qualification
-```
+## Tools
 
-The structure script sweeps defaults and control bounds, rebuilds defaults to check repeatability, and writes topology, triangle counts, and eight neutral-clay views from the reimported GLB. Local Blender fixtures establish functional placement, contact and clearance across two scales or hosts. For moving parts, exercise the intended range around the relevant joint or surface and check shape and attachment. Use a whole-creature motion pilot when the question concerns coordination across multiple parts.
-
-Measure held-out reference views with the same view, crop, orientation, and scale. The likeness gate requires a silhouette IoU of at least .85 where the outline is visible, mean visible landmark error of at most .05 of the full reference dimension, and independent review with zero major findings. A view may supply only silhouette or landmark evidence when the remaining features cannot be scored. At least one view must contain measured landmarks. A wholly new family with no equivalent can set `require_incumbent` to `false` in the likeness spec. When there is a matched incumbent, score it in the same frame and check for regressions. Generated clay studies are design references. Record photographs, measured specimen views, rights, and their use separately.
-
-## Adding an observation or candidate
-
-1. Start from a part gap. Add the chosen source with a stable URL, publisher, section or figure locator, access date, rights and rights-policy URL. For individually reusable imagery, also supply an explicit open license, creator and asset URL. A text description may support anatomy without implying its pictures were viewed.
-2. Name the taxon, rank, life stage and feature. Describe the root, free extent and profile. Label the landmark basis as text, viewed, measured or inferred. Record numeric values only with a measured landmark definition, unit, method and the source actually used.
-3. Put modeling assumptions and their missing evidence in the inference field. Identify geometry that is occluded, whose scale is missing or whose pose is unclear.
-4. Add a disposition comparing the closest active family. Keep a new candidate when topology, placement, profile or motion calls for a construction distinction and record precisely what still needs review. Use a merge when the evidence fits the same family. Each observation belongs to one disposition.
-5. Register a buildable draft by its exact ID and keep the qualification record with the original observations. Update that record with the structure, fit, motion and likeness findings. Publication requires passing evidence for each applicable gate.
-
-## Regeneration and checks
-
-Run these commands from the repository root with Python 3:
-
-```sh
-python3 research/build_library.py              # Only needed after changing legacy species input or mappings.
-python3 research/validate.py                   # Regenerate the index.
-python3 research/validate.py --check           # Validate both generated files in place without writing.
-python3 -m unittest research.test_coverage
-```
-
-The check does not require Blender or network access. Refresh rights or external links by visiting the cited source when doing another evidence pass. The metadata checks verify that documentation fields and references are present and consistent.
+| Step | Tool |
+| --- | --- |
+| Find the closest parts | `pf.py search "…"`, `pf.py describe --part PART_ID` |
+| Inspect one part | `pf.py part SHAPE_JSON --out DIR`, `pf.py library --part PART_ID --out DIR` |
+| Structure | `blender -b --python-exit-code 1 -P tools/qualify_parts.py -- PART_ID --out out/part-qualification` |
+| Fit hosts | `tests/rigs.py` |
+| Likeness scoring | `globberator/asset_validation.py` (`compare_held_out`) |
+| Thumbnail | `pf.py thumbs --part PART_ID` |
+| Regression | `pf.py test --fast`, which also sweeps every active family's controls |

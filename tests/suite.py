@@ -687,7 +687,7 @@ def test_humanoid_joins(t):
     rest = positions(skin.data)
     lengths = np.linalg.norm(rest[a] - rest[b], axis=1)
     # Tiny remeshing edges can have large ratios for negligible displacement.
-    valid = lengths >= .002
+    valid = lengths >= .003 * rig["leg_len"] if "leg_len" in rig else lengths >= .002
     for gait in ("walk", "run"):
         anim = Animator(rig)
         anim.play(gait)
@@ -706,7 +706,7 @@ def test_humanoid_joins(t):
                 center = kit.to_blender(anim.G[limb["bones"][0]].o)
                 direction = Vector((limb["side"], 0, 0))
                 _, normal, _, distance = surface.ray_cast(center, direction, limb["ball_radius"] * .92)
-                seated &= normal is not None and normal.dot(direction) > 0 and distance > .015
+                seated &= normal is not None and normal.dot(direction) > 0 and distance > .08 * limb["ball_radius"]
             ratio = np.linalg.norm(posed[a[valid]] - posed[b[valid]], axis=1) / lengths[valid]
             peak = max(peak, float(ratio.max()))
         t.check(peak < 3.5, f"humanoid {gait} avoids extreme surface stretch ({peak:.2f}×)")
@@ -724,8 +724,9 @@ def test_humanoid_joins(t):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     depsgraph.update()
     posed = positions(skin.evaluated_get(depsgraph).data)
-    t.check(len(palm) > 20 and float((posed[palm, 2] - rest[palm, 2]).mean()) > .5,
-            "the hand mesh follows the wrist above the shoulder during the wave")
+    rise = float((posed[palm, 2] - rest[palm, 2]).mean()) if palm else 0.0
+    t.check(len(palm) > 20 and rise > .6 * wave.arms[0]["length"],
+            f"the hand mesh follows the wrist above the shoulder during the wave ({rise:.3f})")
     inset = {limb["uid"]: limb.get("ball_hip_inset", 0.0) for limb in source["limbs"]}
     for limb in source["limbs"]:
         limb.pop("root_blend", None)
@@ -875,7 +876,8 @@ def test_leg_pose(t):
                 found += leg_pose.forward_problems(report, f"{label} {clip}")
             t.check(not found, f"{label} {clip} keeps legs under the body {found or ''}")
         if label == "quadruped":
-            for item in (baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)]),
+            L = Animator(rig).leg_len
+            for item in (baker.bake_path(result["armature"], [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)]),
                          baker.bake_terrain(result["armature"], "walk", _slope_ground(), 3.0)):
                 found = leg_pose.problems(item["leg_pose"], item["clip"])
                 t.check(not found, f"{label} {item['clip']} keeps legs under the body {found or ''}")
@@ -944,11 +946,12 @@ def test_directional_motion(t):
         for name in ("turn_left_90", "turn_right_180"):
             turn = baker.bake_turn(result["armature"], name)
             t.check(turn["finished"] and abs(turn["heading_error_degrees"]) < .5
-                    and math.hypot(turn["travel"][0], turn["travel"][2]) < .02
+                    and math.hypot(turn["travel"][0], turn["travel"][2]) < .02 * Animator(result["rig"]).leg_len
                     and turn["max_stance_drift_leg_lengths"] < .05,
                     f"{label} {name} turns {TURNS[name]:+.0f} degrees in place {turn}")
-        path = baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)])
-        t.check(path["finished"] and path["end_distance"] < .2 and path["max_stance_drift_leg_lengths"] < .05,
+        L = Animator(result["rig"]).leg_len
+        path = baker.bake_path(result["armature"], [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)])
+        t.check(path["finished"] and path["end_distance"] < .25 * L and path["max_stance_drift_leg_lengths"] < .05,
                 f"{label} path walk reaches the end with planted feet {path}")
     reset()
     legless = builder.build(test_rigs.legless(), "preview")
@@ -1009,11 +1012,14 @@ def test_terrain_and_reach(t):
 
     reset()
     result = builder.build(test_rigs.humanoid(), "preview")
-    near = baker.bake_reach(result["armature"], (-.3, 1.5, .35))
+    # Targets in the right arm's own reach: one well inside it, one far beyond.
+    arm = next(limb for limb in result["rig"]["limbs"] if limb["role"] == "arm" and limb["side"] < 0)
+    shoulder, reach = Vector(arm["joints"][0]), arm["length"]
+    near = baker.bake_reach(result["armature"], tuple(shoulder + Vector((-.35, .2, .45)) * reach))
     t.check(near["within_reach"] and near["closest_distance"] < 1e-3 and near["side"] < 0,
             f"reach target is met by the nearer arm {near}")
-    far = baker.bake_reach(result["armature"], (0, 1.3, 3.0), name="reach_far")
-    t.check(not far["within_reach"] and far["closest_distance"] > .5, f"out-of-reach target is reported {far}")
+    far = baker.bake_reach(result["armature"], tuple(shoulder + Vector((0, 0, 3)) * reach), name="reach_far")
+    t.check(not far["within_reach"] and far["closest_distance"] > reach, f"out-of-reach target is reported {far}")
 
 
 def test_library_motion(t):

@@ -93,7 +93,7 @@ def limb_weights(vertices, joints, bones):
     return result
 
 
-def shell_weights(vertices, faces, joints, bones):
+def shell_weights(vertices, faces, joints, bones, ground=False):
     """Each hard tail segment follows one hinge instead of bending across it.
 
     A separate piece (a shell plate) follows the one segment nearest its centre. A
@@ -120,22 +120,32 @@ def shell_weights(vertices, faces, joints, bones):
         nearest = _nearest_segments([vertices[i] for i in members], joints)
         counts = np.bincount(nearest, minlength=len(centers))
         if len(centers) > 1 and np.sort(counts)[-2] > .15 * len(members):
-            for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones)):
+            for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones, ground=ground)):
                 weights[i] = row
             continue
         center = sum((vertices[i] for i in component), Vector((0, 0, 0))) / len(component)
         joint = min(range(len(centers)), key=lambda i: (centers[i] - center).length_squared)
+        bone = bones[joint]
+        if len(bones) > len(centers) and joint == len(centers) - 1:
+            # A piece past the final joint (a toe, claw or finger) follows the end bone,
+            # which the animator keeps planted or aims, not the last segment.
+            a, b = joints[-2], joints[-1]
+            if (center.y < b.y) if ground else (center - a).dot(b - a) > (b - a).length_squared:
+                bone = bones[-1]
         for i in component:
-            weights[i] = ((bones[joint], 1.0),)
+            weights[i] = ((bone, 1.0),)
     return weights
 
 
-def joint_weights(vertices, joints, bones, zone=.12):
+def joint_weights(vertices, joints, bones, zone=.12, ground=False):
     """Each segment follows its own bone, blending only near the joints.
 
     The blend at each inner joint spans `zone` of the shorter neighbouring segment
     on either side, across the plane bisecting the two segments, so a lofted limb
     bends at its elbow and stays straight along its upper arm and forearm.
+
+    With `ground` (legs), the end bone takes what lies below the final joint at rest:
+    the foot, toes or claw, whichever way the toes point.
     """
     points = np.asarray(vertices, dtype=float)
     joints = np.asarray(joints, dtype=float)
@@ -155,8 +165,26 @@ def joint_weights(vertices, joints, bones, zone=.12):
     if len(bones) > len(spans):
         # Bones are one per joint: the last one (a foot, hand or claw) carries everything
         # past the final joint, blended across a plane through it like the inner joints.
+        # The tip is everything whose nearest point on the chain is the final joint itself
+        # (toes run out sideways from it, not on down the last segment). The blend plane
+        # bisects the last segment and the direction the tip extends.
         half = zone * lengths[-1]
-        t = np.clip(.5 + (points - joints[-1]) @ directions[-1] / (2 * half), 0, 1)
+        offset = points[:, None] - joints[:-1]
+        progress = np.einsum("nsc,sc->ns", offset, spans) / np.maximum(lengths ** 2, 1e-12)
+        clipped = np.clip(progress, 0, 1)
+        gap = offset - clipped[..., None] * spans
+        nearest = np.einsum("nsc,nsc->ns", gap, gap).argmin(axis=1)
+        tip = points[(nearest == len(spans) - 1) & (progress[:, -1] >= 1)]
+        axis = directions[-1]
+        if ground:
+            axis = np.array([0.0, -1.0, 0.0])
+        elif len(tip):
+            reach = tip.mean(axis=0) - joints[-1]
+            if np.linalg.norm(reach) > 1e-9:
+                bisector = axis + reach / np.linalg.norm(reach)
+                if np.linalg.norm(bisector) > 1e-6:
+                    axis = bisector / np.linalg.norm(bisector)
+        t = np.clip(.5 + (points - joints[-1]) @ axis / (2 * half), 0, 1)
         fraction = t * t * (3 - 2 * t)
         columns.append(remaining * (1 - fraction))
         remaining = remaining * fraction
@@ -562,7 +590,7 @@ class Builder:
                     if ((self.rigid_surfaces and not smooth_chain
                          and not (self.deform_surface_chains and limb["role"] in ("wing", "fin")))
                             or (part.id == "tail_segmented" and slot == "accent")):
-                        bind = shell_weights(verts, faces, joints, bones)
+                        bind = shell_weights(verts, faces, joints, bones, ground=limb["role"] == "leg")
                     else:
                         bind = limb_weights(verts, joints, bones)
                 self.details.append((verts, faces, bind))

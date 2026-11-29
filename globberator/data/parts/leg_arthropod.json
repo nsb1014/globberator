@@ -111,7 +111,5 @@
     }
   },
   "source": "globberator/parts/research_legs.py:77 (_arthropod)",
-  "limits": [
-    "Joint ranges: coxa -45 to 45 degrees, femur-tibia -70 to 120, tip -50 to 45, ankle -30 to 30."
-  ]
+  "limits": []
 }

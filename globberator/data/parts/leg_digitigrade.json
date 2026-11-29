@@ -94,7 +94,5 @@
     }
   },
   "source": "globberator/parts/research_legs.py:101 (_digitigrade)",
-  "limits": [
-    "Joint ranges: shoulder -40 to 70 degrees, elbow 0 to 150, carpus -20 to 90."
-  ]
+  "limits": []
 }

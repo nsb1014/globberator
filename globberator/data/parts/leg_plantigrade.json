@@ -109,7 +109,5 @@
     }
   },
   "source": "globberator/parts/research_legs.py:212 (_plantigrade)",
-  "limits": [
-    "Joint ranges: hip -30 to 90 degrees, knee 0 to 150, ankle -40 to 40."
-  ]
+  "limits": []
 }

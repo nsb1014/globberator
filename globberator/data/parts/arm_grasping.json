@@ -95,7 +95,6 @@
   },
   "source": "globberator/parts/research_manipulation.py:165 (arm_grasping)",
   "limits": [
-    "Joint ranges: shoulder -90 to 150 degrees, elbow 0 to 150, wrist -70 to 70.",
     "The thumb is always present; fingers counts all digits including the thumb.",
     "The 4-digit change is small in these renders."
   ]

@@ -36,7 +36,7 @@ def shoot(cam, objects, lo, hi, yaw, pitch, path):
     # The framing distance shrinks with the part; keep small parts in front of the near plane.
     cam.data.clip_start = max(1e-5, .001 * (hi - lo).length)
     cam.data.clip_end = 1000.0
-    cam.data.ortho_scale = max(hi - lo) * 1.15
+    cam.data.ortho_scale = (hi - lo).length * 1.02     # any view of the box fits its diagonal
     render.render(path)
     return Image.open(path).convert("RGB")
 

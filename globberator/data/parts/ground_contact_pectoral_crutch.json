@@ -1,6 +1,6 @@
 {
   "id": "ground_contact_pectoral_crutch",
-  "purpose": "",
+  "purpose": "A short, fleshy pectoral lever ending in a rayed fan that rests on a flat surface. Pick it over the listed alternatives when the fan must bear weight on the ground.",
   "category": "locomotion",
   "summary": "Mudskipper pectoral lever with a separate distal hinge and ray-supported contact fan.",
   "search_terms": "ground contact pectoral crutch",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole limb uniformly.",
+      "at_min": "Small limb, about 0.6 times default size.",
+      "at_max": "Large limb, about 1.6 times default size."
     },
     "recovery": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.08,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Rotates the fan about its hinge, folding it from a broad disc into a narrow blade.",
+      "at_min": "Broad rayed fan lies flat at the end of the lever.",
+      "at_max": "Fan is folded into a narrow, blade-like shape trailing out from the lever end."
     }
   },
   "hinges": [
@@ -61,5 +61,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1475 (ground_contact_pectoral_crutch)",
-  "limits": []
+  "limits": [
+    "Recovery from 0 to the default changes the fan very little.",
+    "The fan is one flat surface with no separate digits."
+  ]
 }

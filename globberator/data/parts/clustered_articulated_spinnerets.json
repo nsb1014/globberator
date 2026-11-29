@@ -1,6 +1,6 @@
 {
   "id": "clustered_articulated_spinnerets",
-  "purpose": "",
+  "purpose": "Three pairs of two-segment, finger-like appendages clustered on the underside of an abdominal tip. Pick it for a rear cluster of silk-placing appendages; use mouth_palps or antenna_segmented for jointed appendages on the head or front.",
   "category": "manipulation",
   "summary": "Three paired spinnerets articulate around the abdominal tip.",
   "search_terms": "clustered articulated spinnerets",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole cluster, appendage length and thickness together.",
+      "at_min": "A small cluster, about half the default size.",
+      "at_max": "A large cluster, about 1.8 times the default size."
     },
     "gather": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.5,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the medial pair of appendages inward toward the lateral pairs, or lets them hang apart.",
+      "at_min": "The medial pair hangs lower and sits further from the lateral pairs.",
+      "at_max": "The medial pair tucks in closer beside the lateral pairs."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1228 (clustered_articulated_spinnerets)",
-  "limits": []
+  "limits": [
+    "gather changes the outline little when seen from the front.",
+    "Each appendage has a fixed two-segment form; the joints are not adjustable."
+  ]
 }

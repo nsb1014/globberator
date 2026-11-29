@@ -1,6 +1,6 @@
 {
   "id": "swallowing_orbit_plunger",
-  "purpose": "",
+  "purpose": "Feeding part: a globe set in an orbital collar, with a palatal contact pad that moves with the globe. Pick it over eye_camera, mouth_wide or tympanum when the eye should sink back into a collar.",
   "category": "feeding",
   "summary": "An orbital globe retracts toward a soft palate contact pad.",
   "search_terms": "orbital collar with a retractile globe and oral pad",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the collar and globe.",
+      "at_min": "Small collar and globe.",
+      "at_max": "Large collar and globe."
     },
     "retract": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.35,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the globe sinks back into the collar opening, and where the palatal pad sits.",
+      "at_min": "Globe sits nearly flush with the front of the collar and fills the opening.",
+      "at_max": "Globe sinks back into a deep recess; a second lobe protrudes to one side in the 3/4 view."
     },
     "oval": {
       "min": 0.83,
       "max": 1.18,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the collar and globe, side to side, relative to their height.",
+      "at_min": "Narrower, rounder collar and globe.",
+      "at_max": "Wider collar and globe, flatter from top to bottom."
     }
   },
   "closest": [
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1404 (swallowing_orbit_plunger)",
-  "limits": []
+  "limits": [
+    "At high retract the palatal pad is hidden behind the globe in the front view."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "dendritic_oral_collecting_tentacle",
-  "purpose": "",
+  "purpose": "A soft, tree-branched oral tentacle with many small distal fronds. Pick it over the listed alternatives when the stalk must bend and fold its branches together.",
   "category": "feeding",
   "summary": "A sea cucumber oral collecting tentacle with branching distal fronds.",
   "search_terms": "soft stalk with a dendritic bouquet of collecting fronds",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tentacle uniformly.",
+      "at_min": "Small crown, about 0.65 times default size.",
+      "at_max": "Tall crown, about 1.5 times default size."
     },
     "spread": {
       "min": 0.27,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the branches open; lower values fold them up and bend the stalk.",
+      "at_min": "Stalk bends to one side and the branches fold up into a narrow, upright tuft.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1066 (dendritic_oral_collecting_tentacle)",
-  "limits": []
+  "limits": [
+    "Spread at 1.0 is both the default and the maximum, so the branches cannot open wider than the default.",
+    "At low spread the branches cluster and the stalk bends, so the crown reads as one upright tuft."
+  ]
 }

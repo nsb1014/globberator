@@ -1,6 +1,6 @@
 {
   "id": "splayed_two_toe_sole",
-  "purpose": "",
+  "purpose": "A soft two-toed sole with two forward lobes on a broad pad and separate dorsal nails. Pick it over foot_hoof or paw_padded when the foot should be a two-lobed soft pad. Use it as a limb tip through tip_params.",
   "category": "locomotion",
   "summary": "Soft didactyl pad with separate dorsal nails and toe lobes.",
   "search_terms": "splayed two toe sole",
@@ -22,17 +22,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the sole and its lobes.",
+      "at_min": "Small sole with two small lobes.",
+      "at_max": "Large sole with long, broad lobes."
     },
     "splay": {
       "min": 0.18,
       "max": 1.0,
       "default": 0.65,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the two toe lobes outward from the centre line.",
+      "at_min": "Lobes sit close together with a narrow central gap.",
+      "at_max": "Lobes sit slightly wider apart than at the default; the change is small."
     }
   },
   "closest": [
@@ -49,5 +49,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:141 (splayed_two_toe_sole)",
-  "limits": []
+  "limits": [
+    "Splay above the default changes the lobe spacing only slightly.",
+    "This is a limb tip, not a body part; it attaches through tip_params on a limb."
+  ]
 }

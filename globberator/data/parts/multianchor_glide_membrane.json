@@ -1,6 +1,6 @@
 {
   "id": "multianchor_glide_membrane",
-  "purpose": "",
+  "purpose": "One continuous gliding membrane that joins all four limbs and runs along the tail, with neck, flank and tail panels. Pick it when a single unbroken membrane should span the body. bat_flight_wing and bat_tail_membrane have breaks between wing and tail; reptile_rib_patagium is held by rib ridges.",
   "category": "locomotion",
   "summary": "Continuous neck, flank and tail gliding panels.",
   "search_terms": "multianchor glide membrane",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole membrane uniformly.",
+      "at_min": "A small membrane, about 45 percent of the default size.",
+      "at_max": "A large membrane, about twice the default size, with the same proportions."
     },
     "spread": {
       "min": 0.45,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Opens the panels from folded up into a V to lying wide and flat.",
+      "at_min": "The panels fold up on each side of the midline into a tent-like V.",
+      "at_max": "No visible change from the default; the panels lie wide and nearly flat."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:352 (multianchor_glide_membrane)",
-  "limits": []
+  "limits": [
+    "spread at its maximum is the default value, so the maximum shows no change from the default."
+  ]
 }

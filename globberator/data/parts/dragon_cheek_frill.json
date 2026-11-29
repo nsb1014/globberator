@@ -1,6 +1,6 @@
 {
   "id": "dragon_cheek_frill",
-  "purpose": "",
+  "purpose": "A compact cheek membrane with raised radiating ridges and scalloped edges, on a narrow root. Pick it over frill for a small, mirrored cheek web.",
   "category": "aesthetics",
   "summary": "One small swept cheek membrane with radial relief and a single fleshy root.",
   "search_terms": "dragon cheek frill",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole membrane uniformly.",
+      "at_min": "Small membrane, about 0.6 times default size.",
+      "at_max": "Large membrane, about 1.6 times default size."
     },
     "spread": {
       "min": 0.52,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Opens the lower edge outward and spreads the ridges apart.",
+      "at_min": "Narrow, tall membrane with the scallops close together and the lower edge drawn in.",
+      "at_max": "Wide, flared membrane with the lower edge splayed outward and the scallops farther apart."
     }
   },
   "closest": [

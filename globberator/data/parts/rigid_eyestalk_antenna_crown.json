@@ -1,6 +1,6 @@
 {
   "id": "rigid_eyestalk_antenna_crown",
-  "purpose": "",
+  "purpose": "A stiff, curved lateral head projection that ends in a rounded knob. Pick it over eye_stalked when the stalk must stay rigid and carry a terminal knob.",
   "category": "sensory",
   "summary": "A rigid lateral head projection seats a terminal eye and adjacent antenna.",
   "search_terms": "rigid eyestalk antenna crown",
@@ -21,9 +21,9 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole projection and its terminal knob.",
+      "at_min": "Short, slender projection with a small knob at the tip.",
+      "at_max": "Long, thick projection with a large knob; the curve keeps its shape."
     }
   },
   "closest": [
@@ -46,5 +46,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:766 (rigid_eyestalk_antenna_crown)",
-  "limits": []
+  "limits": [
+    "The renders show a small socket beside the knob, not a visible antenna.",
+    "The terminal knob is a plain rounded bulb with no eye detail visible.",
+    "Only size is available; the curve of the projection cannot be changed."
+  ]
 }

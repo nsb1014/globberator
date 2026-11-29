@@ -1,6 +1,6 @@
 {
   "id": "totipalmate_hallux_swim_web",
-  "purpose": "",
+  "purpose": "Locomotion foot for a limb tip: a broad paddle with a web joining all four toes. Pick it over foot_webbed_long, leg_bird or foot_grasping when the web should connect every toe.",
   "category": "locomotion",
   "summary": "Four-toe foot with webbing around the medial first digit.",
   "search_terms": "totipalmate hallux swim web",
@@ -22,17 +22,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the foot.",
+      "at_min": "Small foot with short toes and a narrow web.",
+      "at_max": "Large foot with a broad web."
     },
     "splay": {
       "min": 0.15,
       "max": 1.0,
       "default": 0.94,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Spread of the outer toes and the width of the web.",
+      "at_min": "Toes lie closer together; the web is narrower and shorter.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -50,5 +50,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:303 (totipalmate_hallux_swim_web)",
-  "limits": []
+  "limits": [
+    "splay gives little visible change above its default."
+  ]
 }

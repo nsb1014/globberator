@@ -1,6 +1,6 @@
 {
   "id": "bipectinate_sensory_antenna",
-  "purpose": "",
+  "purpose": "A long curved stem with paired, tapering side branches along its length, so the antenna is a two-sided comb. Pick it for a feathery two-sided antenna; use antenna_segmented for an antenna without side branches.",
   "category": "sensory",
   "summary": "A silkmoth antennal stem carries tapering lateral rami on both sides.",
   "search_terms": "bipectinate sensory antenna",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole antenna, stem and branches together.",
+      "at_min": "A small antenna, under half the default length.",
+      "at_max": "A long antenna, about 1.8 times the default length."
     },
     "yaw": {
       "min": -28.0,
       "max": 28.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the whole antenna about its base, swinging the comb to one side or the other.",
+      "at_min": "The comb hangs toward the left of the stem tip in the front view.",
+      "at_max": "The comb hangs toward the right of the stem tip in the front view, and looks narrower from the side."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:612 (bipectinate_sensory_antenna)",
-  "limits": []
+  "limits": [
+    "The branch count is fixed at 34 pairs and does not change with any control.",
+    "The side branches are thin and sparse toward the tips."
+  ]
 }

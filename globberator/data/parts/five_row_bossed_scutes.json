@@ -1,6 +1,6 @@
 {
   "id": "five_row_bossed_scutes",
-  "purpose": "",
+  "purpose": "Fifteen separate projecting bony scutes in five rows along the back and flanks. Pick it over the listed alternatives when the armour should be separate bumps with skin between the rows.",
   "category": "aesthetics",
   "summary": "Fifteen projecting osteoderms in one dorsal, two lateral and two ventrolateral rows.",
   "search_terms": "five row bossed scutes",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole set of scutes uniformly.",
+      "at_min": "Small set, about 0.6 times default size.",
+      "at_max": "Large set, about 1.6 times default size."
     },
     "boss": {
       "min": 0.6,
       "max": 1.4,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises or lowers the projecting height of each scute.",
+      "at_min": "Low, flattened scutes with shallow peaks.",
+      "at_max": "Tall, pointed scutes, most visible on the dorsal row."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:951 (five_row_bossed_scutes)",
-  "limits": []
+  "limits": [
+    "Boss changes the height of each scute, not its footprint, in the renders."
+  ]
 }

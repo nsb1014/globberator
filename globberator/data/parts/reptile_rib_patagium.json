@@ -1,6 +1,6 @@
 {
   "id": "reptile_rib_patagium",
-  "purpose": "",
+  "purpose": "A paired thoracic membrane held out by six elongated rib ridges, for a gliding surface on the trunk. Pick it over bat_flight_wing when the membrane spans the ribs instead of a wing.",
   "category": "locomotion",
   "summary": "Thoracic membrane carried by six elongated rib ridges.",
   "search_terms": "lateral thoracic rib fan gliding membrane",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole membrane and its rib ridges.",
+      "at_min": "Small membrane, roughly half the default span.",
+      "at_max": "Large membrane, twice the default size, with a long leading edge."
     },
     "spread": {
       "min": 0.16,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the width of the membrane across the ribs.",
+      "at_min": "Narrow, nearly flat strip with little fold between the ribs.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/motion.py:119 (reptile_rib_patagium)",
-  "limits": []
+  "limits": [
+    "Spread at its maximum equals the default, so spread can only narrow the membrane.",
+    "At minimum spread the membrane narrows to a thin, nearly flat strip."
+  ]
 }

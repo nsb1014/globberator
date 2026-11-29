@@ -1,6 +1,6 @@
 {
   "id": "rolling_trunk_band_armor",
-  "purpose": "",
+  "purpose": "A dome of two fixed shields joined by overlapping bands that can roll the trunk shut. Pick it over carapace when the middle bands must overlap and close.",
   "category": "aesthetics",
   "summary": "Two fixed trunk shields with three overlapping waist bands.",
   "search_terms": "rolling trunk band armor",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole armor, shields and bands.",
+      "at_min": "Small dome with a few visible band rings.",
+      "at_max": "Large dome with the band rings spaced widely."
     },
     "curl": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.35,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the bands overlap and how the rear band rolls over the waist.",
+      "at_min": "Low, open dome with a notch along the underside and bands lying flat.",
+      "at_max": "Rolled into a near-closed ball; the rear band folds forward over the shell."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:542 (rolling_trunk_band_armor)",
-  "limits": []
+  "limits": [
+    "At curl 1.0 the bands roll into a near-closed ball with the underside opening hidden.",
+    "Curl changes the shape strongly; the change is not a small adjustment."
+  ]
 }

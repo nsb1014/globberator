@@ -1,6 +1,6 @@
 {
   "id": "bark_bracing_rectrix_pair",
-  "purpose": "",
+  "purpose": "A stiff tail of two long central feathers that brace on a surface, with four feathers per side. Pick it when the tail must prop against something; use the closest parts for ordinary feathered tails.",
   "category": "locomotion",
   "summary": "Structural tail with two long bark-contact rectrices.",
   "search_terms": "bark bracing rectrix pair",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tail, length and feather width together.",
+      "at_min": "A small tail under half the default length.",
+      "at_max": "A long tail, about twice the default length, with broader feathers."
     },
     "brace": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.72,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Drops the tips of the long central feathers further below the rump and shortens their reach by up to a tenth.",
+      "at_min": "The long feathers lie more horizontal and point out to the side.",
+      "at_max": "The long feathers hang steeper, with their tips well below the rump."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:670 (bark_bracing_rectrix_pair)",
-  "limits": []
+  "limits": [
+    "The fan keeps about the same width at every brace value; brace mainly changes how far the shafts drop.",
+    "The feather count is fixed at four per side."
+  ]
 }

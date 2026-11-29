@@ -1,6 +1,6 @@
 {
   "id": "suid_rostral_disc",
-  "purpose": "",
+  "purpose": "Sensory part: a flat oval terminal pad with a thick rim and two recessed nostrils. Pick it over nose_pad when the tip should be a broad oval disc with open nostril recesses.",
   "category": "sensory",
   "summary": "Terminal rooting pad with a turned oval rim and two recessed nostrils.",
   "search_terms": "suid rostral disc",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the disc and its nostrils.",
+      "at_min": "Small oval disc with two small nostril holes.",
+      "at_max": "Large oval disc with two wide nostril recesses."
     },
     "width": {
       "min": 0.82,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the oval disc, side to side.",
+      "at_min": "Narrower oval; the nostrils sit closer together.",
+      "at_max": "Wider oval; the nostrils sit farther apart."
     },
     "flare": {
       "min": 0.68,
       "max": 1.2,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Size of the two nostril recesses.",
+      "at_min": "Small, shallow nostril openings.",
+      "at_max": "Large nostril openings with visible inner walls."
     }
   },
   "closest": [
@@ -60,5 +60,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/game.py:164 (suid_rostral_disc)",
-  "limits": []
+  "limits": [
+    "flare changes only the nostril recesses; the outline of the disc does not change."
+  ]
 }

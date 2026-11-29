@@ -1,6 +1,6 @@
 {
   "id": "offset_two_toe_running_foot",
-  "purpose": "",
+  "purpose": "Use for a two-toed running foot with one long central toe and a shorter side toe, each with its own sole pad. Pick it over foot_hoof when the toes are not a hard paired hoof. Leg_bird and talons are the other close matches.",
   "category": "locomotion",
   "summary": "Elevated-joint running foot with asymmetric toe support.",
   "search_terms": "offset two toe running foot",
@@ -22,17 +22,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the foot, scaling the central toe and the side toe together.",
+      "at_min": "A small foot, well under half the default length.",
+      "at_max": "A large foot, about twice the default length, with the same proportions."
     },
     "splay": {
       "min": 0.15,
       "max": 1.0,
       "default": 0.55,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sideways offset of the short lateral toe from the central toe.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -50,5 +50,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:172 (offset_two_toe_running_foot)",
-  "limits": []
+  "limits": [
+    "splay has no visible effect in the default pose; the 0.15 and 1.0 renders look the same."
+  ]
 }

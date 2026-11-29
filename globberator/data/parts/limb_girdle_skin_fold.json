@@ -1,6 +1,6 @@
 {
   "id": "limb_girdle_skin_fold",
-  "purpose": "",
+  "purpose": "A shoulder skin patch with a sculpted overhang and a crease along it. Pick it for a flap of skin at the limb girdle; plate and carapace are closest but are hard armor, not skin folds.",
   "category": "aesthetics",
   "summary": "Shoulder skin patch with a sculpted overhang and flex crease.",
   "search_terms": "limb girdle skin fold",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole skin patch uniformly.",
+      "at_min": "A small, thin patch, about 45 percent of the default size.",
+      "at_max": "A large patch, about twice the default size, with the same proportions."
     },
     "stride": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts the curve of the overhang and its crease slightly.",
+      "at_min": "A narrow, slightly upright lens with the crease along its near edge.",
+      "at_max": "A narrow lens that bows slightly more, with the crease along its near edge."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:837 (limb_girdle_skin_fold)",
-  "limits": []
+  "limits": [
+    "stride has only a small visible effect in these views; the outline and crease shift slightly and the overall shape stays the same."
+  ]
 }

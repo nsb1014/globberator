@@ -1,6 +1,6 @@
 {
   "id": "square_stop_canine_muzzle",
-  "purpose": "",
+  "purpose": "A straight, blunt canine muzzle with a defined stop, a square nose and a closed lip corner. Pick it over muzzle when the snout needs a flat bridge and a square tip.",
   "category": "feeding",
   "summary": "Straight canine bridge with a defined stop, closed lip commissure and square nose.",
   "search_terms": "straight blunt canine rostrum with stop, lip commissure and paired nares",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole muzzle and nose.",
+      "at_min": "Small muzzle with a short bridge.",
+      "at_max": "Large muzzle with a long, deep bridge."
     },
     "reach": {
       "min": 0.79,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lengthens or shortens the muzzle forward from the face.",
+      "at_min": "Short muzzle; the nose sits close to the head.",
+      "at_max": "Long muzzle; the bridge extends further forward."
     },
     "stop": {
       "min": 0.76,
       "max": 1.28,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises or lowers the skull above the muzzle bridge.",
+      "at_min": "Lower, flatter brow above the bridge.",
+      "at_max": "Taller, rounder brow above the nose, with a higher skull."
     }
   },
   "closest": [
@@ -60,5 +60,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/game.py:321 (square_stop_canine_muzzle)",
-  "limits": []
+  "limits": [
+    "Stop changes the height of the skull above the bridge, not the snout length.",
+    "The nose pad and lip keep nearly the same shape at every setting."
+  ]
 }

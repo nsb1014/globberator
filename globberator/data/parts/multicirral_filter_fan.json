@@ -1,6 +1,6 @@
 {
   "id": "multicirral_filter_fan",
-  "purpose": "",
+  "purpose": "A cupped fan of serial pairs of jointed, feathery cirri that opens from a narrow opening for filter feeding. Pick it for a feeding fan of jointed paired cirri. tentacle_fringe is a ring of fine tentacles; crustacean_swimmerets are swimming paddles.",
   "category": "feeding",
   "summary": "Six mirrored pairs of biramous cirri form a cupped setal fan.",
   "search_terms": "multicirral filter fan",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fan uniformly.",
+      "at_min": "A small fan, about half the default size.",
+      "at_max": "A large fan, about 1.8 times the default size, with the same proportions."
     },
     "extend": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.94,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Deploys the cirri from a folded cluster into an open, V-shaped fan.",
+      "at_min": "The cirri are folded into a short, low cluster with their tips curled up near the body.",
+      "at_max": "The cirri stand fully open in a wide V, a little more upright than the default."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1085 (multicirral_filter_fan)",
-  "limits": []
+  "limits": [
+    "extend from 0.94 to 1.0 changes the fan only slightly in these views."
+  ]
 }

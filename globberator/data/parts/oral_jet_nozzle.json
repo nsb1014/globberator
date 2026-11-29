@@ -1,6 +1,6 @@
 {
   "id": "oral_jet_nozzle",
-  "purpose": "",
+  "purpose": "Use for a mouth that forms a short jet outlet, with a narrow palatal plate above and a raised, movable lower basihyal below. Pick it over tongue, mouth_wide or seahorse_suction_snout when the mouth should act as a jet nozzle.",
   "category": "feeding",
   "summary": "Narrow palatal groove opposing a raised movable basihyal.",
   "search_terms": "palatal groove over a spaced basihyal",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the nozzle, with the same proportions.",
+      "at_min": "A small mouth, about two-thirds of the default size.",
+      "at_max": "A large mouth, about one and a half times the default size."
     },
     "width": {
       "min": 0.83,
       "max": 1.18,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the upper palatal plate across the head.",
+      "at_min": "A narrower upper plate, about four-fifths of the default width.",
+      "at_max": "A wider upper plate, about one-sixth wider than the default."
     },
     "gape": {
       "min": 0.02,
       "max": 0.22,
       "default": 0.1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Opening between the upper palatal plate and the lower basihyal part.",
+      "at_min": "The lower part sits close under the palate, leaving a narrow gap.",
+      "at_max": "The lower part drops away, leaving a wide gap with its tip well below the upper plate."
     }
   },
   "hinges": [
@@ -69,5 +69,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1132 (oral_jet_nozzle)",
-  "limits": []
+  "limits": [
+    "Gape moves only the lower part; the upper palatal plate stays in place."
+  ]
 }

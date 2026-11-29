@@ -1,6 +1,6 @@
 {
   "id": "ventral_tail_contact_strip",
-  "purpose": "",
+  "purpose": "Locomotion tail: a tapered tail with a flattened contact strip on its underside, able to curl into a hook. Pick it over tail_flexible, seahorse_grasping_tail or paw_padded when a coiling tail with a flat grip surface is wanted.",
   "category": "locomotion",
   "summary": "Tapered prehensile tail with a continuous ventral contact band.",
   "search_terms": "ventral tail contact strip",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the tail.",
+      "at_min": "Short, thin tail with a small curl.",
+      "at_max": "Long, thick tail with a large curl."
     },
     "coil": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.84,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Amount of curl at the distal end of the tail.",
+      "at_min": "Tail is nearly straight, with only a slight bend.",
+      "at_max": "Tail curls tightly; the tip hooks back toward the body."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:805 (ventral_tail_contact_strip)",
-  "limits": []
+  "limits": [
+    "The contact strip does not show as a separate band in these renders."
+  ]
 }

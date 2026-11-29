@@ -1,6 +1,6 @@
 {
   "id": "perforated_shell_vent_row",
-  "purpose": "",
+  "purpose": "Use for a thin curved shell band with a single row of vent openings. Pick it over shell when the piece is a narrow band carrying a line of holes. Gill_slits and plate are the other close matches.",
   "category": "aesthetics",
   "summary": "Curved abalone shell sector with a line of open and sealed vent collars.",
   "search_terms": "curved shell band with capped and open raised pores",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the band, with the same proportions.",
+      "at_min": "A small band, about two-thirds of the default size.",
+      "at_max": "A large band, about 1.5 times the default size."
     },
     "curvature": {
       "min": 0.65,
       "max": 1.45,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How strongly the band arcs across its width.",
+      "at_min": "A flatter band with a shallow arc.",
+      "at_max": "A band that curls more strongly, with a deeper arc."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:843 (perforated_shell_vent_row)",
-  "limits": []
+  "limits": [
+    "The raised collars around the openings are not clear at this render size; the holes read as shallow dark ovals.",
+    "The builder defines six pore loops, but the renders show about four open holes."
+  ]
 }

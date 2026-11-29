@@ -1,6 +1,6 @@
 {
   "id": "pressure_erectile_dermal_spine_field",
-  "purpose": "",
+  "purpose": "Use for a flat patch of skin covered in short spines that can lie flat or stand up. Pick it over stinger or imbricated_scale_armor when the spines are a raised field that changes stance. Plate is the other close match.",
   "category": "aesthetics",
   "summary": "A local porcupinefish flank sample with skin-linked changes in dermal spine stance.",
   "search_terms": "pressure erectile dermal spine field",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the spine patch, with the same spacing and proportions.",
+      "at_min": "A small patch, about 0.6 of the default size, with fine spines.",
+      "at_max": "A large patch, about 1.6 times the default size."
     },
     "inflation": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.75,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the spines rise from the skin, and how much the skin arches.",
+      "at_min": "Spines lie low and nearly flat, and the skin is flatter.",
+      "at_max": "Spines stand up more steeply from the skin, and the skin arches slightly more."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1296 (pressure_erectile_dermal_spine_field)",
-  "limits": []
+  "limits": [
+    "At inflation 0 the spines lie nearly flat on the skin and are hard to see."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "inward_claw_bearing_forefoot",
-  "purpose": "",
+  "purpose": "A forefoot with three rounded digits and a fatty pad on the outer side, for a foot that bears weight on its knuckles. Pick it over paw_padded when the foot should be a knuckle-bearing forefoot rather than a padded paw.",
   "category": "locomotion",
   "summary": "Knuckle-bearing forefoot with claws folded inward.",
   "search_terms": "inward claw bearing forefoot",
@@ -22,17 +22,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole forefoot uniformly.",
+      "at_min": "A very small foot, about 45 percent of the default size.",
+      "at_max": "A large foot, about twice the default size, with the same proportions."
     },
     "flex": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.65,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Adjusts the curl of the digit chain and the claw tips underneath the foot.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -50,5 +50,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:914 (inward_claw_bearing_forefoot)",
-  "limits": []
+  "limits": [
+    "flex has no visible effect in the default pose.",
+    "The claws are not visible in these renders, so their inward folding cannot be judged from them."
+  ]
 }

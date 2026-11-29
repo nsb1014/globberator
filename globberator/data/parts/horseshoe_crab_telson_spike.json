@@ -1,6 +1,6 @@
 {
   "id": "horseshoe_crab_telson_spike",
-  "purpose": "",
+  "purpose": "A single rigid, tapered spike that pivots from a rounded root at a limb tip, for a stiff spike used for balance. Pick it over tail_segmented when the end should be one rigid rod rather than a jointed chain.",
   "category": "locomotion",
   "summary": "Single tapered, approximately triangular telson.",
   "search_terms": "horseshoe crab telson spike",
@@ -21,25 +21,25 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole spike uniformly.",
+      "at_min": "A short, thin spike, about half the default length.",
+      "at_max": "A long, thick spike, about 1.8 times the default length, with the same proportions."
     },
     "pitch": {
       "min": -60.0,
       "max": 20.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts the spike up or down about its root.",
+      "at_min": "The spike points steeply down, almost vertical with the tip at the bottom.",
+      "at_max": "The spike points steeply up, almost vertical with the tip at the top."
     },
     "yaw": {
       "min": -28.0,
       "max": 28.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the spike sideways about its root.",
+      "at_min": "The spike lies nearly flat, its tip swept to one side.",
+      "at_max": "The spike lies nearly flat, its tip swept to the other side and foreshortened toward the viewer."
     }
   },
   "closest": [

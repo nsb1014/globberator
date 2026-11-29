@@ -1,6 +1,6 @@
 {
   "id": "avian_swim_flipper",
-  "purpose": "",
+  "purpose": "A smooth, cambered swimming foil shaped like a penguin wing. Pick it for a swim-only flipper; use wing_feathered for a feathered flying wing.",
   "category": "locomotion",
   "summary": "Continuous penguin swimming foil with an avian joint chain.",
   "search_terms": "compact swept continuous penguin flipper foil",
@@ -22,25 +22,25 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole foil, length and width together.",
+      "at_min": "A short, narrow foil, under half the default length.",
+      "at_max": "A long foil, about twice the default length, with a broader root."
     },
     "chord": {
       "min": 0.72,
       "max": 1.28,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the fore-aft width of the foil section, from leading edge to trailing edge.",
+      "at_min": "A slightly narrower section with a shorter taper toward the tip.",
+      "at_max": "A slightly wider section with a fuller leading edge."
     },
     "thickness": {
       "min": 0.65,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the depth of the foil section above and below its centreline.",
+      "at_min": "A flat, thin section that tapers to a fine edge.",
+      "at_max": "A deeper section with a rounder, blunter leading edge."
     }
   },
   "chain": {
@@ -73,5 +73,8 @@
     }
   },
   "source": "globberator/parts/regional/motion.py:93 (avian_swim_flipper)",
-  "limits": []
+  "limits": [
+    "The foil is one smooth solid with no feathers or separate primaries.",
+    "chord changes are subtle in the front view."
+  ]
 }

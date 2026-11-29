@@ -1,6 +1,6 @@
 {
   "id": "seahorse_grasping_tail",
-  "purpose": "",
+  "purpose": "A tapering armored tail that coils at its distal end into a grip. Pick it over tail_flexible when the tail must wrap around and hold a host.",
   "category": "manipulation",
   "summary": "Tapered four-faced armored tail with ventral coiling.",
   "search_terms": "prehensile plated ringed coiling tail",
@@ -21,17 +21,17 @@
       "min": 0.4,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tail and its coil.",
+      "at_min": "Short, slender tail with a small coil.",
+      "at_max": "Long, thick tail with a large coil."
     },
     "curl": {
       "min": 0.0,
       "max": 1.08,
       "default": 0.91,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the distal part of the tail into a coil.",
+      "at_min": "Straight tapering cone with rings along its length.",
+      "at_max": "Coil tightened slightly beyond the default; the tip wraps back on itself."
     }
   },
   "chain": {
@@ -69,5 +69,9 @@
     }
   },
   "source": "globberator/parts/regional/motion.py:43 (seahorse_grasping_tail)",
-  "limits": []
+  "limits": [
+    "At curl 0 the tail is a straight tapering cone and cannot grip.",
+    "Curl above the default changes the coil only slightly.",
+    "The default coil is about one loop."
+  ]
 }

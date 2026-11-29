@@ -1,6 +1,6 @@
 {
   "id": "unicorn_spiral_horn",
-  "purpose": "",
+  "purpose": "Display part: one tapered, nearly straight horn with a single raised spiral ridge. Pick it over horn_sweep when the horn should be a tapered spike with a twisted surface rather than a sweeping horn.",
   "category": "aesthetics",
   "summary": "Single tapered forehead horn with one raised spiral.",
   "search_terms": "unicorn spiral horn",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the horn.",
+      "at_min": "Small horn with a few visible ridges.",
+      "at_max": "Large, tall horn with the same spiral pattern."
     },
     "length": {
       "min": 0.68,
       "max": 1.4,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Height of the horn along its axis.",
+      "at_min": "Short horn with a wide base relative to its height.",
+      "at_max": "Tall, slender horn; the tip is far from the base."
     },
     "relief": {
       "min": 0.25,
       "max": 1.2,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Depth of the raised spiral ridge around the shaft.",
+      "at_min": "Almost smooth shaft with a very faint spiral.",
+      "at_max": "Deep spiral ridges, clearly raised from the shaft."
     }
   },
   "closest": [
@@ -60,5 +60,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/game.py:25 (unicorn_spiral_horn)",
-  "limits": []
+  "limits": [
+    "relief at its minimum leaves the shaft almost smooth."
+  ]
 }

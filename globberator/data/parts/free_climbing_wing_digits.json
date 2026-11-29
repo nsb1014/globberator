@@ -1,6 +1,6 @@
 {
   "id": "free_climbing_wing_digits",
-  "purpose": "",
+  "purpose": "A juvenile wing hand with two free clawed digits that can grip a branch. Pick it over the listed alternatives when two free digits are needed; a single thumb or a continuous flight edge does not match.",
   "category": "locomotion",
   "summary": "Nestling wing hand with two free climbing digits.",
   "search_terms": "free climbing wing digits",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole wing hand uniformly.",
+      "at_min": "Small hand, about 0.45 times default size.",
+      "at_max": "Large hand, about 2 times default size, with longer claws."
     },
     "grip": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.56,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the two claws curl down and back.",
+      "at_min": "Claws are shorter and curve less, leaving the tips more open.",
+      "at_max": "Claws curve further down and back, with longer, more hooked tips."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:691 (free_climbing_wing_digits)",
-  "limits": []
+  "limits": [
+    "Grip changes only the claw curl; the digit positions stay fixed.",
+    "The pinfeathers and the thin rear spar do not change with grip."
+  ]
 }

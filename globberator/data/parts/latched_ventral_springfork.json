@@ -1,6 +1,6 @@
 {
   "id": "latched_ventral_springfork",
-  "purpose": "",
+  "purpose": "A paired underside lever with a root block and two forks, held folded against the belly until released. Pick it for a spring-loaded abdominal jump. leg_jumping is a jumping hind leg; tail_segmented and crustacean_tail_fan are other tail forms.",
   "category": "locomotion",
   "summary": "A paired abdominal springfork swings from a fixed underside catch.",
   "search_terms": "latched ventral springfork",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole springfork uniformly.",
+      "at_min": "A small fork, about half the default size.",
+      "at_max": "A large fork, about 1.8 times the default size, with the same proportions."
     },
     "release": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the forks from their folded rest position backward and apart from the root.",
+      "at_min": "The forks lie folded together under the root, angled back close to the underside.",
+      "at_max": "The forks swing back and apart into a wide V, with the root block displaced to one side."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1430 (latched_ventral_springfork)",
-  "limits": []
+  "limits": [
+    "At release 1 the lever parts look separated: a small block sits apart from the root, and the arms spread wide with a visible gap."
+  ]
 }

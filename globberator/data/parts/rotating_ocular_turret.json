@@ -1,6 +1,6 @@
 {
   "id": "rotating_ocular_turret",
-  "purpose": "",
+  "purpose": "A rounded skin dome with a small eye aperture that swings sideways and up or down. Pick it over eye_camera or eye_stalked when the eye should sit in a skin shield and look around.",
   "category": "sensory",
   "summary": "Rotating ocular skin turret with an inset eye aperture.",
   "search_terms": "orbital turret with a small aperture",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole dome and its aperture.",
+      "at_min": "Small dome with a small aperture.",
+      "at_max": "Large dome with a large aperture."
     },
     "yaw_deg": {
       "min": -32.0,
       "max": 32.0,
       "default": 12.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the aperture sideways across the dome.",
+      "at_min": "Aperture sits near the left edge of the dome in the front view.",
+      "at_max": "Aperture sits near the right edge of the dome in the front view."
     },
     "pitch_deg": {
       "min": -24.0,
       "max": 24.0,
       "default": 5.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the aperture up or down on the dome.",
+      "at_min": "Aperture sits low, near the lower edge of the dome.",
+      "at_max": "Aperture sits high, near the upper edge of the dome."
     }
   },
   "hinges": [
@@ -69,5 +69,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:514 (rotating_ocular_turret)",
-  "limits": []
+  "limits": [
+    "Yaw and pitch move only the aperture on the dome; the dome shape does not change.",
+    "The aperture is a small, shallow opening with no interior detail visible."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "spiny_tail_whorls",
-  "purpose": "",
+  "purpose": "A tail section wrapped in rigid spiny rings. Pick it over tail_segmented when the tail needs rigid spine rings instead of articulated segments.",
   "category": "aesthetics",
   "summary": "Backward-pointing scale whorls seated around a tapering tail section.",
   "search_terms": "spiny tail whorls",
@@ -21,18 +21,18 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tail section and its spines.",
+      "at_min": "Short, slim section with small spines.",
+      "at_max": "Thick, long section with large spines."
     },
     "rings": {
       "min": 4,
       "max": 10,
       "default": 7,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of spine rings along the tail. Each whole number is one ring.",
+      "at_min": "Four spine rings, spaced widely along the section.",
+      "at_max": "Ten spine rings, packed closely along the section."
     }
   },
   "closest": [
@@ -55,5 +55,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:308 (spiny_tail_whorls)",
-  "limits": []
+  "limits": [
+    "The rings control changes the number of spine rings, not the size of each spine."
+  ]
 }

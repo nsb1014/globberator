@@ -1,6 +1,6 @@
 {
   "id": "nasal_tactile_rosette",
-  "purpose": "",
+  "purpose": "A star-shaped rosette of fleshy touch rays around a central disc with two nostrils, worn on the snout. Pick it over nose_pad when the nose should be a sensing rosette. whiskers are stiff vibrissae; tentacle_fringe is a bell-margin ring.",
   "category": "sensory",
   "summary": "Twenty-two fleshy facial rays surrounding paired nares.",
   "search_terms": "twenty-two circumoral nasal rays",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole rosette uniformly.",
+      "at_min": "A small rosette, about 65 percent of the default size.",
+      "at_max": "A large rosette, about 1.65 times the default size, with the same proportions."
     },
     "spread": {
       "min": 0.76,
       "max": 1.2,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the rays reach out from the central disc.",
+      "at_min": "Shorter rays, packed close around the disc.",
+      "at_max": "Longer rays, reaching farther out in a wider ring."
     },
     "contact": {
       "min": 0.65,
       "max": 1.3,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the rays, most visibly in the three-quarter view.",
+      "at_min": "The rays are straighter and more evenly fanned.",
+      "at_max": "The rays curl more, and the upper rays bend back over one another."
     }
   },
   "closest": [
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:659 (nasal_tactile_rosette)",
-  "limits": []
+  "limits": [
+    "contact changes the ray bend only modestly; in the front view the ray shapes barely change."
+  ]
 }

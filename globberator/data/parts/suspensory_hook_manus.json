@@ -1,6 +1,6 @@
 {
   "id": "suspensory_hook_manus",
-  "purpose": "",
+  "purpose": "Locomotion foot for a limb tip: a narrow hand with three long curved hooks for holding a branch from below. Pick it over arm_grasping, hand_basic or claws when the grip is made by long parallel hooks.",
   "category": "locomotion",
   "summary": "Suspensory manus with three parallel branch hooks.",
   "search_terms": "suspensory hook manus",
@@ -22,17 +22,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the hand and its hooks.",
+      "at_min": "Small hand with short, small hooks.",
+      "at_max": "Large hand; the hooks are long relative to the palm."
     },
     "curl": {
       "min": 0.1,
       "max": 1.0,
       "default": 0.6,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Amount of bend in the three hooks.",
+      "at_min": "Hooks curve less and their tips sit a little farther out.",
+      "at_max": "Hooks curve slightly more and their tips curl a little further in."
     }
   },
   "closest": [
@@ -50,5 +50,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:563 (suspensory_hook_manus)",
-  "limits": []
+  "limits": [
+    "curl has a small visible effect; the hook shape changes little across its range."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "paired_cervical_display_sacs",
-  "purpose": "",
+  "purpose": "Use for two membranes on the front of the neck that bulge out through separate openings to change the display silhouette. Pick it over vocal_sac when there are two sacs side by side. Dewlap and frill are the other close matches.",
   "category": "aesthetics",
   "summary": "Paired cervical membranes inflate through separate openings.",
   "search_terms": "paired volume-changing throat membranes",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the two sacs, with the same proportions.",
+      "at_min": "Small sacs, about two-thirds of the default size.",
+      "at_max": "Large sacs, about 1.65 times the default size."
     },
     "inflate": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.82,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the two membranes bulge out from the neck.",
+      "at_min": "Flat, thin membranes lying close to the neck, like shallow discs.",
+      "at_max": "Full, domed sacs, slightly fuller than the default."
     },
     "broad": {
       "min": 0.83,
       "max": 1.13,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of each sac across the neck.",
+      "at_min": "Narrower sacs, each about four-fifths of the default width.",
+      "at_max": "Wider sacs, each about one-eighth wider than the default."
     }
   },
   "closest": [
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:822 (paired_cervical_display_sacs)",
-  "limits": []
+  "limits": [
+    "Inflate changes little between the default and its maximum; the outline is nearly the same."
+  ]
 }

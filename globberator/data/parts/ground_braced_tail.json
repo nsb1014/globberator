@@ -1,6 +1,6 @@
 {
   "id": "ground_braced_tail",
-  "purpose": "",
+  "purpose": "A thick-rooted tail whose far end can lie on the ground as a support span. Pick it over the listed alternatives when the tail must brace the body, not whip freely.",
   "category": "locomotion",
   "summary": "Thick-rooted tail with a long grounded distal support span.",
   "search_terms": "ground braced tail",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tail uniformly.",
+      "at_min": "Small tail, about 0.45 times default size.",
+      "at_max": "Long, thick tail, about 2 times default size."
     },
     "brace": {
       "min": 0.0,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lowers the far part of the tail toward the ground to form a support span.",
+      "at_min": "Tail is nearly straight and angled slightly up; the far end does not dip.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:77 (ground_braced_tail)",
-  "limits": []
+  "limits": [
+    "At brace 0 the tail stays raised and has no grounded span.",
+    "Brace at its maximum is the default, so the tail shows no further bracing above the default."
+  ]
 }

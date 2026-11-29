@@ -1,6 +1,6 @@
 {
   "id": "cervical_rib_hood",
-  "purpose": "",
+  "purpose": "A single tapered collar, open at the top, that widens into a hood when spread. Pick it for a hooded neck collar; use the closest parts for frills or rib membranes.",
   "category": "aesthetics",
   "summary": "One tapered cervical collar with a continuous spread hood.",
   "search_terms": "cervical rib hood",
@@ -21,17 +21,17 @@
       "min": 0.64,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole collar, height and width together.",
+      "at_min": "A small collar, under half the default height.",
+      "at_max": "A tall collar, about one and a half times the default height."
     },
     "spread": {
       "min": 0.12,
       "max": 1.0,
       "default": 0.84,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the hood bulges out from the collar.",
+      "at_min": "A narrow, nearly straight column of even width.",
+      "at_max": "A broader bulge near the middle, a little wider than the default."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:411 (cervical_rib_hood)",
-  "limits": []
+  "limits": [
+    "The hood is one closed shell; no separate ribs are visible.",
+    "Between spread 0.84 and 1.0 the change is small."
+  ]
 }

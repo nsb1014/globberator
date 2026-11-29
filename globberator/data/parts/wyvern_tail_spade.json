@@ -1,6 +1,6 @@
 {
   "id": "wyvern_tail_spade",
-  "purpose": "",
+  "purpose": "Display part: a flat, pointed tail blade on a single tapered stalk. Pick it over tail_club when the tail end should be a flat, pointed vane rather than a club.",
   "category": "aesthetics",
   "summary": "Rounded spade-shaped tail tip with an integrated tapered stalk.",
   "search_terms": "wyvern tail spade",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the blade and stalk.",
+      "at_min": "Small blade on a thin stalk.",
+      "at_max": "Large blade and stalk."
     },
     "spread": {
       "min": 0.65,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the blade across its flat face.",
+      "at_min": "Narrow blade, close to the width of the stalk.",
+      "at_max": "Wide blade with broad, swept shoulders."
     },
     "curve": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.85,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sideways bow of the stalk and blade.",
+      "at_min": "Stalk bows a little one way; the blade shifts slightly.",
+      "at_max": "Stalk bows a little the other way; the blade shifts slightly."
     }
   },
   "closest": [
@@ -55,5 +55,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/game.py:53 (wyvern_tail_spade)",
-  "limits": []
+  "limits": [
+    "The blade outline is pointed at the tip and shoulders in the renders, not rounded as the summary says.",
+    "curve has a small visible effect; the blade barely moves."
+  ]
 }

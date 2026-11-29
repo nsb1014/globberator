@@ -1,6 +1,6 @@
 {
   "id": "ventral_pouch_opening",
-  "purpose": "",
+  "purpose": "Display part: a flat abdominal disc with a lower lip on its underside, for a belly pouch. Pick it over dewlap or nautilus_protective_hood when the part is a belly pouch rather than a neck fold.",
   "category": "aesthetics",
   "summary": "Abdominal pouch lip and recessed cavity.",
   "search_terms": "ventral pouch opening",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the disc and lip.",
+      "at_min": "Small disc with a short lower point.",
+      "at_max": "Large disc with a broader underside."
     },
     "opening": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.7,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Width of the lower aperture and the lip around it.",
+      "at_min": "Lower underside ends in a sharp point.",
+      "at_max": "Lower underside is blunter and rounder; the point is less pronounced."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:773 (ventral_pouch_opening)",
-  "limits": []
+  "limits": [
+    "The pouch cavity is not visible in the front or 3/4 renders; only the outer lip shows.",
+    "opening has a small visible effect; the aperture itself is not visible."
+  ]
 }

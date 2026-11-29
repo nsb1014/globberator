@@ -1,6 +1,6 @@
 {
   "id": "bilateral_mystacial_pads",
-  "purpose": "",
+  "purpose": "Two flat, oval whisker beds either side of a midline furrow, with dimpled follicle seats. Pick it for a muzzle with whisker pads; use whiskers for a raised fan of fibres.",
   "category": "sensory",
   "summary": "Paired cat whisker beds with a shallow midline furrow and staggered follicle seats.",
   "search_terms": "continuous shallow cheek seat with paired lobes and staggered ostia",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole pair of pads, width and height together.",
+      "at_min": "Two small ovals, under half the default width.",
+      "at_max": "Two large ovals, about one and a half times the default width."
     },
     "fullness": {
       "min": 0.74,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises the lobe of each pad slightly above the surface.",
+      "at_min": "The lobes sit flatter, closer to the surface.",
+      "at_max": "The lobes rise slightly higher, giving a fuller pad."
     },
     "relief": {
       "min": 0.4,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how deep the follicle dimples sit in each pad.",
+      "at_min": "The follicle dimples are shallow and less distinct.",
+      "at_max": "The follicle dimples are deeper and more distinct."
     }
   },
   "closest": [
@@ -60,5 +60,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/game.py:408 (bilateral_mystacial_pads)",
-  "limits": []
+  "limits": [
+    "The pads are shallow and flat-topped; they add little height to the face.",
+    "fullness changes are subtle in the renders."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "crustacean_swimmerets",
-  "purpose": "",
+  "purpose": "Five pairs of abdominal paddles on ventral roots, each with two flat branches. Pick it over fin_paired when the body needs a row of paired paddles along the underside.",
   "category": "locomotion",
   "summary": "Five paired biramous abdominal paddles on a series of ventral roots.",
   "search_terms": "crustacean swimmerets",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the paddle row uniformly.",
+      "at_min": "Small row of five pairs, about half default size.",
+      "at_max": "Large row of paddles, about 1.8 times default size."
     },
     "stroke": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.28,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the paddles through a phased cycle, changing their angle.",
+      "at_min": "Paddles angle down and out, with the inner branch splayed away from the body.",
+      "at_max": "Same as the minimum, because the control repeats over one cycle."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:142 (crustacean_swimmerets)",
-  "limits": []
+  "limits": [
+    "Stroke 0 and stroke 1 give the same pose, so the control repeats over one cycle.",
+    "Stroke sets the swing of all pairs together, with a small phase offset from row to row."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "ray_cephalic_lobes",
-  "purpose": "",
+  "purpose": "Use for a flat ribbon-shaped feeding lobe rooted beside the mouth that can roll into a cup shape. Pick it over fin_paired when the lobe sits at the front of the head as a food-guiding ribbon.",
   "category": "feeding",
   "summary": "One rollable cephalic feeding ribbon rooted beside the mouth.",
   "search_terms": "rollable ribbon",
@@ -21,17 +21,17 @@
       "min": 0.55,
       "max": 1.4,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Length of the lobe from its root beside the mouth out to its tip.",
+      "at_min": "A short lobe, about 0.55 of the default length, with a shorter, rounder outline.",
+      "at_max": "A long lobe, about 1.4 times the default length, reaching well out from the head."
     },
     "roll": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.28,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the flat lobe curls over into a rolled shape.",
+      "at_min": "A flat, open ribbon with a smooth, dome-shaped front.",
+      "at_max": "The lobe rolls into a cup with a narrow slit along its front edge."
     }
   },
   "closest": [
@@ -52,5 +52,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:147 (ray_cephalic_lobes)",
-  "limits": []
+  "limits": [
+    "At roll 1.0 the lobe folds into a short cup with a slit, so it stops reading as a flat ribbon."
+  ]
 }

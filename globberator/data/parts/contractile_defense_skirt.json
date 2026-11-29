@@ -1,6 +1,6 @@
 {
   "id": "contractile_defense_skirt",
-  "purpose": "",
+  "purpose": "A spined dome whose lower perimeter can tuck inward under the body. Pick it for a body that closes its edge around a soft underside; use urchin_radial_spines for spines without a closing rim, or shell or imbricated_scale_armor for hard plates.",
   "category": "aesthetics",
   "summary": "Spiny dorsal skirt with a contracting ventral lip.",
   "search_terms": "contractile defense skirt",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole body, width, height and spines together.",
+      "at_min": "A small body, under half the default width.",
+      "at_max": "A large body, about twice the default width."
     },
     "close": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.74,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Pulls the lower perimeter inward under the body, narrowing and flattening the underside.",
+      "at_min": "A rounder, fuller underside that spreads wider at the bottom.",
+      "at_max": "A tighter, flatter body whose lower edge is drawn in toward the middle."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:1095 (contractile_defense_skirt)",
-  "limits": []
+  "limits": [
+    "The spines stay in four fixed rows and do not change length with close.",
+    "close changes only the lower perimeter; the spiny top stays the same."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "paired_antennal_breathing_tube",
-  "purpose": "",
+  "purpose": "Use for two forward antennae whose opposed edges close into one breathing tube in front of the head. Pick it over antenna_segmented when the pair should form a closed tube. Siphon and gill_slits are the other close matches.",
   "category": "sensory",
   "summary": "Two opposed hairy antennae close into a breathing channel.",
   "search_terms": "paired antennal breathing tube",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the antenna pair and its tube, with the same proportions.",
+      "at_min": "A small pair, about half the default size.",
+      "at_max": "A large pair, about 1.8 times the default size, with a longer tube."
     },
     "separate": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Splits the closed tube into two separate antennae, one to each side.",
+      "at_min": "The two antennae form one joined tube, the same as the default.",
+      "at_max": "The two antennae split apart, one to each side, with separate tips."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1786 (paired_antennal_breathing_tube)",
-  "limits": []
+  "limits": [
+    "At separate 1.0 the two antennae spread wide to each side, well past the width of the head."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "covert_train_elevation",
-  "purpose": "",
+  "purpose": "A raised fan of covert feathers over a separate, lower tier of support feathers. Pick it over the listed alternatives when the fan must sit high on a separate support tier.",
   "category": "aesthetics",
   "summary": "Upper covert train with a separate rectrix support tier.",
   "search_terms": "covert train elevation",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fan uniformly.",
+      "at_min": "Small fan, less than half the default width.",
+      "at_max": "Large fan, about twice the default width."
     },
     "elevation": {
       "min": 0.0,
       "max": 83.0,
       "default": 76.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Rotates the fan about its base, raising it from flat to upright.",
+      "at_min": "Fan lies nearly flat, with its feathers spread along the surface.",
+      "at_max": "Fan stands near upright and is slightly more vertical than the default."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:392 (covert_train_elevation)",
-  "limits": []
+  "limits": [
+    "At low elevation the fan lies almost flat and shows little area from the side."
+  ]
 }

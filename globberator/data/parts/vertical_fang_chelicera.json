@@ -1,6 +1,6 @@
 {
   "id": "vertical_fang_chelicera",
-  "purpose": "",
+  "purpose": "Feeding part: a rounded basal segment with a separately hinged, long fang that folds into a groove on its underside. Pick it over mandibles, centipede_forcipules or beak_hooked when the fang should fold in and sweep in a near fore-aft plane.",
   "category": "feeding",
   "summary": "A sagittal fang tucks into the groove of a heavy basal chelicera.",
   "search_terms": "vertical fang chelicera",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the segment and fang.",
+      "at_min": "Small rounded segment with a short fang.",
+      "at_max": "Large segment with a long, prominent fang."
     },
     "open": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.48,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Angle of the fang, from folded into the groove to hanging down.",
+      "at_min": "Fang folded tight against the segment; only the tip shows.",
+      "at_max": "Fang hangs down, almost vertical, and is fully extended."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:938 (vertical_fang_chelicera)",
-  "limits": []
+  "limits": [
+    "At open 0 most of the fang is hidden in the groove; only the tip shows."
+  ]
 }

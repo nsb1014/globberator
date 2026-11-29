@@ -1,6 +1,6 @@
 {
   "id": "bovine_four_quarter_udder",
-  "purpose": "",
+  "purpose": "A ventral udder: a broad body with a median cleft and four teats on its underside. Pick it for a four-teated underside; use bulge for a plain rounded swelling.",
   "category": "feeding",
   "summary": "Ventral bovine udder with a median cleft and four continuous teat roots.",
   "search_terms": "bovine four quarter udder",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole udder, body and teats together.",
+      "at_min": "A small udder, about 0.6 of the default width.",
+      "at_max": "A large udder, about 1.65 times the default width."
     },
     "fullness": {
       "min": 0.85,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the height of the body; higher values give a taller, rounder udder.",
+      "at_min": "A flatter, lower body.",
+      "at_max": "A taller, rounder body that bulges more at the sides."
     },
     "teat_length": {
       "min": 0.72,
       "max": 1.28,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lengthens or shortens the four teats hanging from the underside.",
+      "at_min": "Short, stubby teats just below the body.",
+      "at_max": "Long teats that hang clearly below the body."
     }
   },
   "closest": [
@@ -60,5 +60,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/game.py:193 (bovine_four_quarter_udder)",
-  "limits": []
+  "limits": [
+    "The teats are plain rounded cylinders with no tip detail.",
+    "The median cleft is subtle in the renders."
+  ]
 }

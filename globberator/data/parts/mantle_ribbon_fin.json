@@ -1,6 +1,6 @@
 {
   "id": "mantle_ribbon_fin",
-  "purpose": "",
+  "purpose": "A narrow, long fin ribbon with one continuous root seam and a wavy free edge, for a fin that runs along the side of the body. Pick it over fin_paired or fin_median for a continuous lateral ribbon. ray_continuous_pectoral_disc is a broad disc, not a ribbon.",
   "category": "locomotion",
   "summary": "Cuttlefish lateral mantle ribbon with a continuous root and traveling wave.",
   "search_terms": "long tapering mantle ribbon with a continuous lateral seam",
@@ -20,25 +20,25 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole ribbon uniformly.",
+      "at_min": "A short ribbon, about 65 percent of the default length.",
+      "at_max": "A long ribbon, about 1.5 times the default length, with the same proportions."
     },
     "breadth": {
       "min": 0.74,
       "max": 1.28,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens or narrows the ribbon across its free edge.",
+      "at_min": "A slightly narrower ribbon.",
+      "at_max": "A slightly broader ribbon, with the same outline."
     },
     "phase": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the phase of the bend along the free edge; the still renders show almost no change.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -61,5 +61,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:599 (mantle_ribbon_fin)",
-  "limits": []
+  "limits": [
+    "phase has no visible effect in the default pose.",
+    "breadth has only a small visible effect; the ribbon is slightly wider at max with the same outline."
+  ]
 }

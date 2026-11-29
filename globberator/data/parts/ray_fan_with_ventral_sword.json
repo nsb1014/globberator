@@ -1,6 +1,6 @@
 {
   "id": "ray_fan_with_ventral_sword",
-  "purpose": "",
+  "purpose": "A rounded tail ray fan with a narrow sword-like extension of four lower rays. Pick it over tail_fin_heterocercal or tail_feather_fan when the tail needs a long lower spike beside a fan.",
   "category": "aesthetics",
   "summary": "Rounded caudal ray fan with four continuous elongating ventral rays.",
   "search_terms": "ray fan with ventral sword",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fan and sword together.",
+      "at_min": "Small fan with a short sword.",
+      "at_max": "Large fan with a long sword; the largest size in the set."
     },
     "spread": {
       "min": 0.5,
       "max": 1.12,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the fan rays open and how the fan is angled.",
+      "at_min": "Fan is smaller and flatter; the sword length looks about the same.",
+      "at_max": "Fan is taller and wider, with rays spread further apart; the sword looks about the same."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:742 (ray_fan_with_ventral_sword)",
-  "limits": []
+  "limits": [
+    "The part is a thin flat sheet; seen from the front it is a narrow sliver.",
+    "No control sets the sword length separately from the fan."
+  ]
 }

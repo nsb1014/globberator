@@ -1,6 +1,6 @@
 {
   "id": "eversible_palpal_adhesive_pad",
-  "purpose": "",
+  "purpose": "A palp tip with a flat, round adhesive face that projects from a bordered recess. Pick it over the listed alternatives when the face must extend out and fold back.",
   "category": "manipulation",
   "summary": "A solifuge palp extends a fitting pad from its paired terminal lips.",
   "search_terms": "eversible palpal adhesive pad",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole palp tip uniformly.",
+      "at_min": "Small tip, about half default size.",
+      "at_max": "Large tip, about 1.8 times default size."
     },
     "extend": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.81,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Pushes the adhesive disc out of its recess and widens the rim flaps.",
+      "at_min": "Disc is folded into the recess; only a shallow rim and lips show.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1974 (eversible_palpal_adhesive_pad)",
-  "limits": []
+  "limits": [
+    "Extend values above the default show almost no change in the render."
+  ]
 }

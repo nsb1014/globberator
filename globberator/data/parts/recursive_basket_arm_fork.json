@@ -1,6 +1,6 @@
 {
   "id": "recursive_basket_arm_fork",
-  "purpose": "",
+  "purpose": "One arm that forks repeatedly into thin branches with separately curling free ends. Pick it over the closest parts when the arm should split again and again with curling tips.",
   "category": "feeding",
   "summary": "One basket-star arm with shared skeletal bifurcations and four curling ends.",
   "search_terms": "repeated Y-shaped arm bifurcations with independent free ends",
@@ -20,25 +20,25 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole arm and all its branches.",
+      "at_min": "Short arm with small branches.",
+      "at_max": "Long arm with thicker branches and a larger distal fork."
     },
     "spread": {
       "min": 0.82,
       "max": 1.43,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the angle of the outer arm and the branches after each fork.",
+      "at_min": "Outer arm tip stays lower and flatter, close to the line of the arm.",
+      "at_max": "Outer arm tip angles upward; the forks open slightly wider."
     },
     "curl": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.38,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how much the branch ends bend, hook and curl over the arm.",
+      "at_min": "Branch ends run straight out; the arm is a flat, straight line.",
+      "at_max": "Branch ends coil into tight hooks, and the arm bends and folds."
     }
   },
   "closest": [
@@ -61,5 +61,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1448 (recursive_basket_arm_fork)",
-  "limits": []
+  "limits": [
+    "At curl 0 the branches lie straight and flat, so the arm reads as one line.",
+    "Spread changes the branch angles only slightly in the renders.",
+    "Curl above the default folds the branch ends back over the arm."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "ventral_brooding_drape",
-  "purpose": "",
+  "purpose": "Display part: a smooth, dependent abdominal fold shaped like a broad flap. Pick it over dewlap, nautilus_protective_hood or leg_bird when the fold should be a broad, flat abdominal flap.",
   "category": "aesthetics",
   "summary": "Ventral abdominal fold forming a cover over the feet.",
   "search_terms": "ventral brooding drape",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the fold.",
+      "at_min": "Small, flat, disc-like fold.",
+      "at_max": "Large fold, wide and deep."
     },
     "cover": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.75,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Depth and downward reach of the fold's lower edge.",
+      "at_min": "Shallow, flat fold; the lower edge is nearly straight.",
+      "at_max": "Deeper fold; the lower edge bows down into a rounded outline."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:726 (ventral_brooding_drape)",
-  "limits": []
+  "limits": [
+    "The renders show a smooth fold alone; no feet or rim detail is visible at these views."
+  ]
 }

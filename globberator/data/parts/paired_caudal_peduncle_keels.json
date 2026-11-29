@@ -1,6 +1,6 @@
 {
   "id": "paired_caudal_peduncle_keels",
-  "purpose": "",
+  "purpose": "Use for thin longitudinal keels on the sides of a tail stalk, with short oblique accessory pairs beside them. Pick it over tail_fin_heterocercal or fin_paired when the keels sit on the stalk rather than forming a tail fin. Crest_dorsal is the other close match.",
   "category": "locomotion",
   "summary": "Opposite longitudinal peduncle keels flanked by short oblique accessory pairs.",
   "search_terms": "paired caudal peduncle keels",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall size of the keels, with the same proportions.",
+      "at_min": "Small keels, about 0.6 of the default size.",
+      "at_max": "Large keels, about 1.6 times the default size, reaching further along the stalk."
     },
     "projection": {
       "min": 0.6,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "How far the longitudinal keels stand out to each side of the tail stalk.",
+      "at_min": "The keels sit closer to the stalk, about four-fifths of the default reach.",
+      "at_max": "The keels stand about a fifth further out to each side than the default."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:555 (paired_caudal_peduncle_keels)",
-  "limits": []
+  "limits": [
+    "Projection changes the main keels; the short accessory pairs change little."
+  ]
 }

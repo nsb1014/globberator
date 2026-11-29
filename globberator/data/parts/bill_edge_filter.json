@@ -1,6 +1,6 @@
 {
   "id": "bill_edge_filter",
-  "purpose": "",
+  "purpose": "Opposing upper and lower bill rims, each set with staggered comb-like lamellae. Pick it for a filtering bill edge; use beak_hooked for a hooked bill or racked_baleen_plates for hanging baleen.",
   "category": "feeding",
   "summary": "Opposing bill margins with staggered hooked lamellar rows.",
   "search_terms": "opposing rails with hooked lamellae",
@@ -21,26 +21,26 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole bill edge, length and tooth size together.",
+      "at_min": "A small pair of bill rims, under half the default length.",
+      "at_max": "A long pair of bill rims, about one and two-thirds times the default length."
     },
     "lamellae": {
       "min": 16,
       "max": 34,
       "default": 24,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of lamellae in each row: 16 to 34, the count per rim.",
+      "at_min": "Fewer, larger lamellae spaced widely along each rim.",
+      "at_max": "More, smaller lamellae packed densely along each rim."
     },
     "gape": {
       "min": 0.02,
       "max": 0.16,
       "default": 0.065,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the lower rims drop away from the upper rims, opening the gap between them.",
+      "at_min": "The upper and lower rims sit close together, nearly shut.",
+      "at_max": "The lower rims drop well away from the upper rims, leaving a wide gap."
     }
   },
   "hinges": [
@@ -69,5 +69,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:407 (bill_edge_filter)",
-  "limits": []
+  "limits": [
+    "The two sides are separate left and right sets with a gap between them, not one closed bill.",
+    "lamellae changes are visible mainly as tooth spacing on the rims."
+  ]
 }

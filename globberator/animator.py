@@ -102,6 +102,8 @@ TURNS = {"turn_left_90": 90.0, "turn_right_90": -90.0, "turn_left_180": 180.0, "
 CURVE_RATE = {"walk": .6, "run": .9}     # radians per second for walk_turn_* and run_turn_*
 TURN_RATE = 1.6                          # peak turn-in-place rate, radians per second
 PATH_TURN_RATE = 1.2
+SIDESTEP = 3.0      # sideways and turning foot travel counts triple when choosing step rate
+SIDESTEP_CAP = 3.2  # quick short steps may reach this multiple of the natural step rate
 
 
 def direction_scale(direction, base="walk", upright=False):
@@ -588,11 +590,30 @@ class Animator:
             return self.leg_len * (.11 if self.profile == "walk" else .15)
         return self.leg_len * (.16 if self.profile == "walk" else .18)
 
+    def _step_freq(self):
+        """Stepping rate for the current travel and turn.
+
+        Forward strides keep the gait's natural length. Sideways travel and turning
+        swing the feet across the body, so they count triple: steps get shorter and
+        quicker, the way animals sidestep, and feet stay on their own side.
+        """
+        f = self._freq(self.profile)
+        ref = self.run_speed if self.profile == "run" else self.walk_speed
+        if self.profile == "crawl":
+            ref *= CRAWL_SPEED_FACTOR
+        across = abs(self.speed * self.move_dir.x)
+        along = abs(self.speed * self.move_dir.z)
+        turning = abs(self.turn) * .5 * self.rig["body_len"]
+        sidestep = SIDESTEP * max(across, turning)
+        pace = max(along, sidestep)
+        cap = SIDESTEP_CAP if sidestep > along else 1.6
+        return max(f * clamp(pace / max(ref, 0.01), 0.0, cap), 0.6 * f)
+
     def _prime(self):
         """Start a gait in its steady state, as if already walking."""
         if not self.legs:
             return
-        self.gait_freq = self._freq(self.profile)
+        self.gait_freq = self._step_freq()
         stride = self.speed * self.duty / self.gait_freq
         fwd = self.world.b @ self.move_dir
         for st in self.legs:
@@ -697,13 +718,7 @@ class Animator:
         if not self.legs:
             self.slither_phase += self._slither_rate() * dt
             return
-        f = self._freq(self.profile)
-        ref = self.run_speed if self.profile == "run" else self.walk_speed
-        if self.profile == "crawl":
-            ref *= CRAWL_SPEED_FACTOR
-        # Turning moves the feet too: their sideways speed is the turn rate times half the body length.
-        pace = max(abs(self.speed), abs(self.turn) * .5 * self.rig["body_len"])
-        self.gait_freq = max(f * clamp(pace / max(ref, 0.01), 0.0, 1.6), 0.6 * f)
+        self.gait_freq = self._step_freq()
         mv = self.moving()
         if mv:
             self.gait_clock += self.gait_freq * dt

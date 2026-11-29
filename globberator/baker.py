@@ -11,7 +11,7 @@ from .animator import (
     ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS, TURNS,
     Animator, available_clips, write_pose,
 )
-from . import file_format
+from . import file_format, leg_pose
 
 FPS = 30
 CLIPS = list(LEGACY_CLIPS)
@@ -22,7 +22,7 @@ def rig_of(arm):
     return json.loads(arm[file_format.ARMATURE_RIG])
 
 
-def _record(arm, rig, clip, contacts=None):
+def _record(arm, rig, clip, contacts=None, tracker=None):
     an = Animator(rig)
     if not an.can_play(clip):
         raise ValueError(f"Clip {clip!r} is unavailable. Available clips: {', '.join(an.clips)}")
@@ -71,6 +71,8 @@ def _record(arm, rig, clip, contacts=None):
             forward = transform.b @ BACKV
             heading = math.degrees(math.atan2(forward.x, forward.z))
             roots.append([*(round(float(v), 7) for v in transform.o), round(heading, 6)])
+        if tracker is not None:
+            tracker.add(an)
         write_pose(arm, an)
         pose = {pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy()) for pb in arm.pose.bones}
         if poses and (clip in FREE_CLIPS or clip == "crawl"):
@@ -132,9 +134,9 @@ def _keyframe(arm, clip, poses):
     return act
 
 
-def bake(arm, clip, contacts=None):
+def bake(arm, clip, contacts=None, tracker=None):
     rig = rig_of(arm)
-    poses, length, loop, roots = _record(arm, rig, clip, contacts)
+    poses, length, loop, roots = _record(arm, rig, clip, contacts, tracker)
     act = _keyframe(arm, clip, poses)
     if clip in FREE_CLIPS or clip == "crawl":
         _smooth_curves(act, getattr(arm.animation_data, "action_slot", None), loop)
@@ -205,10 +207,12 @@ def bake_variants(arm, names):
     loops as extra in-place clips. Returns each clip's length and root travel."""
     out = {}
     for name in names:
-        act = bake(arm, name)
+        tracker = leg_pose.Tracker()
+        act = bake(arm, name, tracker=tracker)
         _add_track(arm, name, act)
         out[name] = {"seconds": act[file_format.ACTION_LENGTH],
-                     "root_travel": json.loads(act[file_format.ACTION_ROOT_TRAVEL])}
+                     "root_travel": json.loads(act[file_format.ACTION_ROOT_TRAVEL]),
+                     "leg_pose": tracker.report()}
     return out
 
 
@@ -221,6 +225,7 @@ def _bake_root_motion(arm, rig, an, name, *, seconds=None, max_seconds=12.0, hol
     dt = 1.0 / FPS
     limit = round((seconds if seconds is not None else max_seconds) * FPS)
     poses, drift, sink, lift, stance = [], 0.0, 0.0, {}, 0
+    tracker = leg_pose.Tracker()
     done_at = None
     f = 0
     while True:
@@ -234,6 +239,7 @@ def _bake_root_motion(arm, rig, an, name, *, seconds=None, max_seconds=12.0, hol
                 stance += 1
                 drift = max(drift, (sole - leg["plant"]).length / max(leg["length"], .01))
                 sink = max(sink, (ground_y - sole.y) / max(leg["length"], .01))
+        tracker.add(an)
         write_pose(arm, an, root_motion=True)
         poses.append(_snapshot(arm))
         if seconds is None and done_at is None and an.motion_done():
@@ -252,7 +258,8 @@ def _bake_root_motion(arm, rig, an, name, *, seconds=None, max_seconds=12.0, hol
             "finished": seconds is not None or done_at is not None,
             "stance_samples": stance, "max_stance_drift_leg_lengths": round(drift, 5),
             "max_sink_leg_lengths": round(sink, 5),
-            "min_swing_lift": round(min(lift.values()), 5) if lift else None}
+            "min_swing_lift": round(min(lift.values()), 5) if lift else None,
+            "leg_pose": tracker.report()}
 
 
 def bake_terrain(arm, clip, ground, seconds=4.0, name=None):

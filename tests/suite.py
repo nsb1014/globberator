@@ -812,6 +812,64 @@ def _terrain_mesh(slope, bumps=0.0, *, vertical=False):
     return obj
 
 
+def _leg_pose_over(rig, clip, seconds=2.0):
+    """Worst leg pose of a clip after its gait has settled (as baked loops are recorded)."""
+    from globberator import leg_pose
+    from globberator.animator import TURNS
+    an = Animator(rig)
+    an.play(clip)
+    if clip not in TURNS:
+        an.advance_to(3 * an.cycle_length())
+    tracker = leg_pose.Tracker()
+    elapsed = 0.0
+    while elapsed < seconds and not (clip in TURNS and an.motion_done()):
+        an.step(1 / 30)
+        elapsed += 1 / 30
+        tracker.add(an)
+    return tracker.report()
+
+
+def test_leg_pose(t):
+    """Feet planted is not enough: legs must not splay, cross under the body or cross each other."""
+    from globberator import animator, baker, leg_pose
+    from globberator.animator import STRAFE_8, TURNS
+
+    clips = ["walk", "run", *[f"{b}_{d}" for b in ("walk", "run") for d in STRAFE_8],
+             "walk_turn_left", "run_turn_right", *TURNS]
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid),
+                        ("hexapod", lambda: test_rigs.legged(3)), ("winged_quadruped", test_rigs.winged_quadruped)):
+        reset()
+        result = builder.build(make(), "preview")
+        rig = result["rig"]
+        for clip in clips:
+            if not Animator(rig).can_play(clip):
+                continue
+            report = _leg_pose_over(rig, clip)
+            found = leg_pose.problems(report, f"{label} {clip}")
+            t.check(not found, f"{label} {clip} keeps legs under the body {found or ''}")
+        if label == "quadruped":
+            for item in (baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)]),
+                         baker.bake_terrain(result["armature"], "walk", _slope_ground(), 3.0)):
+                found = leg_pose.problems(item["leg_pose"], item["clip"])
+                t.check(not found, f"{label} {item['clip']} keeps legs under the body {found or ''}")
+
+    # Control: with full-length sideways strides (the old behavior) the check must fail.
+    reset()
+    rig = builder.build(test_rigs.humanoid(), "preview")["rig"]
+    saved = animator.SIDESTEP
+    animator.SIDESTEP = 1.0
+    try:
+        caught = leg_pose.problems(_leg_pose_over(rig, "walk_left"), "control")
+    finally:
+        animator.SIDESTEP = saved
+    t.check(bool(caught), f"leg pose check catches long sideways strides {caught}")
+
+
+def _slope_ground():
+    from globberator.terrain import Terrain
+    return Terrain([_terrain_mesh(.15, .05)]).height
+
+
 def test_directional_motion(t):
     from globberator import baker
     from globberator.animator import DIRECTIONS, STRAFE_8, TURNS
@@ -989,6 +1047,7 @@ def run(fast=False):
     test_library_motion(t)
     test_terrain_and_reach(t)
     test_directional_motion(t)
+    test_leg_pose(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

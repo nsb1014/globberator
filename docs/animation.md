@@ -71,6 +71,21 @@ python3 pf.py animate RECIPE --review REVIEW.json --clip walk --path path.json -
 - **Steering:** the creature steers toward a point ahead of it on the path, slows down for sharp turns, and stops at the last point.
 - **The report:** it gives the path length, the distance from the end, whether it finished, and foot drift.
 
+### Leg pose checks
+
+Planted feet aren't enough. A foot can stay put while its leg sprawls sideways, crosses under the body, or crosses its partner. Sideways travel and turning therefore take shorter, quicker steps, as animals do when they sidestep.
+
+Every extra clip's report carries `leg_pose` figures, in leg lengths, compared with the leg's rest stance:
+
+| Figure | Limit | Meaning |
+| --- | --- | --- |
+| `max_splay_out_leg_lengths`, `max_splay_in_leg_lengths` | 0.25 | How far a foot moves outward or inward from its hip beyond its rest offset |
+| `min_midline_clearance_leg_lengths` | 0.08 | How close a foot comes to the body's midline; below 0 means it crossed under |
+| `min_pair_gap_leg_lengths` | 0.20 | How close a left foot comes to its right partner; below 0 means they crossed |
+| `max_knee_bow_leg_lengths` | Report only | How far a knee bows sideways out of the leg's line |
+
+The build adds a `leg pose:` warning when a limit is crossed. The checks live in `globberator/leg_pose.py`, and the test suite applies them to every locomotion clip on the test rigs.
+
 ## Uneven ground and reach targets
 
 Both bake as extra clips alongside the regular ones, and both work in the `animate` preview.

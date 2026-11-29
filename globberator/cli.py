@@ -302,7 +302,17 @@ def cmd_build(a):
 
 
 def _bake_extras(a, res, report):
-    """Bake terrain walks and a targeted reach as extra clips, after the regular clips."""
+    """Bake terrain walks, directional, turning and path clips, and a targeted reach after the regular clips."""
+    _bake_extra_clips(a, res, report)
+    from . import leg_pose
+    poses = dict(report.get("leg_pose", {}))
+    for item in (*report.get("terrain_clips", ()), *report.get("turns", ()), *([report["path"]] if "path" in report else ())):
+        poses[item["clip"]] = item["leg_pose"]
+    for clip, figures in poses.items():
+        report["warnings"].extend("leg pose: " + text for text in leg_pose.problems(figures, clip))
+
+
+def _bake_extra_clips(a, res, report):
     from . import baker
     if a.terrain:
         from .terrain import Terrain
@@ -331,6 +341,7 @@ def _bake_extras(a, res, report):
             report["warnings"].append("directions: this rig has no legged walk or run to make directional")
         for name, item in baker.bake_variants(res["armature"], names).items():
             report["clips"][name] = item["seconds"]
+            report.setdefault("leg_pose", {})[name] = item["leg_pose"]
     if a.turns:
         from .animator import TURNS
         probe = Animator(res["rig"])
@@ -341,6 +352,7 @@ def _bake_extras(a, res, report):
         else:
             for name, item in baker.bake_variants(res["armature"], curves).items():
                 report["clips"][name] = item["seconds"]
+                report.setdefault("leg_pose", {})[name] = item["leg_pose"]
             report["turns"] = [baker.bake_turn(res["armature"], name) for name in TURNS]
             for item in report["turns"]:
                 report["clips"][item["clip"]] = item["seconds"]

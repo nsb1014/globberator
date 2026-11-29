@@ -73,21 +73,23 @@ python3 pf.py animate RECIPE --review REVIEW.json --clip walk --path path.json -
 
 ### Leg pose checks
 
-Planted feet aren't enough. A foot can stay put while its leg sprawls sideways, crosses under the body, or crosses its partner. Sideways travel and turning therefore take shorter, quicker steps, as animals do when they sidestep.
+Planted feet aren't enough. A foot can stay put while its leg sprawls sideways, crosses under the body, or crosses its partner. Sideways travel and turning therefore take shorter, quicker steps, as animals do when they sidestep. Step length is also bounded by the creature's own stance: a foot's sideways half-stride may use at most 30% of its rest distance from the midline, so narrow stances sidestep and turn more slowly. A planted foot that is dragged toward the midline, as when a turn starts from standing, steps early.
 
-Limbs swing fore and aft. A multi-jointed leg keeps each knee at its rest sideways offset from the hip while the foot moves, so knees don't bow outward as the leg bends. Hoofed legs bend in a fore-aft plane by construction. Widely sprawling legs, such as an arthropod's, which reach more than 0.35 leg lengths sideways, keep their natural sweep around the hip. Upright bodies shift the pelvis only slightly over the supporting foot.
+Limbs swing fore and aft. A multi-jointed leg keeps each knee at its rest sideways offset, carried with the leg's hip-to-foot line, so a leg that leans or swings moves as one piece instead of kinking at the knee. Widely sprawling legs, such as an arthropod's, which reach more than 0.35 leg lengths sideways, keep their natural sweep around the hip. Upright bodies shift the pelvis only slightly over the supporting foot.
 
-Every extra clip's report carries `leg_pose` figures, in leg lengths, compared with the leg's rest stance:
+Every extra clip's report carries `leg_pose` figures, compared with the leg's rest stance:
 
 | Figure | Limit | Meaning |
 | --- | --- | --- |
-| `max_splay_out_leg_lengths`, `max_splay_in_leg_lengths` | 0.25 | How far a foot moves outward or inward from its hip beyond its rest offset |
-| `min_midline_clearance_leg_lengths` | 0.08 | How close a foot comes to the body's midline; below 0 means it crossed under |
-| `min_pair_gap_leg_lengths` | 0.20 | How close a left foot comes to its right partner; below 0 means they crossed |
+| `max_splay_out_leg_lengths`, `max_splay_in_leg_lengths` | 0.25 | How far a foot moves outward or inward from its hip beyond its rest offset, in leg lengths |
+| `min_midline_fraction_of_rest` | 0.5 | The foot's closest distance to the body midline, as a fraction of its rest distance; below 0 means it crossed under |
+| `min_pair_gap_fraction_of_rest` | 0.5 | The closest gap between a left foot and its right partner, as a fraction of the rest gap; below 0 means they crossed |
 | `max_sideways_sway_leg_lengths` | 0.12 in straight walks and runs | How far any knee, hock or foot wanders sideways relative to its hip over the clip. Sideways and turning clips move feet sideways by design, so the limit doesn't apply to them. |
-| `max_knee_bow_leg_lengths` | Report only | How far a knee bows sideways out of the leg's line |
+| `max_knee_bow_leg_lengths`, `min_midline_clearance_leg_lengths`, `min_pair_gap_leg_lengths` | Report only | Knee bow out of the leg's line, and the raw midline and pair distances in leg lengths |
 
-The build adds a `leg pose:` warning when a limit is crossed. The checks live in `globberator/leg_pose.py`, and the test suite applies them to every locomotion clip on the test rigs.
+The build adds a `leg pose:` warning when a limit is crossed. The checks live in `globberator/leg_pose.py`.
+
+The test suite also checks what the legs look like. `leg_pose.Outline` slices the skinned leg surface by height along each leg and requires every slice to stay within 0.03 leg lengths of its rest outline, measured across the leg's bend plane as it swings. This catches bulging knees and kinked or twisted segments even when every joint is in the right place.
 
 ## Uneven ground and reach targets
 

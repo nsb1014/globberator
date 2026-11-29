@@ -35,7 +35,7 @@ To inspect any part on its own, pass a small shape such as `{"part": "eye_camera
 
 | Mode | Recipe field | Use it for |
 | --- | --- | --- |
-| Solid | `"construction": "solid"`, the default for new recipes | Most creatures. A rounded torso follows the body pivot, tapered limb segments overlap at the joints, and each segment or part follows one bone, so segments keep their shape when joints rotate. |
+| Solid | `"construction": "solid"`, the default for new recipes | Most creatures. A rounded torso follows the body pivot and each part follows one bone. Library limbs (`family`) keep their own sculpt and bend only near their joints; limbs with their own `segments` are tapered segments that overlap at the joints, each following one bone. |
 | Metaball | `"construction": "metaball"` | Soft continuous skin over the spine and limb chains, for swimmers, fliers and other soft bodies. Hooves, flukes, membranes and other authored details keep their own geometry. |
 | Skin | No `construction` field | The original voxel-fused skin. Use it when the body itself must undulate along the spine, as with a legless creature. |
 

@@ -9,7 +9,7 @@ from mathutils import Vector
 
 from .animator import (
     ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS, TURNS,
-    Animator, available_clips, write_pose,
+    C4i, Animator, available_clips, write_pose,
 )
 from . import file_format, leg_pose
 
@@ -20,6 +20,36 @@ SMOOTH_LOOPS = (*FREE_LOOPS, "crawl")
 
 def rig_of(arm):
     return json.loads(arm[file_format.ARMATURE_RIG])
+
+
+def skinned_meshes(arm):
+    """Mesh objects deformed by the armature."""
+    return [o for o in bpy.data.objects if o.type == "MESH" and any(
+        m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
+
+
+def skin_owners(meshes, names):
+    """For every vertex of the meshes in order, the index of the bone that carries it most."""
+    index = {name: i for i, name in enumerate(names)}
+    owners = []
+    for ob in meshes:
+        groups = {g.index: g.name for g in ob.vertex_groups}
+        for v in ob.data.vertices:
+            best = max(v.groups, key=lambda g: g.weight, default=None)
+            owners.append(index.get(groups.get(best.group)) if best and best.weight > 0 else None)
+    return owners
+
+
+def skin_points(meshes):
+    """Deformed vertex positions of the meshes in the recipe frame, in skin_owners order."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    points = []
+    for ob in meshes:
+        evaluated = ob.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        points += [C4i @ (ob.matrix_world @ v.co) for v in mesh.vertices]
+        evaluated.to_mesh_clear()
+    return points
 
 
 def _record(arm, rig, clip, contacts=None, tracker=None):

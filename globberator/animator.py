@@ -105,6 +105,8 @@ PATH_TURN_RATE = 1.2
 SPRAWL_LIMIT = .35  # legs reaching further sideways than this (in leg lengths) sprawl like an arthropod's
 SIDESTEP = 3.0      # sideways and turning foot travel counts triple when choosing step rate
 SIDESTEP_CAP = 3.2  # quick short steps may reach this multiple of the natural step rate
+STANCE_SHARE = .3   # a foot's sideways half-stride may use this share of its rest distance
+                    # from the midline, so feet stay on their own side whatever the stance width
 
 
 def direction_scale(direction, base="walk", upright=False):
@@ -479,7 +481,11 @@ class Animator:
         if "direction" in spec:
             self.move_dir = spec["direction"].copy()
             upright = self.humanoid or len(self.legs) <= 2
-            self.target_speed = self.speed = self.speed * direction_scale(self.move_dir, spec["base"], upright)
+            speed = self.speed * direction_scale(self.move_dir, spec["base"], upright)
+            limit = self._sideways_speed_limit()
+            if limit and abs(self.move_dir.x) > 1e-6:
+                speed = min(speed, limit / abs(self.move_dir.x))
+            self.target_speed = self.speed = speed
             self._prime()
         if "curve" in spec:
             self.target_turn = self.turn = spec["curve"]
@@ -519,8 +525,15 @@ class Animator:
         self.target_speed = 0.0 if self.path_done else self.path_speed * slow
 
     def _turn_limit(self, cap, factor=.5):
-        """Peak turn rate: long bodies swing their feet further when turning, so they turn more slowly."""
-        return clamp(factor * self.leg_len / max(.5 * self.rig["body_len"], .05), .3, cap)
+        """Peak turn rate: long bodies swing their feet further when turning, so they turn more slowly.
+
+        The feet's sideways travel while turning must also fit inside the stance
+        (see _sideways_speed_limit), so narrow stances turn more slowly too.
+        """
+        reach = max(.5 * self.rig["body_len"], .05)
+        rate = clamp(factor * self.leg_len / reach, .3, cap)
+        sideways = self._sideways_speed_limit()
+        return min(rate, sideways / reach) if sideways else rate
 
     def motion_done(self):
         """True once a turn in place or a path walk has finished and the feet have settled."""
@@ -608,7 +621,26 @@ class Animator:
         sidestep = SIDESTEP * max(across, turning)
         pace = max(along, sidestep)
         cap = SIDESTEP_CAP if sidestep > along else 1.6
-        return max(f * clamp(pace / max(ref, 0.01), 0.0, cap), 0.6 * f)
+        freq = max(f * clamp(pace / max(ref, 0.01), 0.0, cap), 0.6 * f)
+        # Sideways half-strides must also fit inside the creature's own stance.
+        width = self._stance_half_width()
+        if width and max(across, turning) > 1e-6:
+            needed = max(across, turning) * self.duty / (2 * STANCE_SHARE * width)
+            freq = max(freq, min(needed, SIDESTEP_CAP * f))
+        return freq
+
+    def _stance_half_width(self):
+        """Smallest rest distance of a paired foot from the body midline, or None."""
+        widths = [abs(st["rest_j"][-1].x) for st in self.legs if st["side"]]
+        width = min(widths, default=0.0)
+        return width if width > .02 * self.leg_len else None
+
+    def _sideways_speed_limit(self):
+        """Sideways speed at which the quickest steps still fit inside the stance."""
+        width = self._stance_half_width()
+        if not width:
+            return None
+        return 2 * STANCE_SHARE * width * SIDESTEP_CAP * self._freq(self.profile) / max(self.duty, 1e-6)
 
     def _prime(self):
         """Start a gait in its steady state, as if already walking."""
@@ -663,7 +695,12 @@ class Animator:
         elif self.path is not None:
             self._steer_path()
         self.speed = move_toward(self.speed, self.target_speed, dt * max(self.walk_speed, 0.3) * 3.0)
-        self.turn = move_toward(self.turn, self.target_turn, dt * 4.0)
+        accel = 4.0
+        if self.turn_goal is not None and self.legs:
+            # A turn in place reaches full rate over one step cycle, so the planted feet
+            # get to step before the body has yawed far over them.
+            accel = min(accel, self._turn_limit(TURN_RATE, factor=2.0) * max(self.gait_freq, .5))
+        self.turn = move_toward(self.turn, self.target_turn, dt * accel)
         self.turned += self.turn * dt
         self.world.b = self.world.b @ rot(UPV, self.turn * dt)
         self.world.o = self.world.o + (self.world.b @ self.move_dir) * self.speed * dt
@@ -733,8 +770,15 @@ class Animator:
                 continue
             crossed = (prev < duty <= ph) or (ph < prev and (prev < duty or ph >= duty))
             if not st["swinging"]:
-                drift = (st["plant"] - self._rest_footprint(st, 0.0)).length
+                home = self._rest_footprint(st, 0.0)
+                drift = (st["plant"] - home).length
                 lift = (mv and crossed) or (not mv and drift > 0.12 * self.leg_len and not self._neighbor_swinging(st))
+                if mv and not lift and st["side"] and not self._neighbor_swinging(st):
+                    # A planted foot dragged in toward the midline (as when a turn starts
+                    # from standing) steps early, before it crosses under the body.
+                    width = self._stance_half_width()
+                    outward = self.world.b @ RIGHTV * st["side"]
+                    lift = bool(width) and (home - st["plant"]).dot(outward) > .75 * STANCE_SHARE * width
                 if lift:
                     st["swinging"] = True
                     st["swing_t"] = 0.0
@@ -1121,7 +1165,7 @@ class Animator:
             # Keep the hanging hands outside the knees' forward swing envelope.
             clearance_amount = HOOFED_WALK["arm_clearance"] if hoofed_walk else .20
             flex_amount = HOOFED_WALK["arm_flex"] if hoofed_walk else .13
-            clearance = st["side"] * clearance_amount * L * min(moving, 1.0) if self.humanoid else 0.0
+            clearance = st["side"] * self._hand_clearance(st, clearance_amount * L) * min(moving, 1.0) if self.humanoid else 0.0
             flex = flex_amount * L * max(0.0, sweep) * min(moving, 1.0) if self.hoofed_biped else 0.0
             t = base + Vector((clearance, flex, swing)) + Vector((0, 0.03 * L * self.osc(2.0, ai), 0)) * idle_w
             up_w = self.track("arms_up")
@@ -1185,6 +1229,20 @@ class Animator:
     def _hip_now(self, st):
         p = st["l"]["parent_bone"]
         return self.G[p] @ (st["rest_j"][0] - self.rest[p])
+
+    def _hand_clearance(self, st, limit):
+        """How far a hanging hand must move outward to clear the knees' forward swing.
+
+        Only a hand that rests inside the outer edge of the same side's knees moves out,
+        by the shortfall, at most `limit`.
+        """
+        side = st["side"]
+        knees = [leg for leg in self.legs if leg["side"] * side > 0]
+        if not side or not knees:
+            return 0.0
+        edge = max(abs(leg["rest_j"][1].x) + leg["l"]["radii"][1] for leg in knees)
+        hand = abs(st["rest_j"][-1].x)
+        return clamp(edge + .05 * st["length"] - hand, 0.0, limit)
 
     def _rest_end(self, st):
         p = st["l"]["parent_bone"]
@@ -1271,7 +1329,15 @@ class Animator:
             rest_bend = rj[1] - rj[0]
             rest_bend -= rest_axis * rest_bend.dot(rest_axis)
             bend_hint = gp.b @ (BACKV if humanoid_leg else rest_bend)
-            j = [root, two_span(root, axis, distance, lens, bend_hint), root + axis * distance]
+            knee = two_span(root, axis, distance, lens, bend_hint)
+            if is_leg:
+                # Keep the knee at its rest sideways offset, as longer legs do (see _leg_joint).
+                along = (knee - root).dot(axis)
+                pole = knee - root - axis * along
+                if pole.length_squared > 1e-12:
+                    knee = self._leg_joint(st, gp, root, root, axis, along, pole.length,
+                                           pole.normalized(), rj[1] - rj[0], self._lean(gp, rj, axis))
+            j = [root, knee, root + axis * distance]
         elif (target - root).length >= sum(lens) * 0.999:
             d = (target - root).normalized()
             for k in range(1, n):
@@ -1322,6 +1388,7 @@ class Animator:
         Other chains only correct a joint that flipped to the wrong side.
         """
         rj, n = st["rest_j"], len(j)
+        lean = self._lean(gp, rj, j[-1] - root) if is_leg else None
         for k in [*range(1, n - 1)] * (4 if is_leg else 1):
             rest_axis = (rj[k + 1] - rj[k - 1]).normalized()
             rest_bend = rj[k] - rj[k - 1]
@@ -1334,17 +1401,28 @@ class Animator:
                 continue
             if is_leg:
                 j[k] = self._leg_joint(st, gp, root, j[k - 1], chord, offset.dot(chord), radial.length,
-                                       pole.normalized(), rj[k] - rj[0])
+                                       pole.normalized(), rj[k] - rj[0], lean)
             elif radial.dot(pole) < -1e-10:
                 j[k] = j[k - 1] + chord * offset.dot(chord) + pole.normalized() * radial.length
 
-    def _leg_joint(self, st, gp, root, previous, chord, along, radius, pole, rest_offset):
-        """Place an inner leg joint so the leg swings fore and aft without its knee wandering sideways.
+    @staticmethod
+    def _lean(gp, rj, line):
+        """Rotation carrying a leg's rest hip-to-foot line onto its current line."""
+        rest_line = gp.b @ (rj[-1] - rj[0])
+        if rest_line.length_squared < 1e-12 or line.length_squared < 1e-12:
+            return Matrix.Identity(3)
+        return arc(rest_line.normalized(), line.normalized())
+
+    def _leg_joint(self, st, gp, root, previous, chord, along, radius, pole, rest_offset, lean):
+        """Place an inner leg joint so the leg swings and leans as one piece, without its knee
+        wandering sideways out of the leg.
 
         The joint can sit anywhere on the circle that keeps both neighbouring segment
         lengths. Ordinary legs take the point on that circle at the joint's rest
-        sideways offset from the hip, on the authored bend side. Sprawling legs, whose
-        knees naturally sweep around the hip, take the authored bend direction.
+        sideways offset, carried with the leg's hip-to-foot line as it swings or leans
+        (`lean`), on the authored bend side. A foot placed sideways therefore tilts the
+        whole leg rather than kinking it at the knee. Sprawling legs, whose knees
+        naturally sweep around the hip, take the authored bend direction.
         """
         center = previous + chord * along
         side = st["side"] or 1.0
@@ -1355,7 +1433,7 @@ class Animator:
         other = chord.cross(pole)
         a, b = pole.dot(across), other.dot(across)
         reach = math.hypot(a, b) * radius
-        want = rest_offset.x - (center - root).dot(across)
+        want = (lean @ (gp.b @ rest_offset)).dot(across) - (center - root).dot(across)
         if reach < 1e-9:
             return center + pole * radius
         # When the rest offset is out of reach, the closest point on the circle is used.

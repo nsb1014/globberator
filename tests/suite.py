@@ -72,7 +72,7 @@ def test_recipes(t):
     rig = test_rigs.quadruped()
     decision = review.record(rig, True, "Inspected assembly")
     review.require(rig, decision)
-    rig["limbs"][0]["segments"][0][1] -= 0.1
+    rig["limbs"][0]["u"] -= 0.1          # family limbs rebuild their chain, so move the attachment
     try:
         review.require(rig, decision)
     except ValueError:
@@ -584,7 +584,11 @@ def _check_humanoid_gait(t, label, rig):
                 axis = (next_joint - hip).normalized()
                 bend = knee - hip - axis * (knee - hip).dot(axis)
                 least_forward = min(least_forward, bend.z)
-                lateral = max(lateral, abs(bend.x))
+                # Sideways knee bend is judged against the leg's own rest shape.
+                r_hip, r_knee, r_next = (Vector(p) for p in leg["rest_j"][:3])
+                r_axis = (r_next - r_hip).normalized()
+                rest_bend = r_knee - r_hip - r_axis * (r_knee - r_hip).dot(r_axis)
+                lateral = max(lateral, abs(bend.x - rest_bend.x))
                 if not leg["swinging"]:
                     worst_plant = max(worst_plant, (anim.posed_sole(leg) - leg["plant"]).length)
                 if end:
@@ -628,7 +632,7 @@ def test_humanoid_joins(t):
     from globberator import kit
     from globberator.animator import write_pose
 
-    source = test_rigs.humanoid(construction=None)
+    source = test_rigs.ball_hip_humanoid(construction=None)
     reset()
     fitted = builder.build(source, "final")
     skin = fitted["skin"]
@@ -749,9 +753,19 @@ def test_solid_assembly(t):
         reset()
         result = builder.build(rig(), "preview")
         meshes = (result["skin"], result["parts"])
-        t.check(all(len(v.groups) == 1 and abs(v.groups[0].weight - 1) < 1e-6
-                    for obj in meshes for v in obj.data.vertices),
-                f"{name} solid build assigns each vertex to one bone")
+        names = result["rig"]["names"]
+        limb_bones = [{names[b] for b in limb["bones"]} for limb in result["rig"]["limbs"] if limb.get("family")]
+
+        def blended_in_one_limb(obj, v):
+            groups = {obj.vertex_groups[g.group].name for g in v.groups if g.weight > 0}
+            return any(groups <= bones for bones in limb_bones)
+        single = [[len(v.groups) == 1 and abs(v.groups[0].weight - 1) < 1e-6 for v in obj.data.vertices]
+                  for obj in meshes]
+        t.check(all(single[0]) and all(flag or blended_in_one_limb(meshes[1], v)
+                                       for flag, v in zip(single[1], meshes[1].data.vertices)),
+                f"{name} solid build: body and parts follow one bone; library limbs blend only within themselves")
+        t.check(sum(not flag for flag in single[1]) < .4 * len(single[1]),
+                f"{name} solid build: library limbs blend only near their joints")
         anim = Animator(result["rig"])
         anim.play("walk")
         edges = [np.asarray([tuple(edge.vertices) for edge in obj.data.edges]) for obj in meshes]
@@ -764,11 +778,13 @@ def test_solid_assembly(t):
             write_pose(result["armature"], anim)
             dg = bpy.context.evaluated_depsgraph_get()
             dg.update()
-            for obj, a, base in zip(meshes, edges, lengths):
+            for obj, a, base, rigid in zip(meshes, edges, lengths, single):
                 points = np.asarray([tuple(v.co) for v in obj.evaluated_get(dg).data.vertices])
                 measured = np.linalg.norm(points[a[:, 0]] - points[a[:, 1]], axis=1)
-                error = max(error, float(np.max(np.abs(measured - base))))
-        t.check(error < 1e-5, f"{name} solid body and limb edges keep their length through walk ({error:.6f})")
+                keep = np.asarray(rigid)[a[:, 0]] & np.asarray(rigid)[a[:, 1]]
+                if keep.any():
+                    error = max(error, float(np.max(np.abs(measured - base)[keep])))
+        t.check(error < 1e-5, f"{name} solid edges away from limb joints keep their length through walk ({error:.6f})")
 
 
 def test_library_catalog_original(t):
@@ -858,12 +874,12 @@ def test_leg_pose(t):
     # Control: with full-length sideways strides (the old behavior) the check must fail.
     reset()
     rig = builder.build(test_rigs.humanoid(), "preview")["rig"]
-    saved = animator.SIDESTEP
-    animator.SIDESTEP = 1.0
+    saved = animator.SIDESTEP, animator.STANCE_SHARE
+    animator.SIDESTEP, animator.STANCE_SHARE = 1.0, 1e9
     try:
         caught = leg_pose.problems(_leg_pose_over(rig, "walk_left"), "control")
     finally:
-        animator.SIDESTEP = saved
+        animator.SIDESTEP, animator.STANCE_SHARE = saved
     t.check(bool(caught), f"leg pose check catches long sideways strides {caught}")
 
     # Control: knees that follow the authored bend direction (the old behavior) wander sideways.
@@ -1038,6 +1054,37 @@ def test_library_motion(t):
                 and "rig_fit" not in report["checks"]["walk"],
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")
 
+def test_leg_outline(t):
+    """What the legs look like, not just where the joints are: slices of the skinned leg
+    surface, by height along each leg, must stay inside their rest outline."""
+    from globberator import baker, leg_pose
+    from globberator.animator import TURNS, write_pose
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid),
+                        ("winged_biped", test_rigs.winged_biped)):
+        reset()
+        result = builder.build(make(), "preview")
+        arm, rig = result["armature"], result["rig"]
+        meshes = baker.skinned_meshes(arm)
+        owners = baker.skin_owners(meshes, rig["names"])
+        for bone in arm.pose.bones:
+            bone.matrix_basis.identity()
+        bpy.context.view_layer.update()
+        rest = baker.skin_points(meshes)
+        for clip in ("walk", "run", "walk_left", "turn_left_90"):
+            anim = Animator(rig)
+            outline = leg_pose.Outline(anim, rest, owners)
+            anim.play(clip)
+            if clip not in TURNS:
+                anim.advance_to(3 * anim.cycle_length())
+            for _ in range(24):
+                anim.step(1 / 12)
+                write_pose(arm, anim)
+                bpy.context.view_layer.update()
+                outline.add(anim, baker.skin_points(meshes))
+            found = leg_pose.outline_problems(outline.report(), f"{label} {clip}")
+            t.check(not found, f"{label} {clip} leg surface stays inside its rest outline {found or ''}")
+
+
 def run(fast=False):
     t = T()
     t0 = time.time()
@@ -1061,6 +1108,7 @@ def run(fast=False):
     test_terrain_and_reach(t)
     test_directional_motion(t)
     test_leg_pose(t)
+    test_leg_outline(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

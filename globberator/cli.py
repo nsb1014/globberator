@@ -272,6 +272,9 @@ def cmd_build(a):
             rig = res["rig"]
             report["contact"] = {"frames": contact_frames, "legs": {
                 rig["names"][l["bones"][-1]]: l["length"] for l in rig["limbs"] if l["role"] == "leg"}}
+        _bake_extras(a, res, report)
+    elif a.terrain or a.reach_target:
+        raise ValueError("--terrain and --reach-target bake clips; drop --no-anim to use them")
     os.makedirs(a.out, exist_ok=True)
     name = (res["recipe"]["name"] or "creature").lower().replace(" ", "_")
     report["files"] = []
@@ -283,6 +286,36 @@ def cmd_build(a):
     report["seconds"] = round(time.time() - t, 1)
     json.dump(report, open(os.path.join(a.out, name + ".report.json"), "w"), indent=2)
     print(json.dumps({"files": report["files"], "warnings": report["warnings"], "clips": report.get("clips")}))
+
+
+def _bake_extras(a, res, report):
+    """Bake terrain walks and a targeted reach as extra clips, after the regular clips."""
+    from . import baker
+    if a.terrain:
+        from .terrain import Terrain
+        ground = Terrain.load(a.terrain)
+        try:
+            ground.require_start()
+            report["terrain_clips"] = []
+            for clip in filter(None, (c.strip() for c in a.terrain_clips.split(","))):
+                ground.coverage_problem("setup")
+                item = baker.bake_terrain(res["armature"], clip, ground.height, a.terrain_seconds)
+                problem = ground.coverage_problem(item["clip"])
+                if problem:
+                    item["off_terrain"] = True
+                    report["warnings"].append("terrain: " + problem)
+                report["terrain_clips"].append(item)
+        finally:
+            ground.remove()
+        for item in report["terrain_clips"]:
+            report["clips"][item["clip"]] = item["seconds"]
+    if a.reach_target:
+        reach = baker.bake_reach(res["armature"], a.reach_target, a.reach_limb)
+        report["reach"] = reach
+        report["clips"][reach["clip"]] = reach["seconds"]
+        if not reach["within_reach"]:
+            report["warnings"].append(f"reach: the target is out of reach of {reach['limb']}; "
+                                      f"the arm extends toward it and stops {reach['closest_distance']} short")
 
 
 def cmd_render(a):
@@ -335,8 +368,15 @@ def _video(a, kind):
     require_review(a)
     reset()
     res = build(a.recipe, "preview" if a.preview else "final")
-    an = Animator(res["rig"])
+    ground = None
+    if kind == "animate" and a.terrain:
+        from .terrain import Terrain
+        ground = Terrain.load(a.terrain)     # stays in the scene so the video shows it
+        ground.require_start()
+    an = Animator(res["rig"], ground=ground.height if ground else None)
     clip = getattr(a, "clip", "idle") if kind == "animate" else "idle"
+    if kind == "animate" and a.reach_target:
+        an.set_reach_target(a.reach_target, a.reach_limb)
     play_clip(an, clip)
     free = clip in FREE_CLIPS
     follow = kind == "animate" and (free or clip in GROUND_CLIPS) and not a.inplace
@@ -363,11 +403,12 @@ def _video(a, kind):
     frames = tempfile.mkdtemp(prefix="pf_frames_")
     n = int(a.seconds * fps)
     if follow and not free:
-        travel = kit.to_blender(Vector((0, 0, an.speed * a.seconds)))
+        rise = ground.height(0.0, an.speed * a.seconds) - ground.height(0.0, 0.0) if ground else 0.0
+        travel = kit.to_blender(Vector((0, rise, an.speed * a.seconds)))
         render.frame(cam, Vector(map(min, lo, lo + travel)), Vector(map(max, hi, hi + travel)), yaw, pitch)
     elif free:
         render.frame(cam, lo, hi, yaw, pitch)
-    render.floor(not free)
+    render.floor(not free and ground is None)
     for f in range(n):
         an.step(1.0 / fps)
         write_pose(res["armature"], an)
@@ -530,6 +571,16 @@ def cmd_character(a):
     print(json.dumps(report))
 
 
+def _motion_options(s, terrain_clips=False):
+    s.add_argument("--terrain", metavar="MESH", help="walk over this ground mesh (.blend, .obj, .ply, .stl, .glb, .gltf)")
+    if terrain_clips:
+        s.add_argument("--terrain-clips", default="walk", help="comma-separated clips to bake over --terrain")
+        s.add_argument("--terrain-seconds", type=float, default=4.0, help="length of each terrain clip")
+    s.add_argument("--reach-target", metavar="XYZ", type=float, nargs=3,
+                   help="reach toward this recipe-space point (creature at the origin, facing +Z)")
+    s.add_argument("--reach-limb", metavar="UID", help="arm to reach with (default: the arm nearest the target)")
+
+
 def _recipe_commands(sub):
     s = sub.add_parser("new", help="start a blank recipe")
     s.add_argument("--out", required=True)
@@ -601,6 +652,7 @@ def _build_commands(sub):
     s.add_argument("recipe")
     s.add_argument("--out", required=True)
     s.add_argument("--contacts", action="store_true", help="include walk stance samples in the build report")
+    _motion_options(s, terrain_clips=True)
     s.add_argument("--formats", default="glb,blend")
     s.add_argument("--no-anim", action="store_true")
     s.add_argument("--preview", action="store_true")
@@ -635,7 +687,8 @@ def _media_commands(sub):
         s.add_argument("--view", default="threequarter")
         s.add_argument("--inplace", action="store_true")
         if name == "animate":
-            s.add_argument("--clip", default="walk", help="e.g. walk, crawl, swim, fly, or glide when supported")
+            s.add_argument("--clip", default="walk", help="e.g. walk, crawl, swim, fly, glide or reach when supported")
+            _motion_options(s)
 
     s = sub.add_parser("renderjobs", help="batch renders for the AI fitter")
     s.add_argument("jobs")

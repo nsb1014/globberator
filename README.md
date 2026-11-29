@@ -49,7 +49,7 @@ The repository has no example creatures. Build each one from the part library an
 | `search`, `describe` | Find part families, and read their controls, placement rules and operations |
 | `part`, `attach`, `surface` | Inspect or extract one shape, attach it to a creature, locate a body landmark |
 | `review` | Render assembly review views and record acceptance. Building, animating and turntables require an accepted review. |
-| `build` | Export GLB, FBX, USDZ, OBJ or .blend with baked clips, and an optional contact report |
+| `build` | Export GLB, FBX, USDZ, OBJ or .blend with baked clips. Optionally adds walks over a terrain mesh (`--terrain`), a reach toward a point (`--reach-target`) and a contact report. |
 | `render`, `animate`, `turntable`, `gallery` | Stills, clip videos, turntables, contact sheets |
 | `animations list`, `animations bake` | Select and bake animation-library motions for a completed creature |
 | `character` | Compile a classified humanoid brief into a rigged clay character |

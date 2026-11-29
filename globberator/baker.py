@@ -112,9 +112,8 @@ def _smooth_curves(action, slot, loop):
         curve.update()
 
 
-def bake(arm, clip, contacts=None):
-    rig = rig_of(arm)
-    poses, length, loop, roots = _record(arm, rig, clip, contacts)
+def _keyframe(arm, clip, poses):
+    """Write recorded poses into a new action on the armature."""
     act = bpy.data.actions.new("%s_%s" % (arm.name.replace("_rig", ""), clip))
     act.use_fake_user = True
     arm.animation_data_create()
@@ -127,6 +126,13 @@ def bake(arm, clip, contacts=None):
             pb.keyframe_insert("rotation_quaternion", frame=f + 1, group=pb.name)
             if (s - s.__class__((1, 1, 1))).length > 1e-4 or f == 0:
                 pb.keyframe_insert("scale", frame=f + 1, group=pb.name)
+    return act
+
+
+def bake(arm, clip, contacts=None):
+    rig = rig_of(arm)
+    poses, length, loop, roots = _record(arm, rig, clip, contacts)
+    act = _keyframe(arm, clip, poses)
     if clip in FREE_CLIPS or clip == "crawl":
         _smooth_curves(act, getattr(arm.animation_data, "action_slot", None), loop)
     act[file_format.ACTION_LOOP] = loop
@@ -172,3 +178,93 @@ def bake_all(arm, clips=None, contacts=None, travel=None):
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
     return out
+
+
+def _snapshot(arm):
+    return {pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy()) for pb in arm.pose.bones}
+
+
+def _add_track(arm, name, act):
+    """Add a baked action as its own muted NLA track, alongside the regular clips."""
+    ad = arm.animation_data_create()
+    track = ad.nla_tracks.new()
+    track.name = name
+    strip = track.strips.new(name, 1, act)
+    strip.name = name
+    track.mute = True
+    ad.action = None
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+
+
+def bake_terrain(arm, clip, ground, seconds=4.0, name=None):
+    """Bake a one-shot `clip` (walk, run or crawl) walking straight ahead over `ground`.
+
+    The clip carries root motion, so the creature climbs and descends with the
+    terrain in any engine. Returns the clip name, length and contact measurements.
+    """
+    rig = rig_of(arm)
+    an = Animator(rig, ground=ground)
+    if clip not in GROUND_CLIPS or clip not in an.clips:
+        raise ValueError(f"Terrain clips are walk, run or crawl on this rig; available: {', '.join(an.clips)}")
+    an.play(clip)
+    frames = max(2, round(seconds * FPS))
+    dt = 1.0 / FPS
+    poses, drift, sink, lift, stance = [], 0.0, 0.0, {}, 0
+    for f in range(frames + 1):
+        for leg in an.legs:
+            sole = an.posed_sole(leg)
+            ground_y = an._ground(sole).y
+            if leg["swinging"]:
+                key = rig["names"][leg["bones"][-1]]
+                lift[key] = max(lift.get(key, 0.0), sole.y - ground_y)
+            else:
+                stance += 1
+                drift = max(drift, (sole - leg["plant"]).length / max(leg["length"], .01))
+                sink = max(sink, (ground_y - sole.y) / max(leg["length"], .01))
+        write_pose(arm, an, root_motion=True)
+        poses.append(_snapshot(arm))
+        if f < frames:
+            an.step(dt)
+    name = name or f"{clip}_terrain"
+    act = _keyframe(arm, name, poses)
+    act[file_format.ACTION_LOOP] = False
+    act[file_format.ACTION_LENGTH] = frames / FPS
+    _add_track(arm, name, act)
+    return {"clip": name, "seconds": frames / FPS, "travel": [round(float(v), 4) for v in an.world.o],
+            "stance_samples": stance, "max_stance_drift_leg_lengths": round(drift, 5),
+            "max_sink_leg_lengths": round(sink, 5),
+            "min_swing_lift": round(min(lift.values()), 5) if lift else None}
+
+
+def bake_reach(arm, target, limb=None, name="reach_target"):
+    """Bake a one-shot reach toward `target` (recipe space, creature at the origin facing +Z).
+
+    Returns the arm used, the closest distance its tip came to the target and
+    whether the target is within the arm's length from the shoulder.
+    """
+    rig = rig_of(arm)
+    an = Animator(rig)
+    an.play("idle")
+    an.advance_to(IDLE_LOOP)
+    an.set_reach_target(target, limb)
+    an.play("reach")
+    length = ACTIONS["reach"]["length"]
+    frames = round(length * FPS)
+    arm_state, goal = an.reach_arm, an.reach_target
+    poses, closest = [], float("inf")
+    for f in range(frames + 1):
+        closest = min(closest, (an.posed_tip(arm_state) - goal).length)
+        write_pose(arm, an)
+        poses.append(_snapshot(arm))
+        if f < frames:
+            an.step(length / frames)
+    act = _keyframe(arm, name, poses)
+    act[file_format.ACTION_LOOP] = False
+    act[file_format.ACTION_LENGTH] = length
+    _add_track(arm, name, act)
+    shoulder = an.world @ arm_state["rest_j"][0]
+    span = sum(arm_state["lengths"])
+    return {"clip": name, "seconds": length, "limb": arm_state["l"]["uid"], "side": arm_state["side"],
+            "closest_distance": round(closest, 5), "arm_length": round(span, 5),
+            "within_reach": (goal - shoulder).length <= span}

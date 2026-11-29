@@ -792,6 +792,80 @@ def test_library_catalog_original(t):
         t.check(rejected, "animation catalog rejects entries that cite external media")
 
 
+def _terrain_mesh(slope, bumps=0.0, *, vertical=False):
+    """A ground grid in Blender space: rises by `slope` along recipe +Z (Blender -Y)."""
+    mesh = bpy.data.meshes.new("test_terrain")
+    bm = bmesh.new()
+    n, grid = 40, {}
+    for i in range(n + 1):
+        for j in range(n + 1):
+            x, z = -3 + 6 * i / n, -3 + 15 * j / n
+            h = slope * max(z, 0.0) + bumps * math.sin(2.1 * x) * math.sin(1.7 * z)
+            grid[i, j] = bm.verts.new((x, h, z) if vertical else (x, -z, h))
+    for i in range(n):
+        for j in range(n):
+            bm.faces.new((grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1]))
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("test_terrain", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def test_terrain_and_reach(t):
+    from globberator import baker
+    from globberator.terrain import Terrain
+
+    reset()
+    result = builder.build(test_rigs.quadruped(), "preview")
+    rig = result["rig"]
+    plain, flat = Animator(rig), Animator(rig, ground=lambda x, z: 0.0)
+    plain.play("walk")
+    flat.play("walk")
+    for _ in range(45):
+        plain.step(1 / 30)
+        flat.step(1 / 30)
+    t.check(all((a.o - b.o).length < 1e-9 for a, b in zip(plain.G, flat.G)),
+            "flat terrain reproduces the default walk exactly")
+
+    ground = Terrain([_terrain_mesh(.15, .05)])
+    ground.require_start()
+    report = baker.bake_terrain(result["armature"], "walk", ground.height, 3.0)
+    climbed, travelled = report["travel"][1], report["travel"][2]
+    t.check(travelled > 1.0 and abs(climbed - .15 * travelled) < .25 * .15 * travelled + .05,
+            f"terrain walk climbs with the slope ({climbed:.3f} over {travelled:.3f})")
+    t.check(report["max_stance_drift_leg_lengths"] < .05 and report["max_sink_leg_lengths"] < .01
+            and report["min_swing_lift"] > 0 and not ground.misses,
+            f"terrain walk keeps planted feet on the ground {report}")
+    action = next(track.strips[0].action for track in result["armature"].animation_data.nla_tracks
+                  if track.name == "walk_terrain")
+    root = rig["names"][0]
+    spans = [max(k.co.y for k in c.keyframe_points) - min(k.co.y for k in c.keyframe_points)
+             for c in (action.layers[0].strips[0].channelbags[0].fcurves if action.layers else action.fcurves)
+             if c.data_path == f'pose.bones["{root}"].location']
+    t.check(spans and max(spans) > .5 * travelled, "terrain clip carries root motion on the root bone")
+    vertical = Terrain([_terrain_mesh(.15, vertical=True)])
+    try:
+        vertical.require_start()
+        t.check(False, "a terrain mesh on its side is rejected")
+    except ValueError:
+        t.check(True, "a terrain mesh on its side is rejected")
+
+    try:
+        baker.bake_reach(result["armature"], (0, 1, 1))
+        t.check(False, "reach without arms reports the missing arm")
+    except ValueError as error:
+        t.check("no arms" in str(error), "reach without arms reports the missing arm")
+
+    reset()
+    result = builder.build(test_rigs.humanoid(), "preview")
+    near = baker.bake_reach(result["armature"], (-.3, 1.5, .35))
+    t.check(near["within_reach"] and near["closest_distance"] < 1e-3 and near["side"] < 0,
+            f"reach target is met by the nearer arm {near}")
+    far = baker.bake_reach(result["armature"], (0, 1.3, 3.0), name="reach_far")
+    t.check(not far["within_reach"] and far["closest_distance"] > .5, f"out-of-reach target is reported {far}")
+
+
 def test_library_motion(t):
     from unittest.mock import patch
 
@@ -859,6 +933,7 @@ def run(fast=False):
     test_build_and_export(t)
     test_library_catalog_original(t)
     test_library_motion(t)
+    test_terrain_and_reach(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

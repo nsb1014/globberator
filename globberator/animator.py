@@ -214,8 +214,12 @@ def _vec(v):
 
 
 class Animator:
-    def __init__(self, rig):
+    def __init__(self, rig, ground=None):
+        """`ground(x, z)` gives the ground height under a recipe-space point; flat at 0 by default."""
         self.rig = rig
+        self.ground = ground
+        self.ground_pitch = self.ground_roll = 0.0
+        self.reach_target = self.reach_arm = None
         self.rest = [Vector(v) for v in rig["rest"]]
         self.parents = rig["parents"]
         self.clips = available_clips(rig)
@@ -354,13 +358,51 @@ class Animator:
         return 1.0 / max(self._freq(self.profile), 0.01)
 
     # ------------------------------------------------------------ control
-    @staticmethod
-    def _ground(p):
-        return Vector((p.x, 0.0, p.z))
+    def _ground(self, p):
+        return Vector((p.x, self.ground(p.x, p.z) if self.ground else 0.0, p.z))
+
+    def set_reach_target(self, point, limb=None):
+        """Reach the arm nearest `point` (recipe space), or arm `limb`, toward it during the reach clip."""
+        arms = [st for st in self.arms if limb is None or st["l"]["uid"] == limb]
+        if not arms:
+            names = ", ".join(sorted({st["l"]["uid"] for st in self.arms}))
+            if limb and names:
+                raise ValueError(f"No arm {limb!r} to reach with; arms: {names}")
+            raise ValueError("The creature has no arms to reach with")
+        self.reach_target = Vector(point)
+        self.reach_arm = min(arms, key=lambda st: (self.world @ st["rest_j"][0] - self.reach_target).length)
+        if "reach" not in self.clips:
+            self.clips = (*self.clips, "reach")
+
+    def _terrain_sample(self):
+        """Ground height under the supports and the slope along and across the body."""
+        legs = self.legs
+        if legs:
+            prints = [self._rest_footprint(st, 0.0) for st in legs]
+            height = sum(p.y for p in prints) / len(prints)
+        else:
+            height = self._ground(self.world.o).y
+        half_length = max(.5 * self.rig["body_len"], .05)
+        half_width = max(.5 * self.rig["body_w"], .05)
+        at = lambda local: self._ground(self.world @ local).y
+        pitch = math.atan2(at(Vector((0, 0, half_length))) - at(Vector((0, 0, -half_length))), 2 * half_length)
+        roll = math.atan2(at(Vector((half_width, 0, 0))) - at(Vector((-half_width, 0, 0))), 2 * half_width)
+        return height, pitch, roll
+
+    def _follow_ground(self, dt):
+        """Carry the body over the terrain: height follows the supports, and the torso tilts with the slope."""
+        height, pitch, roll = self._terrain_sample()
+        follow = 1.0 if dt is None else 1.0 - math.exp(-10.0 * dt)
+        tilt = 1.0 if dt is None else 1.0 - math.exp(-6.0 * dt)
+        self.world.o.y += (height - self.world.o.y) * follow
+        self.ground_pitch += (pitch - self.ground_pitch) * tilt
+        self.ground_roll += (roll - self.ground_roll) * tilt
 
     def reset(self):
         self.time = self.otime = self.gait_clock = self.motion_time = 0.0
         self.motion_basis = self.world.b.copy()
+        if self.ground:
+            self._follow_ground(None)
         self._plant_feet()
         self.pose()
 
@@ -440,7 +482,7 @@ class Animator:
             rest_fp = self._rest_footprint(st, 0.0)
             if p < self.duty:
                 st["swinging"] = False
-                st["plant"] = rest_fp + fwd * stride * (0.5 - p / self.duty)
+                st["plant"] = self._ground(rest_fp + fwd * stride * (0.5 - p / self.duty))
                 st["foot"] = st["plant"].copy()
             else:
                 s = (p - self.duty) / (1.0 - self.duty)
@@ -448,7 +490,7 @@ class Animator:
                 st["swing_dur"] = (1.0 - self.duty) / self.gait_freq
                 st["swing_t"] = s
                 st["lift_h"] = self._lift_height()
-                st["lift"] = rest_fp + fwd * (-0.5 * stride - self.speed * s * st["swing_dur"])
+                st["lift"] = self._ground(rest_fp + fwd * (-0.5 * stride - self.speed * s * st["swing_dur"]))
                 st["plant"] = st["lift"].copy()
         self.pose()
 
@@ -478,6 +520,8 @@ class Animator:
         self.turn = move_toward(self.turn, self.target_turn, dt * 4.0)
         self.world.b = self.world.b @ rot(UPV, self.turn * dt)
         self.world.o = self.world.o + (self.world.b @ BACKV) * self.speed * dt
+        if self.ground:
+            self._follow_ground(dt)
         if self.action:
             self.action_t += dt
             if self.action_t > ACTIONS[self.action]["length"]:
@@ -851,6 +895,11 @@ class Animator:
             lean = .018 if self.hoofed_biped and self.profile == "walk" else .05
             pitch += lean * clamp(self.speed / max(self.walk_speed, 0.01), -1.0, 2.0)
             roll += -self.turn * 0.06
+            if self.ground:
+                # Quadrupeds and wider stances follow the slope; upright bodies stay nearly level.
+                follow = .25 if self.humanoid or len(legs) <= 2 else .75
+                pitch -= follow * self.ground_pitch
+                roll += follow * self.ground_roll
         off.y += 0.012 * rig["body_h"] * self.osc(2.0) * idle_w
         off.y += -crouch + jump
         hb = euler(pitch, 0.0, roll)
@@ -937,7 +986,10 @@ class Animator:
                 raised.y = max(raised.y, head.y + 0.1 * L)
                 t = t.lerp(raised, up_w)
             reach = self.track("reach")
-            if reach > 0.0 and (self.action != "grasp" or _grasps(st["l"])):
+            if reach > 0.0 and self.reach_target is not None:
+                if st is self.reach_arm:
+                    t = t.lerp(inv @ self.reach_target, reach)
+            elif reach > 0.0 and (self.action != "grasp" or _grasps(st["l"])):
                 hip = self._hip_now(st)
                 reaching = hip + Vector((st["side"] * .43, .08, .76)) * L
                 t = t.lerp(reaching, reach)
@@ -1164,6 +1216,11 @@ class Animator:
             out.append(m)
         return out
 
+    def posed_tip(self, st):
+        """World position of a limb chain's end joint."""
+        end = st["bones"][-1]
+        return self.world @ (self.G[end] @ (st["rest_j"][-1] - self.rest[end]))
+
     def posed_sole(self, st):
         end = st["bones"][-1]
         if "toe_local" in st:
@@ -1175,12 +1232,20 @@ C4 = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # recip
 C4i = C4.inverted()
 
 
-def write_pose(arm_ob, anim, names=None):
-    """Apply the animator's pose to a Blender armature object (pose bones' matrix_basis)."""
+def write_pose(arm_ob, anim, names=None, root_motion=False):
+    """Apply the animator's pose to a Blender armature object (pose bones' matrix_basis).
+
+    With root_motion, the creature's travel (world transform) is carried by the root
+    bones, so a baked clip moves through space instead of playing in place.
+    """
     names = names or anim.rig["names"]
     bones = arm_ob.data.bones
     pbs = arm_ob.pose.bones
     D = anim.deform_matrices()
+    if root_motion:
+        world = anim.world.b.to_4x4()
+        world.translation = anim.world.o
+        D = [world @ d for d in D]
     M = []
     for i, nm in enumerate(names):
         M.append(C4 @ D[i] @ C4i @ bones[nm].matrix_local)

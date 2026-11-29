@@ -32,5 +32,6 @@ Check that `python3 pf.py --help` runs, then render one small image and open it 
 
 1. `python3 pf.py animations list CREATURE.blend` lists the library entries that fit the rig. Choose `ready` entries for the requested actions.
 2. `python3 pf.py animations bake CREATURE.blend --review REVIEW.json --entry ID --out DIR`, repeating `--entry` for each selection. Review any flagged contact or deformation findings before passing `--accept-review`, and preview the baked motion from the side and at an oblique angle.
+3. For a walk over specific ground or a reach toward a specific point, add `--terrain MESH` or `--reach-target X Y Z` to `pf.py build`. Check the report's contact and reach figures. See [docs/animation.md](docs/animation.md#uneven-ground-and-reach-targets).
 
 For an upright humanoid from one image, use the [one-shot path](docs/ai-loop.md#one-shot-characters).

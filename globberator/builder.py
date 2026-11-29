@@ -285,7 +285,6 @@ class Builder:
                 wrist_radius = .035 * l["tip_params"]["size"] * scale
                 radii[-1] = min(radii[-1], wrist_radius)
             role, sole = "appendage", Vector((0, -radii[-1], 0))
-            toe = None
             if family and family.cap == "foot":
                 role = "leg"
                 sole = part_sole(family, l["params"], rotation) * scale - (joints[-1] - hip)
@@ -297,10 +296,8 @@ class Builder:
                 role = "fin"
             if part is not None:
                 if part.cap == "foot":
-                    sole, tip_toe = part_ground_contacts(part, l["tip_params"])
+                    sole, _ = part_ground_contacts(part, l["tip_params"])
                     role, sole = "leg", sole * scale
-                    if part.id == "foot_hoof" and len(joints) == 4 and self.recipe.get("gait") == "humanoid":
-                        toe = tip_toe * scale
                 elif part.cap in ("hand", "grasp"):
                     role = "arm"
             if l["motion"] in ("tail", "fin", "wing"):
@@ -330,8 +327,6 @@ class Builder:
                     base["tip_cap"] = part.cap
                 if family:
                     base["family_cap"] = family.cap
-            if toe is not None:
-                base["toe_local"] = toe
             if family:
                 base.update(family=family.id, params=l["params"], rot=l["rot"])
             if l.get("root_blend"):
@@ -354,8 +349,6 @@ class Builder:
                 m["mirrored"] = True
                 m["side"] = -base["side"]
                 m["sole_local"] = Vector((-sole.x, sole.y, sole.z))
-                if toe is not None:
-                    m["toe_local"] = Vector((-toe.x, toe.y, toe.z))
                 if "root_normal" in m:
                     m["root_normal"] = MIRROR.to_3x3() @ m["root_normal"]
                 self.limbs.append(m)

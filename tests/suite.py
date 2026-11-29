@@ -567,13 +567,14 @@ def test_humanoid_gait(t):
 
 
 def _check_humanoid_gait(t, label, rig):
-    for clip, minimum_period in (("walk", .85), ("run", .58)):
+    # Readable cadence, in leg lengths: a human stride cycle lasts about 1.1 sqrt(L) s
+    # walking and 0.77 sqrt(L) running; allow 8% quicker.
+    for clip, minimum in (("walk", 1.0), ("run", .7)):
         anim = Animator(rig)
         anim.play(clip)
         dt = anim.cycle_length() / 60
         worst_plant, least_forward, lateral = 0.0, float("inf"), 0.0
-        least_hock, toe_roll, landing_pitch = float("inf"), 0.0, 0.0
-        max_hoofed_knee = 0.0
+        least_hock = float("inf")
         swing_samples = []
         for frame in range(120):
             anim.step(dt)
@@ -591,39 +592,47 @@ def _check_humanoid_gait(t, label, rig):
                 lateral = max(lateral, abs(bend.x - rest_bend.x))
                 if not leg["swinging"]:
                     worst_plant = max(worst_plant, (anim.posed_sole(leg) - leg["plant"]).length)
-                if end:
+                if len(leg["lengths"]) == 3:
+                    # A three-span leg's hock folds rearward, never through straight.
                     ankle = end[0]
-                    max_hoofed_knee = max(max_hoofed_knee, (hip - knee).angle(next_joint - knee))
                     axis = (ankle - knee).normalized()
                     hock = next_joint - knee - axis * (next_joint - knee).dot(axis)
                     least_hock = min(least_hock, -hock.z)
-                    pitch = (anim.G[leg["bones"][-1]].b @ Vector((0, 0, 1))).y
-                    if leg["swinging"]:
-                        if leg["swing_t"] < .5:
-                            toe_roll = max(toe_roll, -pitch)
-                        if leg["swing_t"] > .95:
-                            landing_pitch = max(landing_pitch, abs(pitch))
             for arm in anim.arms:
                 phase = arm["gait_leg"]["phase"]
                 expected = -1 if phase < .07 or phase > .93 else 1 if abs(phase - anim.duty) < .07 else 0
                 if expected:
                     offset = anim.G[arm["bones"][-1]].o - anim._rest_end(arm)
                     swing_samples.append(offset.z * expected)
-        t.check(anim.cycle_length() >= minimum_period, f"{label} {clip} has a readable cadence")
+        normalized = anim.cycle_length() / math.sqrt(anim.leg_len)
+        t.check(normalized >= minimum, f"{label} {clip} has a readable cadence ({normalized:.2f} sqrt(L) s)")
         t.check(least_forward > 0 and lateral < .04 * anim.leg_len,
                 f"{label} {clip} knees stay forward through the cycle")
         t.check(worst_plant < .004 * anim.leg_len, f"{label} {clip} keeps stance feet planted ({worst_plant:.5f})")
         t.check(len(swing_samples) >= 10 and min(swing_samples) > 0,
                 f"{label} {clip} arms counter-swing with the stepping legs")
-        if anim.hoofed_biped:
+        if least_hock != float("inf"):
             t.check(least_hock > .02 * anim.leg_len, f"{label} {clip} hocks fold rearward ({least_hock:.4f})")
-            if clip == "walk":
-                t.check(max_hoofed_knee < math.radians(164),
-                        f"{label} keeps visible knee bend through hoofed walk reach")
-                t.check(1.85 <= anim.cycle_length() <= 2.15 and .65 <= anim.duty <= .73,
-                        f"{label} walk follows the reference cadence and stance fraction")
-                t.check(toe_roll > .18 and landing_pitch < .015,
-                        f"{label} rolls the hoof in early swing and flattens it before landing")
+
+
+def test_gait_scale(t):
+    """The same creature at another size walks the same way in leg lengths (Froude
+    similarity): the cycle scales with sqrt(L) and speed with sqrt(L) too."""
+    for label, make in (("humanoid", test_rigs.humanoid), ("quadruped", test_rigs.quadruped)):
+        figures = []
+        for scale in (.5, 1.0, 2.0):
+            reset()
+            recipe = make()
+            recipe, _ = ops.apply_all(recipe, [{"op": "scale_body", "w": scale, "h": scale, "length": scale}] +
+                                      [{"op": "set_limb", "uid": limb["uid"], "scale": limb.get("scale", 1) * scale}
+                                       for limb in recipe["limbs"]])
+            anim = Animator(builder.build(recipe, "preview")["rig"])
+            anim.play("walk")
+            L = anim.leg_len
+            figures.append((anim.cycle_length() / math.sqrt(L), anim.walk_speed ** 2 / (9.81 * L)))
+        cycles, froude = zip(*figures)
+        t.check(max(cycles) - min(cycles) < .02 * cycles[1] and max(froude) - min(froude) < .02 * froude[1],
+                f"{label} walk cadence and Froude number hold across sizes {[tuple(round(v, 3) for v in f) for f in figures]}")
 
 
 def test_humanoid_joins(t):
@@ -1127,6 +1136,7 @@ def run(fast=False):
     test_character_compile(t)
     test_creature_brief(t)
     test_humanoid_gait(t)
+    test_gait_scale(t)
     test_humanoid_joins(t)
     test_solid_assembly(t)
     test_parts(t, fast)

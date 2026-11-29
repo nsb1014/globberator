@@ -462,7 +462,7 @@ _PARTS_2 = [
     Part("individually_lobate_swim_toes", "locomotion", "Foot with independently lobate digits and narrow joint breaks.",
          ["coot", "toe", "swim", "lobate paddle"], {"size": (.45, 2., 1.), "deploy": (0., 1., .87)},
          individually_lobate_swim_toes, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("totipalmate_hallux_swim_web", "locomotion", "Four-toe foot with webbing around the medial first digit.",
+    Part("totipalmate_hallux_swim_web", "locomotion", "Four-toe foot with webbing joining all four toes, including the inner first toe.",
          ["cormorant", "totipalmate", "webbed", "swim"], {"size": (.45, 2., 1.), "splay": (.15, 1., .94)},
          totipalmate_hallux_swim_web, attach="tip", orient="native", cap="foot", symmetry="pair"),
     Part("multianchor_glide_membrane", "locomotion", "Continuous neck, flank and tail gliding panels.",
@@ -471,7 +471,7 @@ _PARTS_2 = [
     Part("covert_train_elevation", "aesthetics", "Upper covert train with a separate rectrix support tier.",
          ["peafowl", "train", "display", "coverts", "tail"], {"size": (.45, 2., 1.), "elevation": (0., 83., 76.)},
          covert_train_elevation, orient="native", host="body", symmetry="center", hint={"u": .08, "theta": 90.}),
-    Part("deployable_water_carrying_feather", "aesthetics", "Enlarged water-holding vane slice, with dry and wet geometry.",
+    Part("deployable_water_carrying_feather", "aesthetics", "Enlarged water-holding feather section built as an open lattice of barbs, with dry and wet arrangements.",
          ["sandgrouse", "barbule", "feather", "water carrying"], {"size": (.45, 2., 1.), "wet": (0., 1., .72)},
          deployable_water_carrying_feather, orient="native", host="body", symmetry="center"),
 ]

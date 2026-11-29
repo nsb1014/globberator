@@ -30,9 +30,9 @@
       "min": 0.0,
       "max": 1.0,
       "default": 0.65,
-      "changes": "Adjusts the curl of the digit chain and the claw tips underneath the foot.",
-      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 7.5% of the part's size from the default.",
-      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 4.1% of the part's size from the default."
+      "changes": "Folds the claws inward under the toes; seen from below.",
+      "at_min": "0: the claws lie along the underside of the toes.",
+      "at_max": "1: the claws fold further in toward the sole."
     }
   },
   "closest": [
@@ -51,7 +51,6 @@
   },
   "source": "globberator/parts/regional/vertebrates.py:914 (inward_claw_bearing_forefoot)",
   "limits": [
-    "flex barely shows in renders (moves the surface at most 7.5% of the part's size).",
     "The claws are not visible in these renders, so their inward folding cannot be judged from them."
   ]
 }

@@ -29,7 +29,7 @@
       "min": 0.0,
       "max": 1.0,
       "default": 0.28,
-      "changes": "Swings the paddles through a phased cycle, changing their angle.",
+      "changes": "Swings the paddles through one stroke cycle. Cyclic: 0 and 1 give the same pose.",
       "at_min": "Paddles angle down and out, with the inner branch splayed away from the body.",
       "at_max": "Same as the minimum, because the control repeats over one cycle."
     }
@@ -53,7 +53,6 @@
   },
   "source": "globberator/parts/regional/arthropods.py:142 (crustacean_swimmerets)",
   "limits": [
-    "Stroke 0 and stroke 1 give the same pose, so the control repeats over one cycle.",
     "Stroke sets the swing of all pairs together, with a small phase offset from row to row."
   ]
 }

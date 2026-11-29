@@ -195,7 +195,7 @@ def annelid_terminal_holdfast_discs(g, p):
         for i in range(32):
             angle = math.tau * i / 32
             x, z = math.cos(angle), math.sin(angle)
-            h = height - contact * .009 * min(1, max(0, radius - .74) / .25)
+            h = height - (.00315 + (contact - .35) * .03) * min(1, max(0, radius - .74) / .25)
             if anterior and radius < .75:
                 h += .006 * (1 - radius) * math.cos(3 * angle) * min(1., 7 * radius)
             ring.append(V(width * radius * x, h, center_z + width * radius * z * (.80 if anterior else .89)) * size)

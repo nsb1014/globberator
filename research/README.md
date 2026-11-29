@@ -54,6 +54,7 @@ The project holds no media licenses.
 | Find the closest parts | `pf.py search "…"`, `pf.py describe --part PART_ID` |
 | Inspect one part | `pf.py part SHAPE_JSON --out DIR`, `pf.py library --part PART_ID --out DIR` |
 | Structure | `blender -b --python-exit-code 1 -P tools/qualify_parts.py -- PART_ID --out out/part-qualification` |
+| What each control does | `blender -b --python-exit-code 1 -P tools/sweep_controls.py -- PART_ID [--extra-views top,bottom] --out out/part-sweeps` |
 | Fit hosts | `tests/rigs.py` |
 | Likeness scoring | `globberator/asset_validation.py` (`compare_held_out`) |
 | Thumbnail | `pf.py thumbs --part PART_ID` |

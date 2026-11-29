@@ -1004,7 +1004,7 @@ def sheathed_tentacle_with_tentilla(g, p):
 
 
 _PARTS_3 = [
-    Part("perforated_shell_vent_row", "aesthetics", "Curved abalone shell sector with a line of open and sealed vent collars.",
+    Part("perforated_shell_vent_row", "aesthetics", "Curved abalone shell band with a row of vent holes.",
          ["abalone", "shell", "gill", "vent", "aperture"], {**_SIZE_2, "curvature": (.65, 1.45, 1.)},
          _sized(perforated_shell_vent_row), orient="native", host="body"),
     Part("stalked_tube_operculum", "aesthetics", "Stalk-borne serrated funnel that seats against a tubeworm tube opening.",
@@ -2026,7 +2026,7 @@ _PARTS_8 = [
     Part("everting_jaw_crown", "feeding", "External bloodworm pharynx cuff ending in four radial curved jaw tips.",
          ["annelid", "bloodworm", "glycerid", "everted proboscis", "jaws"], {**_SIZE_2, "extension": (.35, 1., 1.), "gape": (.15, 1., .55)},
          _sized(everting_jaw_crown), orient="native", host="body", symmetry="center"),
-    Part("pinnate_polyp_bearing_leaf", "feeding", "One triangular tapered sea pen leaf with repeated marginal polyp seats.",
+    Part("pinnate_polyp_bearing_leaf", "feeding", "One long, low sea pen leaf with a row of polyp cups along its edge.",
          ["sea pen", "pennatulacean", "polyp", "rachis", "leaf"], {**_SIZE_2, "expansion": (.36, 1.22, 1.)},
          _sized(pinnate_polyp_bearing_leaf), orient="native", host="body"),
     Part("eversible_scalid_introvert", "locomotion", "Macroscopic priapulid introvert with several transverse rows of shallow projecting scalids.",

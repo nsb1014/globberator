@@ -2,7 +2,7 @@
   "id": "rigid_eyestalk_antenna_crown",
   "purpose": "A stiff, curved lateral head projection that ends in a rounded knob. Pick it over eye_stalked when the stalk must stay rigid and carry a terminal knob.",
   "category": "sensory",
-  "summary": "A rigid lateral head projection seats a terminal eye and adjacent antenna.",
+  "summary": "A rigid side stalk on the head, ending in a knob for an eye with a small socket beside it for an antenna.",
   "search_terms": "rigid eyestalk antenna crown",
   "function": "sense",
   "construction": "rigid",

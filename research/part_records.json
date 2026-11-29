@@ -131,7 +131,10 @@
         "motion": "pending",
         "likeness": "pending"
       },
-      "note": "The two different ventral discs mount at the body ends. A measured crawling cycle with alternating planted anchors and release is open."
+      "note": "The two different ventral discs mount at the body ends. A measured crawling cycle with alternating planted anchors and release is open.",
+      "revisions": [
+        "contact control range widened around the unchanged default (rim drop .009 to .03 per unit); structure gate passed again."
+      ]
     },
     "annular_suction_mouth": {
       "workstream": "heads_feeding_sensory",
@@ -1498,7 +1501,10 @@
         "motion": "not_applicable",
         "likeness": "pending"
       },
-      "note": "Eye placement uses gross position only. Anterior channels are stylized and undercut seating was inferred. Reference is uncalibrated."
+      "note": "Eye placement uses gross position only. Anterior channels are stylized and undercut seating was inferred. Reference is uncalibrated.",
+      "revisions": [
+        "notch control strengthened (mid-edge offset .017 to .09 per unit) so its range shows; default shape unchanged; structure gate passed again."
+      ]
     },
     "leading_edge_alula_hinge": {
       "workstream": "vertebrate_locomotion",
@@ -3287,6 +3293,18 @@
         "likeness": "pending"
       },
       "note": "The open shape and oral collar fit a geometric zooid fixture. Multiple scaled expanded views and a retraction sequence are needed to verify profile and motion in a full zooid."
+    },
+    "mandibles": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Measured family from the original library.",
+      "revisions": [
+        "chelate pincer spur doubled in length so the control shows; structure gate passed again."
+      ]
     }
   }
 }

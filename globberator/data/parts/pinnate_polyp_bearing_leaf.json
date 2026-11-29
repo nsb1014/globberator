@@ -2,7 +2,7 @@
   "id": "pinnate_polyp_bearing_leaf",
   "purpose": "A soft, triangular leaf along one side of a rod, with a row of separate upright polyp seats along its margin. Use it for a feeding fan of soft, polyp-bearing lobes along a rachis. Use fin_paired or plate for solid fins or plates.",
   "category": "feeding",
-  "summary": "One triangular tapered sea pen leaf with repeated marginal polyp seats.",
+  "summary": "One long, low sea pen leaf with a row of polyp cups along its edge.",
   "search_terms": "soft lateral leaf with a row of independent scalloped polyp seats",
   "function": "feed",
   "construction": "deformable",
@@ -38,7 +38,7 @@
     "zooid_lophophore_crown",
     "plate"
   ],
-  "differs": "A soft triangular lateral leaf carries several independent polyp seats along a common plate rooted on a colony rachis.",
+  "differs": "A soft lateral leaf carries several independent polyp seats along a common plate rooted on a colony rachis.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

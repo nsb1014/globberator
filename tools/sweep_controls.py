@@ -1,10 +1,12 @@
 """Render every control of a part at its minimum, default and maximum.
 
-blender -b --python-exit-code 1 -P tools/sweep_controls.py -- [PART_ID ...] [--shard I/N] --out out/part-sweeps
+blender -b --python-exit-code 1 -P tools/sweep_controls.py -- [PART_ID ...] [--shard I/N] [--extra-views top,bottom] --out out/part-sweeps
 
 Writes OUT/<part>/<control>.png: two rows (three-quarter and front views) by three
 columns (min, default, max), framed on all three builds at one scale so size changes
 show. Also writes OUT/<part>/default.png. Used to check what each control does.
+Add --extra-views top,bottom for features that face up or down (pits, soles, suckers,
+openings), which the three-quarter and front views can miss.
 """
 import argparse
 from pathlib import Path
@@ -41,11 +43,14 @@ def shoot(cam, objects, lo, hi, yaw, pitch, path):
     return Image.open(path).convert("RGB")
 
 
-def sweep(part, out, cam):
+EXTRA = {"top": (0, 89), "bottom": (0, -89), "side": (90, 0), "back": (180, 0)}
+
+
+def sweep(part, out, cam, extra=()):
     folder = out / part.id
     folder.mkdir(parents=True, exist_ok=True)
     angle = PREVIEW_ANGLES.get(part.id, (38, 18))
-    views = ((f"3/4", *angle), ("front", 0, 0))
+    views = (("3/4", *angle), ("front", 0, 0), *((name, *EXTRA[name]) for name in extra))
     defaults = part.defaults()
     cases = [("default", [("default", defaults)])]
     for name, (low, high, default) in part.params.items():
@@ -88,6 +93,7 @@ def main():
     ap.add_argument("parts", nargs="*")
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--out", default="out/part-sweeps")
+    ap.add_argument("--extra-views", default="", help="comma list of top, bottom, side, back")
     a = ap.parse_args(argv)
     index, count = map(int, a.shard.split("/"))
     parts = [catalog.get(p) for p in a.parts] if a.parts else list(catalog.PARTS)
@@ -96,7 +102,7 @@ def main():
     cam = render.setup("workbench", TILE * 2)
     cam.data.type = "ORTHO"
     for i, part in enumerate(parts):
-        sweep(part, Path(a.out), cam)
+        sweep(part, Path(a.out), cam, [v for v in a.extra_views.split(",") if v])
         print(f"[{index}] {i + 1}/{len(parts)} {part.id}", flush=True)
 
 

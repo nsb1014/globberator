@@ -4,7 +4,7 @@
   "category": "feeding",
   "summary": "Slender cranial tube with an inset terminal oral cavity.",
   "search_terms": "tube with terminal opening",
-  "function": "feeding",
+  "function": "feed",
   "construction": "deformable",
   "attach": {
     "kind": "surface",

@@ -2,7 +2,7 @@
   "id": "deployable_water_carrying_feather",
   "purpose": "A feather vane built as an open lattice of barbs and barbules that changes between dry and wet forms. Pick it over wing_feathered or tail_feather_fan when the feather must change shape when wet.",
   "category": "aesthetics",
-  "summary": "Enlarged water-holding vane slice, with dry and wet geometry.",
+  "summary": "Enlarged water-holding feather section built as an open lattice of barbs, with dry and wet arrangements.",
   "search_terms": "deployable water carrying feather",
   "function": "display",
   "construction": "rigid",

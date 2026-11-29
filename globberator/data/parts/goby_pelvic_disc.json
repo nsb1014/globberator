@@ -29,9 +29,9 @@
       "min": 0.05,
       "max": 1.0,
       "default": 0.75,
-      "changes": "Would flatten or recess the underside contact rings; the effect is not visible in the renders.",
-      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 9.0% of the part's size from the default.",
-      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 3.2% of the part's size from the default."
+      "changes": "Deepens the recessed contact face on the underside of the disc; seen from below.",
+      "at_min": "0.05: the underside is almost flat inside its rim.",
+      "at_max": "1: a deeper recess inside the rim."
     }
   },
   "closest": [
@@ -53,7 +53,6 @@
   },
   "source": "globberator/parts/regional/aquatic.py:258 (goby_pelvic_disc)",
   "limits": [
-    "cup barely shows in renders (moves the surface at most 9.0% of the part's size).",
-    "The render reads as a dome with radial ridges, not as a visibly recessed sucker face."
+    "The recessed sucker face is on the underside; view it from below."
   ]
 }

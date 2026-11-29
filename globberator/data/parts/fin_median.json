@@ -2,7 +2,7 @@
   "id": "fin_median",
   "purpose": "Tall, upright fin on the midline of the back, with a curved trailing edge. Use it for a single sail-like fin; set ventral to 1 to put it on the underside.",
   "category": "locomotion",
-  "summary": "Upright fin on the midline: tall first dorsal, small second dorsal, ventral anal fin.",
+  "summary": "Upright swept triangular fin on the midline; ventral flips it under the body as an anal fin.",
   "search_terms": "dorsal fin top midline back sail",
   "function": "swim",
   "construction": "rigid",

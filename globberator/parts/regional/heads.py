@@ -360,14 +360,14 @@ _PARTS_1 = [
 
 _TRAITS_1 = {
     "seahorse_coronet": {"function": "display", "construction": "rigid", "shape": "knobbed cranial column"},
-    "seahorse_suction_snout": {"function": "feeding", "construction": "deformable", "shape": "tube with terminal opening"},
-    "monotreme_bill": {"function": "sensing", "construction": "rigid", "shape": "broad oval bill with dorsal nares"},
-    "bat_noseleaf": {"function": "sensing", "construction": "deformable", "shape": "nose spear and narial horseshoe"},
-    "sawfish_toothed_rostrum": {"function": "feeding", "construction": "rigid", "shape": "flat rostral blade with lateral teeth"},
-    "anglerfish_esca_on_illicium": {"function": "feeding", "construction": "deformable", "shape": "curved ray with bifid bait"},
+    "seahorse_suction_snout": {"function": "feed", "construction": "deformable", "shape": "tube with terminal opening"},
+    "monotreme_bill": {"function": "sense", "construction": "rigid", "shape": "broad oval bill with dorsal nares"},
+    "bat_noseleaf": {"function": "sense", "construction": "deformable", "shape": "nose spear and narial horseshoe"},
+    "sawfish_toothed_rostrum": {"function": "feed", "construction": "rigid", "shape": "flat rostral blade with lateral teeth"},
+    "anglerfish_esca_on_illicium": {"function": "feed", "construction": "deformable", "shape": "curved ray with bifid bait"},
     "rhinoceros_beetle_opposed_horns": {"function": "display", "construction": "rigid", "shape": "opposed head and pronotal horns"},
-    "pelican_expandable_buccal_pouch": {"function": "feeding", "construction": "deformable", "shape": "open scoop suspended from bowing jaw"},
-    "racked_baleen_plates": {"function": "feeding", "construction": "rigid", "shape": "paired palatal curtains of transverse plates"},
+    "pelican_expandable_buccal_pouch": {"function": "feed", "construction": "deformable", "shape": "open scoop suspended from bowing jaw"},
+    "racked_baleen_plates": {"function": "feed", "construction": "rigid", "shape": "paired palatal curtains of transverse plates"},
 }
 
 
@@ -551,7 +551,7 @@ _PARTS_2 = [
          ["lamprey", "sucking disc", "annular", "oral teeth"],
          {"size": SIZE_2, "flare": (.78, 1.22, 1.), "depth": (.72, 1.2, 1.)}, annular_suction_mouth,
          orient="forward", hint=FRONT_2, symmetry="center"),
-    Part("crossed_bill_tips", "feeding", "Thin opposing bill tips that sweep laterally past each other.",
+    Part("crossed_bill_tips", "feeding", "Hooked opposing bill tips that cross sideways past each other.",
          ["bill", "crossbill", "cone", "feeding"],
          {"size": SIZE_2, "crossing": (.86, 1.25, 1.), "gape_deg": (0., 19., 3.)}, crossed_bill_tips,
          orient="native", hint=FRONT_2, symmetry="center",
@@ -597,7 +597,7 @@ def lateral_headfoil_sensor_seats(g, p):
     for x, front, rear, depth in stations:
         center = (front + rear) / 2
         chord = (front - rear) / 2
-        mid_notch = .017 * (notch - 1) * exp(-(x / .029) ** 2)
+        mid_notch = .09 * (notch - 1) * exp(-(x / .029) ** 2)
         nare_seat = .007 * exp(-((abs(x) - .208) / .026) ** 2)
         rings.append([(x * spread,
                        depth * sin(a) + (.002 - .004 * abs(x) / .268),

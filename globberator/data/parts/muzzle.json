@@ -2,7 +2,7 @@
   "id": "muzzle",
   "purpose": "A rounded mass at the front of the head that carries a nose pad. Use for a blunt front to the head; the default render is short, not long.",
   "category": "feeding",
-  "summary": "Long tapering mammal muzzle carrying the nose pad and jaws.",
+  "summary": "Rounded mammal muzzle that carries the nose pad and jaws; taper narrows its front.",
   "search_terms": "snout muzzle face projection",
   "function": "bulk",
   "construction": "metaball",

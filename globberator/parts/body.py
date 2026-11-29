@@ -324,7 +324,7 @@ PARTS = [
          topology_changes=("scallop",), hint={"u": 0.62, "theta": 55.0}),
     Part("wing_feather", "wing", "Feathered bird wing made of layered flight feathers.", ["bird", "angel", "griffin", "flying"],
          {"span": (0.4, 4.0, 1.0), "chord": (0.4, 2.5, 1.0)}, wing_feather, cap="flap", mirror=True, hint={"u": 0.62, "theta": 55.0}),
-    Part("tail_club", "tail", "Bony knobbed club for the tail tip (ankylosaurus); place at the rear tip (u near 0).", ["dinosaur", "armored"],
+    Part("tail_club", "tail", "Rounded bony club with side spikes for the tail tip (ankylosaurus); place at the rear tip (u near 0).", ["dinosaur", "armored"],
          {"size": (0.4, 3.0, 1.0), "spikes": (0.0, 1.5, 1.0)}, tail_club, hint={"u": 0.0, "theta": 90.0}, **FACE),
     Part("tail_tuft", "tail", "Hairy tuft for the tail tip (lions, bulls, donkeys); place at the rear tip (u near 0).", ["lion", "bull", "minotaur", "hairy"],
          {"size": (0.3, 3.0, 1.0), "length": (0.3, 2.5, 1.0)}, tail_tuft, hint={"u": 0.0, "theta": 90.0}, **FACE),

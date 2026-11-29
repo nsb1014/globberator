@@ -2,7 +2,7 @@
   "id": "horseshoe_crab_telson_spike",
   "purpose": "A single rigid, tapered spike that pivots from a rounded root at a limb tip, for a stiff spike used for balance. Pick it over tail_segmented when the end should be one rigid rod rather than a jointed chain.",
   "category": "locomotion",
-  "summary": "Single tapered, approximately triangular telson.",
+  "summary": "Single tapered rigid telson spike.",
   "search_terms": "horseshoe crab telson spike",
   "function": "balance",
   "construction": "rigid",

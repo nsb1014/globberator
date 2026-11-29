@@ -740,7 +740,7 @@
         "salamander_axial_fin",
         "tail_fin_heterocercal"
       ],
-      "differs": "Dorsal and anal fin membranes continue around the very tip through a caudal sector, preserving continuous ray-supported edging across a tight reversal. Verify whether a linked extension of the axial membrane draft can cover the terminal seam."
+      "differs": "Dorsal and anal fin membranes continue around the very tip through a caudal sector, preserving continuous ray-supported edging across a tight reversal."
     },
     "lamellar_climbing_digit": {
       "closest": [
@@ -1130,7 +1130,7 @@
         "zooid_lophophore_crown",
         "plate"
       ],
-      "differs": "A soft triangular lateral leaf carries several independent polyp seats along a common plate rooted on a colony rachis."
+      "differs": "A soft lateral leaf carries several independent polyp seats along a common plate rooted on a colony rachis."
     },
     "posterior_burrow_plug": {
       "closest": [
@@ -1334,7 +1334,7 @@
       "closest": [
         "bell_radial"
       ],
-      "differs": "Discrete arms continue out of a central disc and flex individually instead of pulsing a continuous bell margin."
+      "differs": "One continuous five-rayed body with an oral groove under each ray; the rays have no joints and do not bend separately, unlike a pulsing bell margin."
     },
     "seahorse_coronet": {
       "closest": [

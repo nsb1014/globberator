@@ -2,7 +2,7 @@
   "id": "crossed_bill_tips",
   "purpose": "Two curved bill tips that cross past each other at the front. Use it over beak_hooked or hand_pincer when the tips should cross sideways.",
   "category": "feeding",
-  "summary": "Thin opposing bill tips that sweep laterally past each other.",
+  "summary": "Hooked opposing bill tips that cross sideways past each other.",
   "search_terms": "opposed bills with a lateral overcross",
   "function": "feed",
   "construction": "rigid",

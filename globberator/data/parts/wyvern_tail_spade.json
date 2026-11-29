@@ -2,7 +2,7 @@
   "id": "wyvern_tail_spade",
   "purpose": "Display part: a flat, pointed tail blade on a single tapered stalk. Pick it over tail_club when the tail end should be a flat, pointed vane rather than a club.",
   "category": "aesthetics",
-  "summary": "Rounded spade-shaped tail tip with an integrated tapered stalk.",
+  "summary": "Pointed spade-shaped tail tip with an integrated tapered stalk.",
   "search_terms": "wyvern tail spade",
   "function": "display",
   "construction": "rigid",

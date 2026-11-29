@@ -4,7 +4,7 @@
   "category": "feeding",
   "summary": "Pivoted median dorsal ray carrying a bifid terminal bait.",
   "search_terms": "curved ray with bifid bait",
-  "function": "feeding",
+  "function": "feed",
   "construction": "deformable",
   "attach": {
     "kind": "surface",

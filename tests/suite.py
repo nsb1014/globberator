@@ -1090,6 +1090,8 @@ def test_part_files(t):
     problems = part_info.check()
     t.check(not problems, f"every part has a current, fully written file in globberator/data/parts "
                           f"({len(problems)} problems: {problems[:5]})")
+    aliased = sorted(p.id for p in catalog.PARTS if catalog.metadata(p)["function"] in catalog.FUNCTION_ALIASES)
+    t.check(not aliased, f"part functions use the canonical names that search filters match {aliased}")
     info = catalog.describe_part(catalog.get("leg_plantigrade"))
     t.check(info.get("purpose") and info["params"]["knee_bend_deg"].get("changes"),
             "pf.py describe shows a part's purpose and what each control changes")

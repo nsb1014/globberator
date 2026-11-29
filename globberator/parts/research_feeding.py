@@ -323,8 +323,8 @@ def mandibles(g, p):
                 (0.0013 * scale, 0.0013 * scale)], sides=14)
     chelate = max(p["chelate"], 0.045)
     x, y, z = points[4]
-    g.loft([(x, y, z), (x - 0.029 * chelate, y - 0.010 * chelate, z + 0.025 * chelate),
-            (x - 0.036 * chelate, y - 0.014 * chelate, z + 0.053 * chelate)],
+    g.loft([(x, y, z), (x - 0.058 * chelate, y - 0.020 * chelate, z + 0.050 * chelate),
+            (x - 0.072 * chelate, y - 0.028 * chelate, z + 0.106 * chelate)],
            [(0.017 * chelate, 0.012 * chelate), (0.012 * chelate, 0.009 * chelate),
             (0.0008 * chelate, 0.0008 * chelate)], sides=12)
 

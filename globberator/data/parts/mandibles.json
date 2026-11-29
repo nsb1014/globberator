@@ -2,7 +2,7 @@
   "id": "mandibles",
   "purpose": "Paired jaws that close sideways, for gripping and cutting food. Use for insect or arachnid-style biting jaws; curl and tines set the shape.",
   "category": "feeding",
-  "summary": "Jaws that close sideways: small pincer chelicerae (scorpion) to huge branched stag-beetle mandibles.",
+  "summary": "Sideways-closing jaw: one curved blade with up to three inner tines and an optional pincer spur (beetle mandibles, chelicerae).",
   "search_terms": "mandibles",
   "function": "feed",
   "construction": "rigid",
@@ -54,9 +54,9 @@
       "max": 1,
       "default": 0,
       "whole_numbers": true,
-      "changes": "Switch for a small extra pincer on the jaw: 0 off, 1 on. The renders show; the change is hard to see in the renders.",
-      "at_min": "No visible change from the default.",
-      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 2.1% of the part's size from the default."
+      "changes": "Adds a pincer spur near the tip of the jaw blade.",
+      "at_min": "0: no spur; a single curved blade.",
+      "at_max": "1: a pointed spur near the tip forms a small pincer with the blade."
     }
   },
   "fit": {
@@ -74,7 +74,6 @@
   },
   "source": "globberator/parts/research_feeding.py:305 (mandibles)",
   "limits": [
-    "chelate barely shows in renders (moves the surface at most 2.1% of the part's size).",
     "Tines are small spurs; they do not read as large branches even at maximum."
   ]
 }

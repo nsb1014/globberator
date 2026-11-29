@@ -2,7 +2,7 @@
   "id": "totipalmate_hallux_swim_web",
   "purpose": "Locomotion foot for a limb tip: a broad paddle with a web joining all four toes. Pick it over foot_webbed_long, leg_bird or foot_grasping when the web should connect every toe.",
   "category": "locomotion",
-  "summary": "Four-toe foot with webbing around the medial first digit.",
+  "summary": "Four-toe foot with webbing joining all four toes, including the inner first toe.",
   "search_terms": "totipalmate hallux swim web",
   "function": "locomotion",
   "construction": "rigid",

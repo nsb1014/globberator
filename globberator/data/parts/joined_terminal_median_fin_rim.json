@@ -47,7 +47,7 @@
     "salamander_axial_fin",
     "tail_fin_heterocercal"
   ],
-  "differs": "Dorsal and anal fin membranes continue around the very tip through a caudal sector, preserving continuous ray-supported edging across a tight reversal. Verify whether a linked extension of the axial membrane draft can cover the terminal seam.",
+  "differs": "Dorsal and anal fin membranes continue around the very tip through a caudal sector, preserving continuous ray-supported edging across a tight reversal.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

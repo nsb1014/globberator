@@ -132,7 +132,7 @@ _PARTS_1 = [
          ["unicorn", "alicorn", "helical horn", "fantasy"], {"size": _SIZE, "length": (.68, 1.40, 1.),
                                                              "relief": (.25, 1.20, 1.)},
          unicorn_spiral_horn, symmetry="center", hint={"u": .91, "theta": 90.}),
-    Part("wyvern_tail_spade", "aesthetics", "Rounded spade-shaped tail tip with an integrated tapered stalk.",
+    Part("wyvern_tail_spade", "aesthetics", "Pointed spade-shaped tail tip with an integrated tapered stalk.",
          ["wyvern", "dragon", "tail tip", "tail vane", "spade"], {"size": _SIZE, "spread": (.65, 1.35, 1.),
                                                                 "curve": (-1., 1., .85)},
          wyvern_tail_spade, attach="tip", symmetry="center"),

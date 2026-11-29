@@ -1577,7 +1577,7 @@
       "kind": "surface",
       "symmetry": "centre",
       "attach_to": "body",
-      "description": "Upright fin on the midline: tall first dorsal, small second dorsal, ventral anal fin.",
+      "description": "Upright swept triangular fin on the midline; ventral flips it under the body as an anal fin.",
       "params": {
         "measured": {
           "length": {
@@ -2922,7 +2922,7 @@
       "kind": "surface",
       "symmetry": "pair",
       "attach_to": "body",
-      "description": "Flush round eardrum behind the eye with a slight rim (frogs, iguanas).",
+      "description": "Rounded eardrum behind the eye, set in a raised rim (frogs, iguanas).",
       "params": {
         "measured": {
           "length": {
@@ -3504,7 +3504,7 @@
       "kind": "surface",
       "symmetry": "centre",
       "attach_to": "body",
-      "description": "Long tapering mammal muzzle carrying the nose pad and jaws.",
+      "description": "Rounded mammal muzzle that carries the nose pad and jaws; taper narrows its front.",
       "params": {
         "measured": {
           "length": {
@@ -3802,7 +3802,7 @@
       "kind": "surface",
       "symmetry": "pair",
       "attach_to": "body",
-      "description": "Jaws that close sideways: small pincer chelicerae (scorpion) to huge branched stag-beetle mandibles.",
+      "description": "Sideways-closing jaw: one curved blade with up to three inner tines and an optional pincer spur (beetle mandibles, chelicerae).",
       "params": {
         "measured": {
           "length": {
@@ -4132,7 +4132,7 @@
       "kind": "surface",
       "symmetry": "radial",
       "attach_to": "body",
-      "description": "Frilled arms hanging from a four-lobed central mouth under a bell.",
+      "description": "Frilled arms hanging from a central disc, placed under a bell.",
       "params": {
         "measured": {
           "length": {
@@ -5060,7 +5060,7 @@
       "kind": "tip",
       "symmetry": "pair",
       "attach_to": "limb_end",
-      "description": "Curved toe claws: sheathed and extendable in cats, fixed and blunt in dogs.",
+      "description": "Row of four curved toe claws in sheaths; extend pushes them out and curve sets the hook.",
       "params": {
         "measured": {
           "length": {

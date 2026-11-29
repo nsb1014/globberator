@@ -2,7 +2,7 @@
   "id": "detached_pectoral_walking_rays",
   "purpose": "Three free, thin walking rays hanging below a small fin root and blade. Pick it over fin_paired, leg_sprawling or hand_basic when the lowest rays should be free and mobile below a fin.",
   "category": "locomotion",
-  "summary": "Three free walking rays with spatula-shaped tips and a local fin-web proxy.",
+  "summary": "Three free walking rays with tapered tips and a local fin-web proxy.",
   "search_terms": "detached pectoral walking rays",
   "function": "locomotion",
   "construction": "rigid",

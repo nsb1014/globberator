@@ -4,7 +4,7 @@
   "category": "locomotion",
   "summary": "Four deployable processes frame the tip of a horseshoe crab pushing leg.",
   "search_terms": "petalled pusher foot",
-  "function": "walk",
+  "function": "support",
   "construction": "rigid",
   "attach": {
     "kind": "surface",

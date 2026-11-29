@@ -462,7 +462,7 @@ _PARTS_2 = [
     Part("individually_lobate_swim_toes", "locomotion", "Foot with independently lobate digits and narrow joint breaks.",
          ["coot", "toe", "swim", "lobate paddle"], {"size": (.45, 2., 1.), "deploy": (0., 1., .87)},
          individually_lobate_swim_toes, attach="tip", orient="native", cap="foot", symmetry="pair"),
-    Part("totipalmate_hallux_swim_web", "locomotion", "Four-toe foot with webbing around the medial first digit.",
+    Part("totipalmate_hallux_swim_web", "locomotion", "Four-toe foot with webbing joining all four toes, including the inner first toe.",
          ["cormorant", "totipalmate", "webbed", "swim"], {"size": (.45, 2., 1.), "splay": (.15, 1., .94)},
          totipalmate_hallux_swim_web, attach="tip", orient="native", cap="foot", symmetry="pair"),
     Part("multianchor_glide_membrane", "locomotion", "Continuous neck, flank and tail gliding panels.",
@@ -471,7 +471,7 @@ _PARTS_2 = [
     Part("covert_train_elevation", "aesthetics", "Upper covert train with a separate rectrix support tier.",
          ["peafowl", "train", "display", "coverts", "tail"], {"size": (.45, 2., 1.), "elevation": (0., 83., 76.)},
          covert_train_elevation, orient="native", host="body", symmetry="center", hint={"u": .08, "theta": 90.}),
-    Part("deployable_water_carrying_feather", "aesthetics", "Enlarged water-holding vane slice, with dry and wet geometry.",
+    Part("deployable_water_carrying_feather", "aesthetics", "Enlarged water-holding feather section built as an open lattice of barbs, with dry and wet arrangements.",
          ["sandgrouse", "barbule", "feather", "water carrying"], {"size": (.45, 2., 1.), "wet": (0., 1., .72)},
          deployable_water_carrying_feather, orient="native", host="body", symmetry="center"),
 ]
@@ -1263,6 +1263,40 @@ _PARTS_7 = [
 ]
 
 
+def kneecap(g, p):
+    """Rounded cap over the front of a knee or elbow, mounted on a limb segment.
+
+    Part frame: +Y points out of the limb, +Z runs down the limb. The broad upper
+    end sits over the joint and the cap narrows to a blunt point below it; the
+    underside is buried in the limb so the joint stays covered as it bends.
+    """
+    size, width, projection = p["size"], p["width"], p["projection"]
+    g.setup(finish="subsurf_low")
+    # Station along the limb: (z, half-width, outward bulge, buried depth).
+    stations = ((-.070, .012, .010, .012), (-.064, .036, .022, .018), (-.050, .052, .031, .022),
+                (-.030, .060, .035, .024), (-.008, .058, .034, .024), (.014, .048, .030, .022),
+                (.034, .034, .023, .019), (.050, .019, .014, .015), (.058, .006, .006, .010))
+    rings = []
+    for z, half, bulge, depth in stations:
+        ring = []
+        for i in range(28):
+            a = 2 * math.pi * i / 28
+            c, s = math.cos(a), math.sin(a)
+            # Sink the cap so the limb surface (y = 0) meets it partway up its dome.
+            y = (bulge * projection * s if s > 0 else depth * s) - .02
+            ring.append(V(half * width * c, y, z) * size)
+        rings.append(ring)
+    _closed_rings(g, rings)
+
+
+_PARTS_8 = [
+    Part("kneecap", "aesthetics", "Rounded kneecap that covers the front of a knee or elbow; mount it on the limb just below the joint.",
+         ["kneecap", "patella", "knee", "elbow", "joint", "cap"],
+         {"size": (.4, 3., 1.), "width": (.6, 1.5, 1.), "projection": (.3, 1.8, 1.)},
+         kneecap, orient="surface", host="limb", symmetry="pair", hint={"u": .56, "theta": 90.}),
+]
+
+
 PARTS = [
     *_PARTS_1,
     *_PARTS_2,
@@ -1271,5 +1305,6 @@ PARTS = [
     *_PARTS_5,
     *_PARTS_6,
     *_PARTS_7,
+    *_PARTS_8,
 ]
 TRAITS = {}

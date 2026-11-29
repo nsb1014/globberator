@@ -1,40 +1,50 @@
-"""Plain structural rigs for the automated tests.
+"""Structural test rigs built only from the part library and the rules below.
 
-Each rig exists to exercise one code path: a leg count, a tip type, a tail
-chain, ball hips, wings, a legless body or a construction mode. The geometry is
-deliberately undesigned: uniform spine rings, straight limb segments and only
-the parts a check needs. These are not creature designs and must not be used as
-templates. Build real creatures from the part library and the animation library.
+Each rig exercises one code path (a leg count, a foot type, a tail chain, ball
+hips, wings, a legless body, a construction mode). Limbs are library families
+with their own measured joint chains; bodies are plain tubes. No number here is
+taken from any creature recipe. These rigs are not designs and must not be used
+as templates for creatures.
+
+Rules, with L the chosen leg family's chain length at size 1:
+* A horizontal trunk is 1.6 L long with radius 0.28 L; ends taper to 75% so the
+  tube closes.
+* An upright trunk is 0.9 L tall with radius 0.24 L. Its bottom ring keeps full
+  width (it is the pelvis) and only the top tapers.
+* Legs on a horizontal trunk sit on the lower flank (theta -55): one pair at 20%
+  and one at 80% of the trunk, extra pairs evenly between.
+* Upright bodies put the legs at the sides of the bottom ring (u 0.2, the first
+  full-width station) and the arms at the sides of the last full-width station
+  (u 0.72).
+* Parts sit where their anatomy says (eyes at the front end), at default controls.
 """
-from copy import deepcopy
-
-from globberator import ops
+from globberator import catalog, ops
 from globberator import recipe as R
 
+FLANK = -55.0
 
-def _spine(count, length, y, radius, end=.75, rise=0.0):
-    """Evenly spaced rings along +Z, slimmer at both ends."""
+
+def chain_length(family):
+    """Length of a library limb family's default joint chain."""
+    part = catalog.get(family)
+    chain = part.preset(part.defaults())
+    return sum((x * x + y * y + z * z) ** .5 for x, y, z in chain["segments"])
+
+
+def _tube(count, length, radius, *, upright=False, base=0.0):
     rings = []
     for i in range(count):
         s = i / (count - 1)
-        scale = end if i in (0, count - 1) else 1.0
-        rings.append({"y": round(y + rise * s, 4), "z": round(-length / 2 + length * s, 4),
-                      "w": round(radius * scale, 4), "h": round(radius * scale, 4)})
+        tapered = i == count - 1 or (i == 0 and not upright)
+        r = radius * (.75 if tapered else 1.0)
+        if upright:
+            rings.append({"y": round(base + length * s, 4), "z": 0.0, "w": round(r, 4), "h": round(r, 4)})
+        else:
+            rings.append({"y": round(base, 4), "z": round(length * (s - .5), 4), "w": round(r, 4), "h": round(r, 4)})
     return rings
 
 
-def _leg(uid, u, theta, tip, length=.78, radius=.11, tip_params=None, **extra):
-    """A straight three-segment leg that drops to the ground with a slight knee."""
-    drop = length / 3
-    limb = {"uid": uid, "u": u, "theta": theta,
-            "segments": [[.06, -drop, .06], [0, -drop, -.08], [0, -drop, .04]],
-            "radii": [radius, radius * .8, radius * .65, radius * .55],
-            "tip": tip, "tip_params": tip_params or {"size": 1.0}}
-    limb.update(extra)
-    return limb
-
-
-def _base(name, spine, construction="solid", **fields):
+def _recipe(name, spine, construction="solid", **fields):
     r = R.default_recipe()
     r.update(name=name, spine=spine, limbs=[], parts=[], **fields)
     if construction is None:
@@ -44,127 +54,144 @@ def _base(name, spine, construction="solid", **fields):
     return r
 
 
-def _finish(r, operations=()):
-    out, errors = ops.apply_all(r, list(operations))
+def _build(r, operations):
+    out, errors = ops.apply_all(r, operations)
     if errors:
         raise ValueError(f"{r['name']} test rig: {errors}")
     return out
 
 
-def legged(pairs, tip="foot_spike", name=None, length=.78):
-    """`pairs` reflected leg pairs spread along a level body."""
-    r = _base(name or f"legs{2 * pairs}", _spine(8, 2.0, .95, .3))
-    for i in range(pairs):
-        u = .25 + .5 * i / max(pairs - 1, 1) if pairs > 1 else .45
-        r["limbs"].append(_leg(f"leg{i}", round(u, 3), -40, tip, length=length))
-    return _finish(r)
+def _trunk(name, family, construction="solid", **fields):
+    L = chain_length(family)
+    return _recipe(name, _tube(8, 1.6 * L, .28 * L, base=1.2 * L), construction, **fields), L
+
+
+def _leg_pairs(family, pairs, prefix="leg", **extra):
+    stations = [.8, .2] if pairs == 2 else [.2 + .6 * i / max(pairs - 1, 1) for i in range(pairs)]
+    names = ["fore", "hind"] if pairs == 2 else [f"{prefix}{i}" for i in range(pairs)]
+    return [{"op": "add_limb", "uid": uid, "family": family, "u": round(u, 3), "theta": FLANK, **extra}
+            for uid, u in zip(names, stations)]
 
 
 def quadruped(construction="solid"):
-    """Four hoofed legs (`fore`, `hind`) and a flexible `tail` chain."""
-    r = _base("quadruped", _spine(8, 2.2, 1.0, .32), construction)
-    r["limbs"] = [
-        _leg("hind", .2, -40, "foot_hoof", length=.86, radius=.13, tip_params={"size": 1.2}),
-        _leg("fore", .72, -40, "foot_hoof", length=.86, radius=.13, tip_params={"size": 1.2}),
-        {"uid": "tail", "u": .01, "theta": 90, "motion": "tail", "tip": "", "tip_params": {},
-         "segments": [[0, -.06, -.2]] * 4, "radii": [.07, .06, .05, .04, .035]},
-    ]
-    r["parts"] = [
-        {"uid": "eyes", "part": "eye_camera", "u": .95, "theta": 30, "params": {}},
-        {"uid": "ears", "part": "ear_leaf", "u": .9, "theta": 50, "params": {}},
-        {"uid": "horns", "part": "horn_sweep", "u": .93, "theta": 60, "params": {}},
-    ]
-    return _finish(r)
+    """Four hoofed digitigrade legs (`fore`, `hind`) and a flexible `tail`."""
+    r, _ = _trunk("quadruped", "leg_digitigrade", construction)
+    return _build(r, [
+        *_leg_pairs("leg_digitigrade", 2, tip="foot_hoof"),
+        {"op": "add_limb", "uid": "tail", "family": "tail_flexible", "u": .02, "theta": 90},
+        {"op": "add_part", "uid": "eyes", "part": "eye_camera", "u": .95, "theta": 30},
+        {"op": "add_part", "uid": "ears", "part": "ear_pinna", "u": .9, "theta": 55},
+        {"op": "add_part", "uid": "horns", "part": "horn_sweep", "u": .93, "theta": 65},
+    ])
+
+
+def pawed_quadruped():
+    """Four digitigrade legs with their own paws."""
+    r, _ = _trunk("pawed_quadruped", "leg_digitigrade")
+    return _build(r, _leg_pairs("leg_digitigrade", 2))
 
 
 def humanoid(construction="solid"):
-    """Upright body with ball-hip `leg` pair and `arm` pair ending in hands."""
-    # Pelvis, torso and neck rings stacked on a vertical axis. The pelvis must be wide
-    # enough to seat the ball hips.
-    rings = [(1.05, .34, .22), (1.3, .36, .25), (1.55, .4, .27), (1.8, .42, .27), (2.0, .2, .2), (2.15, .22, .22)]
-    spine = [{"y": y, "z": 0.0, "w": w, "h": h} for y, w, h in rings]
-    r = _base("humanoid", spine, construction, gait="humanoid")
-    r["limbs"] = [
-        {"uid": "leg", "ball_hip": True, "ball_hip_inset": .25, "u": .1, "theta": -10,
-         "segments": [[.06, -.36, .1], [0, -.3, -.2], [0, -.26, .08]],
-         "radii": [.16, .12, .08, .07], "tip": "foot_hoof", "tip_params": {"size": 1.1, "split": 0}},
-        {"uid": "arm", "root_blend": 1.0, "u": .62, "theta": 5,
-         "segments": [[.2, -.3, 0], [.04, -.32, .1]], "radii": [.13, .1, .075],
-         "tip": "hand_basic", "tip_params": {"size": 1.1}},
-    ]
-    r["parts"] = [{"uid": "eyes", "part": "eye_camera", "u": .95, "theta": -60, "params": {}}]
-    return _finish(r)
+    """Upright trunk with a plantigrade `leg` pair and an `arm` pair (arm_grasping)."""
+    L = chain_length("leg_plantigrade")
+    r = _recipe("humanoid", _tube(6, .9 * L, .24 * L, upright=True, base=1.05 * L), construction, gait="humanoid")
+    return _build(r, [
+        {"op": "add_limb", "uid": "leg", "family": "leg_plantigrade", "u": .2, "theta": 0},
+        {"op": "add_limb", "uid": "arm", "family": "arm_grasping", "u": .72, "theta": 0},
+        {"op": "add_part", "uid": "eyes", "part": "eye_camera", "u": .97, "theta": -70},
+    ])
 
 
-def hopper():
-    """A single central leg."""
-    r = _base("hopper", _spine(7, 1.8, 1.0, .3))
-    leg = _leg("leg", .45, -90, "foot_hoof", length=.8, radius=.14, tip_params={"size": 1.4, "split": 0})
-    leg["segments"] = [[0, y, z] for _, y, z in leg["segments"]]  # straight on the midline: one leg
-    r["limbs"] = [leg]
-    return _finish(r)
+def ball_hip_humanoid(construction="solid"):
+    """The humanoid with custom-chain legs, to exercise rotating ball hips.
+
+    Ball hips, root blending and glute shaping apply to limbs with their own
+    segments, so the legs copy the plantigrade family's default chain and radii
+    and end in a padded foot.
+    """
+    L = chain_length("leg_plantigrade")
+    part = catalog.get("leg_plantigrade")
+    chain = part.preset(part.defaults())
+    r = _recipe("ball_hip_humanoid", _tube(6, .9 * L, .24 * L, upright=True, base=1.05 * L), construction,
+                gait="humanoid")
+    return _build(r, [
+        {"op": "add_limb", "uid": "leg", "u": .2, "theta": 0, "ball_hip": True,
+         "segments": chain["segments"], "radii": chain["radii"], "tip": "paw_padded"},
+        {"op": "add_limb", "uid": "arm", "family": "arm_grasping", "u": .72, "theta": 0},
+    ])
 
 
-def winged_biped():
-    """Two legs plus a feathered wing limb; the wing may report fit warnings."""
-    r = _base("winged_biped", _spine(8, 1.6, 1.1, .26))
-    r["limbs"] = [
-        _leg("leg", .3, -25, "foot_claw", length=.9),
-        {"uid": "wing", "family": "wing_feathered", "u": .6, "theta": -8, "params": {}},
-    ]
-    return _finish(r)
-
-
-def winged_quadruped():
-    """Four padded legs plus surface wing and spike parts."""
-    r = _base("winged_quadruped", _spine(10, 3.0, 1.0, .3))
-    r["limbs"] = [_leg("hind", .3, -35, "paw_padded"), _leg("fore", .65, -40, "paw_padded")]
-    r["parts"] = [
-        {"uid": "wings", "part": "wing_bat", "u": .62, "theta": 60, "params": {}},
-        {"uid": "spikes", "part": "spike", "u": .5, "theta": 90, "params": {}},
-    ]
-    return _finish(r)
+def legged(pairs, name=None):
+    """`pairs` reflected arthropod leg pairs spread along the trunk."""
+    r, _ = _trunk(name or f"legs{2 * pairs}", "leg_arthropod")
+    return _build(r, _leg_pairs("leg_arthropod", pairs))
 
 
 def clawed_hexapod():
-    """Six spiked legs plus a pincer arm pair that is not counted as legs."""
-    r = deepcopy(legged(3, "foot_spike", "clawed_hexapod"))
-    r["limbs"].append({"uid": "claw", "u": .85, "theta": -20, "segments": [[.3, .1, .2], [.2, -.05, .2]],
-                       "radii": [.12, .1, .09], "tip": "hand_pincer", "tip_params": {"size": 1.5}})
-    return _finish(r)
+    """Six arthropod legs plus a grasping arm pair ending in pincers (not legs)."""
+    r, _ = _trunk("clawed_hexapod", "leg_arthropod")
+    return _build(r, [*_leg_pairs("leg_arthropod", 3),
+                      {"op": "add_limb", "uid": "claw", "family": "arm_grasping", "u": .92, "theta": -20,
+                       "tip": "hand_pincer"}])
+
+
+def hopper():
+    """A single leg on the midline: a straight two-segment chain under the trunk centre."""
+    L = chain_length("leg_digitigrade")
+    r = _recipe("hopper", _tube(7, 1.4 * L, .3 * L, base=1.0 * L))
+    leg = {"op": "add_limb", "uid": "leg", "u": .5, "theta": -90,
+           "segments": [[0, -.5 * L, .08 * L], [0, -.5 * L, -.08 * L]],   # knee slightly forward
+           "radii": [.12 * L, .09 * L, .07 * L], "tip": "foot_hoof", "tip_params": {"split": 0}}
+    return _build(r, [leg])
+
+
+def winged_biped():
+    """Two bird legs plus a feathered wing pair; the wing may report fit warnings."""
+    r, _ = _trunk("winged_biped", "leg_bird")
+    return _build(r, [
+        {"op": "add_limb", "uid": "leg", "family": "leg_bird", "u": .35, "theta": FLANK},
+        {"op": "add_limb", "uid": "wing", "family": "wing_feathered", "u": .65, "theta": 10},
+    ])
+
+
+def winged_quadruped():
+    """Four digitigrade legs plus bat wing and spike surface parts."""
+    r, _ = _trunk("winged_quadruped", "leg_digitigrade")
+    return _build(r, [*_leg_pairs("leg_digitigrade", 2),
+                      {"op": "add_part", "uid": "wings", "part": "wing_bat", "u": .65, "theta": 60},
+                      {"op": "add_part", "uid": "spikes", "part": "spike", "u": .5, "theta": 90}])
 
 
 def legless():
     """A long legless body on the original skin construction."""
-    r = _base("legless", _spine(8, 3.2, .25, .14, end=.4), construction=None)
-    r["parts"] = [{"uid": "eyes", "part": "eye_slit", "u": .95, "theta": 30, "params": {}}]
-    return _finish(r)
+    r = _recipe("legless", _tube(10, 4.0, .16), construction=None)
+    return _build(r, [{"op": "add_part", "uid": "eyes", "part": "eye_camera", "u": .96, "theta": 30}])
 
 
 def metaball_swimmer():
-    """Soft-skin body with a fluke for the vertical swim profile."""
-    r = _base("metaball_swimmer", _spine(10, 2.4, .6, .22, end=.3), "metaball",
-              locomotion="axial_vertical", ground_y=0)
-    r["parts"] = [{"uid": "flukes", "part": "flukes_cetacean", "u": .02, "theta": 90, "params": {}},
-                  {"uid": "fins", "part": "fin_paired", "u": .7, "theta": -45, "params": {}}]
-    return _finish(r)
+    """Soft-skin trunk with flukes and paired fins for the vertical swim profile."""
+    r = _recipe("metaball_swimmer", _tube(10, 2.4, .22, base=.6), "metaball", locomotion="axial_vertical", ground_y=0)
+    return _build(r, [{"op": "add_part", "uid": "flukes", "part": "flukes_cetacean", "u": .02, "theta": 90},
+                      {"op": "add_part", "uid": "fins", "part": "fin_paired", "u": .7, "theta": -45}])
 
 
 def metaball_flyer():
-    """Soft-skin body with bat wing limbs for the flight profile."""
-    r = _base("metaball_flyer", _spine(8, .9, .55, .12, end=.6), "metaball", locomotion="flight", ground_y=0)
-    r["limbs"] = [
-        {"uid": "wing", "family": "bat_flight_wing", "u": .55, "theta": 8, "params": {}},
-        {"uid": "hind_leg", "u": .17, "theta": -21, "segments": [[.08, -.03, -.09], [.04, -.01, -.09]],
-         "radii": [.05, .035, .023], "root_blend": 1, "tip": "bat_hindfoot"},
-    ]
-    return _finish(r)
+    """Soft-skin trunk with bat flight wings and short legs ending in bat feet."""
+    r = _recipe("metaball_flyer", _tube(8, .9, .12, base=.55), "metaball", locomotion="flight", ground_y=0)
+    return _build(r, [
+        {"op": "add_limb", "uid": "wing", "family": "bat_flight_wing", "u": .55, "theta": 8},
+        {"op": "add_limb", "uid": "hind_leg", "u": .15, "theta": FLANK,
+         "segments": [[0, -.1, -.05], [0, -.08, -.05]], "radii": [.04, .03, .02], "root_blend": 1,
+         "tip": "bat_hindfoot"},
+    ])
 
 
 # Rigs built, normalized and animated by the suite, with their expected leg counts.
 LEGGED = {
     "quadruped": (quadruped, 4),
+    "pawed_quadruped": (pawed_quadruped, 4),
     "humanoid": (humanoid, 2),
+    "ball_hip_humanoid": (lambda: ball_hip_humanoid(None), 2),
     "hexapod": (lambda: legged(3), 6),
     "octopod": (lambda: legged(4), 8),
     "clawed_hexapod": (clawed_hexapod, 6),

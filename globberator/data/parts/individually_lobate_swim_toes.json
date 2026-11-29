@@ -1,0 +1,56 @@
+{
+  "id": "individually_lobate_swim_toes",
+  "purpose": "A swimming foot whose toes each carry their own lobes, with open gaps between the toes. Pick it over foot_webbed_long when the toes should stay separate rather than joined by a web.",
+  "category": "locomotion",
+  "summary": "Foot with independently lobate digits and narrow joint breaks.",
+  "search_terms": "individually lobate swim toes",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Scales the whole foot and its digits uniformly.",
+      "at_min": "A very small foot, about 45 percent of the default size.",
+      "at_max": "A large foot, about twice the default size, with the same proportions."
+    },
+    "deploy": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.87,
+      "changes": "Opens the toe lobes from edge-on to spread fans.",
+      "at_min": "The lobes are narrow and edge-on, leaving the toes as thin lines with small spurs.",
+      "at_max": "The lobes are broad, spread fans on each toe, close to the default."
+    }
+  },
+  "closest": [
+    "foot_webbed_long",
+    "leg_bird",
+    "anuran_terminal_adhesive_pads"
+  ],
+  "differs": "Each toe carries its own elongate lobes with free lateral borders. Interdigital gaps remain open as the lobes turn edge-on on recovery and flare on the power stroke.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:279 (individually_lobate_swim_toes)",
+  "limits": [
+    "deploy from 0.87 to 1.0 changes the lobes very little in these views."
+  ]
+}

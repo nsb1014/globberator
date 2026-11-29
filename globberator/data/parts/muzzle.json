@@ -1,0 +1,65 @@
+{
+  "id": "muzzle",
+  "purpose": "A rounded mass at the front of the head that carries a nose pad. Use for a blunt front to the head; the default render is short, not long.",
+  "category": "feeding",
+  "summary": "Rounded mammal muzzle that carries the nose pad and jaws; taper narrows its front.",
+  "search_terms": "snout muzzle face projection",
+  "function": "bulk",
+  "construction": "metaball",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.96,
+      "theta": 90.0
+    },
+    "symmetry": "centre",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.86,
+      "overlap": [
+        "Anterior thorax and cervical junction at the front of the torso"
+      ]
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the whole muzzle uniformly.",
+      "at_min": "A small, rounded knob.",
+      "at_max": "A large rounded head front, about three times the default size."
+    },
+    "taper": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.6,
+      "changes": "Sets how sharply the front narrows toward the nose.",
+      "at_min": "The front narrows to a more pointed tip, with a small nose point.",
+      "at_max": "The front is broader and rounder, with a blunter nose tip."
+    }
+  },
+  "regions": {
+    "skin": "metaball"
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_feeding.py:74 (muzzle)",
+  "limits": [
+    "The default render is a short, blunt form, not the long snout the summary describes.",
+    "The nose pad and jaws are not in these renders, so their placement is not shown.",
+    "Between the default and maximum, taper changes the front only slightly."
+  ]
+}

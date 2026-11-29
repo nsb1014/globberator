@@ -224,6 +224,10 @@ def normalize(src):
                 w.append("limb %s: bend_limits needs one [min,max] degree range or null per internal joint" % uid)
         if family:
             limbs[-1].update(family=family.id, params=shape_params)
+            ignored = [key for key in ("root_blend", "glute_shape", "ball_hip", "ball_hip_inset") if key in l]
+            if ignored:
+                w.append("limb %s: %s apply only to limbs with their own segments; family %s keeps its sculpt"
+                         % (uid, ", ".join(ignored), family.id))
         else:
             for key in ("root_blend", "glute_shape"):
                 if key in l:

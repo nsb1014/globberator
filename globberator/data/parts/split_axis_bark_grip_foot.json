@@ -1,0 +1,57 @@
+{
+  "id": "split_axis_bark_grip_foot",
+  "purpose": "A foot with gripping toes in fore and aft pairs around one tarsal tip, with a long reversible outer toe. Pick it over talons or foot_grasping when the toes should grip in fixed pairs. Use it as a limb tip through tip_params.",
+  "category": "locomotion",
+  "summary": "Woodpecker foot with two toes in front and a reversible outer toe.",
+  "search_terms": "split axis bark grip foot",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Scales the foot and its toes.",
+      "at_min": "Small foot with short toes.",
+      "at_max": "Large foot with long, curved claws."
+    },
+    "bark": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.73,
+      "changes": "Swings the outer toe from forward to sideways and lengthens it.",
+      "at_min": "Outer toe is short and points forward; the foot looks compact.",
+      "at_max": "Outer toe is long and curved and reaches far out to the side."
+    }
+  },
+  "closest": [
+    "leg_bird",
+    "foot_grasping",
+    "talons"
+  ],
+  "differs": "Two forward and two rear gripping rays originate in fore and aft pairs around one tarsal tip. These fixed opposition axes need joint placement distinct from a single opposable toe or a reversible outer talon.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:946 (split_axis_bark_grip_foot)",
+  "limits": [
+    "Bark changes mainly the outer toe; the other toes change little.",
+    "This is a limb tip, not a body part; it attaches through tip_params on a limb."
+  ]
+}

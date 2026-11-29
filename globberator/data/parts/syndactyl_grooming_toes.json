@@ -1,0 +1,55 @@
+{
+  "id": "syndactyl_grooming_toes",
+  "purpose": "A pair of free grooming claws on digits enclosed in one shared sleeve, used as a limb tip. Pick it over foot_grasping or claws when two claws share a sleeve with a cleft between them.",
+  "category": "locomotion",
+  "summary": "Marsupial grooming toe pair within a shared sheath.",
+  "search_terms": "syndactyl grooming toes",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Scales the sleeve and both claws together.",
+      "at_min": "Small sleeve with two short claws.",
+      "at_max": "Large sleeve with two long claws."
+    },
+    "flex": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.37,
+      "changes": "Changes how far the claw tips curve.",
+      "at_min": "Claw tips are straighter and less curved.",
+      "at_max": "Claw tips curve further and hook more."
+    }
+  },
+  "closest": [
+    "foot_grasping",
+    "claws"
+  ],
+  "differs": "Two distinct claw tips sit on digits enclosed in a shared sleeve beside larger free toes. An array of independently rooted claws lacks the shared base and cleft between the tips.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:611 (syndactyl_grooming_toes)",
+  "limits": [
+    "flex changes only the claw tips; the shared sleeve stays the same."
+  ]
+}

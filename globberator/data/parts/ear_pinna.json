@@ -1,0 +1,77 @@
+{
+  "id": "ear_pinna",
+  "purpose": "Outer ear flap on the side of the head, with a cupped inner bowl. Use it for a visible external ear; shape it with point, cup and flat.",
+  "category": "sensory",
+  "summary": "External ear flap: tall pointed cone (fox, cat) or flat rounded ear close to the head (ape).",
+  "search_terms": "outer ear mammal ear flap",
+  "function": "sense",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.9,
+      "theta": 63.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.67,
+      "overlap": [
+        "Temporal and parietal region of the cranium, rear top of the skull",
+        "Top corner of the head mass, cartilaginous base"
+      ]
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the whole ear.",
+      "at_min": "A very small ear, a fraction of the default height.",
+      "at_max": "A large ear, about three times the default height, with the same shape."
+    },
+    "point": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.7,
+      "changes": "Sharpens the top of the ear from a rounded flap into a tapered point.",
+      "at_min": "A rounded, oval flap with a broad top.",
+      "at_max": "A tall, narrow flap that tapers to a point at the top."
+    },
+    "cup": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.6,
+      "changes": "Deepens the inner bowl of the ear and its lower ridge.",
+      "at_min": "A shallow shell with a nearly flat inner surface and a small ridge at the bottom.",
+      "at_max": "A deep bowl with a dark inner hollow and a curved ridge across its lower part."
+    },
+    "flat": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "Lowers the ear's height and depth so it lies closer to the head.",
+      "at_min": "The same as the default: full height and depth.",
+      "at_max": "A smaller, shallower ear, about three-quarters of the default height, lying flatter against the side."
+    }
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_sensory.py:275 (ear_pinna)",
+  "limits": [
+    "At the minimum size the inner ridge and bowl are too small to read."
+  ]
+}

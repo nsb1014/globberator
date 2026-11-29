@@ -1,0 +1,47 @@
+{
+  "id": "bat_tail_membrane",
+  "purpose": "A thin flat membrane spanning the tail region between splayed hindlimbs, for a bat tail sheet. Use it as a single flat sheet with no internal structure.",
+  "category": "tail",
+  "summary": "Triangular uropatagium between the splayed hindlimbs.",
+  "search_terms": "bat triangular tail membrane uropatagium",
+  "function": "display",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.06,
+      "theta": -90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.5,
+      "max": 1.8,
+      "default": 1,
+      "changes": "Scales the membrane uniformly.",
+      "at_min": "Small, thin sheet.",
+      "at_max": "Large sheet, wider and longer across the view."
+    }
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/pilots.py:148 (bat_tail_membrane)",
+  "limits": [
+    "The outline reads as a leaf-like wedge, wider on one side, rather than a clean triangle.",
+    "The sheet is very thin, so from the front it reads as a flat lens."
+  ]
+}

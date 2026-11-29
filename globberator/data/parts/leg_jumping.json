@@ -1,0 +1,91 @@
+{
+  "id": "leg_jumping",
+  "purpose": "A long hind leg with a thigh, a long shank, an elongated ankle and a webbed five-toed foot. Pick it for a leg that is folded at rest and extends for a jump. Use fold to set how far it is folded.",
+  "category": "locomotion",
+  "summary": "Long hind leg folded in a Z at rest (thigh, shank, elongated ankle) that extends to jump.",
+  "search_terms": "leg jumping",
+  "function": "jump",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.35,
+      "theta": 30.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.67,
+      "overlap": [
+        "Pelvic/ilium girdle at the posterior-lateral trunk, around the hip socket. Deep enough to seat the femoral head inside the core."
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Overall size of the leg.",
+      "at_min": "A small leg, about 0.4 times the default size.",
+      "at_max": "A large leg, about three times the default size."
+    },
+    "fold": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.8,
+      "changes": "How far the leg is folded. Low values straighten the leg; high values fold the thigh and shank into a tight Z.",
+      "at_min": "A nearly straight leg with the foot hanging below the body.",
+      "at_max": "A tightly folded leg with the thigh angled forward and the foot tucked back under the shank."
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.2792, -0.1533, 0.119],
+      [0.0627, -0.1441, -0.324],
+      [-0.0474, -0.194, 0.2103]
+    ],
+    "radii": [0.107, 0.09, 0.046, 0.026],
+    "motion": "auto",
+    "joints": [
+      {
+        "name": "hip (acetabulum, ball)",
+        "type": "ball",
+        "range_deg": [-40, 90]
+      },
+      {
+        "name": "knee",
+        "type": "hinge",
+        "range_deg": [0, 135]
+      },
+      {
+        "name": "ankle (tarsal)",
+        "type": "hinge",
+        "range_deg": [0, 90]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_legs.py:266 (_jumping)",
+  "limits": [
+    "At fold 0 the leg is nearly straight and reads as a long stilt-like leg, not a folded one.",
+    "The foot has five webbed toes at every fold setting."
+  ]
+}

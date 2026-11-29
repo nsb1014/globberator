@@ -866,7 +866,7 @@ _PARTS_4 = [
          lobed_fin_with_distal_ray_fan, orient="native", symmetry="pair", mirror=True,
          hint={"u": .64, "theta": -12.}, bones=_COELACANTH_BONES),
     Part("detached_pectoral_walking_rays", "locomotion",
-         "Three free walking rays with spatula-shaped tips and a local fin-web proxy.",
+         "Three free walking rays with tapered tips and a local fin-web proxy.",
          ["sea robin", "pectoral", "walking", "ray", "digging"], {**_SIZE, "stride": (-1., 1., 0.)},
          detached_pectoral_walking_rays, orient="native", symmetry="pair", mirror=True,
          hint={"u": .66, "theta": -32.}, bones=_WALKING_RAY_BONES),

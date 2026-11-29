@@ -1,0 +1,59 @@
+{
+  "id": "radially_folding_hindwing",
+  "purpose": "A paired, ribbed fan-shaped hindwing that can be folded into a short package. Pick it for a flying wing that folds up behind its root; use wing_membrane_insect for a plain membrane wing.",
+  "category": "locomotion",
+  "summary": "An earwig hindwing fan folds across its radial ribs and a transverse crease.",
+  "search_terms": "radially folding hindwing",
+  "function": "fly",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "controls": {
+    "size": {
+      "min": 0.5,
+      "max": 1.8,
+      "default": 1.0,
+      "changes": "Scales the whole fan and its root together.",
+      "at_min": "A small fan, about half the default span.",
+      "at_max": "A large fan, about 1.8 times the default span."
+    },
+    "fold": {
+      "min": 0.0,
+      "max": 0.93,
+      "default": 0.0,
+      "changes": "Closes the radial fan across its ribs and transverse crease, bringing the wing tips in toward the root.",
+      "at_min": "The fan lies spread flat, with the ribs fanning out from the root.",
+      "at_max": "The fan folds into a short, upright package standing above the root."
+    }
+  },
+  "closest": [
+    "wing_membrane_insect",
+    "elytron"
+  ],
+  "differs": "A ribbed wing fan collapses across radial and transverse fold lines into a short package behind its root.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/arthropods.py:1333 (radially_folding_hindwing)",
+  "limits": [
+    "At fold 0.93 the fan collapses into a narrow upright package, so the wing no longer spreads."
+  ]
+}

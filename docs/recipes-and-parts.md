@@ -35,18 +35,33 @@ To inspect any part on its own, pass a small shape such as `{"part": "eye_camera
 
 | Mode | Recipe field | Use it for |
 | --- | --- | --- |
-| Solid | `"construction": "solid"`, the default for new recipes | Most creatures. A rounded torso follows the body pivot, tapered limb segments overlap at the joints, and each segment or part follows one bone, so segments keep their shape when joints rotate. |
+| Solid | `"construction": "solid"`, the default for new recipes | Most creatures. A rounded torso follows the body pivot and each part follows one bone. Library limbs (`family`) keep their own sculpt and bend only near their joints; limbs with their own `segments` are tapered segments that overlap at the joints, each following one bone. |
 | Metaball | `"construction": "metaball"` | Soft continuous skin over the spine and limb chains, for swimmers, fliers and other soft bodies. Hooves, flukes, membranes and other authored details keep their own geometry. |
 | Skin | No `construction` field | The original voxel-fused skin. Use it when the body itself must undulate along the spine, as with a legless creature. |
 
 ## The part library
 
-The library has 321 active families:
+The library has 322 active families:
 - 54 measured families, specified in [part_library.json](../globberator/data/part_library.json)
 - 16 complementary shapes, covering cloven hooves, horns, bat wings, turtle shells, trunks and more
 - the expanded families, grouped by body region in [globberator/parts/regional](../globberator/parts/regional)
 
 Every family is in the palette and in search, and the AI loop can use it. Older recipes still resolve their original part IDs.
+
+Every part has a file, `globberator/data/parts/<id>.json`, that describes it for whoever is building:
+
+| Field | Contents |
+| --- | --- |
+| `purpose` | What the part is for and when to pick it over its closest parts |
+| `attach` | Kind (limb, tip, surface or core), host, default `u` and `theta`, symmetry, and for measured families how deep the root sinks into the host |
+| `controls` | Each control's range and default, what it `changes`, and what it looks like `at_min` and `at_max` |
+| `chain`, `hinges` | A limb's default joint chain (segments, radii, joint types), or a part's hinged pieces |
+| `closest`, `differs` | Similar parts and how this one differs |
+| `fit` | The recipe operation that adds the part, the settings that adjust it, and settings that do not apply to it |
+| `limits` | What the part cannot do, or where a control has little effect |
+| `source` | The builder code |
+
+The files ship read-only. Fit a part in the recipe, through its controls and the `fit` settings, never by editing its file. `purpose`, `limits` and the control descriptions are written by hand from renders of each control at its minimum and maximum (`tools/sweep_controls.py`); `tools/part_json.py --write` refreshes the rest from the code, and the test suite fails if a file is out of date.
 
 Find parts by plain language, then read the exact controls:
 

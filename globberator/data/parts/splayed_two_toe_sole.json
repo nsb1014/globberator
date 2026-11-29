@@ -1,0 +1,56 @@
+{
+  "id": "splayed_two_toe_sole",
+  "purpose": "A soft two-toed sole with two forward lobes on a broad pad and separate dorsal nails. Pick it over foot_hoof or paw_padded when the foot should be a two-lobed soft pad. Use it as a limb tip through tip_params.",
+  "category": "locomotion",
+  "summary": "Soft didactyl pad with separate dorsal nails and toe lobes.",
+  "search_terms": "splayed two toe sole",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Scales the sole and its lobes.",
+      "at_min": "Small sole with two small lobes.",
+      "at_max": "Large sole with long, broad lobes."
+    },
+    "splay": {
+      "min": 0.18,
+      "max": 1.0,
+      "default": 0.65,
+      "changes": "Moves the two toe lobes outward from the centre line.",
+      "at_min": "Lobes sit close together with a narrow central gap.",
+      "at_max": "Lobes sit slightly wider apart than at the default; the change is small."
+    }
+  },
+  "closest": [
+    "foot_hoof",
+    "paw_padded"
+  ],
+  "differs": "Two large toe-bearing lobes share a broad soft sole with a distal cleft and separate dorsal nails. Under stance the lobes can diverge while the proximal pad remains continuous.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:141 (splayed_two_toe_sole)",
+  "limits": [
+    "Splay above the default changes the lobe spacing only slightly.",
+    "This is a limb tip, not a body part; it attaches through tip_params on a limb."
+  ]
+}

@@ -61,8 +61,9 @@ class SolidBuilder(Builder):
 
     def limb_prim(self, limb):
         family = catalog.get(limb.get("family"))
-        if family and (limb["role"] not in ("leg", "tail")
-                       or catalog.metadata(family).get("chain_skinning") == "smooth"):
+        if family:
+            # Library limbs keep their own sculpt and bend only near their joints
+            # (see builder.joint_weights), rather than being rebuilt as capsules.
             super().limb_prim(limb)
             return
         joints = limb["joints"]

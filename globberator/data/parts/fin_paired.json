@@ -1,0 +1,71 @@
+{
+  "id": "fin_paired",
+  "purpose": "Long, swept side fin on the lower flank, used as a paddle or steering fin. Use it for a flat, wing-like side fin, not an upright fin.",
+  "category": "locomotion",
+  "summary": "Swept fin on the lower flank (pectoral, pelvic); wing-like for lift and steering.",
+  "search_terms": "pectoral fin side fin flipper",
+  "function": "swim",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.592,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.585,
+      "overlap": [
+        "anterior-lateral trunk core behind the gill region, at the pectoral girdle",
+        "ventral-lateral trunk core, pelvic girdle region"
+      ]
+    }
+  },
+  "capability": "paddle",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the whole fin.",
+      "at_min": "A small fin, a short paddle.",
+      "at_max": "A large fin, about three times the default size."
+    },
+    "sweep": {
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.5,
+      "changes": "Adjusts how far the fin's tip sweeps back along the body; the effect is subtle.",
+      "at_min": "A slightly different outline in the three-quarter view; the front view looks almost the same as the default.",
+      "at_max": "Nearly the same as the default in both views."
+    },
+    "droop_deg": {
+      "min": 0,
+      "max": 45,
+      "default": 20,
+      "whole_numbers": true,
+      "changes": "Tilts the fin down from flat (0 degrees) to steeply hanging (45 degrees).",
+      "at_min": "The fin lies nearly flat and horizontal along the flank.",
+      "at_max": "The fin hangs steeply downward from the flank, close to diagonal."
+    }
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_locomotion.py:566 (fin_paired)",
+  "limits": [
+    "The sweep control has little visible effect; the front view barely changes across its range."
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "id": "stridulating_wing_feather_pair",
+  "purpose": "A pair of modified secondary feathers: one has a ridged shaft, the other a bent pick that rubs across it. Pick it over wing_feathered or tail_feather_fan when the two feathers must touch as a sound-making contact pair.",
+  "category": "aesthetics",
+  "summary": "Bent pick and ridged shaft on two neighboring secondaries.",
+  "search_terms": "stridulating wing feather pair",
+  "function": "display",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "limb",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Scales the feather pair together.",
+      "at_min": "Two very small feathers.",
+      "at_max": "Two long feathers, with the bent pick reaching further."
+    },
+    "phase": {
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.2,
+      "changes": "Shifts the end point of the pick shaft in the code.; the change is hard to see in the renders.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 2.8% of the part's size from the default.",
+      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 3.2% of the part's size from the default."
+    }
+  },
+  "closest": [
+    "wing_feathered",
+    "tail_feather_fan"
+  ],
+  "differs": "Two modified wing feathers include a ridged shaft region and an adjacent bent shaft that sweeps it. An aerodynamic feather array lacks a matching sliding contact pair.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:974 (stridulating_wing_feather_pair)",
+  "limits": [
+    "phase barely shows in renders (moves the surface at most 3.2% of the part's size).",
+    "The ridged shaft is too small to read at the smallest size."
+  ]
+}

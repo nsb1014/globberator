@@ -17,7 +17,7 @@ Check that `python3 pf.py --help` runs, then render one small image and open it 
 
 1. **Target.** Use the user's own images and intent. If the target is missing, say so and never substitute a repository image. Before building, record the view and pose, the silhouette and proportion landmarks, and what each proportion measures.
 2. **Start.** `mkdir -p out/asset && python3 pf.py new --out out/asset/recipe.json`. To revise an existing asset, start from its recipe.
-3. **Find parts.** `python3 pf.py search "TERM"`, then `python3 pf.py describe --part ID`. Check each result's `closest` and `differs` fields when choosing between similar parts. Preview a shape with `python3 pf.py part SHAPE.json --out DIR`. If nothing fits, try a simpler term or model custom geometry.
+3. **Find parts.** `python3 pf.py search "TERM"`, then read the part's file, `globberator/data/parts/ID.json` (also shown by `python3 pf.py describe --part ID`). It says what the part is for, what each control changes and looks like at each end, which recipe settings fit it, and its limits. Check `closest` and `differs` when choosing between similar parts. Fit a part by changing its recipe settings and controls, never its file. Preview a shape with `python3 pf.py part SHAPE.json --out DIR`. If nothing fits, try a simpler term or model custom geometry.
 4. **Proportions first.** Fit the spine and limbs with `set_spine` operations through `python3 pf.py apply RECIPE OPS.json --out NEXT.json`. Locate landmarks with `python3 pf.py surface RECIPE X Y Z`.
 5. **Attach.** `python3 pf.py attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`, adding `--on LIMB_UID` for a limb tip. Check front and side renders, and read the normalize and build warnings.
 
@@ -32,5 +32,11 @@ Check that `python3 pf.py --help` runs, then render one small image and open it 
 
 1. `python3 pf.py animations list CREATURE.blend` lists the library entries that fit the rig. Choose `ready` entries for the requested actions.
 2. `python3 pf.py animations bake CREATURE.blend --review REVIEW.json --entry ID --out DIR`, repeating `--entry` for each selection. Review any flagged contact or deformation findings before passing `--accept-review`, and preview the baked motion from the side and at an oblique angle.
+3. For game movement sets or specific motions, add these to `pf.py build` and check the report's figures. See [docs/animation.md](docs/animation.md).
+   - **Directional loops:** `--directions 4|8`
+   - **Turns:** `--turns`
+   - **Path walks:** `--path POINTS`
+   - **Walks over specific ground:** `--terrain MESH`
+   - **A reach toward a point:** `--reach-target X Y Z`
 
 For an upright humanoid from one image, use the [one-shot path](docs/ai-loop.md#one-shot-characters).

@@ -1,0 +1,66 @@
+{
+  "id": "seahorse_coronet",
+  "purpose": "A compact, rounded bony head column with a blunt crown on top. Pick it for a short head knob or crown on the skull. Use crest_dorsal when the top is a long ridge running along the back.",
+  "category": "aesthetics",
+  "summary": "Compact median cranial column with a blunt dwarf-seahorse crown.",
+  "search_terms": "knobbed cranial column",
+  "function": "display",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.89,
+      "theta": 90
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.6,
+      "max": 1.8,
+      "default": 1,
+      "changes": "Scales the whole coronet.",
+      "at_min": "Small coronet, a short column on a small bulb.",
+      "at_max": "Large coronet, a tall column on a wide lower bulb."
+    },
+    "height": {
+      "min": 0.75,
+      "max": 1.3,
+      "default": 1,
+      "changes": "Stretches the column upward, making the crown higher above the bulb.",
+      "at_min": "Short column; the crown sits close to the bulb.",
+      "at_max": "Tall, narrow column with the crown well above the bulb."
+    },
+    "lean": {
+      "min": -0.15,
+      "max": 0.24,
+      "default": 0.03,
+      "changes": "Shifts the upper column and crown sideways by a small amount.",
+      "at_min": "Upper column leans slightly to one side in the three-quarter view.",
+      "at_max": "Upper column leans slightly the other way in the three-quarter view. The front view barely changes."
+    }
+  },
+  "closest": [
+    "crest_dorsal"
+  ],
+  "differs": "One high compact cranial column ends in a knob or crown; the closest crest is a longitudinal ridge.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/heads.py:27 (seahorse_coronet)",
+  "limits": [
+    "Lean changes the column's angle mainly in the three-quarter view; the front view changes very little."
+  ]
+}

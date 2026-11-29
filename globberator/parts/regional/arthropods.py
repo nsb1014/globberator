@@ -429,7 +429,7 @@ _PARTS_1 = [
     Part("sea_spider_ovigers", "manipulation", "Slender ten-article oviger with terminal grooming spines.",
          ["sea spider", "pycnogonid", "brooding", "oviger"], {"size": SIZE}, sea_spider_ovigers,
          orient="native", symmetry="pair", mirror=True),
-    Part("horseshoe_crab_telson_spike", "locomotion", "Single tapered, approximately triangular telson.",
+    Part("horseshoe_crab_telson_spike", "locomotion", "Single tapered rigid telson spike.",
          ["horseshoe crab", "limulus", "righting", "telson"],
          # A conservative static range for the registered va.06 shield fixture.
          {"size": SIZE, "pitch": (-60., 20., 0.), "yaw": (-28., 28., 0.)}, horseshoe_crab_telson_spike,
@@ -862,7 +862,7 @@ _PARTS_3 = [
     Part("overhanging_pronotal_crown", "aesthetics", "A treehopper pronotal crown holds four stalked globes and a free trailing spine.",
          ["treehopper", "pronotum", "crown", "Bocydium"], {"size": SIZE},
          overhanging_pronotal_crown, orient="native", symmetry="center"),
-    Part("rigid_eyestalk_antenna_crown", "sensory", "A rigid lateral head projection seats a terminal eye and adjacent antenna.",
+    Part("rigid_eyestalk_antenna_crown", "sensory", "A rigid side stalk on the head, ending in a knob for an eye with a small socket beside it for an antenna.",
          ["diopsid", "stalk-eyed fly", "compound eye", "antenna"], {"size": SIZE},
          rigid_eyestalk_antenna_crown, orient="native", symmetry="pair"),
     Part("stiff_to_membranous_forewing", "locomotion", "A thick bug forewing plate transitions into a thin rounded membrane.",
@@ -1691,7 +1691,7 @@ _PARTS_7 = [
 
 _TRAITS_7 = {
     "suction_disc_tarsal_palette": {"function": "grasp"},
-    "petalled_pusher_foot": {"function": "walk"},
+    "petalled_pusher_foot": {"function": "support"},
     "antenniform_feeling_leg": {"function": "sense"},
     "eversible_ventral_tube_pair": {"function": "adhere"},
 }

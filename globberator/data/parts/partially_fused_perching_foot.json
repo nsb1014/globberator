@@ -1,0 +1,54 @@
+{
+  "id": "partially_fused_perching_foot",
+  "purpose": "A perching foot with four digits, two forward digits joined at the base, and curved claws. Use it for a bird foot that grips a perch with a joined forward toe pair. Use leg_bird for a plain bird leg, and foot_grasping or talons for toes that are not joined.",
+  "category": "locomotion",
+  "summary": "Perching foot with a partially joined forward toe pair.",
+  "search_terms": "partially fused perching foot",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Scales the whole foot.",
+      "at_min": "A very small foot with short, thin toes.",
+      "at_max": "A large foot with long, heavy toes and claws."
+    },
+    "curl": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.43,
+      "changes": "Bends the free toe tips and claws downward and inward.",
+      "at_min": "Toes spread flat and the claws point outward and slightly down.",
+      "at_max": "Toes bend strongly, and the claws curl down and inward."
+    }
+  },
+  "closest": [
+    "leg_bird",
+    "foot_grasping",
+    "talons"
+  ],
+  "differs": "Two forward digits share a proximal sleeve while separate terminal segments bend around the perch. Toe strings with only a basal pivot cannot represent the joined length and distal break point.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:639 (partially_fused_perching_foot)",
+  "limits": []
+}

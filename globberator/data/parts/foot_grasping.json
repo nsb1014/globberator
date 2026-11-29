@@ -1,0 +1,66 @@
+{
+  "id": "foot_grasping",
+  "purpose": "A plantigrade foot with four toes and a big toe (hallux) that splays to grip. Pick it for a grasping, ape-like foot.",
+  "category": "locomotion",
+  "summary": "Plantigrade ape foot with an opposable big toe.",
+  "search_terms": "ape foot grasping toes opposable big toe",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.344,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.4,
+      "overlap": [
+        "Distal shank and the ankle, where it meets the leg mesh."
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Overall size of the whole foot.",
+      "at_min": "A very small foot, far smaller than the default in the same frame.",
+      "at_max": "A large foot, several times the default width in the same frame."
+    },
+    "hallux_angle_deg": {
+      "min": 10,
+      "max": 60,
+      "default": 35,
+      "whole_numbers": true,
+      "changes": "Splay of the big toe away from the other toes.",
+      "at_min": "The big toe lies close beside the other toes, angled forward.",
+      "at_max": "The big toe sticks out sideways from the foot at a wide angle."
+    },
+    "curl": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.3,
+      "changes": "Bend of the toes down at their joints.",
+      "at_min": "Toes lie nearly straight and extend forward.",
+      "at_max": "Toes bend down at the joints, so the tips angle toward the ground."
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_locomotion.py:282 (foot_grasping)",
+  "limits": [
+    "In these renders the foot reads as a hand-like form; the heel and arch from the code are not clearly visible.",
+    "The top of the part is a flat cylindrical cuff that joins the limb."
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "id": "leg_digitigrade",
+  "purpose": "A leg that stands on its toes, with a raised heel (hock) and a toe pad. Pick it for a toe-walking leg; use leg_plantigrade when the whole sole rests on the ground.",
+  "category": "locomotion",
+  "summary": "Mammal leg standing on its toes: shoulder/hip ball, elbow/knee hinge, raised wrist/hock.",
+  "search_terms": "raised heel canine leg dog leg",
+  "function": "support",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.587,
+      "theta": 30.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.77,
+      "overlap": [
+        "Lateral thoracic wall and scapular muscle sling, dorsolateral to the thorax",
+        "Dorsolateral pelvis at the hip socket, the acetabulum region of the pelvic girdle"
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the whole leg and paw uniformly.",
+      "at_min": "Scale 0.4: a small leg, 40 percent of the default size in every direction.",
+      "at_max": "Scale 3.0: a large leg, three times the default size in every direction."
+    },
+    "hock_lift": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.6,
+      "changes": "Sets the height of the hock, the raised heel joint on the rear of the leg. Higher values raise it.",
+      "at_min": "0.0: the hock sits low, and the segment below it is short.",
+      "at_max": "1.0: the hock is raised higher, and the segment from hock to toes is longer and more upright."
+    },
+    "dewclaw": {
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "whole_numbers": true,
+      "changes": "Whole-number switch. 0 has no extra digit; 1 adds a small hooked dewclaw on the lower inner leg.",
+      "at_min": "0: the lower leg has no extra digit.",
+      "at_max": "1: a small hooked digit on the inner side of the lower leg, above the paw."
+    }
+  },
+  "chain": {
+    "segments": [
+      [-0.037, -0.265, 0.275],
+      [0.071, -0.226, -0.39],
+      [-0.016, -0.264, 0.153]
+    ],
+    "radii": [0.105, 0.082, 0.047, 0.039],
+    "motion": "auto",
+    "joints": [
+      {
+        "name": "shoulder",
+        "type": "ball",
+        "range_deg": [-40, 70]
+      },
+      {
+        "name": "elbow",
+        "type": "hinge",
+        "range_deg": [0, 150]
+      },
+      {
+        "name": "carpus (wrist)",
+        "type": "hinge",
+        "range_deg": [-20, 90]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_legs.py:101 (_digitigrade)",
+  "limits": []
+}

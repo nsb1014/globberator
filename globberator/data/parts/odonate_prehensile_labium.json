@@ -1,0 +1,67 @@
+{
+  "id": "odonate_prehensile_labium",
+  "purpose": "A flat, folded mask-like labium with two hooked palps that unfolds forward into a long arm. Pick it over mouth_palps when the mouth part must reach forward and grip with opposed palps.",
+  "category": "feeding",
+  "summary": "Folding flat larval labium with opposed hooked palps.",
+  "search_terms": "odonate prehensile labium",
+  "function": "feed",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.5,
+      "max": 1.8,
+      "default": 1.0,
+      "changes": "Scales the whole labium.",
+      "at_min": "Small flat labium with its palps.",
+      "at_max": "Large flat labium with its palps."
+    },
+    "extend": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "Unfolds the labium forward into a long, segmented arm carrying the palps at its tip.",
+      "at_min": "Same as the default: a flat folded mask with palps at the front.",
+      "at_max": "A long, segmented arm reaches forward, with palps at the tip."
+    },
+    "spread": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "Swings the two palps outward about the vertical axis.",
+      "at_min": "Same as the default: the palps sit close together.",
+      "at_max": "The palps swing outward and reach wider to each side."
+    }
+  },
+  "closest": [
+    "mouth_palps"
+  ],
+  "differs": "A central fold-out plate with opposed tip palps combines forward extension and closing motion.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/arthropods.py:213 (odonate_prehensile_labium)",
+  "limits": [
+    "spread changes only the palp tips; the base of the labium stays the same.",
+    "extend barely shows at its minimum, which is also the default."
+  ]
+}

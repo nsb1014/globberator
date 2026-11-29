@@ -5,11 +5,13 @@ import math
 
 import bpy
 
+from mathutils import Vector
+
 from .animator import (
-    ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS,
-    Animator, available_clips, write_pose,
+    ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS, TURNS,
+    C4i, Animator, available_clips, write_pose,
 )
-from . import file_format
+from . import file_format, leg_pose
 
 FPS = 30
 CLIPS = list(LEGACY_CLIPS)
@@ -20,16 +22,47 @@ def rig_of(arm):
     return json.loads(arm[file_format.ARMATURE_RIG])
 
 
-def _record(arm, rig, clip, contacts=None):
+def skinned_meshes(arm):
+    """Mesh objects deformed by the armature."""
+    return [o for o in bpy.data.objects if o.type == "MESH" and any(
+        m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
+
+
+def skin_owners(meshes, names):
+    """For every vertex of the meshes in order, the index of the bone that carries it most."""
+    index = {name: i for i, name in enumerate(names)}
+    owners = []
+    for ob in meshes:
+        groups = {g.index: g.name for g in ob.vertex_groups}
+        for v in ob.data.vertices:
+            best = max(v.groups, key=lambda g: g.weight, default=None)
+            owners.append(index.get(groups.get(best.group)) if best and best.weight > 0 else None)
+    return owners
+
+
+def skin_points(meshes):
+    """Deformed vertex positions of the meshes in the recipe frame, in skin_owners order."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    points = []
+    for ob in meshes:
+        evaluated = ob.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        points += [C4i @ (ob.matrix_world @ v.co) for v in mesh.vertices]
+        evaluated.to_mesh_clear()
+    return points
+
+
+def _record(arm, rig, clip, contacts=None, tracker=None):
     an = Animator(rig)
-    if clip not in an.clips:
+    if not an.can_play(clip):
         raise ValueError(f"Clip {clip!r} is unavailable. Available clips: {', '.join(an.clips)}")
+    variant = (an.ground_variant(clip) or {}).get("base") is not None   # directional or curving loop
     loop, frames, dt = True, 0, 1.0 / FPS
     if clip == "idle":
         an.play("idle")
         an.advance_to(IDLE_LOOP)
         length = IDLE_LOOP
-    elif clip in GROUND_CLIPS:
+    elif clip in GROUND_CLIPS or variant:
         an.play(clip)
         cyc = an.cycle_length() if an.legs or clip == "crawl" else 1.0 / max(an._slither_rate(), 0.05)
         frames = max(8, round(cyc * FPS))
@@ -51,7 +84,7 @@ def _record(arm, rig, clip, contacts=None):
         frames = round(length * FPS)
         dt = length / frames
     poses = []
-    roots = [] if clip in (*FREE_CLIPS, *GROUND_CLIPS) else None
+    roots = [] if clip in (*FREE_CLIPS, *GROUND_CLIPS) or variant else None
     initial = an.world.inv()
     for f in range(frames + 1):
         if contacts is not None and clip == "walk" and f < frames:
@@ -68,6 +101,8 @@ def _record(arm, rig, clip, contacts=None):
             forward = transform.b @ BACKV
             heading = math.degrees(math.atan2(forward.x, forward.z))
             roots.append([*(round(float(v), 7) for v in transform.o), round(heading, 6)])
+        if tracker is not None:
+            tracker.add(an)
         write_pose(arm, an)
         pose = {pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy()) for pb in arm.pose.bones}
         if poses and (clip in FREE_CLIPS or clip == "crawl"):
@@ -112,9 +147,8 @@ def _smooth_curves(action, slot, loop):
         curve.update()
 
 
-def bake(arm, clip, contacts=None):
-    rig = rig_of(arm)
-    poses, length, loop, roots = _record(arm, rig, clip, contacts)
+def _keyframe(arm, clip, poses):
+    """Write recorded poses into a new action on the armature."""
     act = bpy.data.actions.new("%s_%s" % (arm.name.replace("_rig", ""), clip))
     act.use_fake_user = True
     arm.animation_data_create()
@@ -127,6 +161,13 @@ def bake(arm, clip, contacts=None):
             pb.keyframe_insert("rotation_quaternion", frame=f + 1, group=pb.name)
             if (s - s.__class__((1, 1, 1))).length > 1e-4 or f == 0:
                 pb.keyframe_insert("scale", frame=f + 1, group=pb.name)
+    return act
+
+
+def bake(arm, clip, contacts=None, tracker=None):
+    rig = rig_of(arm)
+    poses, length, loop, roots = _record(arm, rig, clip, contacts, tracker)
+    act = _keyframe(arm, clip, poses)
     if clip in FREE_CLIPS or clip == "crawl":
         _smooth_curves(act, getattr(arm.animation_data, "action_slot", None), loop)
     act[file_format.ACTION_LOOP] = loop
@@ -172,3 +213,154 @@ def bake_all(arm, clips=None, contacts=None, travel=None):
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
     return out
+
+
+def _snapshot(arm):
+    return {pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy()) for pb in arm.pose.bones}
+
+
+def _add_track(arm, name, act):
+    """Add a baked action as its own muted NLA track, alongside the regular clips."""
+    ad = arm.animation_data_create()
+    track = ad.nla_tracks.new()
+    track.name = name
+    strip = track.strips.new(name, 1, act)
+    strip.name = name
+    track.mute = True
+    ad.action = None
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+
+
+def bake_variants(arm, names):
+    """Bake directional (walk_left, run_back_right ...) and curving (walk_turn_left ...)
+    loops as extra in-place clips. Returns each clip's length and root travel."""
+    out = {}
+    for name in names:
+        tracker = leg_pose.Tracker()
+        act = bake(arm, name, tracker=tracker)
+        _add_track(arm, name, act)
+        out[name] = {"seconds": act[file_format.ACTION_LENGTH],
+                     "root_travel": json.loads(act[file_format.ACTION_ROOT_TRAVEL]),
+                     "leg_pose": tracker.report()}
+    return out
+
+
+def _bake_root_motion(arm, rig, an, name, *, seconds=None, max_seconds=12.0, hold=.25):
+    """Record a one-shot clip that carries root motion, with contact measurements.
+
+    Runs for `seconds`, or until the animator reports the motion done (then holds
+    briefly), capped at `max_seconds`.
+    """
+    dt = 1.0 / FPS
+    limit = round((seconds if seconds is not None else max_seconds) * FPS)
+    poses, drift, sink, lift, stance = [], 0.0, 0.0, {}, 0
+    tracker = leg_pose.Tracker()
+    done_at = None
+    f = 0
+    while True:
+        for leg in an.legs:
+            sole = an.posed_sole(leg)
+            ground_y = an._ground(sole).y
+            if leg["swinging"]:
+                key = rig["names"][leg["bones"][-1]]
+                lift[key] = max(lift.get(key, 0.0), sole.y - ground_y)
+            else:
+                stance += 1
+                drift = max(drift, (sole - leg["plant"]).length / max(leg["length"], .01))
+                sink = max(sink, (ground_y - sole.y) / max(leg["length"], .01))
+        tracker.add(an)
+        write_pose(arm, an, root_motion=True)
+        poses.append(_snapshot(arm))
+        if seconds is None and done_at is None and an.motion_done():
+            done_at = f
+        if f >= limit or (done_at is not None and f - done_at >= round(hold * FPS)):
+            break
+        an.step(dt)
+        f += 1
+    act = _keyframe(arm, name, poses)
+    act[file_format.ACTION_LOOP] = False
+    act[file_format.ACTION_LENGTH] = f / FPS
+    _add_track(arm, name, act)
+    facing = an.world.b @ BACKV
+    return {"clip": name, "seconds": f / FPS, "travel": [round(float(v), 4) for v in an.world.o],
+            "heading_degrees": round(math.degrees(math.atan2(facing.x, facing.z)), 3),
+            "finished": seconds is not None or done_at is not None,
+            "stance_samples": stance, "max_stance_drift_leg_lengths": round(drift, 5),
+            "max_sink_leg_lengths": round(sink, 5),
+            "min_swing_lift": round(min(lift.values()), 5) if lift else None,
+            "leg_pose": tracker.report()}
+
+
+def bake_terrain(arm, clip, ground, seconds=4.0, name=None):
+    """Bake a one-shot `clip` (walk, run or crawl) walking straight ahead over `ground`.
+
+    The clip carries root motion, so the creature climbs and descends with the
+    terrain in any engine. Returns the clip name, length and contact measurements.
+    """
+    rig = rig_of(arm)
+    an = Animator(rig, ground=ground)
+    if clip not in GROUND_CLIPS or clip not in an.clips:
+        raise ValueError(f"Terrain clips are walk, run or crawl on this rig; available: {', '.join(an.clips)}")
+    an.play(clip)
+    return _bake_root_motion(arm, rig, an, name or f"{clip}_terrain", seconds=seconds)
+
+
+def bake_turn(arm, name):
+    """Bake a turn in place (turn_left_90, turn_right_180 ...) with its rotation as root motion."""
+    rig = rig_of(arm)
+    an = Animator(rig)
+    if name not in TURNS or not an.can_play(name):
+        raise ValueError(f"{name!r} needs legs and one of: {', '.join(TURNS)}")
+    an.play(name)
+    report = _bake_root_motion(arm, rig, an, name)
+    report["heading_error_degrees"] = round(report["heading_degrees"] - TURNS[name], 3)
+    return report
+
+
+def bake_path(arm, points, base="walk", ground=None, name=None):
+    """Bake a one-shot walk (or run) that steers along recipe-space points (x, z), optionally over `ground`."""
+    rig = rig_of(arm)
+    an = Animator(rig, ground=ground)
+    an.follow_path(points, base)
+    length = sum(((Vector((x1, 0, z1)) - Vector((x0, 0, z0))).length
+                  for (x0, z0), (x1, z1) in zip([(0.0, 0.0), *points], points)))
+    budget = 6.0 + 3.0 * length / max(an.path_speed, .05)
+    report = _bake_root_motion(arm, rig, an, name or f"{base}_path", max_seconds=budget)
+    end = Vector((an.world.o.x, 0.0, an.world.o.z))
+    report["end_distance"] = round((end - an.path[-1]).length, 4)
+    report["path_length"] = round(length, 4)
+    return report
+
+
+def bake_reach(arm, target, limb=None, name="reach_target"):
+    """Bake a one-shot reach toward `target` (recipe space, creature at the origin facing +Z).
+
+    Returns the arm used, the closest distance its tip came to the target and
+    whether the target is within the arm's length from the shoulder.
+    """
+    rig = rig_of(arm)
+    an = Animator(rig)
+    an.play("idle")
+    an.advance_to(IDLE_LOOP)
+    an.set_reach_target(target, limb)
+    an.play("reach")
+    length = ACTIONS["reach"]["length"]
+    frames = round(length * FPS)
+    arm_state, goal = an.reach_arm, an.reach_target
+    poses, closest = [], float("inf")
+    for f in range(frames + 1):
+        closest = min(closest, (an.posed_tip(arm_state) - goal).length)
+        write_pose(arm, an)
+        poses.append(_snapshot(arm))
+        if f < frames:
+            an.step(length / frames)
+    act = _keyframe(arm, name, poses)
+    act[file_format.ACTION_LOOP] = False
+    act[file_format.ACTION_LENGTH] = length
+    _add_track(arm, name, act)
+    shoulder = an.world @ arm_state["rest_j"][0]
+    span = sum(arm_state["lengths"])
+    return {"clip": name, "seconds": length, "limb": arm_state["l"]["uid"], "side": arm_state["side"],
+            "closest_distance": round(closest, 5), "arm_length": round(span, 5),
+            "within_reach": (goal - shoulder).length <= span}

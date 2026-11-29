@@ -1,0 +1,107 @@
+{
+  "id": "arm_hydrostatic",
+  "purpose": "A boneless arm that bends anywhere along its length and ends in a fine tip, used for grasping. Use it when the arm should curl freely rather than at fixed joints.",
+  "category": "manipulation",
+  "summary": "Boneless arm that bends anywhere along its length and tapers to a fine tip.",
+  "search_terms": "arm hydrostatic",
+  "function": "grasp",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.645,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 1.2,
+      "overlap": [
+        "oral crown / ventral head wall at arm base; arm base is embedded in the buccal-crown ring",
+        "oral crown / ventral head wall at arm base; arm base is embedded in the buccal-crown ring"
+      ]
+    }
+  },
+  "capability": "hand",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the whole arm and its tip together.",
+      "at_min": "A tiny, short curled arm at 0.4 of the default size.",
+      "at_max": "A large arm at 3 times the default size."
+    },
+    "curl": {
+      "min": 0.0,
+      "max": 1.5,
+      "default": 0.8,
+      "changes": "Bends the outer part of the arm into a coil near the tip.",
+      "at_min": "The arm runs nearly straight, tapering to a point at the far end.",
+      "at_max": "The outer part curls into a tight coil at the far end."
+    },
+    "taper": {
+      "min": 0.05,
+      "max": 0.5,
+      "default": 0.15,
+      "changes": "Sets the thickness of the tip end of the arm.",
+      "at_min": "The tip ends in a thin, fine point.",
+      "at_max": "The tip is thicker and ends in a blunt, rounder end."
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.096, -0.04, 0.013],
+      [0.109, -0.074, 0.016],
+      [0.129, -0.033, 0.019],
+      [0.125, 0.035, 0.024],
+      [0.0867, 0.0387, 0.0143],
+      [0.0541, 0.0575, 0.0118],
+      [0.0176, 0.0615, 0.0096],
+      [-0.0114, 0.0477, 0.0073],
+      [-0.0244, 0.0251, 0.0052],
+      [-0.0223, 0.0055, 0.0034]
+    ],
+    "radii": [0.091, 0.083, 0.067, 0.055, 0.044, 0.035, 0.029, 0.023, 0.0169, 0.0095, 0.0034],
+    "motion": "auto",
+    "joints": [
+      {
+        "name": "basal bend zone (hydrostatic, ~10% arm length)",
+        "type": "hydrostatic",
+        "range_deg": [0, 180]
+      },
+      {
+        "name": "mid-arm bend zone (hydrostatic, ~50% arm length)",
+        "type": "hydrostatic",
+        "range_deg": [0, 180]
+      },
+      {
+        "name": "distal coil zone (hydrostatic, ~85% arm length)",
+        "type": "hydrostatic",
+        "range_deg": [0, 360]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_manipulation.py:200 (arm_hydrostatic)",
+  "limits": [
+    "The root end is a flat, faceted cut where the arm meets the body.",
+    "At curl 1.5 the coil is tight and sits only at the far end of the arm."
+  ]
+}

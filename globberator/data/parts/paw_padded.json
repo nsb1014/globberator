@@ -1,0 +1,66 @@
+{
+  "id": "paw_padded",
+  "purpose": "A padded paw with a central sole pad and digit pads, used as a limb tip. Pick it when a paw with a large sole pad is wanted.",
+  "category": "locomotion",
+  "summary": "Paw with a central pad and four digital pads.",
+  "search_terms": "animal paw cat paw dog paw toe pads",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.6,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.0,
+      "overlap": [
+        "None. The paw is a distal segment attached to the carpus of the foreleg and does not touch the core.",
+        "None. The paw is a distal segment attached to the hock of the hindleg and does not touch the core."
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Overall scale of the paw; the shape stays the same.",
+      "at_min": "Small paw, same shape.",
+      "at_max": "Large paw, same shape."
+    },
+    "toe_pads": {
+      "min": 3,
+      "max": 5,
+      "default": 4,
+      "whole_numbers": true,
+      "changes": "Number of digit pads, a whole number. 3 gives three digit pads, 4 gives four, 5 gives five.",
+      "at_min": "Three digit pads: two outer pads and one central pad.",
+      "at_max": "Five narrow digit pads packed close together."
+    },
+    "spread": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.4,
+      "changes": "Angle of the outer digits, fanning them apart.",
+      "at_min": "Digits sit close together; outer pads tuck toward the middle.",
+      "at_max": "Outer digits swing outward, leaving gaps between the pads."
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_locomotion.py:194 (paw_padded)",
+  "limits": [
+    "toe_pads changes the digit count only; the sole and foot outline stay the same."
+  ]
+}

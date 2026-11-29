@@ -1,0 +1,64 @@
+{
+  "id": "talons",
+  "purpose": "Grasping foot with four long curved claws, three forward and one back. Use it for a clutching foot.",
+  "category": "manipulation",
+  "summary": "Grasping foot with four long curved talons (three forward, one back, the back one largest).",
+  "search_terms": "bird foot perching foot toes hallux",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.6,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.67,
+      "overlap": [
+        "distal tarsus and toe bones at the foot end of leg_L"
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the whole foot and its claws.",
+      "at_min": "Very small foot with short claws.",
+      "at_max": "Large foot with long claws."
+    },
+    "curve": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.8,
+      "changes": "Sets how strongly each claw hooks toward its tip.",
+      "at_min": "Claws nearly straight, pointing out and forward.",
+      "at_max": "Claws strongly hooked at the tip."
+    },
+    "grip": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "Shortens the toes and draws the claws together: 0 spread, 1 closed.",
+      "at_min": "Claws spread out in a fan.",
+      "at_max": "Toes shorter and bunched, with the claws converging toward the centre."
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_manipulation.py:281 (talons)",
+  "limits": [
+    "At grip 1 the toes shorten and converge, so the claws do not spread."
+  ]
+}

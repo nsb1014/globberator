@@ -94,7 +94,13 @@ def limb_weights(vertices, joints, bones):
 
 
 def shell_weights(vertices, faces, joints, bones):
-    """Each hard tail segment follows one hinge instead of bending across it."""
+    """Each hard tail segment follows one hinge instead of bending across it.
+
+    A separate piece (a shell plate) follows the one segment nearest its centre. A
+    single continuous piece that runs along several segments, such as a lofted arm,
+    is not a plate: binding it to one bone would carry the whole limb with that bone,
+    so it blends over its chain's joints instead (see limb_weights).
+    """
     neighbors = [set() for _ in vertices]
     for face in faces:
         for a, b in zip(face, (*face[1:], face[0])):
@@ -110,11 +116,58 @@ def shell_weights(vertices, faces, joints, bones):
             added = neighbors[queue.pop()] - component
             component.update(added)
             queue.extend(added)
+        members = sorted(component)
+        nearest = _nearest_segments([vertices[i] for i in members], joints)
+        counts = np.bincount(nearest, minlength=len(centers))
+        if len(centers) > 1 and np.sort(counts)[-2] > .15 * len(members):
+            for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones)):
+                weights[i] = row
+            continue
         center = sum((vertices[i] for i in component), Vector((0, 0, 0))) / len(component)
         joint = min(range(len(centers)), key=lambda i: (centers[i] - center).length_squared)
         for i in component:
             weights[i] = ((bones[joint], 1.0),)
     return weights
+
+
+def joint_weights(vertices, joints, bones, zone=.12):
+    """Each segment follows its own bone, blending only near the joints.
+
+    The blend at each inner joint spans `zone` of the shorter neighbouring segment
+    on either side, across the plane bisecting the two segments, so a lofted limb
+    bends at its elbow and stays straight along its upper arm and forearm.
+    """
+    points = np.asarray(vertices, dtype=float)
+    joints = np.asarray(joints, dtype=float)
+    spans = np.diff(joints, axis=0)
+    lengths = np.linalg.norm(spans, axis=1)
+    directions = spans / np.maximum(lengths, 1e-9)[:, None]
+    remaining = np.ones(len(points))
+    columns = []
+    for i in range(len(spans) - 1):
+        axis = directions[i] + directions[i + 1]
+        axis = axis / np.linalg.norm(axis) if np.linalg.norm(axis) > 1e-6 else directions[i]
+        half = zone * min(lengths[i], lengths[i + 1])
+        t = np.clip(.5 + (points - joints[i + 1]) @ axis / (2 * half), 0, 1)
+        fraction = t * t * (3 - 2 * t)
+        columns.append(remaining * (1 - fraction))
+        remaining = remaining * fraction
+    columns.append(remaining)
+    # Chain bones are one per joint; the last segment's bone also carries the tip.
+    return [tuple((bones[k], round(float(c[i]), 3)) for k, c in enumerate(columns) if c[i] > 1e-3)
+            for i in range(len(points))]
+
+
+def _nearest_segments(vertices, joints):
+    """Index of the chain segment nearest each vertex."""
+    vertices = np.asarray(vertices, dtype=float)
+    a = np.asarray(joints[:-1], dtype=float)
+    directions = np.asarray(joints[1:], dtype=float) - a
+    offset = vertices[:, None] - a
+    progress = np.clip(np.einsum("nsc,sc->ns", offset, directions)
+                       / np.einsum("sc,sc->s", directions, directions), 0, 1)
+    delta = offset - progress[..., None] * directions
+    return np.einsum("nsc,nsc->ns", delta, delta).argmin(axis=1)
 
 
 class Builder:

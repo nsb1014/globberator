@@ -1,0 +1,69 @@
+{
+  "id": "dewlap",
+  "purpose": "A hanging throat fold that can be shallow or deep and can extend downward. Use it for a loose throat flap hanging under the neck.",
+  "category": "aesthetics",
+  "summary": "Hanging throat fold that extends for display.",
+  "search_terms": "dewlap",
+  "function": "display",
+  "construction": "metaball",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.82,
+      "theta": -90.0
+    },
+    "symmetry": "centre",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.5,
+      "overlap": [
+        "throat skin over the hyoid, front of the neck segment"
+      ]
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the throat fold.",
+      "at_min": "A small fold, about 0.4 of the default width.",
+      "at_max": "A large fold, about three times the default width."
+    },
+    "depth": {
+      "min": 0.2,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Sets how far the fold hangs below the throat.",
+      "at_min": "A shallow, rounded scoop under the throat.",
+      "at_max": "A long pendant fold reaching well below the throat."
+    },
+    "extend_deg": {
+      "min": 0,
+      "max": 60,
+      "default": 0,
+      "whole_numbers": true,
+      "changes": "Lengthens the fold downward and flattens its wrinkles.",
+      "at_min": "No visible change from the default.",
+      "at_max": "The lower edge hangs lower, with the wrinkles smoothed out."
+    }
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_aesthetics.py:98 (dewlap)",
+  "limits": [
+    "At depth 2 the fold becomes a long, narrow blade hanging far below the throat."
+  ]
+}

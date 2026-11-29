@@ -1,0 +1,52 @@
+{
+  "id": "toad_stellate_digit_organs",
+  "purpose": "A branched sensory tip for a fore-digit: four lobes, each splitting into lobules. Pick it over hand_basic when the digit tip itself should be a tactile structure.",
+  "category": "sensory",
+  "summary": "Pipa fore-digit tip with four tactile lobes bearing sixteen lobules.",
+  "search_terms": "branched stellate tactile forefinger tip",
+  "function": "sense",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "surface",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "Scales the whole tip uniformly.",
+      "at_min": "Small tip with lobes barely separated.",
+      "at_max": "Large tip with long lobes."
+    },
+    "spread": {
+      "min": 0.85,
+      "max": 1.2,
+      "default": 1.0,
+      "changes": "Widens the splay of the four lobes.",
+      "at_min": "Lobes closer together and more upright.",
+      "at_max": "Lobes spread wider apart."
+    }
+  },
+  "closest": [
+    "hand_basic"
+  ],
+  "differs": "Each unwebbed fore-digit terminates in a radiating structure requiring more than a tapered finger tip.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/motion.py:150 (toad_stellate_digit_organs)",
+  "limits": [
+    "The lobules are small and blur together at the smallest size."
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "id": "multicirral_filter_fan",
+  "purpose": "A cupped fan of serial pairs of jointed, feathery cirri that opens from a narrow opening for filter feeding. Pick it for a feeding fan of jointed paired cirri. tentacle_fringe is a ring of fine tentacles; crustacean_swimmerets are swimming paddles.",
+  "category": "feeding",
+  "summary": "Six mirrored pairs of biramous cirri form a cupped setal fan.",
+  "search_terms": "multicirral filter fan",
+  "function": "feed",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "centre"
+  },
+  "controls": {
+    "size": {
+      "min": 0.5,
+      "max": 1.8,
+      "default": 1.0,
+      "changes": "Scales the whole fan uniformly.",
+      "at_min": "A small fan, about half the default size.",
+      "at_max": "A large fan, about 1.8 times the default size, with the same proportions."
+    },
+    "extend": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.94,
+      "changes": "Deploys the cirri from a folded cluster into an open, V-shaped fan.",
+      "at_min": "The cirri are folded into a short, low cluster with their tips curled up near the body.",
+      "at_max": "The cirri stand fully open in a wide V, a little more upright than the default."
+    }
+  },
+  "closest": [
+    "tentacle_fringe",
+    "crustacean_swimmerets",
+    "sabellid_radiolar_crown"
+  ],
+  "differs": "Several serial pairs of jointed biramous cirri deploy together through a narrow shell opening and curve into a three-dimensional cup.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/arthropods.py:1085 (multicirral_filter_fan)",
+  "limits": [
+    "extend from 0.94 to 1.0 changes the fan only slightly in these views."
+  ]
+}

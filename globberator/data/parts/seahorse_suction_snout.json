@@ -1,0 +1,66 @@
+{
+  "id": "seahorse_suction_snout",
+  "purpose": "A slender tube-like snout with a rounded swelling at the back and a rimmed mouth opening at the tip. Pick it for a tubular feeding snout ending in a small opening. Use muzzle for a general snout.",
+  "category": "feeding",
+  "summary": "Slender cranial tube with an inset terminal oral cavity.",
+  "search_terms": "tube with terminal opening",
+  "function": "feed",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.89,
+      "theta": -90
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.6,
+      "max": 1.8,
+      "default": 1,
+      "changes": "Scales the whole snout.",
+      "at_min": "Small snout with a short tube and small mouth rim.",
+      "at_max": "Large snout with a thick tube and wide mouth rim."
+    },
+    "length": {
+      "min": 0.75,
+      "max": 1.32,
+      "default": 1,
+      "changes": "Lengthens the tube forward from the rounded base.",
+      "at_min": "Short tube; the mouth rim sits close to the rounded base.",
+      "at_max": "Long tube; the mouth rim sits far forward on a narrow neck."
+    },
+    "opening": {
+      "min": 0.28,
+      "max": 1,
+      "default": 0.73,
+      "changes": "Widens the mouth opening at the tip.",
+      "at_min": "Mouth is a narrow slit inside the rim.",
+      "at_max": "Mouth is a round, wide opening inside the rim."
+    }
+  },
+  "closest": [
+    "muzzle"
+  ],
+  "differs": "The slender tube ends in a small terminal opening at the end of a narrow facial projection.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/heads.py:46 (seahorse_suction_snout)",
+  "limits": [
+    "Length changes the tube mainly in the three-quarter view; the front view changes little."
+  ]
+}

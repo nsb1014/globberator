@@ -142,7 +142,7 @@ LEGACY = [
          {"size": (0.4, 3.0, 1.0), "turns": (0.4, 1.3, 0.85), "thickness": (0.5, 2.0, 1.0), "drift": (0.0, 1.0, 0.4)}, horn_curl, mirror=True, hint={"u": 0.88, "theta": 60.0}),
     Part("horn_bull", "horn", "Bull / buffalo horn sweeping outward then curving up and forward.", ["bull", "bovine", "minotaur", "buffalo"],
          {"length": (0.3, 3.0, 1.0), "thickness": (0.5, 2.0, 1.0), "rise": (-0.5, 1.5, 0.8), "forward": (-1.0, 1.0, 0.4)}, horn_bull, mirror=True, hint={"u": 0.9, "theta": 40.0}),
-    Part("horn_antler", "horn", "Branching deer antler with forward tines.", ["deer", "moose", "elk", "forest"],
+    Part("horn_antler", "horn", "Deer antler: one curved beam with tines along its front edge.", ["deer", "moose", "elk", "forest"],
          {"size": (0.4, 3.0, 1.0), "tines": (0.2, 1.6, 1.0), "spread": (0.0, 1.0, 0.5)}, horn_antler, mirror=True, hint={"u": 0.9, "theta": 70.0}),
     Part("horn_rhino", "horn", "Thick single nose horn curving back (rhino, triceratops nose).", ["rhino", "dinosaur", "armored"],
          {"length": (0.3, 3.0, 1.0), "thickness": (0.5, 2.5, 1.0), "curve": (-1.0, 1.0, -0.5)}, horn_rhino, hint={"u": 0.97, "theta": 70.0}),

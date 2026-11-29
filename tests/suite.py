@@ -72,7 +72,7 @@ def test_recipes(t):
     rig = test_rigs.quadruped()
     decision = review.record(rig, True, "Inspected assembly")
     review.require(rig, decision)
-    rig["limbs"][0]["segments"][0][1] -= 0.1
+    rig["limbs"][0]["u"] -= 0.1          # family limbs rebuild their chain, so move the attachment
     try:
         review.require(rig, decision)
     except ValueError:
@@ -584,7 +584,11 @@ def _check_humanoid_gait(t, label, rig):
                 axis = (next_joint - hip).normalized()
                 bend = knee - hip - axis * (knee - hip).dot(axis)
                 least_forward = min(least_forward, bend.z)
-                lateral = max(lateral, abs(bend.x))
+                # Sideways knee bend is judged against the leg's own rest shape.
+                r_hip, r_knee, r_next = (Vector(p) for p in leg["rest_j"][:3])
+                r_axis = (r_next - r_hip).normalized()
+                rest_bend = r_knee - r_hip - r_axis * (r_knee - r_hip).dot(r_axis)
+                lateral = max(lateral, abs(bend.x - rest_bend.x))
                 if not leg["swinging"]:
                     worst_plant = max(worst_plant, (anim.posed_sole(leg) - leg["plant"]).length)
                 if end:
@@ -628,7 +632,7 @@ def test_humanoid_joins(t):
     from globberator import kit
     from globberator.animator import write_pose
 
-    source = test_rigs.humanoid(construction=None)
+    source = test_rigs.ball_hip_humanoid(construction=None)
     reset()
     fitted = builder.build(source, "final")
     skin = fitted["skin"]
@@ -749,9 +753,19 @@ def test_solid_assembly(t):
         reset()
         result = builder.build(rig(), "preview")
         meshes = (result["skin"], result["parts"])
-        t.check(all(len(v.groups) == 1 and abs(v.groups[0].weight - 1) < 1e-6
-                    for obj in meshes for v in obj.data.vertices),
-                f"{name} solid build assigns each vertex to one bone")
+        names = result["rig"]["names"]
+        limb_bones = [{names[b] for b in limb["bones"]} for limb in result["rig"]["limbs"] if limb.get("family")]
+
+        def blended_in_one_limb(obj, v):
+            groups = {obj.vertex_groups[g.group].name for g in v.groups if g.weight > 0}
+            return any(groups <= bones for bones in limb_bones)
+        single = [[len(v.groups) == 1 and abs(v.groups[0].weight - 1) < 1e-6 for v in obj.data.vertices]
+                  for obj in meshes]
+        t.check(all(single[0]) and all(flag or blended_in_one_limb(meshes[1], v)
+                                       for flag, v in zip(single[1], meshes[1].data.vertices)),
+                f"{name} solid build: body and parts follow one bone; library limbs blend only within themselves")
+        t.check(sum(not flag for flag in single[1]) < .4 * len(single[1]),
+                f"{name} solid build: library limbs blend only near their joints")
         anim = Animator(result["rig"])
         anim.play("walk")
         edges = [np.asarray([tuple(edge.vertices) for edge in obj.data.edges]) for obj in meshes]
@@ -764,11 +778,13 @@ def test_solid_assembly(t):
             write_pose(result["armature"], anim)
             dg = bpy.context.evaluated_depsgraph_get()
             dg.update()
-            for obj, a, base in zip(meshes, edges, lengths):
+            for obj, a, base, rigid in zip(meshes, edges, lengths, single):
                 points = np.asarray([tuple(v.co) for v in obj.evaluated_get(dg).data.vertices])
                 measured = np.linalg.norm(points[a[:, 0]] - points[a[:, 1]], axis=1)
-                error = max(error, float(np.max(np.abs(measured - base))))
-        t.check(error < 1e-5, f"{name} solid body and limb edges keep their length through walk ({error:.6f})")
+                keep = np.asarray(rigid)[a[:, 0]] & np.asarray(rigid)[a[:, 1]]
+                if keep.any():
+                    error = max(error, float(np.max(np.abs(measured - base)[keep])))
+        t.check(error < 1e-5, f"{name} solid edges away from limb joints keep their length through walk ({error:.6f})")
 
 
 def test_library_catalog_original(t):
@@ -790,6 +806,205 @@ def test_library_catalog_original(t):
         except ValueError as error:
             rejected = "external media" in str(error)
         t.check(rejected, "animation catalog rejects entries that cite external media")
+
+
+def _terrain_mesh(slope, bumps=0.0, *, vertical=False):
+    """A ground grid in Blender space: rises by `slope` along recipe +Z (Blender -Y)."""
+    mesh = bpy.data.meshes.new("test_terrain")
+    bm = bmesh.new()
+    n, grid = 40, {}
+    for i in range(n + 1):
+        for j in range(n + 1):
+            x, z = -3 + 6 * i / n, -3 + 15 * j / n
+            h = slope * max(z, 0.0) + bumps * math.sin(2.1 * x) * math.sin(1.7 * z)
+            grid[i, j] = bm.verts.new((x, h, z) if vertical else (x, -z, h))
+    for i in range(n):
+        for j in range(n):
+            bm.faces.new((grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1]))
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("test_terrain", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def _leg_pose_over(rig, clip, seconds=2.0):
+    """Worst leg pose of a clip after its gait has settled (as baked loops are recorded)."""
+    from globberator import leg_pose
+    from globberator.animator import TURNS
+    an = Animator(rig)
+    an.play(clip)
+    if clip not in TURNS:
+        an.advance_to(3 * an.cycle_length())
+    tracker = leg_pose.Tracker()
+    elapsed = 0.0
+    while elapsed < seconds and not (clip in TURNS and an.motion_done()):
+        an.step(1 / 30)
+        elapsed += 1 / 30
+        tracker.add(an)
+    return tracker.report()
+
+
+def test_leg_pose(t):
+    """Feet planted is not enough: legs must not splay, cross under the body or cross each other."""
+    from globberator import animator, baker, leg_pose
+    from globberator.animator import STRAFE_8, TURNS
+
+    clips = ["walk", "run", *[f"{b}_{d}" for b in ("walk", "run") for d in STRAFE_8],
+             "walk_turn_left", "run_turn_right", *TURNS]
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid),
+                        ("hexapod", lambda: test_rigs.legged(3)), ("winged_quadruped", test_rigs.winged_quadruped)):
+        reset()
+        result = builder.build(make(), "preview")
+        rig = result["rig"]
+        for clip in clips:
+            if not Animator(rig).can_play(clip):
+                continue
+            report = _leg_pose_over(rig, clip)
+            found = leg_pose.problems(report, f"{label} {clip}")
+            if clip in ("walk", "run"):
+                found += leg_pose.forward_problems(report, f"{label} {clip}")
+            t.check(not found, f"{label} {clip} keeps legs under the body {found or ''}")
+        if label == "quadruped":
+            for item in (baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)]),
+                         baker.bake_terrain(result["armature"], "walk", _slope_ground(), 3.0)):
+                found = leg_pose.problems(item["leg_pose"], item["clip"])
+                t.check(not found, f"{label} {item['clip']} keeps legs under the body {found or ''}")
+
+    # Control: with full-length sideways strides (the old behavior) the check must fail.
+    reset()
+    rig = builder.build(test_rigs.humanoid(), "preview")["rig"]
+    saved = animator.SIDESTEP, animator.STANCE_SHARE
+    animator.SIDESTEP, animator.STANCE_SHARE = 1.0, 1e9
+    try:
+        caught = leg_pose.problems(_leg_pose_over(rig, "walk_left"), "control")
+    finally:
+        animator.SIDESTEP, animator.STANCE_SHARE = saved
+    t.check(bool(caught), f"leg pose check catches long sideways strides {caught}")
+
+    # Control: knees that follow the authored bend direction (the old behavior) wander sideways.
+    reset()
+    rig = builder.build(test_rigs.quadruped(), "preview")["rig"]
+    saved = animator.SPRAWL_LIMIT
+    animator.SPRAWL_LIMIT = -1.0
+    try:
+        caught = leg_pose.forward_problems(_leg_pose_over(rig, "run"), "control")
+    finally:
+        animator.SPRAWL_LIMIT = saved
+    t.check(bool(caught), f"leg pose check catches knees wandering sideways {caught}")
+
+
+def _slope_ground():
+    from globberator.terrain import Terrain
+    return Terrain([_terrain_mesh(.15, .05)]).height
+
+
+def test_directional_motion(t):
+    from globberator import baker
+    from globberator.animator import DIRECTIONS, STRAFE_8, TURNS
+
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid)):
+        reset()
+        result = builder.build(make(), "preview")
+        rig = result["rig"]
+        for base in ("walk", "run"):
+            for direction in STRAFE_8:
+                name = f"{base}_{direction}"
+                an = Animator(rig)
+                an.play(name)
+                cycle = an.cycle_length()
+                an.advance_to(3 * cycle)            # baked loops start after the same warm-up
+                start, worst = an.world.o.copy(), 0.0
+                an.advance_to(5 * cycle)
+                travel = an.world.o - start
+                x, z = DIRECTIONS[direction]
+                for _ in range(20):
+                    an.step(cycle / 20)
+                    for leg in an.legs:
+                        if not leg["swinging"]:
+                            worst = max(worst, (an.posed_sole(leg) - leg["plant"]).length / leg["length"])
+                heading = (travel.x * x + travel.z * z) / max(travel.length, 1e-9)
+                t.check(heading > .99 and worst < .05, f"{label} {name} travels its direction with planted feet "
+                        f"(alignment {heading:.3f}, drift {worst:.3f})")
+        loops = baker.bake_variants(result["armature"], ["walk_left", "walk_turn_left", "run_turn_right"])
+        t.check(loops["walk_left"]["root_travel"]["samples"][-1][0] > 0,
+                f"{label} walk_left bakes travel toward the creature's left (+X)")
+        t.check(loops["walk_turn_left"]["root_travel"]["samples"][-1][3] > 0
+                and loops["run_turn_right"]["root_travel"]["samples"][-1][3] < 0,
+                f"{label} curving loops turn the right way")
+        for name in ("turn_left_90", "turn_right_180"):
+            turn = baker.bake_turn(result["armature"], name)
+            t.check(turn["finished"] and abs(turn["heading_error_degrees"]) < .5
+                    and math.hypot(turn["travel"][0], turn["travel"][2]) < .02
+                    and turn["max_stance_drift_leg_lengths"] < .05,
+                    f"{label} {name} turns {TURNS[name]:+.0f} degrees in place {turn}")
+        path = baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)])
+        t.check(path["finished"] and path["end_distance"] < .2 and path["max_stance_drift_leg_lengths"] < .05,
+                f"{label} path walk reaches the end with planted feet {path}")
+    reset()
+    legless = builder.build(test_rigs.legless(), "preview")
+    an = Animator(legless["rig"])
+    t.check(not an.can_play("walk_left") and not an.can_play("turn_left_90"),
+            "legless rigs do not offer directional or turning clips")
+    try:
+        baker.bake_turn(legless["armature"], "turn_left_90")
+        t.check(False, "turning a legless rig reports why")
+    except ValueError:
+        t.check(True, "turning a legless rig reports why")
+
+
+def test_terrain_and_reach(t):
+    from globberator import baker
+    from globberator.terrain import Terrain
+
+    reset()
+    result = builder.build(test_rigs.quadruped(), "preview")
+    rig = result["rig"]
+    plain, flat = Animator(rig), Animator(rig, ground=lambda x, z: 0.0)
+    plain.play("walk")
+    flat.play("walk")
+    for _ in range(45):
+        plain.step(1 / 30)
+        flat.step(1 / 30)
+    t.check(all((a.o - b.o).length < 1e-9 for a, b in zip(plain.G, flat.G)),
+            "flat terrain reproduces the default walk exactly")
+
+    ground = Terrain([_terrain_mesh(.15, .05)])
+    ground.require_start()
+    report = baker.bake_terrain(result["armature"], "walk", ground.height, 3.0)
+    climbed, travelled = report["travel"][1], report["travel"][2]
+    t.check(travelled > 1.0 and abs(climbed - .15 * travelled) < .25 * .15 * travelled + .05,
+            f"terrain walk climbs with the slope ({climbed:.3f} over {travelled:.3f})")
+    t.check(report["max_stance_drift_leg_lengths"] < .05 and report["max_sink_leg_lengths"] < .01
+            and report["min_swing_lift"] > 0 and not ground.misses,
+            f"terrain walk keeps planted feet on the ground {report}")
+    action = next(track.strips[0].action for track in result["armature"].animation_data.nla_tracks
+                  if track.name == "walk_terrain")
+    root = rig["names"][0]
+    spans = [max(k.co.y for k in c.keyframe_points) - min(k.co.y for k in c.keyframe_points)
+             for c in (action.layers[0].strips[0].channelbags[0].fcurves if action.layers else action.fcurves)
+             if c.data_path == f'pose.bones["{root}"].location']
+    t.check(spans and max(spans) > .5 * travelled, "terrain clip carries root motion on the root bone")
+    vertical = Terrain([_terrain_mesh(.15, vertical=True)])
+    try:
+        vertical.require_start()
+        t.check(False, "a terrain mesh on its side is rejected")
+    except ValueError:
+        t.check(True, "a terrain mesh on its side is rejected")
+
+    try:
+        baker.bake_reach(result["armature"], (0, 1, 1))
+        t.check(False, "reach without arms reports the missing arm")
+    except ValueError as error:
+        t.check("no arms" in str(error), "reach without arms reports the missing arm")
+
+    reset()
+    result = builder.build(test_rigs.humanoid(), "preview")
+    near = baker.bake_reach(result["armature"], (-.3, 1.5, .35))
+    t.check(near["within_reach"] and near["closest_distance"] < 1e-3 and near["side"] < 0,
+            f"reach target is met by the nearer arm {near}")
+    far = baker.bake_reach(result["armature"], (0, 1.3, 3.0), name="reach_far")
+    t.check(not far["within_reach"] and far["closest_distance"] > .5, f"out-of-reach target is reported {far}")
 
 
 def test_library_motion(t):
@@ -839,6 +1054,49 @@ def test_library_motion(t):
                 and "rig_fit" not in report["checks"]["walk"],
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")
 
+def test_leg_outline(t):
+    """What the legs look like, not just where the joints are: slices of the skinned leg
+    surface, by height along each leg, must stay inside their rest outline."""
+    from globberator import baker, leg_pose
+    from globberator.animator import TURNS, write_pose
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid),
+                        ("winged_biped", test_rigs.winged_biped)):
+        reset()
+        result = builder.build(make(), "preview")
+        arm, rig = result["armature"], result["rig"]
+        meshes = baker.skinned_meshes(arm)
+        owners = baker.skin_owners(meshes, rig["names"])
+        for bone in arm.pose.bones:
+            bone.matrix_basis.identity()
+        bpy.context.view_layer.update()
+        rest = baker.skin_points(meshes)
+        for clip in ("walk", "run", "walk_left", "turn_left_90"):
+            anim = Animator(rig)
+            outline = leg_pose.Outline(anim, rest, owners)
+            anim.play(clip)
+            if clip not in TURNS:
+                anim.advance_to(3 * anim.cycle_length())
+            for _ in range(24):
+                anim.step(1 / 12)
+                write_pose(arm, anim)
+                bpy.context.view_layer.update()
+                outline.add(anim, baker.skin_points(meshes))
+            found = leg_pose.outline_problems(outline.report(), f"{label} {clip}")
+            t.check(not found, f"{label} {clip} leg surface stays inside its rest outline {found or ''}")
+
+
+def test_part_files(t):
+    from globberator import part_info
+    problems = part_info.check()
+    t.check(not problems, f"every part has a current, fully written file in globberator/data/parts "
+                          f"({len(problems)} problems: {problems[:5]})")
+    aliased = sorted(p.id for p in catalog.PARTS if catalog.metadata(p)["function"] in catalog.FUNCTION_ALIASES)
+    t.check(not aliased, f"part functions use the canonical names that search filters match {aliased}")
+    info = catalog.describe_part(catalog.get("leg_plantigrade"))
+    t.check(info.get("purpose") and info["params"]["knee_bend_deg"].get("changes"),
+            "pf.py describe shows a part's purpose and what each control changes")
+
+
 def run(fast=False):
     t = T()
     t0 = time.time()
@@ -859,6 +1117,11 @@ def run(fast=False):
     test_build_and_export(t)
     test_library_catalog_original(t)
     test_library_motion(t)
+    test_terrain_and_reach(t)
+    test_directional_motion(t)
+    test_leg_pose(t)
+    test_leg_outline(t)
+    test_part_files(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

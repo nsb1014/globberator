@@ -75,6 +75,8 @@ python3 pf.py animate RECIPE --review REVIEW.json --clip walk --path path.json -
 
 Planted feet aren't enough. A foot can stay put while its leg sprawls sideways, crosses under the body, or crosses its partner. Sideways travel and turning therefore take shorter, quicker steps, as animals do when they sidestep.
 
+Limbs swing fore and aft. A multi-jointed leg keeps each knee at its rest sideways offset from the hip while the foot moves, so knees don't bow outward as the leg bends. Hoofed legs bend in a fore-aft plane by construction. Widely sprawling legs, such as an arthropod's, which reach more than 0.35 leg lengths sideways, keep their natural sweep around the hip. Upright bodies shift the pelvis only slightly over the supporting foot.
+
 Every extra clip's report carries `leg_pose` figures, in leg lengths, compared with the leg's rest stance:
 
 | Figure | Limit | Meaning |
@@ -82,6 +84,7 @@ Every extra clip's report carries `leg_pose` figures, in leg lengths, compared w
 | `max_splay_out_leg_lengths`, `max_splay_in_leg_lengths` | 0.25 | How far a foot moves outward or inward from its hip beyond its rest offset |
 | `min_midline_clearance_leg_lengths` | 0.08 | How close a foot comes to the body's midline; below 0 means it crossed under |
 | `min_pair_gap_leg_lengths` | 0.20 | How close a left foot comes to its right partner; below 0 means they crossed |
+| `max_sideways_sway_leg_lengths` | 0.12 in straight walks and runs | How far any knee, hock or foot wanders sideways relative to its hip over the clip. Sideways and turning clips move feet sideways by design, so the limit doesn't apply to them. |
 | `max_knee_bow_leg_lengths` | Report only | How far a knee bows sideways out of the leg's line |
 
 The build adds a `leg pose:` warning when a limit is crossed. The checks live in `globberator/leg_pose.py`, and the test suite applies them to every locomotion clip on the test rigs.

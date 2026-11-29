@@ -10,15 +10,17 @@ rest pose in the creature frame (+X is the creature's left), normalized by leg l
 MAX_SPLAY = .25           # foot further outward or inward from its hip than at rest
 MIN_MIDLINE = .08         # foot must stay on its own side of the body
 MIN_PAIR_GAP = .20        # a left foot must stay left of its right partner
+MAX_FORWARD_SWAY = .12    # in straight walks and runs, how far any knee, hock or foot may
+                          # wander sideways relative to its hip over the clip
 
 
 def joints(anim, leg):
-    """Posed joint positions of a leg chain, hip first, in the creature frame."""
+    """Posed joint positions of a leg chain, hip first and ankle last, in the creature frame.
+
+    Each joint is the head of its bone; the last bone carries the foot from the ankle.
+    """
     rest = anim.rest
-    points = [anim.G[bone] @ (leg["rest_j"][k] - rest[bone]) for k, bone in enumerate(leg["bones"])]
-    last = leg["bones"][-1]
-    points.append(anim.G[last] @ (leg["rest_j"][-1] - rest[last]))
-    return points
+    return [anim.G[bone] @ (leg["rest_j"][k] - rest[bone]) for k, bone in enumerate(leg["bones"])]
 
 
 def _knee_bow(points, side, length):
@@ -73,10 +75,20 @@ class Tracker:
         self.splay_out = self.splay_in = self.knee_bow = 0.0
         self.midline = self.pair_gap = float("inf")
         self.frames = 0
+        self._sideways = {}       # (leg uid, side, joint) -> (min, max, leg length)
 
     def add(self, anim):
         samples = sample(anim)
         self.frames += 1
+        for leg in anim.legs:
+            if not leg["side"]:
+                continue
+            points = joints(anim, leg)
+            for k, point in enumerate(points[1:], 1):
+                key = (leg["l"]["uid"], leg["side"], k)
+                x = (point.x - points[0].x) * leg["side"]
+                low, high, _ = self._sideways.get(key, (x, x, leg["length"]))
+                self._sideways[key] = (min(low, x), max(high, x), leg["length"])
         for item in samples:
             self.splay_out = max(self.splay_out, item["splay"])
             self.splay_in = max(self.splay_in, -item["splay"])
@@ -91,7 +103,10 @@ class Tracker:
                 "max_splay_in_leg_lengths": round(self.splay_in, 4),
                 "max_knee_bow_leg_lengths": round(self.knee_bow, 4),
                 "min_midline_clearance_leg_lengths": finite(self.midline),
-                "min_pair_gap_leg_lengths": finite(self.pair_gap)}
+                "min_pair_gap_leg_lengths": finite(self.pair_gap),
+                "max_sideways_sway_leg_lengths": round(max(
+                    ((high - low) / max(length, 1e-6) for low, high, length in self._sideways.values()),
+                    default=0.0), 4)}
 
 
 def problems(report, clip):
@@ -107,3 +122,11 @@ def problems(report, clip):
     if gap is not None and gap < MIN_PAIR_GAP:
         found.append(f"{clip}: paired feet close to {gap:.2f} leg lengths or cross (limit {MIN_PAIR_GAP})")
     return found
+
+
+def forward_problems(report, clip):
+    """Warnings for a straight walk or run whose limbs wander sideways instead of swinging fore and aft."""
+    sway = report["max_sideways_sway_leg_lengths"]
+    if sway > MAX_FORWARD_SWAY:
+        return [f"{clip}: a knee, hock or foot sways {sway:.2f} leg lengths sideways (limit {MAX_FORWARD_SWAY})"]
+    return []

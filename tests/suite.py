@@ -846,6 +846,8 @@ def test_leg_pose(t):
                 continue
             report = _leg_pose_over(rig, clip)
             found = leg_pose.problems(report, f"{label} {clip}")
+            if clip in ("walk", "run"):
+                found += leg_pose.forward_problems(report, f"{label} {clip}")
             t.check(not found, f"{label} {clip} keeps legs under the body {found or ''}")
         if label == "quadruped":
             for item in (baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)]),
@@ -863,6 +865,17 @@ def test_leg_pose(t):
     finally:
         animator.SIDESTEP = saved
     t.check(bool(caught), f"leg pose check catches long sideways strides {caught}")
+
+    # Control: knees that follow the authored bend direction (the old behavior) wander sideways.
+    reset()
+    rig = builder.build(test_rigs.quadruped(), "preview")["rig"]
+    saved = animator.SPRAWL_LIMIT
+    animator.SPRAWL_LIMIT = -1.0
+    try:
+        caught = leg_pose.forward_problems(_leg_pose_over(rig, "run"), "control")
+    finally:
+        animator.SPRAWL_LIMIT = saved
+    t.check(bool(caught), f"leg pose check catches knees wandering sideways {caught}")
 
 
 def _slope_ground():

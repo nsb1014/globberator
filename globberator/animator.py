@@ -102,6 +102,7 @@ TURNS = {"turn_left_90": 90.0, "turn_right_90": -90.0, "turn_left_180": 180.0, "
 CURVE_RATE = {"walk": .6, "run": .9}     # radians per second for walk_turn_* and run_turn_*
 TURN_RATE = 1.6                          # peak turn-in-place rate, radians per second
 PATH_TURN_RATE = 1.2
+SPRAWL_LIMIT = .35  # legs reaching further sideways than this (in leg lengths) sprawl like an arthropod's
 SIDESTEP = 3.0      # sideways and turning foot travel counts triple when choosing step rate
 SIDESTEP_CAP = 3.2  # quick short steps may reach this multiple of the natural step rate
 
@@ -1032,8 +1033,9 @@ class Animator:
                 else:
                     off.y += -0.035 * self.leg_len * (1.0 - abs(sf - 0.5) * 2.0) * (1.6 if self.profile == "run" else 1.0)
             if len(legs) == 2:
-                off.x += lateral * 0.06 * self.leg_len
-                roll += lateral * 0.04
+                # A modest shift of the pelvis over the supporting foot.
+                off.x += lateral * 0.035 * self.leg_len
+                roll += lateral * 0.025
             lean = .018 if self.hoofed_biped and self.profile == "walk" else .05
             pace = lean * clamp(self.speed / max(self.walk_speed, 0.01), -1.0, 2.0)
             pitch += pace * self.move_dir.z
@@ -1257,7 +1259,7 @@ class Animator:
             swing = math.sin(math.pi * st["swing_t"]) if st["swinging"] else 0.0
             if self.profile == "walk":
                 swing = smooth(swing)
-            j = self._hoofed_chain(root, target, j[-1] - root, gp.b @ BACKV, lens, swing)
+            j = self._hoofed_chain(root, target, j[-1] - root, gp.b @ BACKV, lens, swing)   # already bends fore and aft
         elif len(lens) == 1:
             d = target - root
             j[1] = root + (d if d.length_squared > 1e-10 else j[1] - root).normalized() * lens[0]
@@ -1284,16 +1286,7 @@ class Animator:
                     j[k] = j[k - 1] + (j[k] - j[k - 1]).normalized() * lens[k - 1]
                 if (j[-1] - target).length < 0.001:
                     break
-            for k in range(1, n - 1):
-                rest_axis = (rj[k + 1] - rj[k - 1]).normalized()
-                rest_bend = rj[k] - rj[k - 1]
-                authored = gp.b @ (rest_bend - rest_axis * rest_bend.dot(rest_axis))
-                chord = (j[k + 1] - j[k - 1]).normalized()
-                offset = j[k] - j[k - 1]
-                radial = offset - chord * offset.dot(chord)
-                pole = authored - chord * authored.dot(chord)
-                if chord.length_squared > 1e-10 and radial.dot(pole) < -1e-10:
-                    j[k] = j[k - 1] + chord * offset.dot(chord) + pole.normalized() * radial.length
+            self._settle_joints(st, gp, root, j, is_leg)
         for k, limits in enumerate(st["l"].get("bend_limits", ()), 1):
             if limits is None:
                 continue
@@ -1320,6 +1313,55 @@ class Animator:
         for jw in st["jaws"]:
             r = F @ rot(jw["axis"], math.radians(jw["angle"]) * open_) @ F.inverted_safe()
             self._set(jw["bone"], self._carry(jw["bone"], r))
+
+    def _settle_joints(self, st, gp, root, j, is_leg):
+        """Place each inner joint between its neighbours on the authored bend side.
+
+        Legs keep their knees at the rest sideways offset (see _leg_joint) and repeat
+        the pass so joints placed later don't leave earlier ones off their plane.
+        Other chains only correct a joint that flipped to the wrong side.
+        """
+        rj, n = st["rest_j"], len(j)
+        for k in [*range(1, n - 1)] * (4 if is_leg else 1):
+            rest_axis = (rj[k + 1] - rj[k - 1]).normalized()
+            rest_bend = rj[k] - rj[k - 1]
+            authored = gp.b @ (rest_bend - rest_axis * rest_bend.dot(rest_axis))
+            chord = (j[k + 1] - j[k - 1]).normalized()
+            offset = j[k] - j[k - 1]
+            radial = offset - chord * offset.dot(chord)
+            pole = authored - chord * authored.dot(chord)
+            if chord.length_squared <= 1e-10 or pole.length_squared <= 1e-12:
+                continue
+            if is_leg:
+                j[k] = self._leg_joint(st, gp, root, j[k - 1], chord, offset.dot(chord), radial.length,
+                                       pole.normalized(), rj[k] - rj[0])
+            elif radial.dot(pole) < -1e-10:
+                j[k] = j[k - 1] + chord * offset.dot(chord) + pole.normalized() * radial.length
+
+    def _leg_joint(self, st, gp, root, previous, chord, along, radius, pole, rest_offset):
+        """Place an inner leg joint so the leg swings fore and aft without its knee wandering sideways.
+
+        The joint can sit anywhere on the circle that keeps both neighbouring segment
+        lengths. Ordinary legs take the point on that circle at the joint's rest
+        sideways offset from the hip, on the authored bend side. Sprawling legs, whose
+        knees naturally sweep around the hip, take the authored bend direction.
+        """
+        center = previous + chord * along
+        side = st["side"] or 1.0
+        sprawl = (st["rest_j"][-1] - st["rest_j"][0]).x * side / max(st["length"], 1e-6)
+        if sprawl > SPRAWL_LIMIT:
+            return center + pole * radius
+        across = gp.b @ RIGHTV
+        other = chord.cross(pole)
+        a, b = pole.dot(across), other.dot(across)
+        reach = math.hypot(a, b) * radius
+        want = rest_offset.x - (center - root).dot(across)
+        if reach < 1e-9:
+            return center + pole * radius
+        # When the rest offset is out of reach, the closest point on the circle is used.
+        base, spread = math.atan2(b, a), math.acos(clamp(want / reach, -1.0, 1.0))
+        angle = min((base + spread, base - spread), key=lambda t: abs(math.atan2(math.sin(t), math.cos(t))))
+        return center + (pole * math.cos(angle) + other * math.sin(angle)) * radius
 
     def _pose_part(self, p, moving, idle_w):
         b, F, Fi = p["bone"], p["_F"], p["_Fi"]

@@ -1,6 +1,6 @@
 {
   "id": "bat_tail_membrane",
-  "purpose": "",
+  "purpose": "A thin flat membrane spanning the tail region between splayed hindlimbs, for a bat tail sheet. Use it as a single flat sheet with no internal structure.",
   "category": "tail",
   "summary": "Triangular uropatagium between the splayed hindlimbs.",
   "search_terms": "bat triangular tail membrane uropatagium",
@@ -21,9 +21,9 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the membrane uniformly.",
+      "at_min": "Small, thin sheet.",
+      "at_max": "Large sheet, wider and longer across the view."
     }
   },
   "fit": {
@@ -40,5 +40,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/pilots.py:148 (bat_tail_membrane)",
-  "limits": []
+  "limits": [
+    "The outline reads as a leaf-like wedge, wider on one side, rather than a clean triangle.",
+    "The sheet is very thin, so from the front it reads as a flat lens."
+  ]
 }

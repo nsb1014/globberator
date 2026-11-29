@@ -1,6 +1,6 @@
 {
   "id": "lateral_abdominal_display_flaps",
-  "purpose": "",
+  "purpose": "Paired thin flaps that spread from a raised abdominal plate into a broad display fan. Pick it over frill, tail_feather_fan or reptile_rib_patagium when the display is two side flaps on a central plate.",
   "category": "aesthetics",
   "summary": "Paired thin flaps wrap a raised abdominal display plate.",
   "search_terms": "lateral abdominal display flaps",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the central plate and both flaps together.",
+      "at_min": "Small plate with two narrow flaps, a compact shape.",
+      "at_max": "Large plate with broad flaps that fill much of the frame."
     },
     "spread": {
       "min": 0.0,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Fans the two side flaps out from the central plate, or folds them back against its sides.",
+      "at_min": "Flaps folded against the sides of the plate; only thin edges show outside it.",
+      "at_max": "No visible change from the default; the flaps stand out to each side in a broad fan."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1005 (lateral_abdominal_display_flaps)",
-  "limits": []
+  "limits": [
+    "At spread 0 the flaps lie against the plate sides and show only as thin edges.",
+    "The spread maximum equals the default, so the upper end adds no visible change."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "sabellid_radiolar_crown",
-  "purpose": "",
+  "purpose": "A feeding crown of two unequal fan-shaped lobes of curved, pinnulated filaments on a worm body. Use it when the crown should be two separate fans, not a ring around the mouth as in tentacle_fringe.",
   "category": "feeding",
   "summary": "Paired fan-worm lobes with pinnulated and spirally arranged radioles.",
   "search_terms": "two unequal lobes of curved, pinnulated radioles",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole crown uniformly.",
+      "at_min": "A small, short crown, about 0.6 of the default size.",
+      "at_max": "A tall, wide crown, about 1.6 times the default size."
     },
     "spread": {
       "min": 0.71,
       "max": 1.12,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens or narrows the fan of filaments across the top of the crown.",
+      "at_min": "The top of the fan is narrower and the filaments are drawn in toward the body.",
+      "at_max": "The top of the fan is wider and the filaments splay further outward."
     }
   },
   "closest": [
@@ -51,6 +51,9 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
-  "limits": []
+  "source": "globberator/parts/regional/invertebrates.py:497 (sabellid_radiolar_crown)",
+  "limits": [
+    "In the default renders the two unequal lobes read as one splayed fan.",
+    "The filaments are very thin; at the smallest size they are hard to make out."
+  ]
 }

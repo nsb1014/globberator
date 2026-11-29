@@ -1,6 +1,6 @@
 {
   "id": "bifid_proboscis_gutter",
-  "purpose": "",
+  "purpose": "A flat ribbon-like proboscis that forks into two broad distal lobes, with a collecting gutter along its length. Pick it over tongue, mouth_trunk or oral_arms when a forked, grooved feeding ribbon is needed.",
   "category": "feeding",
   "summary": "Spoon-worm proboscis with a forked distal ribbon and surface particle grooves.",
   "search_terms": "forked ribbon with marginal feeding grooves",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole proboscis uniformly.",
+      "at_min": "Small forked ribbon.",
+      "at_max": "Large forked ribbon with longer lobes."
     },
     "splay": {
       "min": 0.7,
       "max": 1.32,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the two distal lobes spread apart.",
+      "at_min": "The two lobes sit closer together, near the midline.",
+      "at_max": "The two lobes spread wider apart, giving a broader fork."
     }
   },
   "closest": [
@@ -53,6 +53,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
-  "limits": []
+  "source": "globberator/parts/regional/invertebrates.py:909 (bifid_proboscis_gutter)",
+  "limits": [
+    "The surface gutter grooves are too fine to see at render scale."
+  ]
 }

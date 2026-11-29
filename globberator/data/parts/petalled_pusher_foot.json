@@ -1,6 +1,6 @@
 {
   "id": "petalled_pusher_foot",
-  "purpose": "",
+  "purpose": "A pushing foot with four paddle-like flaps around its tip. Pick it for a leg foot that spreads flaps for contact area; use leg_arthropod for a plain jointed leg, or claws for a grasping tip.",
   "category": "locomotion",
   "summary": "Four deployable processes frame the tip of a horseshoe crab pushing leg.",
   "search_terms": "petalled pusher foot",
@@ -21,25 +21,25 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole foot, leg segment and flaps together.",
+      "at_min": "A small foot, about half the default width.",
+      "at_max": "A large foot, about 1.8 times the default width."
     },
     "splay": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.4,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the four flaps outward from the pushing segment, fanning them around it.",
+      "at_min": "The flaps fold back close alongside the segment, leaving a narrow profile.",
+      "at_max": "The flaps spread wide and stand out from the segment, forming a broad four-blade fan."
     },
     "tip": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Code tilts the claw at the end of the pushing segment; the renders show no change.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1576 (petalled_pusher_foot)",
-  "limits": []
+  "limits": [
+    "tip has no visible effect in the default pose."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "folding_pleonal_apron",
-  "purpose": "",
+  "purpose": "A broad segmented plate that hinges from beneath the body and wraps the sternum. Pick it over the closest parts carapace, plate or tail_segmented when the plate must fold up from the underside.",
   "category": "aesthetics",
   "summary": "A broad female crab pleon hinges up beneath the sternum.",
   "search_terms": "folding pleonal apron",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole plate uniformly.",
+      "at_min": "Small plate with narrow segment bands.",
+      "at_max": "Large, broad plate with wide segment bands."
     },
     "open": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the plate outward and upward from its posterior hinge.",
+      "at_min": "Plate lies flat under the body with its segment seams close together.",
+      "at_max": "Plate swung up into a tall, tapered shield with a rounded top and a pointed lower end, its segments shown as bands."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:828 (folding_pleonal_apron)",
-  "limits": []
+  "limits": [
+    "Open 0 and the default look identical; the plate starts flat beneath the body.",
+    "The open plate is much taller than the closed one, so it changes the silhouette."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "fossorial_tibial_shovel",
-  "purpose": "",
+  "purpose": "A broad toothed tibial shovel on a small articulated tarsus. Pick it over the closest parts leg_arthropod or claws for a digging leg with a rigid, toothed soil-contact edge.",
   "category": "locomotion",
   "summary": "A four-tooth tibial shovel articulates beside an inset tarsus.",
   "search_terms": "fossorial tibial shovel",
@@ -21,25 +21,25 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole shovel and tarsus uniformly.",
+      "at_min": "Small toothed blade with a tiny tarsus.",
+      "at_max": "Large toothed blade with a longer tarsus."
     },
     "pitch": {
       "min": -32.0,
       "max": 32.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Rotates the toothed blade about its long axis, changing the angle of the tooth row.",
+      "at_min": "Blade rotated one way, with the teeth angled upward in the three-quarter view.",
+      "at_max": "Blade rotated the other way, with the teeth angled downward."
     },
     "tarsus": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.65,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the small articulated tarsus extends from the blade.",
+      "at_min": "Tarsus extends long and angled out from the lower edge of the blade.",
+      "at_max": "Tarsus folds short and tight under the blade."
     }
   },
   "closest": [
@@ -61,5 +61,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:547 (fossorial_tibial_shovel)",
-  "limits": []
+  "limits": [
+    "The tarsus control changes only the small foot; the toothed blade keeps the same shape."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "chiton_pedal_sole",
-  "purpose": "",
+  "purpose": "A broad, flat, continuous ventral foot with rounded ends and no toes, for creeping on a surface. Pick it over foot_webbed_long when a single sole with no digits is needed.",
   "category": "locomotion",
   "summary": "Broad continuous ventral foot with rounded toe and heel margins.",
   "search_terms": "chiton pedal sole",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the sole uniformly.",
+      "at_min": "Small, short oval sole.",
+      "at_max": "Large, long oval sole, thicker and wider."
     },
     "width": {
       "min": 0.76,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how broad the sole is across its length.",
+      "at_min": "Narrower oval, slimmer in the front view.",
+      "at_max": "Broader oval, wider in the front view."
     }
   },
   "closest": [
@@ -52,5 +52,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:397 (chiton_pedal_sole)",
-  "limits": []
+  "limits": [
+    "The width change is modest; the sole stays a flat oval at both ends."
+  ]
 }

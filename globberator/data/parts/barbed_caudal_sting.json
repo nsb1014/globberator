@@ -1,6 +1,6 @@
 {
   "id": "barbed_caudal_sting",
-  "purpose": "A flat, serrated spine lying along the top of the tail on a buried seat. Use it for a stingray-style dorsal spine. Use stinger for a terminal, tapering sting instead. The closest parts are stinger and tail_flexible.",
+  "purpose": "",
   "category": "aesthetics",
   "summary": "Dorsal stingray tail seat and flat spine with rounded recurved edge relief.",
   "search_terms": "barbed caudal sting",
@@ -21,9 +21,9 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "Scales the whole spine, blade and seat together.",
-      "at_min": "A small spine at 0.6 of the default size.",
-      "at_max": "A long spine at 1.6 times the default size, with clear serrations along its upper edge."
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
     }
   },
   "closest": [
@@ -45,8 +45,5 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1765 (barbed_caudal_sting)",
-  "limits": [
-    "From the front the blade reads as a low, flat shape and is hard to see.",
-    "The serrations are small bumps along the upper edge and are hard to see at size 0.6."
-  ]
+  "limits": []
 }

@@ -1,6 +1,6 @@
 {
   "id": "paired_dorsal_nasal_tubes",
-  "purpose": "A raised dorsal housing with two forward-facing nasal tubes side by side on top of the snout. Pick it over nostril_slit, beak_hooked or siphon when the nostrils should be two raised tubes on one housing.",
+  "purpose": "",
   "category": "sensory",
   "summary": "Raised nasal housing with paired forward-facing duct entrances.",
   "search_terms": "paired tubes across dorsal bill saddle",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "Overall scale of the housing and tubes; the shape stays the same.",
-      "at_min": "Small housing and tubes, same shape.",
-      "at_max": "Large housing and tubes, same shape."
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
     },
     "length": {
       "min": 0.76,
       "max": 1.25,
       "default": 1.0,
-      "changes": "Front-to-back length of the housing and tubes.",
-      "at_min": "Shorter housing and tubes.",
-      "at_max": "Longer housing and tubes that extend farther back."
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
     },
     "openness": {
       "min": 0.66,
       "max": 1.18,
       "default": 1.0,
-      "changes": "Size of the two duct openings.",
-      "at_min": "Duct openings are smaller, with narrow bores.",
-      "at_max": "Duct openings are wider, with larger bores."
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
     }
   },
   "closest": [
@@ -62,8 +62,5 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:690 (paired_dorsal_nasal_tubes)",
-  "limits": [
-    "length changes the housing front to back; from the front the two tubes look nearly the same.",
-    "openness changes the duct openings only; the housing outline stays the same."
-  ]
+  "limits": []
 }

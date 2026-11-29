@@ -1,6 +1,6 @@
 {
   "id": "plate",
-  "purpose": "",
+  "purpose": "A single upright armour plate standing from the body surface. Pick it for one raised plate, usually placed in a row along the back.",
   "category": "detail",
   "summary": "Upright armor plate (stegosaurus back plates).",
   "search_terms": "plate",
@@ -20,25 +20,25 @@
       "min": 0.3,
       "max": 3.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises or lowers the plate, changing its length from base to tip.",
+      "at_min": "A short, stubby oval that sits close to the surface.",
+      "at_max": "A very tall, narrow blade standing well off the surface."
     },
     "width": {
       "min": 0.3,
       "max": 2.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the breadth of the plate across its face.",
+      "at_min": "A narrow, thin plate with a sharp edge.",
+      "at_max": "A broad plate whose face tilts across the view in the three-quarter render."
     },
     "lean": {
       "min": -1.0,
       "max": 1.0,
       "default": -0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts the tip sideways, tilting the top of the plate off its base.",
+      "at_min": "The tip is pulled to one side, so the plate looks sharply tilted.",
+      "at_max": "The tip is pulled to the other side, so the plate looks tilted the opposite way."
     }
   },
   "fit": {
@@ -55,5 +55,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/body.py:15 (plate)",
-  "limits": []
+  "limits": [
+    "At height 3 the plate is a very tall, thin spike.",
+    "At width 2.5 the plate becomes a broad, slanted face that reads as flat rather than upright."
+  ]
 }

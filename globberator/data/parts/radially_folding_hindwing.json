@@ -1,6 +1,6 @@
 {
   "id": "radially_folding_hindwing",
-  "purpose": "",
+  "purpose": "A paired, ribbed fan-shaped hindwing that can be folded into a short package. Pick it for a flying wing that folds up behind its root; use wing_membrane_insect for a plain membrane wing.",
   "category": "locomotion",
   "summary": "An earwig hindwing fan folds across its radial ribs and a transverse crease.",
   "search_terms": "radially folding hindwing",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fan and its root together.",
+      "at_min": "A small fan, about half the default span.",
+      "at_max": "A large fan, about 1.8 times the default span."
     },
     "fold": {
       "min": 0.0,
       "max": 0.93,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Closes the radial fan across its ribs and transverse crease, bringing the wing tips in toward the root.",
+      "at_min": "The fan lies spread flat, with the ribs fanning out from the root.",
+      "at_max": "The fan folds into a short, upright package standing above the root."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1333 (radially_folding_hindwing)",
-  "limits": []
+  "limits": [
+    "At fold 0.93 the fan collapses into a narrow upright package, so the wing no longer spreads."
+  ]
 }

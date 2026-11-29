@@ -1,6 +1,6 @@
 {
   "id": "eversible_ventral_tube_pair",
-  "purpose": "",
+  "purpose": "A short ventral base with two soft recurved vesicles that reach out to a contact surface. Pick it for a belly-mounted pair of reaching soft tips, instead of the closest parts suckers, ambulacral_tube_feet or siphon.",
   "category": "manipulation",
   "summary": "Two recurved soft vesicles deploy from one ventral tube.",
   "search_terms": "eversible ventral tube pair",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the base and both vesicles uniformly.",
+      "at_min": "Small short base with two small hooked tips.",
+      "at_max": "Large base with long recurved vesicles."
     },
     "reach": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.85,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the two vesicles extend from the base.",
+      "at_min": "No vesicles visible; only the short cylindrical base remains.",
+      "at_max": "Vesicles fully extended and curving outward, slightly longer than at the default."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1646 (eversible_ventral_tube_pair)",
-  "limits": []
+  "limits": [
+    "Reach 0 hides both vesicles inside the base, leaving only the short cylinder.",
+    "Reach above the default extends the vesicles only slightly."
+  ]
 }

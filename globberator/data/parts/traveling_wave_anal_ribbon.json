@@ -1,6 +1,6 @@
 {
   "id": "traveling_wave_anal_ribbon",
-  "purpose": "",
+  "purpose": "Pick for a long ventral ribbon with a fixed base that sways from side to side. Compare fin_median and salamander_axial_fin.",
   "category": "locomotion",
   "summary": "Ventral ray ribbon with a fixed insertion and phase-driven lateral undulation.",
   "search_terms": "traveling wave anal ribbon",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole ribbon uniformly.",
+      "at_min": "Small, about 0.6 times the default size.",
+      "at_max": "Large, about 1.6 times the default size."
     },
     "amplitude": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.7,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the ribbon swings sideways along its length.",
+      "at_min": "Straight blade with no wave.",
+      "at_max": "Strongly waved ribbon with a deeper notch near its base."
     },
     "phase": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.15,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts where the wave sits along the ribbon.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -61,5 +61,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:705 (traveling_wave_anal_ribbon)",
-  "limits": []
+  "limits": [
+    "phase has no visible effect in the still render; it only moves the wave along the ribbon.",
+    "At amplitude 0 the ribbon is a straight blade that is almost edge-on from the front."
+  ]
 }

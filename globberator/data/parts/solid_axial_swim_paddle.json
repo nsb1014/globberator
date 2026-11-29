@@ -1,6 +1,6 @@
 {
   "id": "solid_axial_swim_paddle",
-  "purpose": "",
+  "purpose": "A one-piece, laterally flattened tail that is round at the root and broadens into a paddle. Use it when the paddle is part of a solid tail; use salamander_axial_fin when the paddle is a separate membrane.",
   "category": "locomotion",
   "summary": "One continuous sea snake tail with a round root and flattened axial paddle.",
   "search_terms": "solid axial swim paddle",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tail uniformly.",
+      "at_min": "A small tail, about 0.6 of the default size.",
+      "at_max": "A thick, long tail, about 1.6 times the default size."
     },
     "bend": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.12,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the tail sideways from its root, swinging the flattened paddle to one side.",
+      "at_min": "The tail curls up and back in a tight curl, with the paddle turned edge-on.",
+      "at_max": "The tail sweeps out to the other side as a long, flat paddle."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1266 (solid_axial_swim_paddle)",
-  "limits": []
+  "limits": [
+    "The paddle is one solid body; its flanks do not separate into fins.",
+    "At the minimum bend the tail curls tightly and the paddle is seen nearly edge-on from the front."
+  ]
 }

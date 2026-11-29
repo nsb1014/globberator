@@ -1,6 +1,6 @@
 {
   "id": "surface_float_sail",
-  "purpose": "",
+  "purpose": "Pick for an elongated buoyant sac with a continuous raised sail along its top. Compare crest_dorsal, bell_radial and wing_membrane_insect.",
   "category": "locomotion",
   "summary": "A man o' war float with an elongated buoyant envelope and integrated crest.",
   "search_terms": "elongated buoyant envelope with a longitudinal dorsal sail",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole float uniformly.",
+      "at_min": "Small, about 0.65 times the default size.",
+      "at_max": "Large, about 1.5 times the default size."
     },
     "rise": {
       "min": 0.5,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises the sail crest above the float.",
+      "at_min": "Low, short crest with shallow notches along its top.",
+      "at_max": "Tall, pointed crest standing well above the float."
     },
     "lean": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.35,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts the crest sideways so its tip tilts to one side.",
+      "at_min": "Crest tip leans to the left in the front view.",
+      "at_max": "Crest tip leans to the right in the front view."
     }
   },
   "closest": [
@@ -61,6 +61,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
-  "limits": []
+  "source": "globberator/parts/regional/invertebrates.py:1191 (surface_float_sail)",
+  "limits": [
+    "lean has a subtle effect; the crest tilts sideways by a small amount in the front view."
+  ]
 }

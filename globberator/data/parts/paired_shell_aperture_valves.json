@@ -1,6 +1,6 @@
 {
   "id": "paired_shell_aperture_valves",
-  "purpose": "",
+  "purpose": "Two mirrored sets of plates close a shell aperture along a central seam. Pick it for a closable shell opening; use carapace for a continuous shell and plate for a single upright plate.",
   "category": "aesthetics",
   "summary": "Two scuta and two terga close along a shared opercular seam.",
   "search_terms": "paired shell aperture valves",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole valve assembly on the body.",
+      "at_min": "A small cluster of plates, about half the default width.",
+      "at_max": "A large assembly, about 1.8 times the default width."
     },
     "open": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.06,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts the aperture plates about their hinge at the outer edge.",
+      "at_min": "Plates lie flat and meet along the centre seam.",
+      "at_max": "Plates stand steeply upright and separate from each other, with clear gaps at the seam."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1060 (paired_shell_aperture_valves)",
-  "limits": []
+  "limits": [
+    "The open control changes little between 0 and the default 0.06."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "setal_antennal_capture_scoop",
-  "purpose": "",
+  "purpose": "A pair of curved feeding scoops with two rows of coarse bristles, projecting ahead of the head. Use it over antenna_segmented when the antenna should be one curved, bristled scoop rather than jointed segments.",
   "category": "feeding",
   "summary": "A curved mole crab antenna supports two facing rows of coarse plumose setae.",
   "search_terms": "setal antennal capture scoop",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the scoop uniformly.",
+      "at_min": "A small curved scoop, about half the default size.",
+      "at_max": "A long curved scoop, about 1.8 times the default size, with bristles along both edges."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Folds the scoop inward toward the head at its base and shortens the bristle rows.",
+      "at_min": "Same as the default: the scoop is fully extended.",
+      "at_max": "The scoop turns and folds back toward the head, shorter, with bristles bunched on one side."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:2005 (setal_antennal_capture_scoop)",
-  "limits": []
+  "limits": [
+    "At the smallest size the bristles are too fine to read.",
+    "The fold control changes the scoop's pose more than its size."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "opposed_terminal_forceps",
-  "purpose": "",
+  "purpose": "Two curved, separately rooted cerci that meet across the midline to grip. Pick it over pincer_crescent, pincer_limb or mandibles when the grip is two curved tips rooted apart on the abdomen.",
   "category": "manipulation",
   "summary": "Two separately rooted male earwig cerci curve into a bilateral grip.",
   "search_terms": "opposed terminal forceps",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales both cerci together.",
+      "at_min": "Small pair of curved tubes.",
+      "at_max": "Large pair of curved tubes."
     },
     "open": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.28,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings each cercus about its root toward or away from the midline.",
+      "at_min": "The two tubes sit slightly further apart.",
+      "at_max": "The tubes sit closer together and lie flatter."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:710 (opposed_terminal_forceps)",
-  "limits": []
+  "limits": [
+    "open changes the spacing only slightly; the two cerci keep the same shape."
+  ]
 }

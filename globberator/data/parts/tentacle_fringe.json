@@ -62,7 +62,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:10 (build)",
+  "source": "globberator/parts/research_feeding.py:422 (tentacle_fringe)",
   "limits": [
     "The count control changes strand density only; the outline of the ring does not change."
   ]

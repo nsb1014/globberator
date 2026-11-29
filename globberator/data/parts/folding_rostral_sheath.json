@@ -1,6 +1,6 @@
 {
   "id": "folding_rostral_sheath",
-  "purpose": "",
+  "purpose": "Four jointed external labial segments that run along a grooved face. Pick it over the closest parts mouth_trunk, mouth_palps or odonate_prehensile_labium when a short folding feeding sheath is wanted.",
   "category": "feeding",
   "summary": "A groove follows four folding external labial articles.",
   "search_terms": "folding rostral sheath",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole sheath uniformly.",
+      "at_min": "Small sheath with short segments.",
+      "at_max": "Large sheath with long segments."
     },
     "bend": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Folds the four segments at their joints, from a straight line to a downward curl.",
+      "at_min": "Four segments lie straight in a line, angled forward.",
+      "at_max": "Segments fold into a near-vertical, curved column hanging down from the head."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1469 (folding_rostral_sheath)",
-  "limits": []
+  "limits": [
+    "Default bend is 0, so the sheath starts with its segments straight."
+  ]
 }

@@ -56,7 +56,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:10 (build)",
+  "source": "globberator/parts/research_feeding.py:74 (muzzle)",
   "limits": [
     "The default render is a short, blunt form, not the long snout the summary describes.",
     "The nose pad and jaws are not in these renders, so their placement is not shown.",

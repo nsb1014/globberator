@@ -33,6 +33,9 @@ def shoot(cam, objects, lo, hi, yaw, pitch, path):
         if obj.type == "MESH":
             obj.hide_render = obj not in objects
     render.frame(cam, lo, hi, yaw, pitch)
+    # The framing distance shrinks with the part; keep small parts in front of the near plane.
+    cam.data.clip_start = max(1e-5, .001 * (hi - lo).length)
+    cam.data.clip_end = 1000.0
     cam.data.ortho_scale = max(hi - lo) * 1.15
     render.render(path)
     return Image.open(path).convert("RGB")

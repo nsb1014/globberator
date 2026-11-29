@@ -62,7 +62,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:10 (build)",
+  "source": "globberator/parts/research_feeding.py:448 (gill_slits)",
   "limits": [
     "The slits appear as shallow dark grooves on an oval pad, not as deep openings.",
     "The pad is a single oval block; the renders show no separate gill filaments."

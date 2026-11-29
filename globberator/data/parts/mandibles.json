@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:10 (build)",
+  "source": "globberator/parts/research_feeding.py:305 (mandibles)",
   "limits": [
     "chelate has no visible effect in the default pose.",
     "Tines are small spurs; they do not read as large branches even at maximum."

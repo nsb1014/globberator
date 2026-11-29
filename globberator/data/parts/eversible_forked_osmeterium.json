@@ -1,6 +1,6 @@
 {
   "id": "eversible_forked_osmeterium",
-  "purpose": "",
+  "purpose": "A soft display fork that comes out of one slit on the back behind the head and folds back into it. Pick it when a single forked organ on the back is wanted, instead of the closest parts tongue, arm_hydrostatic or siphon.",
   "category": "aesthetics",
   "summary": "A soft fork deploys above the larval prothorax.",
   "search_terms": "eversible forked osmeterium",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fork uniformly.",
+      "at_min": "Small fork with short branches.",
+      "at_max": "Large fork with long branches."
     },
     "deploy": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.88,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Extends the two branches from a folded knot to a full forked shape.",
+      "at_min": "A tight cluster of folded lobes with no branches showing.",
+      "at_max": "Full-length branches, with the tips a little farther apart than at the default."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1209 (eversible_forked_osmeterium)",
-  "limits": []
+  "limits": [
+    "Deploy above the default changes the branch length and spread only slightly.",
+    "At deploy 0 the fork is a compact knot with no branches visible."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "asymmetric_shell_holdfast",
-  "purpose": "",
+  "purpose": "A terminal abdomen with two unequal uropods that hook into a shell or similar cavity. Pick it over tail_segmented or crustacean_tail_fan when the tail must anchor rather than swim or bend freely.",
   "category": "manipulation",
   "summary": "Unequal rasp-bearing uropods seat at the curled end of a hermit crab abdomen.",
   "search_terms": "asymmetric shell holdfast",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole abdomen and uropods uniformly.",
+      "at_min": "Abdomen is small and the uropods are short.",
+      "at_max": "Abdomen is large and thick, with longer uropods."
     },
     "curl": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.4,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the terminal uropod, changing how far it sits from the abdomen end.",
+      "at_min": "Terminal uropod sits further out to the side, with its tip lifted.",
+      "at_max": "Terminal uropod is turned in, lying closer against the abdomen end."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1859 (asymmetric_shell_holdfast)",
-  "limits": []
+  "limits": [
+    "The unequal uropods and rasp surfaces are hard to read at render scale; the two lobes look similar.",
+    "curl changes only the terminal uropod, and the change is small."
+  ]
 }

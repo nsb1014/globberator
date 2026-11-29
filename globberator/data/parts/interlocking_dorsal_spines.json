@@ -1,6 +1,6 @@
 {
   "id": "interlocking_dorsal_spines",
-  "purpose": "",
+  "purpose": "A rigid dorsal display of two unequal spines on a shared trough. Pick it over fin_median, stinger or horn_sweep when the spines must fold down into the trough and lock upright.",
   "category": "aesthetics",
   "summary": "Paired triggerfish dorsal spines, with a recessed first spine and shared supporting trough.",
   "search_terms": "interlocking dorsal spines",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole spine assembly, trough included.",
+      "at_min": "Small trough with short, slender spines.",
+      "at_max": "Large trough with a much taller primary spine."
     },
     "raised": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.95,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts the primary and locking spines from the trough into their upright display pose.",
+      "at_min": "Both spines lie folded down in the trough; only small bumps show above it.",
+      "at_max": "Spines stand upright, almost the same as the default."
     },
     "release": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the second (locking) spine further away from the primary spine when raised.",
+      "at_min": "Same as the default: the second spine stands close to the primary spine.",
+      "at_max": "The second spine tilts further away from the primary spine; the change is small."
     }
   },
   "hinges": [
@@ -74,5 +74,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1647 (interlocking_dorsal_spines)",
-  "limits": []
+  "limits": [
+    "At raised 0 the spines sit in the trough and show only as small bumps.",
+    "Raising from the default to the maximum changes the spines by only a few degrees.",
+    "release has a small visible effect and is hard to see in the front view."
+  ]
 }

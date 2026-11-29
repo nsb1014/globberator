@@ -1,6 +1,6 @@
 {
   "id": "suction_disc_tarsal_palette",
-  "purpose": "",
+  "purpose": "Pick for a flattened basal palette whose underside carries stalked suction discs. Compare suckers, leg_arthropod and anuran_terminal_adhesive_pads.",
   "category": "manipulation",
   "summary": "A beetle protarsal palette carries two large discs and staggered smaller cups.",
   "search_terms": "suction disc tarsal palette",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole palette and its discs uniformly.",
+      "at_min": "Small, about half the default size.",
+      "at_max": "Large, about 1.8 times the default size."
     },
     "tilt": {
       "min": -25.0,
       "max": 25.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Rotates the palette about its side-to-side axis, turning the disc-bearing underside toward or away from the viewer.",
+      "at_min": "Underside with the discs turns toward the front view, showing the cups.",
+      "at_max": "Underside turns away; the cups are hidden and the palette stacks upward."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1522 (suction_disc_tarsal_palette)",
-  "limits": []
+  "limits": [
+    "Tilt changes which side of the palette faces the front view; compare tilt values in the three-quarter view."
+  ]
 }

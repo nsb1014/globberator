@@ -1,6 +1,6 @@
 {
   "id": "stomatopod_hammer_limb",
-  "purpose": "",
+  "purpose": "Pick for a folding strike limb that ends in a club rather than a closing pincer. Compare pincer_limb, which has a closing chela.",
   "category": "feeding",
   "summary": "Stomatopod second maxilliped with a folded dactyl club.",
   "search_terms": "stomatopod hammer limb",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole limb uniformly.",
+      "at_min": "Small limb, about half the default length.",
+      "at_max": "Large limb, about 1.8 times the default length."
     },
     "extend": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Unfolds the carpus and club-tipped dactyl outward from the merus end.",
+      "at_min": "Folded back against the limb, the same as the default.",
+      "at_max": "Unfolded; the distal part reaches out in a near-straight line with the club at the far end."
     }
   },
   "closest": [

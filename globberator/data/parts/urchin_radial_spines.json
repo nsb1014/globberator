@@ -1,6 +1,6 @@
 {
   "id": "urchin_radial_spines",
-  "purpose": "",
+  "purpose": "Pick for a dense radial field of rigid spines on an oblate body. Compare crest_dorsal.",
   "category": "locomotion",
   "summary": "Tapered spine field for an oblate sea urchin test.",
   "search_terms": "radial field with stout pivot bases and shorter oral spines",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole spine field uniformly.",
+      "at_min": "Small, about 0.6 times the default size.",
+      "at_max": "Large, about 1.6 times the default size."
     },
     "height": {
       "min": 0.77,
       "max": 1.08,
       "default": 0.89,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the height of the spine field over the body.",
+      "at_min": "Spine field sits lower with a flatter, wider outline.",
+      "at_max": "Spine field sits taller with a domed outline."
     },
     "length": {
       "min": 0.74,
       "max": 1.14,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the length of each spine.",
+      "at_min": "Short spines, forming a compact field.",
+      "at_max": "Long spines, forming a wider and taller field."
     }
   },
   "closest": [
@@ -62,6 +62,6 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
+  "source": "globberator/parts/regional/invertebrates.py:363 (urchin_radial_spines)",
   "limits": []
 }

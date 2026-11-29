@@ -108,7 +108,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:396 (_build)",
+  "source": "globberator/parts/research_legs.py:212 (_plantigrade)",
   "limits": [
     "Joint ranges: hip -30 to 90 degrees, knee 0 to 150, ankle -40 to 40."
   ]

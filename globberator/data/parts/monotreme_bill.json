@@ -1,6 +1,6 @@
 {
   "id": "monotreme_bill",
-  "purpose": "",
+  "purpose": "A broad, flat, blunt bill with a bill shield and two nostrils on its top. Pick it over beak_hooked when the bill should be soft, blunt and wide rather than a cutting hook.",
   "category": "sensory",
   "summary": "Flattened sensory bill with a bill shield and paired dorsal nostrils.",
   "search_terms": "broad oval bill with dorsal nares",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.8,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole bill.",
+      "at_min": "Small, thin bill.",
+      "at_max": "Large bill that spans much of the frame."
     },
     "width": {
       "min": 0.85,
       "max": 1.2,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens or narrows the flat bill plate from side to side.",
+      "at_min": "Narrower bill plate; the front view is noticeably narrower.",
+      "at_max": "Wider bill plate; the front view spans more width."
     },
     "crown": {
       "min": 0.75,
       "max": 1.25,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the thickness of the upper bill shield, the top plate.",
+      "at_min": "Top shield is slightly thinner.",
+      "at_max": "Top shield is slightly thicker."
     }
   },
   "hinges": [
@@ -67,5 +67,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:75 (monotreme_bill)",
-  "limits": []
+  "limits": [
+    "crown has little visible effect; the top shield changes only slightly at render size.",
+    "width changes the bill's outline from side to side; its height stays about the same."
+  ]
 }

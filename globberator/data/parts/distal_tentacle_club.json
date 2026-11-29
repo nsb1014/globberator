@@ -1,6 +1,6 @@
 {
   "id": "distal_tentacle_club",
-  "purpose": "",
+  "purpose": "A thin strike stalk that broadens into a flattened grip club with sucker zones on one face, for grasping prey. Pick it over arm_hydrostatic or suckers when a single narrow stalk with a grip club at its tip is needed.",
   "category": "feeding",
   "summary": "Squid strike stalk with a broadened distal sucker club.",
   "search_terms": "narrow strike stalk broadening into a flattened distal club",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the stalk and club uniformly.",
+      "at_min": "Short thin stalk with a small club.",
+      "at_max": "Long stalk with a broader club and visible suckers."
     },
     "breadth": {
       "min": 0.84,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Intended to widen or narrow the club across its face.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -52,6 +52,9 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
-  "limits": []
+  "source": "globberator/parts/regional/invertebrates.py:582 (distal_tentacle_club)",
+  "limits": [
+    "breadth has no clearly visible effect in these renders.",
+    "The club is too small in the front view to judge; use the three-quarter view."
+  ]
 }

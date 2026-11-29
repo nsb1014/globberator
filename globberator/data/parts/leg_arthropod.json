@@ -110,7 +110,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:396 (_build)",
+  "source": "globberator/parts/research_legs.py:77 (_arthropod)",
   "limits": [
     "Joint ranges: coxa -45 to 45 degrees, femur-tibia -70 to 120, tip -50 to 45, ankle -30 to 30."
   ]

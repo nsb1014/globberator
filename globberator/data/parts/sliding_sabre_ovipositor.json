@@ -1,6 +1,6 @@
 {
   "id": "sliding_sabre_ovipositor",
-  "purpose": "",
+  "purpose": "A narrow, curved, laterally flat blade built from longitudinal valves on a rounded base. Use it for a sabre-like tool; use stinger or mandibles for a point or a pair of jaws.",
   "category": "manipulation",
   "summary": "Longitudinal valvulae pack into a narrow curved blade.",
   "search_terms": "sliding sabre ovipositor",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole blade and base uniformly.",
+      "at_min": "A small blade on a small base, about half the default size.",
+      "at_max": "A long blade on a larger base, about 1.8 times the default size."
     },
     "slide": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Shifts the valves against each other along their length, which is barely visible from outside.",
+      "at_min": "Same as the default.",
+      "at_max": "No visible change on the blade; three small marks show on the front of the rounded base."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:977 (sliding_sabre_ovipositor)",
-  "limits": []
+  "limits": [
+    "The slide control has little visible effect on the blade in the default pose.",
+    "At slide maximum the only change seen is three small marks on the front of the rounded base."
+  ]
 }

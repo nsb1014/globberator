@@ -1,6 +1,6 @@
 {
   "id": "paired_labellar_sponge",
-  "purpose": "",
+  "purpose": "Two soft, grooved terminal lobes that spread side by side from a hinged proboscis. Pick it over mouth_trunk or mouth_palps when the mouth ends in two broad grooved pads for contact with a surface.",
   "category": "feeding",
   "summary": "Two soft labellar lobes unfold to expose grooved ventral faces.",
   "search_terms": "paired labellar sponge",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole sponge.",
+      "at_min": "Small pair of lobes on a short stalk.",
+      "at_max": "Large lobes on a thicker stalk."
     },
     "spread": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.9,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts the lobes from folded together to lying side by side.",
+      "at_min": "Lobes fold down and overlap, pointing down and to the side.",
+      "at_max": "Almost the same as the default; the lobes lie side by side."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1176 (paired_labellar_sponge)",
-  "limits": []
+  "limits": [
+    "Spread between the default (0.9) and maximum changes the lobes only a little."
+  ]
 }

@@ -93,7 +93,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:396 (_build)",
+  "source": "globberator/parts/research_legs.py:101 (_digitigrade)",
   "limits": [
     "Joint ranges: shoulder -40 to 70 degrees, elbow 0 to 150, carpus -20 to 90."
   ]

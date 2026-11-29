@@ -1,6 +1,6 @@
 {
   "id": "closing_ventral_brood_folds",
-  "purpose": "",
+  "purpose": "Paired ventral folds that meet along a longitudinal seam, forming a recessed belly pouch. Pick it over bulge or vocal_sac when a closed ventral seam is needed.",
   "category": "aesthetics",
   "summary": "Paired ventral pipefish tissue folds forming an inward-lipped longitudinal closure.",
   "search_terms": "closing ventral brood folds",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the folds uniformly.",
+      "at_min": "Small, short pair of folds.",
+      "at_max": "Large, long pair of folds."
     },
     "opening": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.15,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the two fold lips part along the midline seam.",
+      "at_min": "The lips meet and no gap is visible along the seam.",
+      "at_max": "The lips separate, showing a visible groove along the seam."
     },
     "fill": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.65,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how deep the interior of the folds is.",
+      "at_min": "No visible change from the default.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -62,5 +62,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1227 (closing_ventral_brood_folds)",
-  "limits": []
+  "limits": [
+    "fill has no visible effect in the default pose.",
+    "The folds read as one flattened lens unless opening is raised."
+  ]
 }

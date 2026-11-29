@@ -1,6 +1,6 @@
 {
   "id": "salamander_axial_fin",
-  "purpose": "",
+  "purpose": "A thin continuous dorsal and ventral membrane on a tapered tail. Use it when the fin must follow a bending tail, not sit on one fixed dorsal patch as fin_median does.",
   "category": "locomotion",
   "summary": "Continuous dorsal and ventral tail membrane over a tapered axial core.",
   "search_terms": "long median membrane",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole fin and tail core uniformly.",
+      "at_min": "A small, short fin, about 0.6 of the default size.",
+      "at_max": "A long, deep fin, about 1.6 times the default size."
     },
     "bend": {
       "min": -0.65,
       "max": 0.65,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the tail sideways from its root, so the fin swings to one side.",
+      "at_min": "The tail curls sideways into a tight curl with the tip turned up and back.",
+      "at_max": "The tail sweeps out to the other side as a long, flat fin."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:226 (salamander_axial_fin)",
-  "limits": []
+  "limits": [
+    "Seen end-on from the front, the fin is a narrow diamond and reads poorly.",
+    "At the minimum bend the tail curls into a tight loop and the fin folds over itself."
+  ]
 }

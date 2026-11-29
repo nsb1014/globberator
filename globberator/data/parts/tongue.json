@@ -70,7 +70,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:10 (build)",
+  "source": "globberator/parts/research_feeding.py:352 (tongue)",
   "limits": [
     "The renders show the tongue at rest, so its projectile action is not visible here.",
     "tip_pad has only a small visible effect, limited to the front underside."

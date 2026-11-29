@@ -1,6 +1,6 @@
 {
   "id": "clubbed_halter_balance_organ",
-  "purpose": "",
+  "purpose": "A short stalk ending in a club, on a small joint behind a wing, for a balance sensor. Pick it over antenna_segmented when the stalk is short and swings at its base. Use it as a symmetric pair.",
   "category": "sensory",
   "summary": "A reduced fly hindwing has a narrow shaft, bulb and basal swing.",
   "search_terms": "clubbed halter balance organ",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the stalk and club uniformly.",
+      "at_min": "Small, short stalk and club.",
+      "at_max": "Large stalk and club; the club is more prominent."
     },
     "sweep": {
       "min": -32.0,
       "max": 32.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the stalk about its base, changing its angle to the body.",
+      "at_min": "The stalk runs more horizontally, with the club out to one side of the base.",
+      "at_max": "The stalk stands more upright, with the club above the base and on the other side."
     }
   },
   "closest": [

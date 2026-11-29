@@ -1,6 +1,6 @@
 {
   "id": "chiton_valved_dorsum",
-  "purpose": "",
+  "purpose": "A row of eight overlapping shell valves across the back, each rounded at its ends. Pick it over carapace when separate overlapping plates are needed rather than one domed shell.",
   "category": "aesthetics",
   "summary": "Eight overlapping shell valves with rounded end caps.",
   "search_terms": "chiton valved dorsum",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole valve row uniformly.",
+      "at_min": "Small row of valves.",
+      "at_max": "Large row of valves."
     },
     "curl": {
       "min": 0.0,
       "max": 85.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the row of valves sideways so it curves around the body.",
+      "at_min": "Valves lie in a straight row along the back.",
+      "at_max": "The row bends strongly; from the front the valves stack into a tighter arc."
     }
   },
   "closest": [
@@ -52,5 +52,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:361 (chiton_valved_dorsum)",
-  "limits": []
+  "limits": [
+    "At the maximum curl the row looks folded rather than smoothly curved."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "external_egg_suspension_stalks",
-  "purpose": "Short ventral stalks with cupped ends that hold eggs against the belly. Pick it for egg-carrying stalks; use suckers, tentacle_fringe or imbricated_scale_armor for other surfaces.",
+  "purpose": "",
   "category": "aesthetics",
   "summary": "Staggered ventral cotylephores with cupped ends and optional ova.",
   "search_terms": "external egg suspension stalks",
@@ -21,18 +21,18 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "Scales the whole group of stalks.",
-      "at_min": "A small cluster of short stalks, about half the default size.",
-      "at_max": "The same twelve-stalk cluster, about one and a half times the default size."
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
     },
     "eggs": {
       "min": 0,
       "max": 1,
       "default": 1,
       "whole_numbers": true,
-      "changes": "Switches an egg on the end of each stalk off (0) or on (1).",
-      "at_min": "Bare stalks with open cups at their ends and no eggs.",
-      "at_max": "A round egg at the end of each stalk, overlapping its neighbours."
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
     }
   },
   "closest": [
@@ -55,7 +55,5 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1165 (external_egg_suspension_stalks)",
-  "limits": [
-    "Eggs overlap their neighbours at the default size, so single eggs are hard to tell apart."
-  ]
+  "limits": []
 }

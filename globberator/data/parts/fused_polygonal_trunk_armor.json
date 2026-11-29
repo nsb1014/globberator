@@ -1,6 +1,6 @@
 {
   "id": "fused_polygonal_trunk_armor",
-  "purpose": "",
+  "purpose": "A rigid, faceted armour panel that wraps the trunk around an open fin seat. Pick it over the closest parts carapace, shell or imbricated_scale_armor when a faceted plate with an open fin seat is wanted.",
   "category": "aesthetics",
   "summary": "Rigid boxfish shell coupon with polygonal sutures, two corners and an open fin seat.",
   "search_terms": "fused polygonal trunk armor",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole panel uniformly.",
+      "at_min": "Small curved panel with a small opening.",
+      "at_max": "Large curved panel with a large, open fin seat."
     },
     "thickness": {
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the depth of the plates and the thickness of the edges.",
+      "at_min": "Thin edges and shallow plate relief.",
+      "at_max": "Thicker edges and slightly deeper plate relief."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:900 (fused_polygonal_trunk_armor)",
-  "limits": []
+  "limits": [
+    "Thickness changes the rim and plate depth only slightly."
+  ]
 }

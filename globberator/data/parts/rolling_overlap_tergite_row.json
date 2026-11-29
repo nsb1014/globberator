@@ -1,6 +1,6 @@
 {
   "id": "rolling_overlap_tergite_row",
-  "purpose": "",
+  "purpose": "Three overlapping arched plates in a row that curl with the trunk joints. Pick it for a segmented, rolling armour row; use carapace for a single continuous shell.",
   "category": "aesthetics",
   "summary": "Three overlapping arch plates curl with the trunk joints of a pill woodlouse.",
   "search_terms": "rolling overlap tergite row",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole row of plates together.",
+      "at_min": "A small row of arches, about half the default width.",
+      "at_max": "A large row of arches, about 1.8 times the default width."
     },
     "curl": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.36,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the row of arched plates along the trunk, so the plates wrap around each other.",
+      "at_min": "The arches form a shallow open curve, with the three plates separated and each visible.",
+      "at_max": "The arches curl back over the body, forming a deep, nearly enclosed dome with the plates overlapping."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1753 (rolling_overlap_tergite_row)",
-  "limits": []
+  "limits": [
+    "At curl 1 the arches wrap almost into a closed ring, so the separate plates are hard to read."
+  ]
 }

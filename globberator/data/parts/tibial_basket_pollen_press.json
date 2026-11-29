@@ -1,6 +1,6 @@
 {
   "id": "tibial_basket_pollen_press",
-  "purpose": "",
+  "purpose": "Pick for a hinged basitarsal press set against a smooth tibial basin with a fringe of fine hairs. Compare leg_arthropod and mouth_palps.",
   "category": "manipulation",
   "summary": "A worker bee pollen basket meets a hinged basitarsal press.",
   "search_terms": "tibial basket pollen press",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole basin and press uniformly.",
+      "at_min": "Small, about half the default size.",
+      "at_max": "Large, about 1.8 times the default size."
     },
     "press": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.28,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts the hinged basitarsal press on its pivot.",
+      "at_min": "Press lies low and flat against the basin.",
+      "at_max": "Press stands nearly upright above the basin."
     }
   },
   "closest": [

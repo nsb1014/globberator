@@ -1,6 +1,6 @@
 {
   "id": "split_waterline_compound_eye",
-  "purpose": "",
+  "purpose": "A pair of compound-eye lobes, one on the upper and one on the lower surface of a shared side seat, with a rim between them. Use it over eye_compound or eye_stalked when the eyes must split above and below one seat.",
   "category": "sensory",
   "summary": "A shared head seat separates exposed dorsal and ventral corneae.",
   "search_terms": "split waterline compound eye",
@@ -21,9 +21,9 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the seat and both lobes together.",
+      "at_min": "A small pair of lobes on a small seat, about half the default size.",
+      "at_max": "A large pair of lobes on a broad seat, about 1.8 times the default size."
     }
   },
   "closest": [
@@ -45,5 +45,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:889 (split_waterline_compound_eye)",
-  "limits": []
+  "limits": [
+    "Size is the only control; the split between the two lobes is the same at every size.",
+    "The lobes are smooth at this render scale, so no lens facets are visible."
+  ]
 }

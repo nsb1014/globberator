@@ -1,6 +1,6 @@
 {
   "id": "flukes_cetacean",
-  "purpose": "",
+  "purpose": "A horizontal tail fluke made as a mirrored pair from a shared root, with swept tips. Pick it for a horizontal swimming tail.",
   "category": "tail",
   "summary": "Paired horizontal swept flukes with a medial notch.",
   "search_terms": "whale dolphin porpoise horizontal tail fin fluke axial foil",
@@ -21,17 +21,17 @@
       "min": 0.3,
       "max": 2.4,
       "default": 1.05,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the width of the fluke from tip to tip.",
+      "at_min": "Small compact fluke with both tips close to the root.",
+      "at_max": "Very wide, long, low fluke with tips far from the centre."
     },
     "chord": {
       "min": 0.09,
       "max": 0.55,
       "default": 0.29,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the fore-aft depth of each half of the fluke.",
+      "at_min": "Very thin, nearly flat blade with a faint raised centre line.",
+      "at_max": "Deep blade with a thick, rounded leading lobe and a raised centre."
     }
   },
   "fit": {
@@ -48,5 +48,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/pilots.py:18 (flukes_cetacean)",
-  "limits": []
+  "limits": [
+    "Chord above the default thickens the root into a blunt, rounded bulge.",
+    "Span at maximum makes a very long, low blade that reads as a thin sheet."
+  ]
 }

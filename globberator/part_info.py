@@ -78,9 +78,23 @@ FIT = {
 FIT["core"] = {**FIT["surface"], "op": "add_part with part=ID; a core part shapes the body itself"}
 
 
+def _unwrap(fn):
+    """The function that shapes the part, through partials and sizing wrappers."""
+    for _ in range(6):
+        if isinstance(fn, functools.partial):
+            inner = [a for a in fn.args if inspect.isfunction(a)]
+            fn = inner[-1] if inner else fn.func
+            continue
+        cells = [c.cell_contents for c in (getattr(fn, "__closure__", None) or ())
+                 if inspect.isfunction(getattr(c, "cell_contents", None))]
+        if not cells:
+            break
+        fn = cells[-1]
+    return fn
+
+
 def _source(fn):
-    while isinstance(fn, functools.partial):
-        fn = fn.func
+    fn = _unwrap(fn)
     try:
         path = Path(inspect.getsourcefile(fn)).resolve()
         line = inspect.getsourcelines(fn)[1]

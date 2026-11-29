@@ -1,6 +1,6 @@
 {
   "id": "odonate_prehensile_labium",
-  "purpose": "",
+  "purpose": "A flat, folded mask-like labium with two hooked palps that unfolds forward into a long arm. Pick it over mouth_palps when the mouth part must reach forward and grip with opposed palps.",
   "category": "feeding",
   "summary": "Folding flat larval labium with opposed hooked palps.",
   "search_terms": "odonate prehensile labium",
@@ -21,25 +21,25 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole labium.",
+      "at_min": "Small flat labium with its palps.",
+      "at_max": "Large flat labium with its palps."
     },
     "extend": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Unfolds the labium forward into a long, segmented arm carrying the palps at its tip.",
+      "at_min": "Same as the default: a flat folded mask with palps at the front.",
+      "at_max": "A long, segmented arm reaches forward, with palps at the tip."
     },
     "spread": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the two palps outward about the vertical axis.",
+      "at_min": "Same as the default: the palps sit close together.",
+      "at_max": "The palps swing outward and reach wider to each side."
     }
   },
   "closest": [
@@ -60,5 +60,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:213 (odonate_prehensile_labium)",
-  "limits": []
+  "limits": [
+    "spread changes only the palp tips; the base of the labium stays the same.",
+    "extend has no visible effect at its minimum, which is also the default."
+  ]
 }

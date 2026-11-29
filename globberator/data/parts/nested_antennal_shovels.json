@@ -1,6 +1,6 @@
 {
   "id": "nested_antennal_shovels",
-  "purpose": "",
+  "purpose": "Two overlapping, flattened antenna segments that form one broad shovel plate. Pick it over antenna_segmented, carapace or plate when the antenna must end in a wide, flattened shovel.",
   "category": "sensory",
   "summary": "Overlapping, flattened antenna articles form one broad shovel.",
   "search_terms": "nested antennal shovels",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole antenna shovel.",
+      "at_min": "Small flattened shovel.",
+      "at_max": "Large shovel with broad, overlapping plates."
     },
     "yaw": {
       "min": -27.0,
       "max": 27.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the shovel plates about the vertical axis.",
+      "at_min": "Plates swing toward the left side of the front view.",
+      "at_max": "Plates swing toward the right side of the front view."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1120 (nested_antennal_shovels)",
-  "limits": []
+  "limits": [
+    "yaw is the only pose control; the plate layout itself does not change."
+  ]
 }

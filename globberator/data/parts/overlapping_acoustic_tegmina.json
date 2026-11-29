@@ -1,6 +1,6 @@
 {
   "id": "overlapping_acoustic_tegmina",
-  "purpose": "",
+  "purpose": "Two overlapping forewing plates, raised over the back with a file and scraper on their edges. Pick it over elytron, wing_membrane_insect or tympanum when the wings overlap over the back and are raised or swept.",
   "category": "aesthetics",
   "summary": "Two raised cricket forewings seat a file and an opposing scraper beside acoustic panels.",
   "search_terms": "overlapping acoustic tegmina",
@@ -21,25 +21,25 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales both wings together.",
+      "at_min": "Small pair of wings, mostly overlapping.",
+      "at_max": "Large wings with raised, overlapping plates."
     },
     "sweep": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.25,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the two wings about the vertical axis, reducing their overlap.",
+      "at_min": "Wings overlap heavily and the pair lies close together.",
+      "at_max": "One wing swings back and separates from the other; the overlap is largely gone."
     },
     "raise": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.35,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts both wings upward.",
+      "at_min": "Wings lie nearly flat on the back.",
+      "at_max": "Wings stand more steeply up than at the default."
     }
   },
   "closest": [
@@ -62,5 +62,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1704 (overlapping_acoustic_tegmina)",
-  "limits": []
+  "limits": [
+    "raise and sweep change the wings' angles only; the wing outlines stay the same.",
+    "The surface markings are fine lines and are hard to read at the smallest size."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "subchelate_palm_fold",
-  "purpose": "",
+  "purpose": "Pick when the grasping end is a broad rounded palm closed by one hinged finger. Compare pincer_limb, leg_arthropod and mandibles.",
   "category": "manipulation",
   "summary": "An amphipod dactyl folds along the short convex rim of a large palm.",
   "search_terms": "subchelate palm fold",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole palm and finger uniformly.",
+      "at_min": "Small, about half the default width.",
+      "at_max": "Large, about 1.8 times the default width."
     },
     "open": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.24,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Hinges the single finger away from the palm at its base.",
+      "at_min": "Finger lies closed against the front of the palm.",
+      "at_max": "Finger swings out from the palm and curves down in a long hook."
     }
   },
   "closest": [

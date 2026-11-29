@@ -1,6 +1,6 @@
 {
   "id": "stiff_to_membranous_forewing",
-  "purpose": "",
+  "purpose": "A forewing with a thick basal plate that thins into a rounded membrane. Use it over elytron when the wing is a thin membrane beyond a stiff base, not a hard cover.",
   "category": "locomotion",
   "summary": "A thick bug forewing plate transitions into a thin rounded membrane.",
   "search_terms": "stiff to membranous forewing",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole wing uniformly.",
+      "at_min": "A small wing, about half the default size.",
+      "at_max": "A large wing, about 1.8 times the default size."
     },
     "raise": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts the wing about its base, tilting the membrane tip upward and outward.",
+      "at_min": "Same as the default: the wing lies low, tip extended outward.",
+      "at_max": "The wing is raised steeply, its tip pointing up and outward, nearly upright in the front view."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:791 (stiff_to_membranous_forewing)",
-  "limits": []
+  "limits": [
+    "From the front at default, the wing is a thin sliver and reads as a line.",
+    "The plate-to-membrane transition is a faint crease and is hard to see at default."
+  ]
 }

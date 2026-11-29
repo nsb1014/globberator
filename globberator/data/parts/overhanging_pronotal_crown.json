@@ -1,6 +1,6 @@
 {
   "id": "overhanging_pronotal_crown",
-  "purpose": "",
+  "purpose": "A rigid, branched crown with four stalked globes and one long trailing spine. Pick it over carapace, crest_dorsal or frill when the dorsal display is a branched stalk with separate globes.",
   "category": "aesthetics",
   "summary": "A treehopper pronotal crown holds four stalked globes and a free trailing spine.",
   "search_terms": "overhanging pronotal crown",
@@ -21,9 +21,9 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole crown, stalks, globes and trailing spine.",
+      "at_min": "Small crown; the globes and spine are tiny.",
+      "at_max": "Large crown with the same branching shape."
     }
   },
   "closest": [
@@ -46,5 +46,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:738 (overhanging_pronotal_crown)",
-  "limits": []
+  "limits": [
+    "size is the only control; the crown's branching shape is fixed."
+  ]
 }

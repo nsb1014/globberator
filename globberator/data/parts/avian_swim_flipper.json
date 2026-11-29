@@ -1,0 +1,77 @@
+{
+  "id": "avian_swim_flipper",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Continuous penguin swimming foil with an avian joint chain.",
+  "search_terms": "compact swept continuous penguin flipper foil",
+  "function": "swim",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.68,
+      "theta": 0.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "paddle",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "chord": {
+      "min": 0.72,
+      "max": 1.28,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "thickness": {
+      "min": 0.65,
+      "max": 1.35,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.163, -0.006, 0.014],
+      [0.128, -0.007, -0.075],
+      [0.164, -0.012, -0.084]
+    ],
+    "radii": [0.025, 0.019, 0.012, 0.002],
+    "motion": "auto"
+  },
+  "closest": [
+    "wing_feathered"
+  ],
+  "differs": "The swimming wing has a compact foil profile and does not deploy slotted outer primaries.",
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/regional/motion.py:93 (avian_swim_flipper)",
+  "limits": []
+}

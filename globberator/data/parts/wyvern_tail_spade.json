@@ -1,0 +1,59 @@
+{
+  "id": "wyvern_tail_spade",
+  "purpose": "",
+  "category": "aesthetics",
+  "summary": "Rounded spade-shaped tail tip with an integrated tapered stalk.",
+  "search_terms": "wyvern tail spade",
+  "function": "display",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "surface",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.6,
+      "max": 1.6,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "spread": {
+      "min": 0.65,
+      "max": 1.35,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "curve": {
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.85,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "tail_club"
+  ],
+  "differs": "A flattened bilateral tail-end blade on a single continuous shank, with swept shoulders and one distal point.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/game.py:53 (wyvern_tail_spade)",
+  "limits": []
+}

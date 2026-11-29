@@ -1,0 +1,108 @@
+{
+  "id": "tail_segmented",
+  "purpose": "",
+  "category": "manipulation",
+  "summary": "Chain of hinged ring segments that arches up over the back to aim a stinger.",
+  "search_terms": "tail segmented",
+  "function": "balance",
+  "construction": "rigid",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.3,
+      "theta": -90.0
+    },
+    "symmetry": "centre",
+    "sinks_in": {
+      "fraction_of_root_radius": 1.3,
+      "overlap": [
+        "Posterior end of the mesosoma (the tergite and pleural region of segment 7 of the mesosoma), along the midline; the first metasomal segment is sunk into the mesosoma ring."
+      ]
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "segments": {
+      "min": 3,
+      "max": 8,
+      "default": 5,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "arch": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.8,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.0, 0.1773, -0.069],
+      [0.0, 0.1748, 0.0367],
+      [0.0, 0.1181, 0.118],
+      [0.0, 0.0321, 0.1521],
+      [0.0, -0.052, 0.1341]
+    ],
+    "radii": [0.068, 0.0598, 0.0516, 0.0434, 0.0352, 0.027],
+    "motion": "tail",
+    "joints": [
+      {
+        "name": "mesosoma-metasoma junction (segment I)",
+        "type": "hinge",
+        "range_deg": [-20, 60]
+      },
+      {
+        "name": "segment I-II",
+        "type": "hinge",
+        "range_deg": [-20, 40]
+      },
+      {
+        "name": "segment II-III",
+        "type": "hinge",
+        "range_deg": [-20, 40]
+      },
+      {
+        "name": "segment III-IV",
+        "type": "hinge",
+        "range_deg": [-20, 40]
+      },
+      {
+        "name": "segment IV-V",
+        "type": "hinge",
+        "range_deg": [-20, 40]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_manipulation.py:369 (tail_segmented)",
+  "limits": []
+}

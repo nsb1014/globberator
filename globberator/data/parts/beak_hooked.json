@@ -1,0 +1,85 @@
+{
+  "id": "beak_hooked",
+  "purpose": "",
+  "category": "feeding",
+  "summary": "Hooked tearing beak with a cere (hawk) or a parrot-like beak hidden among the arms (octopus).",
+  "search_terms": "hooked bill raptor beak",
+  "function": "feed",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.97,
+      "theta": 90.0
+    },
+    "symmetry": "centre",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.915,
+      "overlap": [
+        "front of the skull and upper head core, at the cere",
+        "buccal mass at the centre of the arm crown, ventral"
+      ]
+    }
+  },
+  "capability": "mouth",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "hook": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.8,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "cere": {
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "tomial_tooth": {
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "hinges": [
+    {
+      "name": "jaw",
+      "axis": [1, 0, 0],
+      "angle": 23.0
+    }
+  ],
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_feeding.py:10 (build)",
+  "limits": []
+}

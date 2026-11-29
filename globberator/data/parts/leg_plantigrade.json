@@ -1,0 +1,115 @@
+{
+  "id": "leg_plantigrade",
+  "purpose": "A jointed leg (hip, knee, ankle) that stands flat on the whole sole. Pick it for an upright, flat-footed leg; toe-walking legs use leg_digitigrade.",
+  "category": "locomotion",
+  "summary": "Ape leg (hip ball, knee hinge, ankle) that stands on the whole sole.",
+  "search_terms": "flat foot leg humanoid upright leg heel down",
+  "function": "support",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.23,
+      "theta": 30.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.57,
+      "overlap": [
+        "Pelvis, the acetabular region and the lower trunk mesh. The hip ball socket sits in the lateral pelvis."
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Scales the whole leg and foot uniformly.",
+      "at_min": "Scale 0.4: a small leg, 40 percent of the default size in every direction.",
+      "at_max": "Scale 3.0: a large leg, three times the default size in every direction."
+    },
+    "knee_bend_deg": {
+      "min": 0,
+      "max": 60,
+      "default": 20,
+      "whole_numbers": true,
+      "changes": "Sets the knee bend in the resting pose. Higher values fold the shin back under the thigh.",
+      "at_min": "0 degrees: a straight leg, the shin continues the line of the thigh.",
+      "at_max": "60 degrees: the knee is clearly bent and the shin angles back under the thigh."
+    },
+    "incline_deg": {
+      "min": 0.0,
+      "max": 24.0,
+      "default": 12.0,
+      "changes": "Tilts the leg from vertical. Higher values lean the knee and ankle forward.",
+      "at_min": "0 degrees: the leg is more upright, with the knee set further back.",
+      "at_max": "24 degrees: the leg leans forward, with the thigh and shin angled more from vertical."
+    },
+    "ankle_outset": {
+      "min": 0.0,
+      "max": 0.18,
+      "default": 0.0,
+      "changes": "Moves the ankle sideways, outward along +X. The knee moves half as far.",
+      "at_min": "0: the lower leg sits straight under the knee, with no sideways offset.",
+      "at_max": "0.18: the ankle and foot sit clearly to one side, angling the lower leg outward."
+    },
+    "bare_foot": {
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "whole_numbers": true,
+      "changes": "Whole-number switch. 0 removes the foot; 1 adds a flat foot with toes at the ankle.",
+      "at_min": "0: the shin tapers to a blunt point at the ankle, with no foot or toes.",
+      "at_max": "1: a flat foot with a heel pad and separate toes along the front edge."
+    }
+  },
+  "chain": {
+    "segments": [
+      [-0.038, -0.3431, 0.1386],
+      [0.017, -0.3198, 0.0112]
+    ],
+    "radii": [0.139, 0.093, 0.072],
+    "motion": "auto",
+    "joints": [
+      {
+        "name": "hip",
+        "type": "ball",
+        "range_deg": [-30, 90]
+      },
+      {
+        "name": "knee",
+        "type": "hinge",
+        "range_deg": [0, 150]
+      },
+      {
+        "name": "ankle",
+        "type": "hinge",
+        "range_deg": [-40, 40]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_legs.py:396 (_build)",
+  "limits": [
+    "Joint ranges: hip -30 to 90 degrees, knee 0 to 150, ankle -40 to 40."
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "id": "horseshoe_crab_telson_spike",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Single tapered, approximately triangular telson.",
+  "search_terms": "horseshoe crab telson spike",
+  "function": "balance",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.5,
+      "max": 1.8,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "pitch": {
+      "min": -60.0,
+      "max": 20.0,
+      "default": 0.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "yaw": {
+      "min": -28.0,
+      "max": 28.0,
+      "default": 0.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "tail_segmented"
+  ],
+  "differs": "One rigid rod rotates about a posterior root while the nearest family has distributed bending along a segmented chain.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/arthropods.py:291 (horseshoe_crab_telson_spike)",
+  "limits": []
+}

@@ -1,0 +1,66 @@
+{
+  "id": "retractile_chemosensory_tentacle",
+  "purpose": "",
+  "category": "sensory",
+  "summary": "Short eversible facial tentacle in a recessed aperture.",
+  "search_terms": "facial canal and eversible tentacle",
+  "function": "sense",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "forward",
+    "default_position": {
+      "u": 0.91,
+      "theta": 0
+    },
+    "symmetry": "pair"
+  },
+  "controls": {
+    "size": {
+      "min": 0.65,
+      "max": 1.65,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "reach": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.68,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "curl": {
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.25,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "whiskers",
+    "tentacle_fringe",
+    "nostril_slit"
+  ],
+  "differs": "A short sensory tentacle extends and retracts into a defined facial canal between the eye region and nostril, leaving a slit-shaped remnant at rest.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/heads.py:939 (retractile_chemosensory_tentacle)",
+  "limits": []
+}

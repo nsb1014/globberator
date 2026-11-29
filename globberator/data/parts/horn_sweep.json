@@ -1,0 +1,91 @@
+{
+  "id": "horn_sweep",
+  "purpose": "",
+  "category": "horn",
+  "summary": "Tapered shaft with adjustable sweep, lift, splay and tip hook.",
+  "search_terms": "horn sweep",
+  "function": "protect",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "surface",
+    "default_position": {
+      "u": 0.92,
+      "theta": 45.0
+    }
+  },
+  "controls": {
+    "length": {
+      "min": 0.07,
+      "max": 1.2,
+      "default": 0.42,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "width": {
+      "min": 0.025,
+      "max": 0.38,
+      "default": 0.13,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "splay": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.45,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "lift": {
+      "min": -0.6,
+      "max": 1.6,
+      "default": 0.3,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "sweep": {
+      "min": -1.2,
+      "max": 1.2,
+      "default": 0.15,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "taper": {
+      "min": 0.4,
+      "max": 2.0,
+      "default": 0.85,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "hook": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/head.py:116 (swept_horn)",
+  "limits": []
+}

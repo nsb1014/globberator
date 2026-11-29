@@ -1,0 +1,56 @@
+{
+  "id": "zooid_lophophore_crown",
+  "purpose": "",
+  "category": "feeding",
+  "summary": "Single funnel of ciliated feeding tentacles on an oral collar.",
+  "search_terms": "one open funnel of 12 simple tentacles around an oral collar",
+  "function": "feed",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "radial"
+  },
+  "controls": {
+    "size": {
+      "min": 0.6,
+      "max": 1.6,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "flare": {
+      "min": 0.68,
+      "max": 1.17,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "tentacle_fringe"
+  ],
+  "differs": "The tentacle crown encircles each zooid's feeding aperture and retracts into its own housing.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
+  "limits": []
+}

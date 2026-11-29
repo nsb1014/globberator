@@ -1,0 +1,106 @@
+{
+  "id": "tail_flexible",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Tapering tail of many vertebrae used for balance and steering; bushy in foxes, slim in cats, long and compressed in iguanas.",
+  "search_terms": "tail flexible",
+  "function": "balance",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.407,
+      "theta": -90.0
+    },
+    "symmetry": "centre",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.75,
+      "overlap": [
+        "Posterior dorsal rump, the sacrum and caudal vertebrae at the back of the pelvis",
+        "Posterior-dorsal sacral end of the core, z -0.12 to -0.14"
+      ]
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "taper": {
+      "min": 0.1,
+      "max": 1.0,
+      "default": 0.6,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "brush": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "compress": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.012, -0.006, -0.14],
+      [0.026, -0.054, -0.16],
+      [0.016, -0.035, -0.17],
+      [-0.012, 0.043, -0.16],
+      [-0.028, 0.084, -0.17]
+    ],
+    "radii": [0.063, 0.058, 0.0529, 0.0479, 0.0428, 0.0378],
+    "motion": "tail",
+    "joints": [
+      {
+        "name": "tail base",
+        "type": "ball",
+        "range_deg": [-60, 60]
+      },
+      {
+        "name": "tail_mid",
+        "type": "ball",
+        "range_deg": [-40, 40]
+      },
+      {
+        "name": "autotomy_plane",
+        "type": "fixed",
+        "range_deg": [0, 0]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_locomotion.py:665 (tail_flexible)",
+  "limits": []
+}

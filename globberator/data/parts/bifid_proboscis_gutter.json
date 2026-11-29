@@ -1,0 +1,58 @@
+{
+  "id": "bifid_proboscis_gutter",
+  "purpose": "",
+  "category": "feeding",
+  "summary": "Spoon-worm proboscis with a forked distal ribbon and surface particle grooves.",
+  "search_terms": "forked ribbon with marginal feeding grooves",
+  "function": "feed",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.65,
+      "max": 1.5,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "splay": {
+      "min": 0.7,
+      "max": 1.32,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "tongue",
+    "mouth_trunk",
+    "oral_arms"
+  ],
+  "differs": "A flat ribbon splits into two broad distal lobes while a continuous exposed collecting gutter leads back toward the mouth.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
+  "limits": []
+}

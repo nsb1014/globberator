@@ -1,0 +1,73 @@
+{
+  "id": "pincer_crescent",
+  "purpose": "",
+  "category": "hand",
+  "summary": "Broad crab claw with recurved tips and a hinged opposing finger.",
+  "search_terms": "crab claw pincer crescent grasping hinged claw",
+  "function": "grasp",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "surface",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    }
+  },
+  "capability": "grasp",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3,
+      "default": 1,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "bulk": {
+      "min": 0.84,
+      "max": 1.25,
+      "default": 1,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "hook": {
+      "min": 0.3,
+      "max": 1.3,
+      "default": 1,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "serration": {
+      "min": 0,
+      "max": 1,
+      "default": 0.58,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "hinges": [
+    {
+      "name": "jaw",
+      "axis": [0, 0, 1],
+      "angle": -28.0
+    }
+  ],
+  "regions": {
+    "accent": "rigid"
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/anatomy.py:75 (pincer_crescent)",
+  "limits": []
+}

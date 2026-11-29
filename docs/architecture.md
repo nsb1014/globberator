@@ -43,6 +43,7 @@ The skeleton is built during assembly from the spine, the limb joints and any bo
 | --- | --- | --- |
 | `globberator/data/part_library.json` | `parts/research.py` | Development only (research process) |
 | `globberator/data/part_comparisons.json` | `catalog.py` | Development only |
+| `globberator/data/parts/<id>.json` | `catalog.py` (`pf.py describe`), agents | Development only: `tools/part_json.py --write` for generated fields; `purpose`, `limits` and control descriptions by hand |
 | `animation_library/decks/*.json` | `animation_catalog.py` | Development only; `tools/render_animation_library.py` regenerates the sheets and manifest |
 | `library/thumbs/*.png` | `ui.py`, `pf.py search` | `pf.py thumbs` |
 

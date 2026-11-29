@@ -1,0 +1,58 @@
+{
+  "id": "rolling_trunk_band_armor",
+  "purpose": "",
+  "category": "aesthetics",
+  "summary": "Two fixed trunk shields with three overlapping waist bands.",
+  "search_terms": "rolling trunk band armor",
+  "function": "display",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "curl": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.35,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "carapace",
+    "imbricated_scale_armor",
+    "chiton_valved_dorsum"
+  ],
+  "differs": "Near-transverse trunk bands connect fixed shoulder and pelvic shells and change overlap over a compliant waist during closure. The relative motion is carried by paired curved seams at the ends of the flexible belt.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:542 (rolling_trunk_band_armor)",
+  "limits": []
+}

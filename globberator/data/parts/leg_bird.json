@@ -1,0 +1,97 @@
+{
+  "id": "leg_bird",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Bird leg: feathered thigh hidden in the body, bare scaled tarsus, reversed ankle.",
+  "search_terms": "avian leg bird knee hock tarsus",
+  "function": "support",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.47,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.86,
+      "overlap": [
+        "pelvis (ilium/ischium) and the rear underside of the abdomen core"
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "feathered": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.7,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "scutes": {
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.012, -0.165, 0.065],
+      [0.022, -0.155, -0.163],
+      [-0.017, -0.335, 0.181]
+    ],
+    "radii": [0.114, 0.096, 0.05, 0.035],
+    "motion": "auto",
+    "joints": [
+      {
+        "name": "hip (acetabular)",
+        "type": "ball",
+        "range_deg": [-30, 60]
+      },
+      {
+        "name": "ankle (tarsometatarsal)",
+        "type": "hinge",
+        "range_deg": [0, 70]
+      },
+      {
+        "name": "toe base",
+        "type": "hinge",
+        "range_deg": [0, 90]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_legs.py:396 (_build)",
+  "limits": []
+}

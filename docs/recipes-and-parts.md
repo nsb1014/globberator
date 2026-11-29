@@ -48,6 +48,21 @@ The library has 321 active families:
 
 Every family is in the palette and in search, and the AI loop can use it. Older recipes still resolve their original part IDs.
 
+Every part has a file, `globberator/data/parts/<id>.json`, that describes it for whoever is building:
+
+| Field | Contents |
+| --- | --- |
+| `purpose` | What the part is for and when to pick it over its closest parts |
+| `attach` | Kind (limb, tip, surface or core), host, default `u` and `theta`, symmetry, and for measured families how deep the root sinks into the host |
+| `controls` | Each control's range and default, what it `changes`, and what it looks like `at_min` and `at_max` |
+| `chain`, `hinges` | A limb's default joint chain (segments, radii, joint types), or a part's hinged pieces |
+| `closest`, `differs` | Similar parts and how this one differs |
+| `fit` | The recipe operation that adds the part, the settings that adjust it, and settings that do not apply to it |
+| `limits` | What the part cannot do, or where a control has little effect |
+| `source` | The builder code |
+
+The files ship read-only. Fit a part in the recipe, through its controls and the `fit` settings, never by editing its file. `purpose`, `limits` and the control descriptions are written by hand from renders of each control at its minimum and maximum (`tools/sweep_controls.py`); `tools/part_json.py --write` refreshes the rest from the code, and the test suite fails if a file is out of date.
+
 Find parts by plain language, then read the exact controls:
 
 ```sh

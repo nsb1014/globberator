@@ -1,0 +1,98 @@
+{
+  "id": "leg_sprawling",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Reptile leg: upper segment nearly horizontal, elbow/knee out to the side, five clawed digits.",
+  "search_terms": "leg sprawling",
+  "function": "support",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.695,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 1.53,
+      "overlap": [
+        "shoulder girdle (scapula/coracoid) and trunk wall at z ~ +0.32, x ~ +0.05 to +0.08 m from midline",
+        "pelvic girdle (ilium/ischium) and pelvic segment of core at z ~ +0.07, x ~ +0.05 to +0.08 m"
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "sprawl_deg": {
+      "min": 30,
+      "max": 90,
+      "default": 70,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "digits": {
+      "min": 3,
+      "max": 5,
+      "default": 5,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.3853, -0.1402, -0.17],
+      [0.1, -0.19, 0.2]
+    ],
+    "radii": [0.081, 0.064, 0.037],
+    "motion": "auto",
+    "joints": [
+      {
+        "name": "shoulder",
+        "type": "ball",
+        "range_deg": [-40, 50]
+      },
+      {
+        "name": "elbow",
+        "type": "hinge",
+        "range_deg": [-20, 90]
+      },
+      {
+        "name": "wrist",
+        "type": "fixed",
+        "range_deg": [-20, 60]
+      }
+    ]
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/research_legs.py:396 (_build)",
+  "limits": []
+}

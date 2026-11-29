@@ -1,0 +1,57 @@
+{
+  "id": "interdigitating_sieve_teeth",
+  "purpose": "",
+  "category": "feeding",
+  "summary": "Opposing postcanine rows with tall center cusps and smaller lobes.",
+  "search_terms": "interdigitating sieve teeth",
+  "function": "feed",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.89,
+      "theta": 0.0
+    },
+    "symmetry": "pair"
+  },
+  "controls": {
+    "size": {
+      "min": 0.7,
+      "max": 1.45,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "gape": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.3,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "jaws_toothed",
+    "racked_baleen_plates"
+  ],
+  "differs": "Deep lobes and narrow gaps in the opposing postcanine rows interdigitate to leave a repeatable draining passage when the mouth is almost closed.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/heads.py:1547 (interdigitating_sieve_teeth)",
+  "limits": []
+}

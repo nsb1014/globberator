@@ -1,0 +1,73 @@
+{
+  "id": "seahorse_grasping_tail",
+  "purpose": "",
+  "category": "manipulation",
+  "summary": "Tapered four-faced armored tail with ventral coiling.",
+  "search_terms": "prehensile plated ringed coiling tail",
+  "function": "grasp",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.08,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "curl": {
+      "min": 0.0,
+      "max": 1.08,
+      "default": 0.91,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.0, -0.1146, 0.0192],
+      [0.0, -0.1086, 0.0403],
+      [0.0, -0.0819, 0.0806],
+      [0.0, -0.0129, 0.1125],
+      [0.0, 0.0825, 0.0741],
+      [0.0, 0.0941, -0.0523],
+      [0.0, -0.0473, -0.0923],
+      [0.0, -0.0726, 0.0671]
+    ],
+    "radii": [0.075, 0.0625, 0.0529, 0.0441, 0.0359, 0.0281, 0.0205, 0.0132, 0.006],
+    "motion": "tail"
+  },
+  "closest": [
+    "tail_flexible"
+  ],
+  "differs": "Grip requires multi-turn distal wrapping and contact around a host rather than a single balancing bend.",
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/regional/motion.py:43 (seahorse_grasping_tail)",
+  "limits": []
+}

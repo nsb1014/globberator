@@ -1,0 +1,60 @@
+{
+  "id": "annelid_terminal_holdfast_discs",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Ventral end sucker with anterior and posterior profiles.",
+  "search_terms": "ventral anterior posterior leech sucker",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "anterior": {
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "contact": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.35,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "suckers"
+  ],
+  "differs": "One broad disc at each end must serve as an alternating body support; repeated ventral arm cups operate differently.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/motion.py:178 (annelid_terminal_holdfast_discs)",
+  "limits": []
+}

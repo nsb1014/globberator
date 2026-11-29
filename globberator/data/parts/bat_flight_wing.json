@@ -1,0 +1,78 @@
+{
+  "id": "bat_flight_wing",
+  "purpose": "",
+  "category": "wing",
+  "summary": "Jointed mammalian membrane with tapered digit spars and a free thumb.",
+  "search_terms": "bat wing webbed fingers scalloped membrane web skeletal wing",
+  "function": "fly",
+  "construction": "deformable",
+  "attach": {
+    "kind": "limb",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.68,
+      "theta": 4.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "flap",
+  "controls": {
+    "size": {
+      "min": 0.35,
+      "max": 2.4,
+      "default": 1,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "chord": {
+      "min": 0.65,
+      "max": 1.4,
+      "default": 1,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "thickness": {
+      "min": 0.65,
+      "max": 1.6,
+      "default": 1,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "chain": {
+    "segments": [
+      [0.31, 0.009, -0.175],
+      [0.32, 0.016, 0.25],
+      [0.43, -0.013, 0.025],
+      [0.42, -0.039, -0.142]
+    ],
+    "radii": [0.076, 0.052, 0.039, 0.021, 0.003],
+    "motion": "auto"
+  },
+  "regions": {
+    "root": "metaball",
+    "base": "deformable"
+  },
+  "fit": {
+    "op": "add_limb with family=ID (set_limb to change)",
+    "settings": {
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "scale": "uniform size of the whole limb and its tip",
+      "rot": "[x, y, z] degrees, turns the limb about its root",
+      "params": "this part's controls (below)",
+      "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
+      "mirror": "false keeps a single limb instead of a left and right pair",
+      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+    },
+    "not_applied": {
+      "segments, radii": "come from the family; to author your own chain, omit family",
+      "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
+    }
+  },
+  "source": "globberator/parts/pilots.py:95 (bat_flight_wing)",
+  "limits": []
+}

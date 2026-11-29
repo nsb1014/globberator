@@ -1,0 +1,65 @@
+{
+  "id": "distal_bill_flexure",
+  "purpose": "",
+  "category": "feeding",
+  "summary": "Slender probing bill with independent upper-tip flex and lower-jaw gape.",
+  "search_terms": "distal bill flexure",
+  "function": "feed",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.96,
+      "theta": 0.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.7,
+      "max": 1.45,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "flex": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.53,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "gape": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.59,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "beak_hooked",
+    "jaws_toothed"
+  ],
+  "differs": "A long upper bill bends in its distal region and opens a local tip gape while the narrow basal bill stays nearly closed.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/heads.py:1481 (distal_bill_flexure)",
+  "limits": []
+}

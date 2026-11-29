@@ -1,0 +1,62 @@
+{
+  "id": "valve_foramen_pedicle",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Brachiopod pedicle passing through a notched valve seat.",
+  "search_terms": "narrow flexible anchor through an incomplete rigid foramen",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.65,
+      "max": 1.5,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "bend": {
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.35,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "shell",
+    "annelid_terminal_holdfast_discs",
+    "tail_flexible"
+  ],
+  "differs": "A soft single stalk passes through a small rigid valve opening and broadens at the substrate attachment.",
+  "regions": {
+    "incomplete_foramen": "rigid",
+    "pedicle": "deformable"
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/invertebrates.py:27 (build)",
+  "limits": []
+}

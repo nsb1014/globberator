@@ -1,0 +1,54 @@
+{
+  "id": "offset_two_toe_running_foot",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Elevated-joint running foot with asymmetric toe support.",
+  "search_terms": "offset two toe running foot",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "splay": {
+      "min": 0.15,
+      "max": 1.0,
+      "default": 0.55,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "leg_bird",
+    "foot_hoof",
+    "talons"
+  ],
+  "differs": "A large central support toe has a full longitudinal contact strip, with a shorter lateral toe making a separate off-axis contact. The toes have separate sole cushions and do not form a hard paired hoof.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:172 (offset_two_toe_running_foot)",
+  "limits": []
+}

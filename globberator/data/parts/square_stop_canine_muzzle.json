@@ -1,0 +1,64 @@
+{
+  "id": "square_stop_canine_muzzle",
+  "purpose": "",
+  "category": "feeding",
+  "summary": "Straight canine bridge with a defined stop, closed lip commissure and square nose.",
+  "search_terms": "straight blunt canine rostrum with stop, lip commissure and paired nares",
+  "function": "feed",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.85,
+      "theta": -90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "size": {
+      "min": 0.65,
+      "max": 1.65,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "reach": {
+      "min": 0.79,
+      "max": 1.25,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "stop": {
+      "min": 0.76,
+      "max": 1.28,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "muzzle"
+  ],
+  "differs": "The existing fox-derived muzzle tapers gradually beyond the cheek pads. The draft holds tip breadth, changes the curvature into an explicit stop and straight bridge, and seats two rimmed nostrils above a closed lip commissure.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/game.py:321 (square_stop_canine_muzzle)",
+  "limits": []
+}

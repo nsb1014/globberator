@@ -1,0 +1,68 @@
+{
+  "id": "suckers",
+  "purpose": "",
+  "category": "manipulation",
+  "summary": "Two rows of cupped suction discs along the underside of an arm, shrinking toward the tip.",
+  "search_terms": "suction cups octopus suckers",
+  "function": "grasp",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "limb",
+    "orient": "surface",
+    "default_position": {
+      "u": 0.64,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 1.2,
+      "overlap": [
+        "oral crown / ventral head wall at arm base; arm base is embedded in the buccal-crown ring"
+      ]
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "per_arm": {
+      "min": 20,
+      "max": 280,
+      "default": 120,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "rows": {
+      "min": 1,
+      "max": 2,
+      "default": 2,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_manipulation.py:248 (suckers)",
+  "limits": []
+}

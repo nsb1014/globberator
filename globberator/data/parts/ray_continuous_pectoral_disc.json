@@ -1,0 +1,56 @@
+{
+  "id": "ray_continuous_pectoral_disc",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Whole ray core and pectoral disc with a continuous leading edge.",
+  "search_terms": "flat triangular disc",
+  "function": "swim",
+  "construction": "rigid",
+  "attach": {
+    "kind": "core",
+    "host": "body_plan",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "center"
+  },
+  "controls": {
+    "span": {
+      "min": 0.8,
+      "max": 8.0,
+      "default": 4.2,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "tip_lift": {
+      "min": -0.12,
+      "max": 0.16,
+      "default": 0.015,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "fin_paired"
+  ],
+  "differs": "The pectoral root extends into the whole lateral body outline; shaping the core is necessary to eliminate the short-root seam.",
+  "fit": {
+    "op": "add_part with part=ID; a core part shapes the body itself",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/aquatic.py:177 (ray_continuous_pectoral_disc)",
+  "limits": []
+}

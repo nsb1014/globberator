@@ -1,0 +1,54 @@
+{
+  "id": "hand_pincer",
+  "purpose": "",
+  "category": "hand",
+  "summary": "Crab / scorpion pincer with a hinged finger.",
+  "search_terms": "hand pincer",
+  "function": "grasp",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "surface",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    }
+  },
+  "capability": "grasp",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "bulk": {
+      "min": 0.5,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "hinges": [
+    {
+      "name": "jaw",
+      "axis": [0, 0, 1],
+      "angle": -30.0
+    }
+  ],
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/tips.py:175 (hand_pincer)",
+  "limits": []
+}

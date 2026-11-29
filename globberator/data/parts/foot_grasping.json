@@ -1,0 +1,63 @@
+{
+  "id": "foot_grasping",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Plantigrade ape foot with an opposable big toe.",
+  "search_terms": "ape foot grasping toes opposable big toe",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.344,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.4,
+      "overlap": [
+        "Distal shank and the ankle, where it meets the leg mesh."
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "hallux_angle_deg": {
+      "min": 10,
+      "max": 60,
+      "default": 35,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "curl": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.3,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_locomotion.py:282 (foot_grasping)",
+  "limits": []
+}

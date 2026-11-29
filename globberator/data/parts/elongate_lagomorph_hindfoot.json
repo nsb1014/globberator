@@ -1,0 +1,60 @@
+{
+  "id": "elongate_lagomorph_hindfoot",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Elongated low hind foot with a continuous plantar surface and four distal toes.",
+  "search_terms": "long low fur-covered metatarsal body and four terminal toes",
+  "function": "support",
+  "construction": "deformable",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.65,
+      "max": 1.65,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "length": {
+      "min": 0.85,
+      "max": 1.23,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "spread": {
+      "min": 0.92,
+      "max": 1.15,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "paw_padded"
+  ],
+  "differs": "The carnivoran paw emphasizes a short rounded metapodium and discrete plantar pads. The draft elongates and lowers the heel-to-toe body, keeps the plantar surface continuous, and branches into four low unequal distal digits.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/game.py:445 (elongate_lagomorph_hindfoot)",
+  "limits": []
+}

@@ -1,0 +1,54 @@
+{
+  "id": "split_axis_bark_grip_foot",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Woodpecker foot with two toes in front and a reversible outer toe.",
+  "search_terms": "split axis bark grip foot",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "bark": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.73,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "leg_bird",
+    "foot_grasping",
+    "talons"
+  ],
+  "differs": "Two forward and two rear gripping rays originate in fore and aft pairs around one tarsal tip. These fixed opposition axes need joint placement distinct from a single opposable toe or a reversible outer talon.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:946 (split_axis_bark_grip_foot)",
+  "limits": []
+}

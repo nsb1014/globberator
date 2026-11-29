@@ -1,0 +1,61 @@
+{
+  "id": "tail_fin_heterocercal",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Crescent tail fin with a longer upper lobe that carries the spine.",
+  "search_terms": "tail fin heterocercal",
+  "function": "swim",
+  "construction": "deformable",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.19,
+      "theta": -90.0
+    },
+    "symmetry": "centre",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.75,
+      "overlap": [
+        "caudal peduncle end of the core"
+      ]
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "upper_lobe": {
+      "min": 1.0,
+      "max": 2.5,
+      "default": 1.6,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "fork": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.6,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_locomotion.py:613 (tail_fin_heterocercal)",
+  "limits": []
+}

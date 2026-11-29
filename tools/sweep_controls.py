@@ -1,0 +1,101 @@
+"""Render every control of a part at its minimum, default and maximum.
+
+blender -b --python-exit-code 1 -P tools/sweep_controls.py -- [PART_ID ...] [--shard I/N] --out out/part-sweeps
+
+Writes OUT/<part>/<control>.png: two rows (three-quarter and front views) by three
+columns (min, default, max), framed on all three builds at one scale so size changes
+show. Also writes OUT/<part>/default.png. Used to check what each control does.
+"""
+import argparse
+from pathlib import Path
+import sys
+
+import bpy  # noqa: F401  (provides mathutils)
+from mathutils import Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from PIL import Image, ImageDraw  # noqa: E402
+
+from globberator import catalog, finish, render  # noqa: E402
+from globberator.cli import library_objects, reset  # noqa: E402
+from globberator.parts.research import PREVIEW_ANGLES  # noqa: E402
+
+TILE = 300
+
+
+def bounds(objects):
+    lo, hi = render.bounds(objects)
+    return Vector(lo), Vector(hi)
+
+
+def shoot(cam, objects, lo, hi, yaw, pitch, path):
+    for obj in bpy.data.objects:
+        if obj.type == "MESH":
+            obj.hide_render = obj not in objects
+    render.frame(cam, lo, hi, yaw, pitch)
+    cam.data.ortho_scale = max(hi - lo) * 1.15
+    render.render(path)
+    return Image.open(path).convert("RGB")
+
+
+def sweep(part, out, cam):
+    folder = out / part.id
+    folder.mkdir(parents=True, exist_ok=True)
+    angle = PREVIEW_ANGLES.get(part.id, (38, 18))
+    views = ((f"3/4", *angle), ("front", 0, 0))
+    defaults = part.defaults()
+    cases = [("default", [("default", defaults)])]
+    for name, (low, high, default) in part.params.items():
+        cases.append((name, [(f"{name}={v:g} ({label})", {**defaults, name: v})
+                             for label, v in (("min", low), ("default", default), ("max", high))]))
+    for control, variants in cases:
+        target = folder / f"{control}.png"
+        if target.exists():
+            continue
+        built, lo, hi = [], None, None
+        try:
+            for label, params in variants:
+                objects = library_objects(part, params)
+                a, b = bounds(objects)
+                lo = a if lo is None else Vector(map(min, lo, a))
+                hi = b if hi is None else Vector(map(max, hi, b))
+                built.append((label, objects))
+            sheet = Image.new("RGB", (TILE * len(built), TILE * len(views)), (40, 40, 40))
+            for c, (label, objects) in enumerate(built):
+                for r, (view, yaw, pitch) in enumerate(views):
+                    im = shoot(cam, objects, lo, hi, yaw, pitch, str(folder / "_tmp.png")).resize((TILE, TILE))
+                    ImageDraw.Draw(im).text((5, 5), f"{label} | {view}", fill=(255, 255, 0))
+                    sheet.paste(im, (c * TILE, r * TILE))
+            sheet.save(target)
+        except Exception as exc:  # record and keep going; a failing control is itself a finding
+            (folder / f"{control}.error.txt").write_text(f"{type(exc).__name__}: {exc}\n")
+        finally:
+            for _, objects in built:
+                for obj in objects:
+                    finish.remove(obj)
+            finish.clear_cache()
+    tmp = folder / "_tmp.png"
+    if tmp.exists():
+        tmp.unlink()
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    ap = argparse.ArgumentParser()
+    ap.add_argument("parts", nargs="*")
+    ap.add_argument("--shard", default="0/1")
+    ap.add_argument("--out", default="out/part-sweeps")
+    a = ap.parse_args(argv)
+    index, count = map(int, a.shard.split("/"))
+    parts = [catalog.get(p) for p in a.parts] if a.parts else list(catalog.PARTS)
+    parts = [p for i, p in enumerate(parts) if i % count == index]
+    reset()
+    cam = render.setup("workbench", TILE * 2)
+    cam.data.type = "ORTHO"
+    for i, part in enumerate(parts):
+        sweep(part, Path(a.out), cam)
+        print(f"[{index}] {i + 1}/{len(parts)} {part.id}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

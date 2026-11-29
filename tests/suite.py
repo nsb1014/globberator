@@ -1085,6 +1085,16 @@ def test_leg_outline(t):
             t.check(not found, f"{label} {clip} leg surface stays inside its rest outline {found or ''}")
 
 
+def test_part_files(t):
+    from globberator import part_info
+    problems = part_info.check()
+    t.check(not problems, f"every part has a current, fully written file in globberator/data/parts "
+                          f"({len(problems)} problems: {problems[:5]})")
+    info = catalog.describe_part(catalog.get("leg_plantigrade"))
+    t.check(info.get("purpose") and info["params"]["knee_bend_deg"].get("changes"),
+            "pf.py describe shows a part's purpose and what each control changes")
+
+
 def run(fast=False):
     t = T()
     t0 = time.time()
@@ -1109,6 +1119,7 @@ def run(fast=False):
     test_directional_motion(t)
     test_leg_pose(t)
     test_leg_outline(t)
+    test_part_files(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

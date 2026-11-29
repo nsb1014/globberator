@@ -1,0 +1,50 @@
+{
+  "id": "toad_stellate_digit_organs",
+  "purpose": "",
+  "category": "sensory",
+  "summary": "Pipa fore-digit tip with four tactile lobes bearing sixteen lobules.",
+  "search_terms": "branched stellate tactile forefinger tip",
+  "function": "sense",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "surface",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "spread": {
+      "min": 0.85,
+      "max": 1.2,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "hand_basic"
+  ],
+  "differs": "Each unwebbed fore-digit terminates in a radiating structure requiring more than a tapered finger tip.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/motion.py:150 (toad_stellate_digit_organs)",
+  "limits": []
+}

@@ -1,0 +1,53 @@
+{
+  "id": "splayed_two_toe_sole",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Soft didactyl pad with separate dorsal nails and toe lobes.",
+  "search_terms": "splayed two toe sole",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "splay": {
+      "min": 0.18,
+      "max": 1.0,
+      "default": 0.65,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "foot_hoof",
+    "paw_padded"
+  ],
+  "differs": "Two large toe-bearing lobes share a broad soft sole with a distal cleft and separate dorsal nails. Under stance the lobes can diverge while the proximal pad remains continuous.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:141 (splayed_two_toe_sole)",
+  "limits": []
+}

@@ -248,7 +248,30 @@ def describe_part(p):
         data["symmetry"] = p.symmetry
     if p.preset:
         data["default_chain"] = p.preset(p.defaults())
+    info = _part_file(p.id)
+    if info:
+        # Hand-written guidance from globberator/data/parts/<id>.json.
+        if info.get("purpose"):
+            data["purpose"] = info["purpose"]
+        if info.get("limits"):
+            data["limits"] = info["limits"]
+        for name, control in info.get("controls", {}).items():
+            if name in data["params"]:
+                data["params"][name].update({k: control[k] for k in ("changes", "at_min", "at_max")
+                                             if control.get(k)})
+        data["fit"] = info.get("fit")
+        if "chain" in info and "joints" in info["chain"]:
+            data["joints"] = info["chain"]["joints"]
+        data["file"] = f"globberator/data/parts/{p.id}.json"
     return data
+
+
+def _part_file(pid):
+    try:
+        with (Path(__file__).resolve().parent / "data" / "parts" / f"{pid}.json").open(encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return None
 
 
 def describe():

@@ -1,0 +1,66 @@
+{
+  "id": "swallowing_orbit_plunger",
+  "purpose": "",
+  "category": "feeding",
+  "summary": "An orbital globe retracts toward a soft palate contact pad.",
+  "search_terms": "orbital collar with a retractile globe and oral pad",
+  "function": "feed",
+  "construction": "deformable",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "forward",
+    "default_position": {
+      "u": 0.94,
+      "theta": 20
+    },
+    "symmetry": "pair"
+  },
+  "controls": {
+    "size": {
+      "min": 0.65,
+      "max": 1.65,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "retract": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.35,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "oval": {
+      "min": 0.83,
+      "max": 1.18,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "eye_camera",
+    "mouth_wide",
+    "tympanum"
+  ],
+  "differs": "The eye descends into an orbital opening and deforms the roof of the mouth as a broad contact surface during swallowing.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/heads.py:1404 (swallowing_orbit_plunger)",
+  "limits": []
+}

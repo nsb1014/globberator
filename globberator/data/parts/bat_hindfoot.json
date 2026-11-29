@@ -1,0 +1,38 @@
+{
+  "id": "bat_hindfoot",
+  "purpose": "",
+  "category": "foot",
+  "summary": "Small bat foot with five curled toes.",
+  "search_terms": "bat hind foot toes",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.6,
+      "max": 1.5,
+      "default": 1,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/pilots.py:162 (bat_hindfoot)",
+  "limits": []
+}

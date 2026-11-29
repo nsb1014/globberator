@@ -1,0 +1,58 @@
+{
+  "id": "ventral_traction_scute_row",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Overlapping broad belly plates arranged transverse to the trunk.",
+  "search_terms": "ventral traction scute row",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "surface",
+    "host": "body",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": -90.0
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.75,
+      "max": 1.35,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "count": {
+      "min": 4,
+      "max": 14,
+      "default": 8,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "plate",
+    "imbricated_scale_armor",
+    "tail_segmented"
+  ],
+  "differs": "Broad transverse belly scutes cover most of the contact width and overlap along the travel direction on an otherwise flexible body.",
+  "fit": {
+    "op": "add_part with part=ID (set_part to change)",
+    "settings": {
+      "on": "body (default), a limb uid, or a muzzle uid for nose parts",
+      "u, theta": "where it sits on its host: u runs from the rear (0) to the front (1); theta goes around the cross-section (0 is the left side, 90 the top, -90 the belly). On an upright spine, -90 faces forward and 90 faces back. pf.py surface RECIPE X Y Z finds u and theta for a point",
+      "offset": "pushes the part out from (positive) or into (negative) the surface",
+      "rot": "[x, y, z] degrees, turns the part about its mount",
+      "scale": "uniform size",
+      "params": "this part's controls (below)",
+      "snap": "true moves it to the nearest named socket"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/reptiles.py:222 (ventral_traction_scute_row)",
+  "limits": []
+}

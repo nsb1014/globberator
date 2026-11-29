@@ -1,0 +1,66 @@
+{
+  "id": "anuran_terminal_adhesive_pads",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Expanded adhesive disc at the end of one treefrog digit.",
+  "search_terms": "expanded individual treefrog toe adhesive disc",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "plantar",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    }
+  },
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "width": {
+      "min": 0.77,
+      "max": 1.28,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "thickness": {
+      "min": 0.7,
+      "max": 1.3,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "flex": {
+      "min": -18.0,
+      "max": 26.0,
+      "default": 0.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "paw_padded"
+  ],
+  "differs": "One expanded mucus adhesive disc forms at each digit end without a shared central pad field.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/motion.py:208 (anuran_terminal_adhesive_pads)",
+  "limits": []
+}

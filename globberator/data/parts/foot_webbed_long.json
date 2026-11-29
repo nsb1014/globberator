@@ -1,0 +1,63 @@
+{
+  "id": "foot_webbed_long",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Long-toed hind foot with webbing between the toes.",
+  "search_terms": "webbed foot swimming toes frog foot",
+  "function": "swim",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.075,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.5,
+      "overlap": [
+        "Distal end of the tarsal segment of hind_leg_L. The foot is a terminal extension, so it only needs to seat into the tarsus."
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "toes": {
+      "min": 4,
+      "max": 5,
+      "default": 5,
+      "whole_numbers": true,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "web": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.8,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_locomotion.py:239 (foot_webbed_long)",
+  "limits": []
+}

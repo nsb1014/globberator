@@ -1,0 +1,62 @@
+{
+  "id": "talons",
+  "purpose": "",
+  "category": "manipulation",
+  "summary": "Grasping foot with four long curved talons (three forward, one back, the back one largest).",
+  "search_terms": "bird foot perching foot toes hallux",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.6,
+      "theta": -35.0
+    },
+    "symmetry": "pair",
+    "sinks_in": {
+      "fraction_of_root_radius": 0.67,
+      "overlap": [
+        "distal tarsus and toe bones at the foot end of leg_L"
+      ]
+    }
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "curve": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.8,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "grip": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_manipulation.py:281 (talons)",
+  "limits": []
+}

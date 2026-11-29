@@ -1,0 +1,53 @@
+{
+  "id": "nail_rim_cushion_foot",
+  "purpose": "",
+  "category": "locomotion",
+  "summary": "Columnar hindfoot with plantar cushion and perimeter nails.",
+  "search_terms": "nail rim cushion foot",
+  "function": "locomotion",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "native",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "symmetry": "pair"
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.45,
+      "max": 2.0,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    },
+    "spread": {
+      "min": 0.9,
+      "max": 1.13,
+      "default": 1.0,
+      "changes": "",
+      "at_min": "",
+      "at_max": ""
+    }
+  },
+  "closest": [
+    "foot_hoof",
+    "paw_padded"
+  ],
+  "differs": "A deep continuous plantar cushion supports a broad foot under a columnar limb, with discrete nails inserted into the perimeter wall. Neither a hard hoof capsule nor discrete pads captures the shared cushion-to-wall interface.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/regional/vertebrates.py:98 (nail_rim_cushion_foot)",
+  "limits": []
+}

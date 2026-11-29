@@ -1,6 +1,6 @@
 {
   "id": "valve_foramen_pedicle",
-  "purpose": "",
+  "purpose": "A single soft stalk that passes through a small rigid notched seat, for a tether or anchor that leaves a narrow opening. Pick it when one stalk should pass through a rigid seat; compare the parts in closest for other anchor types.",
   "category": "locomotion",
   "summary": "Brachiopod pedicle passing through a notched valve seat.",
   "search_terms": "narrow flexible anchor through an incomplete rigid foramen",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the notched ring and stalk together.",
+      "at_min": "A small notched ring with a short stalk.",
+      "at_max": "A large notched ring with a long, thick stalk."
     },
     "bend": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.35,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sideways lean of the stalk through the ring.",
+      "at_min": "The stalk leans far to the left in the front view and extends past the ring's outer edge.",
+      "at_max": "The stalk leans to the right in the front view, with its tip near the ring's right edge."
     }
   },
   "closest": [
@@ -58,5 +58,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1578 (valve_foramen_pedicle)",
-  "limits": []
+  "limits": [
+    "At bend -1 the stalk lies across the ring and past its edge, so it no longer passes through the seat.",
+    "The rigid seat is an open C-shaped ring, not a closed collar."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "flattened_leaf_tail",
-  "purpose": "",
+  "purpose": "A broad, flattened tail leaf with an irregular margin and a narrow stem. Pick it over tail_flexible or salamander_axial_fin when the tail should be a flat leaf shape rather than a rod or a fin membrane.",
   "category": "aesthetics",
   "summary": "Thin caudal leaf with irregular margins and a narrow stem.",
   "search_terms": "flattened leaf tail",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole leaf uniformly.",
+      "at_min": "A small leaf.",
+      "at_max": "A large leaf, scaled up overall."
     },
     "width": {
       "min": 0.72,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the breadth of the leaf across its margins.",
+      "at_min": "A narrower leaf, with the upper margin pulled in.",
+      "at_max": "A slightly broader leaf; the outline differs little from the default."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:143 (flattened_leaf_tail)",
-  "limits": []
+  "limits": [
+    "Width above the default changes the outline only slightly."
+  ]
 }

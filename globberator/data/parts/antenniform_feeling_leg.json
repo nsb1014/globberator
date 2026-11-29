@@ -1,6 +1,6 @@
 {
   "id": "antenniform_feeling_leg",
-  "purpose": "",
+  "purpose": "A short leg socket carries a long, finely jointed tactile chain used as a feeler. Pick it when a leg should sense rather than walk, instead of leg_arthropod.",
   "category": "sensory",
   "summary": "A short leg linkage carries a long, finely jointed tactile reach.",
   "search_terms": "antenniform feeling leg",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole leg, from the socket to the tip of the feeler.",
+      "at_min": "About half the default length; a short, thin feeler with a small base.",
+      "at_max": "About 1.8 times the default length; a thicker base segment and a long chain."
     },
     "sweep": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.4,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the leg about the vertical axis and changes how far the distal chain bends.",
+      "at_min": "The chain bends back and down about midway, and the tip hangs low in the three-quarter view.",
+      "at_max": "The chain runs out nearly straight, sloping gently down toward the tip."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:1610 (antenniform_feeling_leg)",
-  "limits": []
+  "limits": [
+    "At size 0.5 the chain is very small and thin in the render.",
+    "Sweep changes the leg's angle and chain bend mostly out of the front view; front-view reach barely changes."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "external_egg_suspension_stalks",
-  "purpose": "",
+  "purpose": "Twelve short ventral stalks in three staggered rows, each with a cupped end and an optional egg. Pick it over suckers or tentacle_fringe when the body should carry small cupped stalks that hold eggs.",
   "category": "aesthetics",
   "summary": "Staggered ventral cotylephores with cupped ends and optional ova.",
   "search_terms": "external egg suspension stalks",
@@ -21,18 +21,18 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales all stalks and eggs uniformly.",
+      "at_min": "Small, closely packed stalks.",
+      "at_max": "Large stalks with a wider gap between them."
     },
     "eggs": {
       "min": 0,
       "max": 1,
       "default": 1,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Switch: 0 leaves the stalks bare; 1 adds one egg to each stalk end.",
+      "at_min": "Stalks with bare cupped ends and no eggs.",
+      "at_max": "Same as the default: a rounded egg sits at the end of each stalk."
     }
   },
   "closest": [
@@ -55,5 +55,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1165 (external_egg_suspension_stalks)",
-  "limits": []
+  "limits": [
+    "The eggs control is a 0 or 1 switch; there is no intermediate count."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "leading_edge_alula_hinge",
-  "purpose": "",
+  "purpose": "A small digit with a cluster of four leading-edge feathers that can lift ahead of a wing to open a narrow gap. Pick it over wing_feathered or bat_flight_wing when this cluster must lift independently of the main feather fan.",
   "category": "locomotion",
   "summary": "Independently protracting digit and leading-edge feather cluster.",
   "search_terms": "leading edge alula hinge",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the digit and feather cluster uniformly.",
+      "at_min": "Very small cluster, about 0.45 times the default size.",
+      "at_max": "Large cluster, about twice the default size."
     },
     "lift": {
       "min": 0.0,
       "max": 45.0,
       "default": 23.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Rotates the digit hinge, lifting the feather cluster ahead of the leading edge.",
+      "at_min": "Cluster lies nearly flat, close to the digit.",
+      "at_max": "Cluster lifts steeply, about 45 degrees, clearly away from the digit."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:196 (leading_edge_alula_hinge)",
-  "limits": []
+  "limits": [
+    "At lift minimum the cluster lies almost flat along the digit, so no gap is visible.",
+    "At lift maximum the cluster points steeply away from the wing and the feathers separate from each other."
+  ]
 }

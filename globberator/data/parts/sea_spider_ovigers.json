@@ -1,6 +1,6 @@
 {
   "id": "sea_spider_ovigers",
-  "purpose": "",
+  "purpose": "A slender paired appendage of ten jointed segments, bent into an L-shape, with grooming spines on its outer part. Pick it for a paired anterior grooming or brooding limb. Use mouth_palps for feeding palps.",
   "category": "manipulation",
   "summary": "Slender ten-article oviger with terminal grooming spines.",
   "search_terms": "sea spider ovigers",
@@ -21,9 +21,9 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole appendage uniformly.",
+      "at_min": "A small, thin appendage with the same bent shape.",
+      "at_max": "A large, thicker appendage with the same bent shape."
     }
   },
   "closest": [
@@ -44,5 +44,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:260 (sea_spider_ovigers)",
-  "limits": []
+  "limits": [
+    "Only size is a control; the bend, segment count and spine placement are fixed.",
+    "The grooming spines are small ridges that are hard to see at default size in full views."
+  ]
 }

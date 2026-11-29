@@ -1,6 +1,6 @@
 {
   "id": "staggered_ascidian_siphon_pair",
-  "purpose": "",
+  "purpose": "Two short, four-lobed siphons at different heights on one flat oval tunic patch. Pick it for a pair of separate siphon-like openings on one patch. Use siphon, gill_slits or mouth_wide for other openings.",
   "category": "feeding",
   "summary": "Two staggered four-lobed ascidian siphons on a common tunic patch.",
   "search_terms": "two separate short four-lobed mouths on a single tunic patch",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the tunic patch and both siphons together.",
+      "at_min": "A small flat patch with two small siphons.",
+      "at_max": "A wide flat patch with two larger siphons."
     },
     "oral_open": {
       "min": 0.3,
       "max": 1.15,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Intended to change the opening of the first siphon.; the change is hard to see in the renders.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 4.4% of the part's size from the default.",
+      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 1.1% of the part's size from the default."
     },
     "atrial_open": {
       "min": 0.3,
       "max": 1.15,
       "default": 0.83,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Intended to change the opening of the second siphon.; the change is hard to see in the renders.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 3.1% of the part's size from the default.",
+      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 1.9% of the part's size from the default."
     }
   },
   "closest": [
@@ -62,5 +62,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1773 (staggered_ascidian_siphon_pair)",
-  "limits": []
+  "limits": [
+    "oral_open barely shows in renders (moves the surface at most 4.4% of the part's size).",
+    "atrial_open barely shows in renders (moves the surface at most 3.1% of the part's size)."
+  ]
 }

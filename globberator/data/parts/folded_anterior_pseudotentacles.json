@@ -1,6 +1,6 @@
 {
   "id": "folded_anterior_pseudotentacles",
-  "purpose": "",
+  "purpose": "A thin flat sheet with two raised triangular folds on its front margin. Pick it over antenna_segmented or crest_dorsal when the sensory points should be folds of one continuous sheet.",
   "category": "sensory",
   "summary": "Two sensory points raised from one continuous flatworm margin.",
   "search_terms": "two triangular raised folds on a continuous sheet margin",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole sheet and both folds uniformly.",
+      "at_min": "A small sheet with low folds.",
+      "at_max": "A large sheet with taller folds."
     },
     "rise": {
       "min": 0.53,
       "max": 1.24,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how high the two folds stand above the sheet.",
+      "at_min": "Two low, rounded bumps that barely rise above the sheet.",
+      "at_max": "Two taller, narrower folds that stand higher above the sheet than the default."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1365 (folded_anterior_pseudotentacles)",
-  "limits": []
+  "limits": [
+    "The rise control changes only the fold height; the sheet and fold spacing stay the same."
+  ]
 }

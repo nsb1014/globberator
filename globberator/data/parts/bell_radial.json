@@ -54,7 +54,7 @@
       "default": 1,
       "whole_numbers": true,
       "changes": "A 0 or 1 switch for the wall thickness in the code: 0 is thicker, 1 is thinner.",
-      "at_min": "No visible change from the default.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 4.5% of the part's size from the default.",
       "at_max": "No visible change from the default."
     }
   },
@@ -73,7 +73,7 @@
   },
   "source": "globberator/parts/research_locomotion.py:743 (bell_radial)",
   "limits": [
-    "translucent has no visible effect in the neutral clay renders.",
+    "translucent barely shows in renders (moves the surface at most 4.5% of the part's size).",
     "At lobes 4 the scallops are broad and the bell looks lopsided in the three-quarter view."
   ]
 }

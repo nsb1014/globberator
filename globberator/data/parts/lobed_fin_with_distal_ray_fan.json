@@ -30,7 +30,7 @@
       "max": 1.0,
       "default": 0.1,
       "changes": "Bend of the ray fan away from the lobe at the distal joint.",
-      "at_min": "No visible change from the default; the ray fan lies straight in line with the lobe.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 1.9% of the part's size from the default.",
       "at_max": "The ray fan bends sharply down and away from the lobe, at about 45 degrees."
     }
   },

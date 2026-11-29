@@ -56,7 +56,7 @@
       "default": 1,
       "whole_numbers": true,
       "changes": "A 0 or 1 switch for the small side teeth on the lower bill edge. 0 gives a shorter tooth, 1 a longer one.",
-      "at_min": "No visible change from the default.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 3.9% of the part's size from the default.",
       "at_max": "No visible change from the default."
     }
   },
@@ -84,6 +84,6 @@
   "limits": [
     "At hook 0 the upper tip is blunt, with no hook.",
     "The cere control makes only a small change in the renders.",
-    "tomial_tooth has no visible effect in the default pose."
+    "tomial_tooth barely shows in renders (moves the surface at most 3.9% of the part's size)."
   ]
 }

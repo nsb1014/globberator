@@ -1,6 +1,6 @@
 {
   "id": "lamellar_climbing_digit",
-  "purpose": "",
+  "purpose": "A single broad adhesive digit with transverse ridges under the pad and a small tip claw. Pick it over foot_grasping or anuran_terminal_adhesive_pads when the pad should show repeated ridges that can peel from the surface.",
   "category": "manipulation",
   "summary": "Single broad adhesive digit with transverse lamellae and tip claw.",
   "search_terms": "lamellar climbing digit",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the digit and its claw uniformly.",
+      "at_min": "Small digit, about 0.65 times the default size.",
+      "at_max": "Large digit, about 1.5 times the default size."
     },
     "release": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.15,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts the tip of the pad away from the surface, peeling it upward from its base.",
+      "at_min": "Pad lies flat along its length, with a small claw at the tip.",
+      "at_max": "Tip curls up and away, forming a strong bend; the ridges face the viewer in the front view."
     }
   },
   "closest": [
@@ -47,5 +47,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:22 (lamellar_climbing_digit)",
-  "limits": []
+  "limits": [
+    "At release maximum the tip bends sharply upward, so the pad no longer lies flat.",
+    "The ridges are small at the default size and are mainly visible in the three-quarter view."
+  ]
 }

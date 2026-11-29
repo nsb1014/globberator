@@ -31,8 +31,8 @@
       "max": 1.0,
       "default": 0.67,
       "changes": "Sets the depth of the sole recess on the underside of the hoof.",
-      "at_min": "No visible change from the default.",
-      "at_max": "No visible change from the default."
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 2.6% of the part's size from the default.",
+      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 2.0% of the part's size from the default."
     }
   },
   "closest": [
@@ -50,7 +50,7 @@
   },
   "source": "globberator/parts/regional/vertebrates.py:484 (hoof_frog_heel_assembly)",
   "limits": [
-    "cup has no visible effect in the default pose.",
+    "cup barely shows in renders (moves the surface at most 2.6% of the part's size).",
     "cup changes only the underside sole recess, which these views do not show; the recess is about 0.016 times cup in depth.",
     "The frog and heel buttresses sit on the underside and are not visible in these views."
   ]

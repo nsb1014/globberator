@@ -1,6 +1,6 @@
 {
   "id": "interlocking_feather_vane_patch",
-  "purpose": "",
+  "purpose": "A small vane patch in which adjacent barbs hook together across a seam. Pick it over wing_feathered or tail_feather_fan when only a seam patch is needed, not a full feather outline.",
   "category": "aesthetics",
   "summary": "Vane patch with complementary hooks and rails between adjacent barbs.",
   "search_terms": "interlocking feather vane patch",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole patch uniformly.",
+      "at_min": "Very small patch, about 0.45 times the default size.",
+      "at_max": "Large patch, about twice the default size."
     },
     "opening": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens the gap between the two barb rows and lifts the hooks away from their partners.",
+      "at_min": "Hooks sit closed against the opposite row in a tight seam.",
+      "at_max": "Hooks curl away from the opposite row and the two rows are clearly separated."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:1041 (interlocking_feather_vane_patch)",
-  "limits": []
+  "limits": [
+    "The patch is two thin rows of barbs; from the front it reads as a thin loop, not a full feather.",
+    "Feather outline and overlap are not shown; only the hooked seam is modelled."
+  ]
 }

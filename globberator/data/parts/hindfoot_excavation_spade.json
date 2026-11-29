@@ -1,6 +1,6 @@
 {
   "id": "hindfoot_excavation_spade",
-  "purpose": "",
+  "purpose": "A hard curved spade on the inner hind heel for digging backward. Pick it over claws, foot_hoof or paw_padded when one blade should sit on the heel and leave the toes free.",
   "category": "locomotion",
   "summary": "Recurved medial metatarsal spade for backward excavation.",
   "search_terms": "hindfoot excavation spade",
@@ -20,17 +20,17 @@
       "min": 0.75,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole spade uniformly.",
+      "at_min": "Small curved blade, about three-quarters of the default size.",
+      "at_max": "Large curved blade, about 1.35 times the default size."
     },
     "bevel": {
       "min": 0.62,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the depth of the blade across its thickness, so the cutting edge is deeper or shallower.",
+      "at_min": "Shallower blade in the front view, with a narrower profile.",
+      "at_max": "Deeper blade in the front view, with a fuller profile."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:212 (hindfoot_excavation_spade)",
-  "limits": []
+  "limits": [
+    "bevel changes the blade depth only slightly in the three-quarter views."
+  ]
 }

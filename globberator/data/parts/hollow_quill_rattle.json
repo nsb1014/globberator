@@ -1,6 +1,6 @@
 {
   "id": "hollow_quill_rattle",
-  "purpose": "",
+  "purpose": "A tail patch of eight hollow quills with bell-shaped tips on separate stalks. Pick it over tail_tuft or urchin_radial_spines when the quills should be hollow, cup-ended and splay out on their own stalks.",
   "category": "aesthetics",
   "summary": "Tail patch with hollow quill bells on independent stalks.",
   "search_terms": "hollow quill rattle",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the teardrop skin body and all quills uniformly.",
+      "at_min": "Very small patch, about 0.45 times the default size.",
+      "at_max": "Large patch, about twice the default size, with long quills."
     },
     "spread": {
       "min": 0.15,
       "max": 1.0,
       "default": 0.68,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Splays the quills away from the body axis, from close to the body to fanned outward.",
+      "at_min": "Quills lie close to the body and are barely visible in the front view.",
+      "at_max": "Quills fan out widely from the body and reach well beyond its outline."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:1164 (hollow_quill_rattle)",
-  "limits": []
+  "limits": [
+    "At spread minimum the quills are almost hidden against the body in the front view."
+  ]
 }

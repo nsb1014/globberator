@@ -1,6 +1,6 @@
 {
   "id": "vascular_flank_filaments",
-  "purpose": "",
+  "purpose": "A patch of many small tapered filaments on the flank skin, for a dense skirt of simple filaments. Pick it over tentacle_fringe or paired_branchial_plumes when the feature is a skin patch rather than a fringe or plume.",
   "category": "aesthetics",
   "summary": "Tapered outer skin papillae on a curved local flank patch.",
   "search_terms": "vascular flank filaments",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole patch uniformly.",
+      "at_min": "Small patch with fine filaments.",
+      "at_max": "Large patch with longer filaments."
     },
     "reach": {
       "min": 0.55,
       "max": 1.3,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far each filament extends from the skin.",
+      "at_min": "Short, stubby filaments close to the skin.",
+      "at_max": "Long filaments that lean and curl further out."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:366 (vascular_flank_filaments)",
-  "limits": []
+  "limits": [
+    "Filament tips are fine and hard to see at the smallest size."
+  ]
 }

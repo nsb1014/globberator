@@ -1,6 +1,6 @@
 {
   "id": "barbed_caudal_sting",
-  "purpose": "",
+  "purpose": "A flat, serrated spine that lies along the top of a tail, with a smooth root set into the body. Pick it over stinger when the blade runs along the tail surface rather than tapering to a point. tail_flexible is the tail itself.",
   "category": "aesthetics",
   "summary": "Dorsal stingray tail seat and flat spine with rounded recurved edge relief.",
   "search_terms": "barbed caudal sting",
@@ -21,9 +21,9 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole spine, blade and root together.",
+      "at_min": "A short, thin blade about 60 percent of the default length.",
+      "at_max": "A long blade about 1.6 times the default length, with the same serrated edge."
     }
   },
   "closest": [
@@ -45,5 +45,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1765 (barbed_caudal_sting)",
-  "limits": []
+  "limits": [
+    "Seen from the front it is only a small round seat, so check the side view for the blade.",
+    "Only one control, so its shape cannot be changed beyond overall size."
+  ]
 }

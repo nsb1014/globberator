@@ -1,6 +1,6 @@
 {
   "id": "cubomedusan_tentacle_pedalium",
-  "purpose": "",
+  "purpose": "A flat palm with seven distal fingers, each a tentacle seat, at a corner of a box jellyfish bell. Pick it over the listed parts when one flat palm must carry several distal seats.",
   "category": "feeding",
   "summary": "Box jellyfish corner appendage, with a flattened palm supporting several distal seats.",
   "search_terms": "flattened branching corner fitting for seven distal tentacle seats",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole palm and fingers uniformly.",
+      "at_min": "A small, low palm with short fingers.",
+      "at_max": "A large palm with long fingers, scaled up overall."
     },
     "spread": {
       "min": 0.74,
       "max": 1.33,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the seven fingers reach sideways from the palm.",
+      "at_min": "Fingers are gathered closer, with a short sideways reach.",
+      "at_max": "Fingers splay wider to each side, reaching further out from the palm."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1559 (cubomedusan_tentacle_pedalium)",
-  "limits": []
+  "limits": [
+    "The spread control changes only the sideways reach of the fingers; the palm does not change."
+  ]
 }

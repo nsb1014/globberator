@@ -1,6 +1,6 @@
 {
   "id": "biramous_chaetal_parapodium",
-  "purpose": "",
+  "purpose": "A fleshy lateral mount that splits into two rami, each ending in a fan of bristles, as on a ragworm. Pick it over leg_arthropod, crustacean_swimmerets or paired_branchial_plumes when the side lobe is divided into two bristle-tipped branches.",
   "category": "locomotion",
   "summary": "Divided ragworm parapodium with two rami and separate chaetal fans.",
   "search_terms": "two fleshy rami with separate terminal bristle fans",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole parapodium uniformly.",
+      "at_min": "A small lobe about 65 percent of the default length, with short bristles.",
+      "at_max": "A large lobe about 1.5 times the default length, with longer rami and bristles."
     },
     "spread": {
       "min": 0.78,
       "max": 1.26,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the two rami apart sideways and spreads the bristle fans.",
+      "at_min": "The two rami sit closer together, and the bristle fans are more bunched.",
+      "at_max": "The two rami sit further apart, and the bristle fans spread wider."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:746 (biramous_chaetal_parapodium)",
-  "limits": []
+  "limits": [
+    "Bristle fans are thin; at small size they are hard to see at a distance."
+  ]
 }

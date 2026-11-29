@@ -1,6 +1,6 @@
 {
   "id": "chicken_paired_wattles",
-  "purpose": "",
+  "purpose": "Two smooth pendant skin lobes that hang from either side of the head or jaw, with a gap down the middle. Pick it over dewlap when the throat has two separate hanging lobes rather than one throat fold.",
   "category": "aesthetics",
   "summary": "Two pendant cutaneous lobes with independent jaw-side seats and a medial cleft.",
   "search_terms": "chicken paired wattles",
@@ -21,25 +21,25 @@
       "min": 0.6,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales both lobes uniformly.",
+      "at_min": "Two small lobes, about 60 percent of the default length.",
+      "at_max": "Two large lobes, about 1.65 times the default length and width."
     },
     "drop": {
       "min": 0.68,
       "max": 1.28,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the lobes hang below the seat.",
+      "at_min": "Shorter lobes that hang less far down than the default.",
+      "at_max": "Longer lobes that hang further down."
     },
     "splay": {
       "min": -0.4,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the lower ends of the lobes apart or together.",
+      "at_min": "The lower ends draw slightly closer together, and the lobes sit nearly parallel.",
+      "at_max": "The lower ends move apart, so the lobes lean away from each other."
     }
   },
   "closest": [
@@ -60,5 +60,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/game.py:262 (chicken_paired_wattles)",
-  "limits": []
+  "limits": [
+    "The lobes are smooth shells with no folds or wrinkles; they read as two plain lobes.",
+    "The gap between the lobes stays open at every setting; the lobes never meet."
+  ]
 }

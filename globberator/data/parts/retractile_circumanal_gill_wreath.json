@@ -1,6 +1,6 @@
 {
   "id": "retractile_circumanal_gill_wreath",
-  "purpose": "",
+  "purpose": "A ring of nine branched gill plumes around one central opening, seated in a shared pocket. Pick it when the gills form a single radial crown. Use gill_slits or paired_branchial_plumes when gills are separate openings or pairs.",
   "category": "locomotion",
   "summary": "Gill plume wreath opening from a common posterior mantle pocket.",
   "search_terms": "radial pinnate gill plumes seated within one retractile pocket",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole wreath: the shared pocket and all plumes together.",
+      "at_min": "A small pocket with short, compact plumes.",
+      "at_max": "A large pocket with tall, widely spaced plumes."
     },
     "extension": {
       "min": 0.12,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises the plumes out of the pocket or withdraws them into it.",
+      "at_min": "Plumes withdrawn into a shallow oval pocket; only short stubs show above the rim.",
+      "at_max": "Plumes fully raised, branching upward and outward from the rim."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1634 (retractile_circumanal_gill_wreath)",
-  "limits": []
+  "limits": [
+    "The default extension is also the maximum, so the plumes do not extend beyond the default.",
+    "At extension 0.12 the plumes are reduced to short stubs inside the pocket and the wreath is nearly hidden."
+  ]
 }

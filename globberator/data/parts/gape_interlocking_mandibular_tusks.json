@@ -1,6 +1,6 @@
 {
   "id": "gape_interlocking_mandibular_tusks",
-  "purpose": "",
+  "purpose": "A pair of flattened, rigid tusks that rise outside the upper jaw and arc back over the rostrum. Pick it instead of horn_tusk, dolphin_gape or jaws_toothed when the feature is a flat strap that curves backward.",
   "category": "feeding",
   "summary": "Mandibular strap tusks curve backward and inward above the rostrum.",
   "search_terms": "paired backward-curving strap teeth",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tusk pair uniformly.",
+      "at_min": "A small arch, about two-thirds of the default width and height.",
+      "at_max": "A large arch, about 1.65 times the default width and height."
     },
     "rise": {
       "min": 0.75,
       "max": 1.27,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Stretches the arch vertically, making the tusks taller or shorter above the rostrum.",
+      "at_min": "A low, flatter arch; the tusk tops sit lower.",
+      "at_max": "A tall arch; the tusk tops rise higher above the rostrum."
     },
     "curl": {
       "min": 0.78,
       "max": 1.18,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the rear of each tusk inward so the tips reach toward the midline.",
+      "at_min": "The tusk tips curve less inward; the two tops stay apart with a visible gap.",
+      "at_max": "The tusk tips reach inward; the two arcs meet and overlap at the top."
     }
   },
   "closest": [
@@ -62,5 +62,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1304 (gape_interlocking_mandibular_tusks)",
-  "limits": []
+  "limits": [
+    "At curl minimum the two tusk tops stay apart and do not meet at the midline.",
+    "The tusks are rigid and show no hinge of their own in the renders."
+  ]
 }

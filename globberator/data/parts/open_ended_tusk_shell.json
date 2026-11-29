@@ -1,6 +1,6 @@
 {
   "id": "open_ended_tusk_shell",
-  "purpose": "",
+  "purpose": "A rigid, curved, ribbed tube open at both ends, tapering from a wide mouth to a narrow tip. Use it for a curved tusk-like tube when both ends must be open. Use shell when one end is closed.",
   "category": "aesthetics",
   "summary": "A curved longitudinally ribbed scaphopod shell with two open ends.",
   "search_terms": "curved tapering ribbed rigid tube with an open lumen",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole shell in length and width.",
+      "at_min": "A short, slender shell with a small mouth.",
+      "at_max": "A long, wide shell with a broad ribbed mouth."
     },
     "curvature": {
       "min": 0.6,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the shell along its length.",
+      "at_min": "A nearly straight tapering shell.",
+      "at_max": "A strongly arched shell with a more pronounced bend toward the tip."
     }
   },
   "closest": [

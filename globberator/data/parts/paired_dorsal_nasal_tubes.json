@@ -1,6 +1,6 @@
 {
   "id": "paired_dorsal_nasal_tubes",
-  "purpose": "",
+  "purpose": "A raised dorsal housing with two side-by-side forward-facing nasal tubes. Use it for a tubenose-style nasal pair on top of a bill or snout. Use nostril_slit for a single slit-like nostril, and beak_hooked or siphon for other dorsal or front structures.",
   "category": "sensory",
   "summary": "Raised nasal housing with paired forward-facing duct entrances.",
   "search_terms": "paired tubes across dorsal bill saddle",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.65,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole housing and both tubes.",
+      "at_min": "A small housing with small tubes.",
+      "at_max": "A large housing with wide tubes that fill much of the frame."
     },
     "length": {
       "min": 0.76,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Makes the two tubes and their housing longer or shorter front to back.",
+      "at_min": "Short, stubby tubes on a shorter housing.",
+      "at_max": "Longer tubes that extend further along the housing."
     },
     "openness": {
       "min": 0.66,
       "max": 1.18,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens or narrows the open mouths of the two tubes.",
+      "at_min": "Small, narrow tube mouths with a shallow opening.",
+      "at_max": "Wide tube mouths with deeper, darker bores."
     }
   },
   "closest": [
@@ -62,5 +62,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:690 (paired_dorsal_nasal_tubes)",
-  "limits": []
+  "limits": [
+    "The length control changes the tubes mainly in the side view; the front view looks almost the same."
+  ]
 }

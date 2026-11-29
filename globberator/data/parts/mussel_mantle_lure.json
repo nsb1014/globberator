@@ -1,6 +1,6 @@
 {
   "id": "mussel_mantle_lure",
-  "purpose": "",
+  "purpose": "A broad soft mantle flap with a narrow forked streamer at its distal end. Pick it over fin_paired when a deployable lure should read as one flap with a split streamer.",
   "category": "aesthetics",
   "summary": "A broad mantle extension with a narrow bifurcate distal streamer.",
   "search_terms": "flap split streamer",
@@ -20,17 +20,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole flap and streamer uniformly.",
+      "at_min": "Small flap, about 0.6 times the default size.",
+      "at_max": "Large flap, about 1.6 times the default size."
     },
     "deployment": {
       "min": 0.15,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises and widens the flap from a flattened, low shape to its full extended silhouette.",
+      "at_min": "Flap is flattened, low and short, with a small streamer.",
+      "at_max": "No visible change from the default."
     }
   },
   "closest": [
@@ -51,5 +51,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:330 (mussel_mantle_lure)",
-  "limits": []
+  "limits": [
+    "deployment at its maximum equals the default, so the upper end adds no change.",
+    "At deployment minimum the flap lies nearly flat and the streamer is hard to read."
+  ]
 }

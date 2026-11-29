@@ -1,6 +1,6 @@
 {
   "id": "pedicled_ribbed_denticle_field",
-  "purpose": "",
+  "purpose": "A field of small raised denticles, each on a short stalk with a ribbed crown, in a regular grid. Use it for a textured skin field with individually raised points. Use plate for a continuous armour plate, and imbricated_scale_armor for overlapping scales.",
   "category": "aesthetics",
   "summary": "Magnified shark skin denticles with distinct stalks and three-ribbed swept crowns.",
   "search_terms": "pedicled ribbed denticle field",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole denticle field.",
+      "at_min": "A small patch of tiny denticles.",
+      "at_max": "A large field of bigger denticles."
     },
     "tilt": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.2,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts the ribbed crowns upward and in one direction.",
+      "at_min": "Crowns lie nearly flat, only slightly flatter than the default.",
+      "at_max": "Crowns stand up and lean together, overlapping one another."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1366 (pedicled_ribbed_denticle_field)",
-  "limits": []
+  "limits": [
+    "Between the minimum and the default tilt, the change is slight."
+  ]
 }

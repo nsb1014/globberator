@@ -1,6 +1,6 @@
 {
   "id": "foot_carried_shell_operculum",
-  "purpose": "",
+  "purpose": "A small convex plate carried on a soft foot seat that closes an aperture. Pick it over shell when the closure is a single foot-carried lid that tilts in and out.",
   "category": "aesthetics",
   "summary": "A convex gastropod closure plate seated on a flexible local foot pad.",
   "search_terms": "convex oval plate carried on a soft foot seat",
@@ -21,17 +21,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole plate and its seat uniformly.",
+      "at_min": "Small oval plate, about two-thirds the default size.",
+      "at_max": "Large oval plate, about 1.5 times the default size."
     },
     "withdrawal": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.32,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts the plate about the transverse axis, turning its underside and aperture toward the viewer.",
+      "at_min": "Plate lies nearly flat. In the front view a soft cone shows below it.",
+      "at_max": "Plate is tilted about 41 degrees. In the front view the aperture slit faces the viewer."
     }
   },
   "closest": [
@@ -58,5 +58,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1281 (foot_carried_shell_operculum)",
-  "limits": []
+  "limits": [
+    "The soft seat is mostly hidden under the plate except at low withdrawal.",
+    "The underside aperture slit is only clearly seen from the front or at high withdrawal."
+  ]
 }

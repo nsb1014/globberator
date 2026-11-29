@@ -1,6 +1,6 @@
 {
   "id": "pinnate_polyp_bearing_leaf",
-  "purpose": "",
+  "purpose": "A soft, triangular leaf along one side of a rod, with a row of separate upright polyp seats along its margin. Use it for a feeding fan of soft, polyp-bearing lobes along a rachis. Use fin_paired or plate for solid fins or plates.",
   "category": "feeding",
   "summary": "One triangular tapered sea pen leaf with repeated marginal polyp seats.",
   "search_terms": "soft lateral leaf with a row of independent scalloped polyp seats",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole leaf and its polyp seats.",
+      "at_min": "A short, small leaf with small seats.",
+      "at_max": "A long, large leaf with larger seats."
     },
     "expansion": {
       "min": 0.36,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises the polyp seats above the leaf.",
+      "at_min": "Polyp seats are short bumps that barely rise above the leaf edge.",
+      "at_max": "Polyp seats stand tall, with scalloped crowns clearly above the leaf."
     }
   },
   "closest": [

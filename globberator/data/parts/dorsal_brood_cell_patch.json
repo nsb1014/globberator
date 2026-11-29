@@ -1,6 +1,6 @@
 {
   "id": "dorsal_brood_cell_patch",
-  "purpose": "",
+  "purpose": "A flat oval skin patch covered in rounded brood cells. Pick it over plate or imbricated_scale_armor when the surface should be a soft dotted patch rather than hard plates or scales.",
   "category": "aesthetics",
   "summary": "Dorsal integument patch with distinct recessed brood-cell rims.",
   "search_terms": "dorsal brood cell patch",
@@ -21,9 +21,9 @@
       "min": 0.75,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the patch uniformly; the number of cells stays the same.",
+      "at_min": "A small, low oval patch of rounded cells.",
+      "at_max": "A large oval patch, with the same cell grid spread over a wider area."
     }
   },
   "closest": [
@@ -45,5 +45,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:267 (dorsal_brood_cell_patch)",
-  "limits": []
+  "limits": [
+    "The patch is a low, thin disc, so it adds little height to the body."
+  ]
 }

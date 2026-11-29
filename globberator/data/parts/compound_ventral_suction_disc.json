@@ -1,6 +1,6 @@
 {
   "id": "compound_ventral_suction_disc",
-  "purpose": "",
+  "purpose": "A broad oval underside seal with side clefts and a serrated rim, as on a fish's ventral sucker. Pick it over suckers, goby_pelvic_disc or fin_paired when the seal is one large oval under the belly. Use it instead of a small disc or a fin base.",
   "category": "locomotion",
   "summary": "Ventral adhesive disc with lateral clefts, continuous seal and papilla fields.",
   "search_terms": "compound ventral suction disc",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole disc uniformly.",
+      "at_min": "A small flat oval, about 60 percent of the default size.",
+      "at_max": "A large flat oval, about 1.6 times the default size, with the same side clefts."
     },
     "release": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lifts one half of the rim and curls the disc up at that end.",
+      "at_min": "The disc lies flat with its rim touching the surface all round.",
+      "at_max": "One half of the rim lifts well clear of the surface, so the underside of the disc shows."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:403 (compound_ventral_suction_disc)",
-  "limits": []
+  "limits": [
+    "Release at its minimum and at its default look the same; the disc only lifts visibly at higher values.",
+    "The rim's fine serrations are small and fade at small sizes."
+  ]
 }

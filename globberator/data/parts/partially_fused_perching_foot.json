@@ -1,6 +1,6 @@
 {
   "id": "partially_fused_perching_foot",
-  "purpose": "",
+  "purpose": "A perching foot with four digits, two forward digits joined at the base, and curved claws. Use it for a bird foot that grips a perch with a joined forward toe pair. Use leg_bird for a plain bird leg, and foot_grasping or talons for toes that are not joined.",
   "category": "locomotion",
   "summary": "Perching foot with a partially joined forward toe pair.",
   "search_terms": "partially fused perching foot",
@@ -22,17 +22,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole foot.",
+      "at_min": "A very small foot with short, thin toes.",
+      "at_max": "A large foot with long, heavy toes and claws."
     },
     "curl": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.43,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the free toe tips and claws downward and inward.",
+      "at_min": "Toes spread flat and the claws point outward and slightly down.",
+      "at_max": "Toes bend strongly, and the claws curl down and inward."
     }
   },
   "closest": [

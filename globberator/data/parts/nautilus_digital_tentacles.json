@@ -1,6 +1,6 @@
 {
   "id": "nautilus_digital_tentacles",
-  "purpose": "",
+  "purpose": "Two curved, ribbed sheaths beside the mouth, each with many thin cirri that extend when deployed. Pick it over arm_hydrostatic when many thin sheathed cirri should come from two side sheaths rather than a few hydrostatic arms.",
   "category": "manipulation",
   "summary": "Bilateral outer buccal sheaths with thin retractile cirri.",
   "search_terms": "many slender sheathed cirri",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the sheaths and cirri uniformly.",
+      "at_min": "Small sheaths and cirri, about 0.6 times the default size.",
+      "at_max": "Large sheaths and cirri, about 1.6 times the default size."
     },
     "deployment": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.85,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Extends the cirri forward and outward from the sheaths.",
+      "at_min": "No cirri visible; two curved, ribbed sheath arcs only.",
+      "at_max": "Cirri extend furthest and fan outward; only a small change from the default."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:115 (nautilus_digital_tentacles)",
-  "limits": []
+  "limits": [
+    "At deployment minimum no cirri show; only the two sheath arcs remain.",
+    "Between the default and the maximum the cirri lengthen only slightly."
+  ]
 }

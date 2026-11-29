@@ -1,6 +1,6 @@
 {
   "id": "subumbrella_velarial_shelf",
-  "purpose": "",
+  "purpose": "A flat, four-cornered inward shelf that narrows a central outlet inside a box-shaped bell rim. Pick it when the outlet should be a smaller opening set inside a square rim that can dip and narrow.",
   "category": "locomotion",
   "summary": "Box jellyfish velarium with a four-cornered seat and deformable central aperture.",
   "search_terms": "inward bell shelf with a steerable aperture",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Overall scale of the shelf, rim and aperture together.",
+      "at_min": "A small, low four-cornered disk with a small central opening.",
+      "at_max": "A large, wide four-cornered disk with a large central opening."
     },
     "contraction": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.46,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Depth of the shelf and width of the central aperture.",
+      "at_min": "The shelf lies nearly flat with the rim, and the aperture is large and wide.",
+      "at_max": "The shelf dips below the rim into a funnel, and the aperture is small."
     },
     "bias": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.3,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sideways shift of the aperture and the shelf sectors, scaled by contraction.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 6.9% of the part's size from the default.",
+      "at_max": "Hard to see in front and three-quarter views: the surface moves at most 3.7% of the part's size from the default."
     }
   },
   "closest": [
@@ -61,5 +61,9 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1342 (subumbrella_velarial_shelf)",
-  "limits": []
+  "limits": [
+    "bias barely shows in the default pose.",
+    "bias only has an effect when contraction is above 0.",
+    "At contraction 1 the aperture becomes small but stays open."
+  ]
 }

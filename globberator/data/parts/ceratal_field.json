@@ -1,6 +1,6 @@
 {
   "id": "ceratal_field",
-  "purpose": "",
+  "purpose": "A flat oval patch on one flank carrying a dense field of many separate tapered papillae in staggered rows, as on a nudibranch. Pick it over tentacle_fringe or paired_branchial_plumes when the parts are many small separate spikes spread over a body section.",
   "category": "aesthetics",
   "summary": "Two staggered fields of tapering separate cerata attached to one nudibranch flank.",
   "search_terms": "staggered rows of independent tapered mantle outgrowths",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the flank patch and all papillae uniformly.",
+      "at_min": "A small patch, about 65 percent of the default size, with short papillae.",
+      "at_max": "A large patch, about 1.5 times the default size, with tall papillae."
     },
     "splay": {
       "min": 0.54,
       "max": 1.28,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the papillae lean and curve sideways.",
+      "at_min": "Papillae stand more upright and bunch together with little sideways lean.",
+      "at_max": "Papillae lean and curve outward more, spreading across the flank."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1835 (ceratal_field)",
-  "limits": []
+  "limits": [
+    "The count is fixed: two staggered fields of about 40 papillae, and no control changes the number.",
+    "Splay alters the lean of all papillae together; the row layout stays the same."
+  ]
 }

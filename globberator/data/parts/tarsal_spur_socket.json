@@ -1,6 +1,6 @@
 {
   "id": "tarsal_spur_socket",
-  "purpose": "",
+  "purpose": "A raised spur and sheath on the middle of a lower leg segment, above the toe roots. Pick it over leg_bird, claws or talons when the spur sits mid-shaft rather than at a toe tip.",
   "category": "aesthetics",
   "summary": "Tarsal segment with caudomedial spur core and sheath.",
   "search_terms": "tarsal spur socket",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the segment, sheath and spur uniformly.",
+      "at_min": "Small segment with a small spur.",
+      "at_max": "Large segment with a proportionally larger spur."
     },
     "length": {
       "min": 0.7,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Lengthens or shortens the spur along the segment.",
+      "at_min": "Spur projects a short distance from the segment.",
+      "at_max": "Spur projects furthest from the segment."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:1215 (tarsal_spur_socket)",
-  "limits": []
+  "limits": [
+    "The spur is a thin sliver in the three-quarter view and is hard to see there."
+  ]
 }

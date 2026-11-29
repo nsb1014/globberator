@@ -1,6 +1,6 @@
 {
   "id": "distal_bill_flexure",
-  "purpose": "",
+  "purpose": "A long, slender probing bill whose upper tip bends and whose lower jaw opens toward the tip. Pick it over beak_hooked or jaws_toothed when a slender probe with a bending tip is needed.",
   "category": "feeding",
   "summary": "Slender probing bill with independent upper-tip flex and lower-jaw gape.",
   "search_terms": "distal bill flexure",
@@ -21,25 +21,25 @@
       "min": 0.7,
       "max": 1.45,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole bill uniformly.",
+      "at_min": "A short, slender bill.",
+      "at_max": "A long bill, scaled up overall."
     },
     "flex": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.53,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Bends the tip of the upper bill.",
+      "at_min": "The upper bill is straight to its tip and lies level with the lower jaw.",
+      "at_max": "The upper tip bends upward into a visible curl near its end."
     },
     "gape": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.59,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Opens the lower jaw away from the upper bill toward the tip.",
+      "at_min": "The lower jaw lies close to the upper bill along its length.",
+      "at_max": "The lower jaw drops away from the upper bill, leaving a clear gap toward the tip."
     }
   },
   "closest": [
@@ -61,5 +61,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1481 (distal_bill_flexure)",
-  "limits": []
+  "limits": [
+    "The flex control acts only on the distal end of the upper bill."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "stalked_jet_nectophore",
-  "purpose": "",
+  "purpose": "A lateral swimming bell with an outlet opening on one side. Pick it over bell_radial or siphon when the jet outlet must face sideways and be adjustable.",
   "category": "locomotion",
   "summary": "A lateral colonial swimming bell with a short seat and adjustable outlet.",
   "search_terms": "offset muscular bell with a directional circumferential outlet",
@@ -20,25 +20,25 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole bell and outlet uniformly.",
+      "at_min": "Small bell with a small outlet.",
+      "at_max": "Large bell with a proportionally larger outlet."
     },
     "bias": {
       "min": -1.0,
       "max": 1.0,
       "default": 0.18,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts the bell and moves the outlet opening around its rim.",
+      "at_min": "Outlet opening sits low on the bell, facing down and out.",
+      "at_max": "Outlet opening moves up and to one side, closer to the top edge."
     },
     "constriction": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.32,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Narrows the outlet mouth.",
+      "at_min": "Wide, round outlet opening.",
+      "at_max": "Small outlet opening with a visible rim around it."
     }
   },
   "closest": [
@@ -60,5 +60,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1704 (stalked_jet_nectophore)",
-  "limits": []
+  "limits": [
+    "The seat is a small bump and is barely visible in the default views."
+  ]
 }

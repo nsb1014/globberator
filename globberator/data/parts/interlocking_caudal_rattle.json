@@ -1,6 +1,6 @@
 {
   "id": "interlocking_caudal_rattle",
-  "purpose": "",
+  "purpose": "A tapering chain of hollow terminal tail segments, fixed in place. Pick it over tail_segmented or tail_club when the tail tip should be a set of hollow, open-ended rings.",
   "category": "aesthetics",
   "summary": "Tapered series of hollow terminal keratin segment walls.",
   "search_terms": "interlocking caudal rattle",
@@ -21,18 +21,18 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole segment chain uniformly.",
+      "at_min": "Small chain, about 0.65 times the default size.",
+      "at_max": "Large chain, about 1.5 times the default size."
     },
     "count": {
       "min": 3,
       "max": 10,
       "default": 7,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of segments in the chain; each whole number adds one hollow segment, tapering toward the tip.",
+      "at_min": "3 segments: a short, stubby chain with a visible open end.",
+      "at_max": "10 segments: a long chain, clearly longer than the default."
     }
   },
   "closest": [
@@ -54,5 +54,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:78 (interlocking_caudal_rattle)",
-  "limits": []
+  "limits": [
+    "Segments are fixed in the built shape; no joint movement is modelled.",
+    "The tip is a single closed oval, so the last segment looks different from the others."
+  ]
 }

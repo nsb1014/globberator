@@ -1,6 +1,6 @@
 {
   "id": "coiling_siphoning_proboscis",
-  "purpose": "",
+  "purpose": "A single long feeding tube made from two joined mouthparts, stored as a flat coil and straightened for use. Pick it over antenna_segmented or mouth_trunk when the mouthpart is a coiled tube that stows flat under the head.",
   "category": "feeding",
   "summary": "A joined pair of flexible galeae stows in a narrowing ventral coil.",
   "search_terms": "coiling siphoning proboscis",
@@ -21,17 +21,17 @@
       "min": 0.5,
       "max": 1.8,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole tube, coil and length together.",
+      "at_min": "A small coil about half the default size.",
+      "at_max": "A large coil about 1.8 times the default size, with a wider loop."
     },
     "uncoil": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Straightens the coil into a long tapering tube.",
+      "at_min": "A tight flat spiral of about two turns, with the tube lying in one plane.",
+      "at_max": "A long, thin tube bent in a single smooth arc, with the tip narrowing to a point."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/arthropods.py:464 (coiling_siphoning_proboscis)",
-  "limits": []
+  "limits": [
+    "Renders show only the coiled and fully straight states; the in-between shapes are not shown.",
+    "The default uncoil value is the coiled state, so at default the tube looks the same as at its minimum."
+  ]
 }

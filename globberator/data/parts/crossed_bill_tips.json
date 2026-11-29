@@ -38,7 +38,7 @@
       "max": 19.0,
       "default": 3.0,
       "changes": "Rotates the lower bill down about its hinge, opening a gap between the tips.",
-      "at_min": "No visible change from the default.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 3.7% of the part's size from the default.",
       "at_max": "The lower bill swings down and away, opening a clear gap between the tips."
     }
   },

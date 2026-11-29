@@ -1,6 +1,6 @@
 {
   "id": "radial_crushing_tooth_plates",
-  "purpose": "",
+  "purpose": "A pair of broad, flat, opposing dental plates with radiating ridges, meeting across a crushing face. Use it for grinding or crushing plates in a mouth. Use jaws_toothed or echinoid_oral_teeth for pointed teeth.",
   "category": "feeding",
   "summary": "Two dense dental plates with radiating ridges and free grooves.",
   "search_terms": "radial crushing tooth plates",
@@ -21,17 +21,17 @@
       "min": 0.7,
       "max": 1.45,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the two plates together.",
+      "at_min": "Small plates, with a small overall pair.",
+      "at_max": "Large, broad plates that fill much of the frame."
     },
     "opening": {
       "min": 0.02,
       "max": 1.0,
       "default": 0.38,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the upper plate away from the lower plate, widening the gap between them.",
+      "at_min": "The two plates nearly touch, with only a thin gap between them.",
+      "at_max": "The upper plate sits well above the lower, leaving a wide gap."
     }
   },
   "closest": [

@@ -1,6 +1,6 @@
 {
   "id": "bat_hindfoot",
-  "purpose": "",
+  "purpose": "A small oval heel with five thin curved toes that hang down from the end of a bat hindlimb. Use it for a bat-style hind foot that hangs from the limb.",
   "category": "foot",
   "summary": "Small bat foot with five curled toes.",
   "search_terms": "bat hind foot toes",
@@ -20,9 +20,9 @@
       "min": 0.6,
       "max": 1.5,
       "default": 1,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the heel and all five toes uniformly.",
+      "at_min": "A small heel about 60 percent of the default size, with short toes.",
+      "at_max": "A heel about 1.5 times the default size, with longer toes."
     }
   },
   "fit": {
@@ -34,5 +34,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/pilots.py:162 (bat_hindfoot)",
-  "limits": []
+  "limits": [
+    "The toes are single curved shapes with no separate joints.",
+    "The foot is small relative to the limb; it reads as a claw cluster rather than a full foot."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "ventral_traction_scute_row",
-  "purpose": "",
+  "purpose": "A transverse row of broad belly scutes that overlap along the body. Pick it over plate, imbricated_scale_armor or tail_segmented when the row runs across the belly of an otherwise flexible body.",
   "category": "locomotion",
   "summary": "Overlapping broad belly plates arranged transverse to the trunk.",
   "search_terms": "ventral traction scute row",
@@ -20,18 +20,18 @@
       "min": 0.75,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales each plate uniformly.",
+      "at_min": "Small, narrow plates.",
+      "at_max": "Large plates; the row is wider."
     },
     "count": {
       "min": 4,
       "max": 14,
       "default": 8,
       "whole_numbers": true,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets the number of scutes in the row. Each whole number is one scute, spaced at a fixed interval.",
+      "at_min": "Row of 4 scutes, short.",
+      "at_max": "Row of 14 scutes, long."
     }
   },
   "closest": [
@@ -54,5 +54,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:222 (ventral_traction_scute_row)",
-  "limits": []
+  "limits": [
+    "count changes the row length in the three-quarter view; the front view looks the same at every count."
+  ]
 }

@@ -102,7 +102,7 @@
   },
   "source": "globberator/parts/research_manipulation.py:44 (pincer_limb)",
   "limits": [
-    "asymmetry has no visible effect at its minimum, which equals the default.",
+    "asymmetry barely shows at its minimum, which equals the default.",
     "At the maximum claw_bulk the claw body is far wider than the arm."
   ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "retractile_lamellate_rhinophore",
-  "purpose": "",
+  "purpose": "A tapered, ridged sensory stalk rising from a conical sheath. Pick it for one raised, retractable sensory stalk. Use antenna_segmented for a jointed antenna or paired_branchial_plumes for plumes.",
   "category": "sensory",
   "summary": "Retractile lamellate nudibranch sensory stalk in a raised sheath.",
   "search_terms": "tapered pleated sensory stem seated inside a round sheath",
@@ -20,17 +20,17 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole organ: the sheath and the stalk together.",
+      "at_min": "A small sheath with a short, slender stalk.",
+      "at_max": "A large sheath with a tall, thicker stalk."
     },
     "extension": {
       "min": 0.32,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Raises the stalk out of the sheath or withdraws it inside.",
+      "at_min": "Stalk withdrawn; the sheath top is a flat rim with a small central opening.",
+      "at_max": "Stalk fully raised, a tapering column of ridges above the sheath."
     }
   },
   "closest": [
@@ -52,5 +52,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:724 (retractile_lamellate_rhinophore)",
-  "limits": []
+  "limits": [
+    "The default extension is also the maximum, so the stalk does not rise beyond the default.",
+    "At extension 0.32 the stalk is hidden and only a small opening shows in the sheath top."
+  ]
 }

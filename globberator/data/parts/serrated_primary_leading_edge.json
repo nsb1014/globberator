@@ -1,6 +1,6 @@
 {
   "id": "serrated_primary_leading_edge",
-  "purpose": "",
+  "purpose": "A curved, elongated feather vane with a row of sixteen small upturned teeth along one edge. Pick it for a serrated leading edge on a single flight feather. Use wing_feathered or tail_feather_fan for a whole feathered wing or tail.",
   "category": "aesthetics",
   "summary": "Owl flight vane with a comb of upturned barb tips.",
   "search_terms": "serrated primary leading edge",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the vane and its teeth uniformly.",
+      "at_min": "A small, narrow vane with fine teeth.",
+      "at_max": "A large, long vane with a longer row of teeth."
     },
     "incline": {
       "min": 0.4,
       "max": 1.25,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Tilts the teeth from flat against the vane to upright.",
+      "at_min": "Teeth lie low, close to the vane surface, angled along the edge.",
+      "at_max": "Teeth stand steeply upright above the vane edge."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:1010 (serrated_primary_leading_edge)",
-  "limits": []
+  "limits": [
+    "At incline 0.4 the teeth lie nearly flat on the vane and are hard to see.",
+    "The teeth are small compared with the vane, so their detail is only clear in close views."
+  ]
 }

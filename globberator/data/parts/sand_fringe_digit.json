@@ -1,6 +1,6 @@
 {
   "id": "sand_fringe_digit",
-  "purpose": "",
+  "purpose": "A long, slender toe with two rows of pointed fringe scales along its sides. Pick it to widen a toe's contact on loose ground. Use foot_webbed_long to join toes by webbing, or claws for a pointed tip.",
   "category": "locomotion",
   "summary": "Long toe with two rows of individually pointed sand-fringe scales.",
   "search_terms": "sand fringe digit",
@@ -20,17 +20,17 @@
       "min": 0.75,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the toe and its fringe together.",
+      "at_min": "A short, slender toe with small fringe scales.",
+      "at_max": "A longer, thicker toe with larger fringe scales."
     },
     "fringe": {
       "min": 0.55,
       "max": 1.22,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the scales project sideways from the toe.",
+      "at_min": "Scales are short, low bumps lying close along the toe's lower edge.",
+      "at_max": "Scales are long, pointed and stand out clearly along both sides of the toe."
     }
   },
   "closest": [
@@ -47,5 +47,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/reptiles.py:192 (sand_fringe_digit)",
-  "limits": []
+  "limits": [
+    "At fringe 0.55 the scales are very small and sit close to the toe, so the fringe is barely visible."
+  ]
 }

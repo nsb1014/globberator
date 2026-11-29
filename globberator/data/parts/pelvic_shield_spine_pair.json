@@ -1,6 +1,6 @@
 {
   "id": "pelvic_shield_spine_pair",
-  "purpose": "",
+  "purpose": "A flat ventral shield with two long serrated spines, one on each side, hinged at the shield's edges. Use it for a paired pelvic spine pair on a flat ventral plate. Use plate for a plate with no spines, and stinger for a single spine.",
   "category": "aesthetics",
   "summary": "Ventral skeletal shield with bilateral spine seats and serrated pelvic spines.",
   "search_terms": "pelvic shield spine pair",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the shield and both spines.",
+      "at_min": "A small shield with short spines.",
+      "at_max": "A large shield with long spines."
     },
     "spread": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.62,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the two spines away from the shield, from lying along it to splaying outward.",
+      "at_min": "The spines lie close to the shield and point back along it.",
+      "at_max": "The spines angle out and down, splayed apart in a wide V."
     }
   },
   "hinges": [

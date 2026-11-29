@@ -62,6 +62,6 @@
   "source": "globberator/parts/regional/arthropods.py:213 (odonate_prehensile_labium)",
   "limits": [
     "spread changes only the palp tips; the base of the labium stays the same.",
-    "extend has no visible effect at its minimum, which is also the default."
+    "extend barely shows at its minimum, which is also the default."
   ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "everting_jaw_crown",
-  "purpose": "",
+  "purpose": "A soft tapered sleeve that rolls out of the mouth and ends in four curved hook jaws. Pick it over mouth_trunk or jaws_toothed when the mouth should be an everting sleeve with radial hooks.",
   "category": "feeding",
   "summary": "External bloodworm pharynx cuff ending in four radial curved jaw tips.",
   "search_terms": "soft tapered sleeve with four curved tips on its exposed leading face",
@@ -21,25 +21,25 @@
       "min": 0.65,
       "max": 1.5,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole crown uniformly.",
+      "at_min": "A small sleeve with four short hooks.",
+      "at_max": "A large sleeve with four hooks, scaled up overall."
     },
     "extension": {
       "min": 0.35,
       "max": 1.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the sleeve has rolled out of the body; the hook tips move with it.",
+      "at_min": "A short, mostly retracted sleeve, with the four hooks close to the body surface.",
+      "at_max": "Same as the default: the full sleeve with four hooks at its exposed tip."
     },
     "gape": {
       "min": 0.15,
       "max": 1.0,
       "default": 0.55,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Sets how far the four hook tips splay outward from the crown.",
+      "at_min": "Hook tips sit closer together near the centre of the crown.",
+      "at_max": "Hook tips splay slightly further outward from the crown."
     }
   },
   "closest": [
@@ -66,5 +66,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/invertebrates.py:1914 (everting_jaw_crown)",
-  "limits": []
+  "limits": [
+    "The gape control has only a small visible effect on the hook tips."
+  ]
 }

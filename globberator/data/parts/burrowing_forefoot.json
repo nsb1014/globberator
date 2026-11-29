@@ -1,6 +1,6 @@
 {
   "id": "burrowing_forefoot",
-  "purpose": "",
+  "purpose": "A broad, outward-facing digging hand with five free claws along a widened inner edge, as on a mole. Pick it over hand_basic, paw_padded or claws when the hand must be a wide digging spade rather than a grasping or walking hand.",
   "category": "locomotion",
   "summary": "Outward-facing digging manus with a widened medial edge.",
   "search_terms": "burrowing forefoot",
@@ -22,17 +22,17 @@
       "min": 0.4,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the palm and all five claws uniformly.",
+      "at_min": "A small hand about 40 percent of the default size.",
+      "at_max": "A large hand about twice the default size, with longer claws."
     },
     "roll": {
       "min": -50.0,
       "max": -25.0,
       "default": -38.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Turns the palm and claw row around the limb axis.",
+      "at_min": "The claw row lies more diagonal across the palm, with the claws spread outward.",
+      "at_max": "The claw row sits closer to upright, and the claws bunch together."
     }
   },
   "closest": [
@@ -50,5 +50,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:32 (burrowing_forefoot)",
-  "limits": []
+  "limits": [
+    "Roll changes the claw angle only moderately; the palm outline looks much the same across its range.",
+    "The claws are short relative to the palm, so the foot reads as a spade rather than a long-clawed hand."
+  ]
 }

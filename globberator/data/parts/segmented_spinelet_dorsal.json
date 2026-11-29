@@ -1,6 +1,6 @@
 {
   "id": "segmented_spinelet_dorsal",
-  "purpose": "",
+  "purpose": "A short row of three separate dorsal spines, each with its own trailing membrane. Pick it for a short dorsal run of distinct spines. Use fin_median or crest_dorsal for a continuous fin or crest.",
   "category": "locomotion",
   "summary": "Short bichir dorsal run with three leading spines, trailing membranes and separate hinges.",
   "search_terms": "segmented spinelet dorsal",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the three spines and their membranes uniformly.",
+      "at_min": "Three small spines with short membranes.",
+      "at_max": "Three tall spines with broad membranes, the back spine the largest."
     },
     "fold": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.05,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings each spine back and gathers its trailing membrane.",
+      "at_min": "Hard to see in front and three-quarter views: the surface moves at most 1.7% of the part's size from the default.",
+      "at_max": "Spines lean back and the membranes bunch into irregular folds."
     }
   },
   "hinges": [
@@ -70,5 +70,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:470 (segmented_spinelet_dorsal)",
-  "limits": []
+  "limits": [
+    "fold barely shows in renders (moves the surface at most 24.9% of the part's size).05, so the spines look the same at both ends of that range.",
+    "At fold 1 the membranes bunch into folds, so each spine-to-membrane edge is harder to read."
+  ]
 }

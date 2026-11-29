@@ -1,6 +1,6 @@
 {
   "id": "paired_branchial_plumes",
-  "purpose": "",
+  "purpose": "A projecting branched plume bank of three feathered rami with trailing filaments. Use it for external gill plumes that stand out from the body. Use gill_slits when the gills are recessed openings in the surface.",
   "category": "aesthetics",
   "summary": "One branchial bank of three rami and trailing filaments.",
   "search_terms": "three feathered rami",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole plume bank.",
+      "at_min": "A small bank with short rami close to the body.",
+      "at_max": "A large bank with long rami that reach far from the body."
     },
     "flare": {
       "min": 0.65,
       "max": 1.35,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Widens the spread of the rami by moving their tips sideways.",
+      "at_min": "The rami stand more upright and bunch closer together.",
+      "at_max": "The rami fan out wider, with tips pointing further sideways."
     }
   },
   "closest": [
@@ -52,5 +52,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:195 (paired_branchial_plumes)",
-  "limits": []
+  "limits": [
+    "Each render shows one bank of three rami; the sweep does not show a mirrored second bank."
+  ]
 }

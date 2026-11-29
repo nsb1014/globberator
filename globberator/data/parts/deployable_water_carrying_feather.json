@@ -1,6 +1,6 @@
 {
   "id": "deployable_water_carrying_feather",
-  "purpose": "",
+  "purpose": "A feather vane built as an open lattice of barbs and barbules that changes between dry and wet forms. Pick it over wing_feathered or tail_feather_fan when the feather must change shape when wet.",
   "category": "aesthetics",
   "summary": "Enlarged water-holding vane slice, with dry and wet geometry.",
   "search_terms": "deployable water carrying feather",
@@ -21,17 +21,17 @@
       "min": 0.45,
       "max": 2.0,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole feather uniformly.",
+      "at_min": "A small, thin patch of barbs.",
+      "at_max": "A large patch of barbs with the same arrangement."
     },
     "wet": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.72,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Changes the barbules from curled loops (dry) to upright filaments (wet).",
+      "at_min": "Barbules are curled into small loops lying close to the vane.",
+      "at_max": "Barbules stand up from the vane, forming a raised comb-like fringe."
     }
   },
   "closest": [
@@ -53,5 +53,8 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/vertebrates.py:419 (deployable_water_carrying_feather)",
-  "limits": []
+  "limits": [
+    "The default render is an open lattice of rods, not a solid vane.",
+    "At wet 0 the barbules lie as small loops and are hard to read from the side."
+  ]
 }

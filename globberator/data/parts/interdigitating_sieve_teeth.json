@@ -1,6 +1,6 @@
 {
   "id": "interdigitating_sieve_teeth",
-  "purpose": "",
+  "purpose": "Two opposing rows of four lobed teeth that interlock when the mouth is nearly closed. Pick it over jaws_toothed or racked_baleen_plates when the feeding surface is a pair of interlocking tooth rows.",
   "category": "feeding",
   "summary": "Opposing postcanine rows with tall center cusps and smaller lobes.",
   "search_terms": "interdigitating sieve teeth",
@@ -21,17 +21,17 @@
       "min": 0.7,
       "max": 1.45,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales all teeth uniformly.",
+      "at_min": "Small teeth, about 0.7 times the default size.",
+      "at_max": "Large teeth, about 1.45 times the default size."
     },
     "gape": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.3,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Moves the upper and lower tooth rows apart vertically.",
+      "at_min": "Rows sit close together with a small separation.",
+      "at_max": "Rows are separated by a wide gap, with the lower row clearly lower."
     }
   },
   "closest": [
@@ -53,5 +53,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/heads.py:1547 (interdigitating_sieve_teeth)",
-  "limits": []
+  "limits": [
+    "At gape minimum the gaps between the lobes are not clearly visible from these views."
+  ]
 }

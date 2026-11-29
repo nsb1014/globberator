@@ -1,6 +1,6 @@
 {
   "id": "folding_peduncular_scalpel",
-  "purpose": "",
+  "purpose": "A cylindrical body patch with a longitudinal groove and a hinged blade that folds out of it. Pick it over stinger or claws when the blade should lie in a recessed seat and swing out on a hinge.",
   "category": "aesthetics",
   "summary": "Folding surgeonfish caudal scale with a recessed flank pocket.",
   "search_terms": "folding peduncular scalpel",
@@ -21,17 +21,17 @@
       "min": 0.6,
       "max": 1.6,
       "default": 1.0,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Scales the whole body and blade uniformly.",
+      "at_min": "A small body with a short blade.",
+      "at_max": "A large body with a larger blade, scaled up overall."
     },
     "opened": {
       "min": 0.0,
       "max": 1.0,
       "default": 0.73,
-      "changes": "",
-      "at_min": "",
-      "at_max": ""
+      "changes": "Swings the blade out of its groove about its hinge.",
+      "at_min": "The blade lies inside the groove, nearly flush with the body.",
+      "at_max": "The blade stands out from the groove and tilts slightly further than the default."
     }
   },
   "hinges": [
@@ -61,5 +61,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/regional/aquatic.py:1714 (folding_peduncular_scalpel)",
-  "limits": []
+  "limits": [
+    "Opened above the default changes the blade angle only slightly."
+  ]
 }

@@ -106,16 +106,89 @@
     }
   ],
   "phase_a_audit": {
-    "subagent_pilot": {
-      "part": "leg_digitigrade",
-      "baseline_revision": "00a5a74735122e44001f857bb2204183dc5da6be",
-      "reference": "Adult domestic dog hindlimb in relaxed weight-bearing stance. Calibrated reference measurements pending.",
-      "evidence": "The isolated side render shows a deep stifle bend, long diagonal shank, and raised hock. The front view shows four distinct toes. Before meshing, the central pad extends 0.006 model units lower than the digital pads.",
-      "next_check": "Compare the mounted pair on a neutral pelvis with a calibrated reference and use a marked plane to measure central and digital pad contact. Carry the result into the separate paw fit check."
-    },
     "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
     "method": "Blender 4.3.2 default skinned parts inspected alone and in mirrored pairs on the same plain upright trunk. Front, side, top, and three-quarter views. Control sweeps built at minimum, default, and maximum. Two independent visual reviews were checked against the anatomy cards and the baseline geometry.",
     "parts": {
+      "leg_digitigrade": {
+        "disposition": "fix",
+        "phases": [
+          "B",
+          "C"
+        ],
+        "baseline_revision": "7608007d8c1c86d50ae80066ca6666136ff869f9",
+        "reason": "The reference hindlimb needs a more open standing chain, with paw geometry moved into the separate tip.",
+        "measurements": {
+          "crus_over_femur": 1.189,
+          "side_view_stifle_interior_deg": 74,
+          "side_view_hock_interior_deg": 90,
+          "built_in_paw_toe_band_above_center_band": 0.0062
+        },
+        "findings": [
+          {
+            "severity": "major",
+            "views": [
+              "mounted side",
+              "default chain"
+            ],
+            "evidence": "The standing pair retains the highly folded shape. Sagittal interior angles are 74 degrees at the stifle and 90 degrees at the hock, compared with reference means near 143 and 133 degrees."
+          },
+          {
+            "severity": "moderate",
+            "views": [
+              "default chain"
+            ],
+            "evidence": "The crus is 1.19 times the femur length. The 51-week Beagle cohort gives a ratio near 0.94. Rebalance these two spans together when opening the stance."
+          },
+          {
+            "severity": "moderate",
+            "views": [
+              "isolated underside geometry"
+            ],
+            "evidence": "The central-pad band of the built-in paw sits 0.0062 model units below the forward toe-pad band in the default level frame. Transfer the pad and contact geometry to the separate paw and check it on a marked plane."
+          }
+        ],
+        "retain": "Keep the forward knee, raised hock, and tapered metatarsal span. Move the paw to the distal socket and preserve useful hock-height adjustment.",
+        "remaining_checks": [
+          "Use matched landmarks to set the hock-to-socket span.",
+          "Evaluate the shared family's forelimb use separately before applying hindlimb targets elsewhere.",
+          "Repeat the floor and seam checks after the socket and pose are rebuilt."
+        ]
+      },
+      "paw_padded": {
+        "disposition": "fix",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "7608007d8c1c86d50ae80066ca6666136ff869f9",
+        "reason": "The existing separate tip has the required pads and is a candidate for the canine socket pilot. Its contact surface and distal leg transition need fitting.",
+        "measurements": {
+          "default_paw_length": 0.2577,
+          "forward_toe_band_above_center_band": 0.01,
+          "band_height_difference_over_paw_length": 0.039
+        },
+        "findings": [
+          {
+            "severity": "moderate",
+            "views": [
+              "isolated underside geometry",
+              "mounted side"
+            ],
+            "evidence": "The lowest mesh point in the forward toe-pad band is about 0.010 model units above the central-pad band, or 3.9% of paw length. These bands approximate the intended pads. Check the center and each main digital pad individually in the fitted pose."
+          },
+          {
+            "severity": "moderate",
+            "views": [
+              "mounted three-quarter"
+            ],
+            "evidence": "The tip mounts with the built-in paw disabled. The visible paw-to-leg junction reads as an abrupt step. Check the transition on the new socket and tune the seat if the step persists."
+          }
+        ],
+        "retain": "Keep the central pad, four separate default digital pads, and the longer middle toes visible in the underside view.",
+        "remaining_checks": [
+          "Check shared support on a marked plane and normal fit across the supported size and spread range.",
+          "Measure breadth against a calibrated canine paw reference."
+        ]
+      },
       "arm_grasping": {
         "disposition": "fix",
         "phases": [

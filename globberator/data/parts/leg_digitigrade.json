@@ -1,6 +1,59 @@
 {
   "id": "leg_digitigrade",
   "purpose": "A leg that stands on its toes, with a raised heel (hock) and a toe pad. Pick it for a toe-walking leg; use leg_plantigrade when the whole sole rests on the ground.",
+  "spec_card": {
+    "reference_anatomy": "Pawed adult domestic dog hindlimb standing square. The knee points forward, the hock is raised, and the paw supports weight through its pads.",
+    "reference_sources": [
+      {
+        "title": "Ontogenetic allometry of the Beagle",
+        "url": "https://link.springer.com/article/10.1186/1746-6148-9-203",
+        "measurements": [
+          "Femur and crus proportions at 51 weeks"
+        ]
+      },
+      {
+        "title": "Pelvic limb alignment in standing healthy dogs",
+        "url": "https://doi.org/10.2460/ajvr.26.04.0154",
+        "measurements": [
+          "Table 1 stifle and tarsal angles from 17 dogs standing square"
+        ]
+      }
+    ],
+    "measurement_basis": "The Beagle cohort gives a reference crus-to-femur ratio of 0.337 / 0.359. Standing angles use the interior angles in a side view, with 180 degrees representing straight. The targets describe a representative hindlimb, with design tolerances that allow individual and breed variation.",
+    "proportions": [
+      {
+        "measure": "Crus length divided by femur length",
+        "landmarks": "Stifle center to hock center divided by hip center to stifle center.",
+        "target": 0.94,
+        "tolerance": 0.1
+      }
+    ],
+    "standing_angles": [
+      {
+        "measure": "Stifle interior angle",
+        "landmarks": "Hip–stifle and stifle–hock lines in a side view.",
+        "target_deg": 143,
+        "tolerance_deg": 12
+      },
+      {
+        "measure": "Hock interior angle",
+        "landmarks": "Stifle–hock line and the axis from the hock along the metatarsals toward their distal joint.",
+        "target_deg": 133,
+        "tolerance_deg": 13
+      }
+    ],
+    "rest_pose": {
+      "front": "The left and right limbs clear one another. The paw sits under the shank without rolling onto its inner or outer edge.",
+      "side": "The femur angles forward and the crus returns toward a raised hock. The metatarsal axis descends toward the paw. The central pad and main digital pads meet the support plane.",
+      "top": "The paws point broadly forward with medial and lateral anatomy mirrored."
+    },
+    "control_invariants": [
+      "Uniform scale preserves joint proportions and socket orientation.",
+      "Hock-height variation retains a raised hock and leaves the paw frame usable for a level stance. Preserve the default hindlimb target at the default setting.",
+      "The leg ends at a socket at the base of the digits. The paw supplies the pads and support landmarks."
+    ],
+    "modeling_limits": "The anatomical reference uses a distal paw landmark beyond the planned socket. Set the final hock-to-socket span using a comparable landmark. Audit forelimb anatomy separately before applying these values to the shared family."
+  },
   "category": "locomotion",
   "summary": "Mammal leg standing on its toes: shoulder/hip ball, elbow/knee hinge, raised wrist/hock.",
   "search_terms": "raised heel canine leg dog leg",

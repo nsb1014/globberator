@@ -618,6 +618,90 @@ def _check_humanoid_gait(t, label, rig):
             t.check(least_hock > .02 * anim.leg_len, f"{label} {clip} hocks fold rearward ({least_hock:.4f})")
 
 
+def test_arm_motion(t):
+    """Raised and waving arms move smoothly, keep hands out of the trunk and stay off the ground.
+
+    Pops: no arm joint steps more than three times the mean of its neighbouring frames'
+    steps (ignoring steps under 1% of the arm's length). Trunk: the forearm, hand or claw
+    mesh of each raised arm (both in the roar, the first arm in the wave) sinks no deeper
+    into the trunk's tubes than it rests. Ground: no arm vertex goes below the ground.
+    """
+    import numpy as np
+    from globberator.animator import ACTIONS, IDLE_LOOP, write_pose
+
+    for name in ("humanoid", "ball_hip_humanoid", "clawed_hexapod"):
+        reset()
+        result = builder.build(test_rigs.LEGGED[name][0](), "preview")
+        rig, arm_ob = result["rig"], result["armature"]
+        meshes = [ob for ob in (result["skin"], result["parts"]) if ob]
+        probe = Animator(rig)
+        arm_bones = [set(st["bones"]) | {jaw["bone"] for jaw in st["jaws"]} for st in probe.arms]
+        rest_trunk = probe._trunk(False)
+        # Per mesh: vertices led by an arm bone; per arm, sampled forearm and hand vertices with their rest depth.
+        owned = []
+        for ob in meshes:
+            index = {g.index: rig["names"].index(g.name) for g in ob.vertex_groups if g.name in rig["names"]}
+            lead = [index.get(max(v.groups, key=lambda g: g.weight).group) if v.groups else None
+                    for v in ob.data.vertices]
+            hands = []
+            for bones, st in zip(arm_bones, probe.arms):
+                hand = [i for i, b in enumerate(lead) if b in bones and b != st["bones"][0]][::3]
+                hands.append((np.array(hand, dtype=int),
+                              [max(0.0, -probe._trunk_gap(rest_trunk, Vector((x, z, -y)))[0])
+                               for x, y, z in (ob.data.vertices[i].co for i in hand)]))
+            owned.append((np.array([i for i, b in enumerate(lead) if any(b in s for s in arm_bones)], dtype=int),
+                          hands))
+        L = min(st["length"] for st in probe.arms)
+        for clip in ("roar", "wave", "run", "hop"):
+            anim = Animator(rig)
+            if clip == "run":
+                anim.play(clip)
+                frames = max(8, round(anim.cycle_length() * 30))
+                dt = anim.cycle_length() / frames
+                for _ in range(2 * frames):
+                    anim.step(dt)
+            else:
+                anim.play("idle")
+                anim.advance_to(IDLE_LOOP)
+                if not anim.play(clip):
+                    continue
+                frames = round(ACTIONS[clip]["length"] * 30)
+                dt = ACTIONS[clip]["length"] / frames
+            joints, lowest, inside = [], float("inf"), 0.0
+            for frame in range(frames + 1):
+                joints.append([[anim.world @ anim.G[b].o for b in st["bones"]] + [anim.posed_tip(st)]
+                               for st in anim.arms])
+                if frame % 2 == 0:
+                    write_pose(arm_ob, anim)
+                    depsgraph = bpy.context.evaluated_depsgraph_get()
+                    depsgraph.update()
+                    trunk = anim._trunk()
+                    to_local = anim.world.inv()
+                    for ob, (arm_v, hands) in zip(meshes, owned):
+                        mesh = ob.evaluated_get(depsgraph).data
+                        co = np.empty(3 * len(mesh.vertices), dtype=np.float32)
+                        mesh.vertices.foreach_get("co", co)
+                        co = co.reshape(-1, 3)
+                        if len(arm_v):
+                            lowest = min(lowest, float(co[arm_v, 2].min()))
+                        for hand_v, depth in (hands[:1] if clip == "wave" else hands):
+                            for (x, y, z), rest_depth in zip(co[hand_v], depth):
+                                gap, _ = anim._trunk_gap(trunk, to_local @ Vector((x, z, -y)))
+                                inside = max(inside, -gap - rest_depth)
+                anim.step(dt)
+            if clip in ("roar", "wave"):
+                worst = 0.0
+                for a in range(len(anim.arms)):
+                    for k in range(len(joints[0][a])):
+                        steps = [(joints[f + 1][a][k] - joints[f][a][k]).length for f in range(frames)]
+                        for i in range(1, frames - 1):
+                            if steps[i] > .01 * L:
+                                worst = max(worst, steps[i] / max(.5 * (steps[i - 1] + steps[i + 1]), 1e-6))
+                t.check(worst < 3.0, f"{name} {clip} arms move without frame-to-frame pops ({worst:.2f}x)")
+                t.check(inside < .01 * L, f"{name} {clip} raised hands stay out of the trunk ({inside / L:.3f} L deeper than at rest)")
+            t.check(lowest > 0.0, f"{name} {clip} arms stay above the ground (lowest {lowest:.3f})")
+
+
 def test_gait_scale(t):
     """The same creature at another size walks the same way in leg lengths (Froude
     similarity): the cycle scales with sqrt(L) and speed with sqrt(L) too."""
@@ -1307,6 +1391,7 @@ def run(fast=False):
     test_character_compile(t)
     test_creature_brief(t)
     test_humanoid_gait(t)
+    test_arm_motion(t)
     test_gait_scale(t)
     test_humanoid_joins(t)
     test_solid_assembly(t)

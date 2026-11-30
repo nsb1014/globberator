@@ -66,7 +66,7 @@ The audit records cover all 322 active parts. 275 have enough evidence to keep a
 | C | Correct grasping-arm segment proportions and fore–aft elbow bend. Rework plantigrade knee posture and hip clearance, and open up the resting digitigrade hindlimb chain. Confirm the hydrostatic arm root, frog stance and bat membrane anchors on anatomy-appropriate neutral hosts. |
 | D | Compare the dolphin dorsal fin with the generic median fin at physical scale and check the surface bat wing's role alongside the articulated limb. Resolve the recorded attachment, clearance and underside anatomy checks before making surface consolidation or rebuild decisions. |
 
-The spec cards identify anatomical targets and the audit records identify the measured defaults. Some cards still need measured reference ratios and tolerances. Establish the missing landmarks against a suitable exemplar before changing geometry for that part. A default mesh extent is a measurement of the build, and host seating has its own fixture check.
+The spec cards identify anatomical targets and the audit records identify the measured defaults. Five cards contain structured numerical proportion targets, and 45 cards include structured reference sources. For the remaining anatomy-specific parts, reference ratios or tolerances are outstanding. Record those landmarks against a suitable exemplar before changing geometry for that part. Generic and fictional parts use documented design targets. A default mesh extent is a measurement of the build, and host seating has its own fixture check.
 
 ## Phase B: separate end effectors from limbs
 

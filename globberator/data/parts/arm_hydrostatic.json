@@ -83,6 +83,96 @@
       }
     ]
   },
+  "motion": {
+    "role": "tentacle",
+    "root": {
+      "name": "base",
+      "type": "ball"
+    },
+    "joints": [
+      {
+        "name": "basal bend 1",
+        "type": "hydrostatic",
+        "at": 1,
+        "rest_bend_deg": 11.5,
+        "bend_axis": [0.1164, -0.043, -0.9923],
+        "bend_deg": [0, 60]
+      },
+      {
+        "name": "basal bend 2",
+        "type": "hydrostatic",
+        "at": 2,
+        "rest_bend_deg": 19.7,
+        "bend_axis": [-0.146, -0.0012, 0.9893],
+        "bend_deg": [0, 60]
+      },
+      {
+        "name": "basal bend 3",
+        "type": "hydrostatic",
+        "at": 3,
+        "rest_bend_deg": 29.7,
+        "bend_axis": [-0.1657, -0.082, 0.9828],
+        "bend_deg": [0, 60]
+      },
+      {
+        "name": "mid-arm bend 1",
+        "type": "hydrostatic",
+        "at": 4,
+        "rest_bend_deg": 8.5,
+        "bend_axis": [-0.2291, 0.1598, 0.9602],
+        "bend_deg": [0, 90]
+      },
+      {
+        "name": "mid-arm bend 2",
+        "type": "hydrostatic",
+        "at": 5,
+        "rest_bend_deg": 22.4,
+        "bend_axis": [-0.1233, -0.0876, 0.9885],
+        "bend_deg": [0, 90]
+      },
+      {
+        "name": "mid-arm bend 3",
+        "type": "hydrostatic",
+        "at": 6,
+        "rest_bend_deg": 27.0,
+        "bend_axis": [-0.0753, -0.1327, 0.9883],
+        "bend_deg": [0, 90]
+      },
+      {
+        "name": "distal coil 1",
+        "type": "hydrostatic",
+        "at": 7,
+        "rest_bend_deg": 29.0,
+        "bend_axis": [-0.0033, -0.1532, 0.9882],
+        "bend_deg": [0, 120]
+      },
+      {
+        "name": "distal coil 2",
+        "type": "hydrostatic",
+        "at": 8,
+        "rest_bend_deg": 30.5,
+        "bend_axis": [0.0742, -0.1347, 0.9881],
+        "bend_deg": [0, 120]
+      },
+      {
+        "name": "distal coil 3",
+        "type": "hydrostatic",
+        "at": 9,
+        "rest_bend_deg": 31.6,
+        "bend_axis": [0.1338, -0.0766, 0.988],
+        "bend_deg": [0, 120]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": {
+        "bend": [30, 40, 50, 60, 70, 80, 90, 100, 110]
+      },
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {
@@ -92,7 +182,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

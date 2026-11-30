@@ -48,6 +48,78 @@
     "radii": [0.075, 0.0625, 0.0529, 0.0441, 0.0359, 0.0281, 0.0205, 0.0132, 0.006],
     "motion": "tail"
   },
+  "motion": {
+    "role": "tail",
+    "root": {
+      "name": "tail base",
+      "type": "hinge"
+    },
+    "joints": [
+      {
+        "name": "segment 1",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 10.8,
+        "bend_axis": [-1.0, 0.0, 0.0],
+        "bend_deg": [-10, 25]
+      },
+      {
+        "name": "segment 2",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 24.2,
+        "bend_axis": [-1.0, 0.0, 0.0],
+        "bend_deg": [-10, 40]
+      },
+      {
+        "name": "segment 3",
+        "type": "hinge",
+        "at": 3,
+        "rest_bend_deg": 38.9,
+        "bend_axis": [-1.0, 0.0, 0.0],
+        "bend_deg": [-10, 55]
+      },
+      {
+        "name": "segment 4",
+        "type": "hinge",
+        "at": 4,
+        "rest_bend_deg": 54.6,
+        "bend_axis": [-1.0, 0.0, 0.0],
+        "bend_deg": [-10, 70]
+      },
+      {
+        "name": "segment 5",
+        "type": "hinge",
+        "at": 5,
+        "rest_bend_deg": 71.0,
+        "bend_axis": [-1.0, 0.0, 0.0],
+        "bend_deg": [-10, 85]
+      },
+      {
+        "name": "segment 6",
+        "type": "hinge",
+        "at": 6,
+        "rest_bend_deg": 88.1,
+        "bend_axis": [-1.0, 0.0, -0.0],
+        "bend_deg": [-10, 105]
+      },
+      {
+        "name": "segment 7",
+        "type": "hinge",
+        "at": 7,
+        "rest_bend_deg": 105.6,
+        "bend_axis": [-1.0, -0.0, 0.0],
+        "bend_deg": [-10, 120]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": "rest",
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "closest": [
     "tail_flexible"
   ],
@@ -61,7 +133,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

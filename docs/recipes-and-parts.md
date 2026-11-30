@@ -56,12 +56,15 @@ Every part has a file, `globberator/data/parts/<id>.json`, that describes it for
 | `attach` | Kind (limb, tip, surface or core), host, default `u` and `theta`, symmetry, and for measured families how deep the root sinks into the host |
 | `controls` | Each control's range and default, what it `changes`, and what it looks like `at_min` and `at_max` |
 | `chain`, `hinges` | A limb's default joint chain (segments, radii, joint types), or a part's hinged pieces |
+| `motion` | A limb's role (leg, arm, wing, flipper, tail, tentacle or claw), its root joint, each inner joint's name, type and bend range, and its rest pose in each state (`stand`, `move`, `stowed`, `air`, `water`). The animator reads it |
 | `closest`, `differs` | Similar parts and how this one differs |
 | `fit` | The recipe operation that adds the part, the settings that adjust it, and settings that do not apply to it |
 | `limits` | What the part cannot do, or where a control has little effect |
 | `source` | The builder code |
 
 The files ship read-only. Fit a part in the recipe, through its controls and the `fit` settings, never by editing its file. `purpose`, `limits` and the control descriptions are written by hand from renders of each control at its minimum and maximum (`tools/sweep_controls.py`); `tools/part_json.py --write` refreshes the rest from the code, and the test suite fails if a file is out of date.
+
+In `motion`, each inner joint's `bend_deg` is the [min, max] angle in degrees between the two spans that meet there. 0 is straight. Positive values bend toward the side the joint bends at rest, about `bend_axis` in the limb's own frame. Negative values bend the other way. `rest_bend_deg` is the bend in the default chain. A `ball` or `hydrostatic` joint bends any way, so its range is [0, max]. A state is `"rest"` (the default chain), the name of another state, or `{"bend": [...]}` with one angle per inner joint. Wings, for example, stand and move `"stowed"` and spread only in the `air`. To change a joint's range for one asset, set `bend_limits` on the limb in your recipe. Do not edit the part file.
 
 Find parts by plain language, then read the exact controls:
 

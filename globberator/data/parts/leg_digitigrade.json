@@ -86,6 +86,41 @@
       }
     ]
   },
+  "motion": {
+    "role": "leg",
+    "root": {
+      "name": "hip or shoulder",
+      "type": "ball",
+      "range_deg": [-40, 70]
+    },
+    "joints": [
+      {
+        "name": "knee or elbow",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 106.6,
+        "bend_axis": [0.9863, 0.0304, 0.162],
+        "bend_deg": [15, 160]
+      },
+      {
+        "name": "hock or wrist",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 90.5,
+        "bend_axis": [-0.9865, -0.0332, -0.1604],
+        "bend_deg": [15, 160]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": {
+        "bend": [150, 150]
+      },
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {
@@ -95,7 +130,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

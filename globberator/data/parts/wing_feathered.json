@@ -84,6 +84,41 @@
       }
     ]
   },
+  "motion": {
+    "role": "wing",
+    "root": {
+      "name": "shoulder",
+      "type": "ball",
+      "range_deg": [0, 150]
+    },
+    "joints": [
+      {
+        "name": "elbow",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 26.4,
+        "bend_axis": [0.2012, -0.9761, 0.0821],
+        "bend_deg": [10, 160]
+      },
+      {
+        "name": "wrist",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 25.4,
+        "bend_axis": [-0.2083, 0.9136, -0.3493],
+        "bend_deg": [0, 170]
+      }
+    ],
+    "states": {
+      "stand": "stowed",
+      "move": "stowed",
+      "stowed": {
+        "bend": [150, 165]
+      },
+      "air": "rest",
+      "water": "stowed"
+    }
+  },
   "regions": {
     "base": "deformable",
     "accent": "rigid",
@@ -98,7 +133,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

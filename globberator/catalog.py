@@ -262,6 +262,8 @@ def describe_part(p):
         data["fit"] = info.get("fit")
         if "chain" in info and "joints" in info["chain"]:
             data["joints"] = info["chain"]["joints"]
+        if "motion" in info:
+            data["motion"] = info["motion"]
         data["file"] = f"globberator/data/parts/{p.id}.json"
     return data
 

@@ -52,6 +52,40 @@
     "radii": [0.025, 0.019, 0.012, 0.002],
     "motion": "auto"
   },
+  "motion": {
+    "role": "flipper",
+    "root": {
+      "name": "shoulder",
+      "type": "ball"
+    },
+    "joints": [
+      {
+        "name": "elbow",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 35.2,
+        "bend_axis": [0.0391, 0.9989, -0.0266],
+        "bend_deg": [20, 50]
+      },
+      {
+        "name": "wrist",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 3.4,
+        "bend_axis": [-0.1919, -0.952, -0.2386],
+        "bend_deg": [-10, 15]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": {
+        "bend": [45, 10]
+      },
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "closest": [
     "wing_feathered"
   ],
@@ -65,7 +99,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

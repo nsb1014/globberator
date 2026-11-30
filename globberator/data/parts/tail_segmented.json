@@ -87,6 +87,55 @@
       }
     ]
   },
+  "motion": {
+    "role": "tail",
+    "root": {
+      "name": "mesosoma-metasoma",
+      "type": "hinge",
+      "range_deg": [-20, 60]
+    },
+    "joints": [
+      {
+        "name": "segment I-II",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 33.1,
+        "bend_axis": [1.0, -0.0, 0.0],
+        "bend_deg": [-15, 55]
+      },
+      {
+        "name": "segment II-III",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 33.1,
+        "bend_axis": [1.0, 0.0, 0.0],
+        "bend_deg": [-15, 55]
+      },
+      {
+        "name": "segment III-IV",
+        "type": "hinge",
+        "at": 3,
+        "rest_bend_deg": 33.1,
+        "bend_axis": [1.0, 0.0, 0.0],
+        "bend_deg": [-15, 55]
+      },
+      {
+        "name": "segment IV-V",
+        "type": "hinge",
+        "at": 4,
+        "rest_bend_deg": 33.1,
+        "bend_axis": [1.0, 0.0, -0.0],
+        "bend_deg": [-15, 55]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": "rest",
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {
@@ -96,7 +145,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

@@ -85,6 +85,55 @@
       }
     ]
   },
+  "motion": {
+    "role": "tail",
+    "root": {
+      "name": "tail base",
+      "type": "ball",
+      "range_deg": [-60, 60]
+    },
+    "joints": [
+      {
+        "name": "base",
+        "type": "ball",
+        "at": 1,
+        "rest_bend_deg": 16.5,
+        "bend_axis": [-0.9652, -0.2515, -0.0719],
+        "bend_deg": [0, 35]
+      },
+      {
+        "name": "mid",
+        "type": "ball",
+        "at": 2,
+        "rest_bend_deg": 7.8,
+        "bend_axis": [0.8873, 0.461, -0.0114],
+        "bend_deg": [0, 35]
+      },
+      {
+        "name": "mid",
+        "type": "ball",
+        "at": 3,
+        "rest_bend_deg": 28.3,
+        "bend_axis": [0.9418, 0.3356, 0.0196],
+        "bend_deg": [0, 40]
+      },
+      {
+        "name": "tip",
+        "type": "ball",
+        "at": 4,
+        "rest_bend_deg": 12.0,
+        "bend_axis": [0.9287, 0.3697, 0.0297],
+        "bend_deg": [0, 40]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": "rest",
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {
@@ -94,7 +143,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

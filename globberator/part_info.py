@@ -14,8 +14,19 @@ Each file has two kinds of field:
 * Authored fields are written by hand and checked against renders of each control
   at its minimum and maximum (tools/sweep_controls.py): `purpose`, `limits`, and for
   each control `changes`, `at_min` and `at_max`. Refreshing keeps them.
+
+Limbs also carry `motion`, which the animator reads. Its generated part, one entry per
+inner joint of the default chain (`at` is the joint's index along the chain, 0 being
+the root), gives the joint's bend at rest and the axis it bends about in the limb's own
+frame. The authored part gives the limb's `role`, its `root` joint, each inner joint's
+`name`, `type` and `bend_deg`, and its rest pose in each state (`states`). `bend_deg` is
+[min, max] degrees of deflection between the two spans meeting at the joint: 0 is
+straight, positive bends toward the side the joint bends at rest (about `bend_axis`),
+negative bends the other way. A `ball` joint bends any way, so its range is [0, max].
+A joint straight at rest has no rest side; its authored `axis` gives one.
 """
 import functools
+import math
 import inspect
 import json
 import re
@@ -27,6 +38,10 @@ ROOT = Path(__file__).resolve().parent
 FOLDER = ROOT / "data" / "parts"
 AUTHORED = ("purpose", "limits")
 AUTHORED_CONTROL = ("changes", "at_min", "at_max")
+AUTHORED_MOTION = ("role", "root", "states")
+AUTHORED_JOINT = ("name", "type", "bend_deg", "axis")
+ROLES = ("leg", "arm", "wing", "flipper", "tail", "tentacle", "claw")
+STATES = ("stand", "move", "stowed", "air", "water")
 
 with (ROOT / "data" / "part_library.json").open(encoding="utf-8") as _file:
     MEASURED = {entry["id"]: entry for entry in json.load(_file)["parts"]}
@@ -46,7 +61,7 @@ FIT = {
             "params": "this part's controls (below)",
             "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
             "mirror": "false keeps a single limb instead of a left and right pair",
-            "bend_limits": "one [min, max] degree range (or null) per inner joint",
+            "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset",
         },
         "not_applied": {
             "segments, radii": "come from the family; to author your own chain, omit family",
@@ -113,6 +128,19 @@ def _round(value):
     return value
 
 
+def chain_joints(segments):
+    """Rest bend (degrees) and bend axis (unit, limb frame) of each inner joint of a chain."""
+    from mathutils import Vector
+    joints = []
+    for k in range(1, len(segments)):
+        a, b = Vector(segments[k - 1]), Vector(segments[k])
+        axis = a.cross(b)
+        straight = axis.length < 1e-6 * max(a.length * b.length, 1e-9)
+        joints.append({"at": k, "rest_bend_deg": round(math.degrees(a.angle(b, 0.0)), 1),
+                       "bend_axis": None if straight else _round(list(axis.normalized()))})
+    return joints
+
+
 def generated(part):
     """The fields of a part's JSON that come from its code and the measured spec."""
     traits = catalog.metadata(part)
@@ -147,6 +175,8 @@ def generated(part):
         if measured.get("joints"):
             info["chain"]["joints"] = [{"name": j["name"], "type": j["type"], "range_deg": j.get("range_deg")}
                                        for j in measured["joints"]]
+    if part.preset and part.attach == "limb":
+        info["motion"] = {"joints": chain_joints(chain["segments"])}
     if part.bones:
         info["hinges"] = [{"name": b["name"], "axis": _round(list(b["axis"])), "angle": b.get("angle")}
                           for b in part.bones]
@@ -175,10 +205,66 @@ def merge(generated_info, existing):
                 old = existing.get("controls", {}).get(name, {})
                 controls[name] = {**ranges, **{k: old.get(k, "") for k in AUTHORED_CONTROL}}
             out["controls"] = controls
+        elif key == "motion":
+            old = existing.get("motion", {})
+            motion = {k: old[k] for k in AUTHORED_MOTION[:2] if k in old}
+            old_joints = {j.get("at"): j for j in old.get("joints", [])}
+            motion["joints"] = [{**{k: old_joints.get(j["at"], {})[k] for k in AUTHORED_JOINT[:2]
+                                    if k in old_joints.get(j["at"], {})},
+                                 **j,
+                                 **{k: old_joints.get(j["at"], {})[k] for k in AUTHORED_JOINT[2:]
+                                    if k in old_joints.get(j["at"], {})}}
+                                for j in value["joints"]]
+            if "states" in old:
+                motion["states"] = old["states"]
+            out[key] = motion
         elif key != "id":
             out[key] = value
     out["limits"] = existing.get("limits", [])
     return out
+
+
+def motion_problems(motion):
+    """What a limb's motion data lacks or gets wrong (empty when complete or not a limb)."""
+    if motion is None:
+        return []
+    problems = []
+    if motion.get("role") not in ROLES:
+        problems.append(f"motion.role (one of {', '.join(ROLES)})")
+    root = motion.get("root") or {}
+    if not root.get("name") or not root.get("type"):
+        problems.append("motion.root.name/type")
+    for j in motion.get("joints", []):
+        where = f"motion.joints[at={j['at']}]"
+        missing = [k for k in AUTHORED_JOINT[:3] if k not in j]
+        if missing:
+            problems.append(f"{where}.{'/'.join(missing)}")
+            continue
+        low, high = j["bend_deg"]
+        if not -180 <= low <= high <= 180:
+            problems.append(f"{where}.bend_deg must be an ordered range within [-180, 180]")
+        elif j["type"] in ("ball", "hydrostatic") and low < 0:
+            problems.append(f"{where}.bend_deg of a {j['type']} joint starts at 0 or more (it bends any way)")
+        elif not low - 1 <= j["rest_bend_deg"] <= high + 1:
+            problems.append(f"{where}.bend_deg {j['bend_deg']} excludes its rest bend {j['rest_bend_deg']}")
+        if j["bend_axis"] is None and j["type"] == "hinge" and not j.get("axis"):
+            problems.append(f"{where}.axis (it is straight at rest)")
+    states = motion.get("states") or {}
+    n = len(motion.get("joints", []))
+    for name in STATES:
+        state = states.get(name)
+        if state is None:
+            problems.append(f"motion.states.{name}")
+        elif isinstance(state, str):
+            if state != "rest" and state not in STATES:
+                problems.append(f"motion.states.{name}: 'rest', a state name, or {{\"bend\": [...]}}")
+        elif len(state.get("bend", ())) != n:
+            problems.append(f"motion.states.{name}.bend needs one value per inner joint ({n})")
+        else:
+            for j, value in zip(motion["joints"], state["bend"]):
+                if value is not None and "bend_deg" in j and not j["bend_deg"][0] <= value <= j["bend_deg"][1]:
+                    problems.append(f"motion.states.{name}.bend at={j['at']} {value} is outside {j['bend_deg']}")
+    return problems
 
 
 def path(pid):
@@ -219,6 +305,7 @@ def check(require_authored=True):
             missing = [key for key in AUTHORED[:1] if not existing.get(key)]
             missing += [f"controls.{name}.{key}" for name, control in existing.get("controls", {}).items()
                         for key in AUTHORED_CONTROL if not control.get(key)]
+            missing += motion_problems(existing.get("motion"))
             if missing:
                 problems.append(f"{part.id}: unwritten {', '.join(missing)}")
     for file in FOLDER.glob("*.json"):

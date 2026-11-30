@@ -1300,7 +1300,11 @@ def test_part_files(t):
                           f"({len(problems)} problems: {problems[:5]})")
     aliased = sorted(p.id for p in catalog.PARTS if catalog.metadata(p)["function"] in catalog.FUNCTION_ALIASES)
     t.check(not aliased, f"part functions use the canonical names that search filters match {aliased}")
+    limbs = [p for p in catalog.PARTS if p.attach == "limb"]
+    unmoved = [p.id for p in limbs if not (part_info.load(p.id) or {}).get("motion", {}).get("states")]
+    t.check(limbs and not unmoved, f"every limb part has motion data: role, joint ranges, rest states {unmoved}")
     info = catalog.describe_part(catalog.get("leg_plantigrade"))
+    t.check(info.get("motion", {}).get("joints", [{}])[0].get("bend_deg"), "pf.py describe shows a limb's motion data")
     t.check(info.get("purpose") and info["params"]["knee_bend_deg"].get("changes"),
             "pf.py describe shows a part's purpose and what each control changes")
 

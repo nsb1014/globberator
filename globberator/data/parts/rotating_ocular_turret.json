@@ -1,6 +1,17 @@
 {
   "id": "rotating_ocular_turret",
   "purpose": "A rounded skin dome with a small eye aperture that swings sideways and up or down. Pick it over eye_camera or eye_stalked when the eye should sit in a skin shield and look around.",
+  "spec_card": {
+    "reference_anatomy": "skin-shielded ocular dome with steerable inset aperture",
+    "measurement_basis": "The catalog identifies Veiled chameleon (Chamaeleo calyptratus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front has a distinct small inset aperture in a rounded dome; side/top show the dome thickness and aperture offset from center, preserving a turret silhouette."
+    },
+    "control_invariants": [
+      "Sweep yaw -32/+32 and pitch -24/+24; aperture should stay inside dome and move at least 0.15 dome radii in each axis."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Rotating ocular skin turret with an inset eye aperture.",
   "search_terms": "orbital turret with a small aperture",

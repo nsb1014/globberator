@@ -1,6 +1,17 @@
 {
   "id": "hindfoot_excavation_spade",
   "purpose": "A hard curved spade on the inner hind heel for digging backward. Pick it over claws, foot_hoof or paw_padded when one blade should sit on the heel and leave the toes free.",
+  "spec_card": {
+    "reference_anatomy": "reptile medial hind heel: one hard recurved excavation spade with toes left free",
+    "measurement_basis": "The catalog identifies Eastern spadefoot (Scaphiopus holbrookii) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "The default renders show a single broad curved blade with a beveled edge. The separate part leaves its relationship to the heel and forward toes unverified."
+    },
+    "control_invariants": [
+      "Mount on a neutral hindfoot. Measure the medial heel overlap and minimum clearance to the forward digits at default and bevel limits."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Recurved medial metatarsal spade for backward excavation.",
   "search_terms": "hindfoot excavation spade",

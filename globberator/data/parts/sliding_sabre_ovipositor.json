@@ -1,6 +1,17 @@
 {
   "id": "sliding_sabre_ovipositor",
   "purpose": "A narrow, curved, laterally flat blade built from longitudinal valves on a rounded base. Use it for a sabre-like tool; use stinger or mandibles for a point or a pair of jaws.",
+  "spec_card": {
+    "reference_anatomy": "laterally flattened curved sabre blade made of longitudinal sliding valves on rounded base",
+    "measurement_basis": "The catalog identifies Great green bush-cricket (Tettigonia viridissima) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "The side view resolves a long curved blade and a longitudinal seam running from the base. The top shows the long narrow blade. The rounded front silhouette comes from looking along its axis."
+    },
+    "control_invariants": [
+      "Compare exposed valve length at the ends of the slide range and confirm the guides retain overlap and keep the blade seated."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "manipulation",
   "summary": "Longitudinal valvulae pack into a narrow curved blade.",
   "search_terms": "sliding sabre ovipositor",

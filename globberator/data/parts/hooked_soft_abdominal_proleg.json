@@ -1,6 +1,17 @@
 {
   "id": "hooked_soft_abdominal_proleg",
   "purpose": "A soft, unjointed abdominal lobe with a crescent of small hooks along its lower edge. Pick it over leg_arthropod, ambulacral_tube_feet or claws when a soft grip pad with hooks is needed.",
+  "spec_card": {
+    "reference_anatomy": "caterpillar proleg: soft unjointed abdominal lobe with a crescent of marginal hooks",
+    "measurement_basis": "The catalog identifies Tobacco hornworm (Manduca sexta) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front and side show a rounded cylindrical pad with a row of small hooks at its lower edge. The swelling reads as one soft lobe."
+    },
+    "control_invariants": [
+      "Measure hook-row coverage and lowest points against a contact plane at the compression limits."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "A soft caterpillar proleg carries a crescent of jointless cuticular hooks.",
   "search_terms": "hooked soft abdominal proleg",

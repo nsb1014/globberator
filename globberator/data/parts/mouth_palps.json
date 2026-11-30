@@ -1,6 +1,17 @@
 {
   "id": "mouth_palps",
   "purpose": "Short jointed feelers on the underside of the mouth, for handling food. Use for a pair of small jointed mouth palps; segments sets the joint count.",
+  "spec_card": {
+    "reference_anatomy": "paired short jointed feelers beneath the mouth",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "Top and side show linked rounded segments and contrasting thicknesses along one articulated probe. The bilateral set is a mounting choice."
+    },
+    "control_invariants": [
+      "Attach paired palps to a neutral mouth and measure joint spacing and minimum inter-palp clearance."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Short jointed mouth feelers or plates that handle food (beetle palps, crab maxillipeds).",
   "search_terms": "mouth palps",

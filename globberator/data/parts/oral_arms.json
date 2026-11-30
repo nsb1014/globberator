@@ -1,6 +1,17 @@
 {
   "id": "oral_arms",
   "purpose": "Frilled arms that hang from a central disc. Use for a set of feeding arms; count sets how many arms there are.",
+  "spec_card": {
+    "reference_anatomy": "frilled feeding arms hanging from a central disc",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front/side show four long arms with repeated rounded frills descending from a central hub; top shows radial four-arm arrangement. Bounds y span=0.3791 and x span=0.2555 support a multi-arm fan."
+    },
+    "control_invariants": [
+      "Place under a bell/manubrium host and verify arms attach at the subumbrellar center; current isolated render lacks the bell and four-lobed mouth required by the summary."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Frilled arms hanging from a central disc, placed under a bell.",
   "search_terms": "oral arms",

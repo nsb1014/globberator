@@ -1,6 +1,17 @@
 {
   "id": "valved_dorsal_spiracle",
   "purpose": "A dorsal breathing inlet set on top of the head just behind the eye, with a recessed flap that opens or seals the passage. Choose it over the closest parts when a dorsal opening behind the eye needs a recessed, hinged flap.",
+  "spec_card": {
+    "reference_anatomy": "dorsal spiracle inlet with raised lip and recessed hinged valve",
+    "measurement_basis": "The catalog identifies Little skate (Leucoraja erinacea) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front clearly shows an oval ring and inner flap/recess; side shows a raised lip and top shows slanted inlet outline, distinguishing it from a plain slit."
+    },
+    "control_invariants": [
+      "Sweep open_deg 0-36; flap must rotate about its hinge while remaining inside the lip and reveal more recess at closed state."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Dorsal inlet and recessed valve with an independent hinge.",
   "search_terms": "slanted inlet with a recessed valve",

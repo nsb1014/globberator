@@ -1,6 +1,17 @@
 {
   "id": "immersed_lower_bill_blade",
   "purpose": "A narrow, flattened lower bill that runs well ahead of the upper bill, like a long blade for skimming at the surface. Pick it when the lower bill should be the long, cutting part of the mouth.",
+  "spec_card": {
+    "reference_anatomy": "narrow lower bill projects ahead of upper bill for surface skimming",
+    "measurement_basis": "The catalog identifies Black skimmer (Rynchops niger) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Side view clearly shows two long, laterally compressed bills with the lower blade extending beyond the upper; top view confirms a thin centered blade and front confirms paired bill silhouette. Bounds z=0.31447 and x width=0.052, so projection is about 6x its width."
+    },
+    "control_invariants": [
+      "At reach=1.25 verify lower tip remains ahead of upper by at least 20% of total bill length without leaving host head."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Narrow lower bill projects ahead of the upper bill during skimming.",
   "search_terms": "thin extended lower jaw blade",

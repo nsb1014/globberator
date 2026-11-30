@@ -1,6 +1,17 @@
 {
   "id": "eye_camera",
   "purpose": "A camera-type eye: a white globe in an almond lid opening, with a round or slit pupil. Pick it for an eye with a visible iris; set facing_deg to aim it forward or to the side.",
+  "spec_card": {
+    "reference_anatomy": "camera-type eye",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "The almond lid opening, rounded globe and circular pupil are visible in front and side. Top distinguishes the projecting globe from the surrounding lids."
+    },
+    "control_invariants": [
+      "Seat globe into orbital wall (avoid floating) and check paired gaze; model bounds 0.188 x 0.163 x 0.188, nearly equal height/width (model ratio, not sourced eye anatomy)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Camera eye with a round or vertical slit pupil; set forward (ape, hawk, cat) or to the side (frog, shark, octopus).",
   "search_terms": "eye eyeball iris pupil eyelids slit round pupil",

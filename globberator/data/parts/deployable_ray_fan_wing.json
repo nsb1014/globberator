@@ -1,6 +1,17 @@
 {
   "id": "deployable_ray_fan_wing",
   "purpose": "A long, thin pectoral fan with a compact root and a membrane between its rays. Pick it over fin_paired, bat_flight_wing or avian_swim_flipper when the fan must spread and close.",
+  "spec_card": {
+    "reference_anatomy": "elongated flyingfish-like pectoral fan: compact root, segmented rays and membrane that can spread/close",
+    "measurement_basis": "The catalog identifies Atlantic flyingfish (Cheilopogon melanurus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "Top resolves a tapered membrane with many fine rays converging on the root. Side confirms a thin blade."
+    },
+    "control_invariants": [
+      "Measure projected spread area and root displacement at spread 0 and 1 on a neutral flank, and count rays that remain individually legible."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Elongated flyingfish pectoral fan with a compact root and adjustable spread.",
   "search_terms": "deployable ray fan wing",

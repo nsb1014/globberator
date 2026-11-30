@@ -1,6 +1,17 @@
 {
   "id": "bipectinate_sensory_antenna",
   "purpose": "A long curved stem with paired, tapering side branches along its length, so the antenna is a two-sided comb. Pick it for a feathery two-sided antenna; use antenna_segmented for an antenna without side branches.",
+  "spec_card": {
+    "reference_anatomy": "bipectinate comb antenna",
+    "measurement_basis": "The catalog identifies Silkworm moth (Bombyx mori) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "All views show continuous stem with dense paired tapering rami (two-sided comb); top exposes bilateral branch array and side confirms curvature."
+    },
+    "control_invariants": [
+      "Verify paired roots and clearance from body; model bounds 0.115 x 0.198 x 0.368, envelope length/width ~3.20 (model ratio, not sourced silkmoth ratio)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "A silkmoth antennal stem carries tapering lateral rami on both sides.",
   "search_terms": "bipectinate sensory antenna",

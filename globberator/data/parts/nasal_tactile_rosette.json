@@ -1,6 +1,17 @@
 {
   "id": "nasal_tactile_rosette",
   "purpose": "A star-shaped rosette of fleshy touch rays around a central disc with two nostrils, worn on the snout. Pick it over nose_pad when the nose should be a sensing rosette. whiskers are stiff vibrissae; tentacle_fringe is a bell-margin ring.",
+  "spec_card": {
+    "reference_anatomy": "star-shaped tactile nasal rosette around central paired nares",
+    "measurement_basis": "The catalog identifies Star-nosed mole (Condylura cristata) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front clearly shows a dense annulus of individually rooted fleshy rays around a central disc and two openings; side/top show ray projection and bending."
+    },
+    "control_invariants": [
+      "Host fit should center the disc at u~0.96 and keep the ray ring outside the muzzle, with ring diameter about 2x disc diameter."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Twenty-two fleshy facial rays surrounding paired nares.",
   "search_terms": "twenty-two circumoral nasal rays",

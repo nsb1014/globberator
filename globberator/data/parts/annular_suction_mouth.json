@@ -1,6 +1,17 @@
 {
   "id": "annular_suction_mouth",
   "purpose": "A round oral disc with a recessed center and concentric rows of teeth, used to attach and feed. The closest parts are suckers, mouth_wide and jaws_toothed.",
+  "spec_card": {
+    "reference_anatomy": "annular oral suction cup with recessed bowl and circumoral teeth",
+    "measurement_basis": "The catalog identifies Sea lamprey (Petromyzon marinus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows a complete circular rim and repeated teeth across the recessed face. Side gives the cup profile and thickness."
+    },
+    "control_invariants": [
+      "Mount at a neutral anterior seat and measure mouth diameter, ring continuity and cup depth against the target exemplar."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Rimmed suction disc with a deep oral bowl and circlet teeth.",
   "search_terms": "annular oral cup with circumoral teeth",

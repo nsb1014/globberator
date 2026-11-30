@@ -1,6 +1,17 @@
 {
   "id": "clubbed_halter_balance_organ",
   "purpose": "A short stalk ending in a club, on a small joint behind a wing, for a balance sensor. Pick it over antenna_segmented when the stalk is short and swings at its base. Use it as a symmetric pair.",
+  "spec_card": {
+    "reference_anatomy": "short stalk ending in a club behind each wing, with basal swing joint",
+    "measurement_basis": "The catalog identifies Housefly (Musca domestica) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "The side and top resolve one thin curved stalk with a distinct terminal club and small basal joint. Bilateral use requires two instances."
+    },
+    "control_invariants": [
+      "At the sweep limits, measure club clearance to a neutral thorax and the adjacent wing while maintaining the basal seat."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "A reduced fly hindwing has a narrow shaft, bulb and basal swing.",
   "search_terms": "clubbed halter balance organ",

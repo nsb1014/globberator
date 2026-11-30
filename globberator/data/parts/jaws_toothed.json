@@ -1,6 +1,17 @@
 {
   "id": "jaws_toothed",
   "purpose": "An upper jaw and a hinged lower jaw with a set of teeth along each jaw. Pick it for a biting mouth with a visible, adjustable tooth set. Its teeth, rows and jaw drop are adjustable.",
+  "spec_card": {
+    "reference_anatomy": "upper and hinged lower jaws with visible adjustable tooth rows",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Side view clearly shows separate upper/lower jaw bodies and a continuous row of pointed teeth; front shows opposing toothed gape and top confirms centered jaw footprint. Bounds z=0.3158 and x span=0.2043 give a substantial host-fitting mouth."
+    },
+    "control_invariants": [
+      "At teeth=0 confirm exposed tooth geometry disappears; at underslung=1 require lower jaw front to drop measurably below default."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Upper jaw and hinged lower jaw with teeth: carnassials (fox, cat), serrated rows (shark, iguana), large canines (ape).",
   "search_terms": "jaws toothed",

@@ -1,6 +1,17 @@
 {
   "id": "split_waterline_compound_eye",
   "purpose": "A pair of compound-eye lobes, one on the upper and one on the lower surface of a shared side seat, with a rim between them. Use it over eye_compound or eye_stalked when the eyes must split above and below one seat.",
+  "spec_card": {
+    "reference_anatomy": "two compound-eye lobes above and below one shared waterline seat",
+    "measurement_basis": "The catalog identifies Whirligig beetle (Gyrinus substriatus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "The front and side have visibly raised upper and lower lobes with a continuous common seat."
+    },
+    "control_invariants": [
+      "Place the seat against a horizontal water plane and verify that the lobe boundary follows it. Compare lobes with the two apertures on the single globe of waterline_split_eye."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "A shared head seat separates exposed dorsal and ventral corneae.",
   "search_terms": "split waterline compound eye",

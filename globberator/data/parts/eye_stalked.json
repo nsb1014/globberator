@@ -1,6 +1,17 @@
 {
   "id": "eye_stalked",
   "purpose": "Eye on a movable stalk that rises from the head and folds down into a socket. Use it for an eye that stands up on a stalk and can be withdrawn.",
+  "spec_card": {
+    "reference_anatomy": "stalked movable eye",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front/side clearly show bulbous eye on curved stalk with basal socket bulb; top confirms stalk-to-eye offset and ringed eye cap."
+    },
+    "control_invariants": [
+      "Seat basal bulb in anterior-lateral orbit and test retraction without interpenetration; model bounds 0.239 x 0.274 x 0.161, upright reach/eye width ~1.15 (model ratio, not sourced crustacean ratio)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Eye on a movable stalk that folds down into a socket.",
   "search_terms": "eye stalked",

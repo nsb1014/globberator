@@ -1,6 +1,17 @@
 {
   "id": "suspended_thermal_pit",
   "purpose": "A recessed sensory pit with an inner membrane, set behind and below the nostril. Pick it over nostril_slit, tympanum or eye_camera when the feature is a pit opening rather than a slit, ear or eye.",
+  "spec_card": {
+    "reference_anatomy": "recessed loreal thermal pit with free-sided inner membrane",
+    "measurement_basis": "The catalog identifies Western diamondback rattlesnake (Crotalus atrox) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front resolves a recessed cavity with an inner oval surface. The isolated projections leave its spacing from the cavity walls unclear."
+    },
+    "control_invariants": [
+      "Section the pit at its centerline and measure the gap around and behind the inner membrane."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Loreal chamber with a free-sided internal sensor membrane.",
   "search_terms": "recessed loreal pit with a membrane",

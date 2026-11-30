@@ -1,6 +1,17 @@
 {
   "id": "expandable_burrowing_foot_wedge",
   "purpose": "A compressed, extensible foot with a narrow stalk and a swollen terminal anchor. Pick it over foot_hoof or chiton_pedal_sole when the foot must burrow with a bulb at its tip.",
+  "spec_card": {
+    "reference_anatomy": "razor-clam foot: narrow stalk expanding to a distal sediment-anchor bulb",
+    "measurement_basis": "The catalog identifies Atlantic jackknife clam (Ensis leei) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "Side and top resolve a narrow stalk continuous with a swollen distal wedge. The front view compresses both into an end-on bulb."
+    },
+    "control_invariants": [
+      "Mount through a neutral valve gap. Measure proximal width, maximum distal width and clearance across extension and dilation."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Razor clam foot with a narrow root and a dilatable terminal anchor.",
   "search_terms": "narrow pedal wedge with a distally swollen sediment anchor",

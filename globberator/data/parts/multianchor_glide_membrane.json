@@ -1,6 +1,17 @@
 {
   "id": "multianchor_glide_membrane",
   "purpose": "One continuous gliding membrane that joins all four limbs and runs along the tail, with neck, flank and tail panels. Pick it when a single unbroken membrane should span the body. bat_flight_wing and bat_tail_membrane have breaks between wing and tail; reptile_rib_patagium is held by rib ridges.",
+  "spec_card": {
+    "reference_anatomy": "single continuous gliding membrane joining four limb anchors and continuing along the tail",
+    "measurement_basis": "The catalog identifies Sunda colugo (Galeopterus variegatus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "The top outline resolves four lateral corners plus a pointed rear extension, all within one continuous sheet. The isolated mesh leaves precise limb and tail seating unresolved."
+    },
+    "control_invariants": [
+      "Mount to a neutral host with four static limb anchors and a tail seat. Inspect top and oblique views at default and minimum spread for gaps and penetrations along all five seats."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Continuous neck, flank and tail gliding panels.",
   "search_terms": "multianchor glide membrane",

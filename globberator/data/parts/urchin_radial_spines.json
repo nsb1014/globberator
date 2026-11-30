@@ -1,6 +1,17 @@
 {
   "id": "urchin_radial_spines",
   "purpose": "Pick for a dense radial field of rigid spines on an oblate body. Compare crest_dorsal.",
+  "spec_card": {
+    "reference_anatomy": "Dense radial field of individually supported rigid spines covering an oblate sea-urchin test.",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "A compact oblate silhouette is surrounded by many tapered spines radiating in multiple directions; the field reads as coverage over the body rather than a single dorsal crest."
+    },
+    "control_invariants": [
+      "At height=0.77/1.08 and length=0.74/1.14, verify spine-tip radial extent changes monotonically and all tips remain outside the test surface; report radial min/max and penetration count."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Tapered spine field for an oblate sea urchin test.",
   "search_terms": "radial field with stout pivot bases and shorter oral spines",

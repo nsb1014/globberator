@@ -1,6 +1,17 @@
 {
   "id": "eye_compound",
   "purpose": "Faceted compound eye bulging from the side of the head. Use it for a large, many-faceted domed eye.",
+  "spec_card": {
+    "reference_anatomy": "faceted compound eye",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front has a domed field of many individually readable facets and rim; side shows dome rise; top confirms lateral oval footprint."
+    },
+    "control_invariants": [
+      "Sink base into lateral head and ensure facet dome projects outward; model bounds 0.168 x 0.205 x 0.130, dome width/height ~1.58 (model ratio, not sourced arthropod ratio)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Faceted compound eye bulging from the side of the head.",
   "search_terms": "eye compound",

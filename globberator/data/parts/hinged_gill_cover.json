@@ -1,6 +1,17 @@
 {
   "id": "hinged_gill_cover",
   "purpose": "A movable, arched gill cover with a fixed front hinge and a free rear edge. Pick it over gill_slits or paired_branchial_plumes when an overlapping plate is needed.",
+  "spec_card": {
+    "reference_anatomy": "arched overlapping opercular plate on anterior hinge with free rear edge",
+    "measurement_basis": "The catalog identifies Bluegill (Lepomis macrochirus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "Side shows a single convex plate with a narrow hinge edge and a broad free rear margin."
+    },
+    "control_invariants": [
+      "Mount on a neutral fish head. At open angles 0, 5 and 23 degrees, measure rear-edge clearance and hinge edge displacement."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Arched opercular plate on an anterior hinge with a free rear edge.",
   "search_terms": "anterior hinge and curved gill cover",

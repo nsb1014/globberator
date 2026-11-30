@@ -1,6 +1,17 @@
 {
   "id": "oral_jet_nozzle",
   "purpose": "Use for a mouth that forms a short jet outlet, with a narrow palatal plate above and a raised, movable lower basihyal below. Pick it over tongue, mouth_wide or seahorse_suction_snout when the mouth should act as a jet nozzle.",
+  "spec_card": {
+    "reference_anatomy": "narrow palatal plate opposing raised movable basihyal to form short jet outlet",
+    "measurement_basis": "The catalog identifies Banded archerfish (Toxotes jaculatrix) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Side view clearly separates a straight upper palatal plate from a tapered lower basihyal; front shows centered opposing parts and top confirms narrow aligned footprint. Default gap is visible and bounds z=0.1438."
+    },
+    "control_invariants": [
+      "At gape=min require near contact while preserving channel; at gape=max measure lower basihyal drop and ensure upper plate remains stationary."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Narrow palatal groove opposing a raised movable basihyal.",
   "search_terms": "palatal groove over a spaced basihyal",

@@ -1,6 +1,17 @@
 {
   "id": "dolphin_gape",
   "purpose": "Thin, curved mouth line on the side of a long, closed snout. Use it to show a closed mouth seam, not an open mouth.",
+  "spec_card": {
+    "reference_anatomy": "thin curved closed-mouth seam on a long rostrum",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Side shows a continuous fine curved lip line; front/top show it remains a seam rather than an open cavity, though it is intentionally very thin."
+    },
+    "control_invariants": [
+      "On a long snout, seam should span at least 40% of rostrum length while remaining sub-0.08 rostrum width; inspect at final render scale for visibility."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "mouth",
   "summary": "Shallow lip seam for a closed bottlenose rostrum.",
   "search_terms": "dolphin mouth smile crease long snout rostrum",

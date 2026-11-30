@@ -1,6 +1,17 @@
 {
   "id": "bat_noseleaf",
   "purpose": "A bat nose ornament: a horseshoe-shaped nasal base around paired nostrils, with a tall pointed spear rising above it. The closest part is nose_pad.",
+  "spec_card": {
+    "reference_anatomy": "bat noseleaf",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front has paired nostril depressions in a horseshoe base with a tall pointed spear; side proves spear rises separately; top shows bilateral base."
+    },
+    "control_invariants": [
+      "Seat centerline on muzzle and keep base flush; model bounds 0.190 x 0.240 x 0.083, spear height/base width ~1.26 (model ratio, not sourced bat proportion)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Thin facial spear and raised horseshoe surrounding paired nostrils.",
   "search_terms": "nose spear and narial horseshoe",

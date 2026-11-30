@@ -1,6 +1,17 @@
 {
   "id": "interdigitating_sieve_teeth",
   "purpose": "Two opposing rows of four lobed teeth that interlock when the mouth is nearly closed. Pick it over jaws_toothed or racked_baleen_plates when the feeding surface is a pair of interlocking tooth rows.",
+  "spec_card": {
+    "reference_anatomy": "opposing lobed rows interlock as a sieve when nearly closed",
+    "measurement_basis": "The catalog identifies Crabeater seal (Lobodon carcinophaga) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "The side view shows rows of four facing teeth with a static gap. The defining interdigitation and residual sieve opening require a closure fixture."
+    },
+    "control_invariants": [
+      "Close the rows around a neutral hinge and measure overlap, collision clearance and the smallest remaining outlet between teeth."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Opposing postcanine rows with tall center cusps and smaller lobes.",
   "search_terms": "interdigitating sieve teeth",

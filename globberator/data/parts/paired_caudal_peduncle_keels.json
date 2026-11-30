@@ -1,6 +1,17 @@
 {
   "id": "paired_caudal_peduncle_keels",
   "purpose": "Use for thin longitudinal keels on the sides of a tail stalk, with short oblique accessory pairs beside them. Pick it over tail_fin_heterocercal or fin_paired when the keels sit on the stalk rather than forming a tail fin. Crest_dorsal is the other close match.",
+  "spec_card": {
+    "reference_anatomy": "paired thin longitudinal keels on the sides of a tail peduncle, with short oblique accessory pairs",
+    "measurement_basis": "The catalog identifies Atlantic bluefin tuna (Thunnus thynnus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "Top shows two long narrow projections with a clear center gap and front shows their lateral pairing. The peduncle seating is untested."
+    },
+    "control_invariants": [
+      "Measure paired projection and minimum separation at the available projection limits with both roots mounted on one neutral peduncle."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Opposite longitudinal peduncle keels flanked by short oblique accessory pairs.",
   "search_terms": "paired caudal peduncle keels",

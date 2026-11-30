@@ -1,6 +1,17 @@
 {
   "id": "multicirral_filter_fan",
   "purpose": "A cupped fan of serial pairs of jointed, feathery cirri that opens from a narrow opening for filter feeding. Pick it for a feeding fan of jointed paired cirri. tentacle_fringe is a ring of fine tentacles; crustacean_swimmerets are swimming paddles.",
+  "spec_card": {
+    "reference_anatomy": "six mirrored pairs of jointed biramous cirri forming a cupped filter fan",
+    "measurement_basis": "The catalog identifies Acorn barnacle (Semibalanus balanoides) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows a symmetric open V fan, side shows layered jointed cirri and cup depth, and top shows mirrored serial branches around a central base. Bounds x span=0.369 and z span=0.270 demonstrate broad deployed fan."
+    },
+    "control_invariants": [
+      "At extend=0 require folded cluster width and height to shrink substantially; at extend=1 verify six serial pairs remain mirrored and tips do not intersect host."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Six mirrored pairs of biramous cirri form a cupped setal fan.",
   "search_terms": "multicirral filter fan",

@@ -1,6 +1,17 @@
 {
   "id": "bovine_four_quarter_udder",
   "purpose": "A ventral udder: a broad body with a median cleft and four teats on its underside. Pick it for a four-teated underside; use bulge for a plain rounded swelling.",
+  "spec_card": {
+    "reference_anatomy": "broad ventral four-quarter udder with four teats",
+    "measurement_basis": "The catalog identifies Bos taurus as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front and side show a broad body with pendant teats. Top shows the common attachment surface."
+    },
+    "control_invariants": [
+      "In an underside fixture, count the four teats, locate their attachment centers and measure spacing relative to udder width."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Ventral bovine udder with a median cleft and four continuous teat roots.",
   "search_terms": "bovine four quarter udder",

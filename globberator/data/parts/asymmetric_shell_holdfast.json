@@ -1,6 +1,17 @@
 {
   "id": "asymmetric_shell_holdfast",
   "purpose": "A terminal abdomen with two unequal uropods that hook into a shell or similar cavity. Pick it over tail_segmented or crustacean_tail_fan when the tail must anchor rather than swim or bend freely.",
+  "spec_card": {
+    "reference_anatomy": "Curled terminal abdomen with two unequal rasp-bearing uropods that hook into a shell cavity for anchoring.",
+    "measurement_basis": "The catalog identifies Common hermit crab (Pagurus bernhardus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "The top and side show two differently shaped distal lobes and a curved terminal abdomen. The contact rasp and enclosed seat remain unclear at this scale."
+    },
+    "control_invariants": [
+      "Place in a neutral shell cavity, measure each lobe's width and contact patch, and inspect rasp clearance at both curl limits."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "manipulation",
   "summary": "Unequal rasp-bearing uropods seat at the curled end of a hermit crab abdomen.",
   "search_terms": "asymmetric shell holdfast",

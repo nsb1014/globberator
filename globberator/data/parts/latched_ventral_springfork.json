@@ -1,6 +1,17 @@
 {
   "id": "latched_ventral_springfork",
   "purpose": "A paired underside lever with a root block and two forks, held folded against the belly until released. Pick it for a spring-loaded abdominal jump. leg_jumping is a jumping hind leg; tail_segmented and crustacean_tail_fan are other tail forms.",
+  "spec_card": {
+    "reference_anatomy": "springtail-like ventral furcula: paired abdominal lever folded into a ventral catch",
+    "measurement_basis": "The catalog identifies Globular springtail (Dicyrtomina ornata) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Top shows separated tapered fork arms and side shows the arm passing alongside a block. The views do not establish whether the fork seats in the ventral catch."
+    },
+    "control_invariants": [
+      "Mount to a neutral abdominal underside at release 0 and 1. Measure catch overlap in the closed pose and free travel past it in the open pose."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "A paired abdominal springfork swings from a fixed underside catch.",
   "search_terms": "latched ventral springfork",

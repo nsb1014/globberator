@@ -1,6 +1,17 @@
 {
   "id": "waterline_split_eye",
   "purpose": "A round eye with two openings on one globe, one facing air and one facing water. Choose it over the closest parts when one globe should carry two optical apertures.",
+  "spec_card": {
+    "reference_anatomy": "single globe bearing separate air-facing and water-facing optical apertures",
+    "measurement_basis": "The catalog identifies Largescale four-eyes (Anableps anableps) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "The front surface has two separated aperture marks on one continuous globe. The side and top support the single-globe layout."
+    },
+    "control_invariants": [
+      "Place the globe against a horizontal water plane and measure the aperture centers relative to the waterline. Compare with the two lobes of split_waterline_compound_eye."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Single globular orbit with two asymmetrical optical apertures.",
   "search_terms": "two optical apertures on one globe",

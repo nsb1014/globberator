@@ -1,6 +1,17 @@
 {
   "id": "tympanum",
   "purpose": "A round eardrum set into the skin behind the eye on the side of the head. Use it for a simple sound-receiving disc. Set rim and recess to change how far it stands out from the skin.",
+  "spec_card": {
+    "reference_anatomy": "round lateral eardrum disc with rim and recessed center",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows a nearly round dish with a raised continuous rim and inset center; side confirms disc-like thickness and top confirms lateral oval profile."
+    },
+    "control_invariants": [
+      "Place behind the eye and sink into the head; exposed disc diameter should be 0.5-1.5 head radii and center must not protrude beyond rim."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Rounded eardrum behind the eye, set in a raised rim (frogs, iguanas).",
   "search_terms": "tympanum",

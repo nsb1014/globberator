@@ -1,6 +1,17 @@
 {
   "id": "segmented_spinelet_dorsal",
   "purpose": "A short row of three separate dorsal spines, each with its own trailing membrane. Pick it for a short dorsal run of distinct spines. Use fin_median or crest_dorsal for a continuous fin or crest.",
+  "spec_card": {
+    "reference_anatomy": "short dorsal run of three separately rooted spines, each with its own trailing membrane",
+    "measurement_basis": "The catalog identifies Senegal bichir (Polypterus senegalus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "Side resolves three separate spine-and-web modules. Top shows the row is narrow along its bases."
+    },
+    "control_invariants": [
+      "Mount on the dorsal midline and measure the gap between successive modules across the fold range. Confirm each leading spine remains attached to its own web."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Short bichir dorsal run with three leading spines, trailing membranes and separate hinges.",
   "search_terms": "segmented spinelet dorsal",

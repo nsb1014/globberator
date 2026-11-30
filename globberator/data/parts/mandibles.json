@@ -1,6 +1,17 @@
 {
   "id": "mandibles",
   "purpose": "Paired jaws that close sideways, for gripping and cutting food. Use for insect or arachnid-style biting jaws; curl and tines set the shape.",
+  "spec_card": {
+    "reference_anatomy": "paired sideways-closing curved cutting jaws with inner tine",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "Top shows one crescent blade with an inner spur and rounded base. Its paired working position depends on the host placement."
+    },
+    "control_invariants": [
+      "Mount a mirrored pair at the mouth margin. Measure the meeting gap and inner spur clearance at the gape limits."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Sideways-closing jaw: one curved blade with up to three inner tines and an optional pincer spur (beetle mandibles, chelicerae).",
   "search_terms": "mandibles",

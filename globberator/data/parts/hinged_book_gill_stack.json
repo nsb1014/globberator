@@ -1,6 +1,17 @@
 {
   "id": "hinged_book_gill_stack",
   "purpose": "A broad hinged appendage plate with a stack of thin, overlapping gill pages. Pick it over the closest parts when stacked leaf-like gill pages on a hinged plate are wanted: gill_slits, paired_branchial_plumes, crustacean_swimmerets or racked_baleen_plates.",
+  "spec_card": {
+    "reference_anatomy": "broad hinged plate carrying a stack of thin overlapping book-gill pages",
+    "measurement_basis": "The catalog identifies Atlantic horseshoe crab (Limulus polyphemus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front render clearly shows a broad dark plate and dense, evenly spaced lamellar page stack along its upper edge; hinge/plate and pages are visually distinct."
+    },
+    "control_invariants": [
+      "At stroke=0.18, verify every page remains inside plate footprint with no page self-intersection; bounds should remain x span 0.20797 and y span 0.26413."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "A broad horseshoe-crab branchial appendage hinges with a dorsal stack of thin pages.",
   "search_terms": "hinged book gill stack",

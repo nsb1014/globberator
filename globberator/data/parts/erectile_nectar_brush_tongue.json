@@ -1,6 +1,17 @@
 {
   "id": "erectile_nectar_brush_tongue",
   "purpose": "Brush-tipped distal tongue with rows of fine papillae that stand out to collect nectar. Pick it over tongue or tentacle_fringe when the tip must be a brush.",
+  "spec_card": {
+    "reference_anatomy": "distal tongue with rows of erectable brush papillae",
+    "measurement_basis": "The catalog identifies Pallas's long-tongued bat (Glossophaga soricina) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "Side shows a cylindrical shaft ending in dense rows of projecting papillae; top confirms bilateral brush rows and front shows the bristled cross-section."
+    },
+    "control_invariants": [
+      "Fit to mouth and verify papillae extend visibly beyond shaft radius on both sides while brush occupies roughly distal 40% of tongue."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Distal brush with erectable filamentous papillae.",
   "search_terms": "cylindrical distal tongue with brush papillae",

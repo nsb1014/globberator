@@ -1,6 +1,17 @@
 {
   "id": "paired_antennal_breathing_tube",
   "purpose": "Use for two forward antennae whose opposed edges close into one breathing tube in front of the head. Pick it over antenna_segmented when the pair should form a closed tube. Siphon and gill_slits are the other close matches.",
+  "spec_card": {
+    "reference_anatomy": "two opposed antennae closing into a central breathing tube",
+    "measurement_basis": "The catalog identifies Masked crab (Corystes cassivelaunus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows the paired circular tube opening; top shows two long opposed setal-edged members joined along a channel; side shows tapered antennae."
+    },
+    "control_invariants": [
+      "At separate=0, verify the two members share a continuous tube lumen; at separate=1, tips should exceed head width as documented."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Two opposed hairy antennae close into a breathing channel.",
   "search_terms": "paired antennal breathing tube",

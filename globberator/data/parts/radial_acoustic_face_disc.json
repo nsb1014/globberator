@@ -1,6 +1,17 @@
 {
   "id": "radial_acoustic_face_disc",
   "purpose": "A heart-shaped, shallow facial ruff around the eyes that funnels sound. Pick it for a broad, smooth face disc with a notch above the eyes. Use ear_pinna or mane for other sound-collecting or mane-like shapes.",
+  "spec_card": {
+    "reference_anatomy": "heart-shaped radial acoustic face disc/ruff around eyes",
+    "measurement_basis": "The catalog identifies Barn owl (Tyto alba) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front unmistakably reads as a broad heart-shaped continuous disc with an upper notch; side/top show shallow bowl depth. Individual radial feather relief and lateral ear recesses are not resolved."
+    },
+    "control_invariants": [
+      "Need a higher-resolution or three-quarter host render to verify radial wall texture and recessed lateral entrances; measure disc width > head-eye span while rim stays shallow."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Continuous heart-shaped facial ruff with a radial feather wall.",
   "search_terms": "heart-shaped radial ruff and lateral recesses",

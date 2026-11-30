@@ -1,6 +1,17 @@
 {
   "id": "crossed_bill_tips",
   "purpose": "Two curved bill tips that cross past each other at the front. Use it over beak_hooked or hand_pincer when the tips should cross sideways.",
+  "spec_card": {
+    "reference_anatomy": "opposing laterally crossed hooked bill tips",
+    "measurement_basis": "The catalog identifies Red crossbill (Loxia curvirostra) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front visibly shows one hooked tip crossing past the other; side shows opposing upper/lower bill pieces and gape; top confirms lateral offset/crossing. Bill span 0.073 is about 1.6x axial depth 0.045, enough to read as two crossing tips."
+    },
+    "control_invariants": [
+      "Host-fit check: at u=0.91, theta=-90, verify crossed tips project clear of the host and do not merge at the root; raise gape_deg to 19 to confirm jaw separation."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Hooked opposing bill tips that cross sideways past each other.",
   "search_terms": "opposed bills with a lateral overcross",

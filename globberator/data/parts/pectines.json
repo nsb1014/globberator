@@ -1,6 +1,17 @@
 {
   "id": "pectines",
   "purpose": "A comb of backward-pointing teeth on a stalk under the body, used as a ground-sensing organ. Use it when a comb-shaped sensory organ is wanted.",
+  "spec_card": {
+    "reference_anatomy": "paired ventral combs with backward-pointing sensory teeth",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "Side and top resolve a thin shaft with a regular row of backward-pointing comb teeth and a rounded root. A single comb is visible in the isolated part."
+    },
+    "control_invariants": [
+      "Mount a bilateral pair beneath a neutral trunk. Measure tooth-to-ground clearance and pair separation."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Comb-shaped ground-sensing organ under the body, teeth pointing back.",
   "search_terms": "pectines",

@@ -1,6 +1,17 @@
 {
   "id": "bill_edge_filter",
   "purpose": "Opposing upper and lower bill rims, each set with staggered comb-like lamellae. Pick it for a filtering bill edge; use beak_hooked for a hooked bill or racked_baleen_plates for hanging baleen.",
+  "spec_card": {
+    "reference_anatomy": "opposing upper/lower bill rims with staggered lamellae",
+    "measurement_basis": "The catalog identifies Chilean flamingo (Phoenicopterus chilensis) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Side exposes two separated opposing rails with dense repeated comb teeth; front shows paired margins rather than a closed bill; top confirms two independent curved rails. Each rail is about 0.15 long and 24 lamellae are visibly repeated."
+    },
+    "control_invariants": [
+      "Host-fit check: at u=0.91, theta=-90, verify both rails seat symmetrically on the oral front and default gape remains approximately 0.065 without rail intersection."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Opposing bill margins with staggered hooked lamellar rows.",
   "search_terms": "opposing rails with hooked lamellae",

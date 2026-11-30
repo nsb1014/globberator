@@ -1,6 +1,17 @@
 {
   "id": "odonate_prehensile_labium",
   "purpose": "A flat, folded mask-like labium with two hooked palps that unfolds forward into a long arm. Pick it over mouth_palps when the mouth part must reach forward and grip with opposed palps.",
+  "spec_card": {
+    "reference_anatomy": "flat folded mask with opposed hooked palps that can unfold forward",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Top view clearly shows a flat central plate with two opposed hooked palps; side confirms folded low profile and front confirms bilateral hooks. Bounds y span=0.0972 and z span=0.2679 show a compact folded mask."
+    },
+    "control_invariants": [
+      "At extend=1 verify segmented arm length increases forward by at least 2x and palps remain opposed; at spread=1 measure increased tip separation."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Folding flat larval labium with opposed hooked palps.",
   "search_terms": "odonate prehensile labium",

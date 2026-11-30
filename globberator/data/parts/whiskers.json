@@ -1,6 +1,17 @@
 {
   "id": "whiskers",
   "purpose": "A fan of long, slender whiskers rooted on a small pad beside the nose. Use it for a set of whiskers on a muzzle, with the number, spread and droop set by its controls.",
+  "spec_card": {
+    "reference_anatomy": "fan of six long vibrissae from a muzzle follicle pad",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows a compact root pad and six distinct slender bristles in a fan; side shows forward projection/droop and top confirms separated strands."
+    },
+    "control_invariants": [
+      "At default count=6, count visible roots and require outer whisker angle span near 35 degrees; roots must sink into muzzle pad, not float."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Fan of long stiff vibrissae from a whisker pad beside the nose.",
   "search_terms": "whiskers",

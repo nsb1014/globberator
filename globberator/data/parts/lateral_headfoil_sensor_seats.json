@@ -1,6 +1,17 @@
 {
   "id": "lateral_headfoil_sensor_seats",
   "purpose": "A flattened, continuous crossbar across the front of the head, with small seats at both ends. Pick it for a single wide bar-shaped head piece. Use eye_camera for separate, individual eyes.",
+  "spec_card": {
+    "reference_anatomy": "continuous lateral headfoil crossbar",
+    "measurement_basis": "The catalog identifies Scalloped hammerhead (Sphyrna lewini) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "Top shows a flattened crossbar with rounded ends and a shallow central notch. The exact sensor seating surfaces are difficult to identify at the ends."
+    },
+    "control_invariants": [
+      "Mount matching eyes and nostrils on a neutral headfoil. Measure end-seat spacing and inspect clearance to the leading margin."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Continuous flattened cranial crossbar with lateral eye seats.",
   "search_terms": "continuous transverse cranial crossbar",

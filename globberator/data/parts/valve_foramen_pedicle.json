@@ -1,6 +1,17 @@
 {
   "id": "valve_foramen_pedicle",
   "purpose": "A single soft stalk that passes through a small rigid notched seat, for a tether or anchor that leaves a narrow opening. Pick it when one stalk should pass through a rigid seat; compare the parts in closest for other anchor types.",
+  "spec_card": {
+    "reference_anatomy": "Single deformable pedicle passing through an incomplete rigid, notched valve seat and widening toward its anchor.",
+    "measurement_basis": "The catalog identifies European lamp shell (Terebratulina retusa) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "The side view clearly shows a tapered stalk crossing a small open C-shaped ring/notched seat, with a broadened body-side base; it is visibly an open seat rather than a closed collar."
+    },
+    "control_invariants": [
+      "Sweep bend from -1 to +1 and measure stalk centerline intersection with the C-seat opening; flag any setting where the stalk misses the opening or penetrates the rigid ring."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Brachiopod pedicle passing through a notched valve seat.",
   "search_terms": "narrow flexible anchor through an incomplete rigid foramen",

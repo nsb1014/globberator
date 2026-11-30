@@ -1,6 +1,17 @@
 {
   "id": "dendritic_oral_collecting_tentacle",
   "purpose": "A soft, tree-branched oral tentacle with many small distal fronds. Pick it over the listed alternatives when the stalk must bend and fold its branches together.",
+  "spec_card": {
+    "reference_anatomy": "tree-branched soft oral collecting tentacle",
+    "measurement_basis": "The catalog identifies Orange-footed sea cucumber (Cucumaria frondosa) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front and side show a single stalk splitting into many small distal fronds; top confirms a branched crown rather than a simple arm."
+    },
+    "control_invariants": [
+      "On body host, verify stalk root is seated and crown height is about 1.5x stalk length with at least 3 primary branches visible in front."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "A sea cucumber oral collecting tentacle with branching distal fronds.",
   "search_terms": "soft stalk with a dendritic bouquet of collecting fronds",

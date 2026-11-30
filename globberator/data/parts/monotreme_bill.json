@@ -1,6 +1,17 @@
 {
   "id": "monotreme_bill",
   "purpose": "A broad, flat, blunt bill with a bill shield and two nostrils on its top. Pick it over beak_hooked when the bill should be soft, blunt and wide rather than a cutting hook.",
+  "spec_card": {
+    "reference_anatomy": "broad blunt sensory bill with dorsal paired nares",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front/top show a wide flattened plate with two small dorsal nostril marks; side is blunt and non-hooked."
+    },
+    "control_invariants": [
+      "On a body host, confirm bill width is >=1.8x its side thickness and both nares remain on the top surface."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Flattened sensory bill with a bill shield and paired dorsal nostrils.",
   "search_terms": "broad oval bill with dorsal nares",

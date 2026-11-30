@@ -1,6 +1,17 @@
 {
   "id": "overlapping_acoustic_tegmina",
   "purpose": "Two overlapping forewing plates, raised over the back with a file and scraper on their edges. Pick it over elytron, wing_membrane_insect or tympanum when the wings overlap over the back and are raised or swept.",
+  "spec_card": {
+    "reference_anatomy": "two raised overlapping cricket forewing plates with file/scraper edges and acoustic panels",
+    "measurement_basis": "The catalog identifies Field cricket (Gryllus campestris) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "The broad paired covers and raised panels are visible. The supplied projections leave the underside file and its relationship to the scraper unresolved."
+    },
+    "control_invariants": [
+      "Use a close oblique underside view at default and sweep limits. Locate the file and scraper, then measure their relative edge clearance."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "aesthetics",
   "summary": "Two raised cricket forewings seat a file and an opposing scraper beside acoustic panels.",
   "search_terms": "overlapping acoustic tegmina",

@@ -1,6 +1,17 @@
 {
   "id": "muzzle",
   "purpose": "A rounded mass at the front of the head that carries a nose pad. Use for a blunt front to the head; the default render is short, not long.",
+  "spec_card": {
+    "reference_anatomy": "rounded short mammal muzzle carrying nose pad and jaws",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front/top show a rounded, tapered head-front mass and side shows a short blunt projection; bounds z=0.3387 and x span=0.2032 confirm a substantial host-fitting mass. Nose pad and jaws are not present in these baseline renders, as documented."
+    },
+    "control_invariants": [
+      "Render muzzle with nose pad and jaws attached; verify pad sits at the anterior tip and compare side projection against intended long-snouted references (current form is short/blunt)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Rounded mammal muzzle that carries the nose pad and jaws; taper narrows its front.",
   "search_terms": "snout muzzle face projection",

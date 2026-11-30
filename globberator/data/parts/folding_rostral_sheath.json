@@ -1,6 +1,17 @@
 {
   "id": "folding_rostral_sheath",
   "purpose": "Four jointed external labial segments that run along a grooved face. Pick it over the closest parts mouth_trunk, mouth_palps or odonate_prehensile_labium when a short folding feeding sheath is wanted.",
+  "spec_card": {
+    "reference_anatomy": "four jointed external labial segments in a folding sheath",
+    "measurement_basis": "The catalog identifies Brown marmorated stink bug (Halyomorpha halys) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "Side clearly shows four serial articulated segments with visible joints and a narrow taper; top confirms segmented column rather than a smooth trunk."
+    },
+    "control_invariants": [
+      "Mounted under head, count 4 articles and verify each joint has a visible bend or seam, with total sheath length at least 3x width."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "A groove follows four folding external labial articles.",
   "search_terms": "folding rostral sheath",

@@ -1,6 +1,17 @@
 {
   "id": "echinoid_oral_teeth",
   "purpose": "Five hard, wedge-shaped teeth set in a ring around one oral opening, for scraping. Pick it over jaws_toothed when the teeth form a radial ring around a single opening.",
+  "spec_card": {
+    "reference_anatomy": "five wedge teeth arranged radially around one oral opening",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "Top unambiguously shows five separate wedges in a fivefold ring with a central opening; front/side show hard tapered tooth profiles."
+    },
+    "control_invariants": [
+      "When mounted, count exactly 5 teeth and verify their centroids lie within 10% radial distance of a common oral center."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Five exposed tooth tips surrounding the sea urchin oral lumen.",
   "search_terms": "five scraping tips around an oral aperture",

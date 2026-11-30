@@ -1,6 +1,17 @@
 {
   "id": "suid_rostral_disc",
   "purpose": "Sensory part: a flat oval terminal pad with a thick rim and two recessed nostrils. Pick it over nose_pad when the tip should be a broad oval disc with open nostril recesses.",
+  "spec_card": {
+    "reference_anatomy": "broad terminal suid rostral disc with thick rim and paired recessed nostrils",
+    "measurement_basis": "The catalog identifies Sus scrofa domesticus as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front clearly shows a wide oval pad, raised perimeter, and two dark recessed nostrils; side confirms shallow disc depth and top confirms breadth."
+    },
+    "control_invariants": [
+      "At muzzle tip, disc width should exceed depth and nostril centers should be symmetric about the midline; check width/depth >= 2.0."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Terminal rooting pad with a turned oval rim and two recessed nostrils.",
   "search_terms": "suid rostral disc",

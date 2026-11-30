@@ -1,6 +1,17 @@
 {
   "id": "ear_pinna",
   "purpose": "Outer ear flap on the side of the head, with a cupped inner bowl. Use it for a visible external ear; shape it with point, cup and flat.",
+  "spec_card": {
+    "reference_anatomy": "external ear pinna",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front clearly reads a tall pointed flap with deep inner bowl and lower ridge; side shows ear thickness, top shows cupped rim."
+    },
+    "control_invariants": [
+      "Attach to rear-top cranium with base partly sunk; model bounds 0.167 x 0.244 x 0.112, height/width ~1.46 (model ratio, not sourced mammal ratio)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "External ear flap: tall pointed cone (fox, cat) or flat rounded ear close to the head (ape).",
   "search_terms": "outer ear mammal ear flap",

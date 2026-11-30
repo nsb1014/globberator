@@ -1,6 +1,17 @@
 {
   "id": "bifid_proboscis_gutter",
   "purpose": "A flat ribbon-like proboscis that forks into two broad distal lobes, with a collecting gutter along its length. Pick it over tongue, mouth_trunk or oral_arms when a forked, grooved feeding ribbon is needed.",
+  "spec_card": {
+    "reference_anatomy": "flat forked feeding ribbon with continuous gutter",
+    "measurement_basis": "The catalog identifies Green spoon worm (Bonellia viridis) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "top": "Top confirms a single stem splitting into two flattened distal lobes. The gutter geometry is unresolved."
+    },
+    "control_invariants": [
+      "Use oblique and transverse close-ups to trace the gutter through the fork. Measure groove depth on the stem and both lobes."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Spoon-worm proboscis with a forked distal ribbon and surface particle grooves.",
   "search_terms": "forked ribbon with marginal feeding grooves",

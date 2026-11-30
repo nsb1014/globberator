@@ -1,6 +1,17 @@
 {
   "id": "folded_anterior_pseudotentacles",
   "purpose": "A thin flat sheet with two raised triangular folds on its front margin. Pick it over antenna_segmented or crest_dorsal when the sensory points should be folds of one continuous sheet.",
+  "spec_card": {
+    "reference_anatomy": "paired folds on continuous sheet margin",
+    "measurement_basis": "The catalog identifies Bifurcated flatworm (Pseudoceros bifurcus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows two triangular raised folds joined by one thin sheet; side confirms folds rise from sheet, top shows continuous anterior margin and central valley."
+    },
+    "control_invariants": [
+      "Align sheet to anterior body margin and check both folds stay attached; model bounds 0.052 x 0.017 x 0.053, fold height/planform width ~1.02 (model ratio, not sourced flatworm ratio)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Two sensory points raised from one continuous flatworm margin.",
   "search_terms": "two triangular raised folds on a continuous sheet margin",

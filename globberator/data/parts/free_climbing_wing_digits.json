@@ -1,6 +1,17 @@
 {
   "id": "free_climbing_wing_digits",
   "purpose": "A juvenile wing hand with two free clawed digits that can grip a branch. Pick it over the listed alternatives when two free digits are needed; a single thumb or a continuous flight edge does not match.",
+  "spec_card": {
+    "reference_anatomy": "juvenile climbing bird wing hand: two free clawed digits",
+    "measurement_basis": "The catalog identifies Hoatzin (Opisthocomus hoazin) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front and side resolve two hooked free digits. Top separates those from the trailing projections of the wing-hand base."
+    },
+    "control_invariants": [
+      "Measure distance between the two free tips at grip limits. Seat the base on a wing proxy and check that a branch can meet both claws before the wing surface."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Nestling wing hand with two free climbing digits.",
   "search_terms": "free climbing wing digits",

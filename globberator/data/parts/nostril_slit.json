@@ -1,6 +1,17 @@
 {
   "id": "nostril_slit",
   "purpose": "A flush slit nostril with a skin lip under the front of the snout. Use for a slit that sits in the skin, not a raised nostril; flap sets the lip.",
+  "spec_card": {
+    "reference_anatomy": "flush slit nostril with adjacent skin lip/flap",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front and side show one long dark flush groove with a raised bordering lip; top shows it remains embedded rather than a tube."
+    },
+    "control_invariants": [
+      "For the paired host placement, check each slit is tangent to the ventral snout at theta~-68 and inset depth does not expose a raised rim."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Flush slit nostril with a skin flap under the snout (sharks).",
   "search_terms": "nostril slit",

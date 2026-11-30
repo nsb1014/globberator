@@ -1,6 +1,17 @@
 {
   "id": "lobed_fin_with_distal_ray_fan",
   "purpose": "A paired fin with a thick, fleshy lobe near the body that runs into a flat fan of fin rays. Pick it when the fin needs a movable joint between the lobe and the ray fan. Use fin_paired for a plain paired fin and avian_swim_flipper for a bird-like flipper.",
+  "spec_card": {
+    "reference_anatomy": "paired lobe-finned appendage: thick muscular proximal lobe transitioning through a joint into a distal ray fan",
+    "measurement_basis": "The catalog identifies West Indian Ocean coelacanth (Latimeria chalumnae) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "side": "Observed/default: distinct fleshy lobe plus fine-ridged distal fan. Metadata claims a movable distal joint; deployed/folded claim remains unobserved."
+    },
+    "control_invariants": [
+      "Render fold=0 and fold=1 from side and top; verify the distal fan bends at one joint while the proximal lobe remains fixed and separate."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "locomotion",
   "summary": "Muscular lateral fin lobe continuing into a jointed asymmetrical distal ray fringe.",
   "search_terms": "lobed fin with distal ray fan",

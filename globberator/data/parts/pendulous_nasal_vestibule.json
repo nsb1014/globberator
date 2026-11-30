@@ -1,6 +1,17 @@
 {
   "id": "pendulous_nasal_vestibule",
   "purpose": "A broad, hanging nasal vestibule over the upper mouth, with two rimmed nostrils. Pick it over nose_pad, nostril_slit or muzzle when the nose should be a large pendant with two separate openings.",
+  "spec_card": {
+    "reference_anatomy": "broad hanging vestibule with two separately rimmed nostrils",
+    "measurement_basis": "The catalog identifies Saiga antelope (Saiga tatarica) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows a broad pendant plate with two separate small rimmed openings at its lower edge; side shows the overhanging depth and top shows rounded housing."
+    },
+    "control_invariants": [
+      "Fit at u~0.94 theta~90; verify vestibule hangs over the upper mouth and the two openings remain separated by a visible central slope."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Broad pendulous vestibule with two separately rimmed nasal passages.",
   "search_terms": "pendulous nasal vestibule",

@@ -1,6 +1,17 @@
 {
   "id": "gular_palatal_seal",
   "purpose": "Two opposed soft folds at the back of the mouth that can meet to seal the throat. Pick it over mouth_wide, jaws_toothed or dewlap when a throat valve is needed.",
+  "spec_card": {
+    "reference_anatomy": "opposed soft folds forming a posterior throat seal",
+    "measurement_basis": "The catalog identifies American alligator (Alligator mississippiensis) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows two opposing crescent folds with a central gap; top confirms transverse paired-fold geometry and side shows the lower fold offset/hinge relationship."
+    },
+    "control_invariants": [
+      "Mounted at oral rear, verify fold width spans at least 70% of throat width and opening control reaches a closed contact at minimum."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Two opposed posterior oral folds across the pharyngeal opening.",
   "search_terms": "paired transverse folds across the pharynx",

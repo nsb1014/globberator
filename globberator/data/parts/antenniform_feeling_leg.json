@@ -1,6 +1,17 @@
 {
   "id": "antenniform_feeling_leg",
   "purpose": "A short leg socket carries a long, finely jointed tactile chain used as a feeler. Pick it when a leg should sense rather than walk, instead of leg_arthropod.",
+  "spec_card": {
+    "reference_anatomy": "antenniform tactile leg",
+    "measurement_basis": "The catalog identifies Tailless whip scorpion (Phrynus marginemaculatus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Side/top clearly show short proximal socket followed by a very long, finely jointed chain; front is nearly edge-on but still continuous."
+    },
+    "control_invariants": [
+      "Confirm socket is lateral and chain clears walking limbs; model bounds are 0.936 x 0.050 x 0.927, giving reach/width ~18.7 (model ratio only, not sourced anatomy)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "A short leg linkage carries a long, finely jointed tactile reach.",
   "search_terms": "antenniform feeling leg",

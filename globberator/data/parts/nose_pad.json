@@ -1,6 +1,17 @@
 {
   "id": "nose_pad",
   "purpose": "A moist nose pad with two nostrils at the front of the muzzle. Use for a nose pad with bean-shaped nostrils; projection sets how far it bulges.",
+  "spec_card": {
+    "reference_anatomy": "moist rounded nose pad with paired comma-shaped nostrils",
+    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front has a rounded triangular pad and two recessed bean/comma openings; side confirms projection and top confirms a continuous pad."
+    },
+    "control_invariants": [
+      "Fit at u~0.99; confirm pad overlaps the rostral muzzle without floating and nostril centers stay within the front-facing pad width."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "sensory",
   "summary": "Moist nose pad with comma-shaped nostrils (fox, cat) or a flat ape nose.",
   "search_terms": "nose pad",

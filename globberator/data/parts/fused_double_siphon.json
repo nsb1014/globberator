@@ -1,6 +1,17 @@
 {
   "id": "fused_double_siphon",
   "purpose": "A ribbed, extensible feeding sheath with two separate openings side by side at its tip. Pick it over siphon when one sheath with two ports is wanted.",
+  "spec_card": {
+    "reference_anatomy": "shared ribbed sheath with two separate terminal ports",
+    "measurement_basis": "The catalog identifies Pacific geoduck (Panopea generosa) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows two distinct recessed circular openings separated by a bridge; side/top show a single shared ribbed tubular sheath."
+    },
+    "control_invariants": [
+      "Verify exactly 2 non-overlapping terminal apertures and sheath length at least 4x the combined port diameter when extended."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+  },
   "category": "feeding",
   "summary": "Fused bivalve siphon ending in two separate ports and a shared bridge.",
   "search_terms": "shared muscular sheath with two recessed openings",

@@ -93,7 +93,7 @@ def limb_weights(vertices, joints, bones):
     return result
 
 
-def shell_weights(vertices, faces, joints, bones):
+def shell_weights(vertices, faces, joints, bones, ground=False):
     """Each hard tail segment follows one hinge instead of bending across it.
 
     A separate piece (a shell plate) follows the one segment nearest its centre. A
@@ -120,22 +120,32 @@ def shell_weights(vertices, faces, joints, bones):
         nearest = _nearest_segments([vertices[i] for i in members], joints)
         counts = np.bincount(nearest, minlength=len(centers))
         if len(centers) > 1 and np.sort(counts)[-2] > .15 * len(members):
-            for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones)):
+            for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones, ground=ground)):
                 weights[i] = row
             continue
         center = sum((vertices[i] for i in component), Vector((0, 0, 0))) / len(component)
         joint = min(range(len(centers)), key=lambda i: (centers[i] - center).length_squared)
+        bone = bones[joint]
+        if len(bones) > len(centers) and joint == len(centers) - 1:
+            # A piece past the final joint (a toe, claw or finger) follows the end bone,
+            # which the animator keeps planted or aims, not the last segment.
+            a, b = joints[-2], joints[-1]
+            if (center.y < b.y) if ground else (center - a).dot(b - a) > (b - a).length_squared:
+                bone = bones[-1]
         for i in component:
-            weights[i] = ((bones[joint], 1.0),)
+            weights[i] = ((bone, 1.0),)
     return weights
 
 
-def joint_weights(vertices, joints, bones, zone=.12):
+def joint_weights(vertices, joints, bones, zone=.12, ground=False):
     """Each segment follows its own bone, blending only near the joints.
 
     The blend at each inner joint spans `zone` of the shorter neighbouring segment
     on either side, across the plane bisecting the two segments, so a lofted limb
     bends at its elbow and stays straight along its upper arm and forearm.
+
+    With `ground` (legs), the end bone takes what lies below the final joint at rest:
+    the foot, toes or claw, whichever way the toes point.
     """
     points = np.asarray(vertices, dtype=float)
     joints = np.asarray(joints, dtype=float)
@@ -152,8 +162,33 @@ def joint_weights(vertices, joints, bones, zone=.12):
         fraction = t * t * (3 - 2 * t)
         columns.append(remaining * (1 - fraction))
         remaining = remaining * fraction
+    if len(bones) > len(spans):
+        # Bones are one per joint: the last one (a foot, hand or claw) carries everything
+        # past the final joint, blended across a plane through it like the inner joints.
+        # The tip is everything whose nearest point on the chain is the final joint itself
+        # (toes run out sideways from it, not on down the last segment). The blend plane
+        # bisects the last segment and the direction the tip extends.
+        half = zone * lengths[-1]
+        offset = points[:, None] - joints[:-1]
+        progress = np.einsum("nsc,sc->ns", offset, spans) / np.maximum(lengths ** 2, 1e-12)
+        clipped = np.clip(progress, 0, 1)
+        gap = offset - clipped[..., None] * spans
+        nearest = np.einsum("nsc,nsc->ns", gap, gap).argmin(axis=1)
+        tip = points[(nearest == len(spans) - 1) & (progress[:, -1] >= 1)]
+        axis = directions[-1]
+        if ground:
+            axis = np.array([0.0, -1.0, 0.0])
+        elif len(tip):
+            reach = tip.mean(axis=0) - joints[-1]
+            if np.linalg.norm(reach) > 1e-9:
+                bisector = axis + reach / np.linalg.norm(reach)
+                if np.linalg.norm(bisector) > 1e-6:
+                    axis = bisector / np.linalg.norm(bisector)
+        t = np.clip(.5 + (points - joints[-1]) @ axis / (2 * half), 0, 1)
+        fraction = t * t * (3 - 2 * t)
+        columns.append(remaining * (1 - fraction))
+        remaining = remaining * fraction
     columns.append(remaining)
-    # Chain bones are one per joint; the last segment's bone also carries the tip.
     return [tuple((bones[k], round(float(c[i]), 3)) for k, c in enumerate(columns) if c[i] > 1e-3)
             for i in range(len(points))]
 
@@ -250,7 +285,6 @@ class Builder:
                 wrist_radius = .035 * l["tip_params"]["size"] * scale
                 radii[-1] = min(radii[-1], wrist_radius)
             role, sole = "appendage", Vector((0, -radii[-1], 0))
-            toe = None
             if family and family.cap == "foot":
                 role = "leg"
                 sole = part_sole(family, l["params"], rotation) * scale - (joints[-1] - hip)
@@ -262,10 +296,8 @@ class Builder:
                 role = "fin"
             if part is not None:
                 if part.cap == "foot":
-                    sole, tip_toe = part_ground_contacts(part, l["tip_params"])
+                    sole, _ = part_ground_contacts(part, l["tip_params"])
                     role, sole = "leg", sole * scale
-                    if part.id == "foot_hoof" and len(joints) == 4 and self.recipe.get("gait") == "humanoid":
-                        toe = tip_toe * scale
                 elif part.cap in ("hand", "grasp"):
                     role = "arm"
             if l["motion"] in ("tail", "fin", "wing"):
@@ -295,8 +327,6 @@ class Builder:
                     base["tip_cap"] = part.cap
                 if family:
                     base["family_cap"] = family.cap
-            if toe is not None:
-                base["toe_local"] = toe
             if family:
                 base.update(family=family.id, params=l["params"], rot=l["rot"])
             if l.get("root_blend"):
@@ -319,8 +349,6 @@ class Builder:
                 m["mirrored"] = True
                 m["side"] = -base["side"]
                 m["sole_local"] = Vector((-sole.x, sole.y, sole.z))
-                if toe is not None:
-                    m["toe_local"] = Vector((-toe.x, toe.y, toe.z))
                 if "root_normal" in m:
                     m["root_normal"] = MIRROR.to_3x3() @ m["root_normal"]
                 self.limbs.append(m)
@@ -528,6 +556,10 @@ class Builder:
             basis = MIRROR.to_3x3() @ basis
         matrix = xform(basis, limb["joints"][0])
         params = limb["params"]
+        tip = catalog.get(limb["tip"]) if limb.get("tip") else None
+        if tip is not None and tip.cap == "foot":
+            # A mounted foot (a hoof, another paw) replaces the leg's own foot.
+            params = {**params, **{key: 0 for key in ("paw", "bare_foot") if key in part.params}}
         if part.id == "pincer_limb" and limb["mirrored"] and params["asymmetry"]:
             params = {**params, "_mirrored": True}
         ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)
@@ -555,7 +587,7 @@ class Builder:
                     if ((self.rigid_surfaces and not smooth_chain
                          and not (self.deform_surface_chains and limb["role"] in ("wing", "fin")))
                             or (part.id == "tail_segmented" and slot == "accent")):
-                        bind = shell_weights(verts, faces, joints, bones)
+                        bind = shell_weights(verts, faces, joints, bones, ground=limb["role"] == "leg")
                     else:
                         bind = limb_weights(verts, joints, bones)
                 self.details.append((verts, faces, bind))
@@ -868,6 +900,8 @@ class Builder:
             "leg_len": sum(l["length"] for l in legs) / len(legs) if legs else 0.0,
             "body_len": self.spine.length, "body_h": self.spine.vh[self.hub], "hub_height": self.spine.vpos[self.hub].y,
             "body_w": max(self.spine.vw), "shift_y": self.shift_y,
+            # Half-width and half-height of the trunk at each spine bone, so motion can keep limbs out of it.
+            "spine_radii": [[w, h] for w, h in zip(self.spine.vw, self.spine.vh)],
         }
         if rc.get("gait") == "humanoid":
             rig["gait"] = "humanoid"

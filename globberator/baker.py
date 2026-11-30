@@ -91,10 +91,6 @@ def _record(arm, rig, clip, contacts=None, tracker=None):
             standing = [leg for leg in an.legs if not leg["swinging"]]
             frame = {"time": f / FPS, "travel": list(an.world.o),
                      "stance": [rig["names"][leg["bones"][-1]] for leg in standing]}
-            toes = [rig["names"][leg["bones"][-1]] for leg in standing
-                    if "toe_local" in leg and an._hoof_basis(leg)[1][2] < -1e-6]
-            if toes:
-                frame["toe_stance"] = toes
             contacts.append(frame)
         if roots is not None:
             transform = initial @ an.world

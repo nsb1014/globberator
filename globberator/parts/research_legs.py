@@ -115,11 +115,13 @@ def _digitigrade(g, p, joints):
             knee.lerp(hock, .72) + V(.025, 0, .014), hock + V(.015, 0, 0)],
            [.044, .044, .026, .018], up=RIGHT)
     g.oval(hock + V(0, .009, -.018), (.043, .044, .053))
-    pad = ankle + V(0, -.028, .045)
-    g.oval(pad, (.086, .052, .092))
-    for i, reach in enumerate((.116, .137, .138, .114)):
-        x = (i - 1.5) * .048
-        g.oval(pad + V(x, -.009, reach - .035), (.028, .037, .049), segs=20)
+    if p.get("paw", 1) >= .5:
+        # The leg's own padded paw; a mounted foot tip (hoof, other paw) replaces it.
+        pad = ankle + V(0, -.028, .045)
+        g.oval(pad, (.086, .052, .092))
+        for i, reach in enumerate((.116, .137, .138, .114)):
+            x = (i - 1.5) * .048
+            g.oval(pad + V(x, -.009, reach - .035), (.028, .037, .049), segs=20)
     if p.get("dewclaw", 0) >= .5:
         digit = hock.lerp(ankle, .64) + V(-.030, 0, .01)
         g.oval(digit, (.019, .024, .017))
@@ -413,5 +415,6 @@ def _preset(joints_fn, p):
 BUILDERS = {name: partial(_build, joints, sculpt) for name, (joints, sculpt) in _FAMILIES.items()}
 PRESETS = {name: partial(_preset, joints) for name, (joints, _) in _FAMILIES.items()}
 EXTRA_PARAMS = {"leg_plantigrade": {"incline_deg": (0.0, 24.0, 12.0),
-                                  "ankle_outset": (0.0, .18, 0.0), "bare_foot": (0, 1, 1)}}
+                                  "ankle_outset": (0.0, .18, 0.0), "bare_foot": (0, 1, 1)},
+                "leg_digitigrade": {"paw": (0, 1, 1)}}
 OVERRIDES = {"leg_bird": {"topology_changes": ("feathered",)}}

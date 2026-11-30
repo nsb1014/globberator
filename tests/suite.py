@@ -382,7 +382,10 @@ def test_build_and_export(t):
             "the quadruped torso and separately articulated parts are bound to the rig")
     contacts = []
     clips = baker.bake_all(res["armature"], contacts=contacts)
-    t.check(len(clips) == 6, "six clips baked")
+    from globberator.animator import available_clips
+    offered = [c for c in baker.CLIPS if c in available_clips(res["rig"])]
+    t.check(sorted(clips) == sorted(offered) and "wave" not in clips,
+            f"every clip the rig can play is baked, and no wave without arms {sorted(clips)}")
     d = tempfile.mkdtemp()
     for fmt in ("glb", "fbx", "obj"):
         path = export.export(res, os.path.join(d, "quadruped." + fmt), fmt)
@@ -410,7 +413,7 @@ def test_build_and_export(t):
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     t.check(len(arms) == 1 and len(arms[0].data.bones) == res["report"]["bones"], "re-imported GLB keeps the skeleton")
     names = {a.name for a in bpy.data.actions}
-    t.check(all(any(c in n for n in names) for c in baker.CLIPS), "re-imported GLB carries all clips %s" % sorted(names))
+    t.check(all(any(c in n for n in names) for c in offered), "re-imported GLB carries all baked clips %s" % sorted(names))
 
 
 def test_review_fixes(t):
@@ -567,13 +570,14 @@ def test_humanoid_gait(t):
 
 
 def _check_humanoid_gait(t, label, rig):
-    for clip, minimum_period in (("walk", .85), ("run", .58)):
+    # Readable cadence, in leg lengths: a human stride cycle lasts about 1.1 sqrt(L) s
+    # walking and 0.77 sqrt(L) running; allow 8% quicker.
+    for clip, minimum in (("walk", 1.0), ("run", .7)):
         anim = Animator(rig)
         anim.play(clip)
         dt = anim.cycle_length() / 60
         worst_plant, least_forward, lateral = 0.0, float("inf"), 0.0
-        least_hock, toe_roll, landing_pitch = float("inf"), 0.0, 0.0
-        max_hoofed_knee = 0.0
+        least_hock = float("inf")
         swing_samples = []
         for frame in range(120):
             anim.step(dt)
@@ -591,39 +595,131 @@ def _check_humanoid_gait(t, label, rig):
                 lateral = max(lateral, abs(bend.x - rest_bend.x))
                 if not leg["swinging"]:
                     worst_plant = max(worst_plant, (anim.posed_sole(leg) - leg["plant"]).length)
-                if end:
+                if len(leg["lengths"]) == 3:
+                    # A three-span leg's hock folds rearward, never through straight.
                     ankle = end[0]
-                    max_hoofed_knee = max(max_hoofed_knee, (hip - knee).angle(next_joint - knee))
                     axis = (ankle - knee).normalized()
                     hock = next_joint - knee - axis * (next_joint - knee).dot(axis)
                     least_hock = min(least_hock, -hock.z)
-                    pitch = (anim.G[leg["bones"][-1]].b @ Vector((0, 0, 1))).y
-                    if leg["swinging"]:
-                        if leg["swing_t"] < .5:
-                            toe_roll = max(toe_roll, -pitch)
-                        if leg["swing_t"] > .95:
-                            landing_pitch = max(landing_pitch, abs(pitch))
             for arm in anim.arms:
                 phase = arm["gait_leg"]["phase"]
                 expected = -1 if phase < .07 or phase > .93 else 1 if abs(phase - anim.duty) < .07 else 0
                 if expected:
                     offset = anim.G[arm["bones"][-1]].o - anim._rest_end(arm)
                     swing_samples.append(offset.z * expected)
-        t.check(anim.cycle_length() >= minimum_period, f"{label} {clip} has a readable cadence")
+        normalized = anim.cycle_length() / math.sqrt(anim.leg_len)
+        t.check(normalized >= minimum, f"{label} {clip} has a readable cadence ({normalized:.2f} sqrt(L) s)")
         t.check(least_forward > 0 and lateral < .04 * anim.leg_len,
                 f"{label} {clip} knees stay forward through the cycle")
         t.check(worst_plant < .004 * anim.leg_len, f"{label} {clip} keeps stance feet planted ({worst_plant:.5f})")
         t.check(len(swing_samples) >= 10 and min(swing_samples) > 0,
                 f"{label} {clip} arms counter-swing with the stepping legs")
-        if anim.hoofed_biped:
+        if least_hock != float("inf"):
             t.check(least_hock > .02 * anim.leg_len, f"{label} {clip} hocks fold rearward ({least_hock:.4f})")
-            if clip == "walk":
-                t.check(max_hoofed_knee < math.radians(164),
-                        f"{label} keeps visible knee bend through hoofed walk reach")
-                t.check(1.85 <= anim.cycle_length() <= 2.15 and .65 <= anim.duty <= .73,
-                        f"{label} walk follows the reference cadence and stance fraction")
-                t.check(toe_roll > .18 and landing_pitch < .015,
-                        f"{label} rolls the hoof in early swing and flattens it before landing")
+
+
+def test_arm_motion(t):
+    """Raised and waving arms move smoothly, keep hands out of the trunk and stay off the ground.
+
+    Pops: no arm joint steps more than three times the mean of its neighbouring frames'
+    steps (ignoring steps under 1% of the arm's length). Trunk: the forearm, hand or claw
+    mesh of each raised arm (both in the roar, the first arm in the wave) sinks no deeper
+    into the trunk's tubes than it rests. Ground: no arm vertex goes below the ground.
+    """
+    import numpy as np
+    from globberator.animator import ACTIONS, IDLE_LOOP, write_pose
+
+    for name in ("humanoid", "ball_hip_humanoid", "clawed_hexapod"):
+        reset()
+        result = builder.build(test_rigs.LEGGED[name][0](), "preview")
+        rig, arm_ob = result["rig"], result["armature"]
+        meshes = [ob for ob in (result["skin"], result["parts"]) if ob]
+        probe = Animator(rig)
+        arm_bones = [set(st["bones"]) | {jaw["bone"] for jaw in st["jaws"]} for st in probe.arms]
+        rest_trunk = probe._trunk(False)
+        # Per mesh: vertices led by an arm bone; per arm, sampled forearm and hand vertices with their rest depth.
+        owned = []
+        for ob in meshes:
+            index = {g.index: rig["names"].index(g.name) for g in ob.vertex_groups if g.name in rig["names"]}
+            lead = [index.get(max(v.groups, key=lambda g: g.weight).group) if v.groups else None
+                    for v in ob.data.vertices]
+            hands = []
+            for bones, st in zip(arm_bones, probe.arms):
+                hand = [i for i, b in enumerate(lead) if b in bones and b != st["bones"][0]][::3]
+                hands.append((np.array(hand, dtype=int),
+                              [max(0.0, -probe._trunk_gap(rest_trunk, Vector((x, z, -y)))[0])
+                               for x, y, z in (ob.data.vertices[i].co for i in hand)]))
+            owned.append((np.array([i for i, b in enumerate(lead) if any(b in s for s in arm_bones)], dtype=int),
+                          hands))
+        L = min(st["length"] for st in probe.arms)
+        for clip in ("roar", "wave", "run", "hop"):
+            anim = Animator(rig)
+            if clip == "run":
+                anim.play(clip)
+                frames = max(8, round(anim.cycle_length() * 30))
+                dt = anim.cycle_length() / frames
+                for _ in range(2 * frames):
+                    anim.step(dt)
+            else:
+                anim.play("idle")
+                anim.advance_to(IDLE_LOOP)
+                if not anim.play(clip):
+                    continue
+                frames = round(ACTIONS[clip]["length"] * 30)
+                dt = ACTIONS[clip]["length"] / frames
+            joints, lowest, inside = [], float("inf"), 0.0
+            for frame in range(frames + 1):
+                joints.append([[anim.world @ anim.G[b].o for b in st["bones"]] + [anim.posed_tip(st)]
+                               for st in anim.arms])
+                if frame % 2 == 0:
+                    write_pose(arm_ob, anim)
+                    depsgraph = bpy.context.evaluated_depsgraph_get()
+                    depsgraph.update()
+                    trunk = anim._trunk()
+                    to_local = anim.world.inv()
+                    for ob, (arm_v, hands) in zip(meshes, owned):
+                        mesh = ob.evaluated_get(depsgraph).data
+                        co = np.empty(3 * len(mesh.vertices), dtype=np.float32)
+                        mesh.vertices.foreach_get("co", co)
+                        co = co.reshape(-1, 3)
+                        if len(arm_v):
+                            lowest = min(lowest, float(co[arm_v, 2].min()))
+                        for hand_v, depth in (hands[:1] if clip == "wave" else hands):
+                            for (x, y, z), rest_depth in zip(co[hand_v], depth):
+                                gap, _ = anim._trunk_gap(trunk, to_local @ Vector((x, z, -y)))
+                                inside = max(inside, -gap - rest_depth)
+                anim.step(dt)
+            if clip in ("roar", "wave"):
+                worst = 0.0
+                for a in range(len(anim.arms)):
+                    for k in range(len(joints[0][a])):
+                        steps = [(joints[f + 1][a][k] - joints[f][a][k]).length for f in range(frames)]
+                        for i in range(1, frames - 1):
+                            if steps[i] > .01 * L:
+                                worst = max(worst, steps[i] / max(.5 * (steps[i - 1] + steps[i + 1]), 1e-6))
+                t.check(worst < 3.0, f"{name} {clip} arms move without frame-to-frame pops ({worst:.2f}x)")
+                t.check(inside < .01 * L, f"{name} {clip} raised hands stay out of the trunk ({inside / L:.3f} L deeper than at rest)")
+            t.check(lowest > 0.0, f"{name} {clip} arms stay above the ground (lowest {lowest:.3f})")
+
+
+def test_gait_scale(t):
+    """The same creature at another size walks the same way in leg lengths (Froude
+    similarity): the cycle scales with sqrt(L) and speed with sqrt(L) too."""
+    for label, make in (("humanoid", test_rigs.humanoid), ("quadruped", test_rigs.quadruped)):
+        figures = []
+        for scale in (.5, 1.0, 2.0):
+            reset()
+            recipe = make()
+            recipe, _ = ops.apply_all(recipe, [{"op": "scale_body", "w": scale, "h": scale, "length": scale}] +
+                                      [{"op": "set_limb", "uid": limb["uid"], "scale": limb.get("scale", 1) * scale}
+                                       for limb in recipe["limbs"]])
+            anim = Animator(builder.build(recipe, "preview")["rig"])
+            anim.play("walk")
+            L = anim.leg_len
+            figures.append((anim.cycle_length() / math.sqrt(L), anim.walk_speed ** 2 / (9.81 * L)))
+        cycles, froude = zip(*figures)
+        t.check(max(cycles) - min(cycles) < .02 * cycles[1] and max(froude) - min(froude) < .02 * froude[1],
+                f"{label} walk cadence and Froude number hold across sizes {[tuple(round(v, 3) for v in f) for f in figures]}")
 
 
 def test_humanoid_joins(t):
@@ -678,7 +774,7 @@ def test_humanoid_joins(t):
     rest = positions(skin.data)
     lengths = np.linalg.norm(rest[a] - rest[b], axis=1)
     # Tiny remeshing edges can have large ratios for negligible displacement.
-    valid = lengths >= .002
+    valid = lengths >= .003 * rig["leg_len"] if "leg_len" in rig else lengths >= .002
     for gait in ("walk", "run"):
         anim = Animator(rig)
         anim.play(gait)
@@ -697,7 +793,7 @@ def test_humanoid_joins(t):
                 center = kit.to_blender(anim.G[limb["bones"][0]].o)
                 direction = Vector((limb["side"], 0, 0))
                 _, normal, _, distance = surface.ray_cast(center, direction, limb["ball_radius"] * .92)
-                seated &= normal is not None and normal.dot(direction) > 0 and distance > .015
+                seated &= normal is not None and normal.dot(direction) > 0 and distance > .08 * limb["ball_radius"]
             ratio = np.linalg.norm(posed[a[valid]] - posed[b[valid]], axis=1) / lengths[valid]
             peak = max(peak, float(ratio.max()))
         t.check(peak < 3.5, f"humanoid {gait} avoids extreme surface stretch ({peak:.2f}×)")
@@ -715,8 +811,9 @@ def test_humanoid_joins(t):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     depsgraph.update()
     posed = positions(skin.evaluated_get(depsgraph).data)
-    t.check(len(palm) > 20 and float((posed[palm, 2] - rest[palm, 2]).mean()) > .5,
-            "the hand mesh follows the wrist above the shoulder during the wave")
+    rise = float((posed[palm, 2] - rest[palm, 2]).mean()) if palm else 0.0
+    t.check(len(palm) > 20 and rise > .6 * wave.arms[0]["length"],
+            f"the hand mesh follows the wrist above the shoulder during the wave ({rise:.3f})")
     inset = {limb["uid"]: limb.get("ball_hip_inset", 0.0) for limb in source["limbs"]}
     for limb in source["limbs"]:
         limb.pop("root_blend", None)
@@ -866,7 +963,8 @@ def test_leg_pose(t):
                 found += leg_pose.forward_problems(report, f"{label} {clip}")
             t.check(not found, f"{label} {clip} keeps legs under the body {found or ''}")
         if label == "quadruped":
-            for item in (baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)]),
+            L = Animator(rig).leg_len
+            for item in (baker.bake_path(result["armature"], [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)]),
                          baker.bake_terrain(result["armature"], "walk", _slope_ground(), 3.0)):
                 found = leg_pose.problems(item["leg_pose"], item["clip"])
                 t.check(not found, f"{label} {item['clip']} keeps legs under the body {found or ''}")
@@ -884,14 +982,49 @@ def test_leg_pose(t):
 
     # Control: knees that follow the authored bend direction (the old behavior) wander sideways.
     reset()
-    rig = builder.build(test_rigs.quadruped(), "preview")["rig"]
-    saved = animator.SPRAWL_LIMIT
-    animator.SPRAWL_LIMIT = -1.0
+    rig = builder.build(test_rigs.humanoid(), "preview")["rig"]
+    saved = animator.Animator._leg_joint
+    # The knee swings about the leg line through +-30 degrees over the cycle (knees that
+    # wander sideways out of the leg, as the old authored-pole solve let them).
+    animator.Animator._leg_joint = (lambda self, st, gp, root, previous, chord, along, radius, pole, rest_offset, lean:
+                                    previous + chord * along
+                                    + animator.rot(chord, .5 * math.sin(TAU_ * self.gait_clock)) @ pole * radius)
     try:
         caught = leg_pose.forward_problems(_leg_pose_over(rig, "run"), "control")
     finally:
-        animator.SPRAWL_LIMIT = saved
+        animator.Animator._leg_joint = saved
     t.check(bool(caught), f"leg pose check catches knees wandering sideways {caught}")
+    _sprawl_control(t)
+
+
+TAU_ = 2 * math.pi
+
+
+def _sprawl_control(t):
+    """Control: the generic chain solve (no sprawl solve) folds a sprawling leg's joints."""
+    from globberator import animator, leg_pose
+    reset()
+    rig = builder.build(test_rigs.legged(3), "preview")["rig"]
+
+    def generic(self, st, gp, root, target):
+        pb, rj, lens = st["l"]["parent_bone"], st["rest_j"], st["lengths"]
+        j = [gp @ (p - self.rest[pb]) for p in rj]
+        for _ in range(12):
+            j[-1] = target.copy()
+            for k in range(len(j) - 2, -1, -1):
+                j[k] = j[k + 1] + (j[k] - j[k + 1]).normalized() * lens[k]
+            j[0] = root.copy()
+            for k in range(1, len(j)):
+                j[k] = j[k - 1] + (j[k] - j[k - 1]).normalized() * lens[k - 1]
+        self._settle_joints(st, gp, root, j, True)
+        return j
+    saved = animator.Animator._sprawl_chain
+    animator.Animator._sprawl_chain = generic
+    try:
+        caught = leg_pose.problems(_leg_pose_over(rig, "walk"), "control")
+    finally:
+        animator.Animator._sprawl_chain = saved
+    t.check(bool(caught), f"leg pose check catches folded sprawling legs {caught}")
 
 
 def _slope_ground():
@@ -935,11 +1068,12 @@ def test_directional_motion(t):
         for name in ("turn_left_90", "turn_right_180"):
             turn = baker.bake_turn(result["armature"], name)
             t.check(turn["finished"] and abs(turn["heading_error_degrees"]) < .5
-                    and math.hypot(turn["travel"][0], turn["travel"][2]) < .02
+                    and math.hypot(turn["travel"][0], turn["travel"][2]) < .02 * Animator(result["rig"]).leg_len
                     and turn["max_stance_drift_leg_lengths"] < .05,
                     f"{label} {name} turns {TURNS[name]:+.0f} degrees in place {turn}")
-        path = baker.bake_path(result["armature"], [(0, 1.5), (1.5, 3), (3, 3)])
-        t.check(path["finished"] and path["end_distance"] < .2 and path["max_stance_drift_leg_lengths"] < .05,
+        L = Animator(result["rig"]).leg_len
+        path = baker.bake_path(result["armature"], [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)])
+        t.check(path["finished"] and path["end_distance"] < .25 * L and path["max_stance_drift_leg_lengths"] < .05,
                 f"{label} path walk reaches the end with planted feet {path}")
     reset()
     legless = builder.build(test_rigs.legless(), "preview")
@@ -951,6 +1085,58 @@ def test_directional_motion(t):
         t.check(False, "turning a legless rig reports why")
     except ValueError:
         t.check(True, "turning a legless rig reports why")
+
+
+def test_path_walk_pacing(t):
+    """Path walks change step rate gradually, keep the tail calm and keep planted feet planted."""
+    from globberator import baker
+    from globberator.animator import SIDESTEP_CAP
+
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid),
+                        ("hexapod", lambda: test_rigs.legged(3)), ("hopper", test_rigs.hopper)):
+        reset()
+        result = builder.build(make(), "preview")
+        rig = result["rig"]
+        body = max(rig["body_len"], .5)
+        L = Animator(rig).leg_len
+        # The suite's path, and a straight run-up into a sharp turn.
+        for name, points in (("path", [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)]),
+                             ("sharp-turn path", [(0, 1.5 * body), (1.5 * body, 3 * body)])):
+            an = Animator(rig)
+            an.follow_path(points)
+            natural = an._freq("walk")
+            tail = next((st for st in an.apps if st["l"]["role"] == "tail"), None)
+            tip = (lambda: an.world.inv() @ an.posed_tip(tail)) if tail else None
+            rate_jump = tip_step = drift = 0.0
+            prev_rate, prev_tip = an.gait_freq, tip() if tip else None
+            for _ in range(int(30 * 30)):
+                an.step(1 / 30)
+                rate_jump = max(rate_jump, abs(math.log(an.gait_freq / prev_rate)))
+                prev_rate = an.gait_freq
+                if tip:
+                    here = tip()
+                    tip_step = max(tip_step, (here - prev_tip).length)
+                    prev_tip = here
+                for leg in an.legs:
+                    if not leg["swinging"]:
+                        drift = max(drift, (an.posed_sole(leg) - leg["plant"]).length / leg["length"])
+                if an.motion_done():
+                    break
+            # Over one natural step cycle the step rate changes at most by SIDESTEP_CAP.
+            allowed = math.log(SIDESTEP_CAP) * natural / 30 * 1.01
+            t.check(an.motion_done() and rate_jump <= allowed,
+                    f"{label} {name} eases its step rate (largest change per frame "
+                    f"{rate_jump:.3f} <= {allowed:.3f} in log rate)")
+            if tail:
+                t.check(tip_step < .1 * rig["body_len"],
+                        f"{label} {name} tail tip moves {tip_step:.3f} < {.1 * rig['body_len']:.3f} per frame "
+                        "(a tenth of the body length)")
+            t.check(drift < .05, f"{label} {name} planted-foot drift {drift:.4f} < 0.05 leg lengths")
+        if label in ("hexapod", "hopper"):
+            report = baker.bake_path(result["armature"], [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)])
+            t.check(report["finished"] and report["end_distance"] < .25 * L
+                    and report["max_stance_drift_leg_lengths"] < .05,
+                    f"{label} baked path walk reaches the end with planted feet {report}")
 
 
 def test_terrain_and_reach(t):
@@ -1000,11 +1186,14 @@ def test_terrain_and_reach(t):
 
     reset()
     result = builder.build(test_rigs.humanoid(), "preview")
-    near = baker.bake_reach(result["armature"], (-.3, 1.5, .35))
+    # Targets in the right arm's own reach: one well inside it, one far beyond.
+    arm = next(limb for limb in result["rig"]["limbs"] if limb["role"] == "arm" and limb["side"] < 0)
+    shoulder, reach = Vector(arm["joints"][0]), arm["length"]
+    near = baker.bake_reach(result["armature"], tuple(shoulder + Vector((-.35, .2, .45)) * reach))
     t.check(near["within_reach"] and near["closest_distance"] < 1e-3 and near["side"] < 0,
             f"reach target is met by the nearer arm {near}")
-    far = baker.bake_reach(result["armature"], (0, 1.3, 3.0), name="reach_far")
-    t.check(not far["within_reach"] and far["closest_distance"] > .5, f"out-of-reach target is reported {far}")
+    far = baker.bake_reach(result["armature"], tuple(shoulder + Vector((0, 0, 3)) * reach), name="reach_far")
+    t.check(not far["within_reach"] and far["closest_distance"] > reach, f"out-of-reach target is reported {far}")
 
 
 def test_library_motion(t):
@@ -1080,9 +1269,28 @@ def test_leg_outline(t):
                 anim.step(1 / 12)
                 write_pose(arm, anim)
                 bpy.context.view_layer.update()
-                outline.add(anim, baker.skin_points(meshes))
+                outline.add(anim, baker.skin_points(meshes),
+                            [anim.G[o] @ (p - anim.rest[o]) if o is not None else p for p, o in zip(rest, owners)])
             found = leg_pose.outline_problems(outline.report(), f"{label} {clip}")
-            t.check(not found, f"{label} {clip} leg surface stays inside its rest outline {found or ''}")
+            t.check(not found, f"{label} {clip} leg surface follows its bones and keeps its rest shape {found or ''}")
+
+        # Controls on the last clip's final pose. Every vertex carried rigidly by its own
+        # bone has no surface defect, so it must pass; a knee pushed outward must not.
+        rigid = leg_pose.Outline(anim, rest, owners)
+        carried = [anim.G[o] @ (p - anim.rest[o]) if o is not None else p for p, o in zip(rest, owners)]
+        rigid.add(anim, carried, carried)
+        t.check(rigid.report()["max_skin_poke_leg_lengths"] < .005
+                and not leg_pose.outline_problems(rigid.report(), "rigid"),
+                f"{label} outline reads rigidly carried legs as clean ({rigid.report()})")
+        leg = next(st for st in anim.legs if st["side"])
+        knee = leg["bones"][1]
+        out = Vector((leg["side"] * .05 * leg["length"], 0, 0))
+        bulged = [c + anim.G[knee].b @ out if o == knee and (p - anim.rest[knee]).length < .25 * leg["length"] else c
+                  for c, p, o in zip(carried, rest, owners)]
+        bulge = leg_pose.Outline(anim, rest, owners)
+        bulge.add(anim, bulged, carried)
+        t.check(bulge.report()["max_skin_poke_leg_lengths"] > leg_pose.MAX_OUTLINE_POKE,
+                f"{label} outline catches a knee bulging outward ({bulge.report()})")
 
 
 def test_part_files(t):
@@ -1095,6 +1303,169 @@ def test_part_files(t):
     info = catalog.describe_part(catalog.get("leg_plantigrade"))
     t.check(info.get("purpose") and info["params"]["knee_bend_deg"].get("changes"),
             "pf.py describe shows a part's purpose and what each control changes")
+
+
+def test_slither(t):
+    """A legless body slithers in a travelling S that bends at every joint, and stays on the ground."""
+    from globberator.animator import write_pose, ACTIONS
+    reset()
+    res = builder.build(test_rigs.legless(), "final")
+    rig, arm = res["rig"], res["armature"]
+    spine, hub = rig["spine"], rig["hub"]
+    meshes = [ob for ob in (res["skin"], res["parts"]) if ob]
+
+    def lowest():
+        bpy.context.view_layer.update()
+        depsgraph, low = bpy.context.evaluated_depsgraph_get(), float("inf")
+        for ob in meshes:
+            ev = ob.evaluated_get(depsgraph)
+            mesh = ev.to_mesh()
+            low = min([low] + [(ev.matrix_world @ v.co).z for v in mesh.vertices])
+            ev.to_mesh_clear()
+        return low
+
+    def bends(an):      # heading change at each interior spine node, tail to head
+        spans = [an.G[b].o - an.G[a].o for a, b in zip(spine, spine[1:])]
+        heads = [math.atan2(d.x, d.z) for d in spans]
+        return [h1 - h0 for h0, h1 in zip(heads, heads[1:])]
+
+    for clip in ("walk", "run", "crawl"):
+        an = Animator(dict(rig, locomotion="crawl") if clip == "crawl" else rig)
+        an.play(clip)
+        cycle = an.cycle_length()
+        an.advance_to(2 * cycle)
+        tailward = headward = 0
+        crest, hub_bend, peak, opposite, s_shape = None, 0.0, 0.0, False, True
+        for k in range(25):
+            an.advance_to((2 + k / 24) * cycle)
+            bend = bends(an)
+            peak = max(peak, max(map(abs, bend)))
+            hub_bend = max(hub_bend, abs(bend[hub - 1]))
+            top = max(range(len(bend)), key=lambda j: bend[j])
+            if crest is not None and 0 < abs(top - crest) <= 2:
+                tailward, headward = tailward + (top < crest), headward + (top > crest)
+            crest = top
+            # An S bends both ways along the body; a C bends one way only.
+            s_shape = s_shape and min(bend) < -.25 * max(map(abs, bend)) < .25 * max(map(abs, bend)) < max(bend)
+            x = [an.G[b].o.x for b in spine]
+            reach = max(map(abs, x))
+            opposite = opposite or (x[0] * x[-1] < 0 and min(abs(x[0]), abs(x[-1])) > .1 * reach)
+        t.check(tailward >= 4 and tailward > 3 * headward,
+                f"legless {clip}: the wave crest travels toward the tail ({tailward} steps tail-ward, {headward} head-ward)")
+        t.check(peak > 0 and hub_bend > .5 * peak, f"legless {clip}: the hub joint bends with the wave "
+                                                   f"({hub_bend:.3f} of peak {peak:.3f})")
+        t.check(s_shape and opposite, f"legless {clip}: the body forms an S (bends both ways at every phase: {s_shape}; "
+                                      f"head and tail on opposite sides at some phase: {opposite})")
+
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    floor = min(lowest(), 0.0) - .01 * rig["body_h"]
+    for clip in ("walk", "roar"):
+        an = Animator(rig)
+        if clip in ACTIONS:
+            an.play("idle")
+            an.advance_to(1.0)
+            an.play(clip)
+            start, length = an.time, ACTIONS[clip]["length"]
+        else:
+            an.play(clip)
+            start, length = 2 * an.cycle_length(), an.cycle_length()
+        low = float("inf")
+        for k in range(13):
+            an.advance_to(start + length * k / 12)
+            write_pose(arm, an)
+            low = min(low, lowest())
+        t.check(low >= floor, f"legless {clip}: the body stays on the ground (lowest point {low:+.4f}, floor {floor:+.4f})")
+
+
+def test_wings(t):
+    """Wings rest folded on the ground, nothing passes below the ground in any ground clip,
+    and the air clips are raised clear of the ground."""
+    from globberator import baker
+    from globberator.animator import write_pose
+    for label, make in (("metaball_flyer", test_rigs.metaball_flyer), ("winged_biped", test_rigs.winged_biped),
+                        ("winged_quadruped", test_rigs.winged_quadruped)):
+        reset()
+        result = builder.build(make(), "preview")
+        arm, rig = result["armature"], result["rig"]
+        meshes = baker.skinned_meshes(arm)
+        # Feet may settle a hair into the ground; wings and bodies may not pass through it.
+        sink = .005 * max(rig["leg_len"], 2 * rig["body_h"])
+        clips = [c for c in ("idle", "walk", "run", "hop", "roar", "fly", "glide", "fly_to_glide", "glide_to_fly")
+                 if c in Animator(rig).clips]
+
+        class Track:
+            def __init__(self, stride):
+                self.stride, self.frame, self.lowest, self.reach, self.side = stride, 0, math.inf, 0.0, 0.0
+
+            def add(self, anim):
+                if self.frame % self.stride == 0:
+                    write_pose(arm, anim)
+                    bpy.context.view_layer.update()
+                    self.lowest = min(self.lowest, min(p.y for p in baker.skin_points(meshes)))
+                    for st in anim.apps:
+                        if st["l"]["role"] != "wing":
+                            continue
+                        hub = anim.G[rig["spine"][rig["hub"]]]
+                        tip = hub.inv() @ (anim.G[st["bones"][-1]] @ (st["rest_j"][-1] - anim.rest[st["bones"][-1]]))
+                        shoulder = hub.inv() @ (anim.G[st["bones"][0]].o)
+                        self.reach = max(self.reach, (tip - shoulder).length / st["length"])
+                        self.side = max(self.side, (abs(tip.x) - rig["body_w"]) / st["length"])
+                self.frame += 1
+
+        for clip in clips:
+            track = Track(4 if clip in ("idle", "glide") else 1)
+            baker._record(arm, rig, clip, tracker=track)
+            t.check(track.lowest >= -sink, f"{label} {clip} stays above the ground (lowest {track.lowest:+.4f})")
+            if clip in ("idle", "walk") and any(st["l"]["role"] == "wing" for st in Animator(rig).apps):
+                # Spread, the tip is about a wing length from the shoulder and the body side.
+                t.check(track.reach < .6 and track.side < .4,
+                        f"{label} {clip} holds its wings folded against the body (wingtip "
+                        f"{track.reach:.2f} wing lengths from the shoulder, {track.side:.2f} beyond the body side)")
+
+
+def test_all_clips(t):
+    """Every clip every test rig offers: no single-frame joint pops, nothing below the
+    ground, and the clip visibly moves the creature."""
+    from globberator import baker
+    from globberator.animator import write_pose, available_clips
+    makers = {**{name: make for name, (make, _) in test_rigs.LEGGED.items()},
+              "legless": test_rigs.legless, "metaball_swimmer": test_rigs.metaball_swimmer,
+              "metaball_flyer": test_rigs.metaball_flyer}
+    for label, make in makers.items():
+        reset()
+        result = builder.build(make(), "preview")
+        arm, rig = result["armature"], result["rig"]
+        meshes = baker.skinned_meshes(arm)
+        size = max(rig["leg_len"], rig.get("body_len", 0.0), 2 * rig["body_h"], 1e-3)
+        for clip in available_clips(rig):
+            if clip in ("swim", "swim_turn"):
+                continue       # in water, below the ground plane by design
+
+            class Track:
+                def __init__(self):
+                    self.frames, self.lowest = [], math.inf
+
+                def add(self, anim):
+                    self.frames.append([anim.G[b].o.copy() for b in range(len(anim.rest))])
+                    if len(self.frames) % 3 == 1:
+                        write_pose(arm, anim)
+                        bpy.context.view_layer.update()
+                        self.lowest = min(self.lowest, min(p.y for p in baker.skin_points(meshes)))
+            track = Track()
+            baker._record(arm, rig, clip, tracker=track)
+            frames = track.frames
+            steps = [max((a - b).length for a, b in zip(f1, f0)) for f0, f1 in zip(frames, frames[1:])]
+            worst = 0.0
+            for k in range(1, len(steps) - 1):
+                neighbours = (steps[k - 1] + steps[k + 1]) * .5
+                if steps[k] > .01 * size:
+                    worst = max(worst, steps[k] / max(neighbours, 1e-6))
+            moved = max((max((a - b).length for a, b in zip(f, frames[0])) for f in frames), default=0.0)
+            t.check(worst <= 3.0, f"{label} {clip} has no single-frame pops (worst step {worst:.2f}x its neighbours)")
+            t.check(track.lowest >= -.005 * size, f"{label} {clip} stays above the ground ({track.lowest:+.4f})")
+            if clip != "idle":
+                t.check(moved > .02 * size, f"{label} {clip} visibly moves ({moved / size:.3f} of body size)")
 
 
 def run(fast=False):
@@ -1110,6 +1481,8 @@ def run(fast=False):
     test_character_compile(t)
     test_creature_brief(t)
     test_humanoid_gait(t)
+    test_arm_motion(t)
+    test_gait_scale(t)
     test_humanoid_joins(t)
     test_solid_assembly(t)
     test_parts(t, fast)
@@ -1119,9 +1492,13 @@ def run(fast=False):
     test_library_motion(t)
     test_terrain_and_reach(t)
     test_directional_motion(t)
+    test_path_walk_pacing(t)
     test_leg_pose(t)
     test_leg_outline(t)
+    test_wings(t)
+    test_all_clips(t)
     test_part_files(t)
+    test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

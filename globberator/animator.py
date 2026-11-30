@@ -267,6 +267,7 @@ class Animator:
         self.leg_len = max(rig["leg_len"], 0.05)
         self.gait_clock, self.gait_freq, self.duty, self.profile = 0.0, 1.0, 0.6, "walk"
         self.slither_phase = self.bob_vel = self.prev_bob = 0.0
+        self.air_height = None
         for l in rig["limbs"]:
             J = [Vector(j) for j in l["joints"]]
             lens = [(J[k] - J[k - 1]).length for k in range(1, len(J))]
@@ -973,6 +974,155 @@ class Animator:
             rotations.append(self._hinge_delta(st, k, -strength * math.sin(lag) / k, BACKV * side))
         return rotations
 
+    def _wing_fold(self, st):
+        """Local rotations that fold a wing chain flat against the body's flank (cached per limb).
+
+        The spans zig-zag down and up the flank (up and down where hanging down would reach
+        the ground), standing off the flank by the shoulder's radius plus its own and lying
+        outward of the span it doubles back over by the two spans' radii. The trailing edge
+        points aft along the body, as a bird holds its
+        folded wing, so the folded wing stays within a few limb radii of the body side.
+        """
+        if "fold" in st:
+            return st["fold"]
+        J, lengths = st["rest_j"], st["lengths"]
+        n = len(J)
+        radii = [*(st["l"].get("radii") or ()), *[0.0] * n][:n]
+        side = st["side"] or (1.0 if J[-1].x >= J[0].x else -1.0)
+        hub = self.rest[self.rig["spine"][self.rig["hub"]]]
+        width, height = max(self.rig["body_w"], 1e-3), max(self.rig["body_h"], 1e-3)
+        level = clamp((J[0].y - hub.y) / height, -1.0, 1.0)
+        surface = Vector((side * width * math.sqrt(1.0 - level * level), J[0].y, J[0].z))
+        normal = Vector((surface.x / width ** 2, (surface.y - hub.y) / height ** 2, 0.0))
+        normal = normal.normalized() if normal.length_squared > 1e-12 else Vector((side, 0.0, 0.0))
+        up = side * Vector((-normal.y, normal.x, 0.0))
+        out = [(J[0] - surface).dot(normal)]
+        for k in range(1, n):
+            floor = radii[0] + radii[k]
+            out.append(max(floor, out[0]) if k == 1 else max(floor, out[k - 2] + radii[k - 2] + radii[k]))
+
+        def zigzag(first, axis):
+            along = [(J[0] - surface).dot(axis)]
+            for k in range(1, n):
+                rise = math.sqrt(max(lengths[k - 1] ** 2 - (out[k] - out[k - 1]) ** 2, (.3 * lengths[k - 1]) ** 2))
+                along.append(along[-1] + rise * first * (-1) ** (k - 1))
+            return [surface + normal * o + axis * a for o, a in zip(out, along)]
+
+        # Hang the wing down the flank, its spans leaning back 30 degrees so the trailing
+        # edge rises toward the tail, if it clears the ground with the body at its lowest
+        # (the deepest crouch of any action). A wing too long for its legs to fold that way
+        # stays spread in its rest pose instead (folding it upward stands it far above the
+        # body and drags the body skin with it).
+        crouch = max(v for action in ACTIONS.values() for _, v in action["tracks"].get("crouch", [[0, 0]]))
+        lowest = crouch * max(self.leg_len, self.rig["body_h"]) + max(self.walk_settle, self.run_settle, 0.0)
+        points = zigzag(-1.0, up * math.cos(math.radians(30)) + BACKV * math.sin(math.radians(30)))
+        if min(p.y - r for p, r in zip(points, radii)) - lowest < .02 * st["length"]:
+            st["fold"], st["folds"] = [Matrix.Identity(3) for _ in st["bones"]], False
+            return st["fold"]
+        st["folds"] = True
+        points[0] = J[0].copy()
+        frame = lambda u, c: Matrix((u, c, u.cross(c))).transposed()
+        rotations, previous = [], Matrix.Identity(3)
+        for k in range(len(st["bones"])):
+            if k >= n - 1:
+                rotations.append(Matrix.Identity(3))
+                continue
+            u_rest = (J[k + 1] - J[k]).normalized()
+            u_fold = (points[k + 1] - points[k]).normalized()
+            c_rest = -BACKV + u_rest * u_rest.z
+            c_fold = -BACKV + u_fold * u_fold.z
+            if c_rest.length_squared < 1e-8 or c_fold.length_squared < 1e-8:
+                basis = arc(previous @ u_rest, u_fold) @ previous
+            else:
+                basis = frame(u_fold, c_fold.normalized()) @ frame(u_rest, c_rest.normalized()).transposed()
+            rotations.append(previous.transposed() @ basis)
+            previous = basis
+        st["fold"] = rotations
+        return rotations
+
+    def _wing_points(self, st, rotations):
+        """Joint positions of a wing chain posed with local `rotations` under its posed parent."""
+        parent = st["l"]["parent_bone"]
+        gp, J = self.G[parent], st["rest_j"]
+        basis, point = gp.b.copy(), gp @ (J[0] - self.rest[parent])
+        points = [point]
+        for k in range(len(J) - 1):
+            basis = basis @ rotations[k]
+            point = point + basis @ (J[k + 1] - J[k])
+            points.append(point)
+        return points
+
+    def _wing_clearance(self, st, rotations):
+        """Lowest height of the wing's surface above the ground for local `rotations`."""
+        radii = [*(st["l"].get("radii") or ()), *[0.0] * len(st["rest_j"])]
+        return min((self.world @ p).y - self._ground(self.world @ p).y - r
+                   for p, r in zip(self._wing_points(st, rotations), radii))
+
+    def _wing_drop_limit(self, st, stroke, most):
+        """The deepest downstroke, up to `most` radians, that keeps the wing a small margin
+        (2% of its length) above the ground. `stroke(a)` gives the chain's rotations."""
+        margin = .02 * st["length"]
+        if self._wing_clearance(st, stroke(0.0)) <= margin:
+            return 0.0
+        if self._wing_clearance(st, stroke(-most)) >= margin:
+            return most
+        low, high = 0.0, most
+        for _ in range(12):
+            mid = .5 * (low + high)
+            low, high = (mid, high) if self._wing_clearance(st, stroke(-mid)) >= margin else (low, mid)
+        return low
+
+    @staticmethod
+    def _soft_limit(x, limit):
+        """x unchanged up to 60% of `limit`, then easing smoothly toward `limit`."""
+        knee = .6 * limit
+        if x <= knee:
+            return x
+        return knee + (limit - knee) * math.tanh((x - knee) / max(limit - knee, 1e-9))
+
+    def _pose_ground_wing(self, st, moving, idle_w):
+        """On the ground a wing rests folded against the body. A flap action spreads and
+        beats it, the downstroke eased so the wing never reaches the ground."""
+        side, bones = st["side"] or 1.0, st["bones"]
+        settle = .02 * self.osc(1.0, 0.2) * idle_w + .03 * math.sin(TAU * self.gait_clock) * moving
+        rotations = [rot(BACKV, side * settle) @ r if k == 0 else r for k, r in enumerate(self._wing_fold(st))]
+        spread = clamp(self.track("flap"), 0.0, 1.0)
+        if spread > 0.0:
+            stroke = lambda a: [rot(BACKV, side * a / (1 + 2 * k)) for k in range(len(bones))]
+            beat = spread * .65 * math.sin(self.time * 9.0)
+            if beat < 0.0:
+                beat = -self._soft_limit(-beat, self._wing_drop_limit(st, stroke, .65))
+            rotations = [self._mix_orientation(f, s, spread) for f, s in zip(rotations, stroke(beat))]
+        for bone, rotation in zip(bones, rotations):
+            self._set(bone, self._carry(bone, rotation))
+
+    def _air_height(self):
+        """How far the air clips raise the body: enough that the lowest point over the fly
+        and glide cycles clears the ground by 2% of the wing span (computed once)."""
+        if self.air_height is not None:
+            return self.air_height
+        self.air_height = 0.0
+        clip, at, flags = self.clip, self.motion_time, self.flag
+        wings = [st for st in self.apps if st["l"]["role"] == "wing"]
+        span = max((2 * abs(st["rest_j"][-1].x) for st in wings), default=self.rig["body_len"])
+        lowest = math.inf
+        for mode, (length, _) in AIR_MOTION.items():
+            self.clip = mode
+            for k in range(32):
+                self.motion_time = length * k / 32
+                self.pose()
+                for st in (*self.legs, *self.arms, *self.apps):
+                    radii = [*(st["l"].get("radii") or ()), *[0.0] * len(st["bones"])]
+                    lowest = min(lowest, *(self.G[b].o.y - r for b, r in zip(st["bones"], radii)))
+                    if st["l"].get("has_foot"):
+                        lowest = min(lowest, (self.G[st["bones"][-1]] @ st["sole_local"]).y)
+                    tip = self.G[st["bones"][-1]] @ (st["rest_j"][-1] - self.rest[st["bones"][-1]])
+                    lowest = min(lowest, tip.y - radii[len(st["rest_j"]) - 1])
+                lowest = min(lowest, *(self.G[b].o.y - self.rig["body_h"] for b in self.rig["spine"]))
+        self.clip, self.motion_time, self.flag = clip, at, flags
+        self.air_height = max(0.0, .02 * span - lowest)
+        return self.air_height
+
     @staticmethod
     def _air_trim(mode, phase, height):
         if mode == "fly":
@@ -1026,6 +1176,8 @@ class Animator:
             pulse = math.sin(math.pi * clamp(self.motion_time / self.cycle_length(), 0.0, 1.0)) ** 2
             basis = euler(0.0, .08 * pulse, -.20 * pulse) @ basis
 
+        if not swim:
+            lift += self._air_height()
         self._set(center, X(basis, self.rest[center] + UPV * lift))
         for bone in (*spine[hub + 1:], *reversed(spine[:hub])):
             rotation = rot(axis, angles[bone] - angles[self.parents[bone]]) if axial else None
@@ -1260,11 +1412,7 @@ class Animator:
                     self._set(bone, self._carry(bone, euler(0.035 * math.cos(phase), wag, 0)))
                 continue
             if st["l"]["role"] == "wing":
-                flap = (0.12 * self.osc(1.0, 0.2) * idle_w
-                        + 0.22 * math.sin(TAU * self.gait_clock) * moving
-                        + self.track("flap") * 0.65 * math.sin(self.time * 9.0))
-                for k, bone in enumerate(st["bones"]):
-                    self._set(bone, self._carry(bone, rot(BACKV, st["side"] * flap / (1 + 2 * k))))
+                self._pose_ground_wing(st, moving, idle_w)
                 continue
             L = st["length"]
             sway = Vector((self.osc(1.0, ai), 0.5 * self.osc(2.0, ai * 2.0 + 1.5), self.osc(1.0, ai + 0.7))) * 0.08 * L

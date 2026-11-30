@@ -896,6 +896,8 @@ class Builder:
             "leg_len": sum(l["length"] for l in legs) / len(legs) if legs else 0.0,
             "body_len": self.spine.length, "body_h": self.spine.vh[self.hub], "hub_height": self.spine.vpos[self.hub].y,
             "body_w": max(self.spine.vw), "shift_y": self.shift_y,
+            # Half-width and half-height of the trunk at each spine bone, so motion can keep limbs out of it.
+            "spine_radii": [[w, h] for w, h in zip(self.spine.vw, self.spine.vh)],
         }
         if rc.get("gait") == "humanoid":
             rig["gait"] = "humanoid"

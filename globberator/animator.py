@@ -16,7 +16,7 @@ armature space, so recording them yields in-place clips.
 """
 import math
 
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 from . import leg_pose
 
@@ -1155,15 +1155,15 @@ class Animator:
                 hip = self._hip_now(st)
                 raised = hip + Vector((st["side"] * 0.35 * L, 0.85 * L, 0.15 * L))
                 raised.y = max(raised.y, head.y + 0.1 * L)
-                t = t.lerp(raised, up_w)
+                t = self._swing_toward(st, t, self._away_from_trunk(st, raised), up_w)
             reach = self.track("reach")
             if reach > 0.0 and self.reach_target is not None:
                 if st is self.reach_arm:
-                    t = t.lerp(inv @ self.reach_target, reach)
+                    t = self._swing_toward(st, t, inv @ self.reach_target, reach)
             elif reach > 0.0 and (self.action != "grasp" or _grasps(st["l"])):
                 hip = self._hip_now(st)
                 reaching = hip + Vector((st["side"] * .43, .08, .76)) * L
-                t = t.lerp(reaching, reach)
+                t = self._swing_toward(st, t, reaching, reach)
             wv = self.track("wave")
             if wv > 0.0 and ai == 0:
                 hip = self._hip_now(st)
@@ -1172,8 +1172,8 @@ class Animator:
                     raised_hand = Vector((st["side"] * (.69 + .10 * wave), .53, .20))
                 else:
                     raised_hand = Vector((st["side"] * (.45 + .25 * wave), .75, .20))
-                t = t.lerp(hip + raised_hand * L, wv)
-            self._solve(st, t, False)
+                t = self._swing_toward(st, t, self._away_from_trunk(st, hip + raised_hand * L), wv)
+            self._solve(st, self._clear_hand(st, t), False)
         for ai, st in enumerate(self.apps):
             if st["l"]["role"] == "tail":
                 for k, bone in enumerate(st["bones"]):
@@ -1229,6 +1229,213 @@ class Animator:
         p = st["l"]["parent_bone"]
         return self.G[p] @ (st["rest_j"][-1] - self.rest[p])
 
+    # ------------------------------------------------------------ arm clearance
+    def _trunk(self, posed=True):
+        """The trunk at each spine bone: (centre, across axis, half-width, half-height)."""
+        rig = self.rig
+        radii = rig.get("spine_radii") or [[rig["body_w"], rig["body_h"]]] * len(rig["spine"])
+        if posed:
+            return [(self.G[b].o, (self.G[b].b @ RIGHTV).normalized(), w, h) for b, (w, h) in zip(rig["spine"], radii)]
+        return [(self.rest[b], RIGHTV, w, h) for b, (w, h) in zip(rig["spine"], radii)]
+
+    @staticmethod
+    def _trunk_gap(trunk, p):
+        """How far `p` lies outside the trunk surface (negative inside) and the outward direction.
+
+        The trunk is a chain of elliptical tubes between spine bones, rounded at the joins and ends.
+        """
+        best = (float("inf"), None)
+        for (a, ea, wa, ha), (b, eb, wb, hb) in (list(zip(trunk, trunk[1:])) or [(trunk[0], trunk[0])]):
+            d = b - a
+            span = d.length_squared
+            s = clamp((p - a).dot(d) / span, 0.0, 1.0) if span > 1e-12 else 0.0
+            tangent = d.normalized() if span > 1e-12 else UPV
+            r = p - (a + d * s)
+            across = ea.lerp(eb, s)
+            across = across - tangent * across.dot(tangent)
+            if across.length_squared < 1e-12:
+                continue
+            across.normalize()
+            w, h = wa + (wb - wa) * s, ha + (hb - ha) * s
+            dist = r.length
+            if dist < 1e-9:
+                gap, out = -min(w, h), None
+            else:
+                out = r / dist
+                x, y = out.dot(across), out.dot(tangent.cross(across))
+                q = math.hypot(x, y)
+                radius = min(w, h) if q < 1e-6 else 1.0 / math.hypot(x / q / w, y / q / h)
+                gap = dist - radius
+            if gap < best[0]:
+                best = (gap, out)
+        return best
+
+    def _arm_info(self, st):
+        """Per-arm clearances, measured once from the rest pose."""
+        info = st.get("clear")
+        if info is None:
+            L, rj = st["length"], st["rest_j"]
+            hand = st["l"]["radii"][-1] if st["l"].get("radii") else .05 * L
+            # A hand keeps its radius plus a share of the arm clear of the trunk, or as close
+            # as it is built to rest.
+            rest_gap, _ = self._trunk_gap(self._trunk(False), rj[-1])
+            # The trunk's outward direction at the mount, carried by the parent bone.
+            _, out = self._trunk_gap(self._trunk(False), rj[0])
+            if out is None:
+                out = Vector((st["side"], 0, 0)) if st["side"] else UPV.copy()
+            stand = rj[-1].y - (0.0 if self.humanoid else self.walk_settle)
+            info = st["clear"] = {
+                "hand": max(0.0, min(hand + .15 * L, rest_gap)),
+                # A hand low on the body keeps near its standing height above the ground
+                # (see _clear_hand). Hands that hang higher than half the arm's length are left free.
+                "floor": max(0.0, min(stand, .5 * L)),
+                "curl": self._curl_table(rj),
+                "out": out,
+            }
+        return info
+
+    def _swing_toward(self, st, target, goal, weight):
+        """Blend a hand target toward `goal` by turning about the shoulder and changing reach
+        separately, so a rising hand sweeps round instead of cutting in close to the shoulder
+        (which would fold the elbow into the body on the way)."""
+        root = self._hip_now(st)
+        a, b = target - root, goal - root
+        if a.length_squared < 1e-12 or b.length_squared < 1e-12:
+            return target.lerp(goal, weight)
+        turn = Quaternion().slerp(a.rotation_difference(b), weight)
+        return root + (turn @ a.normalized()) * (a.length + (b.length - a.length) * weight)
+
+    def _away_from_trunk(self, st, target):
+        """Turn a raised-hand target about the shoulder so the arm leaves the trunk.
+
+        The shoulder-to-hand line keeps at least 20 degrees out from the trunk surface at the
+        mount, so an arm mounted low or at the front swings out round the body rather than
+        through it.
+        """
+        root = self._hip_now(st)
+        offset = target - root
+        out = (self.G[st["l"]["parent_bone"]].b @ self._arm_info(st)["out"]).normalized()
+        if offset.length_squared < 1e-12:
+            return target
+        least = math.sin(math.radians(20))
+        along = offset.normalized().dot(out)
+        if along >= least:
+            return target
+        tangent = offset - out * offset.dot(out)
+        if tangent.length_squared < 1e-12:
+            tangent = UPV - out * UPV.dot(out)
+        direction = out * least + tangent.normalized() * math.sqrt(1 - least * least)
+        return root + direction * offset.length
+
+    def _clear_hand(self, st, t):
+        """Keep an arm's target outside the trunk and above the ground."""
+        info = self._arm_info(st)
+        trunk = self._trunk()
+        for _ in range(3):
+            gap, out = self._trunk_gap(trunk, t)
+            if gap >= info["hand"] - 1e-6:
+                break
+            if out is None:
+                out = (self.G[st["l"]["parent_bone"]].b @ info["out"]).normalized()
+            t = t + out * (info["hand"] - gap)
+        # Below its standing height a hand sinks ever more slowly, never losing more than
+        # a quarter of its standing clearance.
+        world = self.world @ t
+        stand = info["floor"]
+        drop = self._ground(world).y + stand - world.y
+        if drop > 0.0 and stand > 1e-6:
+            band = .25 * stand
+            world.y += drop - band * (1.0 - math.exp(-drop / band))
+            t = self.world.inv() @ world
+        return t
+
+    # ------------------------------------------------------------ arm chains
+    @staticmethod
+    def _curl_table(rj):
+        """A chain curled about its rest bends, each bend angle scaled by one factor s.
+
+        Returns the rest bends, the rest segment frames and (s, root-to-tip distance)
+        samples over the range where curling shortens the chain, or None for a chain that
+        is straight at rest or too short to curl.
+        """
+        if len(rj) < 4:
+            return None
+        v = [rj[k + 1] - rj[k] for k in range(len(rj) - 1)]
+        bends, frames = [], [Matrix.Identity(3)]
+        for k in range(1, len(v)):
+            a, b = v[k - 1].normalized(), v[k].normalized()
+            axis = a.cross(b)
+            angle = math.atan2(axis.length, a.dot(b))
+            axis = axis.normalized() if axis.length > 1e-9 else RIGHTV.copy()
+            bends.append((axis, angle))
+            frames.append(rot(axis, angle) @ frames[-1])
+        top = max(angle for _, angle in bends)
+        if top < math.radians(2):
+            return None
+        table = {"v": v, "bends": bends, "frames": frames, "samples": [], "rest": (rj[-1] - rj[0]).length}
+        high = min(3.0, math.radians(165) / top)
+        for i in range(65):
+            s = high * i / 64
+            d = Animator._curl_points(table, s)[-1].length
+            if table["samples"] and d >= table["samples"][-1][1]:
+                break
+            table["samples"].append((s, d))
+        return table if len(table["samples"]) > 1 else None
+
+    @staticmethod
+    def _curl_points(table, s):
+        """Joint offsets from the root, in rest space, with every rest bend scaled by s."""
+        v, bends, F = table["v"], table["bends"], table["frames"]
+        points = [Vector(), v[0].copy()]
+        curled = Matrix.Identity(3)
+        for k in range(1, len(v)):
+            axis, angle = bends[k - 1]
+            curled = curled @ F[k - 1].inverted() @ rot(axis, s * angle) @ F[k - 1]
+            points.append(points[-1] + curled @ (F[k].inverted() @ v[k]))
+        return points
+
+    def _curl_chain(self, table, gp, root, target):
+        """Joints of a chain of three or more spans reaching for `target`.
+
+        The chain curls about its own rest bends just enough to span the distance, then
+        swings rigidly about its root by the shortest turn onto the target. The pose is a
+        smooth function of the target, so the elbow never jumps between solutions from one
+        frame to the next, and the rest target gives back the rest pose exactly.
+        """
+        samples = table["samples"]
+        d = (target - root).length
+        # Ease into full extension over the outer half of the span between rest and straight,
+        # so the elbow doesn't snap as the arm locks or unlocks.
+        full = samples[0][1]
+        band = .5 * (full - table["rest"])
+        if band > 1e-6 and d > full - band:
+            d = full - band * math.exp(-(d - full + band) / band)
+        if d >= samples[0][1]:
+            s = samples[0][0]
+        elif d <= samples[-1][1]:
+            s = samples[-1][0]
+        else:
+            i = next(i for i in range(1, len(samples)) if samples[i][1] <= d)
+            (s0, d0), (s1, d1) = samples[i - 1], samples[i]
+            # Interpolate the table, then refine against the exact shape (false position).
+            for _ in range(3):
+                s = s0 + (s1 - s0) * (d0 - d) / max(d0 - d1, 1e-12)
+                ds = self._curl_points(table, s)[-1].length
+                if abs(ds - d) < 1e-6:
+                    break
+                if ds > d:
+                    s0, d0 = s, ds
+                else:
+                    s1, d1 = s, ds
+        points = [gp.b @ p for p in self._curl_points(table, s)]
+        chord = points[-1]
+        aim = target - root
+        if aim.length_squared > 1e-12 and chord.length_squared > 1e-12:
+            turn = arc(chord.normalized(), aim.normalized())
+        else:
+            turn = Matrix.Identity(3)
+        return [root + turn @ p for p in points]
+
     def _solve(self, st, target, is_leg):
         """Solve rigid spans, individual hinges, or multi-bend chains."""
         pb = st["l"]["parent_bone"]
@@ -1270,6 +1477,8 @@ class Animator:
             j = self._sprawl_chain(st, gp, root, target)
         elif is_leg and n == 4:
             j = self._hock_chain(st, gp, root, target)
+        elif not is_leg and self._arm_info(st)["curl"] is not None:
+            j = self._curl_chain(self._arm_info(st)["curl"], gp, root, target)
         elif (target - root).length >= sum(lens) * 0.999:
             d = (target - root).normalized()
             for k in range(1, n):
@@ -1403,7 +1612,8 @@ class Animator:
 
         Legs keep their knees at the rest sideways offset (see _leg_joint) and repeat
         the pass so joints placed later don't leave earlier ones off their plane.
-        Other chains only correct a joint that flipped to the wrong side.
+        Other chains bent at rest are curled instead (see _curl_chain); a chain straight
+        at rest has no authored side and is left as the solver placed it.
         """
         rj, n = st["rest_j"], len(j)
         lean = self._lean(gp, rj, j[-1] - root) if is_leg else None
@@ -1420,8 +1630,6 @@ class Animator:
             if is_leg:
                 j[k] = self._leg_joint(st, gp, root, j[k - 1], chord, offset.dot(chord), radial.length,
                                        pole.normalized(), rj[k] - rj[0], lean)
-            elif radial.dot(pole) < -1e-10:
-                j[k] = j[k - 1] + chord * offset.dot(chord) + pole.normalized() * radial.length
 
     @staticmethod
     def _lean(gp, rj, line):

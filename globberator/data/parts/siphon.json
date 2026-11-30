@@ -1,6 +1,17 @@
 {
   "id": "siphon",
   "purpose": "A short, muscular funnel on a rounded base beside the head that aims a water jet. Pick it for a jet funnel whose direction can be set.",
+  "spec_card": {
+    "reference_anatomy": "Short muscular cephalopod funnel beside the head/mantle junction for directed water jetting.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Side shows the rounded base and tubular funnel with an open mouth; top shows the funnel's aim and base; front still reads as a funnel, though high aim would hide the opening as the metadata warns."
+    },
+    "control_invariants": [
+      "Sweep aim_deg 0/30/90 and measure mouth visibility and base overlap at the ventral mantle junction in side/front views."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Short muscular funnel beside the head that aims a water jet.",
   "search_terms": "siphon",

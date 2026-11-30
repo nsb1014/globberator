@@ -1,6 +1,17 @@
 {
   "id": "fin_paired",
   "purpose": "Long, swept side fin on the lower flank, used as a paddle or steering fin. Use it for a flat, wing-like side fin, not an upright fin.",
+  "spec_card": {
+    "reference_anatomy": "Paired pectoral/pelvic side fins: long swept, flat wing-like steering paddles on the lower flank.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The top render shows a broad rounded proximal pad tapering to a long posterior-pointing tip, consistent with a lateral swept fin rather than an upright fin."
+    },
+    "control_invariants": [
+      "Static bilateral fit check: measure left/right root symmetry and tip sweep, then inspect underside clearance at default droop."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Swept fin on the lower flank (pectoral, pelvic); wing-like for lift and steering.",
   "search_terms": "pectoral fin side fin flipper",

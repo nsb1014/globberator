@@ -1,6 +1,17 @@
 {
   "id": "shell_seated_foreflipper",
   "purpose": "A long, tapered flat blade on a broad shoulder cuff set into the body's front edge. Use it for a paired swimming limb that must seat on the body and extend as one flat blade.",
+  "spec_card": {
+    "reference_anatomy": "Cheloniid sea-turtle foreflipper: broad shoulder cuff seated in the anterior shell notch, continuing as one long flattened digit-supported blade.",
+    "measurement_basis": "The catalog names Green sea turtle (Chelonia mydas) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The cuff-to-blade transition and single flattened flipper are present and distinguish it from a generic paired fin, but no shell is included in the sweep, so notch seating and recovery clearance cannot be validated."
+    },
+    "control_invariants": [
+      "Attach to a turtle-shell proxy with an anterior notch and sweep flex/stroke; verify cuff nests in the notch and the recovery path clears the shell lip."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Cheloniid shoulder cuff and tapered digit-supported blade with elbow flex.",
   "search_terms": "shell seated foreflipper",

@@ -1,6 +1,17 @@
 {
   "id": "flukes_cetacean",
   "purpose": "A horizontal tail fluke made as a mirrored pair from a shared root, with swept tips. Pick it for a horizontal swimming tail.",
+  "spec_card": {
+    "reference_anatomy": "Cetacean horizontal tail flukes: mirrored paired blades from a shared root with a medial notch.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The top render clearly shows a bilateral horizontal pair with swept outer tips, a central raised root, and a distinct medial notch."
+    },
+    "control_invariants": [
+      "Measure total span, half-fluke chord, and notch depth in top view; confirm paired tips remain symmetric at default settings."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "tail",
   "summary": "Paired horizontal swept flukes with a medial notch.",
   "search_terms": "whale dolphin porpoise horizontal tail fin fluke axial foil",

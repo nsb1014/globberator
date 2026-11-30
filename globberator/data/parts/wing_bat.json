@@ -1,6 +1,17 @@
 {
   "id": "wing_bat",
   "purpose": "A bat-style membrane wing on a single arm, with finger struts running out to a thin membrane. Use it for a membrane wing with visible spars; the scallop option gives a raised, scalloped profile.",
+  "spec_card": {
+    "reference_anatomy": "bat-style arm-and-finger-strut membrane wing",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The membrane and finger supports read in the default views. This surface component could overlap the bat flight limb as a library choice, but the limb has a joint chain and the surface mount serves a different interface."
+    },
+    "control_invariants": [
+      "Compare fit on the same neutral thorax and document whether the surface part has a distinct static role alongside bat_flight_wing."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "wing",
   "summary": "Membrane wing with finger struts and an optional raised, scalloped profile.",
   "search_terms": "wing bat",

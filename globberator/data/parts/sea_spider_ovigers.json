@@ -1,6 +1,17 @@
 {
   "id": "sea_spider_ovigers",
   "purpose": "A slender paired appendage of ten jointed segments, bent into an L-shape, with grooming spines on its outer part. Pick it for a paired anterior grooming or brooding limb. Use mouth_palps for feeding palps.",
+  "spec_card": {
+    "reference_anatomy": "Paired slender ten-segment anterior ovigers with terminal grooming spines",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "The oblique view resolves an articulated chain and narrow distal elements. The two bases, full article count, and grooming spines remain unresolved in the projections."
+    },
+    "control_invariants": [
+      "Mount on a neutral anterior body and trace the left and right chains separately. Count the articles and inspect the terminal spines in close-up."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "manipulation",
   "summary": "Slender ten-article oviger with terminal grooming spines.",
   "search_terms": "sea spider ovigers",

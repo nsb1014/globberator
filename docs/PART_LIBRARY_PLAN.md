@@ -1,6 +1,6 @@
 # Part library cleanup plan
 
-Status: Phase A has recorded a disposition or explicit deferral for all 15 limb families, 34 tips, and 4 core parts. Surface audits are underway. See the [audit records](../research/part_records.json).
+Status: Phase A has recorded a disposition or explicit deferral for 102 of 322 active parts, including all limbs, tips and cores. Surface audits are underway. See the [audit records](../research/part_records.json).
 
 ## Why
 

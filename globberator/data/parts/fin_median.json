@@ -1,6 +1,17 @@
 {
   "id": "fin_median",
   "purpose": "Tall, upright fin on the midline of the back, with a curved trailing edge. Use it for a single sail-like fin; set ventral to 1 to put it on the underside.",
+  "spec_card": {
+    "reference_anatomy": "Generic median dorsal (or flipped anal) fin: upright swept triangular sail on the body midline.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "side": "Its normalized side silhouette overlaps dolphin_dorsal in 86.8% of their union. The default projection leaves their fit and usable control ranges unresolved."
+    },
+    "control_invariants": [
+      "Compare unscaled root length, height, thickness and mount clearance on one neutral body. Sweep each part's controls before deciding whether one part can cover both roles."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Upright swept triangular fin on the midline; ventral flips it under the body as an anal fin.",
   "search_terms": "dorsal fin top midline back sail",

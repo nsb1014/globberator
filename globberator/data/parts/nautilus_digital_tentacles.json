@@ -1,6 +1,17 @@
 {
   "id": "nautilus_digital_tentacles",
   "purpose": "Two curved, ribbed sheaths beside the mouth, each with many thin cirri that extend when deployed. Pick it over arm_hydrostatic when many thin sheathed cirri should come from two side sheaths rather than a few hydrostatic arms.",
+  "spec_card": {
+    "reference_anatomy": "Bilateral ribbed sheaths carrying many thin retractile cirri",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Two symmetric curved basal sheath arcs are clearly separated, with numerous slender cirri fanning inward/outward from each sheath; the dense repeated cirri match the metadata target."
+    },
+    "control_invariants": [
+      "Measure left/right sheath centroid spacing and cirrus fan height in front view at deployment 0.85."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "manipulation",
   "summary": "Bilateral outer buccal sheaths with thin retractile cirri.",
   "search_terms": "many slender sheathed cirri",

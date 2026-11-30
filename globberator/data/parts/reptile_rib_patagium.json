@@ -1,6 +1,17 @@
 {
   "id": "reptile_rib_patagium",
   "purpose": "A paired thoracic membrane held out by six elongated rib ridges, for a gliding surface on the trunk. Pick it over bat_flight_wing when the membrane spans the ribs instead of a wing.",
+  "spec_card": {
+    "reference_anatomy": "Draco-like paired thoracic patagium carried by elongated ribs",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "side": "Bounds are broad (about 0.432 x 0.060 x 0.701), and the part specifies six elongated thoracic rib ridges with a membrane spanning them. Default spread is already maximum; narrowing only is intentional."
+    },
+    "control_invariants": [
+      "Static fixture: at spread 1.0 and 0.16, measure membrane width and count six visible rib ridges per side; verify the leading edge can meet a forelimb as a geometric fit, without adding a dynamic linkage."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Thoracic membrane carried by six elongated rib ridges.",
   "search_terms": "lateral thoracic rib fan gliding membrane",

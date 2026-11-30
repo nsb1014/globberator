@@ -1,6 +1,17 @@
 {
   "id": "chiton_pedal_sole",
   "purpose": "A broad, flat, continuous ventral foot with rounded ends and no toes, for creeping on a surface. Pick it over foot_webbed_long when a single sole with no digits is needed.",
+  "spec_card": {
+    "reference_anatomy": "Chiton-like broad continuous ventral muscular sole, rounded toe/heel, no digits.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The bottom view confirms a broad, continuous, gently rounded sole with no discrete contact cups."
+    },
+    "control_invariants": [
+      "Fit under a long host body on a plane; sweep width and offset to confirm full sole contact without edge float."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Broad continuous ventral foot with rounded toe and heel margins.",
   "search_terms": "chiton pedal sole",

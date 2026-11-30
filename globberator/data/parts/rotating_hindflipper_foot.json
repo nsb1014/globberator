@@ -1,6 +1,17 @@
 {
   "id": "rotating_hindflipper_foot",
   "purpose": "A rear paddle-like foot on a single ankle joint, with a broad webbed fan of rays. Pick it for a hindfoot that rotates between a supporting stance and a trailing swim paddle; use foot_webbed_long for a web without an ankle rotation.",
+  "spec_card": {
+    "reference_anatomy": "Otariid/seal-like hindflipper: ankle ball transitioning to a broad five-digit webbed paddle that can support or trail for swimming.",
+    "measurement_basis": "The catalog names California sea lion (Zalophus californianus) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The web is broad and paddle-like with an explicit ankle hinge, distinguishing it from a fixed long webbed foot; default stance remains support-capable rather than trailing steeply behind."
+    },
+    "control_invariants": [
+      "Compare stance 0 and 1 on a ground plane: ensure stance 0 gives a supporting contact while stance 1 visibly trails rearward and is not mislabeled as a planted foot."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Otariid hindfoot with an ankle transition and spread web for paddling and stance.",
   "search_terms": "rotating hindflipper foot",

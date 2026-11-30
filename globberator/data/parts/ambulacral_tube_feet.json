@@ -1,6 +1,19 @@
 {
   "id": "ambulacral_tube_feet",
   "purpose": "Four staggered rows of padded tube feet on an oral groove, for creeping over a surface. Pick it over suckers when the pads must be carried out on long stalks above the surface.",
+  "spec_card": {
+    "reference_anatomy": "Echinoderm oral groove with four staggered rows of extensible stalked padded tube feet.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Multiple tall narrow stalks terminate in small pads.",
+      "side": "Long stalks and distal pads are clearly separated from the base.",
+      "top": "Repeated staggered rows/cluster layout visible."
+    },
+    "control_invariants": [
+      "Fit against a plane at extension min/default/max; check distal pad reach, base collision, and underside contact."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Four staggered rows of padded tube feet for an oral groove.",
   "search_terms": "four staggered rows of padded extensible podia",

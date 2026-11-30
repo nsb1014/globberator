@@ -1,6 +1,17 @@
 {
   "id": "dolphin_dorsal",
   "purpose": "Tall, hooked dorsal fin for the back of a dolphin-like swimmer. Use it for one fin with a wide base and a curved, pointed tip.",
+  "spec_card": {
+    "reference_anatomy": "Dolphin/cetacean falcate dorsal fin: one tall hooked fin with a wide body-root base.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "side": "The broad-rooted swept profile overlaps the generic median fin in 86.8% of the union of their separately cropped and normalized side silhouettes. Physical proportions, root seating and role differences remain unresolved."
+    },
+    "control_invariants": [
+      "Compare unscaled root length, height, thickness and mount clearance on one neutral body. Sweep each part's controls before deciding whether one part can cover both roles."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Falcate bottlenose dorsal fin with a wide base.",
   "search_terms": "dolphin cetacean swept falcate dorsal fin",

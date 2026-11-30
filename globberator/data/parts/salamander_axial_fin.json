@@ -1,6 +1,17 @@
 {
   "id": "salamander_axial_fin",
   "purpose": "A thin continuous dorsal and ventral membrane on a tapered tail. Use it when the fin must follow a bending tail, not sit on one fixed dorsal patch as fin_median does.",
+  "spec_card": {
+    "reference_anatomy": "Salamander-like continuous dorsal/ventral fin membrane following a tapered axial tail.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "side": "The side render is a continuous thin upper/lower membrane around a tapered horizontal axial core, narrowing to a pointed tail tip."
+    },
+    "control_invariants": [
+      "Static side measurement of membrane depth along root, mid-tail, and tip; check for self-overlap at the bend extremes."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Continuous dorsal and ventral tail membrane over a tapered axial core.",
   "search_terms": "long median membrane",

@@ -1,6 +1,17 @@
 {
   "id": "stiff_to_membranous_forewing",
   "purpose": "A forewing with a thick basal plate that thins into a rounded membrane. Use it over elytron when the wing is a thin membrane beyond a stiff base, not a hard cover.",
+  "spec_card": {
+    "reference_anatomy": "beetle/hemipteran-style forewing with thick basal plate transitioning to thin distal membrane",
+    "measurement_basis": "The catalog names Brown marmorated stink bug (Halyomorpha halys) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The top view shows a faint transition crease and the front view reduces the wing to a sliver. The plate-to-membrane thickness change needs a mounted section check."
+    },
+    "control_invariants": [
+      "Measure basal and distal thickness at the same chord fraction in a transverse section, then inspect transition readability on the neutral thorax at default and raised poses."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "A thick bug forewing plate transitions into a thin rounded membrane.",
   "search_terms": "stiff to membranous forewing",

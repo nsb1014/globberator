@@ -1,6 +1,17 @@
 {
   "id": "goby_pelvic_disc",
   "purpose": "A low ventral disc with a flat base and radial ridges, used as one central holdfast on the belly. Pick it over fin_paired when the paired fins should join into one sucker.",
+  "spec_card": {
+    "reference_anatomy": "Goby fused pelvic-fin sucker: one central low ventral disc with recessed contact face and radial ridges.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "The underside resolves an unbroken rounded rim and radial floor texture, distinct from the clefted textured rim of the compound disc."
+    },
+    "control_invariants": [
+      "Mount beneath a neutral belly and measure the largest rim-to-host gap at default and small offsets."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Ventral fused pelvic-fin sucker with one recessed contact surface.",
   "search_terms": "recessed flattened rim",

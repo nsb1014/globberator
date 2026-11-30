@@ -1,6 +1,17 @@
 {
   "id": "ventral_tail_contact_strip",
   "purpose": "Locomotion tail: a tapered tail with a flattened contact strip on its underside, able to curl into a hook. Pick it over tail_flexible, seahorse_grasping_tail or paw_padded when a coiling tail with a flat grip surface is wanted.",
+  "spec_card": {
+    "reference_anatomy": "A prehensile coiling tail whose inner/ventral surface carries a continuous flattened gripping band, analogous to a seahorse or climbing mammal contact surface.",
+    "measurement_basis": "The catalog names Common ringtail possum (Pseudocheirus peregrinus) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "side": "The side view shows the distal hook and the bottom projection exposes a narrow inner line. It still leaves the width and continuity of the contact surface along the coil unresolved."
+    },
+    "control_invariants": [
+      "Run a shaded/sectioned close-up or material-mask render at the inside of the coil and verify a continuous flattened band follows the inner curvature without relying on silhouette alone."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Tapered prehensile tail with a continuous ventral contact band.",
   "search_terms": "ventral tail contact strip",

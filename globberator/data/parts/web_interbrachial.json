@@ -1,6 +1,17 @@
 {
   "id": "web_interbrachial",
   "purpose": "A low, umbrella-shaped skin web that joins the bases of eight arms around a central mount, with a spoke along each arm. Use it when one web must span all arms around a single centre.",
+  "spec_card": {
+    "reference_anatomy": "Low umbrella-shaped interbrachial web joining the bases of eight arms around one centre.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Top clearly shows eight radial spokes and a continuous scalloped web between them; front/side show the web is low and shallow rather than a tall membrane, matching the stated depth limitation."
+    },
+    "control_invariants": [
+      "Count eight spokes and measure web radial reach/edge height in top/side at depth and scallop extrema; check overlap at all arm bases."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+  },
   "category": "locomotion",
   "summary": "Skin web spanning the bases of the arms; spreads like an umbrella.",
   "search_terms": "web interbrachial",

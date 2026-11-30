@@ -1488,6 +1488,30 @@ def test_motion_data(t):
         st = an.legs[0]
         if not st["swinging"]:
             pitches.append(an._foot_roll(st)[0])
+    hub = rig["spine"][rig["hub"]]
+    an = Animator(rig)
+    an.play("walk")
+    heights = []
+    for _ in range(240):
+        an.step(1 / 60)
+        heights.append(an.G[hub].o.y)
+    t.check(an.rest[hub].y - sum(heights[60:]) / len(heights[60:]) < .06 * an.leg_len,
+            "a walk carries the body near its standing height, the stride centred under the hips")
+    an = Animator(rig)
+    an.play("run")
+    flight, stance = [], []
+    for _ in range(240):
+        an.step(1 / 60)
+        (flight if all(st["swinging"] for st in an.legs) else stance).append(an.G[hub].o.y)
+    t.check(flight and max(flight) > max(stance), "a run has a flight phase with no foot down, the body rising through it")
+    an = Animator(rig)
+    an.play("walk")
+    pitches = []
+    for _ in range(120):
+        an.step(1 / 60)
+        st = an.legs[0]
+        if not st["swinging"]:
+            pitches.append(an._foot_roll(st)[0])
     t.check(an.legs[0]["l"].get("stance") == "plantigrade" and min(pitches) < -.05 and max(pitches) > .1,
             f"a plantigrade foot lands on its heel and leaves from its toe (pitch {min(pitches):.2f}..{max(pitches):.2f})")
     reset()

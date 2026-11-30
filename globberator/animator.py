@@ -474,7 +474,7 @@ class Animator:
             self.step_boost = min(min(.6 * L, cap) / sweep, 1.6)
             cap = sweep
         self.walk_speed = min(.6 * L, cap) * self._freq("walk") / self._duty("walk")
-        self.run_speed = min(0.95 * L, cap * 1.05) * self._freq("run") / self._duty("run")
+        self.run_speed = min(0.95 * L, cap) * self._freq("run") / self._duty("run")
 
     def _stride_cap(self):
         half = float("inf")
@@ -482,6 +482,7 @@ class Animator:
             rj = st["rest_j"]
             hip = rj[0] - Vector((0, 0.1 * self.leg_len, 0))
             v = rj[-1] - hip
+            v.z = 0.0   # the stride centres under the hip (see _home)
             R = (.985 if self.humanoid else .94) * st["reach"]   # the same reach _standing_clearance plans for
             disc = v.z * v.z - (v.length_squared - R * R)
             if disc <= 0:
@@ -497,7 +498,7 @@ class Animator:
         half_stride = speed * self._duty(profile) / self._freq(profile) * .5
         for leg in self.legs:
             hip, sole = leg["rest_j"][0], leg["rest_j"][-1]
-            horizontal = math.hypot(sole.x - hip.x, abs(sole.z - hip.z) + half_stride)
+            horizontal = math.hypot(sole.x - hip.x, half_stride)   # centred under the hip (see _home)
             reach = (.985 if self.humanoid else .94) * leg["reach"]
             vertical = math.sqrt(max(0.0, reach * reach - horizontal * horizontal))
             drop = max(drop, hip.y + leg["sole_local"].y - vertical)
@@ -1011,6 +1012,26 @@ class Animator:
             elif mv:
                 st["stance_t"] = st.get("stance_t", ph / max(duty, 1e-6)) + dt * self.gait_freq / max(duty, 1e-6)
 
+    def _gait_bob(self, legs):
+        """Body height change over the step cycle, for any number of legs.
+
+        A walk (most legs down) vaults over its planted legs: the body is highest when
+        they stand under it at mid-stance and lowest when the feet are spread. A run
+        (duty under a half) compresses onto each planted leg, lowest at mid-stance, and
+        rises while no foot is down (the flight phase).
+        """
+        planted = [math.sin(math.pi * clamp(st.get("stance_t", 0.0), 0.0, 1.0)) for st in legs if not st["swinging"]]
+        L = self.leg_len
+        if self.duty >= .5:
+            if not planted:
+                return 0.0
+            return .05 * L * (sum(planted) / len(planted) - 2.0 / math.pi)
+        if planted:
+            return -.05 * L * min(sum(planted), 1.0)
+        # In the air: an arc from take-off (the leg that just left, early in its swing)
+        # to touchdown (the leg about to land, late in its swing).
+        return .05 * L * min(math.sin(math.pi * clamp(st["swing_t"], 0.0, 1.0)) for st in legs)
+
     def _neighbor_swinging(self, st):
         if any(o is not st and o["swinging"] and o["l"]["uid"] == st["l"]["uid"] for o in self.legs):
             return True
@@ -1019,7 +1040,18 @@ class Animator:
     def _rest_footprint(self, st, ahead):
         fb = self.world.b @ rot(UPV, self.turn * ahead)
         fo = self.world.o + (self.world.b @ self.move_dir) * self.speed * ahead
-        return self._ground(fb @ (st["rest_j"][-1] + st["sole_local"]) + fo)
+        return self._ground(fb @ self._home(st) + fo)
+
+    def _home(self, st):
+        """A foot's footprint in the body frame. Standing, it is under the rest foot; in
+        motion the stride centres under the hip (where the body's weight is carried), so a
+        leg that rests angled forward or back walks with its feet under it."""
+        rj = st["rest_j"]
+        home = rj[-1] + st["sole_local"]
+        speed = self.walk_speed if hasattr(self, "walk_speed") else 0.0
+        weight = clamp(abs(self.speed) / max(speed, 1e-6), 0.0, 1.0) if speed else 0.0
+        home.z -= weight * (rj[-1].z - rj[0].z)
+        return home
 
     # -------------------------------------------------------------- tracks
     def track(self, name):
@@ -1453,14 +1485,7 @@ class Animator:
                 st0 = legs[0]
                 off.y += math.sin(math.pi * clamp(st0["swing_t"], 0, 1)) * self.leg_len * 0.25 if st0["swinging"] else 0.0
             elif self.moving():
-                # The body dips as legs leave the ground. Upright bipeds dip from their
-                # stance height; other bodies bob about their rest height, rising when
-                # more legs than usual are down, so they don't sink over the cycle.
-                if self.humanoid:
-                    bob = 1.0 - abs(sf - 0.5) * 2.0
-                else:
-                    bob = (sf - (1.0 - self.duty)) * 2.0
-                off.y += -0.035 * self.leg_len * bob * (1.6 if self.profile == "run" else 1.0)
+                off.y += self._gait_bob(legs)
             if len(legs) == 2:
                 # A modest shift of the pelvis over the supporting foot: a third of the
                 # stance half-width, but never leaning the legs more than 2 degrees, with

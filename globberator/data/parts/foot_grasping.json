@@ -50,6 +50,15 @@
       "at_max": "Toes bend down at the joints, so the tips angle toward the ground."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "plantigrade",
+    "contacts": {
+      "heel": [-0.0016, -0.0737, -0.0969],
+      "sole": [-0.012, -0.0913, 0.1157],
+      "toe": [-0.0192, -0.075, 0.2047]
+    }
+  },
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

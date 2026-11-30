@@ -34,6 +34,11 @@
       "at_max": "Fan is folded into a narrow, blade-like shape trailing out from the lever end."
     }
   },
+  "motion": {
+    "hinges": {
+      "contact_fan": "fin"
+    }
+  },
   "hinges": [
     {
       "name": "contact_fan",

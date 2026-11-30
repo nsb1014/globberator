@@ -34,6 +34,13 @@
       "at_max": "Spines lean back and the membranes bunch into irregular folds."
     }
   },
+  "motion": {
+    "hinges": {
+      "spinelet_1": "spine",
+      "spinelet_2": "spine",
+      "spinelet_3": "spine"
+    }
+  },
   "hinges": [
     {
       "name": "spinelet_1",

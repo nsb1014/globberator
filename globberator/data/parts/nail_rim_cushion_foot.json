@@ -35,6 +35,15 @@
       "at_max": "The three nail caps sit farther apart, with the outer caps moved outward."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "plantigrade",
+    "contacts": {
+      "heel": [-0.0, -0.208, -0.157],
+      "sole": [0.0052, -0.243, 0.0713],
+      "toe": [-0.0015, -0.2236, 0.1459]
+    }
+  },
   "closest": [
     "foot_hoof",
     "paw_padded"

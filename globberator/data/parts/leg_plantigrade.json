@@ -94,6 +94,7 @@
   },
   "motion": {
     "role": "leg",
+    "stance": "plantigrade",
     "root": {
       "name": "hip",
       "type": "ball",

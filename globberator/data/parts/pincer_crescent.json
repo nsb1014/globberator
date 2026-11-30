@@ -50,6 +50,11 @@
       "at_max": "More and larger knobs on the inner edges."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "grip"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

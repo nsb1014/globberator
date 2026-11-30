@@ -43,6 +43,11 @@
       "at_max": "The lower rims drop well away from the upper rims, leaving a wide gap."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

@@ -42,6 +42,11 @@
       "at_max": "Incisor blocks project farther forward and down."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

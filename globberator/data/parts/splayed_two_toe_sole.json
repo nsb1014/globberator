@@ -35,6 +35,15 @@
       "at_max": "Lobes sit slightly wider apart than at the default; the change is small."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.0636, -0.108, -0.058],
+      "sole": [0.0, -0.129, 0.0725],
+      "toe": [-0.0455, -0.108, 0.172]
+    }
+  },
   "closest": [
     "foot_hoof",
     "paw_padded"

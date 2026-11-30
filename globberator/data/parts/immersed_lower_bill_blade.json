@@ -42,6 +42,11 @@
       "at_max": "The lower bill hangs well below the upper bill, leaving a wide opening."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

@@ -51,6 +51,11 @@
       "at_max": "A wider, deeper nostril pad that extends farther across the face."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

@@ -42,6 +42,11 @@
       "at_max": "The front segment sits slightly higher, leaving a small step on the roof."
     }
   },
+  "motion": {
+    "hinges": {
+      "ethmosphenoid": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "ethmosphenoid",

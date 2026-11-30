@@ -78,6 +78,7 @@
   },
   "motion": {
     "role": "leg",
+    "stance": "digitigrade",
     "root": {
       "name": "hip",
       "type": "ball",

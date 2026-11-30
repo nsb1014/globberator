@@ -35,6 +35,15 @@
       "at_max": "The claw row sits closer to upright, and the claws bunch together."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "plantigrade",
+    "contacts": {
+      "heel": [-0.0036, -0.0109, -0.0017],
+      "sole": [-0.0071, -0.0147, 0.0124],
+      "toe": [-0.0067, -0.0127, 0.0232]
+    }
+  },
   "closest": [
     "hand_basic",
     "paw_padded",

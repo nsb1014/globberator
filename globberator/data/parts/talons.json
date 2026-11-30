@@ -49,6 +49,15 @@
       "at_max": "Toes shorter and bunched, with the claws converging toward the centre."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.0067, -0.1226, -0.1491],
+      "sole": [-0.0028, -0.1538, 0.06],
+      "toe": [0.0007, -0.124, 0.2008]
+    }
+  },
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

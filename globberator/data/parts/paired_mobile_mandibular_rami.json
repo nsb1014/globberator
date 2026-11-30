@@ -42,6 +42,12 @@
       "at_max": "Bridge sits slightly farther forward; the change is small."
     }
   },
+  "motion": {
+    "hinges": {
+      "left_ramus": "jaw",
+      "right_ramus": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "left_ramus",

@@ -42,6 +42,11 @@
       "at_max": "The outer rays spread a little farther than at the default, with only a small visible change."
     }
   },
+  "motion": {
+    "hinges": {
+      "web": "fin"
+    }
+  },
   "hinges": [
     {
       "name": "web",

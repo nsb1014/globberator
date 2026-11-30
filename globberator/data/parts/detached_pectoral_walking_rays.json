@@ -34,6 +34,13 @@
       "at_max": "Tips draw closer together and sit more in line."
     }
   },
+  "motion": {
+    "hinges": {
+      "rostral_ray": "fin",
+      "middle_ray": "fin",
+      "caudal_ray": "fin"
+    }
+  },
   "hinges": [
     {
       "name": "rostral_ray",

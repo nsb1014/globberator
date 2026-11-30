@@ -34,6 +34,11 @@
       "at_max": "Bundle swings to a near-vertical rod hanging below the base."
     }
   },
+  "motion": {
+    "hinges": {
+      "anal_ray_bundle": "fin"
+    }
+  },
   "hinges": [
     {
       "name": "anal_ray_bundle",

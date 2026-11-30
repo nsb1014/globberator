@@ -79,6 +79,7 @@
   },
   "motion": {
     "role": "leg",
+    "stance": "plantigrade",
     "root": {
       "name": "shoulder or hip",
       "type": "ball",

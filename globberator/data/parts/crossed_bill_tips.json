@@ -42,6 +42,11 @@
       "at_max": "The lower bill swings down and away, opening a clear gap between the tips."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

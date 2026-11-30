@@ -35,6 +35,15 @@
       "at_max": "Hard to see in front and three-quarter views: the surface moves at most 3.2% of the part's size from the default."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.0057, -0.1147, 0.088],
+      "sole": [0.0053, -0.139, 0.1951],
+      "toe": [-0.026, -0.128, 0.281]
+    }
+  },
   "closest": [
     "leg_bird",
     "foot_hoof",

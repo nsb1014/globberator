@@ -42,6 +42,11 @@
       "at_max": "The lower part drops away, leaving a wide gap with its tip well below the upper plate."
     }
   },
+  "motion": {
+    "hinges": {
+      "basihyal": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "basihyal",

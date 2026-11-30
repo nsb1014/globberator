@@ -34,6 +34,12 @@
       "at_max": "Terminal fold is turned further out, showing as a separate flap at the tip in the three-quarter view."
     }
   },
+  "motion": {
+    "hinges": {
+      "shaft": "grip",
+      "terminal_fold": "grip"
+    }
+  },
   "hinges": [
     {
       "name": "shaft",

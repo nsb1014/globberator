@@ -35,6 +35,15 @@
       "at_max": "Outer toe is long and curved and reaches far out to the side."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.0078, -0.0244, -0.0405],
+      "sole": [0.0101, -0.03, 0.0164],
+      "toe": [0.0156, -0.0243, 0.0722]
+    }
+  },
   "closest": [
     "leg_bird",
     "foot_grasping",

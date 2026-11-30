@@ -50,6 +50,15 @@
       "at_max": "Tips stick well out past the sheath, long and pointed."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.1055, -0.0535, 0.052],
+      "sole": [0.0, -0.0621, 0.0647],
+      "toe": [-0.0343, -0.0537, 0.0768]
+    }
+  },
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

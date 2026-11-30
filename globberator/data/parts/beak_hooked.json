@@ -60,6 +60,11 @@
       "at_max": "No visible change from the default."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

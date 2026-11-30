@@ -60,6 +60,11 @@
       "at_max": "The front of the jaws separates more, so the lower jaw hangs lower and the mouth opens wider."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

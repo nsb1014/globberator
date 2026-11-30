@@ -84,6 +84,9 @@
       "type": "ball",
       "range_deg": [-30, 30]
     },
+    "hinges": {
+      "jaw": "grip"
+    },
     "joints": [
       {
         "name": "merus-carpus",

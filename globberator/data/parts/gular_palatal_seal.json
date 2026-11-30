@@ -42,6 +42,11 @@
       "at_max": "The lower fold drops away from the upper fold, leaving a wide gap."
     }
   },
+  "motion": {
+    "hinges": {
+      "lower_fold": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "lower_fold",

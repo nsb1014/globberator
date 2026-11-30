@@ -24,6 +24,11 @@ frame. The authored part gives the limb's `role`, its `root` joint, each inner j
 straight, positive bends toward the side the joint bends at rest (about `bend_axis`),
 negative bends the other way. A `ball` joint bends any way, so its range is [0, max].
 A joint straight at rest has no rest side; its authored `axis` gives one.
+
+Legs and foot tips also have a `stance`, how the foot rolls through a step (STANCES).
+Foot tips have generated `contacts`: the `heel`, `sole` and `toe` points of the
+underside in the tip's own frame at default controls. Parts with hinged pieces have
+`hinges`, the action that drives each hinge (HINGE_ROLES).
 """
 import functools
 import math
@@ -32,16 +37,23 @@ import json
 import re
 from pathlib import Path
 
+from mathutils import Vector
+
 from . import catalog
 
 ROOT = Path(__file__).resolve().parent
 FOLDER = ROOT / "data" / "parts"
 AUTHORED = ("purpose", "limits")
 AUTHORED_CONTROL = ("changes", "at_min", "at_max")
-AUTHORED_MOTION = ("role", "root", "states")
+AUTHORED_MOTION = ("role", "stance", "root", "hinges", "states")
 AUTHORED_JOINT = ("name", "type", "bend_deg", "axis")
 ROLES = ("leg", "arm", "wing", "flipper", "tail", "tentacle", "claw")
 STATES = ("stand", "move", "stowed", "air", "water")
+# heel then toe; on the toe pads, heel raised; on the tip; on the knuckles; on one point.
+STANCES = ("plantigrade", "digitigrade", "unguligrade", "knuckle", "point")
+# jaw: mouth actions (roar, eat); grip: grasp; fin: swim strokes; spine: raised when alert;
+# gill: breathing; eye: looking; lure: idle twitch.
+HINGE_ROLES = ("jaw", "grip", "fin", "spine", "gill", "eye", "lure")
 
 with (ROOT / "data" / "part_library.json").open(encoding="utf-8") as _file:
     MEASURED = {entry["id"]: entry for entry in json.load(_file)["parts"]}
@@ -130,7 +142,6 @@ def _round(value):
 
 def chain_joints(segments):
     """Rest bend (degrees) and bend axis (unit, limb frame) of each inner joint of a chain."""
-    from mathutils import Vector
     joints = []
     for k in range(1, len(segments)):
         a, b = Vector(segments[k - 1]), Vector(segments[k])
@@ -139,6 +150,27 @@ def chain_joints(segments):
         joints.append({"at": k, "rest_bend_deg": round(math.degrees(a.angle(b, 0.0)), 1),
                        "bend_axis": None if straight else _round(list(axis.normalized()))})
     return joints
+
+
+def foot_contacts(part):
+    """Heel, sole and toe of a foot tip's underside, in its own frame at default controls.
+
+    The underside is every point within 15% of the foot's height of its lowest point;
+    the heel and toe are its rearmost and foremost points (+Z is forward), the sole
+    its centre.
+    """
+    from .builder import part_points
+    from . import finish
+    try:
+        pts = part_points(part, part.defaults())
+    finally:
+        finish.clear_cache()
+    low, high = min(p.y for p in pts), max(p.y for p in pts)
+    band = [p for p in pts if p.y <= low + .15 * (high - low)]
+    sole = sum(band, Vector()) / len(band)
+    heel, toe = min(band, key=lambda p: p.z), max(band, key=lambda p: p.z)
+    point = lambda p: _round([p.x, p.y, p.z])
+    return {"heel": point(heel), "sole": point(Vector((sole.x, low, sole.z))), "toe": point(toe)}
 
 
 def generated(part):
@@ -175,8 +207,13 @@ def generated(part):
         if measured.get("joints"):
             info["chain"]["joints"] = [{"name": j["name"], "type": j["type"], "range_deg": j.get("range_deg")}
                                        for j in measured["joints"]]
+    motion = {}
     if part.preset and part.attach == "limb":
-        info["motion"] = {"joints": chain_joints(chain["segments"])}
+        motion["joints"] = chain_joints(chain["segments"])
+    if part.attach == "tip" and part.cap == "foot":
+        motion["contacts"] = foot_contacts(part)
+    if motion or part.bones:
+        info["motion"] = motion
     if part.bones:
         info["hinges"] = [{"name": b["name"], "axis": _round(list(b["axis"])), "angle": b.get("angle")}
                           for b in part.bones]
@@ -207,14 +244,17 @@ def merge(generated_info, existing):
             out["controls"] = controls
         elif key == "motion":
             old = existing.get("motion", {})
-            motion = {k: old[k] for k in AUTHORED_MOTION[:2] if k in old}
-            old_joints = {j.get("at"): j for j in old.get("joints", [])}
-            motion["joints"] = [{**{k: old_joints.get(j["at"], {})[k] for k in AUTHORED_JOINT[:2]
-                                    if k in old_joints.get(j["at"], {})},
-                                 **j,
-                                 **{k: old_joints.get(j["at"], {})[k] for k in AUTHORED_JOINT[2:]
-                                    if k in old_joints.get(j["at"], {})}}
-                                for j in value["joints"]]
+            motion = {k: old[k] for k in AUTHORED_MOTION[:-1] if k in old}
+            if "joints" in value:
+                old_joints = {j.get("at"): j for j in old.get("joints", [])}
+                motion["joints"] = [{**{k: old_joints.get(j["at"], {})[k] for k in AUTHORED_JOINT[:2]
+                                        if k in old_joints.get(j["at"], {})},
+                                     **j,
+                                     **{k: old_joints.get(j["at"], {})[k] for k in AUTHORED_JOINT[2:]
+                                        if k in old_joints.get(j["at"], {})}}
+                                    for j in value["joints"]]
+            if "contacts" in value:
+                motion["contacts"] = value["contacts"]
             if "states" in old:
                 motion["states"] = old["states"]
             out[key] = motion
@@ -224,11 +264,25 @@ def merge(generated_info, existing):
     return out
 
 
-def motion_problems(motion):
-    """What a limb's motion data lacks or gets wrong (empty when complete or not a limb)."""
+def motion_problems(motion, part):
+    """What a part's motion data lacks or gets wrong (empty when complete or not moving)."""
     if motion is None:
         return []
     problems = []
+    if part.bones:
+        roles = motion.get("hinges") or {}
+        for bone in part.bones:
+            if roles.get(bone["name"]) not in HINGE_ROLES:
+                problems.append(f"motion.hinges.{bone['name']} (one of {', '.join(HINGE_ROLES)})")
+    if part.attach == "tip" and part.cap == "foot":
+        if motion.get("role") != "foot":
+            problems.append("motion.role (foot)")
+        if motion.get("stance") not in STANCES:
+            problems.append(f"motion.stance (one of {', '.join(STANCES)})")
+    if "joints" not in motion:
+        return problems
+    if motion.get("role") == "leg" and motion.get("stance") not in STANCES:
+        problems.append(f"motion.stance (one of {', '.join(STANCES)})")
     if motion.get("role") not in ROLES:
         problems.append(f"motion.role (one of {', '.join(ROLES)})")
     root = motion.get("root") or {}
@@ -305,7 +359,7 @@ def check(require_authored=True):
             missing = [key for key in AUTHORED[:1] if not existing.get(key)]
             missing += [f"controls.{name}.{key}" for name, control in existing.get("controls", {}).items()
                         for key in AUTHORED_CONTROL if not control.get(key)]
-            missing += motion_problems(existing.get("motion"))
+            missing += motion_problems(existing.get("motion"), part)
             if missing:
                 problems.append(f"{part.id}: unwritten {', '.join(missing)}")
     for file in FOLDER.glob("*.json"):

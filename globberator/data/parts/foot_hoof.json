@@ -34,6 +34,15 @@
       "at_max": "1.0: two rounded lobes with a cleft at the front, much like the default."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "unguligrade",
+    "contacts": {
+      "heel": [-0.0564, -0.124, -0.077],
+      "sole": [0.0, -0.138, 0.0271],
+      "toe": [-0.0551, -0.124, 0.133]
+    }
+  },
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

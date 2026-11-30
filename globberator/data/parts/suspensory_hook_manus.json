@@ -35,6 +35,15 @@
       "at_max": "Hooks curve slightly more and their tips curl a little further in."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "knuckle",
+    "contacts": {
+      "heel": [-0.0, -0.0307, -0.0036],
+      "sole": [-0.0017, -0.0409, 0.0438],
+      "toe": [-0.0161, -0.0294, 0.0658]
+    }
+  },
   "closest": [
     "arm_grasping",
     "hand_basic",

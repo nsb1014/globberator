@@ -96,6 +96,7 @@
   },
   "motion": {
     "role": "leg",
+    "stance": "point",
     "root": {
       "name": "coxa",
       "type": "ball",

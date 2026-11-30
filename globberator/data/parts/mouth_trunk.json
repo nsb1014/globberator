@@ -42,6 +42,11 @@
       "at_max": "A deeper arch than the default, with the tip swept further out."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

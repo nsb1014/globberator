@@ -35,6 +35,15 @@
       "at_max": "1: the claws fold further in toward the sole."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "knuckle",
+    "contacts": {
+      "heel": [0.0373, -0.0734, 0.0111],
+      "sole": [0.005, -0.0961, 0.0522],
+      "toe": [0.004, -0.0885, 0.0851]
+    }
+  },
   "closest": [
     "paw_padded",
     "leg_plantigrade",

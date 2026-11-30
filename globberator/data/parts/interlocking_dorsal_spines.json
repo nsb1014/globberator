@@ -42,6 +42,12 @@
       "at_max": "The second spine tilts further away from the primary spine; the change is small."
     }
   },
+  "motion": {
+    "hinges": {
+      "primary_spine": "spine",
+      "locking_spine": "spine"
+    }
+  },
   "hinges": [
     {
       "name": "primary_spine",

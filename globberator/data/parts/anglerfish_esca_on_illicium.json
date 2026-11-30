@@ -34,6 +34,11 @@
       "at_max": "The stalk lies flatter and the bait sits lower, with a short tip above it from the front."
     }
   },
+  "motion": {
+    "hinges": {
+      "illicium": "lure"
+    }
+  },
   "hinges": [
     {
       "name": "illicium",

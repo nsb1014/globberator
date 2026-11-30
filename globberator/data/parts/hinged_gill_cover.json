@@ -42,6 +42,11 @@
       "at_max": "The plate stands farther from the hinge, with its rear edge swung outward."
     }
   },
+  "motion": {
+    "hinges": {
+      "operculum": "gill"
+    }
+  },
   "hinges": [
     {
       "name": "operculum",

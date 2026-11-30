@@ -88,6 +88,7 @@
   },
   "motion": {
     "role": "leg",
+    "stance": "digitigrade",
     "root": {
       "name": "hip or shoulder",
       "type": "ball",

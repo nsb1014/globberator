@@ -34,6 +34,12 @@
       "at_max": "The spines angle out and down, splayed apart in a wide V."
     }
   },
+  "motion": {
+    "hinges": {
+      "left": "spine",
+      "right": "spine"
+    }
+  },
   "hinges": [
     {
       "name": "left",

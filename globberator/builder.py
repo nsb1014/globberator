@@ -47,14 +47,18 @@ def xform(basis3, origin):
     return m
 
 
-def part_ground_contacts(part, params, basis=None):
+def part_points(part, params):
+    """Surface points of a built part in its own frame (sculpted regions where it has them)."""
     ctx = part.build(params)
     if any(pc.finish_for(slot) in finish.SCULPT_LEVELS
            for pc in ctx.pieces.values() for slot in pc.slots()):
         _, regions = finish.part_regions(part, params, assembly=True)
-        pts = [v for piece in regions.values() for _, verts, _ in piece for v in verts]
-    else:
-        pts = [p for pc in ctx.pieces.values() for p in pc.cage()[0]]
+        return [v for piece in regions.values() for _, verts, _ in piece for v in verts]
+    return [p for pc in ctx.pieces.values() for p in pc.cage()[0]]
+
+
+def part_ground_contacts(part, params, basis=None):
+    pts = part_points(part, params)
     if basis is not None:
         pts = [basis @ p for p in pts]
     if not pts:

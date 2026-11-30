@@ -35,6 +35,15 @@
       "at_max": "Claw tips curve further and hook more."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [0.0044, -0.0112, 0.0559],
+      "sole": [-0.0, -0.0137, 0.0584],
+      "toe": [-0.0045, -0.0108, 0.0605]
+    }
+  },
   "closest": [
     "foot_grasping",
     "claws"

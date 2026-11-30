@@ -42,6 +42,11 @@
       "at_max": "The flap tilts slightly further open; the change is small."
     }
   },
+  "motion": {
+    "hinges": {
+      "gate": "gill"
+    }
+  },
   "hinges": [
     {
       "name": "gate",

@@ -42,6 +42,11 @@
       "at_max": "Top shield is slightly thicker."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",

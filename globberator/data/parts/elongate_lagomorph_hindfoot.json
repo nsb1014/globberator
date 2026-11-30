@@ -43,6 +43,15 @@
       "at_max": "Toe tips spread slightly wider; the change is small."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "plantigrade",
+    "contacts": {
+      "heel": [-0.0015, -0.0752, -0.0599],
+      "sole": [-0.0, -0.0924, 0.1821],
+      "toe": [-0.016, -0.075, 0.2948]
+    }
+  },
   "closest": [
     "paw_padded"
   ],

@@ -34,6 +34,11 @@
       "at_max": "Upper horn is longer and angles further down and out, with a wider gap."
     }
   },
+  "motion": {
+    "hinges": {
+      "head": "grip"
+    }
+  },
   "hinges": [
     {
       "name": "head",

@@ -42,6 +42,11 @@
       "at_max": "Aperture sits high, near the upper edge of the dome."
     }
   },
+  "motion": {
+    "hinges": {
+      "turret": "eye"
+    }
+  },
   "hinges": [
     {
       "name": "turret",

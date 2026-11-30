@@ -35,6 +35,15 @@
       "at_max": "The lobes are broad, spread fans on each toe, close to the default."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.024, -0.0087, -0.0483],
+      "sole": [0.0002, -0.0111, 0.052],
+      "toe": [0.0028, -0.0101, 0.1293]
+    }
+  },
   "closest": [
     "foot_webbed_long",
     "leg_bird",

@@ -26,6 +26,26 @@
       "at_max": "Large finlets, with bigger gaps and a wider footprint along the tail."
     }
   },
+  "motion": {
+    "hinges": {
+      "dorsal_01": "fin",
+      "dorsal_02": "fin",
+      "dorsal_03": "fin",
+      "dorsal_04": "fin",
+      "dorsal_05": "fin",
+      "dorsal_06": "fin",
+      "dorsal_07": "fin",
+      "dorsal_08": "fin",
+      "ventral_01": "fin",
+      "ventral_02": "fin",
+      "ventral_03": "fin",
+      "ventral_04": "fin",
+      "ventral_05": "fin",
+      "ventral_06": "fin",
+      "ventral_07": "fin",
+      "ventral_08": "fin"
+    }
+  },
   "hinges": [
     {
       "name": "dorsal_01",

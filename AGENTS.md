@@ -1,15 +1,20 @@
 # Agent workflow
 
-Run commands from the checkout root. If shell Python lacks `bpy`, use `blender -b --python-exit-code 1 -P pf.py --` in place of `python3 pf.py`. Details are in [docs/](docs/).
+## Objective
+
+Quickly model and animate 3D game assets from a library of general parts. Parts are generic building blocks meant to work across many creatures and combinations. Your job is to adapt them to the asset you are making.
 
 ## Rules
 
 - **No templates.** The repository has no example creatures. Build from the part library and match motion with the [animation library](animation_library/README.md). The rigs in `tests/rigs.py` are for tests only. Previous renders are not design references unless the user designates them.
-- **The part library is read-only.** Building, fitting and animating never edit it. Add parts only when the user asks, following [research/README.md](research/README.md).
+- **Adapt parts in your asset, never the part.** Fit each part to your asset through its controls and your recipe: placement (`u`, `theta`, `offset`), `scale`, `rot`, the part's `params`, and custom geometry. If a part cannot be adapted to what you need, report it.
+- **The part library is read-only.** Building, fitting and animating never edit it. Add or change parts only when the user asks, following [research/README.md](research/README.md).
 - **No licensed material.** Never commit third-party images, frames, traced outlines or quoted text.
 - **Neutral clay.** Build and review everything as uniform clay. Judge shape, pose and articulation.
 
 ## Runtime
+
+Run commands from the checkout root. If shell Python lacks `bpy`, use `blender -b --python-exit-code 1 -P pf.py --` in place of `python3 pf.py`. Details are in [docs/](docs/).
 
 Check that `python3 pf.py --help` runs, then render one small image and open it before building a review set. If `libEGL.so.1` is missing, install a software OpenGL runtime (Mesa), or report that rendering is blocked. Driver warnings are fine if a usable image was written.
 

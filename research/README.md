@@ -9,6 +9,17 @@ The [worked example](example/urchin_test.json) shows a full pass for one part
 (`urchin_test`), with the evidence each step produced, including a failed first
 review and the fix that followed.
 
+## Part design standard
+
+Parts and motion code serve many creatures, not one. Every part must:
+
+- **Work in combination.** Joining it to other parts and bodies causes no gaps, intersections or broken skinning.
+- **Move through its expected range.** Its joints bend the way the anatomy does, across the full range, without folding wrongly or deforming badly.
+- **Rest naturally in each state.** It has a natural pose standing, walking, folded and, where relevant, in flight or water.
+- **Adjust to different uses.** Its controls cover ordinary variation, so agents can fit it in their recipes without editing it.
+
+Never tune a part, motion rule or test threshold to one creature or rig. Derive it from the part's or rig's own geometry. The rigs in `tests/rigs.py` are generic hosts for checking this, not targets.
+
 ## Where parts live
 
 | Location | What it holds | How it changes |

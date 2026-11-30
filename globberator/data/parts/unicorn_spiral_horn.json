@@ -1,6 +1,17 @@
 {
   "id": "unicorn_spiral_horn",
   "purpose": "Display part: one tapered, nearly straight horn with a single raised spiral ridge. Pick it over horn_sweep when the horn should be a tapered spike with a twisted surface rather than a sweeping horn.",
+  "spec_card": {
+    "reference_anatomy": "A single fictional forehead horn with a tapered axis and raised helical relief.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "front": "Front and side show steady taper and an unbroken spiral ridge. Top shows the turns shrinking toward the tip."
+    },
+    "control_invariants": [
+      "Count complete turns and measure relief height relative to root diameter at both relief limits."
+    ],
+    "modeling_limits": "relief at its minimum leaves the shaft almost smooth."
+  },
   "category": "aesthetics",
   "summary": "Single tapered forehead horn with one raised spiral.",
   "search_terms": "unicorn spiral horn",

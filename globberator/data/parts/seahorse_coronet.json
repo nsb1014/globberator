@@ -1,6 +1,17 @@
 {
   "id": "seahorse_coronet",
   "purpose": "A compact, rounded bony head column with a blunt crown on top. Pick it for a short head knob or crown on the skull. Use crest_dorsal when the top is a long ridge running along the back.",
+  "spec_card": {
+    "reference_anatomy": "compact cranial column ending in blunt crown",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "The mesh shows a smooth blunt column above a rounded base. Its size and angle relative to an actual skull roof remain unresolved."
+    },
+    "control_invariants": [
+      "Choose a species exemplar and measure crown height and fore–aft seat length relative to head length. Compare those landmarks on a neutral head."
+    ],
+    "modeling_limits": "Lean changes the column's angle mainly in the three-quarter view; the front view changes very little."
+  },
   "category": "aesthetics",
   "summary": "Compact median cranial column with a blunt dwarf-seahorse crown.",
   "search_terms": "knobbed cranial column",

@@ -1,6 +1,17 @@
 {
   "id": "stomatopod_hammer_limb",
   "purpose": "Pick for a folding strike limb that ends in a club rather than a closing pincer. Compare pincer_limb, which has a closing chela.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Segmented robust limb terminates in a large hammer-like club; bent profile is readable in all views; bounds 0.1288 x 0.3209 x 0.2579."
+    },
+    "control_invariants": [
+      "Test rotation and grip/socket clearance on a limb host."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+  },
   "category": "feeding",
   "summary": "Stomatopod second maxilliped with a folded dactyl club.",
   "search_terms": "stomatopod hammer limb",

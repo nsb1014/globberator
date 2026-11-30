@@ -1,6 +1,17 @@
 {
   "id": "pressure_erectile_dermal_spine_field",
   "purpose": "Use for a flat patch of skin covered in short spines that can lie flat or stand up. Pick it over stinger or imbricated_scale_armor when the spines are a raised field that changes stance. Plate is the other close match.",
+  "spec_card": {
+    "reference_anatomy": "skin-linked patch of short spines with inflation stance",
+    "measurement_basis": "The catalog identifies Long-spine porcupinefish (Diodon holocanthus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front/side show a dense row of embedded triangular spines; top shows distributed diagonal bases across a skin patch. Bounds 0.2232 x 0.0591 x 0.1895."
+    },
+    "control_invariants": [
+      "Surface-fit at u=0.48 theta=90; compare inflation 0 versus 1 for embedded bases and no host penetration."
+    ],
+    "modeling_limits": "At inflation 0 the spines lie nearly flat on the skin and are hard to see."
+  },
   "category": "aesthetics",
   "summary": "A local porcupinefish flank sample with skin-linked changes in dermal spine stance.",
   "search_terms": "pressure erectile dermal spine field",

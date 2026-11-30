@@ -1,6 +1,17 @@
 {
   "id": "supraorbital_ridge",
   "purpose": "Bony brow ridge over the eyes, either one continuous arch or two shelves with a divided middle. Use it for a heavy brow or a sharper shelf over the eyes.",
+  "spec_card": {
+    "reference_anatomy": "Overhanging bony relief spanning both eyes with optional medial division.",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front and top show two raised arches joined at the center. Side shows the curved overhang and depth."
+    },
+    "control_invariants": [
+      "On a neutral head with two camera eyes, measure the overlap above each upper lid and check aperture clearance at both split limits."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+  },
   "category": "aesthetics",
   "summary": "Bony ridge over the eyes: heavy ape brow torus, hawk supraorbital shelf.",
   "search_terms": "brow ridge eyebrow bone eye ridge",

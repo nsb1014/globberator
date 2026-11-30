@@ -1,6 +1,17 @@
 {
   "id": "ceratal_field",
   "purpose": "A flat oval patch on one flank carrying a dense field of many separate tapered papillae in staggered rows, as on a nudibranch. Pick it over tentacle_fringe or paired_branchial_plumes when the parts are many small separate spikes spread over a body section.",
+  "spec_card": {
+    "reference_anatomy": "dense staggered field of separate tapered flank papillae",
+    "measurement_basis": "The catalog identifies Opalescent nudibranch (Hermissenda opalescens) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top/side views show two staggered rows of individually separated tapered papillae on one patch, not a continuous fringe. Bounds x ±0.0290, y -0.0120..0.0306, z -0.0490..0.0490."
+    },
+    "control_invariants": [
+      "Check splay 1.28 for papillae clearing the host surface."
+    ],
+    "modeling_limits": "The count is fixed: two staggered fields of about 40 papillae, and no control changes the number. Splay alters the lean of all papillae together; the row layout stays the same."
+  },
   "category": "aesthetics",
   "summary": "Two staggered fields of tapering separate cerata attached to one nudibranch flank.",
   "search_terms": "staggered rows of independent tapered mantle outgrowths",

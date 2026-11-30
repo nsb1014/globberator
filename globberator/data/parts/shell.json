@@ -1,6 +1,17 @@
 {
   "id": "shell",
   "purpose": "A domed shell with a rolled rim and shallow plate grooves, seated on the back. Use it to cover the top of the body with one rigid dome.",
+  "spec_card": {
+    "reference_anatomy": "A generic dorsal dome with rolled rim and shallow plate relief.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "top": "Top resolves the broad rim and shallow central division. Side and front show a low dome and continuous flared rim."
+    },
+    "control_invariants": [
+      "Measure dome height relative to rim width and inspect rim seating on a neutral body across shell size controls."
+    ],
+    "modeling_limits": "The part is a closed oval with the rim at its middle; the lower half is meant to sink into the body, so set offset or scale so only the dome shows. Plate grooves are shallow and few; they read best on low domes. Very slow to build at large sizes."
+  },
   "category": "detail",
   "summary": "Domed shell or carapace with plate grooves (turtles, beetles, armadillos).",
   "search_terms": "shell",

@@ -1,6 +1,6 @@
 # Part library cleanup plan
 
-Status: Phase A has recorded a disposition or explicit deferral for 206 of 322 active parts. The limb, tip, core and sensory passes are recorded. The remaining work is on surface parts. See the [audit records](../research/part_records.json).
+Status: Phase A triage is ready for review. Every active part has a recorded disposition or evidence-based deferral. See the [audit records](../research/part_records.json).
 
 ## Why
 
@@ -55,6 +55,18 @@ Give the agent the part IDs and baseline revision, the relevant spec cards or an
 3. **Return a short decision.** Give the disposition, up to three findings that affect it, and the smallest proposed correction. For each finding, name the view or measurement, severity, and a concrete check for the corrected build. Aim for 250 words per part.
 
 For an approved rebuild in Phases B–D, give a fresh agent the approved spec, findings, files it owns, and expected checks. Group parts that share a socket or builder so one agent owns those edits. The agent builds against the spec, regenerates the affected static evidence and part documentation, and returns the changed files and verification results. A fresh reviewer gets the spec and new renders. The lead resolves shared design changes, approves the result, and records the decision. Animation work begins in Phase F.
+
+### Phase A triage for review
+
+The audit records cover all 322 active parts. 275 have enough evidence to keep as distinct entries, 7 have concrete corrections, and 40 have evidence-based deferrals. Proposed consolidation remains subject to comparative fit evidence.
+
+| Phase | Work to review |
+| --- | --- |
+| B | Separate the grasping hand and hind paw at their sockets, then extend tip conversion to built-in feet. Fit the hand to the wrist, align the paw pads to the support plane, and verify the backs of the supporting fingers’ middle phalanges meet the ground for a knuckle-walking hand. Check the deferred tip seats and pincer pivot as the corresponding sockets are converted. |
+| C | Correct grasping-arm segment proportions and fore–aft elbow bend. Rework plantigrade knee posture and hip clearance, and open up the resting digitigrade hindlimb chain. Confirm the hydrostatic arm root, frog stance and bat membrane anchors on anatomy-appropriate neutral hosts. |
+| D | Compare the dolphin dorsal fin with the generic median fin at physical scale and check the surface bat wing's role alongside the articulated limb. Resolve the recorded attachment, clearance and underside anatomy checks before making surface consolidation or rebuild decisions. |
+
+The spec cards identify anatomical targets and the audit records identify the measured defaults. Some cards still need measured reference ratios and tolerances. Establish the missing landmarks against a suitable exemplar before changing geometry for that part. A default mesh extent is a measurement of the build, and host seating has its own fixture check.
 
 ## Phase B: separate end effectors from limbs
 

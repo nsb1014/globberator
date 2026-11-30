@@ -1,6 +1,17 @@
 {
   "id": "sabellid_radiolar_crown",
   "purpose": "A feeding crown of two unequal fan-shaped lobes of curved, pinnulated filaments on a worm body. Use it when the crown should be two separate fans, not a ring around the mouth as in tentacle_fringe.",
+  "spec_card": {
+    "reference_anatomy": "two unequal fan-shaped lobes of pinnulated radioles",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "top": "Front and side show a fan of fine branching filaments. Top shows an opening but the split and size difference between the two radiolar lobes remain unclear."
+    },
+    "control_invariants": [
+      "Capture a close view along the crown axis. Trace both insertion rows and measure their radii and angular coverage."
+    ],
+    "modeling_limits": "In the default renders the two unequal lobes read as one splayed fan. The filaments are very thin; at the smallest size they are hard to make out."
+  },
   "category": "feeding",
   "summary": "Paired fan-worm lobes with pinnulated and spirally arranged radioles.",
   "search_terms": "two unequal lobes of curved, pinnulated radioles",

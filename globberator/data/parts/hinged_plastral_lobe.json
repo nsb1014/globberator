@@ -1,6 +1,17 @@
 {
   "id": "hinged_plastral_lobe",
   "purpose": "A broad, thin underside plate that pivots on a transverse hinge and meets the edge of a fixed dorsal shell. Pick it for a door-like belly plate on a shelled body. Use shell or nautilus_protective_hood only for a different form.",
+  "spec_card": {
+    "reference_anatomy": "plastron/ventral shell margin",
+    "measurement_basis": "The catalog identifies Eastern box turtle (Terrapene carolina) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Views show a broad rounded lobe with a straight hinge-side edge and thin plate profile; bounds 0.1329 x 0.0214 x 0.0821."
+    },
+    "control_invariants": [
+      "Test hinge rotation and shell closure clearance."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+  },
   "category": "aesthetics",
   "summary": "Anterior plastron door with transverse pivot edge and broad thin plate.",
   "search_terms": "hinged plastral lobe",

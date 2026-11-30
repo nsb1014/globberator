@@ -1,6 +1,17 @@
 {
   "id": "postincisor_oral_seal",
   "purpose": "Upper and lower lip folds that meet behind two upper and two lower external incisor blocks, so the teeth can touch the substrate while the mouth stays sealed. Pick it over jaws_toothed or mouth_wide when the incisors should stick out of the mouth.",
+  "spec_card": {
+    "reference_anatomy": "recessed upper/lower lip folds behind external incisors",
+    "measurement_basis": "The catalog identifies Naked mole-rat (Heterocephalus glaber) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front has two lip slabs separated by a gape with two paired rectangular incisor blocks; side shows recessed folds behind projecting teeth (160x170 px)."
+    },
+    "control_invariants": [
+      "Check lip closure at gape minimum and incisor projection independently."
+    ],
+    "modeling_limits": "projection changes only the incisor blocks; the lip folds stay the same."
+  },
   "category": "feeding",
   "summary": "Lips seat behind teeth that protrude for substrate contact.",
   "search_terms": "external incisors and separate recessed lip folds",

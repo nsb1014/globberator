@@ -1,6 +1,17 @@
 {
   "id": "rhinoceros_beetle_opposed_horns",
   "purpose": "Two opposed horns on separate roots, a long curved upper horn and a lower horn, both with small inner teeth. Pick it over horn_sweep when the two horns should face each other across a gap.",
+  "spec_card": {
+    "reference_anatomy": "long upper and lower opposed horns on separate roots",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side shows horns facing across a visible gap with lower inner teeth; front/top show separate roots. Bounds 0.1158 x 0.2477 x 0.5393."
+    },
+    "control_invariants": [
+      "Fit on head at u=0.89 theta=-90; articulate head hinge and confirm tip closure does not self-intersect."
+    ],
+    "modeling_limits": "Reach changes the horn length only modestly. In the front view the horn pair looks almost the same at every reach value."
+  },
   "category": "aesthetics",
   "summary": "Opposed cephalic and pronotal horns on distinct roots.",
   "search_terms": "opposed head and pronotal horns",

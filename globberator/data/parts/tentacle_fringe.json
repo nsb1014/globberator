@@ -1,6 +1,17 @@
 {
   "id": "tentacle_fringe",
   "purpose": "Ring of many fine hanging tentacles around a bell margin. Use it for a fringe of many thin strands.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Dense fine fringe filaments form a continuous comb with a mounted basal edge; bounds 0.5804 x 0.3767 x 0.5642."
+    },
+    "control_invariants": [
+      "Check filament visibility at intended render scale and attachment orientation."
+    ],
+    "modeling_limits": "The count control changes strand density only; the outline of the ring does not change."
+  },
   "category": "feeding",
   "summary": "Ring of many fine tentacles around a bell margin.",
   "search_terms": "tentacle fringe",

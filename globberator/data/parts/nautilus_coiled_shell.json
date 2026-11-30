@@ -1,6 +1,17 @@
 {
   "id": "nautilus_coiled_shell",
   "purpose": "A coiled shell with a large open front aperture and a rounded inner end. Pick it over shell when the coil must end in an open front aperture rather than a closed dome.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side view clearly gives continuous coiled shell ring/open center; front/top show shell thickness and aperture orientation. Measured mesh extents (x,y,z)=[0.108, 0.1919, 0.1594]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "Size is the only control; the coil shape is fixed. The older inner chamber walls are not modelled, so the inside of the coil is a simplified cavity."
+  },
   "category": "aesthetics",
   "summary": "Planispiral shell wrapping an open anterior living chamber.",
   "search_terms": "coil aperture",

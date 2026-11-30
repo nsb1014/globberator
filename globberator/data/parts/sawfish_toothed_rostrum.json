@@ -1,6 +1,17 @@
 {
   "id": "sawfish_toothed_rostrum",
   "purpose": "A long, flat blade-like rostrum with a row of small teeth along each edge, carried in front of the mouth. Pick it for a toothed snout blade that sits ahead of the mouth. Use jaws_toothed for teeth set inside the jaws.",
+  "spec_card": {
+    "reference_anatomy": "flat blade-like rostrum with bilateral edge teeth",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side shows a long flat blade with continuous small teeth on both edges (302x34 px); top shows the tapered toothed planform (58x302 px), while front is the thin blade edge (58x34 px)."
+    },
+    "control_invariants": [
+      "Verify left/right tooth counts at close range; full-body view cannot count reliably."
+    ],
+    "modeling_limits": "Tooth-count changes (left_teeth, right_teeth) show only at close range; each tooth is small at full-body scale. The taper change is mild; the blade tip narrows only slightly from min to max."
+  },
   "category": "feeding",
   "summary": "Flat anterior rostrum with independently counted lateral tooth rows.",
   "search_terms": "flat rostral blade with lateral teeth",

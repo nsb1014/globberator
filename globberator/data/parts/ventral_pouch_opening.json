@@ -1,6 +1,17 @@
 {
   "id": "ventral_pouch_opening",
   "purpose": "Display part: a flat abdominal disc with a lower lip on its underside, for a belly pouch. Pick it over dewlap or nautilus_protective_hood when the part is a belly pouch rather than a neck fold.",
+  "spec_card": {
+    "reference_anatomy": "A flexible ventral rim with an entrance into a blind pocket.",
+    "measurement_basis": "The catalog identifies Common brushtail possum (Trichosurus vulpecula) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "side": "Side shows a shallow raised lip and a dependent underside volume. Top is a continuous oval in the default view, leaving the entrance and blind cavity unresolved."
+    },
+    "control_invariants": [
+      "Inspect an underside oblique cutaway at default and maximum opening. Confirm a connected blind cavity and measure the entrance area."
+    ],
+    "modeling_limits": "The pouch cavity is not visible in the front or 3/4 renders; only the outer lip shows. opening has a small visible effect; the aperture itself is not visible."
+  },
   "category": "aesthetics",
   "summary": "Abdominal pouch lip and recessed cavity.",
   "search_terms": "ventral pouch opening",

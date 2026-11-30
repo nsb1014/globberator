@@ -1,6 +1,17 @@
 {
   "id": "open_ended_tusk_shell",
   "purpose": "A rigid, curved, ribbed tube open at both ends, tapering from a wide mouth to a narrow tip. Use it for a curved tusk-like tube when both ends must be open. Use shell when one end is closed.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "The catalog identifies Elephant tusk shell (Antalis elephantina) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side and top show a narrow curved taper. The shell builder uses reversed inner rings of smaller radius to leave a continuous bore between the two end rims."
+    },
+    "control_invariants": [
+      "Measure the bore and wall thickness at both ends and verify both openings remain clear at the curvature limits."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+  },
   "category": "aesthetics",
   "summary": "A curved longitudinally ribbed scaphopod shell with two open ends.",
   "search_terms": "curved tapering ribbed rigid tube with an open lumen",

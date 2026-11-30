@@ -1,6 +1,17 @@
 {
   "id": "swallowing_orbit_plunger",
   "purpose": "Feeding part: a globe set in an orbital collar, with a palatal contact pad that moves with the globe. Pick it over eye_camera, mouth_wide or tympanum when the eye should sink back into a collar.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "The catalog identifies Northern leopard frog (Lithobates pipiens) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Compact bilateral plunger/orbit disk with central relief reads as a swallowing pump element; bounds 0.1020 x 0.0884 x 0.0799."
+    },
+    "control_invariants": [
+      "Check placement concentricity at throat/orbit socket."
+    ],
+    "modeling_limits": "At high retract the palatal pad is hidden behind the globe in the front view."
+  },
   "category": "feeding",
   "summary": "An orbital globe retracts toward a soft palate contact pad.",
   "search_terms": "orbital collar with a retractile globe and oral pad",

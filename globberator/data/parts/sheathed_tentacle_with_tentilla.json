@@ -1,6 +1,17 @@
 {
   "id": "sheathed_tentacle_with_tentilla",
   "purpose": "A long filament that reaches out from a body-side sheath, with a row of short side branches. Pick it over tentacle_fringe when one thin filament with a row of branches is needed.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "The catalog identifies Sea gooseberry (Pleurobrachia pileus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Sheath is a tapered cylindrical envelope with repeated tentilla visible along its length; bounds 0.0596 x 0.0264 x 0.1571."
+    },
+    "control_invariants": [
+      "Attach to a body surface and verify sheath root sinks without hiding tentilla."
+    ],
+    "modeling_limits": "At minimum extension the filament and side branches bunch into a short, crumpled strip. The side branches are very fine and read as a striped row at default size."
+  },
   "category": "feeding",
   "summary": "Comb jelly sheath outlet supporting a fine filament with a row of tentilla.",
   "search_terms": "threadlike tentacle with lateral branches emerging from a sheath collar",

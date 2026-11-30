@@ -1,6 +1,17 @@
 {
   "id": "tarsal_spur_socket",
   "purpose": "A raised spur and sheath on the middle of a lower leg segment, above the toe roots. Pick it over leg_bird, claws or talons when the spur sits mid-shaft rather than at a toe tip.",
+  "spec_card": {
+    "reference_anatomy": "A short spur with its own sheath projecting from the side of a tarsal shaft.",
+    "measurement_basis": "The catalog identifies Red junglefowl (Gallus gallus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front and side separate the pointed lateral spur from the long cylinder. Top shows it projecting outward from the central shaft."
+    },
+    "control_invariants": [
+      "On a neutral bird leg, measure spur insertion as a fraction of tarsal length and its clearance to the forward toes at available lengths."
+    ],
+    "modeling_limits": "The spur is a thin sliver in the three-quarter view and is hard to see there."
+  },
   "category": "aesthetics",
   "summary": "Tarsal segment with caudomedial spur core and sheath.",
   "search_terms": "tarsal spur socket",

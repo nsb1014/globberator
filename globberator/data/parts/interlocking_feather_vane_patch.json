@@ -1,6 +1,17 @@
 {
   "id": "interlocking_feather_vane_patch",
   "purpose": "A small vane patch in which adjacent barbs hook together across a seam. Pick it over wing_feathered or tail_feather_fan when only a seam patch is needed, not a full feather outline.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "The catalog identifies Rock pigeon (Columba livia) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Tiny opposed barb rows form a closed hooked seam/loop in front; side and top retain thin paired rails. Measured mesh extents (x,y,z)=[0.0129, 0.0026, 0.0407]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "The patch is two thin rows of barbs; from the front it reads as a thin loop, not a full feather. Feather outline and overlap are not shown; only the hooked seam is modelled."
+  },
   "category": "aesthetics",
   "summary": "Vane patch with complementary hooks and rails between adjacent barbs.",
   "search_terms": "interlocking feather vane patch",

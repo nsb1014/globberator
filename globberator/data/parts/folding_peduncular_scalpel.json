@@ -1,6 +1,17 @@
 {
   "id": "folding_peduncular_scalpel",
   "purpose": "A cylindrical body patch with a longitudinal groove and a hinged blade that folds out of it. Pick it over stinger or claws when the blade should lie in a recessed seat and swing out on a hinge.",
+  "spec_card": {
+    "reference_anatomy": "caudal peduncle",
+    "measurement_basis": "The catalog identifies Blue tang (Acanthurus coeruleus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Views show a narrow deployable blade projecting from a compact peduncular mount; bounds 0.0514 x 0.0460 x 0.1070."
+    },
+    "control_invariants": [
+      "Test folded versus extended clearance and hinge axis."
+    ],
+    "modeling_limits": "Opened above the default changes the blade angle only slightly."
+  },
   "category": "aesthetics",
   "summary": "Folding surgeonfish caudal scale with a recessed flank pocket.",
   "search_terms": "folding peduncular scalpel",

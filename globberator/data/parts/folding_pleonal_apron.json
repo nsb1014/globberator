@@ -1,6 +1,17 @@
 {
   "id": "folding_pleonal_apron",
   "purpose": "A broad segmented plate that hinges from beneath the body and wraps the sternum. Pick it over the closest parts carapace, plate or tail_segmented when the plate must fold up from the underside.",
+  "spec_card": {
+    "reference_anatomy": "pleon/abdomen ventral surface",
+    "measurement_basis": "The catalog identifies European green crab (Carcinus maenas) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top/front views show a broad apron-like panel with a curved distal edge; bounds 0.3438 x 0.0704 x 0.4126 give broad coverage with thin depth."
+    },
+    "control_invariants": [
+      "Check fold line at pleon and prevent overlap with legs."
+    ],
+    "modeling_limits": "Open 0 and the default look identical; the plate starts flat beneath the body. The open plate is much taller than the closed one, so it changes the silhouette."
+  },
   "category": "aesthetics",
   "summary": "A broad female crab pleon hinges up beneath the sternum.",
   "search_terms": "folding pleonal apron",

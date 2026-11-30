@@ -1,6 +1,17 @@
 {
   "id": "limb_girdle_skin_fold",
   "purpose": "A shoulder skin patch with a sculpted overhang and a crease along it. Pick it for a flap of skin at the limb girdle; plate and carapace are closest but are hard armor, not skin folds.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "The catalog identifies Greater one-horned rhinoceros (Rhinoceros unicornis) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Long sculpted fold with adjacent crease is visible in side; front/top show patch thickness and paired placement. Measured mesh extents (x,y,z)=[0.1226, 0.718, 0.3411]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "stride has only a small visible effect in these views; the outline and crease shift slightly and the overall shape stays the same."
+  },
   "category": "aesthetics",
   "summary": "Shoulder skin patch with a sculpted overhang and flex crease.",
   "search_terms": "limb girdle skin fold",

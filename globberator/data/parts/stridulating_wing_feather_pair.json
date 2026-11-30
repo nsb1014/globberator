@@ -1,6 +1,17 @@
 {
   "id": "stridulating_wing_feather_pair",
   "purpose": "A pair of modified secondary feathers: one has a ridged shaft, the other a bent pick that rubs across it. Pick it over wing_feathered or tail_feather_fan when the two feathers must touch as a sound-making contact pair.",
+  "spec_card": {
+    "reference_anatomy": "Two secondary feathers with adjacent file and swept scraper surfaces.",
+    "measurement_basis": "The catalog identifies Club-winged manakin (Machaeropterus deliciosus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "top": "Top distinguishes two different feather shapes and a curved connecting element. Side shows a short serrated line along one shaft. Relative contact remains unresolved."
+    },
+    "control_invariants": [
+      "Section the pose at several phase values and measure file-to-scraper separation along the intended sweep."
+    ],
+    "modeling_limits": "phase barely shows in renders (moves the surface at most 3.2% of the part's size). The ridged shaft is too small to read at the smallest size."
+  },
   "category": "aesthetics",
   "summary": "Bent pick and ridged shaft on two neighboring secondaries.",
   "search_terms": "stridulating wing feather pair",

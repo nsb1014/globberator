@@ -1,6 +1,17 @@
 {
   "id": "tail_club",
   "purpose": "Rounded knob with spikes on each side, for a tail tip. Place it at the rear tip (u near 0).",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Tail terminus forms a broad rounded club with a clear taper into the stalk; bounds 0.5604 x 0.2798 x 0.2373."
+    },
+    "control_invariants": [
+      "Check club attachment and collision at tail rotation extremes."
+    ],
+    "modeling_limits": "The summary says knobbed, but the renders show a smooth ball with two spikes and no separate knobs. At spikes 0 the spikes are reduced to small points on each side."
+  },
   "category": "tail",
   "summary": "Rounded bony club with side spikes for the tail tip (ankylosaurus); place at the rear tip (u near 0).",
   "search_terms": "tail club",

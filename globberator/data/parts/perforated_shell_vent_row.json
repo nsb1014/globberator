@@ -1,6 +1,17 @@
 {
   "id": "perforated_shell_vent_row",
   "purpose": "Use for a thin curved shell band with a single row of vent openings. Pick it over shell when the piece is a narrow band carrying a line of holes. Gill_slits and plate are the other close matches.",
+  "spec_card": {
+    "reference_anatomy": "curved thin shell band with a single row of vent openings",
+    "measurement_basis": "The catalog identifies Red abalone (Haliotis rufescens) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side shows a shallow curved band with repeated raised collars; top shows four open through-holes in one straight row. Bounds 0.0360 x 0.0203 x 0.1340."
+    },
+    "control_invariants": [
+      "Surface-fit on body at u=0.5 theta=90; confirm hole interiors remain open at curvature 0.65 and 1.45."
+    ],
+    "modeling_limits": "The raised collars around the openings are not clear at this render size; the holes read as shallow dark ovals. The builder defines six pore loops, but the renders show about four open holes."
+  },
   "category": "aesthetics",
   "summary": "Curved abalone shell band with a row of vent holes.",
   "search_terms": "curved shell band with capped and open raised pores",

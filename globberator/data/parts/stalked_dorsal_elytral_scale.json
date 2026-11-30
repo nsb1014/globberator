@@ -1,6 +1,17 @@
 {
   "id": "stalked_dorsal_elytral_scale",
   "purpose": "A broad, flattened scale raised on a short stalk from the back. Pick it over elytron, imbricated_scale_armor or plate when the cover is one wide scale on a stalk.",
+  "spec_card": {
+    "reference_anatomy": "One broad dorsal scale with an off-surface underside stalk.",
+    "measurement_basis": "The catalog identifies Imbricated scale worm (Harmothoe imbricata) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "side": "Side and front resolve a low domed cover carried on a short stalk. The top shows its broad footprint."
+    },
+    "control_invariants": [
+      "Mount three copies on successive neutral dorsal segments and measure stalk clearance and overlap length across the vault range."
+    ],
+    "modeling_limits": "It is a single scale; repeat it to build an overlapping cover."
+  },
   "category": "aesthetics",
   "summary": "Wide flattened scale mounted eccentrically on a short dorsal stalk.",
   "search_terms": "eccentrically rooted overlapping scale cover",

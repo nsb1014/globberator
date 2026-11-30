@@ -1,6 +1,17 @@
 {
   "id": "vascular_flank_filaments",
   "purpose": "A patch of many small tapered filaments on the flank skin, for a dense skirt of simple filaments. Pick it over tentacle_fringe or paired_branchial_plumes when the feature is a skin patch rather than a fringe or plume.",
+  "spec_card": {
+    "reference_anatomy": "A patch of separately rooted small flanking filaments spread over skin.",
+    "measurement_basis": "The catalog identifies Hairy frog (Trichobatrachus robustus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "top": "Top shows numerous short projections distributed over an oval field. Side and front show their low reach relative to the carrier surface."
+    },
+    "control_invariants": [
+      "Fit to a curved flank and count exposed rooted filaments. Measure reach-to-patch-width across its control range."
+    ],
+    "modeling_limits": "Filament tips are fine and hard to see at the smallest size."
+  },
   "category": "aesthetics",
   "summary": "Tapered outer skin papillae on a curved local flank patch.",
   "search_terms": "vascular flank filaments",

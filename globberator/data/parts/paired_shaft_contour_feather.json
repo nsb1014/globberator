@@ -1,6 +1,17 @@
 {
   "id": "paired_shaft_contour_feather",
   "purpose": "Use for a feather with two shafts that leave one base and carry loose barbs in separate branches. Pick it over wing_feathered, tail_feather_fan or mane when the feather has a paired shaft silhouette. Separation changes how far the two branches split apart.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "The catalog identifies Emu (Dromaius novaehollandiae) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "One calamus splits into two shaft/vane branches with loose barbs; side/top show separation and shared root. Measured mesh extents (x,y,z)=[0.0594, 0.0153, 0.1266]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "Separation changes mainly how far the lower vane pulls away from the upper vane; the overall shape changes little."
+  },
   "category": "aesthetics",
   "summary": "Double-shaft feather with loose individual vane barbs.",
   "search_terms": "paired shaft contour feather",

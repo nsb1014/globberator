@@ -1,6 +1,17 @@
 {
   "id": "plate",
   "purpose": "A single upright armour plate standing from the body surface. Pick it for one raised plate, usually placed in a row along the back.",
+  "spec_card": {
+    "reference_anatomy": "A single generic upright armor plate with a broad seat.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "side": "Side gives a broad tapered profile with a rounded edge. Front and top give a narrow cross section."
+    },
+    "control_invariants": [
+      "Place on a neutral dorsum and measure thickness-to-height and root penetration at both lean extremes."
+    ],
+    "modeling_limits": "At height 3 the plate is a very tall, thin spike. At width 2.5 the plate becomes a broad, slanted face that reads as flat rather than upright."
+  },
   "category": "detail",
   "summary": "Upright armor plate (stegosaurus back plates).",
   "search_terms": "plate",

@@ -1,6 +1,17 @@
 {
   "id": "crest_dorsal",
   "purpose": "A row of tall, rear-swept spines running from the nape along the back. Use it for a continuous dorsal crest of spines.",
+  "spec_card": {
+    "reference_anatomy": "continuous row of rear-swept spines from nape down back",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side view shows a tapered row from tall nape spines toward the tail; top confirms a single dorsal centerline. Bounds x ±0.0128, y -0.0294..0.1457, z -0.5210..0.0065."
+    },
+    "control_invariants": [
+      "Check 60-spine setting for readable separation and no ridge collapse."
+    ],
+    "modeling_limits": "At 60 spines the blades pack so close they read as one fine ridge."
+  },
   "category": "aesthetics",
   "summary": "Row of tall pointed scales from the nape along the back, largest over the neck.",
   "search_terms": "dorsal crest back ridge",

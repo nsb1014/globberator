@@ -1,6 +1,17 @@
 {
   "id": "external_egg_suspension_stalks",
   "purpose": "Twelve short ventral stalks in three staggered rows, each with a cupped end and an optional egg. Pick it over suckers or tentacle_fringe when the body should carry small cupped stalks that hold eggs.",
+  "spec_card": {
+    "reference_anatomy": "external ventral/body surface",
+    "measurement_basis": "The catalog identifies Banjo catfish (Aspredo aspredo) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front/top views show three distinct pendant stalk elements with rounded egg-like ends; compact bounds 0.0560 x 0.0215 x 0.0376."
+    },
+    "control_invariants": [
+      "Confirm stalk count/spacing and that all three remain external after host placement."
+    ],
+    "modeling_limits": "The eggs control is a 0 or 1 switch; there is no intermediate count."
+  },
   "category": "aesthetics",
   "summary": "Staggered ventral cotylephores with cupped ends and optional ova.",
   "search_terms": "external egg suspension stalks",

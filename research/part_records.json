@@ -107,8 +107,2577 @@
   ],
   "phase_a_audit": {
     "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
-    "method": "Blender 4.3.2 default skinned parts inspected alone and in mirrored pairs on the same plain upright trunk. Front, side, top, and three-quarter views. Control sweeps built at minimum, default, and maximum. Two independent visual reviews were checked against the anatomy cards and the baseline geometry.",
+    "method": "Default front, side and top clay renders and mesh bounds cover the active library. Selected parts also have oblique or underside views, neutral-host fixtures or static control sweeps. Entries identify the evidence actually used and give a remaining check when anatomy, proportions, contact or fit is unresolved. Mesh bounds measure the build and do not establish biological ratios. A keep decision recognizes a distinct part in the available views and does not certify mounted contact or reference proportions.",
     "parts": {
+      "paired_labellar_sponge": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.207654, 0.134572, 0.141145]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front and top resolve two broad soft terminal lobes on a shared stalk. Their contact-face grooves are unclear in the available views."
+          }
+        ],
+        "remaining_checks": [
+          "Obliquely inspect the underside of both lobes on a neutral feeding appendage. Trace the grooves and measure their pitch and exposed length."
+        ]
+      },
+      "paired_mobile_mandibular_rami": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.159741, 0.050234, 0.277664]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top view shows two long parallel rami joined by a transverse anterior bridge (154x266 px); side is a shallow jaw arc (266x50 px), and front shows paired ends (154x50 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check independent hinge motion in a jaw host; static render cannot establish mobility."
+        ]
+      },
+      "paired_nectar_trapping_tongue": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.051264, 0.015429, 0.174]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top clearly splits into two long prongs with repeated marginal fringe (88x296 px); side is a thin extended tongue (296x28 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Inspect tip-open extremes close-up; do not infer liquid capture from static geometry."
+        ]
+      },
+      "pelican_expandable_buccal_pouch": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.254063, 0.148621, 0.623126]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front shows an open hanging bowl (116x68 px), side a shallow-to-deep suspended profile (280x68 px), and top a closed oval scoop outline (116x280 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check pouch remains attached across spread/depth extremes."
+        ]
+      },
+      "pinnate_polyp_bearing_leaf": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.052, 0.016513, 0.035249]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front/side show a continuous low leaf carrying 7 distinct upright seats; top shows the leaf edge and seat row (248x168 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check seat count and separation after scaling; no function claim from static form."
+        ]
+      },
+      "postincisor_oral_seal": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.117696, 0.097619, 0.09205]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front has two lip slabs separated by a gape with two paired rectangular incisor blocks; side shows recessed folds behind projecting teeth (160x170 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check lip closure at gape minimum and incisor projection independently."
+        ]
+      },
+      "projectile_tongue_skeleton": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.046, 0.054303, 0.289294]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side shows a long tapered stalk terminating in a broad pad (300x58 px); front/top show pad-over-stalk alignment (50x58 and 50x300 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check retracted reach minimum for storage-section clearance."
+        ]
+      },
+      "racked_baleen_plates": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.347992, 0.199373, 0.634788]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top shows two opposing curved racks with dense medial plate rows (144x262 px); side shows hanging plate curtain (262x84 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Inspect medial fringe spacing at close range and with size extremes."
+        ]
+      },
+      "radial_crushing_tooth_plates": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.055532, 0.032418, 0.047337]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front and side distinguish two facing plates. The available projections leave the radiating ridges across the contact faces unresolved."
+          }
+        ],
+        "remaining_checks": [
+          "Inspect both opposing faces in a close oblique view and measure ridge pitch and clearance at closure on a neutral jaw fixture."
+        ]
+      },
+      "ray_cephalic_lobes": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.206209, 0.183169, 0.615818]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side shows a long tapered ribbon (282x86 px); top shows the broad lobe footprint (96x282 px), while front shows its rolled thickness (96x86 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check roll=1 cup/slit transition and paired placement on a head."
+        ]
+      },
+      "recursive_basket_arm_fork": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.128789, 0.017314, 0.12039]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top exposes a trunk splitting into multiple Y branches with four free ends (226x210 px); front/side are thin profiles (226x32 and 210x32 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check curl extremes for branch self-intersection."
+        ]
+      },
+      "sabellid_radiolar_crown": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.43372, 0.368194, 0.466891]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "front",
+              "side"
+            ],
+            "evidence": "Front and side show a fan of fine branching filaments. Top shows an opening but the split and size difference between the two radiolar lobes remain unclear."
+          }
+        ],
+        "remaining_checks": [
+          "Capture a close view along the crown axis. Trace both insertion rows and measure their radii and angular coverage."
+        ]
+      },
+      "sawfish_toothed_rostrum": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.166, 0.092404, 0.875526]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side shows a long flat blade with continuous small teeth on both edges (302x34 px); top shows the tapered toothed planform (58x302 px), while front is the thin blade edge (58x34 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Verify left/right tooth counts at close range; full-body view cannot count reliably."
+        ]
+      },
+      "seahorse_suction_snout": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.109022, 0.108826, 0.256619]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front shows a clearly inset circular opening within a thick rim (114x114 px); side shows the tapered tubular projection (266x114 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check opening min/max and attachment clearance on a muzzle host."
+        ]
+      },
+      "setal_antennal_capture_scoop": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.045831, 0.243453, 0.183201]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side shows a curved scoop carrying two facing bristle rows (184x244 px); front/top show the narrow paired projection and bristle silhouette."
+          }
+        ],
+        "remaining_checks": [
+          "Inspect smallest size for bristle readability and fold pose for collision."
+        ]
+      },
+      "shared_colonial_cloacal_rim": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.047, 0.00884, 0.045]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top clearly shows one central raised outlet surrounded by nine separate peripheral rims on a flat disc (222x212 px); front/side confirm low disc profile (222x43 and 212x44 px)."
+          }
+        ],
+        "remaining_checks": [
+          "Check all nine rims remain seated and distinct under scale changes."
+        ]
+      },
+      "sheathed_tentacle_with_tentilla": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.059611, 0.026416, 0.157095]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Sheath is a tapered cylindrical envelope with repeated tentilla visible along its length; bounds 0.0596 x 0.0264 x 0.1571."
+          }
+        ],
+        "remaining_checks": [
+          "Attach to a body surface and verify sheath root sinks without hiding tentilla."
+        ]
+      },
+      "square_stop_canine_muzzle": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.182, 0.201924, 0.347576]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Broad squared canine head and short stop read clearly in front/side; bounds 0.1820 x 0.2019 x 0.3476."
+          }
+        ],
+        "remaining_checks": [
+          "Check nose socket alignment and jaw clearance on canine host."
+        ]
+      },
+      "staggered_ascidian_siphon_pair": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.042, 0.025635, 0.052]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Two offset circular siphon openings are distinct and symmetric enough for a paired ascidian feature; bounds 0.0420 x 0.0256 x 0.0520."
+          }
+        ],
+        "remaining_checks": [
+          "Confirm stagger offset remains visible when mounted on a curved body."
+        ]
+      },
+      "stomatopod_hammer_limb": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.128798, 0.320939, 0.257926]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Segmented robust limb terminates in a large hammer-like club; bent profile is readable in all views; bounds 0.1288 x 0.3209 x 0.2579."
+          }
+        ],
+        "remaining_checks": [
+          "Test rotation and grip/socket clearance on a limb host."
+        ]
+      },
+      "swallowing_orbit_plunger": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.102, 0.08836, 0.079869]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Compact bilateral plunger/orbit disk with central relief reads as a swallowing pump element; bounds 0.1020 x 0.0884 x 0.0799."
+          }
+        ],
+        "remaining_checks": [
+          "Check placement concentricity at throat/orbit socket."
+        ]
+      },
+      "tadpole_scraping_oral_disc": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.126, 0.0806, 0.05948]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Thin oval oral disc has a clear toothed/fringed scraping rim; bounds 0.1260 x 0.0806 x 0.0595."
+          }
+        ],
+        "remaining_checks": [
+          "Verify rim remains exposed and does not clip through the host mouth."
+        ]
+      },
+      "tentacle_fringe": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.58036, 0.376734, 0.564196]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Dense fine fringe filaments form a continuous comb with a mounted basal edge; bounds 0.5804 x 0.3767 x 0.5642."
+          }
+        ],
+        "remaining_checks": [
+          "Check filament visibility at intended render scale and attachment orientation."
+        ]
+      },
+      "tongue": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.123162, 0.069748, 0.265602]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Rounded flat tongue pad has a forward tapered/rounded tip and shallow thickness; bounds 0.1232 x 0.0697 x 0.2656."
+          }
+        ],
+        "remaining_checks": [
+          "Exercise extend/fork controls and confirm root stays on mouth floor."
+        ]
+      },
+      "ventral_protrusible_suction_mouth": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.126, 0.106717, 0.078748]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front shows a flared terminal rim. Side shows the protruding curved collar and its continuous transition into the lip."
+          }
+        ],
+        "remaining_checks": [
+          "Mount below a neutral head. Measure rim diameter, clearance and collar projection at neutral and extreme reach."
+        ]
+      },
+      "vertical_fang_chelicera": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.162, 0.264788, 0.294885]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Paired cheliceral base supports long vertical fang points; silhouette and bilateral spacing are clear; bounds 0.1620 x 0.2648 x 0.2949."
+          }
+        ],
+        "remaining_checks": [
+          "Verify fang tips clear the mouth plane through full rotation."
+        ]
+      },
+      "zooid_lophophore_crown": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.318474, 0.218487, 0.318421]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Circular crown of many tentacle rays surrounds a central zooid opening; bounds 0.3185 x 0.2185 x 0.3184."
+          }
+        ],
+        "remaining_checks": [
+          "Check crown ray count/spacing after host scaling."
+        ]
+      },
+      "head_bovine": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.506793, 0.60267, 0.736177]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Bulky bovine head has broad muzzle, nostrils and cheek volume; bounds 0.5068 x 0.6027 x 0.7362."
+          }
+        ],
+        "remaining_checks": [
+          "Check horn socket and neck transition on body host."
+        ]
+      },
+      "horn_antler": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.200033, 0.49176, 0.214817]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Branched antler has a thick root and multiple upward tines; bounds 0.2000 x 0.4918 x 0.2148."
+          }
+        ],
+        "remaining_checks": [
+          "Confirm root socket and tine clearance at horn scale extremes."
+        ]
+      },
+      "horn_curl": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.164592, 0.23399, 0.294926]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Continuous tapered horn curls into a near-loop with visibly decreasing tip thickness; bounds 0.1646 x 0.2340 x 0.2950."
+          }
+        ],
+        "remaining_checks": [
+          "Check curl orientation and root penetration on skull socket."
+        ]
+      },
+      "horn_sweep": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.173106, 0.395986, 0.127003]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front shows a tapered curve. Side shows the narrow rising tip, and top resolves the rounded root."
+          }
+        ],
+        "remaining_checks": [
+          "Measure horn base area and tip offset across its curl and hook controls and check clearance on a neutral dorsal or cranial seat."
+        ]
+      },
+      "horn_tusk": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.090809, 0.285682, 0.127764]
+        },
+        "findings": [
+          {
+            "views": [
+              "side",
+              "front",
+              "top"
+            ],
+            "evidence": "Side shows a curved pointed tusk with a broad root. The profile can overlap horn_sweep in isolation, while the oral insertion spaces differ."
+          }
+        ],
+        "remaining_checks": [
+          "Seat in a neutral jaw and measure root overlap and clearance to the lip and opposing jaw at the curve endpoints."
+        ]
+      },
+      "tail_club": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.560443, 0.279767, 0.237307]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Tail terminus forms a broad rounded club with a clear taper into the stalk; bounds 0.5604 x 0.2798 x 0.2373."
+          }
+        ],
+        "remaining_checks": [
+          "Check club attachment and collision at tail rotation extremes."
+        ]
+      },
+      "tail_tuft": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.262067, 0.19902, 0.324237]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Compact tuft has a central root and multiple rounded lobes/rays visible from top; bounds 0.2621 x 0.1990 x 0.3242."
+          }
+        ],
+        "remaining_checks": [
+          "Verify tuft remains centered at tail tip and rays do not collapse under scale."
+        ]
+      },
+      "barbed_caudal_sting": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.0204, 0.016659, 0.131854]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side view shows a thin longitudinal blade and rounded seat; top shows the blade aligned on the tail. Bounds x ±0.0102, y -0.0089..0.0078, z -0.1090..0.0229."
+          }
+        ],
+        "remaining_checks": [
+          "Verify root remains seated when u is moved along a tapered tail."
+        ]
+      },
+      "barrel_osculum_funnel": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.290798, 0.105741, 0.269776]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top/front views expose a broad uneven rim and open center; side view shows the thick collar wall. Bounds x -0.1406..0.1502, y -0.0890..0.0167, z -0.1318..0.1379."
+          }
+        ],
+        "remaining_checks": [
+          "Check bore extremes for visible cavity without wall inversion."
+        ]
+      },
+      "bill_supported_hollow_casque": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.134386, 0.144094, 0.261706]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front and side show a raised roof with an underside arch. The builder has separate inner and outer roof surfaces, supporting an open underside."
+          }
+        ],
+        "remaining_checks": [
+          "Seat on a neutral bill. Measure rim overlap and minimum clearance inside the cavity across the height and length limits."
+        ]
+      },
+      "carapace": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.481858, 0.138822, 0.324964]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top view is a broad symmetric shield with five scalloped front teeth; side shows a shallow dome and full dorsal cover. Bounds x ±0.2409, y -0.0419..0.0970, z -0.1718..0.1532."
+          }
+        ],
+        "remaining_checks": [
+          "Check size 3 against body width and core penetration."
+        ]
+      },
+      "ceratal_field": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.058, 0.042558, 0.098]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top/side views show two staggered rows of individually separated tapered papillae on one patch, not a continuous fringe. Bounds x ±0.0290, y -0.0120..0.0306, z -0.0490..0.0490."
+          }
+        ],
+        "remaining_checks": [
+          "Check splay 1.28 for papillae clearing the host surface."
+        ]
+      },
+      "cervical_rib_hood": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.155371, 0.29, 0.053141]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front view shows one continuous symmetric hood; side confirms tapered collar height rather than separate frill blades. Bounds x ±0.0777, y -0.1250..0.1650, z -0.0264..0.0267."
+          }
+        ],
+        "remaining_checks": [
+          "Check spread minimum remains open at the top and does not collapse into neck."
+        ]
+      },
+      "chicken_paired_wattles": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.049585, 0.092484, 0.053478]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front view clearly shows two separate smooth lobes and a full central cleft; side shows pendant drop. Bounds x ±0.0248, y -0.0788..0.0137, z -0.0115..0.0419."
+          }
+        ],
+        "remaining_checks": [
+          "Check max splay keeps both jaw seats attached."
+        ]
+      },
+      "chicken_single_comb": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.012843, 0.080268, 0.13469]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front/top views show a single five-lobed blade on the cranial midline; side shows free posterior end and raised points. Bounds x -0.0062..0.0067, y -0.0182..0.0620, z -0.0748..0.0599."
+          }
+        ],
+        "remaining_checks": [
+          "Check cant extrema for head-centering and no skull penetration."
+        ]
+      },
+      "chiton_valved_dorsum": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.54, 0.16, 1.01472]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top/side views show a longitudinal sequence of overlapping hard valves with peripheral girdle; curl 0 remains a straight row. Bounds x ±0.2700, y 0.0150..0.1750, z -0.5096..0.5052."
+          }
+        ],
+        "remaining_checks": [
+          "Check maximum curl for valve self-intersection."
+        ]
+      },
+      "closing_ventral_brood_folds": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.041, 0.01895, 0.168]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "Top shows two long opposed lips separated by a nearly closed seam. Side shows a shallow profile."
+          }
+        ],
+        "remaining_checks": [
+          "Open across the available control range and measure seam continuity, opening width and pocket depth on a neutral abdomen."
+        ]
+      },
+      "contractile_defense_skirt": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.263151, 0.12576, 0.329578]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top shows four fixed rows of spines; side/front show a continuous lower rim tucked under the dome. Bounds x -0.1313..0.1319, y -0.0608..0.0650, z -0.1685..0.1610."
+          }
+        ],
+        "remaining_checks": [
+          "Compare close 0 versus 1 for monotonic inward lower-rim motion."
+        ]
+      },
+      "covert_train_elevation": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [2.166601, 1.285534, 0.2996]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side view separates the elevated upper feather fan from the lower support plane; top shows a broad symmetric train. Bounds x -1.0818..1.0848, y -0.0176..1.2679, z -0.1945..0.1051."
+          }
+        ],
+        "remaining_checks": [
+          "Check elevation 0 for support-tier separation when fan lies flat."
+        ]
+      },
+      "crest_dorsal": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.025615, 0.17517, 0.527557]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side view shows a tapered row from tall nape spines toward the tail; top confirms a single dorsal centerline. Bounds x ±0.0128, y -0.0294..0.1457, z -0.5210..0.0065."
+          }
+        ],
+        "remaining_checks": [
+          "Check 60-spine setting for readable separation and no ridge collapse."
+        ]
+      },
+      "deployable_feather_crown": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.078178, 0.163059, 0.111598]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side view shows overlapping swept-back feathers at the default deployed state; front/top show paired symmetric roots and curved fan. Bounds x ±0.0391, y -0.0072..0.1558, z -0.0773..0.0343."
+          }
+        ],
+        "remaining_checks": [
+          "Compare deploy 0 and 1 for clearance from skull and preserved overlap."
+        ]
+      },
+      "deployable_water_carrying_feather": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.02562, 0.004595, 0.022372]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top/front views show distinct open rods/barbs rather than a solid vane; side shows raised fringe at wet 0.72. Bounds x ±0.0128, y -0.0011..0.0035, z -0.0027..0.0197."
+          }
+        ],
+        "remaining_checks": [
+          "Compare wet 0 versus 1 for visible loop-to-upright barbule change."
+        ]
+      },
+      "dewlap": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.048369, 0.218266, 0.334961]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front/side views show one broad continuous throat flap with a low hanging edge; top confirms a centered neck seat, distinct from paired wattles. Bounds x -0.0242..0.0241, y -0.2209..-0.0027, z -0.3367..-0.0018."
+          }
+        ],
+        "remaining_checks": [
+          "Check depth 2 for blade-like overextension and host intersection."
+        ]
+      },
+      "dorsal_brood_cell_patch": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.077206, 0.01977, 0.097369]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top view is an oval low patch with a regular field of recessed/raised-rim cells; bounds 0.0772 x 0.0198 x 0.0974, confirming a thin surface part."
+          }
+        ],
+        "remaining_checks": [
+          "Verify patch remains centered at theta=90 and does not float at scale 1.35."
+        ]
+      },
+      "dragon_cheek_frill": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.194, 0.194, 0.030956]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front view shows a broad three-lobed frill silhouette on a narrow basal stem; bounds 0.194 x 0.194 x 0.031, with low thickness appropriate to a cheek frill."
+          }
+        ],
+        "remaining_checks": [
+          "Check cheek attachment and bilateral mirroring on a head host."
+        ]
+      },
+      "eversible_forked_osmeterium": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.142401, 0.228126, 0.068358]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front view clearly branches into two tapered arms from one stalk; side view shows tapered eversible profile; bounds 0.1424 x 0.2281 x 0.0684."
+          }
+        ],
+        "remaining_checks": [
+          "Test retracted/extended pose and ensure fork clears the muzzle."
+        ]
+      },
+      "expandable_trunk_envelope": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.193962, 0.1338, 0.284]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Views show a symmetric enclosed envelope/pouch, broad in cross-section and tapering at its opening; bounds 0.194 x 0.1338 x 0.284, supporting expandable volume."
+          }
+        ],
+        "remaining_checks": [
+          "Check host intersection at minimum and maximum expansion controls."
+        ]
+      },
+      "external_egg_suspension_stalks": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.05603, 0.021503, 0.03763]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front/top views show three distinct pendant stalk elements with rounded egg-like ends; compact bounds 0.0560 x 0.0215 x 0.0376."
+          }
+        ],
+        "remaining_checks": [
+          "Confirm stalk count/spacing and that all three remain external after host placement."
+        ]
+      },
+      "five_row_bossed_scutes": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.106612, 0.089689, 0.107681]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top view visibly contains five longitudinal rows (4x3-ish repeated bosses); bounds 0.1066 x 0.0897 x 0.1077 show a compact armor patch."
+          }
+        ],
+        "remaining_checks": [
+          "Count exactly five rows after deformation and test dorsal curvature."
+        ]
+      },
+      "flank_spike_fringe": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.023105, 0.015682, 0.161867]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side/top silhouettes show a continuous narrow strip carrying repeated triangular spikes; long axis 0.1619 with only 0.0231 and 0.0157 transverse thickness."
+          }
+        ],
+        "remaining_checks": [
+          "Verify spikes face outward and fringe follows flank without sinking into body."
+        ]
+      },
+      "flattened_leaf_tail": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.04571, 0.008769, 0.100573]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top view is a broad pointed leaf/diamond, while side view is very thin; bounds 0.1257 x 0.0088 x 0.1006 establish flattened planform."
+          }
+        ],
+        "remaining_checks": [
+          "Check tail-axis alignment and transition into the peduncle."
+        ]
+      },
+      "folding_peduncular_scalpel": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.051447, 0.046, 0.107]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Views show a narrow deployable blade projecting from a compact peduncular mount; bounds 0.0514 x 0.0460 x 0.1070."
+          }
+        ],
+        "remaining_checks": [
+          "Test folded versus extended clearance and hinge axis."
+        ]
+      },
+      "folding_pleonal_apron": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.343781, 0.070396, 0.412618]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top/front views show a broad apron-like panel with a curved distal edge; bounds 0.3438 x 0.0704 x 0.4126 give broad coverage with thin depth."
+          }
+        ],
+        "remaining_checks": [
+          "Check fold line at pleon and prevent overlap with legs."
+        ]
+      },
+      "foot_carried_shell_operculum": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.038251, 0.016762, 0.047246]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top view is a circular operculum disc and side view shows a small underside carrying foot tab; bounds 0.0383 x 0.0168 x 0.0472."
+          }
+        ],
+        "remaining_checks": [
+          "Confirm disc sits on the foot rather than the shell body."
+        ]
+      },
+      "fused_polygonal_trunk_armor": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.0659, 0.083798, 0.104]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Surface is a contiguous armored shell with visibly polygonal panel segmentation; bounds 0.0659 x 0.0838 x 0.1040."
+          }
+        ],
+        "remaining_checks": [
+          "Check polygon seams remain fused (no gaps) when wrapped around trunk."
+        ]
+      },
+      "hinged_bivalve_valves": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.107, 0.04477, 0.098072]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Two opposing shell valves are visibly separated by a hinge/gap in front and side views; bounds 0.1070 x 0.0448 x 0.0981."
+          }
+        ],
+        "remaining_checks": [
+          "Open/close the hinge and verify valve edges meet without interpenetration."
+        ]
+      },
+      "hinged_plastral_lobe": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.13288, 0.021418, 0.082087]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Views show a broad rounded lobe with a straight hinge-side edge and thin plate profile; bounds 0.1329 x 0.0214 x 0.0821."
+          }
+        ],
+        "remaining_checks": [
+          "Test hinge rotation and shell closure clearance."
+        ]
+      },
+      "hollow_quill_rattle": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.037093, 0.0349, 0.074729]
+        },
+        "findings": [
+          {
+            "views": [
+              "side",
+              "top"
+            ],
+            "evidence": "Side and top show separate flared quills on a shared tail patch. The mesh profile in globberator/parts/regional/vertebrates.py turns inward at each lip and continues as a narrower inner wall, confirming recessed bell tips despite their poor visibility from these angles."
+          }
+        ],
+        "remaining_checks": [
+          "Render an end-on oblique close-up at default and maximum spread. Count visible cups and measure inner depth and rim diameter."
+        ]
+      },
+      "imbricated_scale_armor": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.487535, 0.228045, 0.959]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Views clearly show overlapping rows of individual teardrop scales covering a broad panel; bounds 0.4875 x 0.2280 x 0.9590 establish dense surface coverage."
+          }
+        ],
+        "remaining_checks": [
+          "Verify scale normals/overlap direction after body wrap."
+        ]
+      },
+      "interlocking_caudal_rattle": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.018733, 0.011403, 0.058706]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side and top show a sequence of tapering repeating segments. Front resolves a proximal opening, and the builder carries inner wall loops through each segment and caps the visible terminal tip."
+          }
+        ],
+        "remaining_checks": [
+          "Seat the proximal end on a neutral tail. Measure overlap and interior clearance between neighboring segments across the count range. The current control changes count."
+        ]
+      },
+      "interlocking_dorsal_spines": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.045988, 0.089864, 0.132]
+        },
+        "findings": [
+          {
+            "views": [
+              "side",
+              "top",
+              "front"
+            ],
+            "evidence": "Side shows two unequal spines and a shared trough. The available pose leaves their locked contact and fully lowered seating unresolved."
+          }
+        ],
+        "remaining_checks": [
+          "Across the raise and release limits, measure the spine-to-trough clearance and the overlap of the upright lock."
+        ]
+      },
+      "interlocking_feather_vane_patch": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.012863, 0.002602, 0.040689]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Tiny opposed barb rows form a closed hooked seam/loop in front; side and top retain thin paired rails. Measured mesh extents (x,y,z)=[0.0129, 0.0026, 0.0407]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "kneecap": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.11627, 0.057763, 0.127693]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front is a single rounded oval dome; side shows forward projection over a limb-facing base, top is symmetric across limb. Measured mesh extents (x,y,z)=[0.1163, 0.0578, 0.1277]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "lateral_abdominal_display_flaps": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.47, 0.298218, 0.139704]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Three-lobed plate with bilateral broad lateral flaps is clear front; side/top show raised central plate and spread fan. Measured mesh extents (x,y,z)=[0.47, 0.2982, 0.1397]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "limb_girdle_skin_fold": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.122583, 0.717996, 0.341146]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Long sculpted fold with adjacent crease is visible in side; front/top show patch thickness and paired placement. Measured mesh extents (x,y,z)=[0.1226, 0.718, 0.3411]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "modified_anal_ray_gonopodium": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.006155, 0.048771, 0.092935]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Narrow three-ray bundle with basal hinge and terminal detail; side exposes swing angle, top separates rods. Measured mesh extents (x,y,z)=[0.0062, 0.0488, 0.0929]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "mussel_mantle_lure": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.008927, 0.015525, 0.034973]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Broad mantle flap terminates in a narrow forked streamer; side/top show deployed flap-to-streamer continuity. Measured mesh extents (x,y,z)=[0.0089, 0.0155, 0.035]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "nautilus_coiled_shell": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.108, 0.191937, 0.159373]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side view clearly gives continuous coiled shell ring/open center; front/top show shell thickness and aperture orientation. Measured mesh extents (x,y,z)=[0.108, 0.1919, 0.1594]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "nautilus_protective_hood": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.09053, 0.069954, 0.08404]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front and top show a flat oval with a central crease. The aperture seating and two-lobed shape require a neutral shell and low-deployment render."
+          }
+        ],
+        "remaining_checks": [
+          "Mount over a neutral shell aperture. Measure the uncovered aperture area and crease depth at low and high deployment."
+        ]
+      },
+      "open_ended_tusk_shell": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.031272, 0.016685, 0.103665]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side and top show a narrow curved taper. The shell builder uses reversed inner rings of smaller radius to leave a continuous bore between the two end rims."
+          }
+        ],
+        "remaining_checks": [
+          "Measure the bore and wall thickness at both ends and verify both openings remain clear at the curvature limits."
+        ]
+      },
+      "overhanging_pronotal_crown": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.227688, 0.238537, 0.36364]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front resolves four rounded terminals supported on narrow branches. Side shows the distinct long trailing spine."
+          }
+        ],
+        "remaining_checks": [
+          "Measure the trailing spine and globe spread relative to root length. On a neutral pronotum, confirm branch clearance above the head."
+        ]
+      },
+      "paired_branchial_plumes": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.058492, 0.06622, 0.068684]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Each bank has three branched feathered rami with trailing filaments; side/top show projection from body mount. Measured mesh extents (x,y,z)=[0.0585, 0.0662, 0.0687]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "paired_cervical_display_sacs": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.23784, 0.13678, 0.076579]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Two matching domed sacs with center divider/opening are visible front; side/top verify paired volume. Measured mesh extents (x,y,z)=[0.2378, 0.1368, 0.0766]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "paired_shaft_contour_feather": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.059406, 0.015342, 0.1266]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "One calamus splits into two shaft/vane branches with loose barbs; side/top show separation and shared root. Measured mesh extents (x,y,z)=[0.0594, 0.0153, 0.1266]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "paired_shell_aperture_valves": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.289983, 0.110151, 0.395978]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "front",
+              "side"
+            ],
+            "evidence": "Top distinguishes two mirrored sets of thin plates meeting at a central seam. Front resolves separate plate edges."
+          }
+        ],
+        "remaining_checks": [
+          "Mount around a neutral aperture. Measure uncovered opening area at open limits and the closest approach between mirrored plate edges."
+        ]
+      },
+      "paired_to_single_caudal_scute_crest": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.0905, 0.038914, 0.241317]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Distinct scute rows transition from paired lateral ranks to centered median row; top/side show axial progression. Measured mesh extents (x,y,z)=[0.0905, 0.0389, 0.2413]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "pedicled_ribbed_denticle_field": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.0902, 0.011529, 0.075337]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Regular field of individually stalked, ribbed crowns with host gaps; top/side reveal repeated raised denticles. Measured mesh extents (x,y,z)=[0.0902, 0.0115, 0.0753]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+          }
+        ],
+        "remaining_checks": [
+          "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+        ]
+      },
+      "pelvic_shield_spine_pair": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.066401, 0.041121, 0.10071]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top view shows one shield and two symmetric serrated spines; side shows edge seating and clearance. Bounds 0.0664 x 0.0411 x 0.1007; paired spine tips remain distinct."
+          }
+        ],
+        "remaining_checks": [
+          "Fit on a body at u=0.55, theta=-90; verify both hinges clear the ventral surface through spread 0..1."
+        ]
+      },
+      "perforated_shell_vent_row": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.036, 0.020279, 0.134]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side shows a shallow curved band with repeated raised collars; top shows four open through-holes in one straight row. Bounds 0.0360 x 0.0203 x 0.1340."
+          }
+        ],
+        "remaining_checks": [
+          "Surface-fit on body at u=0.5 theta=90; confirm hole interiors remain open at curvature 0.65 and 1.45."
+        ]
+      },
+      "perianal_tooth_ring": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.032102, 0.029281, 0.014835]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front/top clearly show five discrete low tooth plates and a circular aperture; side shows rigid teeth rising from soft rim. Bounds 0.0321 x 0.0293 x 0.0148."
+          }
+        ],
+        "remaining_checks": [
+          "Fit at posterior body surface; verify aperture stays unobstructed as opening varies 0..1."
+        ]
+      },
+      "posterior_burrow_plug": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.336144, 0.293401, 0.231402]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "All views show a continuous rounded shield; side/bottom silhouette has a tucked rear underside rather than a flat plate. Bounds 0.3361 x 0.2934 x 0.2314."
+          }
+        ],
+        "remaining_checks": [
+          "Fit at u=0.08 theta=90 on hindquarters; check lower edge does not intersect flexed hindlimbs at tuck 0 and 1."
+        ]
+      },
+      "pressure_erectile_dermal_spine_field": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.223207, 0.059078, 0.189545]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front/side show a dense row of embedded triangular spines; top shows distributed diagonal bases across a skin patch. Bounds 0.2232 x 0.0591 x 0.1895."
+          }
+        ],
+        "remaining_checks": [
+          "Surface-fit at u=0.48 theta=90; compare inflation 0 versus 1 for embedded bases and no host penetration."
+        ]
+      },
+      "raised_trunk_annuli": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.033869, 0.023838, 0.154968]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side/top show a continuous hollow tube with repeated shallow ring valleys and no separate plates; bounds 0.0339 x 0.0238 x 0.1550."
+          }
+        ],
+        "remaining_checks": [
+          "Fit to body and bend from -1 to 1; verify open end and ring spacing remain continuous."
+        ]
+      },
+      "ray_fan_with_ventral_sword": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.004045, 0.08636, 0.144]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side/top show rounded fan rays merging into a single long lower sword; front confirms thin sword profile. Bounds 0.0040 x 0.0864 x 0.1440, sword extends below fan."
+          }
+        ],
+        "remaining_checks": [
+          "Fit at u=0.02 theta=0; check sword remains a single bundle while spread changes fan width."
+        ]
+      },
+      "rhinoceros_beetle_opposed_horns": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.115811, 0.247654, 0.539311]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side shows horns facing across a visible gap with lower inner teeth; front/top show separate roots. Bounds 0.1158 x 0.2477 x 0.5393."
+          }
+        ],
+        "remaining_checks": [
+          "Fit on head at u=0.89 theta=-90; articulate head hinge and confirm tip closure does not self-intersect."
+        ]
+      },
+      "rolling_overlap_tergite_row": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.353799, 0.276411, 0.347786]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "Three separate overlapping arches are visible from above. Front exposes their common open vault without the terminal shields visible on rolling_trunk_band_armor."
+          }
+        ],
+        "remaining_checks": [
+          "Mount on a neutral jointed trunk. Measure overlap across the curl range and verify the three arches remain seated."
+        ]
+      },
+      "rolling_trunk_band_armor": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.311498, 0.190851, 0.537191]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "Top shows distinct end shields connected by overlapping mid-trunk bands. Side shows a curved shell with a lower opening. The end shields distinguish it from the three-arch tergite row."
+          }
+        ],
+        "remaining_checks": [
+          "Measure the ventral gap at both curl endpoints and inspect overlap with each end shield on an unadorned neutral trunk."
+        ]
+      },
+      "seahorse_coronet": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.102, 0.190816, 0.127983]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "The mesh shows a smooth blunt column above a rounded base. Its size and angle relative to an actual skull roof remain unresolved."
+          }
+        ],
+        "remaining_checks": [
+          "Choose a species exemplar and measure crown height and fore–aft seat length relative to head length. Compare those landmarks on a neutral head."
+        ]
+      },
+      "sediment_lunule_test_sector": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.08, 0.012598, 0.096]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top unambiguously shows one full-depth elongated window with radial surface ridges; front/side show thin rigid plate. Bounds 0.0800 x 0.0126 x 0.0960."
+          }
+        ],
+        "remaining_checks": [
+          "Surface-fit at u=0.5 theta=90; verify window remains through-hole as width changes 0.72..1.28."
+        ]
+      },
+      "segmented_caudad_clasper": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.055109, 0.01604, 0.146629]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side shows elongated shaft from a distinct seat; front/top show terminal fold separated at its tip. Bounds 0.0551 x 0.0160 x 0.1466."
+          }
+        ],
+        "remaining_checks": [
+          "Fit as paired surface parts at u=0.46 theta=-68; verify shaft and terminal-fold hinges clear through release 0..1."
+        ]
+      },
+      "septate_coral_polyp_cup": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.04775, 0.028434, 0.043409]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front/side show flared ribbed cup and narrow basal foot; top clearly resolves many inward radial septa. Bounds 0.0478 x 0.0284 x 0.0434."
+          }
+        ],
+        "remaining_checks": [
+          "Fit on surface at u=0.5 theta=90; measure septal tip radius at controls 0.68 and 1.18 (control is subtle in side views)."
+        ]
+      },
+      "serrated_primary_leading_edge": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.039767, 0.005191, 0.027718]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Top shows one vane and a countable comb of 16 discrete teeth; side shows teeth rising from edge rather than slots between feathers. Bounds 0.0398 x 0.0052 x 0.0277."
+          }
+        ],
+        "remaining_checks": [
+          "Fit as paired limb surface parts; bend host and verify all tooth roots stay embedded at incline 0.4..1.25."
+        ]
+      },
+      "spiny_tail_whorls": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.067863, 0.060474, 0.16]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Side/top show seven repeated rigid whorls on a tapering open tail; front shows radial spine silhouette and clear inter-ring gaps. Bounds 0.0679 x 0.0605 x 0.1600."
+          }
+        ],
+        "remaining_checks": [
+          "Fit at u=0.04 theta=90; verify ring count changes in whole steps 4..10 and underside/inter-ring bends stay open."
+        ]
+      },
+      "stalked_camouflage_blades": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.042128, 0.142024, 0.19233]
+        },
+        "findings": [
+          {
+            "views": [
+              "side",
+              "top",
+              "front"
+            ],
+            "evidence": "Side separates the blades into individual tapered leaves and shows their narrow supporting stalks. The front overlaps several of them."
+          }
+        ],
+        "remaining_checks": [
+          "On a curved flank fixture, count the five separate attachments and measure minimum edge clearance between neighboring blades at both flow limits."
+        ]
+      },
+      "stalked_dorsal_elytral_scale": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.053228, 0.021846, 0.056068]
+        },
+        "findings": [
+          {
+            "views": [
+              "side",
+              "front",
+              "top"
+            ],
+            "evidence": "Side and front resolve a low domed cover carried on a short stalk. The top shows its broad footprint."
+          }
+        ],
+        "remaining_checks": [
+          "Mount three copies on successive neutral dorsal segments and measure stalk clearance and overlap length across the vault range."
+        ]
+      },
+      "stalked_tube_operculum": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.011924, 0.022919, 0.011924]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front shows the bent stalk and expanded stopper. Top resolves the circular rim and its radial teeth."
+          }
+        ],
+        "remaining_checks": [
+          "Use a neutral tube to compare stopper and tube-mouth diameters and measure closed-seat coverage across extension and rim limits."
+        ]
+      },
+      "stridulating_wing_feather_pair": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.037306, 0.011653, 0.079258]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "Top distinguishes two different feather shapes and a curved connecting element. Side shows a short serrated line along one shaft. Relative contact remains unresolved."
+          }
+        ],
+        "remaining_checks": [
+          "Section the pose at several phase values and measure file-to-scraper separation along the intended sweep."
+        ]
+      },
+      "supraorbital_ridge": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.449642, 0.122896, 0.091566]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "top",
+              "side"
+            ],
+            "evidence": "Front and top show two raised arches joined at the center. Side shows the curved overhang and depth."
+          }
+        ],
+        "remaining_checks": [
+          "On a neutral head with two camera eyes, measure the overlap above each upper lid and check aperture clearance at both split limits."
+        ]
+      },
+      "tarsal_spur_socket": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.044854, 0.091366, 0.039146]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front and side separate the pointed lateral spur from the long cylinder. Top shows it projecting outward from the central shaft."
+          }
+        ],
+        "remaining_checks": [
+          "On a neutral bird leg, measure spur insertion as a fraction of tarsal length and its clearance to the forward toes at available lengths."
+        ]
+      },
+      "unicorn_spiral_horn": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.070958, 0.272, 0.076307]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front and side show steady taper and an unbroken spiral ridge. Top shows the turns shrinking toward the tip."
+          }
+        ],
+        "remaining_checks": [
+          "Count complete turns and measure relief height relative to root diameter at both relief limits."
+        ]
+      },
+      "vascular_flank_filaments": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.062, 0.019911, 0.101256]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "Top shows numerous short projections distributed over an oval field. Side and front show their low reach relative to the carrier surface."
+          }
+        ],
+        "remaining_checks": [
+          "Fit to a curved flank and count exposed rooted filaments. Measure reach-to-patch-width across its control range."
+        ]
+      },
+      "ventral_brooding_drape": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.276394, 0.173934, 0.16684]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "The part is a broad smooth flap with a thin inclined side profile. The standalone geometry leaves the three-sided floor junction unresolved."
+          }
+        ],
+        "remaining_checks": [
+          "On a neutral parent with a foot-supported brood proxy, measure overhang coverage and gaps along the two side margins at both cover limits."
+        ]
+      },
+      "ventral_pouch_opening": {
+        "disposition": "defer",
+        "phases": [
+          "D"
+        ],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The views leave a defining feature or mounted fit unresolved.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.156836, 0.062102, 0.209683]
+        },
+        "findings": [
+          {
+            "views": [
+              "side",
+              "top",
+              "front"
+            ],
+            "evidence": "Side shows a shallow raised lip and a dependent underside volume. Top is a continuous oval in the default view, leaving the entrance and blind cavity unresolved."
+          }
+        ],
+        "remaining_checks": [
+          "Inspect an underside oblique cutaway at default and maximum opening. Confirm a connected blind cavity and measure the entrance area."
+        ]
+      },
+      "vocal_sac": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.246566, 0.339839, 0.070335]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front shows radiating folds in a tapered pouch attached at its narrow end. Side shows it lies thin at rest."
+          }
+        ],
+        "remaining_checks": [
+          "Mount under a neutral jaw and measure projected area and pleat depth across the inflate range while checking the throat seat."
+        ]
+      },
+      "bulge": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.318206, 0.287246, 0.377534]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "All views show a smooth low-ended oval mass. Its proportions are set by the three size controls and taper."
+          }
+        ],
+        "remaining_checks": [
+          "Fit on a neutral rounded surface and measure visible rise and seat overlap as the three size controls vary independently."
+        ]
+      },
+      "frill": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.628582, 0.324396, 0.147285]
+        },
+        "findings": [
+          {
+            "views": [
+              "front",
+              "side",
+              "top"
+            ],
+            "evidence": "Front exposes the broad fan and scalloped outline. Side and top show the thin plate profile."
+          }
+        ],
+        "remaining_checks": [
+          "Place behind a neutral head and measure fan breadth-to-thickness and root clearance across the tilt range."
+        ]
+      },
+      "mane": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.507837, 0.147613, 0.420442]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "Top distinguishes tapered separated tips and overlapping roots. Side shows the clumps layering in one direction."
+          }
+        ],
+        "remaining_checks": [
+          "Attach along a neutral neck and count readable tips at both spread extremes. Check root overlap and lateral clearance."
+        ]
+      },
+      "plate": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [0.0855, 0.29691, 0.239984]
+        },
+        "findings": [
+          {
+            "views": [
+              "side",
+              "front",
+              "top"
+            ],
+            "evidence": "Side gives a broad tapered profile with a rounded edge. Front and top give a narrow cross section."
+          }
+        ],
+        "remaining_checks": [
+          "Place on a neutral dorsum and measure thickness-to-height and root penetration at both lean extremes."
+        ]
+      },
+      "shell": {
+        "disposition": "keep",
+        "phases": [],
+        "baseline_revision": "cfeea66d298fe6b4fc1388f85654f908f5dd08b6",
+        "reason": "The default views support keeping the part's distinct anatomy.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [1.017548, 0.598738, 1.21314]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "front"
+            ],
+            "evidence": "Top resolves the broad rim and shallow central division. Side and front show a low dome and continuous flared rim."
+          }
+        ],
+        "remaining_checks": [
+          "Measure dome height relative to rim width and inspect rim seating on a neutral body across shell size controls."
+        ]
+      },
       "ophiuroid_jointed_arm": {
         "disposition": "keep",
         "phases": [],

@@ -1,6 +1,17 @@
 {
   "id": "sediment_lunule_test_sector",
   "purpose": "A flat, rigid ring-shaped plate with one elongated central window and radial ridges on its top. Pick it over the listed parts when a flat rigid plate with a single open window is needed.",
+  "spec_card": {
+    "reference_anatomy": "flat rigid test sector with one elongated open lunule",
+    "measurement_basis": "The catalog identifies Five-slotted sand dollar (Mellita quinquiesperforata) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top unambiguously shows one full-depth elongated window with radial surface ridges; front/side show thin rigid plate. Bounds 0.0800 x 0.0126 x 0.0960."
+    },
+    "control_invariants": [
+      "Surface-fit at u=0.5 theta=90; verify window remains through-hole as width changes 0.72..1.28."
+    ],
+    "modeling_limits": "The plate is thin compared with its outline, so it reads as a flat sheet from the front."
+  },
   "category": "aesthetics",
   "summary": "A flattened rigid sand dollar test sector around one fully open lunule.",
   "search_terms": "elongate aperture with unequal face contours through a rigid test plate",

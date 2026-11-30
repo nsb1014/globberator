@@ -1,6 +1,17 @@
 {
   "id": "overhanging_pronotal_crown",
   "purpose": "A rigid, branched crown with four stalked globes and one long trailing spine. Pick it over carapace, crest_dorsal or frill when the dorsal display is a branched stalk with separate globes.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "The catalog identifies Brazilian treehopper (Bocydium globulare) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front resolves four rounded terminals supported on narrow branches. Side shows the distinct long trailing spine."
+    },
+    "control_invariants": [
+      "Measure the trailing spine and globe spread relative to root length. On a neutral pronotum, confirm branch clearance above the head."
+    ],
+    "modeling_limits": "size is the only control; the crown's branching shape is fixed."
+  },
   "category": "aesthetics",
   "summary": "A treehopper pronotal crown holds four stalked globes and a free trailing spine.",
   "search_terms": "overhanging pronotal crown",

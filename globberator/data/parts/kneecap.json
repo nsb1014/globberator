@@ -1,6 +1,17 @@
 {
   "id": "kneecap",
   "purpose": "A rounded kneecap for the front of a knee or elbow. Add it with add_part on the limb (on: the limb uid) just below the joint, so it rides with the lower segment and stays over the bending joint.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front is a single rounded oval dome; side shows forward projection over a limb-facing base, top is symmetric across limb. Measured mesh extents (x,y,z)=[0.1163, 0.0578, 0.1277]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "Mount it on the lower segment just past the joint: u slightly above the joint's fraction of the limb (about .56 on leg_plantigrade), theta 90 on a near-vertical leg. Its size is not tied to the limb; set scale to match the limb's width at the joint. It is rigid and follows one bone, so on very deep bends it slides down the front of the joint rather than wrapping around it."
+  },
   "category": "aesthetics",
   "summary": "Rounded kneecap that covers the front of a knee or elbow; mount it on the limb just below the joint.",
   "search_terms": "kneecap",

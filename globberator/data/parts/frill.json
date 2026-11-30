@@ -1,6 +1,17 @@
 {
   "id": "frill",
   "purpose": "A flat, fan-shaped frill that stands out behind the head or neck for display. Use it for a broad shield-like plate on the body.",
+  "spec_card": {
+    "reference_anatomy": "A generic flat broad display fan with a shallow scalloped outer edge.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "front": "Front exposes the broad fan and scalloped outline. Side and top show the thin plate profile."
+    },
+    "control_invariants": [
+      "Place behind a neutral head and measure fan breadth-to-thickness and root clearance across the tilt range."
+    ],
+    "modeling_limits": "The frill is one solid sheet with a scalloped top edge; separate ribs or bony ridges are not visible. The frill has no thickness at its rim beyond a thin edge, so it reads as a plate, not a volume."
+  },
   "category": "detail",
   "summary": "Fan-shaped neck frill or bony shield behind the head (triceratops, frilled lizard).",
   "search_terms": "frill",

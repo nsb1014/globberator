@@ -1,6 +1,17 @@
 {
   "id": "dragon_cheek_frill",
   "purpose": "A compact cheek membrane with raised radiating ridges and scalloped edges, on a narrow root. Pick it over frill for a small, mirrored cheek web.",
+  "spec_card": {
+    "reference_anatomy": "cheek/head side",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "front": "Front view shows a broad three-lobed frill silhouette on a narrow basal stem; bounds 0.194 x 0.194 x 0.031, with low thickness appropriate to a cheek frill."
+    },
+    "control_invariants": [
+      "Check cheek attachment and bilateral mirroring on a head host."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+  },
   "category": "aesthetics",
   "summary": "One small swept cheek membrane with radial relief and a single fleshy root.",
   "search_terms": "dragon cheek frill",

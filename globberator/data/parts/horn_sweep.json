@@ -1,6 +1,17 @@
 {
   "id": "horn_sweep",
   "purpose": "A single tapered horn on the body surface. Pick it when the horn needs an adjustable angle, curl and tip hook. It has no branches and no ridges.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows a tapered curve. Side shows the narrow rising tip, and top resolves the rounded root."
+    },
+    "control_invariants": [
+      "Measure horn base area and tip offset across its curl and hook controls and check clearance on a neutral dorsal or cranial seat."
+    ],
+    "modeling_limits": "At length 0.07 the horn is only a small rounded nub. At width 0.38 the base becomes a broad, faceted block that reads as a blade. At taper 2.0 the tip thins to a hairline that barely renders."
+  },
   "category": "horn",
   "summary": "Tapered shaft with adjustable sweep, lift, splay and tip hook.",
   "search_terms": "horn sweep",

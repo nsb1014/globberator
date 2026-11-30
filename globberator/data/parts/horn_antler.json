@@ -1,6 +1,17 @@
 {
   "id": "horn_antler",
   "purpose": "A single antler beam with three forward-pointing tines. Use it for a deer-like branched horn on the head.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Branched antler has a thick root and multiple upward tines; bounds 0.2000 x 0.4918 x 0.2148."
+    },
+    "control_invariants": [
+      "Confirm root socket and tine clearance at horn scale extremes."
+    ],
+    "modeling_limits": "The render shows one beam with three tines; it does not form a wide crown of branches. The tines stay at three per beam; they change in length but not in number."
+  },
   "category": "horn",
   "summary": "Deer antler: one curved beam with tines along its front edge.",
   "search_terms": "horn antler",

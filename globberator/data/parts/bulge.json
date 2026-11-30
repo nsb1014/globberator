@@ -1,6 +1,17 @@
 {
   "id": "bulge",
   "purpose": "A soft, low mass that blends into the body, for a muscle, hump or belly. Use it to add bulk to the body surface. Most of the mass sits under the skin.",
+  "spec_card": {
+    "reference_anatomy": "A generic local soft-tissue mound with a broad blended surface transition.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "front": "All views show a smooth low-ended oval mass. Its proportions are set by the three size controls and taper."
+    },
+    "control_invariants": [
+      "Fit on a neutral rounded surface and measure visible rise and seat overlap as the three size controls vary independently."
+    ],
+    "modeling_limits": "Rendered alone the whole mass shows; on a body most of it is buried by design. taper barely shows in renders (moves the surface at most 4.5% of the part's size)."
+  },
   "category": "detail",
   "summary": "Soft muscle mass or hump that blends into the body (shoulders, haunches, chest, humps, bellies).",
   "search_terms": "bulge",

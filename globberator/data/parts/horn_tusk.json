@@ -1,6 +1,17 @@
 {
   "id": "horn_tusk",
   "purpose": "A single long tusk that projects from the mouth area of the head. Pick it for one curved, pointed tusk. Its bend and length are adjustable.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "side": "Side shows a curved pointed tusk with a broad root. The profile can overlap horn_sweep in isolation, while the oral insertion spaces differ."
+    },
+    "control_invariants": [
+      "Seat in a neutral jaw and measure root overlap and clearance to the lip and opposing jaw at the curve endpoints."
+    ],
+    "modeling_limits": "Curve shows mainly in the three-quarter view; the front view changes little. At thickness 2.0 the base becomes a broad, faceted cone."
+  },
   "category": "horn",
   "summary": "Ivory tusk curving out and up from the mouth (boar, elephant; walrus when curve is negative).",
   "search_terms": "horn tusk",

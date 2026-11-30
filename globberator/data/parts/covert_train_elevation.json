@@ -1,6 +1,17 @@
 {
   "id": "covert_train_elevation",
   "purpose": "A raised fan of covert feathers over a separate, lower tier of support feathers. Pick it over the listed alternatives when the fan must sit high on a separate support tier.",
+  "spec_card": {
+    "reference_anatomy": "raised upper covert fan over a lower rectrix tier",
+    "measurement_basis": "The catalog identifies Indian peafowl (Pavo cristatus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side view separates the elevated upper feather fan from the lower support plane; top shows a broad symmetric train. Bounds x -1.0818..1.0848, y -0.0176..1.2679, z -0.1945..0.1051."
+    },
+    "control_invariants": [
+      "Check elevation 0 for support-tier separation when fan lies flat."
+    ],
+    "modeling_limits": "At low elevation the fan lies almost flat and shows little area from the side."
+  },
   "category": "aesthetics",
   "summary": "Upper covert train with a separate rectrix support tier.",
   "search_terms": "covert train elevation",

@@ -1,6 +1,17 @@
 {
   "id": "dewlap",
   "purpose": "A hanging throat fold that can be shallow or deep and can extend downward. Use it for a loose throat flap hanging under the neck.",
+  "spec_card": {
+    "reference_anatomy": "single hanging throat fold",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front/side views show one broad continuous throat flap with a low hanging edge; top confirms a centered neck seat, distinct from paired wattles. Bounds x -0.0242..0.0241, y -0.2209..-0.0027, z -0.3367..-0.0018."
+    },
+    "control_invariants": [
+      "Check depth 2 for blade-like overextension and host intersection."
+    ],
+    "modeling_limits": "At depth 2 the fold becomes a long, narrow blade hanging far below the throat."
+  },
   "category": "aesthetics",
   "summary": "Hanging throat fold that extends for display.",
   "search_terms": "dewlap",

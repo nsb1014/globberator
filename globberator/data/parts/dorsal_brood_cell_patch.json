@@ -1,6 +1,17 @@
 {
   "id": "dorsal_brood_cell_patch",
   "purpose": "A flat oval skin patch covered in rounded brood cells. Pick it over plate or imbricated_scale_armor when the surface should be a soft dotted patch rather than hard plates or scales.",
+  "spec_card": {
+    "reference_anatomy": "body dorsal surface",
+    "measurement_basis": "The catalog identifies Surinam toad (Pipa pipa) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top view is an oval low patch with a regular field of recessed/raised-rim cells; bounds 0.0772 x 0.0198 x 0.0974, confirming a thin surface part."
+    },
+    "control_invariants": [
+      "Verify patch remains centered at theta=90 and does not float at scale 1.35."
+    ],
+    "modeling_limits": "The patch is a low, thin disc, so it adds little height to the body."
+  },
   "category": "aesthetics",
   "summary": "Dorsal integument patch with distinct recessed brood-cell rims.",
   "search_terms": "dorsal brood cell patch",

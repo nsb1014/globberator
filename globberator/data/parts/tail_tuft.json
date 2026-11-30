@@ -1,6 +1,17 @@
 {
   "id": "tail_tuft",
   "purpose": "Hairy tuft for a tail tip. Place it at the rear tip (u near 0).",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Compact tuft has a central root and multiple rounded lobes/rays visible from top; bounds 0.2621 x 0.1990 x 0.3242."
+    },
+    "control_invariants": [
+      "Verify tuft remains centered at tail tip and rays do not collapse under scale."
+    ],
+    "modeling_limits": "At length 0.3 the tuft is a small lumpy cap, not a set of separate strands."
+  },
   "category": "tail",
   "summary": "Hairy tuft for the tail tip (lions, bulls, donkeys); place at the rear tip (u near 0).",
   "search_terms": "tail tuft",

@@ -1,6 +1,17 @@
 {
   "id": "seahorse_suction_snout",
   "purpose": "A slender tube-like snout with a rounded swelling at the back and a rimmed mouth opening at the tip. Pick it for a tubular feeding snout ending in a small opening. Use muzzle for a general snout.",
+  "spec_card": {
+    "reference_anatomy": "slender tube with rounded base and rimmed terminal opening",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows a clearly inset circular opening within a thick rim (114x114 px); side shows the tapered tubular projection (266x114 px)."
+    },
+    "control_invariants": [
+      "Check opening min/max and attachment clearance on a muzzle host."
+    ],
+    "modeling_limits": "Length changes the tube mainly in the three-quarter view; the front view changes little."
+  },
   "category": "feeding",
   "summary": "Slender cranial tube with an inset terminal oral cavity.",
   "search_terms": "tube with terminal opening",

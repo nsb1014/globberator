@@ -1,6 +1,17 @@
 {
   "id": "serrated_primary_leading_edge",
   "purpose": "A curved, elongated feather vane with a row of sixteen small upturned teeth along one edge. Pick it for a serrated leading edge on a single flight feather. Use wing_feathered or tail_feather_fan for a whole feathered wing or tail.",
+  "spec_card": {
+    "reference_anatomy": "single curved feather vane with sixteen upturned edge teeth",
+    "measurement_basis": "The catalog identifies Barn owl (Tyto alba) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top shows one vane and a countable comb of 16 discrete teeth; side shows teeth rising from edge rather than slots between feathers. Bounds 0.0398 x 0.0052 x 0.0277."
+    },
+    "control_invariants": [
+      "Fit as paired limb surface parts; bend host and verify all tooth roots stay embedded at incline 0.4..1.25."
+    ],
+    "modeling_limits": "At incline 0.4 the teeth lie nearly flat on the vane and are hard to see. The teeth are small compared with the vane, so their detail is only clear in close views."
+  },
   "category": "aesthetics",
   "summary": "Owl flight vane with a comb of upturned barb tips.",
   "search_terms": "serrated primary leading edge",

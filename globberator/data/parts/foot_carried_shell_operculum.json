@@ -1,6 +1,17 @@
 {
   "id": "foot_carried_shell_operculum",
   "purpose": "A small convex plate carried on a soft foot seat that closes an aperture. Pick it over shell when the closure is a single foot-carried lid that tilts in and out.",
+  "spec_card": {
+    "reference_anatomy": "gastropod foot",
+    "measurement_basis": "The catalog identifies Tapestry turban snail (Turbo petholatus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top view is a circular operculum disc and side view shows a small underside carrying foot tab; bounds 0.0383 x 0.0168 x 0.0472."
+    },
+    "control_invariants": [
+      "Confirm disc sits on the foot rather than the shell body."
+    ],
+    "modeling_limits": "The soft seat is mostly hidden under the plate except at low withdrawal. The underside aperture slit is only clearly seen from the front or at high withdrawal."
+  },
   "category": "aesthetics",
   "summary": "A convex gastropod closure plate seated on a flexible local foot pad.",
   "search_terms": "convex oval plate carried on a soft foot seat",

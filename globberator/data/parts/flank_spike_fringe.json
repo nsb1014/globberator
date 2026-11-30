@@ -1,6 +1,17 @@
 {
   "id": "flank_spike_fringe",
   "purpose": "A narrow fringe of short, side-facing spikes along the flank, mirrored on both sides. Pick it over the listed alternatives for a thin spiked edge that leaves the dorsal armour and limb bases clear.",
+  "spec_card": {
+    "reference_anatomy": "body flank margin",
+    "measurement_basis": "The catalog identifies Texas horned lizard (Phrynosoma cornutum) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side/top silhouettes show a continuous narrow strip carrying repeated triangular spikes; long axis 0.1619 with only 0.0231 and 0.0157 transverse thickness."
+    },
+    "control_invariants": [
+      "Verify spikes face outward and fringe follows flank without sinking into body."
+    ],
+    "modeling_limits": "Reach has a small visible effect; the spikes look nearly the same across the range. At small sizes the spikes are too small to read in the render."
+  },
   "category": "aesthetics",
   "summary": "Offset paired rows of lateral flank fringe scales.",
   "search_terms": "flank spike fringe",

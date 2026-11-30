@@ -1,6 +1,17 @@
 {
   "id": "chicken_single_comb",
   "purpose": "A fleshy midline comb of five uneven points on a thin blade, set on top of the head. Pick it for a single head comb; use crest_dorsal for a crest along the back.",
+  "spec_card": {
+    "reference_anatomy": "five-point fleshy midline head comb",
+    "measurement_basis": "The catalog identifies Gallus gallus domesticus as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front/top views show a single five-lobed blade on the cranial midline; side shows free posterior end and raised points. Bounds x -0.0062..0.0067, y -0.0182..0.0620, z -0.0748..0.0599."
+    },
+    "control_invariants": [
+      "Check cant extrema for head-centering and no skull penetration."
+    ],
+    "modeling_limits": "The point count is fixed at five; no control adds or removes points. The rear end of the blade is free and broad, not joined to the head along its length."
+  },
   "category": "aesthetics",
   "summary": "Five-point single comb on a fleshy midline blade with a free posterior end.",
   "search_terms": "chicken single comb",

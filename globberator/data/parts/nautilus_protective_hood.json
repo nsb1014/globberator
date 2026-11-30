@@ -1,6 +1,17 @@
 {
   "id": "nautilus_protective_hood",
   "purpose": "A muscular cover for a shell aperture. Pick it over carapace when a cover must change position relative to a shell rim. Deployment sets its pose.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front and top show a flat oval with a central crease. The aperture seating and two-lobed shape require a neutral shell and low-deployment render."
+    },
+    "control_invariants": [
+      "Mount over a neutral shell aperture. Measure the uncovered aperture area and crease depth at low and high deployment."
+    ],
+    "modeling_limits": "In the default pose the render shows one flat oval with a central crease, not two clear lobes. The two-lobed outline appears only at low deployment."
+  },
   "category": "aesthetics",
   "summary": "Two-lobed muscular cover above the nautilus aperture.",
   "search_terms": "muscular aperture hood",

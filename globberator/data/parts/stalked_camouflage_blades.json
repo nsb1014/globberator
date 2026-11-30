@@ -1,6 +1,17 @@
 {
   "id": "stalked_camouflage_blades",
   "purpose": "Display part: five separate stalks, each carrying a leaf-like blade, fanned around the attach point. Pick it over frill or fin_paired when the blades should stay separate, each on its own stalk, rather than forming one continuous fringe.",
+  "spec_card": {
+    "reference_anatomy": "Five leaflike display blades on separately rooted narrow stalks.",
+    "measurement_basis": "The catalog identifies Leafy seadragon (Phycodurus eques) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "side": "Side separates the blades into individual tapered leaves and shows their narrow supporting stalks. The front overlaps several of them."
+    },
+    "control_invariants": [
+      "On a curved flank fixture, count the five separate attachments and measure minimum edge clearance between neighboring blades at both flow limits."
+    ],
+    "modeling_limits": "flow has a small visible effect compared with size."
+  },
   "category": "aesthetics",
   "summary": "Individually rooted stalks carrying lobed seadragon dermal blades.",
   "search_terms": "stalked camouflage blades",

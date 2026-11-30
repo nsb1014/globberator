@@ -1,6 +1,17 @@
 {
   "id": "perianal_tooth_ring",
   "purpose": "A soft ring with five low, spaced tooth plates around a central opening. Use it for a ring of rigid teeth around a soft, extensible aperture. Use jaws_toothed or radial_crushing_tooth_plates for a jaw or grinding plates.",
+  "spec_card": {
+    "reference_anatomy": "soft ring with five spaced tooth plates around a central opening",
+    "measurement_basis": "The catalog identifies Surf redfish sea cucumber (Actinopyga mauritiana) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front/top clearly show five discrete low tooth plates and a circular aperture; side shows rigid teeth rising from soft rim. Bounds 0.0321 x 0.0293 x 0.0148."
+    },
+    "control_invariants": [
+      "Fit at posterior body surface; verify aperture stays unobstructed as opening varies 0..1."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+  },
   "category": "aesthetics",
   "summary": "Five low projecting tooth plates encircling a sea cucumber's terminal opening.",
   "search_terms": "five rigid flanges surrounding a soft terminal aperture",

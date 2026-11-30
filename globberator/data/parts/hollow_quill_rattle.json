@@ -1,6 +1,17 @@
 {
   "id": "hollow_quill_rattle",
   "purpose": "A tail patch of eight hollow quills with bell-shaped tips on separate stalks. Pick it over tail_tuft or urchin_radial_spines when the quills should be hollow, cup-ended and splay out on their own stalks.",
+  "spec_card": {
+    "reference_anatomy": "caudal/tail tip",
+    "measurement_basis": "The catalog identifies Crested porcupine (Hystrix cristata) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "side": "Side and top show separate flared quills on a shared tail patch. The mesh profile in globberator/parts/regional/vertebrates.py turns inward at each lip and continues as a narrower inner wall, confirming recessed bell tips despite their poor visibility from these angles."
+    },
+    "control_invariants": [
+      "Render an end-on oblique close-up at default and maximum spread. Count visible cups and measure inner depth and rim diameter."
+    ],
+    "modeling_limits": "At spread minimum the quills are almost hidden against the body in the front view."
+  },
   "category": "aesthetics",
   "summary": "Tail patch with hollow quill bells on independent stalks.",
   "search_terms": "hollow quill rattle",

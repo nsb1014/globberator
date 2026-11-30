@@ -1,6 +1,17 @@
 {
   "id": "vocal_sac",
   "purpose": "A throat pouch under the chin that can inflate for display. Use it for a throat sac that changes shape, from pleated at rest to smooth and full when inflated.",
+  "spec_card": {
+    "reference_anatomy": "A pleated dependent throat pouch that rounds as it inflates.",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front shows radiating folds in a tapered pouch attached at its narrow end. Side shows it lies thin at rest."
+    },
+    "control_invariants": [
+      "Mount under a neutral jaw and measure projected area and pleat depth across the inflate range while checking the throat seat."
+    ],
+    "modeling_limits": "The renders show the sac alone, so its fit against a throat is not visible. The narrow neck at the top stays the same width at every setting."
+  },
   "category": "aesthetics",
   "summary": "Throat sac that inflates when calling.",
   "search_terms": "vocal sac",

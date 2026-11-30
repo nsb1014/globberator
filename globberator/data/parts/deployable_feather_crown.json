@@ -1,6 +1,17 @@
 {
   "id": "deployable_feather_crown",
   "purpose": "Paired long crown feathers that lie folded back at rest and lift into an upright fan. Pick it over mane, wing_feathered or crest_dorsal when the crest should raise and fold.",
+  "spec_card": {
+    "reference_anatomy": "paired long crown feathers that fold and raise",
+    "measurement_basis": "The catalog identifies Sulphur-crested cockatoo (Cacatua galerita) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side view shows overlapping swept-back feathers at the default deployed state; front/top show paired symmetric roots and curved fan. Bounds x ±0.0391, y -0.0072..0.1558, z -0.0773..0.0343."
+    },
+    "control_invariants": [
+      "Compare deploy 0 and 1 for clearance from skull and preserved overlap."
+    ],
+    "modeling_limits": "Between deploy 0.85 and 1 the lift changes only a little."
+  },
   "category": "aesthetics",
   "summary": "Paired curved crest feathers folding toward the nape.",
   "search_terms": "folding paired crown feathers",

@@ -1,6 +1,17 @@
 {
   "id": "imbricated_scale_armor",
   "purpose": "A curved patch of overlapping, staggered oval scales over the body. Pick it for a scaly covering that overlaps like roof tiles. Use plate for sparse, separate upright plates.",
+  "spec_card": {
+    "reference_anatomy": "trunk/body surface",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Views clearly show overlapping rows of individual teardrop scales covering a broad panel; bounds 0.4875 x 0.2280 x 0.9590 establish dense surface coverage."
+    },
+    "control_invariants": [
+      "Verify scale normals/overlap direction after body wrap."
+    ],
+    "modeling_limits": "At wrap 0.95 the patch is nearly flat and reads as a sheet of scales. At size 0.5 the individual scales are very small."
+  },
   "category": "aesthetics",
   "summary": "Curved patch of staggered, overlapping pangolin scales.",
   "search_terms": "imbricated scale armor",

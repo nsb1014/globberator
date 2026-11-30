@@ -1,6 +1,17 @@
 {
   "id": "hinged_bivalve_valves",
   "purpose": "A pair of cupped scallop-style valves that meet at a shared dorsal hinge and can open. Pick it when the body needs a bivalve pair that opens, rather than the single domed, shield or plated forms listed in closest.",
+  "spec_card": {
+    "reference_anatomy": "bivalve mantle/body side",
+    "measurement_basis": "The catalog identifies Great scallop (Pecten maximus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Two opposing shell valves are visibly separated by a hinge/gap in front and side views; bounds 0.1070 x 0.0448 x 0.0981."
+    },
+    "control_invariants": [
+      "Open/close the hinge and verify valve edges meet without interpenetration."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+  },
   "category": "aesthetics",
   "summary": "Paired scallop valves with a shared hinge, auricles and unequal depth.",
   "search_terms": "opposed auriculate fan shells with an unequal bowl depth",

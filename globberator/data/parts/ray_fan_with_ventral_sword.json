@@ -1,6 +1,17 @@
 {
   "id": "ray_fan_with_ventral_sword",
   "purpose": "A rounded tail ray fan with a narrow sword-like extension of four lower rays. Pick it over tail_fin_heterocercal or tail_feather_fan when the tail needs a long lower spike beside a fan.",
+  "spec_card": {
+    "reference_anatomy": "rounded ray fan with one narrow ventral sword bundle",
+    "measurement_basis": "The catalog identifies Green swordtail (Xiphophorus hellerii) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Side/top show rounded fan rays merging into a single long lower sword; front confirms thin sword profile. Bounds 0.0040 x 0.0864 x 0.1440, sword extends below fan."
+    },
+    "control_invariants": [
+      "Fit at u=0.02 theta=0; check sword remains a single bundle while spread changes fan width."
+    ],
+    "modeling_limits": "The part is a thin flat sheet; seen from the front it is a narrow sliver. No control sets the sword length separately from the fan."
+  },
   "category": "aesthetics",
   "summary": "Rounded caudal ray fan with four continuous elongating ventral rays.",
   "search_terms": "ray fan with ventral sword",

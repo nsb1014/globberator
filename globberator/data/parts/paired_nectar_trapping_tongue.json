@@ -1,6 +1,17 @@
 {
   "id": "paired_nectar_trapping_tongue",
   "purpose": "A forked tongue with two grooves and fringed tips for taking up liquid. Pick it over tongue or seahorse_suction_snout when the tongue should split into two fringed prongs.",
+  "spec_card": {
+    "reference_anatomy": "bifid grooved tongue with fringed tips",
+    "measurement_basis": "The catalog identifies Ruby-throated hummingbird (Archilochus colubris) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top clearly splits into two long prongs with repeated marginal fringe (88x296 px); side is a thin extended tongue (296x28 px)."
+    },
+    "control_invariants": [
+      "Inspect tip-open extremes close-up; do not infer liquid capture from static geometry."
+    ],
+    "modeling_limits": "tip_open changes only the fringed tips; the grooves and fork stay the same."
+  },
   "category": "feeding",
   "summary": "Bifid grooved tongue with a compliant distal lamellar fringe.",
   "search_terms": "paired C-section tongue grooves with fringed tips",

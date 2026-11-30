@@ -1,6 +1,17 @@
 {
   "id": "chicken_paired_wattles",
   "purpose": "Two smooth pendant skin lobes that hang from either side of the head or jaw, with a gap down the middle. Pick it over dewlap when the throat has two separate hanging lobes rather than one throat fold.",
+  "spec_card": {
+    "reference_anatomy": "two pendant jaw-side lobes with medial gap",
+    "measurement_basis": "The catalog identifies Gallus gallus domesticus as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Front view clearly shows two separate smooth lobes and a full central cleft; side shows pendant drop. Bounds x ±0.0248, y -0.0788..0.0137, z -0.0115..0.0419."
+    },
+    "control_invariants": [
+      "Check max splay keeps both jaw seats attached."
+    ],
+    "modeling_limits": "The lobes are smooth shells with no folds or wrinkles; they read as two plain lobes. The gap between the lobes stays open at every setting; the lobes never meet."
+  },
   "category": "aesthetics",
   "summary": "Two pendant cutaneous lobes with independent jaw-side seats and a medial cleft.",
   "search_terms": "chicken paired wattles",

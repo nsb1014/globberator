@@ -1,6 +1,17 @@
 {
   "id": "mane",
   "purpose": "A row of tufted clumps along the neck or top of the head, for a shaggy crest. Use when the crest should read as a dense line of tufts.",
+  "spec_card": {
+    "reference_anatomy": "A generic shaggy crest made of overlapping tapered clumps.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "top": "Top distinguishes tapered separated tips and overlapping roots. Side shows the clumps layering in one direction."
+    },
+    "control_invariants": [
+      "Attach along a neutral neck and count readable tips at both spread extremes. Check root overlap and lateral clearance."
+    ],
+    "modeling_limits": "The clumps read as solid lobes with pointed tips, not as soft hair. At minimum spread the clumps press together into one compact block."
+  },
   "category": "detail",
   "summary": "Shaggy mane of soft clumps over the neck or head (lions, minotaurs, horses).",
   "search_terms": "neck mane neck fur",

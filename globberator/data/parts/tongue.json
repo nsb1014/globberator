@@ -1,6 +1,17 @@
 {
   "id": "tongue",
   "purpose": "A rounded tongue pad fixed at the front of the mouth floor. Use it for a sticky tongue that can be long or forked. The renders show the tongue alone, at rest.",
+  "spec_card": {
+    "reference_anatomy": "feeding",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Rounded flat tongue pad has a forward tapered/rounded tip and shallow thickness; bounds 0.1232 x 0.0697 x 0.2656."
+    },
+    "control_invariants": [
+      "Exercise extend/fork controls and confirm root stays on mouth floor."
+    ],
+    "modeling_limits": "The renders show the tongue at rest, so its projectile action is not visible here. tip_pad has only a small visible effect, limited to the front underside."
+  },
   "category": "feeding",
   "summary": "Projectile sticky tongue fixed at the front of the jaw (frog) or forked flicking tongue (iguana); inside the mouth at rest.",
   "search_terms": "tongue",

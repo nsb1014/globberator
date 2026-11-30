@@ -1,6 +1,17 @@
 {
   "id": "modified_anal_ray_gonopodium",
   "purpose": "A narrow bundle of three rods on a shared hinged base, with a short fleshy pad at the root. Pick it over fin_median or fin_paired when a small hinged bundle must swing separately from the surrounding fin.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "The catalog identifies Eastern mosquitofish (Gambusia holbrooki) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Narrow three-ray bundle with basal hinge and terminal detail; side exposes swing angle, top separates rods. Measured mesh extents (x,y,z)=[0.0062, 0.0488, 0.0929]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "The small terminal hooks are hard to see at default size; they show mainly in close views. At rotate maximum the bundle becomes a nearly straight rod, and the three rays are hard to tell apart."
+  },
   "category": "aesthetics",
   "summary": "A narrow bundle of three modified anal rays with a basal pivot and small terminal features.",
   "search_terms": "modified anal ray gonopodium",

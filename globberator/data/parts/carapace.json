@@ -1,6 +1,17 @@
 {
   "id": "carapace",
   "purpose": "A domed, toothed shell that covers the back as a hard dorsal plate. Use it for a broad, hard dorsal cover rather than a row of spines.",
+  "spec_card": {
+    "reference_anatomy": "broad domed toothed dorsal shell",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Top view is a broad symmetric shield with five scalloped front teeth; side shows a shallow dome and full dorsal cover. Bounds x ±0.2409, y -0.0419..0.0970, z -0.1718..0.1532."
+    },
+    "control_invariants": [
+      "Check size 3 against body width and core penetration."
+    ],
+    "modeling_limits": "At size 0.4 the rim teeth are too small to see clearly. At dome 1 the shell is a tall cap rather than a flat plate."
+  },
   "category": "aesthetics",
   "summary": "Hard dorsal shield: broad toothed crab carapace or beetle pronotum.",
   "search_terms": "carapace",

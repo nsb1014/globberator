@@ -1,6 +1,17 @@
 {
   "id": "paired_branchial_plumes",
   "purpose": "A projecting branched plume bank of three feathered rami with trailing filaments. Use it for external gill plumes that stand out from the body. Use gill_slits when the gills are recessed openings in the surface.",
+  "spec_card": {
+    "reference_anatomy": "baseline default anatomy and fit",
+    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "rest_pose": {
+      "front": "Each bank has three branched feathered rami with trailing filaments; side/top show projection from body mount. Measured mesh extents (x,y,z)=[0.0585, 0.0662, 0.0687]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "Each render shows one bank of three rami; the sweep does not show a mirrored second bank."
+  },
   "category": "aesthetics",
   "summary": "One branchial bank of three rami and trailing filaments.",
   "search_terms": "three feathered rami",

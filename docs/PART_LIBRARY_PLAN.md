@@ -19,16 +19,17 @@ The parts should be general building blocks. An agent adapts them to its asset t
 
 ## Goals
 
-- Every part matches its core intent. Its proportions are written down as ratios, it has a natural rest pose that reads correctly from the front, side and top, and every control keeps it plausible across its range.
+- Every part matches its core intent. At default settings, its proportions should match the relevant real anatomy as closely as the meatball modeling method reasonably allows. Its rest pose reads correctly from the front, side and top, and every control keeps it plausible across its range.
 - Limbs that accept interchangeable tips use a standard wrist or ankle socket. Any compatible tip mounts at the right size and orientation without builder code for individual part IDs.
 - The library is smaller and cleaner. Near-duplicates become controls on one part, and the categories are consistent. Old part IDs keep working through aliases.
 - Tests enforce all of this, so it can't drift back.
 
 ## Phase A: audit every part against its intent
 
-1. **Spec card per part.** Agree on the humanoid default style before writing its spec cards. Then record what each part must be in its part file:
+1. **Spec card per part.** Record the anatomical target in each part file:
    - its core intent in one sentence
    - reference proportions as ratios (span lengths as fractions of the limb, radii as fractions of length, tip size as a fraction of the limb end), with a tolerance, a measurement definition, and a reference from `part_library.json` or relevant anatomical proportions
+   - where the meatball method limits the result, the expected deviation from the anatomical target and why
    - its rest pose from the front, side and top
    - what must stay true across each control's range
 
@@ -89,9 +90,9 @@ The test rigs in `tests/rigs.py` stay generic hosts. They are not tuned to make 
 
 ## Order and checkpoints
 
-1. **Before the humanoid spec cards in Phase A**, agree on realistic adult proportions as the default, with stylization through controls, or choose an intermediate default.
+1. **Start Phase A** with the realistic proportion target for every part. Use the spec cards to record the reference ratios and any practical limits of the meatball method.
 2. **After Phase A**, review triage, agree on the work assigned to each phase, and approve any deferrals.
-3. **Before implementing Phase B**, settle what an omitted tip means for new recipes, how to request a bare end, and whether `pincer_limb` keeps an integrated claw or takes a separate tip. Agree on the migration behavior for existing recipes.
+3. **Before implementing Phase B**, decide what a new recipe gets when it names a limb and leaves out the `tip` field. For example, should a plantigrade leg automatically get a foot, and how would the author ask for a leg with a bare ankle? Decide separately whether `pincer_limb` keeps its built-in claw or takes a separate claw tip. For saved recipes, follow the migration rules in Phase B so moving a built-in foot or hand into its own part preserves the assembled result and behavior.
 4. **First implementation PR**, run the Phase B socket pilot with the Phase C rebuilds of `arm_grasping` and `leg_plantigrade`. Include the digitigrade paw as a fit and articulation check. Review the pilot and its migrated recipes before expanding the conversion.
 5. **Following PRs**, convert the remaining compatible tips and rebuild limbs in family batches. Keep the existing attachment modes available for parts awaiting conversion.
 6. **Before Phase D removals**, decide whether to hide superseded parts from search for one release before retiring them. Land standalone fixes and consolidation in the agreed batches and reconcile the triage table.

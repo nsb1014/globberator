@@ -149,6 +149,14 @@
             "evidence": "The built hand projects about 68% of upper-arm length from the wrist along the hand axis. The terminal rig span alone is about 29% and ends inside the hand. Check the separate tip with the middle finger extended against the 58% reference target."
           },
           {
+            "severity": "major",
+            "views": [
+              "side control sweep",
+              "isolated geometry"
+            ],
+            "evidence": "At knuckle_walk=1 and the default size, the nine vertices within 0.002 model units of the lowest point all map to the middle finger's distal phalanx. In a weight-bearing knuckle-walking pose the backs of the middle phalanges should reach the support plane, with the fingertips and thumb clear."
+          },
+          {
             "severity": "minor",
             "views": [
               "front"
@@ -160,6 +168,7 @@
         "remaining_checks": [
           "Shoulder fit on an anatomical neutral torso",
           "Landmark measurements on the selected hand tip",
+          "Verify the separate hand's support region on a marked plane at the knuckle-walking reference pose",
           "Joint behavior and skin deformation in Phase F"
         ]
       },

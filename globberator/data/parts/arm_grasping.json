@@ -44,7 +44,8 @@
     "control_invariants": [
       "Uniform size preserves the arm's proportions and socket orientation.",
       "The arm ends at its wrist socket. The hand attaches as its own part with its local forward direction and palm normal aligned to the socket.",
-      "Digit count and curl belong to the hand. Their changes preserve the wrist seat and the orientation of the palm."
+      "Digit count and curl belong to the hand. Their changes preserve the wrist seat and the orientation of the palm.",
+      "For a knuckle-walking hand, the backs of the middle phalanges of the supporting fingers meet the floor. Check the index, middle, and ring fingers on a flat plane with the wrist seated in its load-bearing pose and the thumb and fingertips clear."
     ],
     "modeling_limits": "A fused shoulder transition may soften the contour. Judge the seated joint and visible shoulder shape on a neutral host. Record any persistent wrist seam separately from orientation."
   },
@@ -178,6 +179,7 @@
   "source": "globberator/parts/research_manipulation.py:165 (arm_grasping)",
   "limits": [
     "The thumb is always present; fingers counts all digits including the thumb.",
-    "The 4-digit change is small in these renders."
+    "The 4-digit change is small in these renders.",
+    "At maximum knuckle_walk, the lowest region is on the distal segment of the middle finger. The current curl does not produce the intended knuckle-walking contact."
   ]
 }

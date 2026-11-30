@@ -1,6 +1,22 @@
 {
   "id": "toad_stellate_digit_organs",
   "purpose": "A branched sensory tip for a fore-digit: four lobes, each splitting into lobules. Pick it over hand_basic when the digit tip itself should be a tactile structure.",
+  "spec_card": {
+    "reference_anatomy": "A Surinam toad fore-digit end with four main tactile lobes, each split into four lobules.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13642415/"
+      }
+    ],
+    "measurement_basis": "Count the sixteen lobules on a high-resolution end-on capture and check readability on a mounted digit.",
+    "rest_pose": {
+      "default_shape": "A Surinam toad fore-digit end with four main tactile lobes, each split into four lobules."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "sensory",
   "summary": "Pipa fore-digit tip with four tactile lobes bearing sixteen lobules.",
   "search_terms": "branched stellate tactile forefinger tip",

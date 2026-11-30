@@ -1,6 +1,16 @@
 {
   "id": "claws",
   "purpose": "Four curved toe claws in a row, each set in a sheath. Use it for a digit or paw that grips or hooks with claws.",
+  "spec_card": {
+    "reference_anatomy": "A coordinated row of four curved claws seated in separate digital sheaths.",
+    "measurement_basis": "Place the row on a four-digit host and check sheath overlap and hook clearance at extend and curve extremes.",
+    "rest_pose": {
+      "default_shape": "A coordinated row of four curved claws seated in separate digital sheaths."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "manipulation",
   "summary": "Row of four curved toe claws in sheaths; extend pushes them out and curve sets the hook.",
   "search_terms": "claws",

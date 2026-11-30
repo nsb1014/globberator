@@ -1,6 +1,22 @@
 {
   "id": "bell_radial",
   "purpose": "A radially symmetric bell with a scalloped rim, used as the core body of a jellyfish-style swimmer.",
+  "spec_card": {
+    "reference_anatomy": "A medusa body core with a shallow radial umbrella and a scalloped bell margin.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://invasions.si.edu/nemesis/species_summary/-265"
+      }
+    ],
+    "measurement_basis": "Count lobes at default and check rim continuity and bell depth at both ends of the lobe control.",
+    "rest_pose": {
+      "default_shape": "A medusa body core with a shallow radial umbrella and a scalloped bell margin."
+    },
+    "control_invariants": [
+      "Retain the continuous body surface and its defining radial or bilateral layout across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Radially symmetric swimming bell (shallow dome, scalloped rim) that pulses to swim.",
   "search_terms": "bell radial",

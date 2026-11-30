@@ -1,6 +1,22 @@
 {
   "id": "split_axis_bark_grip_foot",
   "purpose": "A foot with gripping toes in fore and aft pairs around one tarsal tip, with a long reversible outer toe. Pick it over talons or foot_grasping when the toes should grip in fixed pairs. Use it as a limb tip through tip_params.",
+  "spec_card": {
+    "reference_anatomy": "A woodpecker grip with opposing toes and a laterally deployable outer toe.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://www.nature.com/articles/s41467-024-54297-9"
+      }
+    ],
+    "measurement_basis": "Verify directional toe membership and plausible closure on a bark cylinder at both outer-toe settings.",
+    "rest_pose": {
+      "default_shape": "A woodpecker grip with opposing toes and a laterally deployable outer toe."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Woodpecker foot with two toes in front and a reversible outer toe.",
   "search_terms": "split axis bark grip foot",

@@ -1,6 +1,22 @@
 {
   "id": "opposed_toe_bundles",
   "purpose": "A limb tip of five clawed toes in two opposed bundles of three and two, forming a grip. Use it for a broad gripping hand or foot that closes on a branch. Use foot_grasping or talons when the toes are not grouped into two opposed bundles.",
+  "spec_card": {
+    "reference_anatomy": "A chameleon grip with five clawed toes in opposing groups of two and three.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5472528/"
+      }
+    ],
+    "measurement_basis": "Count bundle membership in a close view and verify that the two groups meet a cylindrical perch from opposite sides.",
+    "rest_pose": {
+      "default_shape": "A chameleon grip with five clawed toes in opposing groups of two and three."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "manipulation",
   "summary": "Five chameleon toes arranged in opposed three- and two-digit bundles.",
   "search_terms": "opposed toe bundles",

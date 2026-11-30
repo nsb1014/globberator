@@ -1,6 +1,23 @@
 {
   "id": "splayed_two_toe_sole",
   "purpose": "A soft two-toed sole with two forward lobes on a broad pad and separate dorsal nails. Pick it over foot_hoof or paw_padded when the foot should be a two-lobed soft pad. Use it as a limb tip through tip_params.",
+  "spec_card": {
+    "reference_anatomy": "A dromedary foot with two broad toe lobes, separate nails, and a shared compliant support region.",
+    "reference_sources": [
+      {
+        "title": "Recorded anatomical exemplar",
+        "taxon": "Dromedary (Camelus dromedarius)",
+        "path": "research/part_records.json"
+      }
+    ],
+    "measurement_basis": "Compare sole and nail contact on a floor plate at two splay settings. Use a calibrated reference to set breadth tolerance.",
+    "rest_pose": {
+      "default_shape": "A dromedary foot with two broad toe lobes, separate nails, and a shared compliant support region."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Soft didactyl pad with separate dorsal nails and toe lobes.",
   "search_terms": "splayed two toe sole",

@@ -1,6 +1,16 @@
 {
   "id": "ray_continuous_pectoral_disc",
   "purpose": "A flat ray-like body core with one continuous pectoral disc running out to the wing tips. Pick it for a whole ray body where the wing and core are one smooth shape. Use fin_paired for separate paired fins.",
+  "spec_card": {
+    "reference_anatomy": "A flattened batoid core with pectoral fins continuous from the central body into the lateral disc tips.",
+    "measurement_basis": "Measure disc width relative to disc length on one ray species and inspect the control extremes for a continuous pectoral edge.",
+    "rest_pose": {
+      "default_shape": "A flattened batoid core with pectoral fins continuous from the central body into the lateral disc tips."
+    },
+    "control_invariants": [
+      "Retain the continuous body surface and its defining radial or bilateral layout across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Whole ray core and pectoral disc with a continuous leading edge.",
   "search_terms": "flat triangular disc",

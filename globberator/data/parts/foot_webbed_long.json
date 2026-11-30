@@ -1,6 +1,16 @@
 {
   "id": "foot_webbed_long",
   "purpose": "A long-toed hind foot with skin webbed between the toes, for paddling. Use it when a broad, webbed foot is needed.",
+  "spec_card": {
+    "reference_anatomy": "An anuran-style hindfoot with elongated toes joined by interdigital webbing.",
+    "measurement_basis": "Compare branch count, membrane extent, and cuff seating at the middle and wide web settings.",
+    "rest_pose": {
+      "default_shape": "An anuran-style hindfoot with elongated toes joined by interdigital webbing."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Long-toed hind foot with webbing between the toes.",
   "search_terms": "webbed foot swimming toes frog foot",

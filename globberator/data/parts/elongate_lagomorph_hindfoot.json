@@ -1,6 +1,23 @@
 {
   "id": "elongate_lagomorph_hindfoot",
   "purpose": "A long, low hind foot with one continuous sole and four short toes at the end of the limb. Pick it over paw_padded when the foot should be long and low with a smooth sole.",
+  "spec_card": {
+    "reference_anatomy": "An adult rabbit hindfoot with an elongated metatarsal portion and four compact distal toes.",
+    "reference_sources": [
+      {
+        "title": "Recorded anatomical exemplar",
+        "taxon": "Oryctolagus cuniculus",
+        "path": "research/part_records.json"
+      }
+    ],
+    "measurement_basis": "Check which region meets a plane in a documented resting pose and in a weight-bearing reference before assigning a stance.",
+    "rest_pose": {
+      "default_shape": "An adult rabbit hindfoot with an elongated metatarsal portion and four compact distal toes."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Elongated low hind foot with a continuous plantar surface and four distal toes.",
   "search_terms": "long low fur-covered metatarsal body and four terminal toes",

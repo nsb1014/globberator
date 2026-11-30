@@ -1,6 +1,16 @@
 {
   "id": "annelid_terminal_holdfast_discs",
   "purpose": "A single broad ventral end disc that holds a limb tip to a surface. Pick it for one holdfast; use suckers for a row of repeated ventral cups.",
+  "spec_card": {
+    "reference_anatomy": "A leech-like terminal sucker opening toward the support surface.",
+    "measurement_basis": "Compare the underside to a leech posterior disc and locate the rim and cup in an end-on view on a neutral host.",
+    "rest_pose": {
+      "default_shape": "A leech-like terminal sucker opening toward the support surface."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Ventral end sucker with anterior and posterior profiles.",
   "search_terms": "ventral anterior posterior leech sucker",

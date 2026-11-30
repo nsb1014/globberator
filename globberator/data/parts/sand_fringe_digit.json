@@ -1,6 +1,23 @@
 {
   "id": "sand_fringe_digit",
   "purpose": "A long, slender toe with two rows of pointed fringe scales along its sides. Pick it to widen a toe's contact on loose ground. Use foot_webbed_long to join toes by webbing, or claws for a pointed tip.",
+  "spec_card": {
+    "reference_anatomy": "A fringe-toed lizard digit with two lateral rows of pointed sand scales.",
+    "reference_sources": [
+      {
+        "title": "Recorded anatomical exemplar",
+        "taxon": "Mojave fringe-toed lizard (Uma scoparia)",
+        "path": "research/part_records.json"
+      }
+    ],
+    "measurement_basis": "Fit to an outer toe on a neutral foot and check that neighboring toes leave room for the lateral fringe.",
+    "rest_pose": {
+      "default_shape": "A fringe-toed lizard digit with two lateral rows of pointed sand scales."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Long toe with two rows of individually pointed sand-fringe scales.",
   "search_terms": "sand fringe digit",

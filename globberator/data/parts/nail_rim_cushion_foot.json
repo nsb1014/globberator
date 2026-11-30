@@ -1,6 +1,23 @@
 {
   "id": "nail_rim_cushion_foot",
   "purpose": "A broad, columnar foot with a deep cushioned sole and rounded nail caps set into its perimeter rim. Pick it over foot_hoof or paw_padded when the foot should be a cushioned block with nails in the rim.",
+  "spec_card": {
+    "reference_anatomy": "An elephant-like columnar foot with a broad plantar cushion and separate nails along its anterior rim.",
+    "reference_sources": [
+      {
+        "title": "Recorded anatomical exemplar",
+        "taxon": "African savanna elephant (Loxodonta africana)",
+        "path": "research/part_records.json"
+      }
+    ],
+    "measurement_basis": "Check the underside while seated to locate the cushion perimeter, confirm the nail arrangement, and compare forefoot and hindfoot references.",
+    "rest_pose": {
+      "default_shape": "An elephant-like columnar foot with a broad plantar cushion and separate nails along its anterior rim."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Columnar hindfoot with plantar cushion and perimeter nails.",
   "search_terms": "nail rim cushion foot",

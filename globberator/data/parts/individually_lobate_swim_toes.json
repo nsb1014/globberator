@@ -1,6 +1,22 @@
 {
   "id": "individually_lobate_swim_toes",
   "purpose": "A swimming foot whose toes each carry their own lobes, with open gaps between the toes. Pick it over foot_webbed_long when the toes should stay separate rather than joined by a web.",
+  "spec_card": {
+    "reference_anatomy": "A grebe-like foot with independently lobed toes separated by open water gaps.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7229147/"
+      }
+    ],
+    "measurement_basis": "Verify gaps and lobe shape from above at both ends of the deployment range.",
+    "rest_pose": {
+      "default_shape": "A grebe-like foot with independently lobed toes separated by open water gaps."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Foot with independently lobate digits and narrow joint breaks.",
   "search_terms": "individually lobate swim toes",

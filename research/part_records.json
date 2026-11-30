@@ -109,6 +109,919 @@
     "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
     "method": "Blender 4.3.2 default skinned parts inspected alone and in mirrored pairs on the same plain upright trunk. Front, side, top, and three-quarter views. Control sweeps built at minimum, default, and maximum. Two independent visual reviews were checked against the anatomy cards and the baseline geometry.",
     "parts": {
+      "annelid_terminal_holdfast_discs": {
+        "disposition": "defer",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "The default shape is identifiable. Mounted contact or articulation evidence is still required.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1891,
+            0.0824,
+            0.1683
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "Top and side show a single low dome with a broad rim. These views leave the suction face unresolved."
+          }
+        ],
+        "remaining_checks": [
+          "Compare the underside to a leech posterior disc and locate the rim and cup in an end-on view on a neutral host."
+        ]
+      },
+      "anuran_terminal_adhesive_pads": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0673,
+            0.0878,
+            0.0334
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The default has a rounded terminal disc and a narrower stem, with no adjacent toe web."
+          }
+        ],
+        "remaining_checks": [
+          "Measure pad breadth against digit breadth and check that the disc faces the support plane at the end of the toe."
+        ]
+      },
+      "bat_hindfoot": {
+        "disposition": "defer",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "The default shape is identifiable. Mounted contact or articulation evidence is still required.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0627,
+            0.0336,
+            0.083
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "Five slim, downward-curved projections are visible around the compact heel."
+          }
+        ],
+        "remaining_checks": [
+          "Fit a hind ankle in a hanging posture and compare hook and heel landmarks with a documented adult bat foot."
+        ]
+      },
+      "burrowing_forefoot": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0211,
+            0.0268,
+            0.0463
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top and side show a broad asymmetric palm and five curved claw ends."
+          }
+        ],
+        "remaining_checks": [
+          "Mount on a mole-like forearm and compare the outward-facing palm, expanded inner edge, and thumb-side clearance."
+        ]
+      },
+      "claws": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.2674,
+            0.0693,
+            0.1201
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "Four separate tapered points and sheath bases are visible, and the side profile distinguishes their curve."
+          }
+        ],
+        "remaining_checks": [
+          "Place the row on a four-digit host and check sheath overlap and hook clearance at extend and curve extremes."
+        ]
+      },
+      "crustacean_tail_fan": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.7234,
+            0.0837,
+            0.3619
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The broad outline reads as a keeled central plate bordered by lateral panels and a thin side profile."
+          }
+        ],
+        "remaining_checks": [
+          "Mark the telson and each uropod panel on the underside, then fit the fan behind the final abdominal segment."
+        ]
+      },
+      "elongate_lagomorph_hindfoot": {
+        "disposition": "defer",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "The default shape is identifiable. Mounted contact or articulation evidence is still required.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1143,
+            0.1174,
+            0.363
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "A long low sole terminates in four toes and reads distinctly from a compact paw."
+          }
+        ],
+        "remaining_checks": [
+          "Check which region meets a plane in a documented resting pose and in a weight-bearing reference before assigning a stance."
+        ]
+      },
+      "foot_grasping": {
+        "disposition": "defer",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "The default shape is identifiable. Mounted contact or articulation evidence is still required.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.2079,
+            0.1203,
+            0.3022
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The hallux projects away from four aligned digits. The shallow side profile leaves the supporting heel and arch hard to judge."
+          }
+        ],
+        "remaining_checks": [
+          "Fit to a neutral ankle and compare heel, midfoot, and hallux landmarks at the splay and curl extremes."
+        ]
+      },
+      "foot_hoof": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.2102,
+            0.2167,
+            0.213
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "bottom"
+            ],
+            "evidence": "The underside shows two rounded, separate sole lobes divided by a cleft. The default differs from the continuous single equine hoof."
+          }
+        ],
+        "remaining_checks": [
+          "Check both default lobes on a marked plane. Qualify the closed control setting separately before treating it as an equine hoof."
+        ]
+      },
+      "foot_webbed_long": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.2969,
+            0.0859,
+            0.379
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "A continuous membrane reaches between separate distal tips, unlike the independent lobes of the grebe-like tip."
+          }
+        ],
+        "remaining_checks": [
+          "Compare branch count, membrane extent, and cuff seating at the middle and wide web settings."
+        ]
+      },
+      "hand_basic": {
+        "disposition": "fix",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Adapt the root and orientation for the wrist socket pilot.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1479,
+            0.2565,
+            0.1065
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The default shows a thumb and four fingers with visible flexion. The current tapered proximal end has no verified seat on the planned wrist socket."
+          }
+        ],
+        "remaining_checks": [
+          "Use the wrist pilot to check root fit and the hanging palm-in orientation. Measure hand and palm with the fingers extended. Evaluate knuckle support only with a suitable separate hand pose."
+        ]
+      },
+      "hand_pincer": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1497,
+            0.3031,
+            0.1095
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The side outline is compact at the base and tapers toward the pointed opposing prongs, distinct from the broad recurved crescent candidate."
+          }
+        ],
+        "remaining_checks": [
+          "Compare both pincer tips at the same scale in closed and partly open static poses, checking pivot and proximal overlap."
+        ]
+      },
+      "hoof_frog_heel_assembly": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1374,
+            0.1404,
+            0.1696
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "bottom"
+            ],
+            "evidence": "The underside clearly shows a single perimeter wall, concave sole, central triangular frog, and paired heel projections."
+          }
+        ],
+        "remaining_checks": [
+          "Check wall, frog, and heel seating on an equine floor fixture. Preserve the single-hoof underside when comparing it with foot_hoof."
+        ]
+      },
+      "horseshoe_crab_telson_spike": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0282,
+            0.0248,
+            0.2659
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top and side show a straight rigid taper and a separately readable rounded root."
+          }
+        ],
+        "remaining_checks": [
+          "Mount at the posterior body and vary the joint angle while preserving root overlap and visible taper."
+        ]
+      },
+      "individually_lobate_swim_toes": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1626,
+            0.0486,
+            0.1774
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "Each ray carries separate paddle-like lobes and open gaps remain between the toes."
+          }
+        ],
+        "remaining_checks": [
+          "Verify gaps and lobe shape from above at both ends of the deployment range."
+        ]
+      },
+      "inward_claw_bearing_forefoot": {
+        "disposition": "defer",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "The default shape is identifiable. Mounted contact or articulation evidence is still required.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1201,
+            0.1513,
+            0.1287
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "bottom"
+            ],
+            "evidence": "The underside view reveals inward-curving claws below the rounded digits and a prominent lateral support pad. The lowest weight-bearing surface still depends on how it is mounted."
+          }
+        ],
+        "remaining_checks": [
+          "Mount in a load-bearing pose on a marked plane, locating the lateral pad and confirming that the claw tips clear the support surface."
+        ]
+      },
+      "lamellar_climbing_digit": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0085,
+            0.0054,
+            0.0262
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The regenerated side view shows a closely spaced row of underside ridges and a distinct claw ahead of the pad."
+          }
+        ],
+        "remaining_checks": [
+          "Measure the lamellar field against digit length on a named specimen and check pad-plane alignment on the toe socket."
+        ]
+      },
+      "nail_rim_cushion_foot": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.2739,
+            0.2725,
+            0.2997
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The isolated silhouette is columnar with several rim nail caps and one broad base, distinct from a split hard hoof."
+          }
+        ],
+        "remaining_checks": [
+          "Check the underside while seated to locate the cushion perimeter, confirm the nail arrangement, and compare forefoot and hindfoot references."
+        ]
+      },
+      "offset_two_toe_running_foot": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1314,
+            0.1674,
+            0.3388
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top view shows one long central toe and one visibly shorter offset toe, with separate tapered pads."
+          }
+        ],
+        "remaining_checks": [
+          "Check each toe on a marked plane and compare the main toe-to-lateral toe length ratio against matched anatomical landmarks."
+        ]
+      },
+      "opposed_toe_bundles": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0355,
+            0.0191,
+            0.0393
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top silhouette shows two chunky opposed branches, and the oblique digit ends read as clusters rather than a conventional flat paw."
+          }
+        ],
+        "remaining_checks": [
+          "Count bundle membership in a close view and verify that the two groups meet a cylindrical perch from opposite sides."
+        ]
+      },
+      "partially_fused_perching_foot": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.04,
+            0.0481,
+            0.0975
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "Four rays are visible, and a forward pair shares a proximal region before separating toward the claws."
+          }
+        ],
+        "remaining_checks": [
+          "Mount on a narrow perch and measure the shared length before the forward pair separates."
+        ]
+      },
+      "pincer_crescent": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.2911,
+            0.3928,
+            0.1198
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The heavier crescent outline and recurved prongs remain distinct beside the compact, pointed hand_pincer default."
+          }
+        ],
+        "remaining_checks": [
+          "Compare the two tips side by side with their jaws partly open and check collision at maximum hook and serration."
+        ]
+      },
+      "sand_fringe_digit": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0086,
+            0.0037,
+            0.045
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top view shows a narrow digit bordered by alternating pointed projections along both sides."
+          }
+        ],
+        "remaining_checks": [
+          "Fit to an outer toe on a neutral foot and check that neighboring toes leave room for the lateral fringe."
+        ]
+      },
+      "splayed_two_toe_sole": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.18,
+            0.1538,
+            0.2537
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "Two similar-width lobes share the broad proximal sole, distinct from the ostrich tip’s unequal separate toes."
+          }
+        ],
+        "remaining_checks": [
+          "Compare sole and nail contact on a floor plate at two splay settings. Use a calibrated reference to set breadth tolerance."
+        ]
+      },
+      "split_axis_bark_grip_foot": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0858,
+            0.0663,
+            0.1121
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top view reveals forward and rear rays and one particularly long offset ray."
+          }
+        ],
+        "remaining_checks": [
+          "Verify directional toe membership and plausible closure on a bark cylinder at both outer-toe settings."
+        ]
+      },
+      "stinger": {
+        "disposition": "defer",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "The default shape is identifiable. Mounted contact or articulation evidence is still required.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1179,
+            0.2672,
+            0.2283
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The side profile has a narrower mounting stalk and a single curved point after the bulb."
+          }
+        ],
+        "remaining_checks": [
+          "Seat it on the separate five-section tail and check the end-axis and base overlap in two static arch poses."
+        ]
+      },
+      "suspensory_hook_manus": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0466,
+            0.0766,
+            0.1265
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top view shows three narrow aligned ends. The side view shows pronounced hook curvature on an elongated manus."
+          }
+        ],
+        "remaining_checks": [
+          "Hang the hand from a neutral cylinder to check simultaneous hook seating and wrist clearance."
+        ]
+      },
+      "syndactyl_grooming_toes": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0141,
+            0.0219,
+            0.0729
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top and side show one long sleeve that resolves into two separated terminal hook tips."
+          }
+        ],
+        "remaining_checks": [
+          "Mount at the medial side of a neutral wallaby foot and confirm the shared base and separated claws stay visible at a usable scale."
+        ]
+      },
+      "tail_fin_heterocercal": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.083,
+            0.647,
+            0.5214
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The side silhouette clearly has differentiated upper and lower lobes. The surface alone does not establish where the axial continuation lies."
+          }
+        ],
+        "remaining_checks": [
+          "Fit a caudal peduncle and confirm axial alignment into the longer lobe before specifying a target lobe ratio."
+        ]
+      },
+      "talons": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.187,
+            0.2197,
+            0.3588
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "Front and side separate the long hooked terminal claws. The top shows the forward fan and one rearward ray."
+          }
+        ],
+        "remaining_checks": [
+          "Check all four toe seats around a branch and verify the hallux opposes the closure of the forward group."
+        ]
+      },
+      "toad_stellate_digit_organs": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.0623,
+            0.0471,
+            0.0565
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The sculpt shows four radiating main lobes and several raised terminal subdivisions. The current top render does not verify every lobule separately."
+          }
+        ],
+        "remaining_checks": [
+          "Count the sixteen lobules on a high-resolution end-on capture and check readability on a mounted digit."
+        ]
+      },
+      "totipalmate_hallux_swim_web": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.1927,
+            0.0686,
+            0.1972
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The broad web wraps to the inner toe and forms a single paddle outline distinct from separate grebe lobes."
+          }
+        ],
+        "remaining_checks": [
+          "Count four recognizable toes and inspect the full hallux web at both ends of splay."
+        ]
+      },
+      "wyvern_tail_spade": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.11,
+            0.225,
+            0.035
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The side and top views alternate between a broad pointed vane and a thin edge, distinguishing the tip from a club."
+          }
+        ],
+        "remaining_checks": [
+          "Check continuity to the tail stalk and blade symmetry at default spread. Use the recorded fossil-vane analogue only as a structural reference."
+        ]
+      },
+      "bell_radial": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.8197,
+            0.2116,
+            0.8197
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The side shows a shallow dome and the top presents repeated soft lobes without discrete arms."
+          }
+        ],
+        "remaining_checks": [
+          "Count lobes at default and check rim continuity and bell depth at both ends of the lobe control."
+        ]
+      },
+      "ray_continuous_pectoral_disc": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            4.1928,
+            0.6604,
+            2.0811
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The top silhouette shows a smooth wing-to-body transition and the side is markedly shallow."
+          }
+        ],
+        "remaining_checks": [
+          "Measure disc width relative to disc length on one ray species and inspect the control extremes for a continuous pectoral edge."
+        ]
+      },
+      "sea_star_rayed_core": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.9968,
+            0.1154,
+            0.9384
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side",
+              "bottom"
+            ],
+            "evidence": "Five tapering rays flow out of one disc. The underside shows grooves running toward each tip, and the side profile is flattened."
+          }
+        ],
+        "remaining_checks": [
+          "Compare oral groove depth and ray length-to-disc radius against a representative five-armed specimen."
+        ]
+      },
+      "urchin_test": {
+        "disposition": "keep",
+        "baseline_revision": "65e68245bf83bb5b0ab9834c0d03a200e2ec9f22",
+        "reason": "Default retains a distinct visible anatomy or function.",
+        "measurements": {
+          "mesh_bounds_extents_xyz": [
+            0.7654,
+            0.4132,
+            0.7819
+          ]
+        },
+        "findings": [
+          {
+            "views": [
+              "top",
+              "side"
+            ],
+            "evidence": "The dome has a central opening, radial rows of small surface structures, and a low side profile."
+          }
+        ],
+        "remaining_checks": [
+          "Confirm pore rows and opening continuity around the hollow test, then calibrate height-to-width against the selected species."
+        ]
+      },
       "arm_hydrostatic": {
         "disposition": "defer",
         "phases": [

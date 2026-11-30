@@ -1,6 +1,22 @@
 {
   "id": "pincer_crescent",
   "purpose": "A broad crab-style claw with a curved fixed finger and a hinged opposing finger, used as a limb tip for grasping. Use it when a broad, curved pinching claw is wanted.",
+  "spec_card": {
+    "reference_anatomy": "A broad recurved chela with opposed fixed and movable fingers and a curved contact arc.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://research.nhm.org/glossary/define.html?termID=159"
+      }
+    ],
+    "measurement_basis": "Compare the two tips side by side with their jaws partly open and check collision at maximum hook and serration.",
+    "rest_pose": {
+      "default_shape": "A broad recurved chela with opposed fixed and movable fingers and a curved contact arc."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "hand",
   "summary": "Broad crab claw with recurved tips and a hinged opposing finger.",
   "search_terms": "crab claw pincer crescent grasping hinged claw",

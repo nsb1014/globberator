@@ -1,6 +1,22 @@
 {
   "id": "totipalmate_hallux_swim_web",
   "purpose": "Locomotion foot for a limb tip: a broad paddle with a web joining all four toes. Pick it over foot_webbed_long, leg_bird or foot_grasping when the web should connect every toe.",
+  "spec_card": {
+    "reference_anatomy": "A cormorant foot with all four toes attached to a single web, including the medial hallux.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7229147/"
+      }
+    ],
+    "measurement_basis": "Count four recognizable toes and inspect the full hallux web at both ends of splay.",
+    "rest_pose": {
+      "default_shape": "A cormorant foot with all four toes attached to a single web, including the medial hallux."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Four-toe foot with webbing joining all four toes, including the inner first toe.",
   "search_terms": "totipalmate hallux swim web",

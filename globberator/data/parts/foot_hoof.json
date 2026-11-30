@@ -1,6 +1,16 @@
 {
   "id": "foot_hoof",
   "purpose": "A rounded hoof tip for a limb end, with a tall curved wall. Pick it for a hoofed foot; set split to 0 for a closed, boot-shaped toe.",
+  "spec_card": {
+    "reference_anatomy": "A compact generic hoof with a tall external wall and two rounded, split toe lobes at the default setting.",
+    "measurement_basis": "Check both default lobes on a marked plane. Qualify the closed control setting separately before treating it as an equine hoof.",
+    "rest_pose": {
+      "default_shape": "A compact generic hoof with a tall external wall and two rounded, split toe lobes at the default setting."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "foot",
   "summary": "Rounded hoof with adjustable groove width. Set split to 0 for a closed, boot-shaped toe.",
   "search_terms": "cloven hoof hooves split hoof boot shoe unsplit boot",

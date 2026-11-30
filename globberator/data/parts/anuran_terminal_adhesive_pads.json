@@ -1,6 +1,22 @@
 {
   "id": "anuran_terminal_adhesive_pads",
   "purpose": "One expanded adhesive disc on a single digit tip, for a frog toe. Pick it for a separate disc on each toe end; paw_padded has a shared central pad field instead.",
+  "spec_card": {
+    "reference_anatomy": "One expanded tree-frog pad at the end of one digit.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7751017/"
+      }
+    ],
+    "measurement_basis": "Measure pad breadth against digit breadth and check that the disc faces the support plane at the end of the toe.",
+    "rest_pose": {
+      "default_shape": "One expanded tree-frog pad at the end of one digit."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Expanded adhesive disc at the end of one treefrog digit.",
   "search_terms": "expanded individual treefrog toe adhesive disc",

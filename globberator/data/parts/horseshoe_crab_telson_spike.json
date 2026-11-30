@@ -1,6 +1,16 @@
 {
   "id": "horseshoe_crab_telson_spike",
   "purpose": "A single rigid, tapered spike that pivots from a rounded root at a limb tip, for a stiff spike used for balance. Pick it over tail_segmented when the end should be one rigid rod rather than a jointed chain.",
+  "spec_card": {
+    "reference_anatomy": "A horseshoe-crab telson with a single tapering rigid shaft and a distinct proximal joint.",
+    "measurement_basis": "Mount at the posterior body and vary the joint angle while preserving root overlap and visible taper.",
+    "rest_pose": {
+      "default_shape": "A horseshoe-crab telson with a single tapering rigid shaft and a distinct proximal joint."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Single tapered rigid telson spike.",
   "search_terms": "horseshoe crab telson spike",

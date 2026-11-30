@@ -1,6 +1,22 @@
 {
   "id": "inward_claw_bearing_forefoot",
   "purpose": "A forefoot with three rounded digits and a fatty pad on the outer side, for a foot that bears weight on its knuckles. Pick it over paw_padded when the foot should be a knuckle-bearing forefoot rather than a padded paw.",
+  "spec_card": {
+    "reference_anatomy": "A giant anteater forefoot with flexed claws, a distinct lateral pad, and a support surface away from the tips.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/15861420/"
+      }
+    ],
+    "measurement_basis": "Mount in a load-bearing pose on a marked plane, locating the lateral pad and confirming that the claw tips clear the support surface.",
+    "rest_pose": {
+      "default_shape": "A giant anteater forefoot with flexed claws, a distinct lateral pad, and a support surface away from the tips."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Knuckle-bearing forefoot with claws folded inward.",
   "search_terms": "inward claw bearing forefoot",

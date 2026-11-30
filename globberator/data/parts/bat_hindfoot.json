@@ -1,6 +1,22 @@
 {
   "id": "bat_hindfoot",
   "purpose": "A small oval heel with five thin curved toes that hang down from the end of a bat hindlimb. Use it for a bat-style hind foot that hangs from the limb.",
+  "spec_card": {
+    "reference_anatomy": "A compact bat hindfoot with five independently hooked toes on a shared heel.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3996600/"
+      }
+    ],
+    "measurement_basis": "Fit a hind ankle in a hanging posture and compare hook and heel landmarks with a documented adult bat foot.",
+    "rest_pose": {
+      "default_shape": "A compact bat hindfoot with five independently hooked toes on a shared heel."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "foot",
   "summary": "Small bat foot with five curled toes.",
   "search_terms": "bat hind foot toes",

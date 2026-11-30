@@ -1,6 +1,22 @@
 {
   "id": "stinger",
   "purpose": "Bulbous venom vesicle ending in a curved barb, placed at a tail tip. Use it for a sting at the end of a tail.",
+  "spec_card": {
+    "reference_anatomy": "A scorpion-like terminal telson with a rounded proximal body and a curved distal point.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/33444929/"
+      }
+    ],
+    "measurement_basis": "Seat it on the separate five-section tail and check the end-axis and base overlap in two static arch poses.",
+    "rest_pose": {
+      "default_shape": "A scorpion-like terminal telson with a rounded proximal body and a curved distal point."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "manipulation",
   "summary": "Bulbous venom vesicle ending in a curved sharp barb, on the tail tip.",
   "search_terms": "stinger",

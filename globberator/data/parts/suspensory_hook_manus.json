@@ -1,6 +1,23 @@
 {
   "id": "suspensory_hook_manus",
   "purpose": "Locomotion foot for a limb tip: a narrow hand with three long curved hooks for holding a branch from below. Pick it over arm_grasping, hand_basic or claws when the grip is made by long parallel hooks.",
+  "spec_card": {
+    "reference_anatomy": "A three-toed sloth manus with three long parallel claws for hanging below a branch.",
+    "reference_sources": [
+      {
+        "title": "Recorded anatomical exemplar",
+        "taxon": "Brown-throated three-toed sloth (Bradypus variegatus)",
+        "path": "research/part_records.json"
+      }
+    ],
+    "measurement_basis": "Hang the hand from a neutral cylinder to check simultaneous hook seating and wrist clearance.",
+    "rest_pose": {
+      "default_shape": "A three-toed sloth manus with three long parallel claws for hanging below a branch."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Suspensory manus with three parallel branch hooks.",
   "search_terms": "suspensory hook manus",

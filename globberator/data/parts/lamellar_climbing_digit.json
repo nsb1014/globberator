@@ -1,6 +1,22 @@
 {
   "id": "lamellar_climbing_digit",
   "purpose": "A single broad adhesive digit with transverse ridges under the pad and a small tip claw. Pick it over foot_grasping or anuran_terminal_adhesive_pads when the pad should show repeated ridges that can peel from the surface.",
+  "spec_card": {
+    "reference_anatomy": "A Tokay-gecko-like digit with transverse underside lamellae and a free distal claw.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13617260/"
+      }
+    ],
+    "measurement_basis": "Measure the lamellar field against digit length on a named specimen and check pad-plane alignment on the toe socket.",
+    "rest_pose": {
+      "default_shape": "A Tokay-gecko-like digit with transverse underside lamellae and a free distal claw."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "manipulation",
   "summary": "Single broad adhesive digit with transverse lamellae and tip claw.",
   "search_terms": "lamellar climbing digit",

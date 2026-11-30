@@ -1,6 +1,22 @@
 {
   "id": "burrowing_forefoot",
   "purpose": "A broad, outward-facing digging hand with five free claws along a widened inner edge, as on a mole. Pick it over hand_basic, paw_padded or claws when the hand must be a wide digging spade rather than a grasping or walking hand.",
+  "spec_card": {
+    "reference_anatomy": "An eastern mole digging manus with a broadened palm and five free claws.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://dnr.illinois.gov/education/wildaboutpages/wildaboutwildmammals/wildaboutmammalsinsectivores/wawmeasternmole.html"
+      }
+    ],
+    "measurement_basis": "Mount on a mole-like forearm and compare the outward-facing palm, expanded inner edge, and thumb-side clearance.",
+    "rest_pose": {
+      "default_shape": "An eastern mole digging manus with a broadened palm and five free claws."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Outward-facing digging manus with a widened medial edge.",
   "search_terms": "burrowing forefoot",

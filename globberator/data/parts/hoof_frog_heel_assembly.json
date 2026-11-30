@@ -1,6 +1,22 @@
 {
   "id": "hoof_frog_heel_assembly",
   "purpose": "A rounded hoof with a recessed sole, a central frog and paired heel buttresses on the underside. Pick it over foot_hoof when heel-to-sole support matters; paw_padded is a padded paw.",
+  "spec_card": {
+    "reference_anatomy": "An equine single hoof with an outer wall, recessed sole, central frog, and heel structures.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://extension.missouri.edu/media/wysiwyg/Extensiondata/Pub/pdf/agguides/ansci/g02740.pdf#page=1"
+      }
+    ],
+    "measurement_basis": "Check wall, frog, and heel seating on an equine floor fixture. Preserve the single-hoof underside when comparing it with foot_hoof.",
+    "rest_pose": {
+      "default_shape": "An equine single hoof with an outer wall, recessed sole, central frog, and heel structures."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Hoof with one concave sole, heel buttresses and central frog.",
   "search_terms": "hoof frog heel assembly",

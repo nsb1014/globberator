@@ -1,6 +1,16 @@
 {
   "id": "tail_fin_heterocercal",
   "purpose": "Crescent tail fin whose longer upper lobe carries the spine. Use it for a tail where the upper lobe is clearly longer than the lower one.",
+  "spec_card": {
+    "reference_anatomy": "A shark-style heterocercal tail with an elongated upper lobe aligned to the vertebral continuation.",
+    "measurement_basis": "Fit a caudal peduncle and confirm axial alignment into the longer lobe before specifying a target lobe ratio.",
+    "rest_pose": {
+      "default_shape": "A shark-style heterocercal tail with an elongated upper lobe aligned to the vertebral continuation."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Crescent tail fin with a longer upper lobe that carries the spine.",
   "search_terms": "tail fin heterocercal",

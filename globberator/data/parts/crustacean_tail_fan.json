@@ -1,6 +1,16 @@
 {
   "id": "crustacean_tail_fan",
   "purpose": "A rigid keeled tail fan for a limb tip, used for swimming. Pick it over tail_feather_fan when the fan should be rigid, without discrete feather shafts.",
+  "spec_card": {
+    "reference_anatomy": "A decapod tail fan based on a central telson and paired lateral uropod plates.",
+    "measurement_basis": "Mark the telson and each uropod panel on the underside, then fit the fan behind the final abdominal segment.",
+    "rest_pose": {
+      "default_shape": "A decapod tail fan based on a central telson and paired lateral uropod plates."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Keeled telson and paired biramous uropods.",
   "search_terms": "crustacean tail fan",

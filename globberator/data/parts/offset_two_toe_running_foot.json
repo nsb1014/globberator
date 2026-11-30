@@ -1,6 +1,22 @@
 {
   "id": "offset_two_toe_running_foot",
   "purpose": "Use for a two-toed running foot with one long central toe and a shorter side toe, each with its own sole pad. Pick it over foot_hoof when the toes are not a hard paired hoof. Leg_bird and talons are the other close matches.",
+  "spec_card": {
+    "reference_anatomy": "An ostrich-like running foot based on the long toe III and shorter lateral toe IV, with an elevated toe joint.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5237368/"
+      }
+    ],
+    "measurement_basis": "Check each toe on a marked plane and compare the main toe-to-lateral toe length ratio against matched anatomical landmarks.",
+    "rest_pose": {
+      "default_shape": "An ostrich-like running foot based on the long toe III and shorter lateral toe IV, with an elevated toe joint."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ]
+  },
   "category": "locomotion",
   "summary": "Elevated-joint running foot with asymmetric toe support.",
   "search_terms": "offset two toe running foot",

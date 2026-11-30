@@ -1,6 +1,30 @@
 {
   "id": "hand_basic",
   "purpose": "A four-fingered hand with a palm and a thumb, for grasping. Use it for a general-purpose hand on a limb tip.",
+  "spec_card": {
+    "reference_anatomy": "An adult human-style grasping hand with four fingers and a thumb, mounted on a wrist socket.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://tools.openlab.psu.edu/publicData/ANSURII-TR15-007.pdf"
+      }
+    ],
+    "measurement_basis": "Use the wrist pilot to check root fit and the hanging palm-in orientation. Measure hand and palm with the fingers extended. Evaluate knuckle support only with a suitable separate hand pose.",
+    "rest_pose": {
+      "default_shape": "An adult human-style grasping hand with four fingers and a thumb, mounted on a wrist socket."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "proportions": [
+      {
+        "measure": "Palm breadth divided by hand length",
+        "landmarks": "Width across the metacarpal heads excluding the thumb, divided by wrist-to-middle-fingertip length with fingers extended.",
+        "target": 0.44,
+        "tolerance": 0.04
+      }
+    ]
+  },
   "category": "hand",
   "summary": "Four-fingered hand with palm and thumb (humanoids, apes, minotaurs).",
   "search_terms": "humanoid hand human hand palm thumb fingers",

@@ -218,7 +218,7 @@ def normalize(src):
             if (isinstance(limits, list) and len(limits) == len(segs) - 1
                     and all(value is None or (isinstance(value, list) and len(value) == 2
                             and all(type(x) in (float, int) for x in value)
-                            and 0 <= value[0] <= value[1] < 180) for value in limits)):
+                            and -180 <= value[0] <= value[1] <= 180) for value in limits)):
                 limbs[-1]["bend_limits"] = limits
             else:
                 w.append("limb %s: bend_limits needs one [min,max] degree range or null per internal joint" % uid)

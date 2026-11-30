@@ -176,6 +176,26 @@ def bend_correction(incoming, outgoing, minimum, maximum):
     return rot(axis, target - angle)
 
 
+def signed_bend_correction(incoming, outgoing, reference, minimum, maximum):
+    """Limit a joint's signed bend without stretching either span.
+
+    The bend is positive about `reference` (the joint's rest bend axis, carried with the
+    limb) and negative the other way, as in a part's motion.joints[].bend_deg. With no
+    reference (a joint that bends any way), the bend is unsigned.
+    """
+    axis = incoming.cross(outgoing)
+    angle = incoming.angle(outgoing)
+    if axis.length_squared < 1e-10:
+        if reference is None:
+            return bend_correction(incoming, outgoing, minimum, maximum)
+        axis, angle = reference, 0.0
+    sign = -1.0 if reference is not None and axis.dot(reference) < 0 else 1.0
+    target = clamp(sign * angle, minimum, maximum)
+    if abs(target - sign * angle) < 1e-7:
+        return Matrix.Identity(3)
+    return rot(axis, sign * target - angle)
+
+
 def euler(x, y, z):
     """YXZ Euler basis: Ry * Rx * Rz."""
     return rot(UPV, y) @ rot(RIGHTV, x) @ rot(BACKV, z)
@@ -275,6 +295,10 @@ class Animator:
                   "u": l["u"], "sole_local": Vector(l["sole_local"]), "plant": Vector(), "swinging": False, "swing_t": 0.0,
                   "swing_dur": 0.3, "lift": Vector(), "phase": 0.0, "prev_phase": 0.0, "offset": 0.0, "foot": Vector(), "lift_h": 0.1,
                   "tip_frame": Matrix(l.get("tip_frame", [[1, 0, 0], [0, 1, 0], [0, 0, 1]])), "jaws": l.get("jaws", [])}
+            st["bend_ref"] = self._bend_references(J, l)
+            st["reach"] = self._straightest_reach(J, l, st["bend_ref"])
+            if l.get("contacts"):
+                st["contacts"] = {k: Vector(v) for k, v in l["contacts"].items()}
             {"leg": self.legs, "arm": self.arms}.get(l["role"], self.apps).append(st)
         for p in rig["parts"]:
             p["_F"] = Matrix(p["frame"])
@@ -287,10 +311,121 @@ class Animator:
             arm["gait_leg"] = min(self.legs, default=None, key=lambda leg:
                 abs(leg["u"] - arm["u"]) + (2 if leg["side"] * arm["side"] < 0 else 0))
         self.walk_settle = self._standing_clearance()
-        self.run_settle = self._standing_clearance("run") if self.humanoid else self.walk_settle
+        self.run_settle = self._standing_clearance("run")
         self.reset()
 
     # ---------------------------------------------------------- gait setup
+    @staticmethod
+    def _bend_references(J, l):
+        """Each inner joint's rest bend axis (None where it bends any way or has no limit).
+
+        A joint straight at rest takes the axis of the nearest joint that is bent.
+        """
+        limits = l.get("joint_limits") or ()
+        any_way = l.get("joint_any") or ()
+        axes = []
+        for k in range(1, len(J) - 1):
+            axis = (J[k] - J[k - 1]).cross(J[k + 1] - J[k])
+            axes.append(axis.normalized() if axis.length > 1e-6 * (J[k] - J[k - 1]).length * (J[k + 1] - J[k]).length
+                        else None)
+        out = []
+        for k, axis in enumerate(axes):
+            if k >= len(limits) or limits[k] is None or (k < len(any_way) and any_way[k]):
+                out.append(None)
+                continue
+            if axis is None:
+                bent = [i for i, a in enumerate(axes) if a is not None]
+                axis = axes[min(bent, key=lambda i: abs(i - k))] if bent else None
+            out.append(axis)
+        return out
+
+    @staticmethod
+    def _straightest_reach(J, l, references):
+        """Root-to-end distance with every inner joint as straight as its limits allow."""
+        limits = l.get("joint_limits") or ()
+        segments = [J[k + 1] - J[k] for k in range(len(J) - 1)]
+        for k in range(min(len(limits), len(J) - 2), 0, -1):
+            if limits[k - 1] is None:
+                continue
+            incoming, outgoing = segments[k - 1], segments[k]
+            axis = incoming.cross(outgoing)
+            reference = references[k - 1] if k - 1 < len(references) else None
+            if reference is None and axis.length_squared < 1e-12:
+                continue
+            rest = incoming.angle(outgoing)
+            if reference is not None and axis.dot(reference) < 0:
+                rest = -rest
+            low, high = map(math.radians, limits[k - 1])
+            turn = rot(reference if reference is not None else axis.normalized(), clamp(0.0, low, high) - rest)
+            for i in range(k, len(segments)):
+                segments[i] = turn @ segments[i]
+        return min(sum(segments, Vector()).length, sum(s.length for s in segments))
+
+    def _joint_limits(self, st, k, incoming, gp):
+        """Inner joint k's (1-based) signed limits in radians and its rest bend axis carried
+        with the incoming span (None where it bends any way), or None with no limits."""
+        limits = st["l"].get("joint_limits") or ()
+        if k - 1 >= len(limits) or limits[k - 1] is None:
+            return None
+        low, high = map(math.radians, limits[k - 1])
+        reference = st["bend_ref"][k - 1] if k - 1 < len(st["bend_ref"]) else None
+        if reference is not None:
+            rj = st["rest_j"]
+            rest_in = gp.b @ (rj[k] - rj[k - 1])
+            reference = arc(rest_in.normalized(), incoming.normalized()) @ (gp.b @ reference)
+        return low, high, reference
+
+    def _limit_bend(self, st, k, incoming, outgoing, gp):
+        """Correction keeping inner joint k (1-based) within its limits, or identity."""
+        limits = self._joint_limits(st, k, incoming, gp)
+        if limits is None:
+            return Matrix.Identity(3)
+        low, high, reference = limits
+        return signed_bend_correction(incoming, outgoing, reference, low, high)
+
+    def _restore_length(self, st, j, gp, length, held):
+        """Re-bend one joint not held at a limit, within its own limits, so the chain's
+        root-to-end distance is `length` again (a limited joint changed it)."""
+        root, n = j[0], len(j)
+
+        def bent(points, k, delta, axis):
+            turn = rot(axis, delta)
+            return points[:k + 1] + [points[k] + turn @ (p - points[k]) for p in points[k + 1:]]
+
+        for k in range(1, n - 1):
+            if k in held:
+                continue
+            incoming, outgoing = j[k] - j[k - 1], j[k + 1] - j[k]
+            limits = self._joint_limits(st, k, incoming, gp)
+            axis = incoming.cross(outgoing)
+            if axis.length_squared < 1e-12:
+                continue
+            axis.normalize()
+            angle = incoming.angle(outgoing)
+            if limits is None:
+                lo, hi = 0.0, math.pi * .95
+            else:
+                low, high, reference = limits
+                if reference is not None and axis.dot(reference) < 0:
+                    low, high = -high, -low
+                lo, hi = max(low, 0.0), max(high, 0.0)
+            a, b = lo - angle, hi - angle
+            if a >= b:
+                continue
+            gap = lambda d: (bent(j, k, d, axis)[-1] - root).length - length
+            fa, fb = gap(a), gap(b)
+            if fa * fb > 0:
+                continue
+            for _ in range(30):
+                mid = .5 * (a + b)
+                fm = gap(mid)
+                if fa * fm <= 0:
+                    b = mid
+                else:
+                    a, fa = mid, fm
+            return bent(j, k, .5 * (a + b), axis)
+        return j
+
     def _upright(self):
         """True when the body's spine rises more than it runs fore and aft (stands upright)."""
         points = [self.rest[b] for b in self.rig["spine"]]
@@ -347,7 +482,7 @@ class Animator:
             rj = st["rest_j"]
             hip = rj[0] - Vector((0, 0.1 * self.leg_len, 0))
             v = rj[-1] - hip
-            R = (.985 if self.humanoid else .94) * st["length"]   # the same reach _standing_clearance plans for
+            R = (.985 if self.humanoid else .94) * st["reach"]   # the same reach _standing_clearance plans for
             disc = v.z * v.z - (v.length_squared - R * R)
             if disc <= 0:
                 half = min(half, 0.02)
@@ -363,7 +498,7 @@ class Animator:
         for leg in self.legs:
             hip, sole = leg["rest_j"][0], leg["rest_j"][-1]
             horizontal = math.hypot(sole.x - hip.x, abs(sole.z - hip.z) + half_stride)
-            reach = (.985 if self.humanoid else .94) * leg["length"]
+            reach = (.985 if self.humanoid else .94) * leg["reach"]
             vertical = math.sqrt(max(0.0, reach * reach - horizontal * horizontal))
             drop = max(drop, hip.y + leg["sole_local"].y - vertical)
         return min(drop, 0.45 * self.leg_len)
@@ -814,9 +949,17 @@ class Animator:
         """
         if posed_world is None:
             return False
-        end = st["bones"][-1]
-        sole = posed_world @ (self.G[end] @ st["sole_local"])
+        sole = posed_world @ self._contact(st)
         return (sole - st["plant"]).length > CONTACT_SLIP * st["length"]
+
+    def _contact(self, st):
+        """Where the foot meets its plant: the sole, or while the foot rolls (see _foot_roll)
+        the heel or toe it turns about, carried to the sole's place on the ground."""
+        end = st["bones"][-1]
+        pivot = st.get("pivot")
+        if not pivot:
+            return self.G[end] @ st["sole_local"]
+        return self.G[end] @ pivot + st["sole_local"] - pivot
 
     def _gait(self, dt, posed_world=None):
         if not self.legs:
@@ -862,6 +1005,11 @@ class Animator:
                     st["foot"] = target.copy()
             else:
                 st["foot"] = st["plant"].copy()
+            # Share of its stance the planted foot has spent (see _foot_roll).
+            if st["swinging"]:
+                st["stance_t"] = 0.0
+            elif mv:
+                st["stance_t"] = st.get("stance_t", ph / max(duty, 1e-6)) + dt * self.gait_freq / max(duty, 1e-6)
 
     def _neighbor_swinging(self, st):
         if any(o is not st and o["swinging"] and o["l"]["uid"] == st["l"]["uid"] for o in self.legs):
@@ -919,15 +1067,13 @@ class Animator:
         return (.045 + .42 * min(aft, 1.2) ** 1.4) * math.sin(phase - 2.8 * aft)
 
     def _pose_chain(self, st, rotations=()):
+        gp = self.G[st["l"]["parent_bone"]]
         for k, bone in enumerate(st["bones"]):
             posed = self._carry(bone, rotations[k] if rotations else None)
-            ranges = st["l"].get("bend_limits")
-            if ranges and 0 < k < len(st["bones"]) - 1 and ranges[k - 1]:
+            if 0 < k < len(st["bones"]) - 1:
                 previous = self.G[st["bones"][k - 1]].o
                 outgoing = posed.b @ (st["rest_j"][k + 1] - st["rest_j"][k])
-                low, high = map(math.radians, ranges[k - 1])
-                correction = bend_correction(posed.o - previous, outgoing, low, high)
-                posed.b = correction @ posed.b
+                posed.b = self._limit_bend(st, k, posed.o - previous, outgoing, gp) @ posed.b
             self._set(bone, posed)
         self._pose_joint_support(st)
 
@@ -965,6 +1111,29 @@ class Animator:
                 bend = incoming.angle(outgoing)
                 return rot(hinge, clamp(amount, -.65 * bend, max(0.0, 2.3 - bend)))
         return rot(axis, amount)
+
+    def _state_rotations(self, st, state):
+        """Local rotations bending each inner joint to its bend in `state` (motion.states).
+
+        None where the state keeps the rest bend, and for the whole chain when the limb
+        has no motion data or the state is its rest pose.
+        """
+        bends = (st["l"].get("states") or {}).get(state)
+        n = len(st["bones"])
+        if not bends or all(b is None for b in bends):
+            return None
+        rj, out = st["rest_j"], [None] * n
+        for k, bend in enumerate(bends, 1):
+            if bend is None or k >= len(rj) - 1:
+                continue
+            incoming, outgoing = rj[k] - rj[k - 1], rj[k + 1] - rj[k]
+            axis = incoming.cross(outgoing)
+            if axis.length_squared < 1e-12:
+                axis = st["bend_ref"][k - 1] if k - 1 < len(st["bend_ref"]) else None
+                if axis is None:
+                    continue
+            out[k] = rot(axis.normalized(), math.radians(bend) - incoming.angle(outgoing))
+        return out
 
     def _wing_chain(self, st, mode, phase, side):
         rotations = [self._wing_rotation(mode, phase, side)]
@@ -1082,7 +1251,10 @@ class Animator:
         beats it, the downstroke eased so the wing never reaches the ground."""
         side, bones = st["side"] or 1.0, st["bones"]
         settle = .02 * self.osc(1.0, 0.2) * idle_w + .03 * math.sin(TAU * self.gait_clock) * moving
-        rotations = [rot(BACKV, side * settle) @ r if k == 0 else r for k, r in enumerate(self._wing_fold(st))]
+        # A wing whose part keeps it spread when standing (motion.states) is not folded.
+        folds = st["l"].get("states") is None or self._state_rotations(st, "move" if moving > .5 else "stand")
+        rest = self._wing_fold(st) if folds else [Matrix.Identity(3)] * len(bones)
+        rotations = [rot(BACKV, side * settle) @ r if k == 0 else r for k, r in enumerate(rest)]
         spread = clamp(self.track("flap"), 0.0, 1.0)
         if spread > 0.0:
             stroke = lambda a: [rot(BACKV, side * a / (1 + 2 * k)) for k in range(len(bones))]
@@ -1216,6 +1388,16 @@ class Animator:
                 tuck = .32 if role == "leg" else -.04
                 trim = (1 - air_weight) * math.sin(air_a[1] + .65) + air_weight * math.sin(air_b[1] + .65)
                 rotations = [rot(RIGHTV, tuck + .025 * trim)] + [None] * (len(bones) - 1)
+                # Legs whose part tucks them in flight (motion.states.air) fold their joints too.
+                folded = self._state_rotations(st, "air")
+                if folded:
+                    rotations = rotations[:1] + folded[1:]
+            elif swim and role == "wing":
+                # In water a wing takes its part's water pose; folded wings fold against the flank.
+                if self._state_rotations(st, "water"):
+                    rotations = self._wing_fold(st)
+            else:
+                rotations = self._state_rotations(st, "water" if swim else "air") or []
             self._pose_chain(st, rotations)
 
         for p in self.rig["parts"]:
@@ -1223,6 +1405,8 @@ class Animator:
             rotation = None
             if swim and p["cap"] == "paddle":
                 rotation = self._paddle_rotation(phase - .45 * (1 - p["u"]), side, .25 if axial else 1.0)
+            elif swim and self._stow_rotation(p, "water") is not None:
+                rotation = self._stow_rotation(p, "water")
             elif not swim and p["cap"] == "flap":
                 rotation = self._wing_rotation(*air_a, side)
                 if air_weight:
@@ -1302,12 +1486,12 @@ class Animator:
             # The standing settle fades out over the start of a jump (and back in on
             # landing) instead of switching off in one frame.
             grounded = clamp(1.0 - jump / max(.1 * self.leg_len, 1e-6), 0.0, 1.0)
-            if self.humanoid:
-                settle = self.run_settle if self.profile == "run" else self.walk_settle
-                speed = self.run_speed if self.profile == "run" else self.walk_speed
-                off.y -= settle * clamp(abs(self.speed) / speed, 0, 1) * grounded
-            else:
-                off.y -= self.walk_settle * grounded
+            # The body lowers to the height its gait's stride needs as it speeds up. Upright
+            # bipeds stand tall when still; other bodies keep their walking height.
+            settle = self.run_settle if self.profile == "run" else self.walk_settle
+            speed = self.run_speed if self.profile == "run" else self.walk_speed
+            gait = settle * clamp(abs(self.speed) / max(speed, 1e-6), 0, 1)
+            off.y -= max(0.0 if self.humanoid else self.walk_settle, gait) * grounded
         if curve:
             heading, point = curve[hub_bone]
             self._set(hub_bone, X(hb @ rot(UPV, heading), pivot + off + hb @ (point - pivot)))
@@ -1751,11 +1935,11 @@ class Animator:
         n = len(rj)
         j = [gp @ (rj[k] - self.rest[pb]) for k in range(n)]
         root = j[0].copy()
-        humanoid_leg = self.humanoid and is_leg
         if is_leg:
-            pitch = .20 if humanoid_leg else .35
-            end_b = rot(RIGHTV, -pitch * math.sin(math.pi * clamp(st["swing_t"], 0, 1))) if st["swinging"] else Matrix.Identity(3)
-            target = target - end_b @ st["sole_local"]
+            angle, pivot = self._foot_roll(st)
+            st["pivot"] = pivot
+            end_b = rot(RIGHTV, angle)
+            target = target - st["sole_local"] + pivot - end_b @ pivot
         if len(lens) == 1:
             d = target - root
             j[1] = root + (d if d.length_squared > 1e-10 else j[1] - root).normalized() * lens[0]
@@ -1801,13 +1985,21 @@ class Animator:
                 if (j[-1] - target).length < 0.001:
                     break
             self._settle_joints(st, gp, root, j, is_leg)
-        for k, limits in enumerate(st["l"].get("bend_limits", ()), 1):
-            if limits is None:
-                continue
-            low, high = map(math.radians, limits)
-            correction = bend_correction(j[k] - j[k - 1], j[k + 1] - j[k], low, high)
-            for i in range(k + 1, n):
-                j[i] = j[k] + correction @ (j[i] - j[k])
+        aim = j[-1].copy()
+        held = set()
+        for k in range(1, min(n - 1, len(st["l"].get("joint_limits") or ()) + 1)):
+            correction = self._limit_bend(st, k, j[k] - j[k - 1], j[k + 1] - j[k], gp)
+            if correction != Matrix.Identity(3):
+                held.add(k)
+                for i in range(k + 1, n):
+                    j[i] = j[k] + correction @ (j[i] - j[k])
+        limited = bool(held)
+        if limited:
+            j = self._restore_length(st, j, gp, (aim - root).length, held)
+        if limited and (j[-1] - root).length_squared > 1e-12 and (aim - root).length_squared > 1e-12:
+            # A limited joint moved the end: swing the chain at its root back toward where it was.
+            swing = arc((j[-1] - root).normalized(), (aim - root).normalized())
+            j = [root + swing @ (p - root) for p in j]
         bones = st["bones"]
         prev = gp.b
         for k in range(n - 1):
@@ -1820,13 +2012,47 @@ class Animator:
             end_b = prev
         self._set(bones[-1], X(end_b.copy(), j[-1]))
         self._pose_joint_support(st)
-        open_ = max(self.track("mouth"), self.track("arms_up")) * 0.8 + 0.15 * (0.5 + 0.5 * self.osc(3.0, st["side"]))
-        if self.action == "grasp" and _grasps(st["l"]):
-            open_ = self.track("grasp")
+        grasping = self.action == "grasp" and _grasps(st["l"])
         F = st["tip_frame"]
         for jw in st["jaws"]:
+            open_ = self._hinge_open(jw.get("role", "grip"), self.moving(), 1.0 - self.moving(), st["side"], grasping)
             r = F @ rot(jw["axis"], math.radians(jw["angle"]) * open_) @ F.inverted_safe()
             self._set(jw["bone"], self._carry(jw["bone"], r))
+
+    def _foot_roll(self, st):
+        """Pitch of a leg's foot (about the creature's side axis; positive lowers the toe)
+        and the point of the foot it turns about, which stays put on the ground.
+
+        From the part's stance (motion.stance): a plantigrade foot lands on its heel with
+        the toe raised, rolls flat, then lifts the heel and turns on its toe; digitigrade and
+        unguligrade feet stay flat until they turn on the toe. The swing starts from the
+        toe-off pitch, raises the toe mid-swing and lands at the stance's strike pitch.
+        """
+        contacts = st.get("contacts")
+        stance = st["l"].get("stance")
+        moving = 1.0 if self.moving() else 0.0
+        strike = math.radians(12) if stance == "plantigrade" else 0.0
+        toe_off = {"plantigrade": 30, "digitigrade": 22, "unguligrade": 15}.get(stance, 0.0)
+        toe_off = math.radians(toe_off) * (.6 if self.profile == "walk" else 1.0)
+        clearance = .20 if self.humanoid else .35
+        if st["swinging"]:
+            s = clamp(st["swing_t"], 0.0, 1.0)
+            angle = -clearance * math.sin(math.pi * s)
+            if contacts and moving:
+                # The foot leaves the ground from its toe, turning about it until the
+                # toe-off pitch has faded.
+                fade = 1.0 - smooth(clamp(s / .35, 0.0, 1.0))
+                angle += toe_off * fade - strike * smooth(clamp((s - .6) / .4, 0.0, 1.0))
+                return angle, (contacts["toe"] - contacts["sole"] + st["sole_local"]) * fade
+            return angle, Vector()
+        if not contacts or not moving:
+            return 0.0, Vector()
+        t = clamp(st.get("stance_t", st["phase"] / max(self.duty, 1e-6)), 0.0, 1.0)
+        if t < .15 and strike:
+            return -strike * (1.0 - smooth(t / .15)), contacts["heel"] - contacts["sole"] + st["sole_local"]
+        if t > .6 and toe_off:
+            return toe_off * smooth((t - .6) / .4), contacts["toe"] - contacts["sole"] + st["sole_local"]
+        return 0.0, Vector()
 
     def _hock_chain(self, st, gp, root, target):
         """Joints of a three-span leg (hip, knee, hock, foot) reaching for `target`.
@@ -1993,14 +2219,60 @@ class Animator:
         elif cap == "flap":
             a = 0.08 * self.osc(1.0, ph) * idle_w + 0.06 * math.sin(TAU * self.gait_clock) * moving + self.track("flap") * 0.75 * math.sin(self.time * 9.0)
             rloc = rot(BACKV, a)
+            stow = self._stow_rotation(p, "move" if moving > .5 else "stand")
+            if stow is not None:
+                spread = clamp(self.track("flap"), 0.0, 1.0)
+                stow = Matrix.Identity(3).to_quaternion().slerp(stow.to_quaternion(), 1.0 - spread).to_matrix()
+                rloc = Fi @ stow @ F @ rloc
         elif cap == "sway":
             rloc = rot(RIGHTV, 0.18 * self.osc(2.0, ph)) @ rot(BACKV, 0.12 * self.osc(1.0, ph * 2.0))
         self._set(b, self._carry(b, F @ rloc @ Fi))
-        if cap == "mouth":
-            open_ = self.track("mouth") + 0.06 * (0.5 + 0.5 * self.osc(1.0, 2.0)) * idle_w
-            for jw in p["jaws"]:
-                r = F @ rot(jw["axis"], math.radians(jw["angle"]) * open_) @ Fi
-                self._set(jw["bone"], self._carry(jw["bone"], r))
+        for k, jw in enumerate(p["jaws"]):
+            open_ = self._hinge_open(jw.get("role", "jaw"), moving, idle_w, ph + .6 * k)
+            r = F @ rot(jw["axis"], math.radians(jw["angle"]) * open_) @ Fi
+            self._set(jw["bone"], self._carry(jw["bone"], r))
+
+    @staticmethod
+    def _stow_rotation(p, state):
+        """Rotation laying a rigid wing part back along the body (motion.states), or None
+        when the part keeps its built pose in `state`."""
+        if "span" not in p or state not in p.get("stows", ()):
+            return None
+        span = Vector(p["span"])
+        if span.length_squared < 1e-12:
+            return None
+        span.normalize()
+        back = Vector((.25 * span.x, .25 * max(span.y, 0.0), -1.0)).normalized()
+        return arc(span, back)
+
+    def _hinge_open(self, role, moving, idle_w, phase, grasping=False):
+        """How far a hinged piece swings through its range (0 as built, 1 at its angle).
+
+        Each hinge's role (motion.hinges in its part file) picks what drives it.
+        """
+        swimming = self.clip in SWIM_CLIPS
+        if role == "jaw":
+            return self.track("mouth") + .06 * (.5 + .5 * self.osc(1.0, 2.0 + phase)) * idle_w
+        if role == "grip":
+            if grasping:
+                return self.track("grasp")
+            return max(self.track("mouth"), self.track("arms_up")) * .8 + .15 * (.5 + .5 * self.osc(3.0, phase))
+        if role == "fin":
+            stroke = max(moving, 1.0 if swimming else 0.0)
+            return (.15 + .35 * stroke) * (.5 + .5 * math.sin(TAU * self.gait_clock * (1 + stroke) + phase)) \
+                + .1 * idle_w * (.5 + .5 * self.osc(2.0, phase))
+        if role == "spine":
+            # Raised as built; folds down along the body while travelling fast.
+            top = max(getattr(self, "run_speed", 0.0), 1e-6)
+            return .7 * clamp(abs(self.speed) / top, 0.0, 1.0) * (1.0 - self.track("arms_up"))
+        if role == "gill":
+            return .5 + .5 * math.sin(TAU * self.otime / (1.4 if swimming or moving > .5 else 2.6) + phase)
+        if role == "lure":
+            return .5 + .5 * self.osc(3.0, phase)
+        if role == "eye":
+            return .3 * idle_w * self.osc(1.0, phase)
+        return 0.0
+
 
     # ------------------------------------------------------------ blender
     def deform_matrices(self):
@@ -2018,8 +2290,7 @@ class Animator:
         return self.world @ (self.G[end] @ (st["rest_j"][-1] - self.rest[end]))
 
     def posed_sole(self, st):
-        end = st["bones"][-1]
-        return self.world @ (self.G[end] @ st["sole_local"])
+        return self.world @ self._contact(st)
 
 
 C4 = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # recipe -> Blender

@@ -50,6 +50,18 @@
       "at_max": "Eight veins, closely spaced across the wing."
     }
   },
+  "motion": {
+    "role": "wing",
+    "states": {
+      "stand": "stowed",
+      "move": "stowed",
+      "stowed": {
+        "fold": "back"
+      },
+      "air": "rest",
+      "water": "stowed"
+    }
+  },
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

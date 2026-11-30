@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
 
-from . import catalog, file_format, finish, kit
+from . import catalog, file_format, finish, kit, part_info
 from . import recipe as R
 from .spine import Spine, up_of, RIGHT, BACK
 
@@ -57,6 +57,15 @@ def part_points(part, params):
     return [p for pc in ctx.pieces.values() for p in pc.cage()[0]]
 
 
+def underside_contacts(pts):
+    """Heel, sole and toe of the points within 15% of their height of the lowest one (+Z forward)."""
+    low, high = min(p.y for p in pts), max(p.y for p in pts)
+    band = [p for p in pts if p.y <= low + .15 * (high - low)]
+    sole = sum(band, Vector()) / len(band)
+    heel, toe = min(band, key=lambda p: p.z), max(band, key=lambda p: p.z)
+    return {"heel": heel.copy(), "sole": Vector((sole.x, low, sole.z)), "toe": toe.copy()}
+
+
 def part_ground_contacts(part, params, basis=None):
     pts = part_points(part, params)
     if basis is not None:
@@ -68,6 +77,61 @@ def part_ground_contacts(part, params, basis=None):
     c = sum(low, Vector((0, 0, 0))) / len(low)
     toe = max(p.z for p in pts if p.y <= lo + 1e-6)
     return Vector((c.x, lo, c.z)), Vector((c.x, lo, toe))
+
+
+def hinge_role(part, name):
+    """The action that drives a part's hinged piece (part_info.HINGE_ROLES)."""
+    return part_info.motion(part.id).get("hinges", {}).get(name, "jaw")
+
+
+def _per_joint(values, count):
+    """A per-inner-joint list resampled to `count` joints (a part's controls can change its joint count)."""
+    if len(values) == count or not values:
+        return list(values)
+    return [values[round(k * (len(values) - 1) / max(count - 1, 1))] for k in range(count)]
+
+
+def limb_motion(family, tip, inner, scale, recipe_limits=None, foot=None):
+    """The rig fields a limb takes from its parts' motion data (globberator/data/parts).
+
+    `foot` is the heel, sole and toe of the foot as built, relative to the chain's end.
+
+    joint_limits: signed [min, max] bend in degrees per inner joint, positive toward the
+    joint's rest bend side; the recipe's bend_limits replace the family's where given.
+    states: the bend of each inner joint in each state (None keeps the rest bend).
+    limb_role, stance, and for a foot tip its contacts (heel, sole, toe in the tip's frame).
+    """
+    out = {}
+    motion = part_info.motion(family.id) if family else {}
+    limits = _per_joint([j["bend_deg"] for j in motion.get("joints", [])], inner)
+    if recipe_limits:
+        limits = [given if given is not None else (limits[k] if k < len(limits) else None)
+                  for k, given in enumerate(recipe_limits)]
+    if limits:
+        out["joint_limits"] = limits
+        kinds = _per_joint([j["type"] in ("ball", "hydrostatic") for j in motion.get("joints", [])], inner)
+        out["joint_any"] = [bool(kinds[k]) if k < len(kinds) and (not recipe_limits or k >= len(recipe_limits)
+                                                                     or recipe_limits[k] is None) else False
+                            for k in range(len(limits))]
+    states = motion.get("states")
+    if states:
+        resolved = {}
+        for name in states:
+            state, seen = states[name], {name}
+            while isinstance(state, str) and state != "rest" and state not in seen:
+                seen.add(state)
+                state = states.get(state, "rest")
+            resolved[name] = (_per_joint(state["bend"], inner) if isinstance(state, dict) else [None] * inner)
+        out["states"] = resolved
+    if motion.get("role"):
+        out["limb_role"] = motion["role"]
+    tip_motion = part_info.motion(tip.id) if tip else {}
+    stance = tip_motion.get("stance") or motion.get("stance")
+    if stance:
+        out["stance"] = stance
+    if foot is not None:
+        out["contacts"] = {k: list(v) for k, v in foot.items()}
+    return out
 
 
 def part_sole(part, params, basis=None):
@@ -324,8 +388,14 @@ class Builder:
                     "side": 1.0 if lateral else 0.0}
             if part and part.id in ("foot_webbed", "foot_webbed_long"):
                 base["motion_cap"] = "paddle"
-            if "bend_limits" in l:
-                base["bend_limits"] = l["bend_limits"]
+            foot = None
+            if part is not None and part.cap == "foot":
+                foot = {k: v * scale for k, v in underside_contacts(part_points(part, l["tip_params"])).items()}
+            elif part is None and family and family.cap == "foot":
+                end = joints[-1] - hip
+                pts = [rotation @ v * scale - end for v in part_points(family, l["params"])]
+                foot = underside_contacts(pts)
+            base.update(limb_motion(family, part, len(joints) - 2, scale, l.get("bend_limits"), foot))
             if self.recipe.get("construction") == "metaball":
                 if part:
                     base["tip_cap"] = part.cap
@@ -353,6 +423,8 @@ class Builder:
                 m["mirrored"] = True
                 m["side"] = -base["side"]
                 m["sole_local"] = Vector((-sole.x, sole.y, sole.z))
+                if "contacts" in m:
+                    m["contacts"] = {k: [-v[0], v[1], v[2]] for k, v in m["contacts"].items()}
                 if "root_normal" in m:
                     m["root_normal"] = MIRROR.to_3x3() @ m["root_normal"]
                 self.limbs.append(m)
@@ -576,7 +648,8 @@ class Builder:
             k = min(range(len(joints)), key=lambda i: (joints[i] - pivot).length_squared)
             index = self.add_bone(limb["name"] + "_" + bone["name"], bones[k], pivot, pivot + basis @ Vector((0, .05, 0)))
             hinged[bone["name"]] = index
-            jaws.append({"bone": index, "axis": list(bone["axis"]), "angle": bone["angle"]})
+            jaws.append({"bone": index, "axis": list(bone["axis"]), "angle": bone["angle"],
+                         "role": hinge_role(part, bone["name"])})
         for name, piece in regions.items():
             for slot, verts, faces in piece:
                 verts = [matrix @ v for v in verts]
@@ -629,16 +702,27 @@ class Builder:
             piv = M @ ctx.pivots.get(b["name"], Vector(b["pivot"]))
             jb = self.add_bone("P_%s_%s" % (name, b["name"]), pb, piv, piv + (M.to_3x3() @ Vector((0, 0.05, 0))))
             bone_of[b["name"]] = jb
-            jaws.append({"bone": jb, "axis": list(b["axis"]), "angle": b["angle"]})
+            jaws.append({"bone": jb, "axis": list(b["axis"]), "angle": b["angle"], "role": hinge_role(part, b["name"])})
         flip = M.to_3x3().determinant() < 0
+        far = None
         for pn, piece in regions.items():
             for slot, rv, rf in piece:
                 verts = [world(v) for v in rv]
+                if verts:
+                    tip = max(verts, key=lambda v: (v - M.translation).length_squared)
+                    if far is None or (tip - M.translation).length > (far - M.translation).length:
+                        far = tip
                 faces = [tuple(reversed(f)) for f in rf] if flip else rf
                 self.place_region(part, pn, slot, verts, faces, bone_of.get(pn, pb))
         F = M.to_3x3().normalized()
         self.parts_rig.append({"uid": uid, "part": part.id, "category": part.category, "cap": part.cap, "bone": pb,
                                "parent": parent_bone, "frame": [list(r) for r in F], "mirrored": mirrored, "jaws": jaws, "u": u})
+        states = part_info.motion(part.id).get("states") or {}
+        if far is not None and any(isinstance(states.get(k), dict) or states.get(k) == "stowed"
+                                   for k in ("stand", "move")):
+            # A rigid wing that stows: the animator turns this span back along the body.
+            self.parts_rig[-1]["span"] = list(far - M.translation)
+            self.parts_rig[-1]["stows"] = [k for k in ("stand", "move", "water") if states.get(k) not in (None, "rest")]
         return pb, jaws
 
     def place_region(self, part, piece, slot, vertices, faces, bone):
@@ -761,7 +845,7 @@ class Builder:
                 piv = M @ ctx.pivots.get(b["name"], Vector(b["pivot"]))
                 jb = self.add_bone("%s_%s" % (l["name"], b["name"]), end_bone, piv, piv + M.to_3x3() @ Vector((0, 0.05, 0)))
                 bone_of[b["name"]] = jb
-                jaws.append({"bone": jb, "axis": list(b["axis"]), "angle": b["angle"]})
+                jaws.append({"bone": jb, "axis": list(b["axis"]), "angle": b["angle"], "role": hinge_role(part, b["name"])})
             for pn, piece in regions.items():
                 for slot, rv, rf in piece:
                     verts = [M @ v for v in rv]

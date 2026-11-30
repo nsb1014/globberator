@@ -1428,6 +1428,85 @@ def test_wings(t):
                         f"{track.reach:.2f} wing lengths from the shoulder, {track.side:.2f} beyond the body side)")
 
 
+def test_motion_data(t):
+    """The animator follows each part's motion data: joints stay within their ranges in
+    every clip, rigid wings stow on the ground and spread to flap, feet roll through a
+    step, and hinged pieces move by their role."""
+    import globberator.animator as A
+    for key, recipe, _ in rigs():
+        reset()
+        rig = builder.build(recipe, "preview")["rig"]
+        worst = (0.0, "")
+        for clip in Animator(rig).clips:
+            an = Animator(rig)
+            an.play(clip)
+            for _ in range(90):
+                an.step(1 / 30)
+                for st in (*an.legs, *an.arms, *an.apps):
+                    limits = st["l"].get("joint_limits") or ()
+                    J = [an.G[b].o for b in st["bones"]]
+                    gp = an.G[st["l"]["parent_bone"]]
+                    for k in range(1, min(len(J) - 1, len(limits) + 1)):
+                        found = an._joint_limits(st, k, J[k] - J[k - 1], gp)
+                        if found is None:
+                            continue
+                        low, high, reference = found
+                        a, b = J[k] - J[k - 1], J[k + 1] - J[k]
+                        if a.length_squared < 1e-12 or b.length_squared < 1e-12:
+                            continue
+                        bend = a.angle(b)
+                        if reference is not None and a.cross(b).dot(reference) < 0:
+                            bend = -bend
+                        over = max(low - bend, bend - high, 0.0)
+                        if over > worst[0]:
+                            worst = (over, f"{clip} {st['l']['name']} joint {k}")
+        t.check(math.degrees(worst[0]) < 3, f"{key} joints stay within their parts' bend ranges "
+                                             f"(worst {math.degrees(worst[0]):.1f} degrees over, {worst[1]})")
+    reset()
+    rig = builder.build(test_rigs.winged_quadruped(), "preview")["rig"]
+    wings = [p for p in rig["parts"] if "span" in p]
+    t.check(wings, "a rigid wing part records its span for stowing")
+    an = Animator(rig)
+    an.play("idle")
+    an.step(1 / 30)
+    for p in wings:
+        mount = an.G[p["bone"]]
+        tip = mount.b @ Vector(p["span"])
+        t.check(tip.z < -.7 * tip.length, f"{p['uid']} lies back along the body when standing (tip direction {tip.normalized()})")
+    an.play("roar")
+    for _ in range(36):
+        an.step(1 / 30)
+    tip = an.G[wings[0]["bone"]].b @ Vector(wings[0]["span"])
+    t.check(tip.z > -.7 * tip.length, "a stowed rigid wing spreads to flap")
+    reset()
+    rig = builder.build(test_rigs.humanoid(), "preview")["rig"]
+    an = Animator(rig)
+    an.play("walk")
+    pitches = []
+    for _ in range(120):
+        an.step(1 / 60)
+        st = an.legs[0]
+        if not st["swinging"]:
+            pitches.append(an._foot_roll(st)[0])
+    t.check(an.legs[0]["l"].get("stance") == "plantigrade" and min(pitches) < -.05 and max(pitches) > .1,
+            f"a plantigrade foot lands on its heel and leaves from its toe (pitch {min(pitches):.2f}..{max(pitches):.2f})")
+    reset()
+    recipe, errors = ops.apply_all(test_rigs.quadruped(), [
+        {"op": "add_part", "uid": "gill", "part": "hinged_gill_cover", "u": .85, "theta": 0}])
+    t.check(not errors, f"a gill cover attaches {errors}")
+    rig = builder.build(recipe, "preview")["rig"]
+    gills = [jw for p in rig["parts"] for jw in p["jaws"] if jw.get("role") == "gill"]
+    t.check(gills, "a hinged piece carries its role into the rig")
+    if gills:
+        an = Animator(rig)
+        an.play("idle")
+        seen = set()
+        for _ in range(90):
+            an.step(1 / 30)
+            seen.add(round(an._hinge_open("gill", 0.0, 1.0, 0.0), 2))
+        t.check(max(seen) - min(seen) > .5, "a gill cover breathes while idle")
+
+
 def test_all_clips(t):
     """Every clip every test rig offers: no single-frame joint pops, nothing below the
     ground, and the clip visibly moves the creature."""
@@ -1501,6 +1580,7 @@ def run(fast=False):
     test_leg_outline(t)
     test_wings(t)
     test_all_clips(t)
+    test_motion_data(t)
     test_part_files(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))

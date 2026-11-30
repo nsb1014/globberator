@@ -11,6 +11,12 @@ Every creature animates procedurally from its rig, and the motion is baked into 
 - **Arms:** arm swing follows the nearest leg on the same side.
 - **Chains:** one segment is a rigid span, two segments use a single bend, and longer chains follow their authored bend directions.
 
+The animator reads each part's `motion` data (see [recipes-and-parts.md](recipes-and-parts.md)):
+- **Joint ranges.** Every inner joint stays within its part's `bend_deg`, or the limb's `bend_limits` in the recipe. A limited joint that would move the end of the limb is made up for by another joint and a swing at the root. The stride and body height are planned from the reach the limits allow.
+- **Rest states.** A limb takes its part's pose for the state: wings `stowed` on the ground and in water, bird legs tucked in the `air`. Rigid wing parts whose stand state is stowed turn as one piece to lie back along the body, and spread for a flap action.
+- **Foot roll.** Feet roll by their `stance` and `contacts`. A plantigrade foot lands on its heel with the toe raised, rolls flat, then lifts the heel and turns on its toe. Digitigrade and unguligrade feet stay flat until they turn on the toe. The point the foot turns about stays planted.
+- **Hinged pieces.** Each hinge moves by its role. Jaws open for mouth actions, grips for grasping, and fins stroke while moving. Spines fold down at speed, gills breathe and lures twitch.
+
 Which clips a creature gets depends on its rig and its recipe's `locomotion` profile:
 
 | Rig or profile | Clips |

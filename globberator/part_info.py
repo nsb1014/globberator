@@ -28,7 +28,9 @@ A joint straight at rest has no rest side; its authored `axis` gives one.
 Legs and foot tips also have a `stance`, how the foot rolls through a step (STANCES).
 Foot tips have generated `contacts`: the `heel`, `sole` and `toe` points of the
 underside in the tip's own frame at default controls. Parts with hinged pieces have
-`hinges`, the action that drives each hinge (HINGE_ROLES).
+`hinges`, the action that drives each hinge (HINGE_ROLES). A rigid surface wing has a
+`role` and `states` too; its stowed state is {"fold": "back"}: it turns as one piece to
+lie back along the body.
 """
 import functools
 import math
@@ -159,18 +161,13 @@ def foot_contacts(part):
     the heel and toe are its rearmost and foremost points (+Z is forward), the sole
     its centre.
     """
-    from .builder import part_points
+    from .builder import part_points, underside_contacts
     from . import finish
     try:
-        pts = part_points(part, part.defaults())
+        contacts = underside_contacts(part_points(part, part.defaults()))
     finally:
         finish.clear_cache()
-    low, high = min(p.y for p in pts), max(p.y for p in pts)
-    band = [p for p in pts if p.y <= low + .15 * (high - low)]
-    sole = sum(band, Vector()) / len(band)
-    heel, toe = min(band, key=lambda p: p.z), max(band, key=lambda p: p.z)
-    point = lambda p: _round([p.x, p.y, p.z])
-    return {"heel": point(heel), "sole": point(Vector((sole.x, low, sole.z))), "toe": point(toe)}
+    return {k: _round(list(v)) for k, v in contacts.items()}
 
 
 def generated(part):
@@ -212,7 +209,7 @@ def generated(part):
         motion["joints"] = chain_joints(chain["segments"])
     if part.attach == "tip" and part.cap == "foot":
         motion["contacts"] = foot_contacts(part)
-    if motion or part.bones:
+    if motion or part.bones or (part.attach in ("surface", "core") and part.cap == "flap"):
         info["motion"] = motion
     if part.bones:
         info["hinges"] = [{"name": b["name"], "axis": _round(list(b["axis"])), "angle": b.get("angle")}
@@ -279,6 +276,14 @@ def motion_problems(motion, part):
             problems.append("motion.role (foot)")
         if motion.get("stance") not in STANCES:
             problems.append(f"motion.stance (one of {', '.join(STANCES)})")
+    if part.attach in ("surface", "core") and part.cap == "flap":
+        if motion.get("role") != "wing":
+            problems.append("motion.role (wing)")
+        states = motion.get("states") or {}
+        for name in STATES:
+            state = states.get(name)
+            if not (state == "rest" or state in STATES or (isinstance(state, dict) and state.get("fold") == "back")):
+                problems.append(f"motion.states.{name}: 'rest', a state name, or {{\"fold\": \"back\"}}")
     if "joints" not in motion:
         return problems
     if motion.get("role") == "leg" and motion.get("stance") not in STANCES:
@@ -332,6 +337,16 @@ def load(pid):
             return json.load(file)
     except FileNotFoundError:
         return None
+
+
+@functools.lru_cache(maxsize=None)
+def _motion(pid):
+    return json.dumps((load(pid) or {}).get("motion", {}))
+
+
+def motion(pid):
+    """A part's motion data (an empty dict for a part that has none)."""
+    return json.loads(_motion(pid))
 
 
 def dump(info):

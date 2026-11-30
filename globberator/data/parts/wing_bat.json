@@ -50,6 +50,18 @@
       "at_max": "A raised, scalloped membrane with rounded lobes between the spars, and a thicker arm."
     }
   },
+  "motion": {
+    "role": "wing",
+    "states": {
+      "stand": "stowed",
+      "move": "stowed",
+      "stowed": {
+        "fold": "back"
+      },
+      "air": "rest",
+      "water": "stowed"
+    }
+  },
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

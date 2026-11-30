@@ -12,7 +12,7 @@ A recipe is a small JSON file holding a creature's spine, limbs, parts and shape
 
 Placement details:
 - Off-midline attachments are reflected to a twin. Set `"mirror": false` to keep one on its authored side.
-- A limb's optional `bend_limits` gives a degree range `[min, max]` (or `null`) for each internal joint, counted outward from the host. The solver keeps the limit when it has to shorten a reach or step.
+- A limb's optional `bend_limits` gives a degree range `[min, max]` (or `null`) for each internal joint, counted outward from the host. 0 is straight, positive bends toward the joint's rest bend side and negative the other way, as in a part's `motion.joints[].bend_deg`, which it replaces for that joint. The solver keeps the limit when it has to shorten a reach or step.
 - `root_blend` (0 to 1) controls how a generic skin limb's root enters the body and how strongly the sculpt smooths the join.
 - Version 1 recipes migrate on load with their original placement. Version 2 saves the ring binding plus a derived `u` for the slider. To slide an instance, use `set_limb` or `set_part` with a new `u`. To refit the floor after a limb edit, apply `{"op": "reground"}`.
 

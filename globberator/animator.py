@@ -1010,16 +1010,13 @@ class Animator:
 
         # Hang the wing down the flank, its spans leaning back 30 degrees so the trailing
         # edge rises toward the tail, if it clears the ground with the body at its lowest
-        # (the deepest crouch of any action). A wing too long for its legs to fold that way
-        # stays spread in its rest pose instead (folding it upward stands it far above the
-        # body and drags the body skin with it).
+        # (the deepest crouch of any action). Otherwise fold it upward, elbow high, as a
+        # bat on the ground does, with the trailing edge level. Every wing folds on the ground.
         crouch = max(v for action in ACTIONS.values() for _, v in action["tracks"].get("crouch", [[0, 0]]))
         lowest = crouch * max(self.leg_len, self.rig["body_h"]) + max(self.walk_settle, self.run_settle, 0.0)
         points = zigzag(-1.0, up * math.cos(math.radians(30)) + BACKV * math.sin(math.radians(30)))
         if min(p.y - r for p, r in zip(points, radii)) - lowest < .02 * st["length"]:
-            st["fold"], st["folds"] = [Matrix.Identity(3) for _ in st["bones"]], False
-            return st["fold"]
-        st["folds"] = True
+            points = zigzag(1.0, up)
         points[0] = J[0].copy()
         frame = lambda u, c: Matrix((u, c, u.cross(c))).transposed()
         rotations, previous = [], Matrix.Identity(3)

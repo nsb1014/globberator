@@ -1417,20 +1417,55 @@ def test_wings(t):
             track = Track(4 if clip in ("idle", "glide") else 1)
             baker._record(arm, rig, clip, tracker=track)
             t.check(track.lowest >= -sink, f"{label} {clip} stays above the ground (lowest {track.lowest:+.4f})")
-            wings = [st for st in Animator(rig).apps if st["l"]["role"] == "wing"]
-            if clip in ("idle", "walk") and wings:
-                probe = Animator(rig)
-                folds = all(probe._wing_fold(st) is not None and st.get("folds") for st in probe.apps
-                            if st["l"]["role"] == "wing")
-                if folds:
-                    # Spread, the tip is about a wing length from the shoulder and the body side.
-                    t.check(track.reach < .6 and track.side < .4,
-                            f"{label} {clip} holds its wings folded against the body (wingtip "
-                            f"{track.reach:.2f} wing lengths from the shoulder, {track.side:.2f} beyond the body side)")
-                else:
-                    # Too long to fold clear of the ground: held spread, not flapping or standing up.
-                    t.check(track.reach > .8, f"{label} {clip} holds its long wings spread on the ground "
-                                              f"(wingtip {track.reach:.2f} wing lengths from the shoulder)")
+            if clip in ("idle", "walk") and any(st["l"]["role"] == "wing" for st in Animator(rig).apps):
+                # Spread, the tip is about a wing length from the shoulder and the body side.
+                t.check(track.reach < .6 and track.side < .4,
+                        f"{label} {clip} holds its wings folded against the body (wingtip "
+                        f"{track.reach:.2f} wing lengths from the shoulder, {track.side:.2f} beyond the body side)")
+
+
+def test_all_clips(t):
+    """Every clip every test rig offers: no single-frame joint pops, nothing below the
+    ground, and the clip visibly moves the creature."""
+    from globberator import baker
+    from globberator.animator import write_pose, available_clips
+    makers = {**{name: make for name, (make, _) in test_rigs.LEGGED.items()},
+              "legless": test_rigs.legless, "metaball_swimmer": test_rigs.metaball_swimmer,
+              "metaball_flyer": test_rigs.metaball_flyer}
+    for label, make in makers.items():
+        reset()
+        result = builder.build(make(), "preview")
+        arm, rig = result["armature"], result["rig"]
+        meshes = baker.skinned_meshes(arm)
+        size = max(rig["leg_len"], rig.get("body_len", 0.0), 2 * rig["body_h"], 1e-3)
+        for clip in available_clips(rig):
+            if clip in ("swim", "swim_turn"):
+                continue       # in water, below the ground plane by design
+
+            class Track:
+                def __init__(self):
+                    self.frames, self.lowest = [], math.inf
+
+                def add(self, anim):
+                    self.frames.append([anim.G[b].o.copy() for b in range(len(anim.rest))])
+                    if len(self.frames) % 3 == 1:
+                        write_pose(arm, anim)
+                        bpy.context.view_layer.update()
+                        self.lowest = min(self.lowest, min(p.y for p in baker.skin_points(meshes)))
+            track = Track()
+            baker._record(arm, rig, clip, tracker=track)
+            frames = track.frames
+            steps = [max((a - b).length for a, b in zip(f1, f0)) for f0, f1 in zip(frames, frames[1:])]
+            worst = 0.0
+            for k in range(1, len(steps) - 1):
+                neighbours = (steps[k - 1] + steps[k + 1]) * .5
+                if steps[k] > .01 * size:
+                    worst = max(worst, steps[k] / max(neighbours, 1e-6))
+            moved = max((max((a - b).length for a, b in zip(f, frames[0])) for f in frames), default=0.0)
+            t.check(worst <= 3.0, f"{label} {clip} has no single-frame pops (worst step {worst:.2f}x its neighbours)")
+            t.check(track.lowest >= -.005 * size, f"{label} {clip} stays above the ground ({track.lowest:+.4f})")
+            if clip != "idle":
+                t.check(moved > .02 * size, f"{label} {clip} visibly moves ({moved / size:.3f} of body size)")
 
 
 def run(fast=False):
@@ -1461,6 +1496,7 @@ def run(fast=False):
     test_leg_pose(t)
     test_leg_outline(t)
     test_wings(t)
+    test_all_clips(t)
     test_part_files(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))

@@ -1169,6 +1169,79 @@ def test_part_files(t):
             "pf.py describe shows a part's purpose and what each control changes")
 
 
+def test_slither(t):
+    """A legless body slithers in a travelling S that bends at every joint, and stays on the ground."""
+    from globberator.animator import write_pose, ACTIONS
+    reset()
+    res = builder.build(test_rigs.legless(), "final")
+    rig, arm = res["rig"], res["armature"]
+    spine, hub = rig["spine"], rig["hub"]
+    meshes = [ob for ob in (res["skin"], res["parts"]) if ob]
+
+    def lowest():
+        bpy.context.view_layer.update()
+        depsgraph, low = bpy.context.evaluated_depsgraph_get(), float("inf")
+        for ob in meshes:
+            ev = ob.evaluated_get(depsgraph)
+            mesh = ev.to_mesh()
+            low = min([low] + [(ev.matrix_world @ v.co).z for v in mesh.vertices])
+            ev.to_mesh_clear()
+        return low
+
+    def bends(an):      # heading change at each interior spine node, tail to head
+        spans = [an.G[b].o - an.G[a].o for a, b in zip(spine, spine[1:])]
+        heads = [math.atan2(d.x, d.z) for d in spans]
+        return [h1 - h0 for h0, h1 in zip(heads, heads[1:])]
+
+    for clip in ("walk", "run", "crawl"):
+        an = Animator(dict(rig, locomotion="crawl") if clip == "crawl" else rig)
+        an.play(clip)
+        cycle = an.cycle_length()
+        an.advance_to(2 * cycle)
+        tailward = headward = 0
+        crest, hub_bend, peak, opposite, s_shape = None, 0.0, 0.0, False, True
+        for k in range(25):
+            an.advance_to((2 + k / 24) * cycle)
+            bend = bends(an)
+            peak = max(peak, max(map(abs, bend)))
+            hub_bend = max(hub_bend, abs(bend[hub - 1]))
+            top = max(range(len(bend)), key=lambda j: bend[j])
+            if crest is not None and 0 < abs(top - crest) <= 2:
+                tailward, headward = tailward + (top < crest), headward + (top > crest)
+            crest = top
+            # An S bends both ways along the body; a C bends one way only.
+            s_shape = s_shape and min(bend) < -.25 * max(map(abs, bend)) < .25 * max(map(abs, bend)) < max(bend)
+            x = [an.G[b].o.x for b in spine]
+            reach = max(map(abs, x))
+            opposite = opposite or (x[0] * x[-1] < 0 and min(abs(x[0]), abs(x[-1])) > .1 * reach)
+        t.check(tailward >= 4 and tailward > 3 * headward,
+                f"legless {clip}: the wave crest travels toward the tail ({tailward} steps tail-ward, {headward} head-ward)")
+        t.check(peak > 0 and hub_bend > .5 * peak, f"legless {clip}: the hub joint bends with the wave "
+                                                   f"({hub_bend:.3f} of peak {peak:.3f})")
+        t.check(s_shape and opposite, f"legless {clip}: the body forms an S (bends both ways at every phase: {s_shape}; "
+                                      f"head and tail on opposite sides at some phase: {opposite})")
+
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    floor = min(lowest(), 0.0) - .01 * rig["body_h"]
+    for clip in ("walk", "roar"):
+        an = Animator(rig)
+        if clip in ACTIONS:
+            an.play("idle")
+            an.advance_to(1.0)
+            an.play(clip)
+            start, length = an.time, ACTIONS[clip]["length"]
+        else:
+            an.play(clip)
+            start, length = 2 * an.cycle_length(), an.cycle_length()
+        low = float("inf")
+        for k in range(13):
+            an.advance_to(start + length * k / 12)
+            write_pose(arm, an)
+            low = min(low, lowest())
+        t.check(low >= floor, f"legless {clip}: the body stays on the ground (lowest point {low:+.4f}, floor {floor:+.4f})")
+
+
 def run(fast=False):
     t = T()
     t0 = time.time()
@@ -1195,6 +1268,7 @@ def run(fast=False):
     test_leg_pose(t)
     test_leg_outline(t)
     test_part_files(t)
+    test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:
         print("  -", f)

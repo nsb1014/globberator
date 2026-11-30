@@ -392,8 +392,8 @@ class Animator:
             return AIR_MOTION[self.clip][0]
         if self.clip in AIR_TRANSITIONS:
             return AIR_TRANSITION_LENGTH
-        if self.clip == "crawl" and not self.legs:
-            return 1.0 / self._slither_rate()
+        if self.clip in GROUND_CLIPS and not self.legs:
+            return 1.0 / max(self._slither_rate(), 0.05)
         return 1.0 / max(self._freq(self.profile), 0.01)
 
     # ------------------------------------------------------------ control
@@ -756,7 +756,9 @@ class Animator:
         self.motion_time = b
 
     def _slither_rate(self):
-        return abs(self.speed) / max(self.rig["body_len"] * 0.6, 0.1) + (0.25 if self.moving() else 0.0)
+        # The wave runs back along the body a quarter faster than the body travels (the
+        # body slips a little), and keeps going slowly while turning on the spot.
+        return max(1.25 * abs(self.speed) / self._slither_wave()[0], 0.25 if self.moving() else 0.0)
 
     def _gait(self, dt):
         if not self.legs:
@@ -1042,6 +1044,11 @@ class Animator:
         crouch = self.track("crouch") * max(self.leg_len, rig["body_h"])
         jump = self.track("jump") * max(self.leg_len * 0.6, rig["body_h"] * 0.8)
         legs = self.legs
+        curve = None
+        if not legs:
+            # With no legs to fold, a crouch sinks no farther than the body's clearance.
+            crouch = min(crouch, max(0.0, min(self.rest[b].y for b in spine) - rig["body_h"]))
+            curve = self._slither_curve()
         if legs:
             swinging, lateral = 0, 0.0
             for st in legs:
@@ -1093,7 +1100,11 @@ class Animator:
                 off.y -= settle * clamp(abs(self.speed) / speed, 0, 1) * grounded
             else:
                 off.y -= self.walk_settle * grounded
-        self._set(hub_bone, X(hb, pivot + off))
+        if curve:
+            heading, point = curve[hub_bone]
+            self._set(hub_bone, X(hb @ rot(UPV, heading), pivot + off + hb @ (point - pivot)))
+        else:
+            self._set(hub_bone, X(hb, pivot + off))
         self.bob_vel = off.y - self.prev_bob
         self.prev_bob = off.y
         # neck / head
@@ -1116,16 +1127,24 @@ class Animator:
             look_share = look_weights[i - hub - 1] / look_total
             walk_yaw = -0.03 * math.sin(TAU * self.gait_clock) * moving * lag if legs else 0.0
             q = euler(head_pitch * share, (look_yaw + shake) * look_share + walk_yaw, tilt * share)
+            if curve:
+                self._set(spine[i], self._carry_curve(spine[i], curve, q))
+                continue
             if self.clip == "crawl":
                 q = rot(UPV, self._crawl_bend(i)) @ q
-            elif not legs:
-                q = rot(UPV, self._slither(i)) @ q
             self._set(spine[i], self._carry(spine[i], q))
-        # Rear torso inherits the hub. Undulation belongs to crawling bodies and tail chains.
+        # Rear torso inherits the hub. Undulation belongs to crawling and legless bodies and tail chains.
         for i in range(hub - 1, -1, -1):
-            angle = self._crawl_bend(i) if self.clip == "crawl" else 0.0 if legs else self._slither(i)
-            q = rot(UPV, angle)
+            if curve:
+                self._set(spine[i], self._carry_curve(spine[i], curve))
+                continue
+            q = rot(UPV, self._crawl_bend(i) if self.clip == "crawl" else 0.0)
             self._set(spine[i], self._carry(spine[i], q))
+        if curve:
+            lift = self._ground_lift()
+            if lift:
+                for b in spine:
+                    self.G[b] = X(self.G[b].b, self.G[b].o + UPV * lift)
         # limbs
         for st in legs:
             target = inv @ st["foot"]
@@ -1197,15 +1216,99 @@ class Animator:
             self._pose_part(p, moving, idle_w)
         self._carry_unposed()
 
-    def _slither(self, i):
-        amp = 0.18 + 0.14 * clamp(abs(self.speed) / max(self.walk_speed, 0.01), 0.0, 1.0)
-        return amp * math.sin(TAU * self.slither_phase - i * 1.1) * 0.6
+    def _slither_wave(self):
+        """Wavelength and peak curvature of a legless body's lateral wave.
+
+        The body carries up to a wave and a half along its length: fewer when it is too
+        stubby to bend that tightly, or when its spine has too few joints to draw a wave
+        smoothly (at least eight spans per wavelength). Peak curvature gives a lateral
+        amplitude of a tenth of the wavelength, but never bends the body tighter than
+        three times its half-width, nor any spine joint by more than 0.3 radians.
+        """
+        spine = self.rig["spine"]
+        length = max(self.rig["body_len"], .05)
+        girth = max(self.rig["body_w"], self.rig["body_h"], .01)
+        spans = [(self.rest[b] - self.rest[a]).length for a, b in zip(spine, spine[1:])] or [length]
+        amplitude = .1                              # lateral amplitude per wavelength
+        # A sinusoid of amplitude e*w over wavelength w peaks at curvature 4 pi^2 e / w.
+        wavelength = max(length / 1.5, 4 * math.pi ** 2 * amplitude * 3 * girth, 8 * length / len(spans))
+        curvature = min(4 * math.pi ** 2 * amplitude / wavelength, 1 / (3 * girth), .3 / max(max(spans), 1e-4))
+        return wavelength, curvature
+
+    def _slither_curve(self):
+        """Posed heading and position of each spine node of a legless body, in the rest frame.
+
+        Curvature along the body is A sin(2 pi phase + k s), with s running from the tail
+        (0) to the head (1), so crests travel tail-ward as the phase advances. Headings
+        integrate the curvature and node positions integrate the headings, so every
+        joint (the hub's included) bends with the wave. Headings are measured from the
+        axis of the path the wave traces (zero mean over a whole wavelength), so the body
+        lies along a travelling sinusoid, and its centroid stays where it was at rest.
+        """
+        spine = self.rig["spine"]
+        length = max(self.rig["body_len"], .05)
+        wavelength, curvature = self._slither_wave()
+        pace = clamp(abs(self.speed) / max(self.walk_speed, 0.01), 0.0, 1.0)
+        amplitude = curvature * (.3 + .7 * pace)
+        k = TAU * length / wavelength
+        phase = TAU * self.slither_phase
+
+        def heading(s):     # integral of amplitude sin(phase + k s) along the body
+            return -amplitude * length / k * math.cos(phase + k * s)
+        progress = [self.spine_progress[b] for b in spine]
+        nodes = [heading(s) for s in progress]
+        spans = [heading(.5 * (a + b)) for a, b in zip(progress, progress[1:])]
+        weights = [b - a for a, b in zip(progress, progress[1:])]
+        points = [self.rest[spine[0]].copy()]
+        for i, h in enumerate(spans):
+            points.append(points[-1] + rot(UPV, h) @ (self.rest[spine[i + 1]] - self.rest[spine[i]]))
+        # Keep the length-weighted centroid where it was at rest.
+        mid = lambda pts, j: .5 * (pts[j] + pts[j + 1])
+        total = max(sum(weights), 1e-6)
+        rest = [self.rest[b] for b in spine]
+        shift = Vector()
+        for j, w in enumerate(weights):
+            shift += (mid(rest, j) - mid(points, j)) * (w / total)
+        shift.y = 0.0
+        return {b: (h, p + shift) for b, h, p in zip(spine, nodes, points)}
+
+    def _carry_curve(self, i, curve, q=None):
+        """Pose spine bone i from its posed parent along the slither curve, then turn it by q."""
+        p = self.parents[i]
+        gp = self.G[p]
+        hp, pp = curve[p]
+        h, pos = curve[i]
+        offset = rot(UPV, -hp) @ (pos - pp)
+        r = rot(UPV, h - hp)
+        return X(gp.b @ (r @ q if q is not None else r), gp.o + gp.b @ offset)
+
+    def _ground_lift(self):
+        """Height to raise a legless body so the underside of its posed spine stays above
+        the ground it rested on (head pitch and crouch would otherwise dig it in).
+
+        The underside is sampled along each span and half a span past each end, posed by
+        the two nearest spine bones blended as the skin blends them.
+        """
+        spine, depth = self.rig["spine"], self.rig["body_h"]
+        room = max(0.0, min(self.rest[b].y for b in spine) - depth)
+        posed = lambda bone, point: self.G[bone].b @ (point - self.rest[bone]) + self.G[bone].o
+        samples = []
+        for a, b in zip(spine, spine[1:]):
+            for t in (0.0, .25, .5, .75, 1.0):
+                point = self.rest[a].lerp(self.rest[b], t) - UPV * depth
+                w = smooth(t)
+                samples.append((point, posed(a, point) * (1 - w) + posed(b, point) * w))
+        for end, inner in ((spine[0], spine[min(1, len(spine) - 1)]), (spine[-1], spine[max(-2, -len(spine))])):
+            point = self.rest[end] + .5 * (self.rest[end] - self.rest[inner]) - UPV * depth
+            samples.append((point, posed(end, point)))
+        drop = max((point.y - moved.y for point, moved in samples), default=0.0)
+        return max(0.0, drop - room)
 
     def _crawl_bend(self, i):
+        """Lateral trunk bend of a crawling legged body (legless bodies follow _slither_curve)."""
         n = len(self.rig["spine"]) - 1
-        phase = self.gait_clock if self.legs else self.slither_phase
-        strain = (.035 if self.legs else .18) * min(1.0, 4.0 / max(n, 1))
-        return strain * math.sin(TAU * phase + 4.2 * i / max(n, 1))
+        strain = .035 * min(1.0, 4.0 / max(n, 1))
+        return strain * math.sin(TAU * self.gait_clock + 4.2 * i / max(n, 1))
 
     def _hip_now(self, st):
         p = st["l"]["parent_bone"]

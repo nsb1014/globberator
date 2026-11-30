@@ -40,16 +40,21 @@ Once the library is stable, decide which archived assets are worth rebuilding. A
    - what must stay true across each control's range
 
    Spec cards contain only our own written ratios and descriptions, never third-party images or traced outlines.
-2. **Audit tool.** `tools/audit_parts.py` would:
-   - render each part alone and on a generic host (front, side, top)
-   - measure its built proportions against the spec card
-   - flag deviations
-
-   It extends `tools/sweep_controls.py` and `tools/pose_limbs.py`.
-3. **Review.** A fresh reviewer per category gets the spec card and the renders, and returns per-part findings: part, view, evidence, severity. Each finding is checked against the spec before anything is edited.
+2. **Collect evidence by batch.** Generate front, side, and top views of the default build once per revision, along with measurements against the spec. Include a neutral host when attachment, mirrored clearance, or contact is part of the question. Reuse `tools/sweep_controls.py` and `tools/pose_limbs.py` for targeted control and static joint checks.
+3. **Review.** Assign related parts to fresh, low-cost subagents with no inherited conversation. Provide only the brief and evidence for that assignment. The lead verifies findings against the source, measurements, and renders before approving a change.
 4. **Triage list.** Mark each part keep, fix, merge, or remove, and record the reason. Start with the 15 limb families, then the 34 tips, then surface and core parts by category, starting with locomotion and manipulation. Give each work item a delivery phase or record why it is deferred. Group fixes by dependency: socket and tip fit in Phase B, limb shape and motion in Phase C, other standalone fixes and consolidation in Phase D.
 
 Record the triage table in `research/part_records.json`. Review the proposed batches and deferrals before starting the socket pilot.
+
+### Brief for each subagent
+
+Give the agent the part IDs and baseline revision, the relevant spec cards or anatomical targets, the render and measurement paths, and the builder location if needed. Share a reference across related parts when their anatomy matches. Use the card and triage record to carry decisions between batches.
+
+1. **Name the target.** State the intended anatomy and function in a sentence. Use a documented reference where available and flag missing reference data.
+2. **Compare the build.** Check its diagnostic ratios, rest pose, and silhouette. Check the mount, symmetry, or support surface where relevant. Say whether each finding comes from the built mesh, a render, or builder data. List missing evidence as pending. A rig span can end inside the modeled part, so measure the actual surface when the spec names a skin landmark.
+3. **Return a short decision.** Give the disposition, up to three findings that affect it, and the smallest proposed correction. For each finding, name the view or measurement, severity, and a concrete check for the corrected build. Aim for 250 words per part.
+
+For an approved rebuild in Phases B–D, give a fresh agent the approved spec, findings, files it owns, and expected checks. Group parts that share a socket or builder so one agent owns those edits. The agent builds against the spec, regenerates the affected static evidence and part documentation, and returns the changed files and verification results. A fresh reviewer gets the spec and new renders. The lead resolves shared design changes, approves the result, and records the decision. Animation work begins in Phase F.
 
 ## Phase B: separate end effectors from limbs
 

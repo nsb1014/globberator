@@ -106,6 +106,13 @@
     }
   ],
   "phase_a_audit": {
+    "subagent_pilot": {
+      "part": "leg_digitigrade",
+      "baseline_revision": "00a5a74735122e44001f857bb2204183dc5da6be",
+      "reference": "Adult domestic dog hindlimb in relaxed weight-bearing stance. Calibrated reference measurements pending.",
+      "evidence": "The isolated side render shows a deep stifle bend, long diagonal shank, and raised hock. The front view shows four distinct toes. Before meshing, the central pad extends 0.006 model units lower than the digital pads.",
+      "next_check": "Compare the mounted pair on a neutral pelvis with a calibrated reference and use a marked plane to measure central and digital pad contact. Carry the result into the separate paw fit check."
+    },
     "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
     "method": "Blender 4.3.2 default skinned parts inspected alone and in mirrored pairs on the same plain upright trunk. Front, side, top, and three-quarter views. Control sweeps built at minimum, default, and maximum. Two independent visual reviews were checked against the anatomy cards and the baseline geometry.",
     "parts": {

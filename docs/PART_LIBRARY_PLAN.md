@@ -40,7 +40,7 @@ Once the library is stable, decide which archived assets are worth rebuilding. A
    - what must stay true across each control's range
 
    Spec cards contain only our own written ratios and descriptions, never third-party images or traced outlines.
-2. **Collect evidence by batch.** Generate front, side, and top views of the default build once per revision, along with measurements against the spec. Include a neutral host when attachment, mirrored clearance, or contact is part of the question. Reuse `tools/sweep_controls.py` and `tools/pose_limbs.py` for targeted control and static joint checks.
+2. **Collect evidence by batch.** Use `tools/audit_parts.py` to capture isolated front, side, and top views, mesh bounds, and preset joint measurements once per revision. Compare the measurements with the part spec and gather any additional anatomical landmarks it requires. Include a neutral host when attachment, mirrored clearance, or contact is part of the question. Reuse `tools/sweep_controls.py` and `tools/pose_limbs.py` for targeted control and static joint checks.
 3. **Review.** Assign related parts to fresh, low-cost subagents with no inherited conversation. Provide only the brief and evidence for that assignment. The lead verifies findings against the source, measurements, and renders before approving a change.
 4. **Triage list.** Mark each part keep, fix, merge, or remove, and record the reason. Start with the 15 limb families, then the 34 tips, then surface and core parts by category, starting with locomotion and manipulation. Give each work item a delivery phase or record why it is deferred. Group fixes by dependency: socket and tip fit in Phase B, limb shape and motion in Phase C, other standalone fixes and consolidation in Phase D.
 

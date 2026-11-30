@@ -3327,6 +3327,18 @@
         "Kneecap removed from the sculpt; use the separate kneecap part.",
         "Pre-existing structure finding: knee_bend_deg 0 + incline_deg 0 + bare_foot 0 together leave 9 open edges at the bare stump."
       ]
+    },
+    "leg_digitigrade": {
+      "gates_at_promotion": {
+        "structure": "passed",
+        "fit": "pending",
+        "motion": "pending",
+        "likeness": "pending"
+      },
+      "note": "Measured family from the original library.",
+      "revisions": [
+        "New paw control (default on). The builder turns the paw off under a mounted foot tip, so hooves no longer sit on top of paw pads. Pre-existing structure finding: dewclaw at max fails the structure gate."
+      ]
     }
   }
 }

@@ -49,6 +49,15 @@
       "changes": "Whole-number switch. 0 has no extra digit; 1 adds a small hooked dewclaw on the lower inner leg.",
       "at_min": "0: the lower leg has no extra digit.",
       "at_max": "1: a small hooked digit on the inner side of the lower leg, above the paw."
+    },
+    "paw": {
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "whole_numbers": true,
+      "changes": "Whole-number switch for the leg's own padded paw. The builder turns it off when a foot tip (a hoof or another paw) is mounted.",
+      "at_min": "0: no paw; the cannon ends in a rounded stump ready for a tip part.",
+      "at_max": "1: a padded paw with four toe pads under the ankle."
     }
   },
   "chain": {

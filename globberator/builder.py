@@ -556,6 +556,10 @@ class Builder:
             basis = MIRROR.to_3x3() @ basis
         matrix = xform(basis, limb["joints"][0])
         params = limb["params"]
+        tip = catalog.get(limb["tip"]) if limb.get("tip") else None
+        if tip is not None and tip.cap == "foot":
+            # A mounted foot (a hoof, another paw) replaces the leg's own foot.
+            params = {**params, **{key: 0 for key in ("paw", "bare_foot") if key in part.params}}
         if part.id == "pincer_limb" and limb["mirrored"] and params["asymmetry"]:
             params = {**params, "_mirrored": True}
         ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)

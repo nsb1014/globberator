@@ -12,7 +12,7 @@ The parts should be general building blocks. An agent adapts them to its asset t
    - The hand span is 29% of the upper arm. A human hand is closer to 55–60%.
    - Other limb families were tuned by eye one at a time, so their proportions don't come from one shared standard.
 2. **Hands and feet are tied to specific limbs.**
-   - Six limb parts build their own end effector: `leg_plantigrade` (`bare_foot`), `leg_digitigrade` (`paw`, `dewclaw`), `arm_grasping` (`fingers`), `leg_sprawling` (`digits`), and `pincer_limb` (its claw, `claw_bulk`).
+   - Several limb parts build their own end effector: `leg_plantigrade` (`bare_foot`), `leg_digitigrade` (`paw`, `dewclaw`), `arm_grasping` (`fingers`), `leg_sprawling` (`digits`), and `pincer_limb` (its claw, `claw_bulk`).
    - The builder switches these off when a tip is mounted.
    - The 34 tip parts attach through four orientation modes (`native`, `surface`, `plantar`, `palm_in`). Each one assumes something different about the limb end, so a foot or hand only looks right on the limbs it was made with.
    - The builder and animator also special-case parts by ID: `foot_webbed_long` paddles by ID, `pincer_limb` mirrors by ID, and the `palm_in` wrist radius is a workaround.
@@ -20,15 +20,15 @@ The parts should be general building blocks. An agent adapts them to its asset t
 ## Goals
 
 - Every part matches its core intent. Its proportions are written down as ratios, it has a natural rest pose that reads correctly from the front, side and top, and every control keeps it plausible across its range.
-- Limbs end at a standard wrist or ankle socket. Any hand, foot, claw or other tip mounts on any limb end of a compatible kind, at the right size and orientation, with no code that names a part.
+- Limbs that accept interchangeable tips use a standard wrist or ankle socket. Any compatible tip mounts at the right size and orientation without builder code for individual part IDs.
 - The library is smaller and cleaner. Near-duplicates become controls on one part, and the categories are consistent. Old part IDs keep working through aliases.
 - Tests enforce all of this, so it can't drift back.
 
 ## Phase A: audit every part against its intent
 
-1. **Spec card per part.** This is an authored section of the part file that says what the part must be:
+1. **Spec card per part.** Agree on the humanoid default style before writing its spec cards. Then record what each part must be in its part file:
    - its core intent in one sentence
-   - reference proportions as ratios (span lengths as fractions of the limb, radii as fractions of length, tip size as a fraction of the limb end), taken from the measured spec in `part_library.json` and general anatomical proportions
+   - reference proportions as ratios (span lengths as fractions of the limb, radii as fractions of length, tip size as a fraction of the limb end), with a tolerance, a measurement definition, and a reference from `part_library.json` or relevant anatomical proportions
    - its rest pose from the front, side and top
    - what must stay true across each control's range
 
@@ -40,36 +40,21 @@ The parts should be general building blocks. An agent adapts them to its asset t
 
    It extends `tools/sweep_controls.py` and `tools/pose_limbs.py`.
 3. **Review.** A fresh reviewer per category gets the spec card and the renders, and returns per-part findings: part, view, evidence, severity. Each finding is checked against the spec before anything is edited.
-4. **Triage list.** Each part ends up marked keep, fix, merge into another part, or remove, with the reason. Order: limb families (15), tips (34), then the surface and core parts by category, starting with locomotion and manipulation.
+4. **Triage list.** Mark each part keep, fix, merge, or remove, and record the reason. Start with the 15 limb families, then the 34 tips, then surface and core parts by category, starting with locomotion and manipulation. Give each work item a delivery phase or record why it is deferred. Group fixes by dependency: socket and tip fit in Phase B, limb shape and motion in Phase C, other standalone fixes and consolidation in Phase D.
 
-The output is a triage table committed to `research/part_records.json`, plus a short summary to agree on with you before Phase C starts.
+Record the triage table in `research/part_records.json`. Review the proposed batches and deferrals before starting the socket pilot.
 
 ## Phase B: separate end effectors from limbs
 
-1. **Limb end socket.** Every limb part ends at a socket the builder publishes in the rig:
-   - its position at the last joint
-   - its frame: the axis along the last span, plus the sole/palm normal and up direction, which come from the limb's rest pose and the mount side
-   - the limb's radius there
-   - its kind (`foot`, `hand`, or `any`)
-
-   The wrist or ankle joint belongs to the limb and goes in its `motion` data.
-2. **One tip frame convention.** Every tip is authored in the same local frame:
-   - the origin at the socket
-   - +Z along the limb
-   - −Y as the sole or palm normal
-
-   The builder aligns that frame to the socket, mirroring for the other side. The four orientation modes and the `palm_in` wrist workaround go away.
-3. **Tips fit any limb.**
-   - A tip scales to the socket radius by default. Its `size` control stays a relative adjustment.
-   - Its root blends into the limb end without a cuff or gap.
-   - A tip declares the socket kinds it accepts.
-   - Its own hinges (toes, fingers, claws) carry their `motion` roles, as today.
-4. **Remove built-in effectors.**
-   - Remove `bare_foot`, `paw`, `dewclaw`, `fingers`, `digits` and the claw from those limb parts, so each limb ends at its socket.
-   - Add tips where none exist yet: a plantigrade human foot, a digitigrade paw with an optional dewclaw, and a sprawling reptile foot. `hand_basic` covers the hand and `hand_pincer` the claw.
-   - Each limb names a default tip (`default_tip` in its file), which the builder mounts when the recipe gives none, so recipes still get a foot or hand without asking.
-5. **Old recipes.** Recipe normalization maps the removed controls to the new default tips, with a warning that names the change. Old part IDs resolve through an alias table.
-6. **Remove ID special cases.** Paddling, pincer mirroring and the wrist radius come from part data (`motion`, `symmetry`, socket radius) instead of part IDs.
+1. **Limb end socket.** Each limb that takes a tip publishes the socket position at its last joint, an authored rest frame, the socket radius, and its kind (`foot` or `hand`). Derive +Z from the desired forward direction of the tip, projected onto the plane perpendicular to its sole or palm normal. Use −Y for that outward normal and complete a right-handed frame. Author both directions for the limb’s rest pose and require a nonzero forward projection. A nearly vertical shin can then carry a forward-facing foot.
+   - Store the frame relative to the wrist or ankle bone so the socket and tip move with that joint. Record that joint in the limb’s `motion` data.
+   - Mirror the socket and attached tip together once. Check the palm or sole direction and hinge motion on both sides.
+2. **One tip frame convention.** Author the tip with its origin at the socket, +Z toward the toes, fingers, or claw tips, and −Y out through the sole or palm. Align the tip frame to the socket. Scale by socket radius with `size` as a relative adjustment. The tip declares which socket kinds it accepts, blends into the limb without a cuff or gap, and keeps its contact points and hinge axes in its local frame.
+3. **Define migration before replacing geometry.** Set the behavior for newly authored limbs with an omitted tip and provide a way to request a bare end. For existing recipes, preserve explicit tips and their settings, keep bare ends bare, and map built-in effectors and their controls to equivalent tip settings where possible. Account for controls that change how the part makes contact, such as `knuckle_walk`, as well as visible details like `dewclaw`. If a replacement cannot preserve a behavior, record the difference for review and retain the legacy behavior until the change is agreed.
+   - For each merged or removed ID, record the replacement and how old parameters map to it, including any changed defaults or units. Recipe normalization applies the migration and reports any agreed visible or motion changes.
+   - For each conversion batch, compare representative saved recipes before and after migration. Include an omitted tip with built-in geometry, an explicit custom tip, a previously bare end, and a relevant non-default control where those cases exist. Judge silhouette, fit, articulation, and contact where applicable. Use the approved Phase C spec to identify intentional anatomy changes.
+4. **Pilot the socket design.** Fit the rebuilt human hand and foot and a digitigrade paw. The paw exercises a raised hock and toe contact. Review rest pose, mirrored fit, joint articulation, and planted contact where applicable. Use these results to settle the frame and scaling rules before converting the rest of the tip library or retiring the four orientation modes.
+5. **Extract built-in effectors in batches.** Add a plantigrade human foot, a digitigrade paw with an optional dewclaw, and a sprawling reptile foot. Use `hand_basic` where it can preserve the built-in hand’s behavior. The pincer decision determines whether its claw stays integrated or becomes a separate tip. After conversion, use part data for paddling, mirroring, and socket radius.
 
 ## Phase C: rebuild the limbs, humanoid first
 
@@ -86,32 +71,28 @@ Then the other limb families in turn, by how often agents use them: digitigrade,
 
 The test rigs in `tests/rigs.py` stay generic hosts. They are not tuned to make any part look right.
 
-## Phase D: consolidate the library
+## Phase D: fix remaining parts and consolidate the library
 
-1. **Merge near-duplicates** found in Phase A (from `closest`/`differs` and the reviews) into one part with a control, keeping the old IDs as aliases. Examples to check: the webbed and swimming feet, the hoof variants, and the dorsal spine and finlet rows.
-2. **Remove** parts that can't meet a clear intent, with aliases to their nearest replacement.
-3. **Fix categories.** There are 13 categories today; several hold only one to five parts (`detail`, `horn`, `tail`, `hand`, `foot`, `mouth`, `wing`, `head`). Fold them into the function categories so search filters behave consistently.
-4. Regenerate part files, thumbnails, `part_comparisons.json` and the records.
+1. **Fix standalone tips, surface parts, and core parts** assigned here in Phase A. Review each fix against its spec card and update its part file, thumbnail, and record in the same batch.
+2. **Merge near-duplicates** found in Phase A (from `closest`/`differs` and the reviews) into one part with a control, keeping the old IDs as aliases. Examples to check: the webbed and swimming feet, the hoof variants, and the dorsal spine and finlet rows.
+3. **Remove** parts that can't meet a clear intent once the replacement and parameter mapping meet the migration rules in Phase B. Keep the old part available for saved recipes if there is no suitable replacement.
+4. **Fix categories.** There are 13 categories today; several hold only one to five parts (`detail`, `horn`, `tail`, `hand`, `foot`, `mouth`, `wing`, `head`). Fold them into the function categories so search filters behave consistently.
+5. Regenerate part files, thumbnails, `part_comparisons.json` and the records. Close out the triage rows for delivered work and review the remaining deferrals.
 
 ## Phase E: tests and standards
 
 - **Proportions:** every part's built proportions fall within its spec card's tolerances at default controls.
 - **Pose:** every limb's rest pose passes front-view checks: elbows and knees bend in their authored direction, limbs don't cross the midline, and the root sits at the body surface.
-- **Combination matrix:** every tip on every limb end of a kind it accepts builds without gaps, cuffs or self-intersection, and its sole or palm faces the right way. Every combination then runs every clip with feet planted and nothing below the ground. This joins the fuzz testing planned for the animation work.
+- **Combination matrix:** every declared compatible pairing builds with the intended alignment and without gaps, cuffs, or unintended intersections. Run the supported clips for each pairing. Check contact and ground clearance where the clip calls for them. Start with the socket pilot and expand the matrix as each family converts.
 - **Code:** no builder or animator code names a part ID.
-- **Docs:** update the part design standard in `research/README.md`, the agent instructions in `AGENTS.md` (limbs end at sockets; pick a tip for each), and `docs/recipes-and-parts.md`.
+- **Docs:** update the part design standard in `research/README.md`, the agent instructions in `AGENTS.md`, and `docs/recipes-and-parts.md` with socket compatibility, default tips, and migration behavior.
 
 ## Order and checkpoints
 
-1. Phase A audit and triage, then a review with you.
-2. Phase B sockets and tips, together with Phase C for `arm_grasping` and `leg_plantigrade`, so the humanoid is fixed end to end. PR.
-3. Phase C for the remaining limbs, in batches by family. One PR per batch.
-4. Phase D consolidation. PR.
-5. Phase E tests land alongside each phase. The two remaining animation steps (combination fuzz testing, then recipe-level motion settings) follow once the limbs are stable.
-
-## Questions to settle before Phase C
-
-- **Proportion style.** Should humanoid limbs default to realistic adult proportions, with stylized looks (the one-shot path's chibi and similar) reached through controls? Or should the default sit between the two?
-- **Limbs with no tip.** Should a limb with no tip get its default tip automatically (proposed), or end in a plain rounded stump?
-- **Pincer claw.** Should `pincer_limb` keep its claw as part of the limb, since the claw is its defining feature, or become an arm that takes the `hand_pincer` tip?
-- **Removed parts.** Should they be deleted with an alias, or kept but hidden from search for a release first?
+1. **Before the humanoid spec cards in Phase A**, agree on realistic adult proportions as the default, with stylization through controls, or choose an intermediate default.
+2. **After Phase A**, review triage, agree on the work assigned to each phase, and approve any deferrals.
+3. **Before implementing Phase B**, settle what an omitted tip means for new recipes, how to request a bare end, and whether `pincer_limb` keeps an integrated claw or takes a separate tip. Agree on the migration behavior for existing recipes.
+4. **First implementation PR**, run the Phase B socket pilot with the Phase C rebuilds of `arm_grasping` and `leg_plantigrade`. Include the digitigrade paw as a fit and articulation check. Review the pilot and its migrated recipes before expanding the conversion.
+5. **Following PRs**, convert the remaining compatible tips and rebuild limbs in family batches. Keep the existing attachment modes available for parts awaiting conversion.
+6. **Before Phase D removals**, decide whether to hide superseded parts from search for one release before retiring them. Land standalone fixes and consolidation in the agreed batches and reconcile the triage table.
+7. Land Phase E checks and docs alongside the work they cover. The remaining animation work starts with broader combination fuzz testing after the limbs are stable, followed by recipe-level motion settings.

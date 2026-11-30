@@ -4,7 +4,7 @@ Status: proposed, nothing in this plan has been done yet.
 
 ## Why
 
-The parts should be general building blocks. An agent adapts them to its asset through recipe settings and never edits them. Two problems get in the way of that today:
+The parts should be general building blocks. Define each part from its intended anatomy and function, then fit the finished parts to assets through recipe settings. Two problems get in the way of that today:
 
 1. **Many parts don't reflect their core intent.** The humanoid shows it most clearly:
    - `leg_plantigrade`'s thigh radius is 20% of the leg's length, about twice a human thigh's. The thighs flare out of the pelvis and the legs touch at the knees.
@@ -21,8 +21,14 @@ The parts should be general building blocks. An agent adapts them to its asset t
 
 - Every part matches its core intent. At default settings, its proportions should match the relevant real anatomy as closely as the meatball modeling method reasonably allows. Its rest pose reads correctly from the front, side and top, and every control keeps it plausible across its range.
 - Limbs that accept interchangeable tips use a standard wrist or ankle socket. Any compatible tip mounts at the right size and orientation without builder code for individual part IDs.
-- The library is smaller and cleaner. Near-duplicates become controls on one part, and the categories are consistent. Old part IDs keep working through aliases.
+- The library is smaller and cleaner. Near-duplicates become controls on one part, and the categories are consistent.
 - Tests enforce all of this, so it can't drift back.
+
+## Before Phase A: archive existing asset recipes
+
+Set aside existing asset recipes and their renders before rebuilding the library. The proposed approach is to archive them with the repository revision that produced them so they can be retrieved later. Use the spec cards and anatomical references to judge the parts. Use neutral hosts to check general fit, and keep generic test rigs as engineering fixtures.
+
+Once the library is stable, decide which archived assets are worth rebuilding. Any recipe migration or part ID alias work can be scoped then, based on the assets selected for reuse.
 
 ## Phase A: audit every part against its intent
 
@@ -51,15 +57,12 @@ Record the triage table in `research/part_records.json`. Review the proposed bat
    - Store the frame relative to the wrist or ankle bone so the socket and tip move with that joint. Record that joint in the limb’s `motion` data.
    - Mirror the socket and attached tip together once. Check the palm or sole direction and hinge motion on both sides.
 2. **One tip frame convention.** Author the tip with its origin at the socket, +Z toward the toes, fingers, or claw tips, and −Y out through the sole or palm. Align the tip frame to the socket. Scale by socket radius with `size` as a relative adjustment. The tip declares which socket kinds it accepts, blends into the limb without a cuff or gap, and keeps its contact points and hinge axes in its local frame.
-3. **Define migration before replacing geometry.** Set the behavior for newly authored limbs with an omitted tip and provide a way to request a bare end. For existing recipes, preserve explicit tips and their settings, keep bare ends bare, and map built-in effectors and their controls to equivalent tip settings where possible. Account for controls that change how the part makes contact, such as `knuckle_walk`, as well as visible details like `dewclaw`. If a replacement cannot preserve a behavior, record the difference for review and retain the legacy behavior until the change is agreed.
-   - For each merged or removed ID, record the replacement and how old parameters map to it, including any changed defaults or units. Recipe normalization applies the migration and reports any agreed visible or motion changes.
-   - For each conversion batch, compare representative saved recipes before and after migration. Include an omitted tip with built-in geometry, an explicit custom tip, a previously bare end, and a relevant non-default control where those cases exist. Judge silhouette, fit, articulation, and contact where applicable. Use the approved Phase C spec to identify intentional anatomy changes.
-4. **Pilot the socket design.** Fit the rebuilt human hand and foot and a digitigrade paw. The paw exercises a raised hock and toe contact. Review rest pose, mirrored fit, joint articulation, and planted contact where applicable. Use these results to settle the frame and scaling rules before converting the rest of the tip library or retiring the four orientation modes.
-5. **Extract built-in effectors in batches.** Add a plantigrade human foot, a digitigrade paw with an optional dewclaw, and a sprawling reptile foot. Use `hand_basic` where it can preserve the built-in hand’s behavior. The pincer decision determines whether its claw stays integrated or becomes a separate tip. After conversion, use part data for paddling, mirroring, and socket radius.
+3. **Pilot the socket design.** Fit the rebuilt human hand and foot and a digitigrade paw to neutral test hosts using the new part specs. The paw exercises a raised hock and toe contact. Review rest pose, mirrored fit, joint articulation, and planted contact where applicable. Use these results to settle the frame and scaling rules before converting the rest of the tip library or retiring the four orientation modes.
+4. **Extract built-in effectors in batches.** Add a plantigrade human foot, a digitigrade paw with an optional dewclaw, and a sprawling reptile foot. Evaluate `hand_basic` against the grasping hand spec and use it where it fits. Decide whether the pincer claw stays integrated or becomes a separate tip based on its intended function and articulation. Choose defaults for new assemblies as each family is converted. After conversion, use part data for paddling, mirroring, and socket radius.
 
 ## Phase C: rebuild the limbs, humanoid first
 
-`arm_grasping` and `leg_plantigrade` come first, because the humanoid shows the most problems. Each limb follows the same steps:
+`arm_grasping` and `leg_plantigrade` come first. Their anatomy provides measurable references for proportions, joint placement, and rest pose. Each limb follows the same steps:
 
 1. Proportions come from its spec card: span ratios, radii tapering from root to socket, and a root that sits where the joint really is. For the arm that means the side of the upper trunk, not buried in it. For the leg it means the hip socket below and to the side of the pelvis.
 2. The rest pose reads correctly from the front, side and top.
@@ -68,15 +71,15 @@ Record the triage table in `research/part_records.json`. Review the proposed bat
 3. Re-author its `motion` data for the new rest pose (rest bends, ranges, states), with `tools/pose_limbs.py` renders at each range end.
 4. Render on a generic host from the front, side, three-quarter and top. Have a fresh reviewer check the renders against the spec card, then run the full suite and the clip tests.
 
-Then the other limb families in turn, by how often agents use them: digitigrade, bird, sprawling, arthropod, wings, tails, then the rest. Each limb has its part file, thumbnail and record updated in the same change.
+Sequence the remaining limb families using the Phase A findings and the dependencies between limbs and tips. Each limb has its part file, thumbnail and record updated in the same change.
 
 The test rigs in `tests/rigs.py` stay generic hosts. They are not tuned to make any part look right.
 
 ## Phase D: fix remaining parts and consolidate the library
 
 1. **Fix standalone tips, surface parts, and core parts** assigned here in Phase A. Review each fix against its spec card and update its part file, thumbnail, and record in the same batch.
-2. **Merge near-duplicates** found in Phase A (from `closest`/`differs` and the reviews) into one part with a control, keeping the old IDs as aliases. Examples to check: the webbed and swimming feet, the hoof variants, and the dorsal spine and finlet rows.
-3. **Remove** parts that can't meet a clear intent once the replacement and parameter mapping meet the migration rules in Phase B. Keep the old part available for saved recipes if there is no suitable replacement.
+2. **Merge near-duplicates** found in Phase A (from `closest`/`differs` and the reviews) into one part with a control. Examples to check: the webbed and swimming feet, the hoof variants, and the dorsal spine and finlet rows.
+3. **Retire** parts that lack a distinct purpose or cannot satisfy their anatomical and functional spec. Record the reason and any suitable replacement in the triage table.
 4. **Fix categories.** There are 13 categories today; several hold only one to five parts (`detail`, `horn`, `tail`, `hand`, `foot`, `mouth`, `wing`, `head`). Fold them into the function categories so search filters behave consistently.
 5. Regenerate part files, thumbnails, `part_comparisons.json` and the records. Close out the triage rows for delivered work and review the remaining deferrals.
 
@@ -86,14 +89,12 @@ The test rigs in `tests/rigs.py` stay generic hosts. They are not tuned to make 
 - **Pose:** every limb's rest pose passes front-view checks: elbows and knees bend in their authored direction, limbs don't cross the midline, and the root sits at the body surface.
 - **Combination matrix:** every declared compatible pairing builds with the intended alignment and without gaps, cuffs, or unintended intersections. Run the supported clips for each pairing. Check contact and ground clearance where the clip calls for them. Start with the socket pilot and expand the matrix as each family converts.
 - **Code:** no builder or animator code names a part ID.
-- **Docs:** update the part design standard in `research/README.md`, the agent instructions in `AGENTS.md`, and `docs/recipes-and-parts.md` with socket compatibility, default tips, and migration behavior.
+- **Docs:** update the part design standard in `research/README.md`, the agent instructions in `AGENTS.md`, and `docs/recipes-and-parts.md` with socket compatibility and tip selection for new assemblies.
 
 ## Order and checkpoints
 
-1. **Start Phase A** with the realistic proportion target for every part. Use the spec cards to record the reference ratios and any practical limits of the meatball method.
-2. **After Phase A**, review triage, agree on the work assigned to each phase, and approve any deferrals.
-3. **Before implementing Phase B**, decide what a new recipe gets when it names a limb and leaves out the `tip` field. For example, should a plantigrade leg automatically get a foot, and how would the author ask for a leg with a bare ankle? Decide separately whether `pincer_limb` keeps its built-in claw or takes a separate claw tip. For saved recipes, follow the migration rules in Phase B so moving a built-in foot or hand into its own part preserves the assembled result and behavior.
-4. **First implementation PR**, run the Phase B socket pilot with the Phase C rebuilds of `arm_grasping` and `leg_plantigrade`. Include the digitigrade paw as a fit and articulation check. Review the pilot and its migrated recipes before expanding the conversion.
-5. **Following PRs**, convert the remaining compatible tips and rebuild limbs in family batches. Keep the existing attachment modes available for parts awaiting conversion.
-6. **Before Phase D removals**, decide whether to hide superseded parts from search for one release before retiring them. Land standalone fixes and consolidation in the agreed batches and reconcile the triage table.
-7. Land Phase E checks and docs alongside the work they cover. The remaining animation work starts with broader combination fuzz testing after the limbs are stable, followed by recipe-level motion settings.
+1. **Set aside existing asset recipes** before starting Phase A. Archive them with their source revision as the proposed approach.
+2. **Audit the parts against their specs.** Review the triage, agree on which flaws to tackle first, and assign fixes or deferrals.
+3. **Pilot the socket and the first limb rebuilds.** Use the human hand, plantigrade foot, and digitigrade paw on neutral test hosts to review fit, articulation, and contact.
+4. **Rebuild and convert the remaining families in batches.** Keep existing attachment modes available for parts awaiting conversion. Land Phase E checks and docs alongside the work they cover.
+5. **Finish standalone fixes and consolidation.** Reconcile the triage table. Once the library is stable, decide whether to rebuild any archived assets and resume the remaining animation work.

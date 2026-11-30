@@ -1169,6 +1169,52 @@ def test_part_files(t):
             "pf.py describe shows a part's purpose and what each control changes")
 
 
+def test_wings(t):
+    """Wings rest folded on the ground, nothing passes below the ground in any ground clip,
+    and the air clips are raised clear of the ground."""
+    from globberator import baker
+    from globberator.animator import write_pose
+    for label, make in (("metaball_flyer", test_rigs.metaball_flyer), ("winged_biped", test_rigs.winged_biped),
+                        ("winged_quadruped", test_rigs.winged_quadruped)):
+        reset()
+        result = builder.build(make(), "preview")
+        arm, rig = result["armature"], result["rig"]
+        meshes = baker.skinned_meshes(arm)
+        # Feet may settle a hair into the ground; wings and bodies may not pass through it.
+        sink = .005 * max(rig["leg_len"], 2 * rig["body_h"])
+        clips = [c for c in ("idle", "walk", "run", "hop", "roar", "fly", "glide", "fly_to_glide", "glide_to_fly")
+                 if c in Animator(rig).clips]
+
+        class Track:
+            def __init__(self, stride):
+                self.stride, self.frame, self.lowest, self.reach, self.side = stride, 0, math.inf, 0.0, 0.0
+
+            def add(self, anim):
+                if self.frame % self.stride == 0:
+                    write_pose(arm, anim)
+                    bpy.context.view_layer.update()
+                    self.lowest = min(self.lowest, min(p.y for p in baker.skin_points(meshes)))
+                    for st in anim.apps:
+                        if st["l"]["role"] != "wing":
+                            continue
+                        hub = anim.G[rig["spine"][rig["hub"]]]
+                        tip = hub.inv() @ (anim.G[st["bones"][-1]] @ (st["rest_j"][-1] - anim.rest[st["bones"][-1]]))
+                        shoulder = hub.inv() @ (anim.G[st["bones"][0]].o)
+                        self.reach = max(self.reach, (tip - shoulder).length / st["length"])
+                        self.side = max(self.side, (abs(tip.x) - rig["body_w"]) / st["length"])
+                self.frame += 1
+
+        for clip in clips:
+            track = Track(4 if clip in ("idle", "glide") else 1)
+            baker._record(arm, rig, clip, tracker=track)
+            t.check(track.lowest >= -sink, f"{label} {clip} stays above the ground (lowest {track.lowest:+.4f})")
+            if clip in ("idle", "walk") and any(st["l"]["role"] == "wing" for st in Animator(rig).apps):
+                # Spread, the tip is about a wing length from the shoulder and the body side.
+                t.check(track.reach < .6 and track.side < .4,
+                        f"{label} {clip} holds its wings folded against the body (wingtip "
+                        f"{track.reach:.2f} wing lengths from the shoulder, {track.side:.2f} beyond the body side)")
+
+
 def run(fast=False):
     t = T()
     t0 = time.time()
@@ -1194,6 +1240,7 @@ def run(fast=False):
     test_directional_motion(t)
     test_leg_pose(t)
     test_leg_outline(t)
+    test_wings(t)
     test_part_files(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

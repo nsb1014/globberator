@@ -7,6 +7,7 @@ Every creature animates procedurally from its rig, and the motion is baked into 
 `globberator/animator.py` plans footprints for 0 to 8 or more legs:
 - **Legs:** FABRIK IK, with standing clearance chosen from leg reach and stride. The torso is posed first, then the limbs.
 - **Body:** spine, neck and tail motion, plus part behaviors: eyes look and blink, jaws open, ears flop, wings flap. The legless gait keeps spine undulation.
+- **Wings:** on the ground, wing chains rest folded flat against the flank, and only a flap action (`roar`, `hop`) spreads and beats them, with the downstroke eased so the wing stays above the ground.
 - **Arms:** arm swing follows the nearest leg on the same side.
 - **Chains:** one segment is a rigid span, two segments use a single bend, and longer chains follow their authored bend directions.
 
@@ -21,6 +22,8 @@ Which clips a creature gets depends on its rig and its recipe's `locomotion` pro
 | `flight` with wings or flapping parts | `fly`, `glide` (with metaball construction, also the fly and glide transitions) |
 
 `globberator/baker.py` bakes each clip to an action on its own NLA track, so every exporter carries all clips. Walk clips are baked in place, and the build report records root travel.
+
+The air clips (`fly`, `glide` and their transitions) are airborne: they are baked with the body raised just enough that the lowest point of the fly and glide cycles clears the ground by 2% of the wing span.
 
 ```sh
 python3 pf.py animate RECIPE --review REVIEW.json --clip walk --out walk.mp4    # also --view, --seconds, --inplace

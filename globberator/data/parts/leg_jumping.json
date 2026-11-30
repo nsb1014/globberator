@@ -1,6 +1,24 @@
 {
   "id": "leg_jumping",
   "purpose": "A long hind leg with a thigh, a long shank, an elongated ankle and a webbed five-toed foot. Pick it for a leg that is folded at rest and extends for a jump. Use fold to set how far it is folded.",
+  "spec_card": {
+    "reference_anatomy": "A web-footed frog hindlimb folded in a crouch, with a strong thigh, long tibiofibula, and elongated ankle elements.",
+    "reference_sources": [
+      {
+        "title": "Locomotor, ecological and phylogenetic drivers of skeletal proportions in frogs",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10439368/"
+      }
+    ],
+    "measurement_basis": "Compare thigh, tibiofibula, and proximal tarsal lengths between joint centers in a selected web-footed jumper. Reference ratios for the chosen species and support pose are pending.",
+    "rest_pose": {
+      "front": "The two folded limbs clear each other and identifiable toes spread from each foot.",
+      "side": "The thigh, shank, and ankle form the folded Z with a broad proximal mass.",
+      "top": "The webbing joins the digit bases and remains thin enough to read as a membrane."
+    },
+    "control_invariants": [
+      "The fold control changes bend angles while keeping the three main spans and their anatomical order. Scaling keeps the leg and webbed tip in proportion."
+    ]
+  },
   "category": "locomotion",
   "summary": "Long hind leg folded in a Z at rest (thigh, shank, elongated ankle) that extends to jump.",
   "search_terms": "leg jumping",

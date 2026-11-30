@@ -1,6 +1,24 @@
 {
   "id": "tail_segmented",
   "purpose": "Chain of hinged ring segments that arches over the back, for a jointed tail that curls up. Use it when the tail must curl over the back.",
+  "spec_card": {
+    "reference_anatomy": "A scorpion-like metasoma with five distinct articulating sections and a separate terminal telson.",
+    "reference_sources": [
+      {
+        "title": "Comparative morphology of scorpion metasomata",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/33444929/"
+      }
+    ],
+    "measurement_basis": "Count five external metasomal segments in the default before mounting the telson. Segment length ratios are species-specific and await a matched reference.",
+    "rest_pose": {
+      "front": "The proximal segment stays on the rear body midline.",
+      "side": "Five outer sections form the default arch with a clear distal attachment for the telson.",
+      "top": "Adjacent segments have a continuous underlying joint and clearly readable outer boundaries."
+    },
+    "control_invariants": [
+      "The scorpion reference uses the five-section default. Arch variation changes the chain pose while keeping the sections connected and the terminal mount available."
+    ]
+  },
   "category": "manipulation",
   "summary": "Chain of hinged ring segments that arches up over the back to aim a stinger.",
   "search_terms": "tail segmented",

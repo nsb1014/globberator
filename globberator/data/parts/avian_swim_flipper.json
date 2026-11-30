@@ -1,6 +1,24 @@
 {
   "id": "avian_swim_flipper",
   "purpose": "A smooth, cambered swimming foil shaped like a penguin wing. Pick it for a swim-only flipper; use wing_feathered for a feathered flying wing.",
+  "spec_card": {
+    "reference_anatomy": "A penguin foreflipper with a continuous flattened foil and a tapered distal outline.",
+    "reference_sources": [
+      {
+        "title": "Functional anatomy of the penguin flipper",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/1404220/"
+      }
+    ],
+    "measurement_basis": "Measure maximum chord and maximum thickness relative to shoulder-to-tip length in one adult penguin species. The calibrated profile is pending.",
+    "rest_pose": {
+      "front": "The leading edge is rounded and the sheet is visibly shallow.",
+      "side": "The root is thicker than the smooth distal end.",
+      "top": "The uninterrupted outline broadens and tapers to the tip."
+    },
+    "control_invariants": [
+      "Scale preserves the foil. Chord and thickness can vary while preserving the flattened section and the smooth leading and trailing edges."
+    ]
+  },
   "category": "locomotion",
   "summary": "Continuous penguin swimming foil with an avian joint chain.",
   "search_terms": "compact swept continuous penguin flipper foil",

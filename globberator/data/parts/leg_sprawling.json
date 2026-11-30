@@ -1,6 +1,24 @@
 {
   "id": "leg_sprawling",
   "purpose": "A reptile-style limb with a long upper segment, an elbow or knee that sits out to the side, and a clawed hand or foot. Pick it when the limb should spread out from the body rather than hang under it. The sprawl angle and number of digits are adjustable.",
+  "spec_card": {
+    "reference_anatomy": "A green-iguana-like sprawling hindlimb with an outward proximal span and a separate clawed foot.",
+    "reference_sources": [
+      {
+        "title": "The skeleton of the green iguana and its intraspecific morphological variation",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13645038/"
+      }
+    ],
+    "measurement_basis": "Compare hip-to-knee and knee-to-ankle lengths and neutral support angle with a matched adult iguana. Avoid applying hindlimb measurements to the forelimb use without a separate check.",
+    "rest_pose": {
+      "front": "The upper limb projects from the lateral body. The lower limb turns toward a support point outboard of the trunk.",
+      "side": "The raised joint remains recognizable without lifting the seated digits from their intended support pose.",
+      "top": "The clawed digits fan forward and out from a distinct foot."
+    },
+    "control_invariants": [
+      "Sprawl preserves femur and shank length and allows the foot to sit in its support frame. Digit count changes belong to the separate foot."
+    ]
+  },
   "category": "locomotion",
   "summary": "Reptile leg: upper segment nearly horizontal, elbow/knee out to the side, five clawed digits.",
   "search_terms": "leg sprawling",

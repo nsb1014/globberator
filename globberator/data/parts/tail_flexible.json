@@ -1,6 +1,24 @@
 {
   "id": "tail_flexible",
   "purpose": "Long, continuous tapering tail for balance and steering. Use it for a smooth tail with no joints.",
+  "spec_card": {
+    "reference_anatomy": "A generalized smooth vertebrate tail. Use the tapered domestic-cat tail as a baseline for the slim default variant.",
+    "reference_sources": [
+      {
+        "title": "Balance in the cat and the anatomy of the caudal series",
+        "url": "https://www.sciencedirect.com/science/article/pii/S0166432897001010"
+      }
+    ],
+    "measurement_basis": "Measure soft-tissue cross-sections at three normalized centerline stations and report the intended body-relative length separately for each variant. Reference values are pending.",
+    "rest_pose": {
+      "front": "The centerline seats at the rear midline and narrows away from the body.",
+      "side": "The outer surface stays continuous through the default bend.",
+      "top": "The slim default is round in section. Compression belongs to the variant that calls for a flatter section."
+    },
+    "control_invariants": [
+      "Taper preserves a distinct base and tip. Brush changes the covering profile while compression changes the section without exposing the internal chain."
+    ]
+  },
   "category": "locomotion",
   "summary": "Tapering tail of many vertebrae used for balance and steering; bushy in foxes, slim in cats, long and compressed in iguanas.",
   "search_terms": "tail flexible",

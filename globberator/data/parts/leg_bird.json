@@ -1,6 +1,24 @@
 {
   "id": "leg_bird",
   "purpose": "A bird-style hind leg: a thigh hidden in the body, a long bare lower leg, and a reversed ankle with three forward toes and one back toe. Pick it for a bird or bird-like leg. The thigh feathering and lower-leg scales are adjustable.",
+  "spec_card": {
+    "reference_anatomy": "An anisodactyl bird hindlimb with the upper limb near the body, a raised intertarsal joint, a distal tarsometatarsal shaft, and a separate four-toed foot.",
+    "reference_sources": [
+      {
+        "title": "Evolution of avian foot morphology through anatomical network analysis",
+        "url": "https://www.nature.com/articles/s41467-024-54297-9"
+      }
+    ],
+    "measurement_basis": "Count the reference foot digits and their directions. Measure the tibiotarsus and tarsometatarsus separately for a selected anisodactyl species before assigning ratios.",
+    "rest_pose": {
+      "front": "The distal shafts are thin and the feet remain clear on the mirrored pair.",
+      "side": "The upper mass blends into the host; the raised intertarsal joint sits above the distal shaft and foot.",
+      "top": "Digits II–IV project forward and the hallux points rearward."
+    },
+    "control_invariants": [
+      "Feather coverage and scutes preserve the outline of the upper leg and joint location. The terminal foot keeps the anisodactyl layout after conversion to a separate socket-mounted part."
+    ]
+  },
   "category": "locomotion",
   "summary": "Bird leg: feathered thigh hidden in the body, bare scaled tarsus, reversed ankle.",
   "search_terms": "avian leg bird knee hock tarsus",

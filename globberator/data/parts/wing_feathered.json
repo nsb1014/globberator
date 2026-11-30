@@ -1,6 +1,24 @@
 {
   "id": "wing_feathered",
   "purpose": "A bird wing on a shoulder, elbow and wrist chain, with separate slotted flight feathers. Use it when the wing needs visible flight feathers and a fold along the body.",
+  "spec_card": {
+    "reference_anatomy": "A feathered avian wing with outer primaries supported by the hand, inner secondaries supported by the forearm, and overlapping coverts.",
+    "reference_sources": [
+      {
+        "title": "U.S. Fish and Wildlife Service feather-position guide",
+        "url": "https://www.fws.gov/lab/featheratlas/id-position.html"
+      }
+    ],
+    "measurement_basis": "Measure normalized chord and compare the hand-supported and forearm-supported feather roots in a named bird species and posture. Quantitative targets are pending.",
+    "rest_pose": {
+      "front": "The proximal wing seats along the neutral thorax with room for the paired wings.",
+      "side": "The leading mantle remains above the layered feather fan.",
+      "top": "Long outer primaries read separately from the shorter inner flight and covering feathers."
+    },
+    "control_invariants": [
+      "Primary count and slot changes preserve the mantle and distinct inner and outer fans. Fold keeps the feather roots attached and avoids obvious intersections."
+    ]
+  },
   "category": "locomotion",
   "summary": "Bird wing on a shoulder-elbow-wrist chain, with separate slotted primaries; folds along the body.",
   "search_terms": "bird wing flight feathers feathered wing",

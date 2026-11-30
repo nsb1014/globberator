@@ -1,6 +1,24 @@
 {
   "id": "pincer_limb",
   "purpose": "A full jointed arm that ends in a claw with a fixed finger and a hinged finger. Use it for a whole claw-bearing arm; the arm has a shoulder, a wrist and a pincer joint.",
+  "spec_card": {
+    "reference_anatomy": "A crab cheliped with proximal arm segments, a carpus, and a chela with opposing fixed and movable fingers.",
+    "reference_sources": [
+      {
+        "title": "Anatomy of the post-larval blue crab",
+        "url": "https://repository.library.noaa.gov/view/noaa/46687/noaa_46687_DS1.pdf#page=86"
+      }
+    ],
+    "measurement_basis": "Measure carpus-to-chela length and movable finger length relative to the chela base on a single species. Numerical targets are pending.",
+    "rest_pose": {
+      "front": "The arm leaves its lateral host with distinct cuticular sections.",
+      "side": "The carpus separates the proximal arm from the widening chela.",
+      "top": "The opposing fingers and their junction read clearly, including from a slightly open reference pose."
+    },
+    "control_invariants": [
+      "Claw bulk and asymmetry preserve the opening plane and the carpus seat. Each claw retains a fixed and a movable finger."
+    ]
+  },
   "category": "manipulation",
   "summary": "Jointed arm ending in a chela: a fixed finger and a hinged finger.",
   "search_terms": "pincer limb",

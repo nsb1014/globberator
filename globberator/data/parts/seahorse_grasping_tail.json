@@ -1,6 +1,24 @@
 {
   "id": "seahorse_grasping_tail",
   "purpose": "A tapering armored tail that coils at its distal end into a grip. Pick it over tail_flexible when the tail must wrap around and hold a host.",
+  "spec_card": {
+    "reference_anatomy": "A seahorse tail with tapering square armored rings and a distinct ventral grasping coil.",
+    "reference_sources": [
+      {
+        "title": "Why the seahorse tail is square",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/26138983/"
+      }
+    ],
+    "measurement_basis": "Measure cross-sections normal to the centerline at the base, midtail, and near the tip. Verify four corner regions and taper. A calibrated ring-size profile is pending.",
+    "rest_pose": {
+      "front": "The armor retains paired corners around the central axis.",
+      "side": "The tail coils ventrally and tapers continuously into the inner turn.",
+      "top": "Ring edges remain distinct along the outside of the coil."
+    },
+    "control_invariants": [
+      "Curl preserves the armor faces and smooth taper. At the open and coiled ends, rings retain overlap and the exposed tail tip remains free."
+    ]
+  },
   "category": "manipulation",
   "summary": "Tapered four-faced armored tail with ventral coiling.",
   "search_terms": "prehensile plated ringed coiling tail",

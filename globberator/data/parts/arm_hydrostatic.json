@@ -1,6 +1,24 @@
 {
   "id": "arm_hydrostatic",
   "purpose": "A boneless arm that bends anywhere along its length and ends in a fine tip, used for grasping. Use it when the arm should curl freely rather than at fixed joints.",
+  "spec_card": {
+    "reference_anatomy": "A common-octopus-like muscular arm with a continuous taper and distributed bending.",
+    "reference_sources": [
+      {
+        "title": "Motor control pathways in the nervous system of Octopus vulgaris arm",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6478645/"
+      }
+    ],
+    "measurement_basis": "Measure outer diameters at 25%, 50%, and 75% of exposed centerline length from the oral base. A matched specimen and neutral oral mount are pending.",
+    "rest_pose": {
+      "front": "The exposed arm has a continuous profile from the seated base to the tip.",
+      "side": "The curve flows through the shaft with a finer distal curl.",
+      "top": "The root is broad and the tip narrows continuously. Any oral detail follows the inside of the curve."
+    },
+    "control_invariants": [
+      "Scale preserves the taper. Curl changes curvature along the shaft without hinge-like corners. Taper leaves a usable root and distal tip."
+    ]
+  },
   "category": "manipulation",
   "summary": "Boneless arm that bends anywhere along its length and tapers to a fine tip.",
   "search_terms": "arm hydrostatic",

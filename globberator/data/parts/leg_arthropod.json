@@ -1,6 +1,24 @@
 {
   "id": "leg_arthropod",
   "purpose": "A thin, jointed walking leg with a ball joint at the body and a hooked claw at the tip. Pick it for a slender, many-jointed leg rather than a thick limb with a heel.",
+  "spec_card": {
+    "reference_anatomy": "A generalized walking insect leg with a seated coxa, long femur and tibia, and a short jointed tarsus with a terminal claw.",
+    "reference_sources": [
+      {
+        "title": "Smithsonian examination of insect leg anatomy",
+        "url": "https://repository.si.edu/server/api/core/bitstreams/78d88e1c-017a-4292-9cef-e2727124bc3d/content#page=74"
+      }
+    ],
+    "measurement_basis": "Measure femur, tibia, and combined tarsus centerlines separately. Quantitative targets depend on the selected walking insect and the coxa landmark.",
+    "rest_pose": {
+      "front": "The femur leaves the body laterally before a thinner tibia turns toward the support plane.",
+      "side": "Small tarsal segments lead to the terminal claw.",
+      "top": "The paired limbs leave their thoracic mounts with left-right clearance."
+    },
+    "control_invariants": [
+      "Sprawl changes the stance direction without changing the femur–tibia order. Segment variation preserves short tarsal elements. Tibia teeth leave the distal joints and claw visible."
+    ]
+  },
   "category": "locomotion",
   "summary": "Thin jointed walking leg: ball joint at the coxa, hinged segments; leaves the body sideways, then turns down.",
   "search_terms": "leg arthropod",

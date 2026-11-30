@@ -109,6 +109,216 @@
     "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
     "method": "Blender 4.3.2 default skinned parts inspected alone and in mirrored pairs on the same plain upright trunk. Front, side, top, and three-quarter views. Control sweeps built at minimum, default, and maximum. Two independent visual reviews were checked against the anatomy cards and the baseline geometry.",
     "parts": {
+      "arm_hydrostatic": {
+        "disposition": "defer",
+        "phases": [
+          "C"
+        ],
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The isolated shaft is anatomically plausible, while the abrupt cut root needs a relevant mount check.",
+        "findings": [
+          {
+            "views": [
+              "Isolated top"
+            ],
+            "evidence": "The silhouette tapers smoothly, has a small curling tip, and ends at a broad, visibly open-profile attachment cut. A head or oral fixture is needed to judge the cut when seated."
+          }
+        ],
+        "remaining_checks": [
+          "Build a neutral oral mount and compare three normalized shaft sections and the root blend. Keep sucker anatomy separate from the bare arm."
+        ]
+      },
+      "avian_swim_flipper": {
+        "disposition": "keep",
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The default foil matches the distinctive external anatomy of a penguin flipper.",
+        "findings": [
+          {
+            "views": [
+              "Isolated top and preset"
+            ],
+            "evidence": "The foil is continuous and tapered, with no feather slots. The default distal chain lies close to straight at about 177 degrees."
+          }
+        ],
+        "remaining_checks": [
+          "Check thickness and chord against a matched specimen and inspect root seating on a neutral shoulder."
+        ]
+      },
+      "bat_flight_wing": {
+        "disposition": "defer",
+        "phases": [
+          "C"
+        ],
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The isolated anatomy reads correctly. The complete inner membrane attachment requires a neutral body with a hindlimb anchor.",
+        "findings": [
+          {
+            "views": [
+              "Isolated top and mounted top"
+            ],
+            "evidence": "The membrane has scalloped bays, visible distal support struts, and a free thumb. On the generic torso it reaches the flank, but that fixture cannot establish continuity to a hindlimb."
+          }
+        ],
+        "remaining_checks": [
+          "Use a neutral shoulder and hindlimb fixture to check membrane continuity and compare identified digit lengths."
+        ]
+      },
+      "leg_arthropod": {
+        "disposition": "keep",
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The inspected shape retains the diagnostic walking-chain order and a seated base.",
+        "findings": [
+          {
+            "views": [
+              "Mounted front and isolated front"
+            ],
+            "evidence": "The standalone coxa is prominent. The neutral host covers most of it while the femur projects laterally and the tibia, short tarsus, and small claw remain distinguishable."
+          }
+        ],
+        "remaining_checks": [
+          "Mount a narrow thorax at the sprawl extremes and check tarsal and terminal claw clearance. Calibrate segment proportions before any proportion-specific revision."
+        ]
+      },
+      "leg_bird": {
+        "disposition": "fix",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The bird-leg silhouette is recognizable, but the foot is molded into the limb and the current generic mounting leaves the claw tips as the lowest visible points.",
+        "findings": [
+          {
+            "views": [
+              "Mounted side and isolated side"
+            ],
+            "evidence": "A narrow scaled shaft and rearward hallux read distinctly. In the neutral mount the claws project below the toes, so pad and claw contact need to be checked on the separate foot."
+          }
+        ],
+        "remaining_checks": [
+          "Keep the raised hock silhouette and compare the separate foot on a floor and on a perch before changing the default seating."
+        ]
+      },
+      "leg_jumping": {
+        "disposition": "defer",
+        "phases": [
+          "C"
+        ],
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The folded silhouette is strong, but a tubular host cannot establish the normal hips, belly height, or foot support of a resting frog.",
+        "findings": [
+          {
+            "views": [
+              "Isolated and mounted side"
+            ],
+            "evidence": "The default three spans are approximately 0.34, 0.36, and 0.29 model units, with a deep fold and a thin distal web. The neutral side mount places the toe region close to the floor at an oblique angle."
+          }
+        ],
+        "remaining_checks": [
+          "Mount on a neutral frog-shaped pelvis and compare foot contact and the hip-to-ankle landmarks with a measured web-footed species."
+        ]
+      },
+      "leg_sprawling": {
+        "disposition": "fix",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The appropriately splayed chain has a built-in foot, which the socket conversion needs to separate and support correctly.",
+        "findings": [
+          {
+            "views": [
+              "Mounted three-quarter and isolated top"
+            ],
+            "evidence": "The proximal span projects laterally and the five claws radiate from an integrated terminal pad. The visible root transition is abrupt on the tubular mount, which does not establish anatomical root fit."
+          }
+        ],
+        "remaining_checks": [
+          "Extract the clawed foot to the Phase B socket, then verify seated digits and body-side clearance on a neutral reptile pelvis."
+        ]
+      },
+      "pincer_limb": {
+        "disposition": "defer",
+        "phases": [
+          "B"
+        ],
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The whole arm has a distinct cheliped silhouette. Converting its claw depends on whether a separate tip preserves the carpus and pivot.",
+        "findings": [
+          {
+            "views": [
+              "Mounted top and isolated top"
+            ],
+            "evidence": "The paired arm segments and bulky claw remain distinct. The default fingers nearly meet so the outline alone cannot verify pivot placement or compare it with the separate pincer tip."
+          }
+        ],
+        "remaining_checks": [
+          "Stage a static closed and partly open comparison with the existing pincer tip and verify the same pivot and carpus seat."
+        ]
+      },
+      "seahorse_grasping_tail": {
+        "disposition": "keep",
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The default has a ringed outline and a distinct grasping coil, matching the family’s defining anatomy.",
+        "findings": [
+          {
+            "views": [
+              "Isolated side and measured chain"
+            ],
+            "evidence": "The side silhouette coils through more than a half turn and narrows toward the center. Eight rig spans distribute the bend across a larger set of visible ridges."
+          }
+        ],
+        "remaining_checks": [
+          "Check four corner regions on actual cross-sections and wrap a neutral cylinder at a high curl setting to verify static clearance and contact."
+        ]
+      },
+      "tail_flexible": {
+        "disposition": "keep",
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The continuous smooth tapered default has a different anatomical role from plated or visibly segmented tails.",
+        "findings": [
+          {
+            "views": [
+              "Isolated side"
+            ],
+            "evidence": "The surface reads as a continuous tail with a gentle bend and smooth thickness reduction. Internal span count is separate from visible vertebral anatomy."
+          }
+        ],
+        "remaining_checks": [
+          "Check the default on a neutral sacral mount. Calibrate the brush and flattened variants against their respective reference anatomies."
+        ]
+      },
+      "tail_segmented": {
+        "disposition": "keep",
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The visible five-section default distinguishes this family from the continuous and plated tails.",
+        "findings": [
+          {
+            "views": [
+              "Isolated side and preset"
+            ],
+            "evidence": "Five distinct tapering outer sections arch above a continuous core. The distal nub indicates a seat for the separate terminal component."
+          }
+        ],
+        "remaining_checks": [
+          "Mount the separate telson and check the static arch extremes for ring interference and exposed gaps."
+        ]
+      },
+      "wing_feathered": {
+        "disposition": "keep",
+        "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
+        "reason": "The default and neutral mounts show the characteristic layered feather fan and clear primary tips.",
+        "findings": [
+          {
+            "views": [
+              "Isolated top and mounted top"
+            ],
+            "evidence": "The tapered outer feathers and broader inner covering feathers read from above. The mirrored pair seats against the neutral shoulder without an obvious gap in this view."
+          }
+        ],
+        "remaining_checks": [
+          "Compare root positions to wrist and elbow landmarks and inspect clearance in static open and folded poses."
+        ]
+      },
       "leg_digitigrade": {
         "disposition": "fix",
         "phases": [

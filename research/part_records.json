@@ -105,6 +105,119 @@
       "next_sources": "Use oral-disc views and resting versus attached profiles for living jawless fish."
     }
   ],
+  "phase_a_audit": {
+    "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
+    "method": "Blender 4.3.2 default skinned parts inspected alone and in mirrored pairs on the same plain upright trunk. Front, side, top, and three-quarter views. Control sweeps built at minimum, default, and maximum. Two independent visual reviews were checked against the anatomy cards and the baseline geometry.",
+    "parts": {
+      "arm_grasping": {
+        "disposition": "fix",
+        "phases": [
+          "B",
+          "C"
+        ],
+        "reason": "The wrist and palm need a new attachment orientation, and the default arm needs a fore–aft elbow bend and more realistic segment proportions.",
+        "measurements": {
+          "forearm_over_upper_arm": 0.874,
+          "wrist_to_fingertip_projection_over_upper_arm": 0.68,
+          "wrist_lateral_offset_over_upper_arm": 0.982,
+          "default_elbow_bend_deg": 59.3
+        },
+        "findings": [
+          {
+            "severity": "major",
+            "views": [
+              "front",
+              "top",
+              "side"
+            ],
+            "evidence": "The default forearm splays laterally and places the wrist roughly one upper-arm length outward from the shoulder. Its lateral span is about 2.8 times its forward span."
+          },
+          {
+            "severity": "major",
+            "views": [
+              "front",
+              "top",
+              "three-quarter"
+            ],
+            "evidence": "The built-in hand presents a broad upper surface and hangs at a downward-facing palm angle. The rebuilt arm should end at a wrist socket that seats a separate hand with its palm toward the thigh and its fingers down."
+          },
+          {
+            "severity": "moderate",
+            "views": [
+              "isolated geometry"
+            ],
+            "evidence": "The built hand projects about 68% of upper-arm length from the wrist along the hand axis. The terminal rig span alone is about 29% and ends inside the hand. Check the separate tip with the middle finger extended against the 58% reference target."
+          },
+          {
+            "severity": "minor",
+            "views": [
+              "front"
+            ],
+            "evidence": "The isolated elbow has a small pinch along the inner bend."
+          }
+        ],
+        "retain": "Preserve the recognizable grasping silhouette and separate thumb. Evaluate a hand tip for grasping anatomy and socket fit during Phase B.",
+        "remaining_checks": [
+          "Shoulder fit on an anatomical neutral torso",
+          "Landmark measurements on the selected hand tip",
+          "Joint behavior and skin deformation in Phase F"
+        ]
+      },
+      "leg_plantigrade": {
+        "disposition": "fix",
+        "phases": [
+          "B",
+          "C"
+        ],
+        "reason": "The default standing knee is too flexed, the proximal leg crowds the mirrored leg, and the built-in foot is long relative to the leg.",
+        "measurements": {
+          "shank_over_thigh": 0.862,
+          "foot_length_over_hip_knee_ankle_chain": 0.519,
+          "ankle_forward_offset_over_hip_knee_ankle_chain": 0.216,
+          "default_knee_bend_deg": 21.9
+        },
+        "findings": [
+          {
+            "severity": "major",
+            "views": [
+              "side",
+              "three-quarter"
+            ],
+            "evidence": "The thigh slopes forward into a visibly flexed knee over a nearly vertical shank. The ankle is about 22% of the leg chain length ahead of the hip."
+          },
+          {
+            "severity": "major",
+            "views": [
+              "front"
+            ],
+            "evidence": "The mounted pair shows no visible inner gap at the knees or upper calves. Recheck joint spacing and cross-sections against an anatomically placed pelvis to distinguish fit from limb thickness."
+          },
+          {
+            "severity": "major",
+            "views": [
+              "isolated geometry",
+              "side"
+            ],
+            "evidence": "The built foot is about 52% of the hip-to-ankle chain length against a 32% target. The shank-to-thigh ratio is about 0.86 against a 1.04 target based on surface landmark proxies."
+          },
+          {
+            "severity": "moderate",
+            "views": [
+              "side",
+              "three-quarter"
+            ],
+            "evidence": "A rounded ankle prominence reads as a separate projection. Check the ankle-bone contour when joining the separate foot."
+          }
+        ],
+        "retain": "Preserve the visible thigh-to-knee and calf-to-ankle taper, distinguishable heel and forefoot, and medial great toe.",
+        "remaining_checks": [
+          "Measure equivalent radii from the built surface at the specified anatomical sections",
+          "Confirm mirrored clearance without relying on a single host width",
+          "Verify the medial arch and heel and forefoot contact on a marked plane"
+        ]
+      }
+    }
+  },
   "parts": {
     "ambulacral_tube_feet": {
       "gates_at_promotion": {

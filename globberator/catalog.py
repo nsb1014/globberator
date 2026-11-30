@@ -253,6 +253,8 @@ def describe_part(p):
         # Hand-written guidance from globberator/data/parts/<id>.json.
         if info.get("purpose"):
             data["purpose"] = info["purpose"]
+        if "spec_card" in info:
+            data["spec_card"] = info["spec_card"]
         if info.get("limits"):
             data["limits"] = info["limits"]
         for name, control in info.get("controls", {}).items():

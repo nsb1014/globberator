@@ -1,6 +1,6 @@
 # Part library cleanup plan
 
-Status: proposed, nothing in this plan has been done yet.
+Status: Phase A started with the grasping arm and plantigrade leg. See the [audit records](../research/part_records.json).
 
 ## Why
 
@@ -9,7 +9,7 @@ The parts should be general building blocks. Define each part from its intended 
 1. **Many parts don't reflect their core intent.** The humanoid shows it most clearly:
    - `leg_plantigrade`'s thigh radius is 20% of the leg's length, about twice a human thigh's. The thighs flare out of the pelvis and the legs touch at the knees.
    - `arm_grasping` looks acceptable from the side but not from the front. The elbow bends sideways, so the forearms splay out almost level with the shoulders, with the hands flat and palm down. The upper arm sits on the trunk as a lump instead of hanging from a shoulder.
-   - The hand span is 29% of the upper arm. A human hand is closer to 55–60%.
+   - The built hand extends about 68% of the upper-arm length from wrist to fingertip along the hand's axis. The adult reference is near 58%. The current hand is built into the arm and its palm angles toward the ground in the upright rest pose.
    - Other limb families were tuned by eye one at a time, so their proportions don't come from one shared standard.
 2. **Hands and feet are tied to specific limbs.**
    - Several limb parts build their own end effector: `leg_plantigrade` (`bare_foot`), `leg_digitigrade` (`paw`, `dewclaw`), `arm_grasping` (`fingers`), `leg_sprawling` (`digits`), and `pincer_limb` (its claw, `claw_bulk`).

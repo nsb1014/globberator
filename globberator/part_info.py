@@ -13,7 +13,8 @@ Each file has two kinds of field:
   is out of date.
 * Authored fields are written by hand and checked against renders of each control
   at its minimum and maximum (tools/sweep_controls.py): `purpose`, `limits`, and for
-  each control `changes`, `at_min` and `at_max`. Refreshing keeps them.
+  each control `changes`, `at_min` and `at_max`. An optional `spec_card` records
+  the anatomical target for the part audit. Refreshing keeps these fields.
 
 Limbs also carry `motion`, which the animator reads. Its generated part, one entry per
 inner joint of the default chain (`at` is the joint's index along the chain, 0 being
@@ -232,6 +233,8 @@ def merge(generated_info, existing):
     out = {"id": generated_info["id"]}
     existing = existing or {}
     out["purpose"] = existing.get("purpose", "")
+    if "spec_card" in existing:
+        out["spec_card"] = existing["spec_card"]
     for key, value in generated_info.items():
         if key == "controls":
             controls = {}

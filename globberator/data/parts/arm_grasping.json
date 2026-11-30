@@ -1,6 +1,53 @@
 {
   "id": "arm_grasping",
   "purpose": "A three-joint arm (shoulder, elbow, wrist) that ends in a grasping hand with a thumb. Pick it for a hand that grips; use knuckle_walk to curl the fingers closed.",
+  "spec_card": {
+    "reference_anatomy": "Adult human arm in relaxed upright stance with a separate grasping hand at the wrist.",
+    "reference_sources": [
+      {
+        "title": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007",
+        "url": "https://tools.openlab.psu.edu/publicData/ANSURII-TR15-007.pdf",
+        "measurements": [
+          "3 Acromion–radiale length",
+          "42 Hand breadth",
+          "44 Hand length",
+          "67 Radiale–stylion length"
+        ]
+      }
+    ],
+    "measurement_basis": "Rounded ratios of the reported female and male 50th-percentile measurements. The surface landmarks approximate modeled joint centers. The tolerances are design bands for the default build.",
+    "proportions": [
+      {
+        "measure": "Forearm length divided by upper-arm length",
+        "landmarks": "Elbow center to wrist center divided by shoulder center to elbow center.",
+        "target": 0.79,
+        "tolerance": 0.05
+      },
+      {
+        "measure": "Hand length divided by upper-arm length",
+        "landmarks": "Wrist center to middle fingertip with fingers extended, measured along the hand's long axis and divided by shoulder center to elbow center. Applies to the reference hand tip.",
+        "target": 0.58,
+        "tolerance": 0.04
+      },
+      {
+        "measure": "Palm breadth divided by hand length",
+        "landmarks": "Width across the metacarpal heads, excluding the thumb, divided by wrist-to-middle-fingertip length with fingers extended. Applies to the reference hand tip.",
+        "target": 0.44,
+        "tolerance": 0.04
+      }
+    ],
+    "rest_pose": {
+      "front": "The upper arm hangs at the side. The forearm and wrist stay close to the shoulder's vertical line with room for the hand to clear the thigh.",
+      "side": "The shoulder seats in the upper lateral trunk. The elbow is relaxed with a small forward bend; the forearm hangs below it and projects slightly forward.",
+      "top": "The forearm's bend is chiefly fore–aft. The separate hand seats at the wrist with its palm toward the thigh and thumb toward the front."
+    },
+    "control_invariants": [
+      "Uniform size preserves the arm's proportions and socket orientation.",
+      "The arm ends at its wrist socket. The hand attaches as its own part with its local forward direction and palm normal aligned to the socket.",
+      "Digit count and curl belong to the hand. Their changes preserve the wrist seat and the orientation of the palm."
+    ],
+    "modeling_limits": "A fused shoulder transition may soften the contour. Judge the seated joint and visible shoulder shape on a neutral host. Record any persistent wrist seam separately from orientation."
+  },
   "category": "manipulation",
   "summary": "Shoulder-elbow-wrist arm ending in a hand (ape arm, frog forelimb).",
   "search_terms": "grasping arm forearm elbow forelimb",

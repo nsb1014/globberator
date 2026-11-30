@@ -119,10 +119,13 @@ def available_clips(rig):
     """Baked and previewable clips for the recipe's motion profile and rig."""
     profile = rig.get("locomotion")
     limbs, parts = rig["limbs"], rig["parts"]
-    clips = LEGACY_CLIPS
+    legs = any(limb["role"] == "leg" for limb in limbs)
+    arms = any(limb["role"] == "arm" for limb in limbs)
+    # Every rig is offered only the clips it has the body for: waving needs an arm and
+    # hopping needs legs. (Legless rigs keep walk and run, which slither.)
+    eligible = {"idle": True, "walk": True, "run": True, "roar": True, "wave": arms, "hop": legs}
+    clips = tuple(clip for clip in LEGACY_CLIPS if eligible[clip])
     if rig.get("construction") == "metaball":
-        legs = any(limb["role"] == "leg" for limb in limbs)
-        arms = any(limb["role"] == "arm" for limb in limbs)
         mouth = any(part["cap"] == "mouth" and part.get("jaws") for part in parts)
         eligible = {"idle": True, "walk": legs, "run": legs, "roar": mouth, "wave": arms, "hop": legs}
         clips = tuple(clip for clip in LEGACY_CLIPS if eligible[clip])
@@ -1080,13 +1083,16 @@ class Animator:
         off.y += -crouch + jump
         hb = euler(pitch, 0.0, roll)
         pivot = self.rest[hub_bone]
-        if legs and jump <= 0.0:
+        if legs:
+            # The standing settle fades out over the start of a jump (and back in on
+            # landing) instead of switching off in one frame.
+            grounded = clamp(1.0 - jump / max(.1 * self.leg_len, 1e-6), 0.0, 1.0)
             if self.humanoid:
                 settle = self.run_settle if self.profile == "run" else self.walk_settle
                 speed = self.run_speed if self.profile == "run" else self.walk_speed
-                off.y -= settle * clamp(abs(self.speed) / speed, 0, 1)
+                off.y -= settle * clamp(abs(self.speed) / speed, 0, 1) * grounded
             else:
-                off.y -= self.walk_settle
+                off.y -= self.walk_settle * grounded
         self._set(hub_bone, X(hb, pivot + off))
         self.bob_vel = off.y - self.prev_bob
         self.prev_bob = off.y
@@ -1100,11 +1106,16 @@ class Animator:
         head_pitch = math.radians(self.track("head_pitch")) + .04 * math.sin(TAU * self.gait_clock * 2.0) * moving
         shake = math.radians(14.0) * self.track("shake") * math.sin(self.time * 18.0)
         tilt = math.radians(self.track("head_tilt"))
+        # Looking around turns mostly the neck and head: each bone's share grows with
+        # the cube of its distance from the hub, so an upright torso stays square.
+        look_weights = [((i - hub) / max(front, 1)) ** 3 for i in range(hub + 1, n)]
+        look_total = sum(look_weights) or 1.0
         for i in range(hub + 1, n):
             share = 1.0 / max(front, 1)
             lag = (i - hub) / max(front, 1)
+            look_share = look_weights[i - hub - 1] / look_total
             walk_yaw = -0.03 * math.sin(TAU * self.gait_clock) * moving * lag if legs else 0.0
-            q = euler(head_pitch * share, (look_yaw + shake) * share + walk_yaw, tilt * share)
+            q = euler(head_pitch * share, (look_yaw + shake) * look_share + walk_yaw, tilt * share)
             if self.clip == "crawl":
                 q = rot(UPV, self._crawl_bend(i)) @ q
             elif not legs:

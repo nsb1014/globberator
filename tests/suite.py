@@ -382,7 +382,10 @@ def test_build_and_export(t):
             "the quadruped torso and separately articulated parts are bound to the rig")
     contacts = []
     clips = baker.bake_all(res["armature"], contacts=contacts)
-    t.check(len(clips) == 6, "six clips baked")
+    from globberator.animator import available_clips
+    offered = [c for c in baker.CLIPS if c in available_clips(res["rig"])]
+    t.check(sorted(clips) == sorted(offered) and "wave" not in clips,
+            f"every clip the rig can play is baked, and no wave without arms {sorted(clips)}")
     d = tempfile.mkdtemp()
     for fmt in ("glb", "fbx", "obj"):
         path = export.export(res, os.path.join(d, "quadruped." + fmt), fmt)
@@ -410,7 +413,7 @@ def test_build_and_export(t):
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     t.check(len(arms) == 1 and len(arms[0].data.bones) == res["report"]["bones"], "re-imported GLB keeps the skeleton")
     names = {a.name for a in bpy.data.actions}
-    t.check(all(any(c in n for n in names) for c in baker.CLIPS), "re-imported GLB carries all clips %s" % sorted(names))
+    t.check(all(any(c in n for n in names) for c in offered), "re-imported GLB carries all baked clips %s" % sorted(names))
 
 
 def test_review_fixes(t):

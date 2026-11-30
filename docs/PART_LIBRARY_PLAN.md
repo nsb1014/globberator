@@ -26,7 +26,7 @@ The parts should be general building blocks. Define each part from its intended 
 
 ## Before Phase A: archive existing asset recipes
 
-Set aside existing asset recipes and their renders before rebuilding the library. The proposed approach is to archive them with the repository revision that produced them so they can be retrieved later. Use the spec cards and anatomical references to judge the parts. Use neutral hosts to check general fit, and keep generic test rigs as engineering fixtures.
+Set aside existing asset recipes and their renders before rebuilding the library. The proposed approach is to archive them with the repository revision that produced them so they can be retrieved later. Use the spec cards and anatomical references to judge the parts. Use simple neutral hosts to check general fit.
 
 Once the library is stable, decide which archived assets are worth rebuilding. Any recipe migration or part ID alias work can be scoped then, based on the assets selected for reuse.
 
@@ -57,7 +57,7 @@ Record the triage table in `research/part_records.json`. Review the proposed bat
    - Store the frame relative to the wrist or ankle bone so the socket and tip move with that joint. Record that joint in the limb’s `motion` data.
    - Mirror the socket and attached tip together once. Check the palm or sole direction and hinge motion on both sides.
 2. **One tip frame convention.** Author the tip with its origin at the socket, +Z toward the toes, fingers, or claw tips, and −Y out through the sole or palm. Align the tip frame to the socket. Scale by socket radius with `size` as a relative adjustment. The tip declares which socket kinds it accepts, blends into the limb without a cuff or gap, and keeps its contact points and hinge axes in its local frame.
-3. **Pilot the socket design.** Fit the rebuilt human hand and foot and a digitigrade paw to neutral test hosts using the new part specs. The paw exercises a raised hock and toe contact. Review rest pose, mirrored fit, joint articulation, and planted contact where applicable. Use these results to settle the frame and scaling rules before converting the rest of the tip library or retiring the four orientation modes.
+3. **Pilot the socket design.** Fit the rebuilt human hand and foot and a digitigrade paw to neutral test hosts using the new part specs. The paw exercises a raised hock and toe contact. Review rest pose, mirrored fit, and contact geometry where applicable. Use static poses at the joint limits to check socket clearance. Use these results to settle the frame and scaling rules before converting the rest of the tip library or retiring the four orientation modes.
 4. **Extract built-in effectors in batches.** Add a plantigrade human foot, a digitigrade paw with an optional dewclaw, and a sprawling reptile foot. Evaluate `hand_basic` against the grasping hand spec and use it where it fits. Decide whether the pincer claw stays integrated or becomes a separate tip based on its intended function and articulation. Choose defaults for new assemblies as each family is converted. After conversion, use part data for paddling, mirroring, and socket radius.
 
 ## Phase C: rebuild the limbs, humanoid first
@@ -68,12 +68,10 @@ Record the triage table in `research/part_records.json`. Review the proposed bat
 2. The rest pose reads correctly from the front, side and top.
    - **Arms** hang at the sides with a slight forward elbow bend, the elbow bending forward (not sideways), and the palms facing the thighs.
    - **Legs** stand nearly straight with the knees apart, under the hips.
-3. Re-author its `motion` data for the new rest pose (rest bends, ranges, states), with `tools/pose_limbs.py` renders at each range end.
-4. Render on a generic host from the front, side, three-quarter and top. Have a fresh reviewer check the renders against the spec card, then run the full suite and the clip tests.
+3. Document joint axes, rest bends, allowed ranges, and reference poses for the rebuilt anatomy. Use static renders from `tools/pose_limbs.py` to check the extremes against the spec card.
+4. Render on a neutral host from the front, side, three-quarter and top. Have a fresh reviewer check the renders against the spec card and run the relevant build and fit checks.
 
 Sequence the remaining limb families using the Phase A findings and the dependencies between limbs and tips. Each limb has its part file, thumbnail and record updated in the same change.
-
-The test rigs in `tests/rigs.py` stay generic hosts. They are not tuned to make any part look right.
 
 ## Phase D: fix remaining parts and consolidate the library
 
@@ -83,18 +81,28 @@ The test rigs in `tests/rigs.py` stay generic hosts. They are not tuned to make 
 4. **Fix categories.** There are 13 categories today; several hold only one to five parts (`detail`, `horn`, `tail`, `hand`, `foot`, `mouth`, `wing`, `head`). Fold them into the function categories so search filters behave consistently.
 5. Regenerate part files, thumbnails, `part_comparisons.json` and the records. Close out the triage rows for delivered work and review the remaining deferrals.
 
-## Phase E: tests and standards
+## Phase E: complete the part checks and documentation
 
 - **Proportions:** every part's built proportions fall within its spec card's tolerances at default controls.
 - **Pose:** every limb's rest pose passes front-view checks: elbows and knees bend in their authored direction, limbs don't cross the midline, and the root sits at the body surface.
-- **Combination matrix:** every declared compatible pairing builds with the intended alignment and without gaps, cuffs, or unintended intersections. Run the supported clips for each pairing. Check contact and ground clearance where the clip calls for them. Start with the socket pilot and expand the matrix as each family converts.
-- **Code:** no builder or animator code names a part ID.
-- **Docs:** update the part design standard in `research/README.md`, the agent instructions in `AGENTS.md`, and `docs/recipes-and-parts.md` with socket compatibility and tip selection for new assemblies.
+- **Fit:** every declared compatible pairing builds with the intended alignment and without gaps, cuffs, or unintended intersections. Check fit at rest and at representative static joint poses. Expand the fit checks as each family converts.
+- **Code:** the builder reads part data for fit and attachment behavior.
+- **Documentation:** complete the spec cards, part files, thumbnails, and audit records for the retained library. Document the rest and reference poses, joint axes and ranges, mounts and compatible tips, and the role and contact geometry of each applicable part. Update the part design standard in `research/README.md`, the agent instructions in `AGENTS.md`, and `docs/recipes-and-parts.md`.
+
+## Phase F: animate the completed library
+
+Begin animation work after the retained parts are complete, their supporting documentation is current, and the Phase E checks pass. The documented anatomy, mounts, joint limits, and contacts are the inputs for animation.
+
+1. **Replace the current animation rigs with the simplest rigs that show the motion.** Use neutral mounts for the actual skinned parts. A single elbow bend, claw grip, wing fold, or foot roll against a flat plane can show joint direction, deformation, and clearance. Use whole-body rigs for motions that require coordination, including gaits for different support-limb counts, flight, and axial swimming.
+2. **Coordinate locomotion through a shared gait.** For the assembled creature, identify the load-bearing limbs and use the gait to drive their plant and lift timing and the motion of the pelvis and torso. Optional limbs follow the same stride timing. A conventional arm can swing opposite the leg on its side. An armless biped gets a complete run from its legs and torso. A forelimb that bears weight participates in the support schedule.
+3. **Adapt motion to the fitted part.** Use each limb's mount, rest pose, joint axes, and allowed ranges to determine its swing plane and travel. Shorten or redirect a swing when it would exceed a joint limit or intersect the torso, keeping its timing with the stride.
+4. **Review three minimal biped rigs.** Run one with no arms, one with conventional arms, and one with different arm mounts and joint ranges. Check planted contacts, pelvis and torso motion, and limb clearance. Use the single-part rigs to review deformation. Expand to other support layouts and compatible part combinations once the gait works across these three builds. Document how motion is driven and how the rigs are used.
 
 ## Order and checkpoints
 
 1. **Set aside existing asset recipes** before starting Phase A. Archive them with their source revision as the proposed approach.
 2. **Audit the parts against their specs.** Review the triage, agree on which flaws to tackle first, and assign fixes or deferrals.
-3. **Pilot the socket and the first limb rebuilds.** Use the human hand, plantigrade foot, and digitigrade paw on neutral test hosts to review fit, articulation, and contact.
+3. **Pilot the socket and the first limb rebuilds.** Use the human hand, plantigrade foot, and digitigrade paw on neutral test hosts to review fit in static poses.
 4. **Rebuild and convert the remaining families in batches.** Keep existing attachment modes available for parts awaiting conversion. Land Phase E checks and docs alongside the work they cover.
-5. **Finish standalone fixes and consolidation.** Reconcile the triage table. Once the library is stable, decide whether to rebuild any archived assets and resume the remaining animation work.
+5. **Finish the part library and its documentation.** Close out standalone fixes and consolidation, reconcile the triage table, and complete Phase E.
+6. **Start animation.** Replace the animation rigs, review individual part motion, then validate coordinated motion on the minimal whole-body rigs. Decide separately whether to rebuild any archived assets.

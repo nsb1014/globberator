@@ -320,6 +320,16 @@ class Animator:
                 st["run_offset"] = (((0.0 if left else 0.5) + (0.5 if gi == 1 else 0.0)) % 1.0) if P == 2 else off
         L = self.leg_len
         cap = self._stride_cap()
+        # A sprawling leg sweeps around its hip, so its stride is the chord of a sweep of
+        # 30 degrees either side; the creature keeps its speed by stepping faster (up to
+        # 1.6 times its natural rate).
+        self.step_boost = 1.0
+        sweep = min((2 * math.hypot((st["rest_j"][-1] - st["rest_j"][0]).x, (st["rest_j"][-1] - st["rest_j"][0]).z)
+                     * math.sin(math.radians(30)) for st in self.legs
+                     if leg_pose.sprawls(st["rest_j"], st["side"], st["length"], SPRAWL_LIMIT)), default=None)
+        if sweep is not None and sweep < min(.6 * L, cap):
+            self.step_boost = min(min(.6 * L, cap) / sweep, 1.6)
+            cap = sweep
         self.walk_speed = min(.6 * L, cap) * self._freq("walk") / self._duty("walk")
         self.run_speed = min(0.95 * L, cap * 1.05) * self._freq("run") / self._duty("run")
 
@@ -329,7 +339,7 @@ class Animator:
             rj = st["rest_j"]
             hip = rj[0] - Vector((0, 0.1 * self.leg_len, 0))
             v = rj[-1] - hip
-            R = 0.94 * st["length"]
+            R = (.985 if self.humanoid else .94) * st["length"]   # the same reach _standing_clearance plans for
             disc = v.z * v.z - (v.length_squared - R * R)
             if disc <= 0:
                 half = min(half, 0.02)
@@ -367,7 +377,7 @@ class Animator:
             # Human stride cycles scale with leg length like any pendulum: about 1.1 sqrt(L)
             # seconds walking and 0.77 sqrt(L) running (L in metres).
             return 1 / ((.77 if p == "run" else 1.1) * math.sqrt(self.leg_len))
-        s = 1.1 if p == "walk" else 1.75
+        s = (1.1 if p == "walk" else 1.75) * getattr(self, "step_boost", 1.0)
         if len(self.legs) == 1:
             s *= 0.9
         return s / math.sqrt(self.leg_len)
@@ -587,10 +597,15 @@ class Animator:
 
     def _lift_height(self):
         if self.profile == "crawl":
-            return self.leg_len * .10
-        if self.humanoid:
-            return self.leg_len * (.11 if self.profile == "walk" else .15)
-        return self.leg_len * (.16 if self.profile == "walk" else .18)
+            lift = self.leg_len * .10
+        elif self.humanoid:
+            lift = self.leg_len * (.11 if self.profile == "walk" else .15)
+        else:
+            lift = self.leg_len * (.16 if self.profile == "walk" else .18)
+        # A low-slung body (a sprawling or short-legged one) can't lift its feet higher
+        # than about a third of its hip height without folding the leg up under it.
+        hips = [st["rest_j"][0].y - (st["rest_j"][-1] + st["sole_local"]).y for st in self.legs]
+        return min(lift, .35 * min(hips)) if hips else lift
 
     def _step_freq(self):
         """Stepping rate for the current travel and turn.
@@ -1036,7 +1051,14 @@ class Animator:
                 st0 = legs[0]
                 off.y += math.sin(math.pi * clamp(st0["swing_t"], 0, 1)) * self.leg_len * 0.25 if st0["swinging"] else 0.0
             elif self.moving():
-                off.y += -0.035 * self.leg_len * (1.0 - abs(sf - 0.5) * 2.0) * (1.6 if self.profile == "run" else 1.0)
+                # The body dips as legs leave the ground. Upright bipeds dip from their
+                # stance height; other bodies bob about their rest height, rising when
+                # more legs than usual are down, so they don't sink over the cycle.
+                if self.humanoid:
+                    bob = 1.0 - abs(sf - 0.5) * 2.0
+                else:
+                    bob = (sf - (1.0 - self.duty)) * 2.0
+                off.y += -0.035 * self.leg_len * bob * (1.6 if self.profile == "run" else 1.0)
             if len(legs) == 2:
                 # A modest shift of the pelvis over the supporting foot: a third of the
                 # stance half-width, but never leaning the legs more than 2 degrees, with
@@ -1233,6 +1255,10 @@ class Animator:
                     knee = self._leg_joint(st, gp, root, root, axis, along, pole.length,
                                            pole.normalized(), rj[1] - rj[0], self._lean(gp, rj, axis))
             j = [root, knee, root + axis * distance]
+        elif is_leg and n > 3 and leg_pose.sprawls(rj, st["side"], st["length"], SPRAWL_LIMIT):
+            j = self._sprawl_chain(st, gp, root, target)
+        elif is_leg and n == 4:
+            j = self._hock_chain(st, gp, root, target)
         elif (target - root).length >= sum(lens) * 0.999:
             d = (target - root).normalized()
             for k in range(1, n):
@@ -1274,6 +1300,92 @@ class Animator:
         for jw in st["jaws"]:
             r = F @ rot(jw["axis"], math.radians(jw["angle"]) * open_) @ F.inverted_safe()
             self._set(jw["bone"], self._carry(jw["bone"], r))
+
+    def _hock_chain(self, st, gp, root, target):
+        """Joints of a three-span leg (hip, knee, hock, foot) reaching for `target`.
+
+        The lower segment keeps its rest angle to the hip-to-foot line, carried as that
+        line swings and leans, so the hock stays folded the way it is built instead of
+        straightening or flipping forward. If that puts the hock out of the upper two
+        spans' reach, the lower segment eases toward the hip-to-foot line until it fits.
+        The knee then solves as two spans to the hock, held at its rest sideways offset.
+        """
+        rj, lens = st["rest_j"], st["lengths"]
+        a, b, c = lens
+        line = target - root
+        lean = self._lean(gp, rj, line)
+        rest_lower = (lean @ (gp.b @ (rj[3] - rj[2]))).normalized()
+        straight = line.normalized() if line.length_squared > 1e-12 else rest_lower
+        if st["swinging"] and (target - rest_lower * c - root).length > a + b - 1e-4:
+            # A swinging foot reaching past the leg falls a little short instead of
+            # straightening the hock: pull the target back along the hip-to-foot line.
+            near, far = 0.0, line.length
+            for _ in range(30):
+                mid = (near + far) * .5
+                if (root + straight * mid - rest_lower * c - root).length > a + b - 1e-4:
+                    far = mid
+                else:
+                    near = mid
+            target = root + straight * near
+            line = target - root
+        hock, blend = target - rest_lower * c, 0.0
+        for _ in range(24):
+            reach = (hock - root).length
+            if abs(a - b) + 1e-4 <= reach <= a + b - 1e-4:
+                break
+            # Too far: straighten the hock toward the line; too near: fold it the other way.
+            blend += 1.0 / 24
+            toward = straight if reach > a + b - 1e-4 else -straight
+            hock = target - rest_lower.lerp(toward, blend).normalized() * c
+        upper = hock - root
+        distance = clamp(upper.length, abs(a - b) + 1e-5, a + b - 1e-5)
+        axis = upper.normalized() if upper.length_squared > 1e-12 else (gp.b @ (rj[2] - rj[0])).normalized()
+        rest_axis = (rj[2] - rj[0]).normalized()
+        rest_bend = rj[1] - rj[0]
+        rest_bend -= rest_axis * rest_bend.dot(rest_axis)
+        hint = lean @ (gp.b @ Vector((0, 0, 1 if rest_bend.z >= 0 else -1)))
+        knee = two_span(root, axis, distance, (a, b), hint)
+        along = (knee - root).dot(axis)
+        pole = knee - root - axis * along
+        if pole.length_squared > 1e-12:
+            knee = self._leg_joint(st, gp, root, root, axis, along, pole.length, pole.normalized(),
+                                   rj[1] - rj[0], lean)
+        return [root, knee, root + axis * distance, target.copy()]
+
+    def _sprawl_chain(self, st, gp, root, target):
+        """Joints of a sprawling leg (an arthropod's) reaching for `target`.
+
+        The rest chain turns about the body's up axis through the hip until it faces the
+        foot, keeping its arch. The joints before the most bent one stay rigid; the
+        femur and everything after the bend (carried rigidly) then solve as two spans
+        in that turned bend plane. No joint flattens, folds back or drops under the hip.
+        """
+        rj, n = st["rest_j"], len(st["rest_j"])
+        up = gp.b @ UPV
+        heading = gp.b @ (rj[-1] - rj[0])
+        heading -= up * heading.dot(up)
+        wanted = target - root
+        wanted -= up * wanted.dot(up)
+        turn = Matrix.Identity(3)
+        if heading.length_squared > 1e-12 and wanted.length_squared > 1e-12:
+            a, b = heading.normalized(), wanted.normalized()
+            turn = rot(up, math.atan2(a.cross(b).dot(up), a.dot(b)))
+        R = [turn @ (gp.b @ (p - rj[0])) for p in rj]
+        line = R[-1]
+        bend = max(range(1, n - 1), key=lambda i: (R[i] - line * (R[i].dot(line) / max(line.length_squared, 1e-12))).length)
+        base = root + R[bend - 1]
+        a, b = (R[bend] - R[bend - 1]).length, (R[-1] - R[bend]).length
+        reach = target - base
+        distance = clamp(reach.length, abs(a - b) + 1e-5, a + b - 1e-5)
+        axis = reach.normalized() if reach.length_squared > 1e-12 else (R[-1] - R[bend - 1]).normalized()
+        rest_chord = (R[-1] - R[bend - 1]).normalized()
+        hint = R[bend] - R[bend - 1]
+        hint -= rest_chord * hint.dot(rest_chord)
+        knee = two_span(base, axis, distance, (a, b), hint)
+        j = [root + R[i] for i in range(bend)] + [knee]
+        carry = arc((R[-1] - R[bend]).normalized(), (base + axis * distance - knee).normalized())
+        j += [knee + carry @ (R[i] - R[bend]) for i in range(bend + 1, n)]
+        return j
 
     def _settle_joints(self, st, gp, root, j, is_leg):
         """Place each inner joint between its neighbours on the authored bend side.

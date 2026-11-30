@@ -895,14 +895,49 @@ def test_leg_pose(t):
 
     # Control: knees that follow the authored bend direction (the old behavior) wander sideways.
     reset()
-    rig = builder.build(test_rigs.quadruped(), "preview")["rig"]
-    saved = animator.SPRAWL_LIMIT
-    animator.SPRAWL_LIMIT = -1.0
+    rig = builder.build(test_rigs.humanoid(), "preview")["rig"]
+    saved = animator.Animator._leg_joint
+    # The knee swings about the leg line through +-30 degrees over the cycle (knees that
+    # wander sideways out of the leg, as the old authored-pole solve let them).
+    animator.Animator._leg_joint = (lambda self, st, gp, root, previous, chord, along, radius, pole, rest_offset, lean:
+                                    previous + chord * along
+                                    + animator.rot(chord, .5 * math.sin(TAU_ * self.gait_clock)) @ pole * radius)
     try:
         caught = leg_pose.forward_problems(_leg_pose_over(rig, "run"), "control")
     finally:
-        animator.SPRAWL_LIMIT = saved
+        animator.Animator._leg_joint = saved
     t.check(bool(caught), f"leg pose check catches knees wandering sideways {caught}")
+    _sprawl_control(t)
+
+
+TAU_ = 2 * math.pi
+
+
+def _sprawl_control(t):
+    """Control: the generic chain solve (no sprawl solve) folds a sprawling leg's joints."""
+    from globberator import animator, leg_pose
+    reset()
+    rig = builder.build(test_rigs.legged(3), "preview")["rig"]
+
+    def generic(self, st, gp, root, target):
+        pb, rj, lens = st["l"]["parent_bone"], st["rest_j"], st["lengths"]
+        j = [gp @ (p - self.rest[pb]) for p in rj]
+        for _ in range(12):
+            j[-1] = target.copy()
+            for k in range(len(j) - 2, -1, -1):
+                j[k] = j[k + 1] + (j[k] - j[k + 1]).normalized() * lens[k]
+            j[0] = root.copy()
+            for k in range(1, len(j)):
+                j[k] = j[k - 1] + (j[k] - j[k - 1]).normalized() * lens[k - 1]
+        self._settle_joints(st, gp, root, j, True)
+        return j
+    saved = animator.Animator._sprawl_chain
+    animator.Animator._sprawl_chain = generic
+    try:
+        caught = leg_pose.problems(_leg_pose_over(rig, "walk"), "control")
+    finally:
+        animator.Animator._sprawl_chain = saved
+    t.check(bool(caught), f"leg pose check catches folded sprawling legs {caught}")
 
 
 def _slope_ground():
@@ -1095,16 +1130,18 @@ def test_leg_outline(t):
                 anim.step(1 / 12)
                 write_pose(arm, anim)
                 bpy.context.view_layer.update()
-                outline.add(anim, baker.skin_points(meshes))
+                outline.add(anim, baker.skin_points(meshes),
+                            [anim.G[o] @ (p - anim.rest[o]) if o is not None else p for p, o in zip(rest, owners)])
             found = leg_pose.outline_problems(outline.report(), f"{label} {clip}")
-            t.check(not found, f"{label} {clip} leg surface stays inside its rest outline {found or ''}")
+            t.check(not found, f"{label} {clip} leg surface follows its bones and keeps its rest shape {found or ''}")
 
         # Controls on the last clip's final pose. Every vertex carried rigidly by its own
         # bone has no surface defect, so it must pass; a knee pushed outward must not.
         rigid = leg_pose.Outline(anim, rest, owners)
         carried = [anim.G[o] @ (p - anim.rest[o]) if o is not None else p for p, o in zip(rest, owners)]
-        rigid.add(anim, carried)
-        t.check(rigid.report()["max_outline_poke_leg_lengths"] < .02,
+        rigid.add(anim, carried, carried)
+        t.check(rigid.report()["max_skin_poke_leg_lengths"] < .005
+                and not leg_pose.outline_problems(rigid.report(), "rigid"),
                 f"{label} outline reads rigidly carried legs as clean ({rigid.report()})")
         leg = next(st for st in anim.legs if st["side"])
         knee = leg["bones"][1]
@@ -1112,8 +1149,8 @@ def test_leg_outline(t):
         bulged = [c + anim.G[knee].b @ out if o == knee and (p - anim.rest[knee]).length < .25 * leg["length"] else c
                   for c, p, o in zip(carried, rest, owners)]
         bulge = leg_pose.Outline(anim, rest, owners)
-        bulge.add(anim, bulged)
-        t.check(bulge.report()["max_outline_poke_leg_lengths"] > leg_pose.MAX_OUTLINE_POKE,
+        bulge.add(anim, bulged, carried)
+        t.check(bulge.report()["max_skin_poke_leg_lengths"] > leg_pose.MAX_OUTLINE_POKE,
                 f"{label} outline catches a knee bulging outward ({bulge.report()})")
 
 

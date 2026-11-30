@@ -4,6 +4,7 @@ A foot can stay planted while its leg sprawls sideways, crosses under the body o
 bows its knee outward. These measurements compare each leg's posed joints with its
 rest pose in the creature frame (+X is the creature's left), normalized by leg length.
 """
+import math
 
 # Limits for unintended leg poses. Distances are in leg lengths; the midline and pair
 # limits are fractions of the creature's own rest stance, so narrow and wide stances
@@ -82,6 +83,10 @@ class Tracker:
         self.rest_midline = self.rest_pair_gap = None
         self.frames = 0
         self._sideways = {}       # (leg uid, side, joint) -> (min, max, leg length)
+        self._sprawl = {}         # (leg uid, side) -> (bend weights, rest-straight joints, arched joints)
+        self.lowest_joint = float("inf")   # inner joints above the ground, in leg lengths
+        self.straight_bend = 0.0           # degrees a rest-straight joint of a sprawling leg bends
+        self.arch_drop = 0.0               # leg lengths an arched knee falls below its hip
 
     def add(self, anim):
         samples = sample(anim)
@@ -90,9 +95,26 @@ class Tracker:
             if not leg["side"]:
                 continue
             points = joints(anim, leg)
+            sprawl = self._sprawl_info(leg)
+            if sprawl:
+                weights, straight, arched = sprawl
+                rest = list(leg["rest_j"])
+                u, h = _frame((points[-1] - points[0]).normalized(), _UP())
+                across = u * weights[0] + h * weights[1]
+                world = [anim.world @ p for p in points]
+                ground = (anim.world @ (anim.G[leg["bones"][-1]] @ leg["sole_local"])).y
+                for k in range(1, len(points) - 1):
+                    self.lowest_joint = min(self.lowest_joint, (world[k].y - ground) / leg["length"])
+                for k in straight:
+                    angle = (points[k] - points[k - 1]).angle(points[k + 1] - points[k], 0.0)
+                    self.straight_bend = max(self.straight_bend, math.degrees(angle))
+                for k in arched:
+                    self.arch_drop = max(self.arch_drop, (points[0].y - points[k].y) / leg["length"])
             for k, point in enumerate(points[1:], 1):
                 key = (leg["l"]["uid"], leg["side"], k)
-                x = (point.x - points[0].x) * leg["side"]
+                # Ordinary legs: sideways from the hip. Sprawling legs: along the bend
+                # normal carried with the leg, since their knees sweep sideways by design.
+                x = (point - points[0]).dot(across) if sprawl else (point.x - points[0].x) * leg["side"]
                 low, high, _ = self._sideways.get(key, (x, x, leg["length"]))
                 self._sideways[key] = (min(low, x), max(high, x), leg["length"])
         for item in samples:
@@ -109,6 +131,21 @@ class Tracker:
             if fraction < self.pair_fraction:
                 self.pair_fraction, self.rest_pair_gap = fraction, rest
 
+    def _sprawl_info(self, leg):
+        key = (leg["l"]["uid"], leg["side"])
+        if key not in self._sprawl:
+            rest = list(leg["rest_j"])
+            info = None
+            if sprawls(rest, leg["side"], leg["length"]):
+                u, h = _frame((rest[-1] - rest[0]).normalized(), _UP())
+                bend = _bend_normal(rest, leg["side"])
+                straight = [k for k in range(1, len(rest) - 1)
+                            if (rest[k] - rest[k - 1]).angle(rest[k + 1] - rest[k], 0.0) < math.radians(10)]
+                arched = [k for k in range(1, len(rest) - 1) if rest[k].y > rest[0].y + .02 * leg["length"]]
+                info = ((bend.dot(u), bend.dot(h)), straight, arched)
+            self._sprawl[key] = info
+        return self._sprawl[key]
+
     def report(self):
         finite = lambda v: None if v == float("inf") else round(v, 4)
         return {"max_splay_out_leg_lengths": round(self.splay_out, 4),
@@ -118,6 +155,9 @@ class Tracker:
                 "min_pair_gap_leg_lengths": finite(self.pair_gap),
                 "min_midline_fraction_of_rest": finite(self.midline_fraction),
                 "min_pair_gap_fraction_of_rest": finite(self.pair_fraction),
+                "min_inner_joint_height_leg_lengths": finite(self.lowest_joint),
+                "max_straight_joint_bend_degrees": round(self.straight_bend, 2),
+                "max_arched_knee_drop_leg_lengths": round(self.arch_drop, 4),
                 "max_sideways_sway_leg_lengths": round(max(
                     ((high - low) / max(length, 1e-6) for low, high, length in self._sideways.values()),
                     default=0.0), 4)}
@@ -133,6 +173,16 @@ def _fraction(value, rest):
 def problems(report, clip):
     """Warnings for a Tracker report that crosses the unintended-pose limits."""
     found = []
+    low = report.get("min_inner_joint_height_leg_lengths")
+    if low is not None and low < 0:
+        found.append(f"{clip}: a sprawling leg's joint goes {-low:.3f} leg lengths below the ground")
+    bend = report.get("max_straight_joint_bend_degrees", 0)
+    if bend > MAX_STRAIGHT_BEND:
+        found.append(f"{clip}: a sprawling leg folds a joint that is straight at rest by {bend:.0f} degrees "
+                     f"(limit {MAX_STRAIGHT_BEND})")
+    drop = report.get("max_arched_knee_drop_leg_lengths", 0)
+    if drop > 0:
+        found.append(f"{clip}: a sprawling leg's arched knee drops {drop:.3f} leg lengths below its hip")
     splay = max(report["max_splay_out_leg_lengths"], report["max_splay_in_leg_lengths"])
     if splay > MAX_SPLAY:
         found.append(f"{clip}: legs splay {splay:.2f} leg lengths from their rest stance (limit {MAX_SPLAY})")
@@ -159,10 +209,18 @@ def forward_problems(report, clip):
 # across the leg (see Outline). The frame is carried with the leg's hip-to-ankle line, so
 # swinging, bending and leaning as a whole don't count; bulges, kinks and bowed knees do.
 MAX_OUTLINE_POKE = .03
+MAX_POSE_POKE = .06    # the rigidly carried surface: slices cut obliquely through a steeply
+                       # angled segment read a little wider without any deformation
 SLICES = 12
 
 
 SPRAWL_LIMIT = .35   # in leg lengths: legs reaching further sideways sweep around the hip
+MAX_STRAIGHT_BEND = 15   # degrees a sprawling leg's rest-straight joint may bend
+
+
+def _UP():
+    from mathutils import Vector
+    return Vector((0, 1, 0))
 
 
 def sprawls(rest_joints, side, length, limit=SPRAWL_LIMIT):
@@ -218,8 +276,8 @@ class Outline:
 
     def __init__(self, anim, rest_points, owners):
         self.legs = []
-        self.worst = 0.0
-        self.where = None
+        self.worst = self.skin_worst = self.pose_worst = 0.0
+        self.where = self.skin_where = self.pose_where = None
         for leg in anim.legs:
             if not leg["side"]:
                 continue
@@ -255,7 +313,11 @@ class Outline:
                        for key, items in slices.items()}
             self.legs.append((leg, slices, outline, reference, weights))
 
-    def add(self, anim, points):
+    def add(self, anim, points, carried=None):
+        """Measure one frame. `carried` (optional) is the same mesh with every vertex
+        carried rigidly by its own bone: the surface the bones alone would give. The
+        skinned surface's poke beyond that is the skinning's fault; the carried
+        surface's poke beyond the rest outline is the pose's."""
         for leg, slices, outline, reference, (a, b) in self.legs:
             posed = joints(anim, leg)
             hip, line = posed[0], posed[-1] - posed[0]
@@ -263,21 +325,53 @@ class Outline:
                 continue
             u, h = _frame(line.normalized(), reference)
             normal = u * a + h * b
+            length = max(leg["length"], 1e-6)
+
+            def poke_of(source, low, high, items):
+                offsets = [(source[i] - hip).dot(normal) for i in items]
+                return max(max(offsets) - high, low - min(offsets)) / length
             for key, items in slices.items():
-                offsets = [(points[i] - hip).dot(normal) for i in items]
                 low, high = outline[key]
-                poke = max(max(offsets) - high, low - min(offsets)) / max(leg["length"], 1e-6)
+                poke = poke_of(points, low, high, items)
+                where = f"{leg['l']['uid']} slice {key + 1}/{SLICES}"
                 if poke > self.worst:
-                    self.worst, self.where = poke, f"{leg['l']['uid']} slice {key + 1}/{SLICES}"
+                    self.worst, self.where = poke, where
+                if carried is not None:
+                    pose = poke_of(carried, low, high, items)
+                    skin = poke - max(pose, 0.0)
+                    if pose > self.pose_worst:
+                        self.pose_worst, self.pose_where = pose, where
+                    if skin > self.skin_worst:
+                        self.skin_worst, self.skin_where = skin, where
 
     def report(self):
-        return {"max_outline_poke_leg_lengths": round(self.worst, 4), "worst_slice": self.where}
+        out = {"max_outline_poke_leg_lengths": round(self.worst, 4), "worst_slice": self.where}
+        if self.pose_where is not None or self.skin_where is not None:
+            out.update(max_skin_poke_leg_lengths=round(self.skin_worst, 4), worst_skin_slice=self.skin_where,
+                       max_pose_poke_leg_lengths=round(self.pose_worst, 4), worst_pose_slice=self.pose_where)
+        return out
 
 
 def outline_problems(report, clip):
-    """Warnings for an Outline report whose leg surface bulges outside its rest outline."""
+    """Warnings for an Outline report whose leg surface bulges outside its rest outline.
+
+    With carried points, the skinning may add at most MAX_OUTLINE_POKE beyond the
+    rigidly carried surface, and the carried surface itself (the pose) at most
+    MAX_POSE_POKE beyond the rest outline. Without them, the skinned surface is held to
+    MAX_OUTLINE_POKE against the rest outline directly.
+    """
+    found = []
+    if "max_skin_poke_leg_lengths" in report:
+        skin, pose = report["max_skin_poke_leg_lengths"], report["max_pose_poke_leg_lengths"]
+        if skin > MAX_OUTLINE_POKE:
+            found.append(f"{clip}: the skinned leg surface pokes {skin:.3f} leg lengths beyond where its bones "
+                         f"carry it at {report['worst_skin_slice']} (limit {MAX_OUTLINE_POKE})")
+        if pose > MAX_POSE_POKE:
+            found.append(f"{clip}: the posed leg's shape pokes {pose:.3f} leg lengths outside its rest outline "
+                         f"at {report['worst_pose_slice']} (limit {MAX_POSE_POKE})")
+        return found
     poke = report["max_outline_poke_leg_lengths"]
     if poke > MAX_OUTLINE_POKE:
-        return [f"{clip}: the leg surface pokes {poke:.3f} leg lengths outside its rest outline "
-                f"at {report['worst_slice']} (limit {MAX_OUTLINE_POKE})"]
-    return []
+        found.append(f"{clip}: the leg surface pokes {poke:.3f} leg lengths outside its rest outline "
+                     f"at {report['worst_slice']} (limit {MAX_OUTLINE_POKE})")
+    return found

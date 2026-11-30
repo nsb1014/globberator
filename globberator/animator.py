@@ -89,6 +89,10 @@ PATH_TURN_RATE = 1.2
 SPRAWL_LIMIT = leg_pose.SPRAWL_LIMIT  # see leg_pose.sprawls
 SIDESTEP = 3.0      # sideways and turning foot travel counts triple when choosing step rate
 SIDESTEP_CAP = 3.2  # quick short steps may reach this multiple of the natural step rate
+# The step rate eases toward the rate the travel asks for: over one natural step cycle it
+# may change at most by the factor SIDESTEP_CAP (natural to quickest steps, or back).
+STEP_RATE_EASE = math.log(SIDESTEP_CAP)
+CONTACT_SLIP = .02  # a planted sole pulled this share of its leg length off its plant steps early
 STANCE_SHARE = .3   # a foot's sideways half-stride may use this share of its rest distance
                     # from the midline, so feet stay on their own side whatever the stance width
 
@@ -438,7 +442,7 @@ class Animator:
         self.ground_roll += (roll - self.ground_roll) * tilt
 
     def reset(self):
-        self.time = self.otime = self.gait_clock = self.motion_time = 0.0
+        self.time = self.otime = self.gait_clock = self.motion_time = self.tail_clock = 0.0
         self.motion_basis = self.world.b.copy()
         if self.ground:
             self._follow_ground(None)
@@ -635,6 +639,36 @@ class Animator:
             freq = max(freq, min(needed, SIDESTEP_CAP * f))
         return freq
 
+    def _ease_step_rate(self, dt):
+        """Move the step rate toward _step_freq without jumping.
+
+        Over one natural step cycle the rate may change at most by the factor
+        SIDESTEP_CAP, so a turn or a sidestep quickens the steps over about one cycle
+        instead of from one frame to the next.
+        """
+        target = self._step_freq()
+        most = STEP_RATE_EASE * self._freq(self.profile) * dt
+        change = math.log(max(target, 1e-6) / max(self.gait_freq, 1e-6))
+        self.gait_freq = max(self.gait_freq, 1e-6) * math.exp(clamp(change, -most, most))
+
+    def _turn_for_step_rate(self, freq):
+        """Fastest turn whose foot travel steps at `freq` can keep up with (see _step_freq).
+
+        The step rate eases, so a turn only quickens as fast as the steps do; the planted
+        feet then never sweep further across the stance than at a steady turn.
+        """
+        f = self._freq(self.profile)
+        if freq >= SIDESTEP_CAP * f - 1e-9:
+            return float("inf")
+        ref = self.run_speed if self.profile == "run" else self.walk_speed
+        if self.profile == "crawl":
+            ref *= CRAWL_SPEED_FACTOR
+        turning = freq * ref / (f * SIDESTEP)
+        width = self._stance_half_width()
+        if width:
+            turning = min(turning, freq * 2 * STANCE_SHARE * width / max(self.duty, 1e-6))
+        return turning / max(.5 * self.rig["body_len"], 1e-6)
+
     def _stance_half_width(self):
         """Smallest rest distance of a paired foot from the body midline, or None."""
         widths = [abs(st["rest_j"][-1].x) for st in self.legs if st["side"]]
@@ -707,7 +741,11 @@ class Animator:
             # get to step before the body has yawed far over them.
             accel = min(accel, self._turn_limit(TURN_RATE, factor=2.0) * max(self.gait_freq, .5))
         self.turn = move_toward(self.turn, self.target_turn, dt * accel)
+        if self.legs:
+            most = self._turn_for_step_rate(self.gait_freq * math.exp(STEP_RATE_EASE * self._freq(self.profile) * dt))
+            self.turn = clamp(self.turn, -most, most)
         self.turned += self.turn * dt
+        posed_world = self.world.copy()     # where the body stood for the current pose
         self.world.b = self.world.b @ rot(UPV, self.turn * dt)
         self.world.o = self.world.o + (self.world.b @ self.move_dir) * self.speed * dt
         if self.ground:
@@ -716,13 +754,19 @@ class Animator:
             self.action_t += dt
             if self.action_t > ACTIONS[self.action]["length"]:
                 self.action = ""
-        self._gait(dt)
+        self._gait(dt, posed_world)
+        # Body sway and the tail keep time with the gait, but never faster than the gait's
+        # natural step rate: the quick short steps of a sidestep or a turn don't whip them.
+        paced = min(self.gait_freq, self._freq(self.profile))
         if self.clip == "crawl":
             self.otime = IDLE_LOOP * (self.gait_clock if self.legs else self.slither_phase)
+            self.tail_clock += dt * 2.0 * (paced if self.legs else self._slither_rate())
         else:
             idle_w = clamp(1.0 - abs(self.speed) / max(self.walk_speed, 0.01) * 1.5, 0.0, 1.0)
-            rate = (self.gait_freq * IDLE_LOOP) if self.legs else 1.0
+            rate = (paced * IDLE_LOOP) if self.legs else 1.0
             self.otime += dt * (rate + (1.0 - rate) * idle_w)
+            # The tail wags twice per step cycle when walking, twice per idle loop at rest.
+            self.tail_clock += dt * 2.0 * (rate + (1.0 - rate) * idle_w) / IDLE_LOOP
         self.pose()
 
     def _free_speed(self, at):
@@ -758,11 +802,24 @@ class Animator:
     def _slither_rate(self):
         return abs(self.speed) / max(self.rig["body_len"] * 0.6, 0.1) + (0.25 if self.moving() else 0.0)
 
-    def _gait(self, dt):
+    def _out_of_reach(self, st, posed_world):
+        """True when the current pose could not keep this planted foot on its plant.
+
+        A stance that outlasts the leg's reach (the body has travelled on while the step
+        rate was still low) pulls the sole off its plant; the foot then steps early
+        rather than skate.
+        """
+        if posed_world is None:
+            return False
+        end = st["bones"][-1]
+        sole = posed_world @ (self.G[end] @ st["sole_local"])
+        return (sole - st["plant"]).length > CONTACT_SLIP * st["length"]
+
+    def _gait(self, dt, posed_world=None):
         if not self.legs:
             self.slither_phase += self._slither_rate() * dt
             return
-        self.gait_freq = self._step_freq()
+        self._ease_step_rate(dt)
         mv = self.moving()
         if mv:
             self.gait_clock += self.gait_freq * dt
@@ -782,6 +839,8 @@ class Animator:
                     width = self._stance_half_width()
                     outward = self.world.b @ RIGHTV * st["side"]
                     lift = bool(width) and (home - st["plant"]).dot(outward) > .75 * STANCE_SHARE * width
+                if mv and not lift and not self._neighbor_swinging(st):
+                    lift = self._out_of_reach(st, posed_world)
                 if lift:
                     st["swinging"] = True
                     st["swing_t"] = 0.0
@@ -1177,7 +1236,7 @@ class Animator:
         for ai, st in enumerate(self.apps):
             if st["l"]["role"] == "tail":
                 for k, bone in enumerate(st["bones"]):
-                    phase = TAU * self.otime / IDLE_LOOP * 2 - k * 0.65
+                    phase = TAU * self.tail_clock - k * 0.65
                     wag = math.sin(phase) * (0.11 + 0.09 * moving)
                     self._set(bone, self._carry(bone, euler(0.035 * math.cos(phase), wag, 0)))
                 continue

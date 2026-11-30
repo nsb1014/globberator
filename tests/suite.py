@@ -1003,6 +1003,58 @@ def test_directional_motion(t):
         t.check(True, "turning a legless rig reports why")
 
 
+def test_path_walk_pacing(t):
+    """Path walks change step rate gradually, keep the tail calm and keep planted feet planted."""
+    from globberator import baker
+    from globberator.animator import SIDESTEP_CAP
+
+    for label, make in (("quadruped", test_rigs.quadruped), ("humanoid", test_rigs.humanoid),
+                        ("hexapod", lambda: test_rigs.legged(3)), ("hopper", test_rigs.hopper)):
+        reset()
+        result = builder.build(make(), "preview")
+        rig = result["rig"]
+        body = max(rig["body_len"], .5)
+        L = Animator(rig).leg_len
+        # The suite's path, and a straight run-up into a sharp turn.
+        for name, points in (("path", [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)]),
+                             ("sharp-turn path", [(0, 1.5 * body), (1.5 * body, 3 * body)])):
+            an = Animator(rig)
+            an.follow_path(points)
+            natural = an._freq("walk")
+            tail = next((st for st in an.apps if st["l"]["role"] == "tail"), None)
+            tip = (lambda: an.world.inv() @ an.posed_tip(tail)) if tail else None
+            rate_jump = tip_step = drift = 0.0
+            prev_rate, prev_tip = an.gait_freq, tip() if tip else None
+            for _ in range(int(30 * 30)):
+                an.step(1 / 30)
+                rate_jump = max(rate_jump, abs(math.log(an.gait_freq / prev_rate)))
+                prev_rate = an.gait_freq
+                if tip:
+                    here = tip()
+                    tip_step = max(tip_step, (here - prev_tip).length)
+                    prev_tip = here
+                for leg in an.legs:
+                    if not leg["swinging"]:
+                        drift = max(drift, (an.posed_sole(leg) - leg["plant"]).length / leg["length"])
+                if an.motion_done():
+                    break
+            # Over one natural step cycle the step rate changes at most by SIDESTEP_CAP.
+            allowed = math.log(SIDESTEP_CAP) * natural / 30 * 1.01
+            t.check(an.motion_done() and rate_jump <= allowed,
+                    f"{label} {name} eases its step rate (largest change per frame "
+                    f"{rate_jump:.3f} <= {allowed:.3f} in log rate)")
+            if tail:
+                t.check(tip_step < .1 * rig["body_len"],
+                        f"{label} {name} tail tip moves {tip_step:.3f} < {.1 * rig['body_len']:.3f} per frame "
+                        "(a tenth of the body length)")
+            t.check(drift < .05, f"{label} {name} planted-foot drift {drift:.4f} < 0.05 leg lengths")
+        if label in ("hexapod", "hopper"):
+            report = baker.bake_path(result["armature"], [(0, 2 * L), (2 * L, 4 * L), (4 * L, 4 * L)])
+            t.check(report["finished"] and report["end_distance"] < .25 * L
+                    and report["max_stance_drift_leg_lengths"] < .05,
+                    f"{label} baked path walk reaches the end with planted feet {report}")
+
+
 def test_terrain_and_reach(t):
     from globberator import baker
     from globberator.terrain import Terrain
@@ -1192,6 +1244,7 @@ def run(fast=False):
     test_library_motion(t)
     test_terrain_and_reach(t)
     test_directional_motion(t)
+    test_path_walk_pacing(t)
     test_leg_pose(t)
     test_leg_outline(t)
     test_part_files(t)

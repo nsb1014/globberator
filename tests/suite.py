@@ -1709,8 +1709,9 @@ def run(fast=False):
     test_motion_data(t)
     test_part_files(t)
     test_tip_sockets(t)
-    from tests import limb_anatomy
+    from tests import bat_membrane, limb_anatomy
     limb_anatomy.check(t)
+    bat_membrane.check(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

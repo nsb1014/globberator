@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
 
-from . import catalog, file_format, finish, kit, part_info, sockets
+from . import catalog, file_format, finish, kit, part_info, sockets, wing_fold
 from . import recipe as R
 from .spine import Spine, up_of, RIGHT, BACK
 
@@ -318,6 +318,7 @@ class Builder:
         self.names, self.parents, self.rest, self.tails = [], [], [], []
         self.limbs, self.parts_rig = [], []
         self.skin_prims = []        # [(verts, faces)] recipe coords
+        self.wing_guides = []
         self.details = []           # [(verts, faces, bone)]
         self.core = next((p for p in self.recipe["parts"] if catalog.get(p["part"]).attach == "core"), None)
         self.core_geometry = None
@@ -688,6 +689,20 @@ class Builder:
         ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)
         flip = limb["mirrored"]
         joints, bones = limb["joints"], limb["bones"]
+        guides = []
+        if chain_skinning == "finger_membrane" and len(joints) == 5:
+            span = (basis @ RIGHT).normalized()
+            chord = (basis @ Vector((0, 0, 1))).normalized()
+            dorsal = (basis @ UP).normalized()
+            limits = limb.get("joint_limits") or ()
+            spans = [b - a for a, b in zip(joints, joints[1:])]
+            if (all(span.dot(v) > 1e-5 for v in spans) and len(limits) == 3
+                    and all(lim and math.radians(lim[1]) > a.angle(b) + .01 and a.cross(b).length > 1e-7
+                            for lim, a, b in zip(limits, spans, spans[1:]))):
+                guides = [self.add_bone(f"{limb['name']}_web_{k}", bone, point, point + chord * .05 * limb["scale"])
+                          for k, (point, bone) in enumerate(zip(joints, bones))]
+                limb["membrane_guides"] = guides
+                self.wing_guides.append((limb, guides, kit.to_blender(chord), kit.to_blender(dorsal)))
         jaws = []
         hinged = {}
         for bone in part.bones:
@@ -709,7 +724,9 @@ class Builder:
                 bind = hinged.get(name)
                 if bind is None:
                     region = metadata.get("regions", {}).get(slot)
-                    if limb["role"] == "wing" and region == "rigid":
+                    if guides:
+                        bind = wing_fold.surface_weights(verts, joints, span, guides)
+                    elif limb["role"] == "wing" and region == "rigid":
                         bind = shell_weights(verts, faces, joints, bones, rooted=True)
                     elif limb["role"] == "wing" and region == "deformable":
                         # Keep each chord of the foil together through the fold. Nearest
@@ -1018,6 +1035,8 @@ class Builder:
         skin = self.fuse(col)
         parts_ob = self.details_object(col, name)
         arm = self.armature(col, name)
+        for limb, guides, chord, dorsal in self.wing_guides:
+            wing_fold.install(arm, limb, self.names, guides, chord, dorsal)
         self.skin_weights(skin)
         for ob in (skin, parts_ob):
             if ob is None:

@@ -175,7 +175,9 @@
     },
     "bat_flight_wing": {
       "phase_c": {
-        "decision": "Calibrated the long third digit against the forearm and weighted the membrane across its chord. A pronounced central pleat remains at simultaneous maximum flexion.",
+        "decision": "Calibrated digit III against the forearm. The web and its finger spars now share five deformation guides that gather the membrane during flexion.",
+        "fold_sweep": "research/limb_review/bat_membrane_fold.jpg",
+        "maximum_membrane_intersections": 0,
         "review_sheet": "research/limb_review/bat_flight_wing.jpg",
         "qualified_control_cases": 9,
         "peak_triangles": 19136,

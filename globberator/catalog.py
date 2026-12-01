@@ -19,7 +19,7 @@ COMPLEMENTARY = (
 )
 RESERVED_IDS = set(LEGACY) | {part.id for part in RESEARCH + anatomy.PARTS + pilots.PARTS + head.CHARACTER_PARTS}
 REGIONAL = {}         # id -> part, for the expanded families in parts/regional
-REGIONAL_TRAITS = {}
+PART_TRAITS = pilots.TRAITS.copy()
 REGION_OF = {}        # id -> region module name, for palette grouping
 for module in regional.MODULES:
     region = module.__name__.rsplit(".", 1)[-1]
@@ -28,7 +28,7 @@ for module in regional.MODULES:
             raise ValueError(f"Duplicate part id {part.id}")
         REGIONAL[part.id] = part
         REGION_OF[part.id] = region
-    REGIONAL_TRAITS.update(module.TRAITS)
+    PART_TRAITS.update(module.TRAITS)
 
 # Closest other families and how each expanded family differs (read-only package data).
 with (Path(__file__).resolve().parent / "data" / "part_comparisons.json").open(encoding="utf-8") as _file:
@@ -156,7 +156,7 @@ def metadata(part):
               "shape": SEARCH_ALIASES.get(part.id, part.id.replace("_", " ")), "construction": construction}
     if part.id in REGIONS:
         result["regions"] = REGIONS[part.id].copy()
-    result.update(REGIONAL_TRAITS.get(part.id, {}))
+    result.update(PART_TRAITS.get(part.id, {}))
     if part.id in COMPARISONS:
         result["closest"] = list(COMPARISONS[part.id]["closest"])
         result["differs"] = COMPARISONS[part.id]["differs"]

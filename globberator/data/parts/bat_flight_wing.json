@@ -20,7 +20,8 @@
       "top": "The thumb projects freely. The leading support and three branch spars divide the membrane into distinct bays."
     },
     "control_invariants": [
-      "Chord and thickness retain the free thumb and the connection of each spar to a membrane bay. Scale preserves the wrist and root geometry."
+      "Chord and thickness retain the free thumb and the connection of each spar to a membrane bay. Scale preserves the wrist and root geometry.",
+      "The mirrored webs stay continuous from extension through compound flexion. The grounded stow gathers the web around the articulated supports."
     ],
     "proportions": [
       {
@@ -126,7 +127,7 @@
       "stand": "stowed",
       "move": "stowed",
       "stowed": {
-        "bend": [85, 55, 35]
+        "bend": [129, 116, 116]
       },
       "air": "rest",
       "water": "stowed"

@@ -1188,6 +1188,12 @@ class Animator:
         """
         if "fold" in st:
             return st["fold"]
+        if st["l"].get("membrane_guides"):
+            folded = self._state_rotations(st, "stowed")
+            if folded:
+                rotations = [r if r is not None else Matrix.Identity(3) for r in folded]
+                st["fold"] = rotations
+                return rotations
         J, lengths = st["rest_j"], st["lengths"]
         n = len(J)
         radii = [*(st["l"].get("radii") or ()), *[0.0] * n][:n]

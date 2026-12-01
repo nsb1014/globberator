@@ -195,3 +195,6 @@ PARTS = [
     Part("bat_hindfoot", "foot", "Small bat foot with five curled toes.", ["bat", "chiroptera"],
          {"size": (.6, 1.5, 1)}, bat_hindfoot, attach="tip", orient="native"),
 ]
+
+
+TRAITS = {"bat_flight_wing": {"chain_skinning": "finger_membrane"}}

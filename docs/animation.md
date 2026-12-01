@@ -8,7 +8,7 @@ Every creature animates procedurally from its rig, and the motion is baked into 
 - **Legs:** FABRIK IK, with standing clearance chosen from leg reach and stride. The torso is posed first, then the limbs.
 - **Body:** spine, neck and tail motion, plus part behaviors: eyes look and blink, jaws open, ears flop, wings flap. The legless gait keeps spine undulation.
 - **Wings:** on the ground, wing chains rest folded flat against the flank, and only a flap action (`roar`, `hop`) spreads and beats them, with the downstroke eased so the wing stays above the ground.
-- **Arms:** arm swing follows the nearest leg on the same side.
+- **Arms:** an optional arm swings opposite the nearest support limb on its side. The stride sets its timing. Its fitted shoulder, resting arm direction and bend limits govern the sweep. The solver checks clearance along the chain as well as at the wrist.
 - **Chains:** one segment is a rigid span, two segments use a single bend, and longer chains follow their authored bend directions.
 
 The animator reads each part's `motion` data (see [recipes-and-parts.md](recipes-and-parts.md)):
@@ -21,7 +21,8 @@ Which clips a creature gets depends on its rig and its recipe's `locomotion` pro
 
 | Rig or profile | Clips |
 | --- | --- |
-| Any creature | `idle`, `walk`, `run`, `roar`, `wave`, `hop` (with metaball construction, only the ones the anatomy supports) |
+| Solid or skin rigs | `idle`, `walk`, `run`, `roar`; `wave` requires an arm and `hop` requires support limbs. Legless rigs slither. |
+| Metaball rigs | `idle`; support limbs enable `walk`, `run` and `hop`, arms enable `wave`, and a moving mouth enables `roar`. |
 | Metaball arms, graspers, jaws | `reach`, `grasp`, `bite` |
 | `crawl` | `crawl` |
 | `axial_vertical`, `axial_lateral`, and `paddling` with paddles | `swim` (with metaball construction, also `swim_turn`) |
@@ -35,6 +36,10 @@ The air clips (`fly`, `glide` and their transitions) are airborne: they are bake
 python3 pf.py animate RECIPE --review REVIEW.json --clip walk --out walk.mp4    # also --view, --seconds, --inplace
 python3 pf.py turntable RECIPE --review REVIEW.json --out turntable.mp4
 ```
+
+### Review part motion and the shared gait
+
+Use the isolated elbow, foot, pincer and wing fixtures to inspect the skinned part through a single motion. Use the three matched bipeds to compare the same run with different arms. For a forelimb that supports body weight, the knuckle-walk fixture tracks the actual fingers through stance and lift. The review report includes the fixture commands, tolerances and side and oblique views. [Phase F motion review](../research/phase_f/README.md)
 
 ### Verify an exported walk
 

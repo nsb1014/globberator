@@ -1218,8 +1218,10 @@ class Animator:
         crouch = max(v for action in ACTIONS.values() for _, v in action["tracks"].get("crouch", [[0, 0]]))
         lowest = crouch * max(self.leg_len, self.rig["body_h"]) + max(self.walk_settle, self.run_settle, 0.0)
         points = zigzag(-1.0, up * math.cos(math.radians(30)) + BACKV * math.sin(math.radians(30)))
+        sweep = math.radians(40)
         if min(p.y - r for p, r in zip(points, radii)) - lowest < .02 * st["length"]:
             points = zigzag(1.0, up)
+            sweep = 0.0
         points[0] = J[0].copy()
         frame = lambda u, c: Matrix((u, c, u.cross(c))).transposed()
         rotations, previous = [], Matrix.Identity(3)
@@ -1237,6 +1239,8 @@ class Animator:
                 basis = frame(u_fold, c_fold.normalized()) @ frame(u_rest, c_rest.normalized()).transposed()
             rotations.append(previous.transposed() @ basis)
             previous = basis
+        # Turn the raised or lowered elbow along the flank before limiting the wrist.
+        rotations[0] = rot(UPV, side * sweep) @ rotations[0]
         st["fold"] = rotations
         return rotations
 
@@ -1296,8 +1300,7 @@ class Animator:
             if beat < 0.0:
                 beat = -self._soft_limit(-beat, self._wing_drop_limit(st, stroke, .65))
             rotations = [self._mix_orientation(f, s, spread) for f, s in zip(rotations, stroke(beat))]
-        for bone, rotation in zip(bones, rotations):
-            self._set(bone, self._carry(bone, rotation))
+        self._pose_chain(st, rotations)
 
     def _air_height(self):
         """How far the air clips raise the body: enough that the lowest point over the fly

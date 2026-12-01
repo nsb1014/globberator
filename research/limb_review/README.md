@@ -11,8 +11,8 @@ Each sheet shows the default family on a neutral host from the front, side, thre
 | [leg_sprawling](leg_sprawling.jpg) | Matched the crus and femur spans on a low, splayed leg with an outboard foot. | 7 | 3,630 |
 | [leg_bird](leg_bird.jpg) | Rebalanced the femur, tibiotarsus and tarsometatarsus. Narrowed the distal shaft and seated the toes on their pads. | 8 | 4,840 |
 | [leg_jumping](leg_jumping.jpg) | Set the tibiofibula and tarsal spans from the frog reference. Lowered the webbed toes toward a common support plane. | 7 | 3,630 |
-| [wing_feathered](wing_feathered.jpg) | Set the forearm and manus spans from the pigeon reference and checked the folded feather fan. | 10 | 15,496 |
-| [bat_flight_wing](bat_flight_wing.jpg) | Calibrated the long third digit against the forearm and reduced membrane mesh density to meet the export budget. | 9 | 19,136 |
+| [wing_feathered](wing_feathered.jpg) | Set the forearm and manus spans from the pigeon reference. Bound each flight feather at its follicle so the vane stays intact through the fold. | 10 | 15,496 |
+| [bat_flight_wing](bat_flight_wing.jpg) | Calibrated the long third digit against the forearm and weighted the membrane across its chord. A pronounced central pleat remains at simultaneous maximum flexion. | 9 | 19,136 |
 | [avian_swim_flipper](avian_swim_flipper.jpg) | Set the blade thickness relative to its chord and checked the foil on a paired host. | 9 | 7,360 |
 | [arm_hydrostatic](arm_hydrostatic.jpg) | Set shaft taper from the octopus reference and distributed curl across the nine bends. | 9 | 4,620 |
 | [pincer_limb](pincer_limb.jpg) | Lengthened the dactylus relative to the palm and rotated the chela and its hinge together. | 8 | 10,040 |
@@ -27,7 +27,7 @@ Across the 15 limbs and the three revised feet, all 130 default and control-boun
 - The humanoid forearm is 0.79 upper-arm lengths and the shank is 1.04 thigh lengths. Equivalent section radii as fractions of hip-to-ankle chain length are 0.118–0.121 at the thigh, 0.077 at the calf and 0.046 above the ankle. The mounted foot spans 0.339 leg lengths. The tests measure skin sections and mirrored knee clearance at both pelvis widths.
 - The canine standing stifle and hock included angles are 143° and 133°. In the same pawed quadruped run fixture, mean hub height over a cycle after three warm-up cycles rose from 0.884 to 1.087 leg lengths. The anatomical reference is a hindlimb. The quadruped uses this family at both ends.
 - At maximum curl the seahorse tip overlaps the lower bend in projection. The distal 8% of mesh-ring depth had zero triangle intersections with the proximal 80%. Its nearest sampled vertex lay 4.9 mm from that surface at default scale.
-- The per-family part files give landmark definitions, reference sources and tolerances. Fold limits reflect what the weighted surface supports. At maximum fold the bat membrane retains a small crease by its central spar and the hydrostatic arm shows mild faceting. The feathered wing has similar maximum and stowed silhouettes in this view. Dynamic deformation is scheduled for Phase F.
+- The per-family part files give landmark definitions, reference sources and tolerances. Fold limits reflect what the weighted surface supports. At simultaneous maximum flexion the bat membrane folds over itself near the central spar. The named stowed pose has a continuous outer edge. The hydrostatic arm shows mild faceting at maximum. In the grounded idle and walk checks, the bat and feathered wingtips stay within 0.38 and 0.56 wing lengths of the shoulder respectively, and the skinned meshes clear the floor. Dynamic deformation is scheduled for Phase F.
 
 ## Reproduce
 

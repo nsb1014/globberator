@@ -175,7 +175,7 @@
     },
     "bat_flight_wing": {
       "phase_c": {
-        "decision": "Calibrated the long third digit against the forearm and reduced membrane mesh density to meet the export budget.",
+        "decision": "Calibrated the long third digit against the forearm and weighted the membrane across its chord. A pronounced central pleat remains at simultaneous maximum flexion.",
         "review_sheet": "research/limb_review/bat_flight_wing.jpg",
         "qualified_control_cases": 9,
         "peak_triangles": 19136,
@@ -191,7 +191,7 @@
     },
     "wing_feathered": {
       "phase_c": {
-        "decision": "Set the forearm and manus spans from the pigeon reference and checked the folded feather fan.",
+        "decision": "Set the forearm and manus spans from the pigeon reference. Bound each flight feather at its follicle so the vane stays intact through the fold.",
         "review_sheet": "research/limb_review/wing_feathered.jpg",
         "qualified_control_cases": 10,
         "peak_triangles": 15496,

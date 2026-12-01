@@ -188,7 +188,7 @@ def blend_chain_positions(positions, bones):
     return result
 
 
-def shell_weights(vertices, faces, joints, bones, ground=False):
+def shell_weights(vertices, faces, joints, bones, ground=False, rooted=False):
     """Each hard tail segment follows one hinge instead of bending across it.
 
     A separate piece (a shell plate) follows the one segment nearest its centre. A
@@ -212,7 +212,15 @@ def shell_weights(vertices, faces, joints, bones, ground=False):
             component.update(added)
             queue.extend(added)
         members = sorted(component)
-        nearest = _nearest_segments([vertices[i] for i in members], joints)
+        distances = _segment_distances_squared([vertices[i] for i in members], joints)
+        if rooted:
+            # A flight feather rotates as a unit at its follicle on the wing.
+            anchor = members[distances.min(axis=1).argmin()]
+            row = limb_weights([vertices[anchor]], joints, bones)[0]
+            for i in members:
+                weights[i] = row
+            continue
+        nearest = distances.argmin(axis=1)
         counts = np.bincount(nearest, minlength=len(centers))
         if len(centers) > 1 and np.sort(counts)[-2] > .15 * len(members):
             for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones, ground=ground)):
@@ -288,8 +296,8 @@ def joint_weights(vertices, joints, bones, zone=.12, ground=False):
             for i in range(len(points))]
 
 
-def _nearest_segments(vertices, joints):
-    """Index of the chain segment nearest each vertex."""
+def _segment_distances_squared(vertices, joints):
+    """Squared distance from each vertex to each finite chain segment."""
     vertices = np.asarray(vertices, dtype=float)
     a = np.asarray(joints[:-1], dtype=float)
     directions = np.asarray(joints[1:], dtype=float) - a
@@ -297,7 +305,7 @@ def _nearest_segments(vertices, joints):
     progress = np.clip(np.einsum("nsc,sc->ns", offset, directions)
                        / np.einsum("sc,sc->s", directions, directions), 0, 1)
     delta = offset - progress[..., None] * directions
-    return np.einsum("nsc,nsc->ns", delta, delta).argmin(axis=1)
+    return np.einsum("nsc,nsc->ns", delta, delta)
 
 
 class Builder:
@@ -667,7 +675,8 @@ class Builder:
 
     def research_limb_prim(self, limb):
         part = catalog.get(limb["family"])
-        chain_skinning = catalog.metadata(part).get("chain_skinning")
+        metadata = catalog.metadata(part)
+        chain_skinning = metadata.get("chain_skinning")
         rotation = Euler([math.radians(a) for a in limb["rot"]], "ZXY").to_matrix()
         basis = rotation @ Matrix.Diagonal((limb["scale"],) * 3)
         if limb["mirrored"]:
@@ -699,7 +708,21 @@ class Builder:
                     continue
                 bind = hinged.get(name)
                 if bind is None:
-                    if chain_skinning == "rings":
+                    region = metadata.get("regions", {}).get(slot)
+                    if limb["role"] == "wing" and region == "rigid":
+                        bind = shell_weights(verts, faces, joints, bones, rooted=True)
+                    elif limb["role"] == "wing" and region == "deformable":
+                        # Keep each chord of the foil together through the fold. Nearest
+                        # joint weights can jump between spars across the trailing edge.
+                        axis = (joints[-1] - joints[0]).normalized()
+                        stations = np.array([axis.dot(j - joints[0]) for j in joints])
+                        if np.all(np.diff(stations) > 0):
+                            stations = (stations[:-1] + stations[1:]) * .5
+                            span = np.asarray(verts) @ axis - joints[0].dot(axis)
+                            bind = blend_chain_positions(np.interp(span, stations, np.arange(len(stations))), bones)
+                        else:
+                            bind = limb_weights(verts, joints, bones)
+                    elif chain_skinning == "rings":
                         bind = ring_weights(verts, faces, joints, bones)
                     elif ((self.rigid_surfaces and chain_skinning != "smooth"
                          and not (self.deform_surface_chains and limb["role"] in ("wing", "fin")))

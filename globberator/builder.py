@@ -103,6 +103,9 @@ def limb_motion(family, tip, inner, scale, recipe_limits=None, foot=None):
     """
     out = {}
     motion = part_info.motion(family.id) if family else {}
+    root_range = motion.get("root", {}).get("range_deg")
+    if root_range:
+        out["root_range"] = root_range
     limits = _per_joint([j["bend_deg"] for j in motion.get("joints", [])], inner)
     if recipe_limits:
         limits = [given if given is not None else (limits[k] if k < len(limits) else None)
@@ -401,8 +404,16 @@ class Builder:
                 role = "wing"
             elif family and family.cap == "paddle":
                 role = "fin"
+            # At full fold the hand presents a row of middle phalanges normal
+            # to its distal axis. Intermediate folds remain manipulation poses.
+            knuckles = (kind == "hand" and l["motion"] == "auto" and l["tip_params"].get("knuckle_walk") == 1.)
             if part is not None:
-                if kind == "foot":
+                if knuckles:
+                    level = socket_frame.col[2].rotation_difference(-UP).to_matrix()
+                    sole, _ = part_ground_contacts(part, l["tip_params"], level @ socket_frame, seated=True)
+                    sole *= tip_scale
+                    role = "arm"
+                elif kind == "foot":
                     sole, _ = part_ground_contacts(part, l["tip_params"], socket_frame, seated=True)
                     role, sole = "leg", sole * tip_scale
                 elif part.cap in ("hand", "grasp", "foot"):
@@ -422,7 +433,7 @@ class Builder:
                 joints[0] = Vector((hip.x * (1 - l.get("ball_hip_inset", 0.0)), hip.y, hip.z))
             length = sum((joints[k] - joints[k - 1]).length for k in range(1, len(joints)))
             base = {"uid": l["uid"], "name": l["uid"], "u": l["u"], "v": s["v"], "joints": joints, "radii": radii,
-                    "tip": l["tip"], "tip_params": l["tip_params"], "role": role, "has_foot": role == "leg",
+                    "tip": l["tip"], "tip_params": l["tip_params"], "role": role, "has_foot": role == "leg" or knuckles,
                     "scale": scale, "sole_local": sole, "length": length, "mirrored": False,
                     "side": 1.0 if lateral else 0.0}
             if host or not family:
@@ -444,6 +455,9 @@ class Builder:
                 pts = [rotation @ v * scale - end for v in part_points(family, l["params"])]
                 foot = underside_contacts(pts)
             base.update(limb_motion(family, part, len(joints) - 2, scale, l.get("bend_limits"), foot))
+            if knuckles:
+                base["stance"] = "knuckle"
+                base["knuckle_local"] = list(level.transposed() @ sole)
             if "joint_axes" in base:
                 base["joint_axes"] = [list(rotation @ Vector(axis)) if axis else None for axis in base["joint_axes"]]
             if self.recipe.get("construction") == "metaball":
@@ -478,6 +492,8 @@ class Builder:
                 m["mirrored"] = True
                 m["side"] = -base["side"]
                 m["sole_local"] = Vector((-sole.x, sole.y, sole.z))
+                if "knuckle_local" in m:
+                    m["knuckle_local"] = list(MIRROR.to_3x3() @ Vector(base["knuckle_local"]))
                 if "contacts" in m:
                     m["contacts"] = {k: [-v[0], v[1], v[2]] for k, v in m["contacts"].items()}
                 if "root_normal" in m:
@@ -495,7 +511,7 @@ class Builder:
         ground = foot_low if foot_low < float("inf") else lowest
         ground = self.recipe.get("ground_y", ground)
         for l in self.limbs:
-            if l["role"] in ("arm", "tail", "wing", "fin"):
+            if l["role"] in ("arm", "tail", "wing", "fin") and not l["has_foot"]:
                 continue
             gap = l["sole"].y - ground
             if l["has_foot"]:
@@ -503,11 +519,14 @@ class Builder:
                 drop = hip.y - (ground - l["sole_local"].y)
                 horiz = math.hypot(end.x - hip.x, end.z - hip.z)
                 reach = math.hypot(drop, horiz)
-                if gap <= max(0.06, 0.12 * l["length"]) or drop <= 0 or reach <= l["length"]:
+                reachable = reach <= l["length"] + 1e-6
+                if "knuckle_local" not in l:
+                    reachable = reachable or gap <= max(0.06, 0.12 * l["length"]) or drop <= 0
+                if reachable:
                     l["role"] = "leg"
                 else:
-                    self.warnings.append("limb %s has a foot but cannot reach the ground (short by %.2f)" % (l["name"], reach - l["length"]))
-                    l["role"] = "appendage"
+                    self.warnings.append("limb %s cannot reach the ground (short by %.2f)" % (l["name"], reach - l["length"]))
+                    l["role"] = "arm" if "knuckle_local" in l else "appendage"
             else:
                 l["role"] = "leg" if gap <= max(0.06, 0.12 * l["length"]) else "appendage"
         return ground

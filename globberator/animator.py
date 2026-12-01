@@ -295,6 +295,9 @@ class Animator:
                   "u": l["u"], "sole_local": Vector(l["sole_local"]), "plant": Vector(), "swinging": False, "swing_t": 0.0,
                   "swing_dur": 0.3, "lift": Vector(), "phase": 0.0, "prev_phase": 0.0, "offset": 0.0, "foot": Vector(), "lift_h": 0.1,
                   "tip_frame": Matrix(l.get("tip_frame", [[1, 0, 0], [0, 1, 0], [0, 0, 1]])), "jaws": l.get("jaws", [])}
+            if "knuckle_local" in l:
+                st["knuckle_local"] = Vector(l["knuckle_local"])
+                st["knuckle_level"] = st["tip_frame"].col[2].rotation_difference(-UPV).to_matrix()
             st["bend_ref"] = self._bend_references(J, l)
             st["reach"] = self._straightest_reach(J, l, st["bend_ref"])
             if l.get("contacts"):
@@ -599,6 +602,7 @@ class Animator:
             st["foot"] = st["plant"].copy()
             st["swinging"] = False
             st["phase"] = st["prev_phase"] = st["offset"]
+            st["stance_t"] = 0.0
 
     def ground_variant(self, name):
         """Describe a directional, curving or turning clip name, or None if this rig can't play it."""
@@ -837,6 +841,7 @@ class Animator:
             p = (self.gait_clock + st["offset"]) % 1.0
             st["phase"] = st["prev_phase"] = p
             rest_fp = self._rest_footprint(st, 0.0)
+            st["stance_t"] = p / self.duty if p < self.duty else 0.0
             if p < self.duty:
                 st["swinging"] = False
                 st["plant"] = self._ground(rest_fp + fwd * stride * (0.5 - p / self.duty))
@@ -849,6 +854,7 @@ class Animator:
                 st["lift_h"] = self._lift_height()
                 st["lift"] = self._ground(rest_fp + fwd * (-0.5 * stride - self.speed * s * st["swing_dur"]))
                 st["plant"] = st["lift"].copy()
+                self._swing_foot(st, s, True)
         self.pose()
 
     def drive(self, forward, turn_rate, running):
@@ -964,6 +970,8 @@ class Animator:
         """Where the foot meets its plant: the sole, or while the foot rolls (see _foot_roll)
         the heel or toe it turns about, carried to the sole's place on the ground."""
         end = st["bones"][-1]
+        if "knuckle_local" in st:
+            return self.G[end] @ st["knuckle_local"]
         pivot = st.get("pivot")
         if not pivot:
             return self.G[end] @ st["sole_local"]
@@ -1006,9 +1014,7 @@ class Animator:
             if st["swinging"]:
                 st["swing_t"] += dt / st["swing_dur"]
                 s = clamp(st["swing_t"], 0.0, 1.0)
-                ahead = (1.0 - s) * st["swing_dur"] + (duty / self.gait_freq * 0.5 if mv else 0.0)
-                target = self._rest_footprint(st, ahead)
-                st["foot"] = st["lift"].lerp(target, smooth(s)) + UPV * st["lift_h"] * math.sin(math.pi * s)
+                target = self._swing_foot(st, s, mv)
                 if s >= 1.0:
                     st["swinging"] = False
                     st["plant"] = target
@@ -1020,6 +1026,14 @@ class Animator:
                 st["stance_t"] = 0.0
             elif mv:
                 st["stance_t"] = st.get("stance_t", ph / max(duty, 1e-6)) + dt * self.gait_freq / max(duty, 1e-6)
+
+    def _swing_foot(self, st, progress, moving):
+        ahead = (1.0 - progress) * st["swing_dur"]
+        if moving:
+            ahead += .5 * self.duty / self.gait_freq
+        target = self._rest_footprint(st, ahead)
+        st["foot"] = st["lift"].lerp(target, smooth(progress)) + UPV * st["lift_h"] * math.sin(math.pi * progress)
+        return target
 
     def _gait_bob(self, legs):
         """Body height change over the step cycle, for any number of legs.
@@ -1342,7 +1356,8 @@ class Animator:
                     radii = [*(st["l"].get("radii") or ()), *[0.0] * len(st["bones"])]
                     lowest = min(lowest, *(self.G[b].o.y - r for b, r in zip(st["bones"], radii)))
                     if st["l"].get("has_foot"):
-                        lowest = min(lowest, (self.G[st["bones"][-1]] @ st["sole_local"]).y)
+                        surface = st.get("knuckle_local", st["sole_local"])
+                        lowest = min(lowest, (self.G[st["bones"][-1]] @ surface).y)
                     tip = self.G[st["bones"][-1]] @ (st["rest_j"][-1] - self.rest[st["bones"][-1]])
                     lowest = min(lowest, tip.y - radii[len(st["rest_j"]) - 1])
                 lowest = min(lowest, *(self.G[b].o.y - self.rig["body_h"] for b in self.rig["spine"]))
@@ -1604,17 +1619,29 @@ class Animator:
                 progress = phase / self.duty if phase < self.duty else 1 + (phase - self.duty) / (1 - self.duty)
                 side_sign = -1 if leg["side"] * st["side"] < 0 else 1
                 sweep = -math.cos(math.pi * progress) * side_sign * math.copysign(1, self.speed)
-            # The arm swings through the angle its paired leg sweeps.
+            # The paired stride sets the amplitude. The mount and resting arm set the plane.
             speed = self.run_speed if self.profile == "run" else self.walk_speed
             half_stride = speed * self.duty / max(self.gait_freq, 1e-6) * .5
-            swing = sweep * half_stride / max(self.leg_len, 1e-6) * L * min(moving, 1.2)
+            swing = sweep * math.atan2(half_stride, self.leg_len) * min(moving, 1.2)
             # Keep hanging hands outside the knees' forward swing envelope.
             clearance = st["side"] * self._hand_clearance(st, .20 * L) * min(moving, 1.0) if self.legs else 0.0
             # Sway the hanging arm about its shoulder. Shortening the reach
             # vertically would flex a nearly straight elbow into the rib cage.
             shoulder = self._hip_now(st)
             idle_turn = rot(RIGHTV, .03 * self.osc(2.0, ai) * idle_w)
-            t = shoulder + idle_turn @ (base - shoulder) + Vector((clearance, 0.0, swing))
+            gp = self.G[st["l"]["parent_bone"]]
+            outward = gp.b @ self._arm_info(st)["out"]
+            along_flank = self.move_dir - outward * self.move_dir.dot(outward)
+            offset = base - shoulder
+            swing_axis = offset.normalized().cross(along_flank)
+            # Only travel tangent to both the trunk and the arm produces a shoulder sweep.
+            if swing_axis.length_squared > 1e-10:
+                angle = swing * swing_axis.length
+                if st["l"].get("root_range"):
+                    low, high = map(math.radians, st["l"]["root_range"])
+                    angle = clamp(angle, low, high)
+                offset = rot(swing_axis, angle) @ offset
+            t = shoulder + idle_turn @ offset + Vector((clearance, 0.0, 0.0))
             up_w = self.track("arms_up")
             if up_w > 0.0:
                 head = G[spine[-1]].o
@@ -1639,7 +1666,7 @@ class Animator:
                 else:
                     raised_hand = Vector((st["side"] * (.45 + .25 * wave), .75, .20))
                 t = self._swing_toward(st, t, self._away_from_trunk(st, hip + raised_hand * L), wv)
-            self._solve(st, self._clear_hand(st, t), False)
+            self._solve(st, self._clear_hand(st, t), False, clear_flank=moving > 0 and not self.action)
         for ai, st in enumerate(self.apps):
             if st["l"]["role"] == "tail":
                 for k, bone in enumerate(st["bones"]):
@@ -1767,9 +1794,13 @@ class Animator:
         knees = [leg for leg in self.legs if leg["side"] * side > 0]
         if not side or not knees:
             return 0.0
-        edge = max(abs(leg["rest_j"][1].x) + leg["l"]["radii"][1] for leg in knees)
+        # The proximal thigh also passes beside the hanging hand during recovery.
+        # Include the breadth of the fitted palm or claw beyond the wrist centre.
+        edge = max(abs(joint.x) + radius for leg in knees
+                   for joint, radius in zip(leg["rest_j"][:2], leg["l"]["radii"]))
+        width = st["l"].get("hand_width", .05 * st["length"])
         hand = abs(st["rest_j"][-1].x)
-        return clamp(edge + .05 * st["length"] - hand, 0.0, limit)
+        return clamp(edge + width - hand, 0.0, limit)
 
     def _rest_end(self, st):
         p = st["l"]["parent_bone"]
@@ -1824,14 +1855,26 @@ class Animator:
             hand = st["l"]["radii"][-1] if st["l"].get("radii") else .05 * L
             # A hand keeps its radius plus a share of the arm clear of the trunk, or as close
             # as it is built to rest.
-            rest_gap, _ = self._trunk_gap(self._trunk(False), rj[-1])
+            trunk = self._trunk(False)
+            rest_gap, _ = self._trunk_gap(trunk, rj[-1])
+            radii = st["l"].get("radii") or [.05 * L] * len(rj)
+            # The rooted upper arm may blend into the shoulder by design. Protect its
+            # distal half and each following span up to the wrist at their fitted radii.
+            clearance = []
+            for k in range(len(rj) - 1):
+                for fraction in (.5, 1.0):
+                    p = rj[k].lerp(rj[k + 1], fraction)
+                    radius = (1 - fraction) * radii[k] + fraction * radii[k + 1]
+                    gap, _ = self._trunk_gap(trunk, p)
+                    clearance.append((k, fraction, min(radius, gap)))
             # The trunk's outward direction at the mount, carried by the parent bone.
-            _, out = self._trunk_gap(self._trunk(False), rj[0])
+            _, out = self._trunk_gap(trunk, rj[0])
             if out is None:
                 out = Vector((st["side"], 0, 0)) if st["side"] else UPV.copy()
             stand = rj[-1].y - (0.0 if self.humanoid else self.walk_settle)
             info = st["clear"] = {
                 "hand": max(0.0, min(hand + .15 * L, rest_gap)),
+                "span_clearance": clearance,
                 # A hand low on the body keeps near its standing height above the ground
                 # (see _clear_hand). Hands that hang higher than half the arm's length are left free.
                 "floor": max(0.0, min(stand, .5 * L), st["l"].get("hand_reach", 0.) / .75),
@@ -1839,6 +1882,32 @@ class Animator:
                 "out": out,
             }
         return info
+
+    def _clear_arm_spans(self, st, joints):
+        """Turn the solved chain out of the flank while retaining its joint angles."""
+        trunk = self._trunk()
+        root = joints[0]
+        info = self._arm_info(st)
+        for _ in range(4):
+            worst = .0001 * st["length"]
+            correction = None
+            for k, fraction, required in info["span_clearance"]:
+                point = joints[k].lerp(joints[k + 1], fraction)
+                gap, out = self._trunk_gap(trunk, point)
+                if required - gap <= worst:
+                    continue
+                if out is None:
+                    out = self.G[st["l"]["parent_bone"]].b @ info["out"]
+                # Rotation about this axis gives the greatest outward displacement
+                # per radian at the interfering point, with the shoulder fixed.
+                axis = (point - root).cross(out)
+                if axis.length > .001 * st["length"]:
+                    worst = required - gap
+                    correction = rot(axis, min(worst / axis.length, math.radians(15)))
+            if correction is None:
+                break
+            joints = [root + correction @ (p - root) for p in joints]
+        return joints
 
     def _swing_toward(self, st, target, goal, weight):
         """Blend a hand target toward `goal` by turning about the shoulder and changing reach
@@ -1982,7 +2051,7 @@ class Animator:
             turn = Matrix.Identity(3)
         return [root + turn @ p for p in points]
 
-    def _solve(self, st, target, is_leg):
+    def _solve(self, st, target, is_leg, clear_flank=False):
         """Solve rigid spans, individual hinges, or multi-bend chains."""
         pb = st["l"]["parent_bone"]
         gp = self.G[pb]
@@ -1990,7 +2059,11 @@ class Animator:
         n = len(rj)
         j = [gp @ (rj[k] - self.rest[pb]) for k in range(n)]
         root = j[0].copy()
-        if is_leg:
+        if is_leg and "knuckle_level" in st:
+            # Carry the folded row level through plant and recovery.
+            end_b = st["knuckle_level"]
+            target = target - end_b @ st["knuckle_local"]
+        elif is_leg:
             angle, pivot = self._foot_roll(st)
             st["pivot"] = pivot
             end_b = rot(RIGHTV, angle)
@@ -2012,8 +2085,11 @@ class Animator:
             rest_bend -= rest_axis * rest_bend.dot(rest_axis)
             # Ordinary knees bend fore or aft, the way they do at rest; a sprawling leg's
             # knee keeps its whole rest bend direction.
-            if not leg_pose.sprawls(rj, st["side"], st["length"], SPRAWL_LIMIT):
+            if is_leg and not leg_pose.sprawls(rj, st["side"], st["length"], SPRAWL_LIMIT):
                 rest_bend = Vector((0, 0, 1 if rest_bend.z >= 0 else -1))
+            elif not is_leg and st["bend_ref"][0] is not None:
+                # For a straight fitted arm the hinge axis defines the elbow plane.
+                rest_bend = rest_axis.cross(st["bend_ref"][0])
             bend_hint = gp.b @ rest_bend
             knee = two_span(root, axis, distance, lens, bend_hint)
             if is_leg:
@@ -2058,6 +2134,8 @@ class Animator:
             # A limited joint moved the end: swing the chain at its root back toward where it was.
             swing = arc((j[-1] - root).normalized(), (aim - root).normalized())
             j = [root + swing @ (p - root) for p in j]
+        if clear_flank:
+            j = self._clear_arm_spans(st, j)
         bones = st["bones"]
         prev = gp.b
         for k in range(n - 1):

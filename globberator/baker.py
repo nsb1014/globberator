@@ -101,7 +101,7 @@ def _record(arm, rig, clip, contacts=None, tracker=None):
             tracker.add(an)
         write_pose(arm, an)
         pose = {pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy()) for pb in arm.pose.bones}
-        if poses and (clip in FREE_CLIPS or clip == "crawl"):
+        if poses and (clip in FREE_CLIPS or clip in GROUND_CLIPS or variant):
             for name, (_, rotation, _) in pose.items():
                 if rotation.dot(poses[-1][name][1]) < 0.0:
                     rotation.negate()
@@ -113,12 +113,14 @@ def _record(arm, rig, clip, contacts=None, tracker=None):
     return poses, length, loop, roots
 
 
-def _smooth_curves(action, slot, loop):
+def _action_curves(action, slot):
     if slot is not None and action.layers:
-        curves = action.layers[0].strips[0].channelbag(slot).fcurves
-    else:
-        curves = action.fcurves
-    for curve in curves:
+        return action.layers[0].strips[0].channelbag(slot).fcurves
+    return action.fcurves
+
+
+def _smooth_curves(action, slot, loop):
+    for curve in _action_curves(action, slot):
         keys = curve.keyframe_points
         if len(keys) < 3:
             continue
@@ -164,8 +166,15 @@ def bake(arm, clip, contacts=None, tracker=None):
     rig = rig_of(arm)
     poses, length, loop, roots = _record(arm, rig, clip, contacts, tracker)
     act = _keyframe(arm, clip, poses)
+    slot = getattr(arm.animation_data, "action_slot", None)
     if clip in FREE_CLIPS or clip == "crawl":
-        _smooth_curves(act, getattr(arm.animation_data, "action_slot", None), loop)
+        _smooth_curves(act, slot, loop)
+    elif roots is not None:
+        # glTF samples gait poses at the bake rate and interpolates between keys.
+        # Blender's default Bezier handles otherwise shift the skin between those samples.
+        for curve in _action_curves(act, slot):
+            for key in curve.keyframe_points:
+                key.interpolation = "LINEAR"
     act[file_format.ACTION_LOOP] = loop
     act[file_format.ACTION_LENGTH] = length
     if roots is not None:

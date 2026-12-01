@@ -102,7 +102,8 @@ class Tracker:
                 u, h = _frame((points[-1] - points[0]).normalized(), _UP())
                 across = u * weights[0] + h * weights[1]
                 world = [anim.world @ p for p in points]
-                ground = (anim.world @ (anim.G[leg["bones"][-1]] @ leg["sole_local"])).y
+                surface = leg.get("knuckle_local", leg["sole_local"])
+                ground = (anim.world @ (anim.G[leg["bones"][-1]] @ surface)).y
                 for k in range(1, len(points) - 1):
                     self.lowest_joint = min(self.lowest_joint, (world[k].y - ground) / leg["length"])
                 for k in straight:

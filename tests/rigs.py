@@ -85,6 +85,16 @@ def quadruped(construction="solid"):
     ])
 
 
+def knuckle_walker():
+    """A level trunk on plantigrade hind feet and fully folded, wrist-mounted hands."""
+    r, _ = _trunk("knuckle_walker", "leg_plantigrade")
+    return _build(r, [
+        {"op": "add_limb", "uid": "hind", "family": "leg_plantigrade", "u": .2, "theta": -25},
+        {"op": "add_limb", "uid": "fore", "family": "arm_grasping", "u": .8, "theta": -25,
+         "scale": 1.15, "tip_params": {"knuckle_walk": 1}},
+    ])
+
+
 def pawed_quadruped():
     """Four digitigrade legs with their own paws."""
     r, _ = _trunk("pawed_quadruped", "leg_digitigrade")

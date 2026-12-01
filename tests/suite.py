@@ -595,7 +595,7 @@ def test_character_compile(t):
 
 
 def test_creature_brief(t):
-    from globberator.character import _compile_creature, compile_recipe
+    from globberator.character import _compile_creature, _creature_clips, compile_recipe
 
     flukes = catalog.search(host="body", function="swimming", shape="horizontal fluke")
     hinged = catalog.search("toothed jaws", host="body", function="feeding")
@@ -630,6 +630,21 @@ def test_creature_brief(t):
     t.check(flyer["locomotion"] == "flight" and flyer["limbs"][0]["family"] == "bat_flight_wing"
             and flyer["limbs"][1]["tip"] == "bat_hindfoot",
             "flight brief resolves wing chains and orders tips after their hosts")
+
+    ground = {"walk", "run", "hop"}
+    for source, legged in ((flyer, True), (swimmer, False)):
+        reset()
+        rig = builder.build(source, "preview")["rig"]
+        for profile in ("flight", "axial_vertical", "axial_lateral", "paddling", "crawl"):
+            names, _ = _creature_clips(dict(rig, locomotion=profile), profile)
+            t.check(ground.intersection(names) == (ground if legged else set()),
+                    f"{profile} brief selects ground clips by support legs (legged={legged})")
+
+    reset()
+    solid = builder.build(test_rigs.legless(), "preview")["rig"]
+    clips, missing = _creature_clips(dict(solid, locomotion="crawl"), "crawl")
+    t.check(not ground.intersection(clips) and "crawl" in clips and not missing,
+            "legless solid crawler exports crawl without the legacy walk and run aliases")
 
 
 def test_humanoid_gait(t):

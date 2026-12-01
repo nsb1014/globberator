@@ -254,7 +254,7 @@ def _creature_clips(rig, profile):
         expected = ("crawl",)
     else:
         expected = ()
-    if expected:
+    if expected and not any(limb["role"] == "leg" for limb in rig["limbs"]):
         available = tuple(clip for clip in available if clip not in ("walk", "run", "hop"))
     return available, sorted(set(expected) - set(available))
 

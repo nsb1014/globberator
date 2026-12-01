@@ -82,8 +82,9 @@ ACTIONS = {
     "display": {"length": 1.5, "tracks": {
         "spread": [[0, 0], [.43, 1], [1.04, 1], [1.5, 0]]}},
     "regrip": {"length": 1.5, "tracks": {
-        "release": [[0, 0], [.32, 1], [.92, 1], [1.24, 0], [1.5, 0]],
-        "lift_hand": [[0, 0], [.32, 0], [.62, 1], [.92, 0], [1.5, 0]]}},
+        "hold": [[0, 0], [.30, 1], [1.20, 1], [1.5, 0]],
+        "release": [[0, 0], [.30, 0], [.54, 1], [.91, 1], [1.20, 0], [1.5, 0]],
+        "lift_hand": [[0, 0], [.54, 0], [.72, 1], [.91, 0], [1.5, 0]]}},
     "coil": {"length": 2.4, "tracks": {
         "coil": [[0, 0], [1.1, 1], [1.45, 1], [2.4, 0]]}},
     "landing": {"length": .85, "tracks": {
@@ -1144,6 +1145,10 @@ class Animator:
                     self.play("fly")
                     return
                 self.action = ""
+        if self.action == "regrip":
+            # Resume idle from the phase of the captured contact pose.
+            self.pose()
+            return
         self._gait(dt, posed_world)
         # Body sway and the tail keep time with the gait, but never faster than the gait's
         # natural step rate: the quick short steps of a sidestep or a turn don't whip them.
@@ -1912,15 +1917,18 @@ class Animator:
 
     def _pose_regrip(self):
         """Hold the supporting contacts in their captured stance, including the wrist."""
+        hold = self.track("hold")
         release, lift = self.track("release"), self.track("lift_hand")
         shoulders, hinges = {}, {}
         for st in self.arms:
-            if st["side"] <= 0 or not _grasps(st["l"]):
+            if not _grasps(st["l"]):
                 continue
-            shoulders[st["bones"][0]] = rot(BACKV, .14 * lift)
+            opening = release if st["side"] > 0 else 0.
+            if st["side"] > 0:
+                shoulders[st["bones"][0]] = rot(BACKV, .14 * lift)
             F = st["tip_frame"]
             for hinge in st["jaws"]:
-                amount = 1. - release if hinge.get("role") == "digit" else release
+                amount = 1. - opening if hinge.get("role") == "digit" else opening
                 local = rot(hinge["axis"], math.radians(hinge["angle"]) * amount)
                 hinges[hinge["bone"]] = F @ local @ F.inverted_safe()
 
@@ -1930,10 +1938,10 @@ class Animator:
             parent = self.parents[bone]
             if parent < 0:
                 self.G[bone] = captured.copy()
-            elif bone in hinges:
-                self.G[bone] = self._carry(bone, hinges[bone])
             else:
                 local = self.grip_pose[parent].inv() @ captured
+                if bone in hinges:
+                    local.b = self._mix_orientation(local.b, hinges[bone], hold)
                 self.G[bone] = self.G[parent] @ local
                 if bone in shoulders:
                     self.G[bone].b = shoulders[bone] @ self.G[bone].b

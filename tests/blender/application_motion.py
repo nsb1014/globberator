@@ -6,13 +6,14 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import bpy
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from globberator import animation_catalog, baker, export, library_motion
+from globberator import animation_catalog, baker, builder, export, library_motion
 from globberator.cli import build, reset
 from tests import rigs
 
@@ -43,6 +44,13 @@ def cases():
     yield "digit curl", biped, "grasp", None
     yield "solid claw", claw, "grasp", None
     yield "metaball claw", dict(claw, construction="metaball"), "grasp", None
+    yield "finger regrip", biped, "regrip", None
+    yield "winged glide", bird, "glide", "glider.glide"
+    swimmer = rigs.metaball_swimmer()
+    swimmer["parts"] = [p for p in swimmer["parts"] if p["part"] != "fin_paired"]
+    flippers = rigs._build(swimmer, [{"op": "add_limb", "uid": "flipper", "family": "avian_swim_flipper",
+                                      "u": .7, "theta": -45}])
+    yield "limb banking", flippers, "swim_turn", "cetacean.flipper_bank_left"
     yield "perch grip", claw, "regrip", "climber.wall_reacquire"
     yield "gliding", glider, "glide", "glider.glide"
     yield "takeoff", bird, "takeoff", "bird.perch_push_takeoff"
@@ -82,12 +90,13 @@ def probe(path, clip, rig, joint=None):
         if ids:
             indices[obj] = ids[::max(1, len(ids) // 128)]
     assert indices, (clip, joint)
-    samples, tracks, support_tips = [], [], []
+    samples, tracks, hinge_keys = [], [], []
     names = rig["names"]
     legs = [l for l in rig["limbs"] if l["role"] == "leg"]
     arms = [l for l in rig["limbs"] if l["role"] == "arm"]
     first, last = arm.animation_data.action.frame_range
-    for frame in np.linspace(first, last, 13):
+    frames = np.arange(first, last + 1) if clip == "regrip" else np.linspace(first, last, 13)
+    for frame in frames:
         bpy.context.scene.frame_set(int(frame), subframe=frame % 1)
         dg = bpy.context.evaluated_depsgraph_get()
         points = []
@@ -98,9 +107,8 @@ def probe(path, clip, rig, joint=None):
                 matrix = (arm.matrix_world @ parent.matrix).inverted() @ matrix
             points.extend(tuple(matrix @ mesh.data.vertices[i].co) for i in ids)
         if clip == "regrip":
-            support = next(limb for limb in arms if limb["side"] < 0)
-            support_tips.append([tuple(arm.matrix_world @ arm.pose.bones[names[j["bone"]]].tail)
-                                 for j in support["jaws"]])
+            hinges = [arm.pose.bones[names[l["jaws"][0]["bone"]]] for l in sorted(arms, key=lambda l: l["side"])]
+            hinge_keys.append([tuple((bone.parent.matrix.inverted() @ bone.matrix).to_quaternion()) for bone in hinges])
         samples.append(points)
         tracks.append([tuple(arm.matrix_world @ arm.pose.bones[n].head) for n in names])
     data = np.asarray(samples)
@@ -116,8 +124,17 @@ def probe(path, clip, rig, joint=None):
         support = next(l for l in arms if l["side"] < 0)
         wrist = trajectory[:, support["bones"][-1]]
         drift = np.linalg.norm(wrist - wrist[0], axis=1).max()
-        tip_drift = np.linalg.norm(np.asarray(support_tips) - support_tips[0], axis=2).max()
-        assert max(drift, tip_drift) < .025 * support["length"], ("support grip drift", drift, tip_drift)
+        assert drift < .025 * support["length"], ("support wrist drift", drift)
+        q = np.asarray(hinge_keys)
+        def angles(a, b):
+            return 2 * np.arccos(np.clip(abs((a * b).sum(axis=-1)), 0., 1.))
+        assert angles(q[0], q[-1]).max() < .002
+        boundary_steps = angles(q[0], q[1]), angles(q[-2], q[-1])
+        assert np.max(boundary_steps) < .06, (first, last, boundary_steps)
+        mid = q[len(q) // 2]
+        assert angles(q[0, 0], mid[0]) > .002, "support hinge must engage"
+        assert angles(q[len(q) // 3: 2 * len(q) // 3, 0], mid[0]).max() < .002
+        assert angles(q[len(q) // 6, 1], mid[1]) > .15, "free hinge must release"
     elif clip == "hand_feed":
         jaw = next(p for p in rig["parts"] if p["cap"] == "mouth")
         distance = np.linalg.norm(trajectory[:, arms[0]["bones"][-1]] - trajectory[:, jaw["bone"]], axis=1)
@@ -141,11 +158,37 @@ def probe(path, clip, rig, joint=None):
     return excursion
 
 
+def check_baked_contacts(result, clip, length):
+    errors = []
+    class Contacts:
+        def add(self, animator):
+            errors.append([(animator.posed_sole(leg) - leg["plant"]).length / max(.01, leg["length"])
+                           for leg in animator.legs if not leg["swinging"]])
+
+    rig = result["rig"]
+    baker._record(result["armature"], rig, clip, tracker=Contacts())
+    report = library_motion._contact_check(rig, clip, length)
+    # The baker includes the terminal key. The contact report samples each interval start.
+    samples = [error for frame in errors[:-1] for error in frame]
+    assert report["stance_samples"] == len(samples)
+    assert report["max_drift_leg_lengths"] == round(max(samples), 5)
+
+
 def run(directory):
     catalog = {e["id"]: e for e in animation_catalog.load_catalog()}
     for name, recipe, clip, entry_id in cases():
         reset()
-        result = build(recipe, "preview")
+        if name == "finger regrip":
+            weight_digits = builder.Builder.weight_digits
+            def preallocate_groups(instance, obj, palm, digits):
+                for digit in digits:
+                    obj.vertex_groups.new(name=instance.names[digit])
+                weight_digits(instance, obj, palm, digits)
+                assert all(obj.vertex_groups.get(instance.names[d] + ".001") is None for d in digits)
+            with patch.object(builder.Builder, "weight_digits", preallocate_groups):
+                result = build(recipe, "preview")
+        else:
+            result = build(recipe, "preview")
         rig = result["rig"]
         decks = library_motion.find_archetypes(rig, recipe)
         entry = catalog[entry_id] if entry_id else None
@@ -174,7 +217,11 @@ def run(directory):
             joint = rig["names"][cover["jaws"][0]["bone"]]
         travel_report = {}
         lengths = baker.bake_all(result["armature"], [clip], travel=travel_report)
+        if clip in ("landing", "startle", "peck", "scan", "hand_feed"):
+            check_baked_contacts(result, clip, lengths[clip])
         if clip == "walk_halt":
+            poses, _, _, _ = baker._record(result["armature"], rig, clip)
+            assert all(p[name][1].dot(n[name][1]) >= 0 for p, n in zip(poses, poses[1:]) for name in p)
             course = np.asarray(travel_report[clip]["samples"])
             assert course[-1, 2] > 0 and np.allclose(course[-3:, :], course[-1, :])
             contacts = library_motion._contact_check(rig, clip, lengths[clip])

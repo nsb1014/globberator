@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import bpy
 
 from . import baker, deformation, export, file_format
-from .animator import GROUND_CLIPS, MOTION_CAPABILITIES, Animator
+from .animator import GROUND_CLIPS, IDLE_LOOP, MOTION_CAPABILITIES, Animator, _paddles
 from .character import _verify_glb
 
 
@@ -102,14 +102,11 @@ def assess(entry, animator, archetypes):
     elif clip == "crawl" and animator.rig.get("locomotion") != "crawl":
         status = "incompatible"
         reason = "Set the recipe locomotion profile to crawl and rebuild to enable this clip"
-    elif entry["id"] == "glider.glide" and not (len(animator.legs) == 4 and any(
-            p.get("part") == "multianchor_glide_membrane" for p in animator.rig["parts"])):
+    elif entry["id"] == "cetacean.flipper_bank_left" and not (
+            any(p["cap"] == "paddle" for p in animator.rig["parts"])
+            or any(_paddles(limb) for limb in animator.rig["limbs"])):
         status = "incompatible"
-        reason = "The four-limb glide study needs a fitted gliding membrane"
-    elif entry["id"] == "cetacean.flipper_bank_left" and not any(
-            p["cap"] == "paddle" for p in animator.rig["parts"]):
-        status = "incompatible"
-        reason = "Flipper banking requires mounted paddles"
+        reason = "Flipper banking requires a paddle part or limb"
     elif clip not in animator.clips or (clip in ("walk", "run", "hop") and not animator.legs):
         status = "incompatible"
         reason = f"The completed rig cannot perform the {clip!r} clip"
@@ -150,6 +147,9 @@ def _contact_check(rig, clip, length):
     if clip == "walk_halt":
         an.play("walk")
         an.advance_to(2 * an.cycle_length())
+    elif clip in planted_actions:
+        an.play("idle")
+        an.advance_to(IDLE_LOOP)
     an.play(clip)
     samples = max(8, round(length * baker.FPS))
     dt = length / samples

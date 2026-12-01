@@ -1210,7 +1210,8 @@ class Builder:
             share = min(1., max(0., t / .32))
             if share:
                 if bone not in groups:
-                    groups[bone] = obj.vertex_groups.new(name=self.names[bone])
+                    name = self.names[bone]
+                    groups[bone] = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
                 groups[bone].add([vertex.index], weight * share, "REPLACE")
                 owner.add([vertex.index], weight * (1 - share), "REPLACE")
 

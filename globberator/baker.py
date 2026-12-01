@@ -132,7 +132,7 @@ def _record(arm, rig, clip, contacts=None, tracker=None):
             tracker.add(an)
         write_pose(arm, an)
         pose = {pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy()) for pb in arm.pose.bones}
-        if poses and (clip in FREE_CLIPS or clip in GROUND_CLIPS or variant):
+        if poses and roots is not None:
             for name, (_, rotation, _) in pose.items():
                 if rotation.dot(poses[-1][name][1]) < 0.0:
                     rotation.negate()

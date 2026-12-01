@@ -112,7 +112,7 @@ def bat_flight_wing(g, p):
         (1.30, -.398), (1.39, -.161), (1.478, -.046),
     )
     stations = sorted({x for x, _ in leading + trailing}
-                      | {lerp(-.13, 1.478, i / 66) for i in range(1, 66)})
+                      | {lerp(-.13, 1.478, i / 58) for i in range(1, 58)})
     rings = []
     for x in stations:
         front = _curve_value(leading, x)

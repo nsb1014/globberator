@@ -7,9 +7,13 @@
       {
         "title": "Balance in the cat and the anatomy of the caudal series",
         "url": "https://www.sciencedirect.com/science/article/pii/S0166432897001010"
+      },
+      {
+        "title": "USDA Wildlife Services, Free-ranging and feral cats",
+        "url": "https://www.govinfo.gov/content/pkg/GOVPUB-A101-PURL-gpo173402/pdf/GOVPUB-A101-PURL-gpo173402.pdf#page=13"
       }
     ],
-    "measurement_basis": "Measure soft-tissue cross-sections at three normalized centerline stations and report the intended body-relative length separately for each variant. Reference values are pending.",
+    "measurement_basis": "The domestic cat baseline uses average tail and body lengths of 30 and 46 cm. This is a neutral-host fitting ratio. Fur, lateral compression and individual tail length vary independently.",
     "rest_pose": {
       "front": "The centerline seats at the rear midline and narrows away from the body.",
       "side": "The outer surface stays continuous through the default bend.",
@@ -17,6 +21,14 @@
     },
     "control_invariants": [
       "Taper preserves a distinct base and tip. Brush changes the covering profile while compression changes the section without exposing the internal chain."
+    ],
+    "proportions": [
+      {
+        "measure": "Tail length over body length",
+        "landmarks": "Sacrum-to-tip arc length divided by head-and-body length. Set host size or recipe scale to evaluate this reference.",
+        "target": 0.65,
+        "tolerance": 0.12
+      }
     ]
   },
   "category": "locomotion",
@@ -39,7 +51,8 @@
         "Posterior dorsal rump, the sacrum and caudal vertebrae at the back of the pelvis",
         "Posterior-dorsal sacral end of the core, z -0.12 to -0.14"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "controls": {
     "size": {
@@ -175,7 +188,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_locomotion.py:665 (tail_flexible)",
+  "source": "globberator/parts/research_locomotion.py:668 (tail_flexible)",
   "limits": [
     "The compress control changes only the cross-section; the path of the tail does not change."
   ]

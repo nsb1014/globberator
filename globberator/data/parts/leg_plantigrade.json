@@ -80,8 +80,8 @@
     "host": "body",
     "orient": "native",
     "default_position": {
-      "u": 0.23,
-      "theta": 30.0
+      "u": 0.2,
+      "theta": 0
     },
     "symmetry": "pair",
     "sinks_in": {
@@ -89,7 +89,8 @@
       "overlap": [
         "Pelvis, the acetabular region and the lower trunk mesh. The hip ball socket sits in the lateral pelvis."
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "foot",
   "controls": {
@@ -104,7 +105,7 @@
     "knee_bend_deg": {
       "min": 0,
       "max": 60,
-      "default": 20,
+      "default": 6,
       "whole_numbers": true,
       "changes": "Sets the knee bend in the resting pose. Higher values fold the shin back under the thigh.",
       "at_min": "0 degrees: a straight leg, the shin continues the line of the thigh.",
@@ -113,7 +114,7 @@
     "incline_deg": {
       "min": 0.0,
       "max": 24.0,
-      "default": 12.0,
+      "default": 0.0,
       "changes": "Tilts the leg from vertical. Higher values lean the knee and ankle forward.",
       "at_min": "0 degrees: the leg is more upright, with the knee set further back.",
       "at_max": "24 degrees: the leg leans forward, with the thigh and shin angled more from vertical."
@@ -122,17 +123,17 @@
       "min": 0.0,
       "max": 0.18,
       "default": 0.0,
-      "changes": "Moves the ankle sideways, outward along +X. The knee moves half as far.",
+      "changes": "Tilts the leg laterally along +X to widen the stance. Both span lengths stay constant.",
       "at_min": "0: the lower leg sits straight under the knee, with no sideways offset.",
       "at_max": "0.18: the ankle and foot sit clearly to one side, angling the lower leg outward."
     }
   },
   "chain": {
     "segments": [
-      [-0.038, -0.3431, 0.1386],
-      [0.017, -0.3198, 0.0112]
+      [0.0, -0.3395, 0.0178],
+      [0.0, -0.3535, -0.0185]
     ],
-    "radii": [0.139, 0.093, 0.049],
+    "radii": [0.081, 0.049, 0.032],
     "motion": "auto",
     "joints": [
       {
@@ -165,8 +166,8 @@
         "name": "knee",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 21.9,
-        "bend_axis": [0.9121, 0.0626, 0.4051],
+        "rest_bend_deg": 6.0,
+        "bend_axis": [1.0, 0.0, 0.0],
         "bend_deg": [0, 150]
       }
     ],
@@ -203,6 +204,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:219 (_plantigrade)",
+  "source": "globberator/parts/research_legs.py:234 (_plantigrade)",
   "limits": []
 }

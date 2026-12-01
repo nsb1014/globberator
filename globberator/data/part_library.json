@@ -389,7 +389,7 @@
           "knee_bend_deg": {
             "min": 0,
             "max": 60,
-            "default": 20,
+            "default": 6,
             "meaning": "resting knee flexion"
           }
         }
@@ -5180,7 +5180,7 @@
           "arch": {
             "min": 0.0,
             "max": 1.0,
-            "default": 0.8,
+            "default": 0.65,
             "meaning": "curl over the back"
           }
         }

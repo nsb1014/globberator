@@ -74,7 +74,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:631 (tail_feather_fan)",
+  "source": "globberator/parts/research_locomotion.py:634 (tail_feather_fan)",
   "limits": [
     "The front view is nearly flat at every setting; the spread shows mainly in the three-quarter view."
   ]

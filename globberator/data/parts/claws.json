@@ -82,7 +82,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:241 (claws)",
+  "source": "globberator/parts/research_manipulation.py:257 (claws)",
   "limits": [
     "The row is fixed at four claws; the count cannot be changed."
   ]

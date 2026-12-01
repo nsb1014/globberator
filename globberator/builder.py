@@ -149,9 +149,36 @@ def limb_weights(vertices, joints, bones):
     delta = offset - progress[..., None] * directions
     segment = np.einsum("nsc,nsc->ns", delta, delta).argmin(axis=1)
     t = progress[np.arange(len(vertices)), segment]
-    pair = t + segment
+    return blend_chain_positions(t + segment, bones)
+
+
+def ring_weights(vertices, faces, joints, bones):
+    """Follow successive armor rings even where the coiled tip approaches the base."""
+    neighbors = [set() for _ in vertices]
+    for face in faces:
+        for a, b in zip(face, (*face[1:], face[0])):
+            neighbors[a].add(b)
+            neighbors[b].add(a)
+    # The cage ends in two n-gons. Subdivision turns each cap into a fan.
+    caps = [face for face in faces if len(face) > 4]
+    if not caps:
+        caps = [(i,) for i, adjacent in enumerate(neighbors) if len(adjacent) > 4]
+    root = min(caps, key=lambda cap: (sum((vertices[i] for i in cap), Vector()) / len(cap) - joints[0]).length)
+    depth = np.full(len(vertices), -1)
+    frontier = set(root)
+    level = 0
+    while frontier:
+        depth[list(frontier)] = level
+        frontier = {j for i in frontier for j in neighbors[i] if depth[j] < 0}
+        level += 1
+    # Each link carries the rings around its center. Adjacent links share the bend.
+    positions = np.maximum(0, depth / depth.max() * (len(joints) - 1) - .5)
+    return blend_chain_positions(positions, bones)
+
+
+def blend_chain_positions(positions, bones):
     result = []
-    for k in pair:
+    for k in positions:
         left = int(k)
         right = min(left + 1, len(bones) - 1)
         f = k - left
@@ -341,12 +368,13 @@ class Builder:
             scale = l["scale"]
             rotation = Euler([math.radians(a) for a in l["rot"]], "ZXY").to_matrix()
             radii = [radius * scale for radius in l["radii"]]
-            hip = s["p"] - s["n"] * radii[0] * 0.5
+            family = catalog.get(l.get("family"))
+            inset = family.root_inset if family else .5
+            hip = s["p"] - s["n"] * radii[0] * inset
             joints = [hip]
             for sg in l["segments"]:
                 joints.append(joints[-1] + (rotation @ Vector(sg)) * scale)
             part = catalog.get(l["tip"]) if l["tip"] else None
-            family = catalog.get(l.get("family"))
             host = family.socket if family else l.get("socket")
             kind = host["kind"] if host else (part.mount["kinds"][0] if part else "hand")
             socket_frame = rotation @ sockets.rest_frame(host, kind, l["segments"][-1])
@@ -639,7 +667,7 @@ class Builder:
 
     def research_limb_prim(self, limb):
         part = catalog.get(limb["family"])
-        smooth_chain = catalog.metadata(part).get("chain_skinning") == "smooth"
+        chain_skinning = catalog.metadata(part).get("chain_skinning")
         rotation = Euler([math.radians(a) for a in limb["rot"]], "ZXY").to_matrix()
         basis = rotation @ Matrix.Diagonal((limb["scale"],) * 3)
         if limb["mirrored"]:
@@ -671,7 +699,9 @@ class Builder:
                     continue
                 bind = hinged.get(name)
                 if bind is None:
-                    if ((self.rigid_surfaces and not smooth_chain
+                    if chain_skinning == "rings":
+                        bind = ring_weights(verts, faces, joints, bones)
+                    elif ((self.rigid_surfaces and chain_skinning != "smooth"
                          and not (self.deform_surface_chains and limb["role"] in ("wing", "fin")))
                             or (part.id == "tail_segmented" and slot == "accent")):
                         bind = shell_weights(verts, faces, joints, bones, ground=limb["role"] == "leg")
@@ -1130,7 +1160,12 @@ class Builder:
 
         heights = [ring.y for ring in self.spine.vpos]
         upright = np.all(np.diff(heights) > 0)
-        outside = (np.abs(points[:, 0]) - np.interp(points[:, 1], heights, self.spine.vw)) if upright else None
+        trunk_distance = None
+        if any(limb["role"] == "arm" for limb in fused) and self.skin_prims:
+            # Use the actual trunk, including its end caps, to distinguish a
+            # hanging hand from nearby pelvis skin after the meshes are fused.
+            trunk = BVHTree.FromPolygons(*self.skin_prims[0])
+            trunk_distance = np.array([trunk.find_nearest(point)[3] for point in points])
         envelopes = []
         for limb in fused:
             joints = np.asarray(limb["joints"])
@@ -1145,10 +1180,13 @@ class Builder:
                 # A downward arm axis also points along the flank. Favor
                 # the shoulder's outward direction so the flank stays put.
                 seat = transition((.72 * outward + .28 * along + .22 * radii[0]) / (1.65 * radii[0]))
-                if outside is not None:
-                    # Keep the torso's influence at the shoulder. A clear
-                    # forearm or hand must follow its own chain in full.
-                    seat = np.maximum(seat, transition(outside / (1.35 * radii[0])))
+                if trunk_distance is not None:
+                    # A distal hand can pass close to the pelvis. Leave vertices
+                    # on the trunk surface attached to the spine.
+                    distal = transition((along - radii[0]) / lengths[0])
+                    width = radii[0] * (1.8 - 1.3 * distal)
+                    free = transition(trunk_distance / width)
+                    seat = (1 - distal) * np.maximum(seat, free) + distal * free
             else:
                 seat = transition((np.maximum(along, outward) + .50 * radii[0]) / (1.55 * radii[0]))
                 if limb.get("glute_shape"):

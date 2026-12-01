@@ -87,7 +87,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:743 (bell_radial)",
+  "source": "globberator/parts/research_locomotion.py:746 (bell_radial)",
   "limits": [
     "translucent barely shows in renders (moves the surface at most 4.5% of the part's size).",
     "At lobes 4 the scallops are broad and the bell looks lopsided in the three-quarter view."

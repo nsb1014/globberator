@@ -50,16 +50,24 @@ for part in catalog.PARTS:
                 ("stowed", st["bend"] if isinstance(st, dict) else [None]*len(m["joints"]))]
     j0 = m["joints"][0]; view = Vector(j0["bend_axis"] or j0.get("axis"))
 
-    side = view.cross(Vector((0,1,0))) if abs(view.y) < .9 else view.cross(Vector((0,0,1)))
+    side = (Vector((0, 1, 0)) if abs(view.y) < .9 else Vector((0, 0, 1))).cross(view)
     side.normalize(); L = sum(Vector(s).length for s in part.preset(part.defaults())["segments"])
     mat = bpy.data.materials.new("clay")
+    up = view.cross(side).normalized()
+    vertical_limits = []
+    horizontal_limits = []
     for i, (name, bends) in enumerate(variants):
         pts, radii = pose(part, bends); tube(pts, radii, side * (i * 1.6 * L), mat)
-    cam = bpy.data.cameras.new("c"); cam.type='ORTHO'; cam.ortho_scale = 6.6 * L
+        for point, radius in zip(pts, radii):
+            x = side.dot(point) + i * 1.6 * L
+            horizontal_limits.extend((x - radius, x + radius))
+            vertical_limits.extend((up.dot(point) - radius, up.dot(point) + radius))
+    bottom, top = min(vertical_limits), max(vertical_limits)
+    left, right = min(horizontal_limits), max(horizontal_limits)
+    cam = bpy.data.cameras.new("c"); cam.type='ORTHO'
+    cam.ortho_scale = 1.08 * max(right - left, 3 * (top - bottom))
     co = bpy.data.objects.new("c", cam); sc.collection.objects.link(co); sc.camera = co
-    center = side * (2.4 * L)
-    co.location = center + view * 10 * L
-    up = view.cross(side).normalized()
+    center = side * (.5 * (left + right)) + up * (.5 * (bottom + top))
     co.matrix_world = Matrix((list(side)+[0], list(up)+[0], list(view)+[0], [0,0,0,1])).transposed() @ Matrix.Identity(4)
     co.matrix_world.translation = center + view * 10 * L
     cam.clip_end = 100*L

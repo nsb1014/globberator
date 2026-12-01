@@ -24,7 +24,13 @@ def basis(normal, forward):
 
 def rest_frame(host, kind, segment):
     if host:
-        return basis(host["normal"], host["forward"])
+        frame = basis(host["normal"], host["forward"])
+        if host.get("follow_segment"):
+            distal = Vector(segment).normalized()
+            normal = frame.col[0].cross(distal)
+            if normal.length_squared > 1e-8:
+                return basis(normal, distal)
+        return frame
     if kind == "foot":
         return basis((0, -1, 0), (0, 0, 1))
     # Free chains follow their last span. Project the inward palm direction

@@ -7,9 +7,13 @@
       {
         "title": "Evolution of avian foot morphology through anatomical network analysis",
         "url": "https://www.nature.com/articles/s41467-024-54297-9"
+      },
+      {
+        "title": "Johnston, Variation in size and shape in pigeons, Table 2",
+        "url": "https://sora.unm.edu/sites/default/files/journals/wilson/v102n02/p0213-p0225.pdf"
       }
     ],
-    "measurement_basis": "Count the reference foot digits and their directions. Measure the tibiotarsus and tarsometatarsus separately for a selected anisodactyl species before assigning ratios.",
+    "measurement_basis": "Adult rock pigeon. Ratios use mean bone lengths in Table 2. Joint-center spans approximate greatest bone lengths. The feather envelope follows the forward knee before narrowing to the exposed shaft.",
     "rest_pose": {
       "front": "The distal shafts are thin and the feet remain clear on the mirrored pair.",
       "side": "The upper mass blends into the host; the raised intertarsal joint sits above the distal shaft and foot.",
@@ -17,6 +21,20 @@
     },
     "control_invariants": [
       "Feather coverage and scutes preserve the outline of the upper leg and joint location. The terminal foot keeps the anisodactyl layout after conversion to a separate socket-mounted part."
+    ],
+    "proportions": [
+      {
+        "measure": "Tibiotarsus over femur",
+        "landmarks": "Knee to intertarsal joint divided by hip to knee.",
+        "target": 1.5,
+        "tolerance": 0.1
+      },
+      {
+        "measure": "Tarsometatarsus over tibiotarsus",
+        "landmarks": "Intertarsal joint to toe bases divided by knee to intertarsal joint.",
+        "target": 0.54,
+        "tolerance": 0.05
+      }
     ]
   },
   "category": "locomotion",
@@ -38,7 +56,8 @@
       "overlap": [
         "pelvis (ilium/ischium) and the rear underside of the abdomen core"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "foot",
   "controls": {
@@ -70,11 +89,11 @@
   },
   "chain": {
     "segments": [
-      [0.012, -0.165, 0.065],
-      [0.022, -0.155, -0.163],
-      [-0.017, -0.335, 0.181]
+      [0.01, -0.15, 0.155],
+      [0.012, -0.263, -0.19],
+      [-0.01, -0.163, 0.067]
     ],
-    "radii": [0.114, 0.096, 0.05, 0.035],
+    "radii": [0.099, 0.082, 0.043, 0.021],
     "motion": "auto",
     "joints": [
       {
@@ -107,17 +126,17 @@
         "name": "knee",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 67.7,
-        "bend_axis": [0.9947, 0.0911, 0.0476],
-        "bend_deg": [20, 150]
+        "rest_bend_deg": 81.7,
+        "bend_axis": [0.9985, 0.0542, -0.012],
+        "bend_deg": [20, 112]
       },
       {
         "name": "ankle",
         "type": "hinge",
         "at": 2,
-        "rest_bend_deg": 75.2,
-        "bend_axis": [-0.9926, -0.0145, -0.1201],
-        "bend_deg": [10, 165]
+        "rest_bend_deg": 58.4,
+        "bend_axis": [-0.9953, 0.0225, -0.0939],
+        "bend_deg": [10, 106]
       }
     ],
     "socket": {
@@ -131,7 +150,7 @@
       "stand": "rest",
       "move": "rest",
       "stowed": {
-        "bend": [140, 160]
+        "bend": [102, 92]
       },
       "air": "stowed",
       "water": "rest"
@@ -153,7 +172,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:371 (_bird)",
+  "source": "globberator/parts/research_legs.py:388 (_bird)",
   "limits": [
     "feathered between 0.7 and 1.0 changes the thigh only slightly.",
     "scutes is a switch: 0 leaves the lower leg bare, 1 adds scales."

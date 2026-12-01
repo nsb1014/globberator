@@ -81,7 +81,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:502 (elytron)",
+  "source": "globberator/parts/research_locomotion.py:505 (elytron)",
   "limits": [
     "At dome 0.2 the case is a flat plate and reads as a thin cover."
   ]

@@ -7,9 +7,13 @@
       {
         "title": "Functional anatomy of the penguin flipper",
         "url": "https://pubmed.ncbi.nlm.nih.gov/1404220/"
+      },
+      {
+        "title": "Kinematics and hydrodynamics analyses of swimming penguins",
+        "url": "https://doi.org/10.1242/jeb.242140"
       }
     ],
-    "measurement_basis": "Measure maximum chord and maximum thickness relative to shoulder-to-tip length in one adult penguin species. The calibrated profile is pending.",
+    "measurement_basis": "The gentoo penguin foil has a published maximum thickness around 17.5–18.6 percent of chord. Compare dorsoventral thickness to leading-to-trailing-edge chord in the same section, away from the shoulder blend.",
     "rest_pose": {
       "front": "The leading edge is rounded and the sheet is visibly shallow.",
       "side": "The root is thicker than the smooth distal end.",
@@ -17,6 +21,14 @@
     },
     "control_invariants": [
       "Scale preserves the foil. Chord and thickness can vary while preserving the flattened section and the smooth leading and trailing edges."
+    ],
+    "proportions": [
+      {
+        "measure": "Foil thickness over chord",
+        "landmarks": "Maximum dorsoventral depth divided by section chord near the broad proximal blade.",
+        "target": 0.18,
+        "tolerance": 0.025
+      }
     ]
   },
   "category": "locomotion",
@@ -32,7 +44,8 @@
       "u": 0.68,
       "theta": 0.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "paddle",
   "controls": {

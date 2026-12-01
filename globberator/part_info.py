@@ -191,6 +191,8 @@ def generated(part):
         pen = measured["penetration"]
         info["attach"]["sinks_in"] = {"fraction_of_root_radius": pen.get("default_fraction_of_root_radius"),
                                       "overlap": pen.get("overlap_regions", [])}
+    if part.preset:
+        info["attach"]["pivot_inset_in_root_radii"] = part.root_inset
     if part.mount:
         info["attach"]["socket_kinds"] = part.mount["kinds"]
         info["attach"]["reference_radius"] = part.mount["radius"]

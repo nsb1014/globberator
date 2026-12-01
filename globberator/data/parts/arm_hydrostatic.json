@@ -7,9 +7,13 @@
       {
         "title": "Motor control pathways in the nervous system of Octopus vulgaris arm",
         "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6478645/"
+      },
+      {
+        "title": "Xie et al., Arm taper angle diversity among various octopus species, supplementary figure S1",
+        "url": "https://bertoldi.seas.harvard.edu/files/bertoldi/files/soro_gus.pdf"
       }
     ],
-    "measurement_basis": "Measure outer diameters at 25%, 50%, and 75% of exposed centerline length from the oral base. A matched specimen and neutral oral mount are pending.",
+    "measurement_basis": "Octopus vulgaris provides the approximately 10-degree taper reference. Model a conical shaft along a curved centerline, with modest ovality and rounded ends. The taper control adjusts the distal diameter.",
     "rest_pose": {
       "front": "The exposed arm has a continuous profile from the seated base to the tip.",
       "side": "The curve flows through the shaft with a finer distal curl.",
@@ -17,6 +21,14 @@
     },
     "control_invariants": [
       "Scale preserves the taper. Curl changes curvature along the shaft without hinge-like corners. Taper leaves a usable root and distal tip."
+    ],
+    "proportions": [
+      {
+        "measure": "Full shaft taper angle (degrees)",
+        "landmarks": "Twice the arctangent of radius loss divided by centerline distance. Use sections at 25 and 75 percent of exposed shaft length.",
+        "target": 9.93,
+        "tolerance": 2
+      }
     ]
   },
   "category": "manipulation",
@@ -39,7 +51,8 @@
         "oral crown / ventral head wall at arm base; arm base is embedded in the buccal-crown ring",
         "oral crown / ventral head wall at arm base; arm base is embedded in the buccal-crown ring"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "hand",
   "controls": {
@@ -81,7 +94,7 @@
       [-0.0244, 0.0251, 0.0052],
       [-0.0223, 0.0055, 0.0034]
     ],
-    "radii": [0.091, 0.083, 0.067, 0.055, 0.044, 0.035, 0.029, 0.023, 0.0169, 0.0095, 0.0034],
+    "radii": [0.0807, 0.0716, 0.0601, 0.0484, 0.0369, 0.0286, 0.0216, 0.016, 0.0117, 0.0086, 0.0066],
     "motion": "auto",
     "joints": [
       {
@@ -114,7 +127,7 @@
         "at": 1,
         "rest_bend_deg": 11.5,
         "bend_axis": [0.1164, -0.043, -0.9923],
-        "bend_deg": [0, 60]
+        "bend_deg": [0, 25]
       },
       {
         "name": "basal bend 2",
@@ -122,7 +135,7 @@
         "at": 2,
         "rest_bend_deg": 19.7,
         "bend_axis": [-0.146, -0.0012, 0.9893],
-        "bend_deg": [0, 60]
+        "bend_deg": [0, 32]
       },
       {
         "name": "basal bend 3",
@@ -130,7 +143,7 @@
         "at": 3,
         "rest_bend_deg": 29.7,
         "bend_axis": [-0.1657, -0.082, 0.9828],
-        "bend_deg": [0, 60]
+        "bend_deg": [0, 40]
       },
       {
         "name": "mid-arm bend 1",
@@ -138,7 +151,7 @@
         "at": 4,
         "rest_bend_deg": 8.5,
         "bend_axis": [-0.2291, 0.1598, 0.9602],
-        "bend_deg": [0, 90]
+        "bend_deg": [0, 22]
       },
       {
         "name": "mid-arm bend 2",
@@ -146,7 +159,7 @@
         "at": 5,
         "rest_bend_deg": 22.4,
         "bend_axis": [-0.1233, -0.0876, 0.9885],
-        "bend_deg": [0, 90]
+        "bend_deg": [0, 36]
       },
       {
         "name": "mid-arm bend 3",
@@ -154,7 +167,7 @@
         "at": 6,
         "rest_bend_deg": 27.0,
         "bend_axis": [-0.0753, -0.1327, 0.9883],
-        "bend_deg": [0, 90]
+        "bend_deg": [0, 41]
       },
       {
         "name": "distal coil 1",
@@ -162,7 +175,7 @@
         "at": 7,
         "rest_bend_deg": 29.0,
         "bend_axis": [-0.0033, -0.1532, 0.9882],
-        "bend_deg": [0, 120]
+        "bend_deg": [0, 43]
       },
       {
         "name": "distal coil 2",
@@ -170,7 +183,7 @@
         "at": 8,
         "rest_bend_deg": 30.5,
         "bend_axis": [0.0742, -0.1347, 0.9881],
-        "bend_deg": [0, 120]
+        "bend_deg": [0, 45]
       },
       {
         "name": "distal coil 3",
@@ -178,7 +191,7 @@
         "at": 9,
         "rest_bend_deg": 31.6,
         "bend_axis": [0.1338, -0.0766, 0.988],
-        "bend_deg": [0, 120]
+        "bend_deg": [0, 46]
       }
     ],
     "socket": {
@@ -192,7 +205,7 @@
       "stand": "rest",
       "move": "rest",
       "stowed": {
-        "bend": [30, 40, 50, 60, 70, 80, 90, 100, 110]
+        "bend": [20, 27, 36, 18, 32, 38, 40, 41, 42]
       },
       "air": "rest",
       "water": "rest"
@@ -214,7 +227,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_manipulation.py:128 (arm_hydrostatic)",
+  "source": "globberator/parts/research_manipulation.py:144 (arm_hydrostatic)",
   "limits": [
     "The root end is a flat, faceted cut where the arm meets the body.",
     "At curl 1.5 the coil is tight and sits only at the far end of the arm."

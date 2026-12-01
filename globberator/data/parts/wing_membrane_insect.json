@@ -86,7 +86,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:531 (wing_membrane_insect)",
+  "source": "globberator/parts/research_locomotion.py:534 (wing_membrane_insect)",
   "limits": [
     "From the front the wing is almost edge-on, so judge its shape from the three-quarter view.",
     "Veins show as thin ridges and are hard to see at small sizes."

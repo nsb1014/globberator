@@ -42,7 +42,7 @@ class Ctx:
 class Part:
     def __init__(self, id, category, desc, tags, params, build, attach="surface", orient="surface", cap="",
                  mirror=False, hint=None, bones=None, preset=None, host=None, symmetry=None, discrete=(),
-                 topology_changes=()):
+                 topology_changes=(), root_inset=.5):
         self.id = id
         self.category = category
         self.desc = desc
@@ -61,6 +61,7 @@ class Part:
         if self.model_axes:
             self.bones = [{**b, "axis": tuple(self.model_axes @ Vector(b["axis"])),
                            "pivot": tuple(self.model_axes @ Vector(b["pivot"]))} for b in self.bones]
+        self.root_inset = root_inset  # pivot depth below the host surface in root radii
         self.preset = preset
         self.host = host
         self.symmetry = symmetry

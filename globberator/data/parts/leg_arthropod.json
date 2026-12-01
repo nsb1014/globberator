@@ -7,9 +7,13 @@
       {
         "title": "Smithsonian examination of insect leg anatomy",
         "url": "https://repository.si.edu/server/api/core/bitstreams/78d88e1c-017a-4292-9cef-e2727124bc3d/content#page=74"
+      },
+      {
+        "title": "Locomotor system simulations and muscle modeling of Carausius morosus, Table 2.1",
+        "url": "https://kups.ub.uni-koeln.de/3351/1/diss_mb_rev_1.4_Publication.pdf"
       }
     ],
-    "measurement_basis": "Measure femur, tibia, and combined tarsus centerlines separately. Quantitative targets depend on the selected walking insect and the coxa landmark.",
+    "measurement_basis": "Middle walking leg. Coxa, femur and tibia use the tabulated 1.57, 13.47 and 13.20 mm. The short tarsus and claw are free to conform to a support.",
     "rest_pose": {
       "front": "The femur leaves the body laterally before a thinner tibia turns toward the support plane.",
       "side": "Small tarsal segments lead to the terminal claw.",
@@ -17,6 +21,20 @@
     },
     "control_invariants": [
       "Sprawl changes the stance direction without changing the femur–tibia order. Segment variation preserves short tarsal elements. Tibia teeth leave the distal joints and claw visible."
+    ],
+    "proportions": [
+      {
+        "measure": "Coxa over femur",
+        "landmarks": "Body mount to femur base divided by femur base to tibial hinge.",
+        "target": 0.117,
+        "tolerance": 0.025
+      },
+      {
+        "measure": "Tibia over femur",
+        "landmarks": "Tibial hinge to first tarsal article divided by femur span.",
+        "target": 0.98,
+        "tolerance": 0.07
+      }
     ]
   },
   "category": "locomotion",
@@ -39,7 +57,8 @@
         "thoracic side, x 0.20-0.28, y 0.26-0.34, z 0.12-0.20",
         "thoracic side, x 0.20-0.28, y 0.26-0.34, z -0.06 to 0.02"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "foot",
   "controls": {
@@ -81,9 +100,9 @@
   },
   "chain": {
     "segments": [
-      [0.11, -0.025, 0.012],
+      [0.047, -0.012, 0.008],
       [0.3522, 0.2237, -0.055],
-      [-0.015, -0.355, 0.135],
+      [-0.015, -0.383, 0.144],
       [-0.0425, -0.085, 0.0825],
       [-0.0425, -0.085, 0.0825]
     ],
@@ -125,24 +144,24 @@
         "name": "trochanter-femur",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 47.1,
-        "bend_axis": [-0.0374, 0.2938, 0.9551],
+        "rest_bend_deg": 49.5,
+        "bend_axis": [-0.0718, 0.3433, 0.9365],
         "bend_deg": [0, 90]
       },
       {
         "name": "femur-tibia",
         "type": "hinge",
         "at": 2,
-        "rest_bend_deg": 125.2,
-        "bend_axis": [0.0816, -0.3573, -0.9304],
+        "rest_bend_deg": 125.0,
+        "bend_axis": [0.079, -0.3535, -0.9321],
         "bend_deg": [40, 165]
       },
       {
         "name": "tibia-tarsus",
         "type": "hinge",
         "at": 3,
-        "rest_bend_deg": 28.7,
-        "bend_axis": [-0.775, -0.1958, -0.6009],
+        "rest_bend_deg": 29.0,
+        "bend_axis": [-0.7752, -0.1955, -0.6008],
         "bend_deg": [-30, 60]
       },
       {
@@ -188,6 +207,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:78 (_arthropod)",
+  "source": "globberator/parts/research_legs.py:93 (_arthropod)",
   "limits": []
 }

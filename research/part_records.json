@@ -109,6 +109,182 @@
     "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
     "method": "Default front, side and top clay renders and mesh bounds cover the active library. Selected parts also have oblique or underside views, neutral-host fixtures or static control sweeps. Entries identify the evidence actually used and give a remaining check when anatomy, proportions, contact or fit is unresolved. Mesh bounds measure the build and do not establish biological ratios. A keep decision recognizes a distinct part in the available views and does not certify mounted contact or reference proportions.",
     "parts": {
+    "tail_segmented": {
+      "phase_c": {
+        "decision": "Graded the five article lengths, aligned the stinger socket to the distal article and lowered the default arch for telson clearance.",
+        "review_sheet": "research/limb_review/tail_segmented.jpg",
+        "qualified_control_cases": 9,
+        "peak_triangles": 7870,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 80
+          },
+          "1.2": {
+            "sample": 70
+          }
+        }
+      }
+    },
+    "tail_flexible": {
+      "phase_c": {
+        "decision": "Retained the existing soft-tail geometry after reviewing its taper, caudal seat and compound bends. Its length relative to the body depends on the host.",
+        "review_sheet": "research/limb_review/tail_flexible.jpg",
+        "qualified_control_cases": 9,
+        "peak_triangles": 5952,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 40
+          },
+          "1.2": {
+            "sample": 36
+          }
+        }
+      }
+    },
+    "pincer_limb": {
+      "phase_c": {
+        "decision": "Lengthened the dactylus relative to the palm and rotated the chela and its hinge together.",
+        "review_sheet": "research/limb_review/pincer_limb.jpg",
+        "qualified_control_cases": 8,
+        "peak_triangles": 10040,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 117
+          },
+          "1.2": {
+            "sample": 128
+          }
+        }
+      }
+    },
+    "arm_hydrostatic": {
+      "phase_c": {
+        "decision": "Set shaft taper from the octopus reference and distributed curl across the nine bends.",
+        "review_sheet": "research/limb_review/arm_hydrostatic.jpg",
+        "qualified_control_cases": 9,
+        "peak_triangles": 4620,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 120
+          },
+          "1.2": {
+            "sample": 108
+          }
+        }
+      }
+    },
+    "bat_flight_wing": {
+      "phase_c": {
+        "decision": "Calibrated the long third digit against the forearm and reduced membrane mesh density to meet the export budget.",
+        "review_sheet": "research/limb_review/bat_flight_wing.jpg",
+        "qualified_control_cases": 9,
+        "peak_triangles": 19136,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 103
+          },
+          "1.2": {
+            "sample": 105
+          }
+        }
+      }
+    },
+    "wing_feathered": {
+      "phase_c": {
+        "decision": "Set the forearm and manus spans from the pigeon reference and checked the folded feather fan.",
+        "review_sheet": "research/limb_review/wing_feathered.jpg",
+        "qualified_control_cases": 10,
+        "peak_triangles": 15496,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 141
+          },
+          "1.2": {
+            "sample": 95
+          }
+        }
+      }
+    },
+    "leg_jumping": {
+      "phase_c": {
+        "decision": "Set the tibiofibula and tarsal spans from the frog reference. Lowered the webbed toes toward a common support plane.",
+        "review_sheet": "research/limb_review/leg_jumping.jpg",
+        "qualified_control_cases": 7,
+        "peak_triangles": 3630,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 132
+          },
+          "1.2": {
+            "sample": 140
+          }
+        }
+      }
+    },
+    "leg_bird": {
+      "phase_c": {
+        "decision": "Rebalanced the femur, tibiotarsus and tarsometatarsus. Narrowed the distal shaft and seated the toes on their pads.",
+        "review_sheet": "research/limb_review/leg_bird.jpg",
+        "qualified_control_cases": 8,
+        "peak_triangles": 4840,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 162
+          },
+          "1.2": {
+            "sample": 157
+          }
+        }
+      }
+    },
+    "leg_sprawling": {
+      "phase_c": {
+        "decision": "Matched the crus and femur spans on a low, splayed leg with an outboard foot.",
+        "review_sheet": "research/limb_review/leg_sprawling.jpg",
+        "qualified_control_cases": 7,
+        "peak_triangles": 3630,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 117
+          },
+          "1.2": {
+            "sample": 115
+          }
+        }
+      }
+    },
+    "leg_arthropod": {
+      "phase_c": {
+        "decision": "Shortened the coxa relative to the femur and checked the paired lateral stance and distinct hinges.",
+        "review_sheet": "research/limb_review/leg_arthropod.jpg",
+        "qualified_control_cases": 10,
+        "peak_triangles": 3630,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 83
+          },
+          "1.2": {
+            "sample": 99
+          }
+        }
+      }
+    },
+    "arm_grasping": {
+      "phase_c": {
+        "decision": "Moved the shoulder pivot outboard, narrowed the upper arm and aligned elbow flexion with the forward plane. The default palm faces the thigh.",
+        "review_sheet": "research/limb_review/arm_grasping.jpg",
+        "qualified_control_cases": 3,
+        "peak_triangles": 7040,
+        "proximal_host_intersections": {
+          "0.8": {
+            "arm": 106
+          },
+          "1.2": {
+            "arm": 102
+          }
+        }
+      }
+    },
       "paired_labellar_sponge": {
         "disposition": "defer",
         "phases": [
@@ -6960,6 +7136,20 @@
         ]
       },
       "avian_swim_flipper": {
+      "phase_c": {
+        "decision": "Set the blade thickness relative to its chord and checked the foil on a paired host.",
+        "review_sheet": "research/limb_review/avian_swim_flipper.jpg",
+        "qualified_control_cases": 9,
+        "peak_triangles": 7360,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 84
+          },
+          "1.2": {
+            "sample": 82
+          }
+        }
+      },
         "disposition": "keep",
         "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
         "reason": "The default foil matches the distinctive external anatomy of a penguin flipper.",
@@ -7087,6 +7277,20 @@
         ]
       },
       "seahorse_grasping_tail": {
+      "phase_c": {
+        "decision": "Placed the armored coil below the trunk, weighted the armor by ring order and checked the distal 8% against the proximal 80% at maximum joint bend. Their triangles had zero intersections.",
+        "review_sheet": "research/limb_review/seahorse_grasping_tail.jpg",
+        "qualified_control_cases": 7,
+        "peak_triangles": 12352,
+        "proximal_host_intersections": {
+          "0.8": {
+            "sample": 56
+          },
+          "1.2": {
+            "sample": 54
+          }
+        }
+      },
         "disposition": "keep",
         "baseline_revision": "0f596e8c366444471d4cac6fb47b339f4e6c8272",
         "reason": "The default has a ringed outline and a distinct grasping coil, matching the family’s defining anatomy.",
@@ -7151,6 +7355,22 @@
         ]
       },
       "leg_digitigrade": {
+      "phase_c": {
+        "decision": "Raised the standing hock, restored the crus-to-femur ratio, and preserved metatarsal length through the hock-lift control. Limited the compound fold to keep the paw visible.",
+        "review_sheet": "research/limb_review/leg_digitigrade.jpg",
+        "qualified_control_cases": 7,
+        "peak_triangles": 3630,
+        "proximal_host_intersections": {
+          "0.8": {
+            "fore": 127,
+            "hind": 122
+          },
+          "1.2": {
+            "fore": 120,
+            "hind": 119
+          }
+        }
+      },
         "disposition": "fix",
         "phases": [
           "B",
@@ -7294,6 +7514,20 @@
         ]
       },
       "leg_plantigrade": {
+      "phase_c": {
+        "decision": "Placed the knee under the hip, restored the thigh and calf taper, and narrowed the ankle and mounted forefoot.",
+        "review_sheet": "research/limb_review/leg_plantigrade.jpg",
+        "qualified_control_cases": 9,
+        "peak_triangles": 5170,
+        "proximal_host_intersections": {
+          "0.8": {
+            "leg": 141
+          },
+          "1.2": {
+            "leg": 136
+          }
+        }
+      },
         "disposition": "fix",
         "phases": [
           "B",
@@ -7350,18 +7584,36 @@
   },
   "parts": {
     "foot_anuran": {
+      "phase_c": {
+        "decision": "Flattened the toe rays to reduce their pitch at ground contact.",
+        "review_sheet": "research/limb_review/leg_jumping.jpg",
+        "qualified_control_cases": 3,
+        "peak_triangles": 5170
+      },
       "origin": "leg_jumping",
       "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
       "evidence": "research/socket_pilots/README.md",
       "likeness": "No independent held-out reference measurement for the extracted tip."
     },
     "foot_avian": {
+      "phase_c": {
+        "decision": "Reduced claw prominence to bring the support surface onto the digital pads.",
+        "review_sheet": "research/limb_review/leg_bird.jpg",
+        "qualified_control_cases": 3,
+        "peak_triangles": 5170
+      },
       "origin": "leg_bird",
       "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
       "evidence": "research/socket_pilots/README.md",
       "likeness": "No independent held-out reference measurement for the extracted tip."
     },
     "foot_plantigrade": {
+      "phase_c": {
+        "decision": "Narrowed the forefoot at the metatarsal heads while preserving foot length.",
+        "review_sheet": "research/limb_review/leg_plantigrade.jpg",
+        "qualified_control_cases": 3,
+        "peak_triangles": 5170
+      },
       "origin": "leg_plantigrade",
       "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
       "evidence": "research/socket_pilots/README.md",

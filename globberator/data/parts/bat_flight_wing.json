@@ -7,9 +7,13 @@
       {
         "title": "Development of bat flight and the evolution of wing digits",
         "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1458926/"
+      },
+      {
+        "title": "Ecological Morphology of Neotropical Bat Wing Structures, Table 1",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8181164/"
       }
     ],
-    "measurement_basis": "Measure wrist-to-tip length for digits II–V and wrist-to-thumb-tip length relative to forearm span in a single adult bat species. Calibrated lengths are pending.",
+    "measurement_basis": "Rhinophylla pumilio provides distal span targets. The forearm is elbow to wrist. The outer support follows digit III to the wingtip, and the innermost spar follows digit V toward the flank. Bent spar arc lengths approximate the bone sums.",
     "rest_pose": {
       "front": "The wing reads as a thin membrane on a jointed forelimb.",
       "side": "The root and limb supports remain visible without ballooning the membrane.",
@@ -17,6 +21,20 @@
     },
     "control_invariants": [
       "Chord and thickness retain the free thumb and the connection of each spar to a membrane bay. Scale preserves the wrist and root geometry."
+    ],
+    "proportions": [
+      {
+        "measure": "Digit III over forearm",
+        "landmarks": "Wrist to outer wingtip along its support divided by elbow-to-wrist distance.",
+        "target": 2.26,
+        "tolerance": 0.2
+      },
+      {
+        "measure": "Digit V over forearm",
+        "landmarks": "Wrist along the innermost free spar to its membrane bay divided by forearm span.",
+        "target": 1.54,
+        "tolerance": 0.18
+      }
     ]
   },
   "category": "wing",
@@ -32,7 +50,8 @@
       "u": 0.68,
       "theta": 4.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "flap",
   "controls": {
@@ -84,7 +103,7 @@
         "at": 1,
         "rest_bend_deg": 67.4,
         "bend_axis": [0.0378, -0.9992, 0.0156],
-        "bend_deg": [10, 160]
+        "bend_deg": [24, 91]
       },
       {
         "name": "wrist",
@@ -92,7 +111,7 @@
         "at": 2,
         "rest_bend_deg": 34.9,
         "bend_axis": [0.0364, 0.9932, -0.1102],
-        "bend_deg": [0, 170]
+        "bend_deg": [12, 61]
       },
       {
         "name": "digits",
@@ -100,14 +119,14 @@
         "at": 3,
         "rest_bend_deg": 22.2,
         "bend_axis": [0.0389, 0.987, -0.156],
-        "bend_deg": [0, 120]
+        "bend_deg": [10, 45]
       }
     ],
     "states": {
       "stand": "stowed",
       "move": "stowed",
       "stowed": {
-        "bend": [150, 165, 90]
+        "bend": [85, 55, 35]
       },
       "air": "rest",
       "water": "stowed"

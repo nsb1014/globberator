@@ -34,9 +34,9 @@
     "role": "foot",
     "stance": "plantigrade",
     "contacts": {
-      "heel": [-0.0161, -0.0778, -0.0927],
-      "sole": [0.0163, -0.103, 0.171],
-      "toe": [-0.0695, -0.0899, 0.2619]
+      "heel": [-0.0099, -0.0786, -0.0927],
+      "sole": [0.0136, -0.103, 0.1705],
+      "toe": [-0.0556, -0.0899, 0.2619]
     }
   },
   "closest": [
@@ -51,6 +51,6 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_legs.py:442 (human_foot)",
+  "source": "globberator/parts/research_legs.py:461 (human_foot)",
   "limits": []
 }

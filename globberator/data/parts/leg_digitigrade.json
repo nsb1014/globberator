@@ -52,7 +52,7 @@
       "Hock-height variation retains a raised hock and leaves the paw frame usable for a level stance. Preserve the default hindlimb target at the default setting.",
       "The leg ends at a socket at the base of the digits. The paw supplies the pads and support landmarks."
     ],
-    "modeling_limits": "The anatomical reference uses a distal paw landmark beyond the planned socket. Set the final hock-to-socket span using a comparable landmark. Audit forelimb anatomy separately before applying these values to the shared family."
+    "modeling_limits": "The reference measures the entire pes through the paw. The shorter hock-to-socket span is a modeling estimate. Hindlimb measurements also drive the generic foreleg in the quadruped fixture."
   },
   "category": "locomotion",
   "summary": "Mammal leg standing on its toes: shoulder/hip ball, elbow/knee hinge, raised wrist/hock.",
@@ -74,7 +74,8 @@
         "Lateral thoracic wall and scapular muscle sling, dorsolateral to the thorax",
         "Dorsolateral pelvis at the hip socket, the acetabulum region of the pelvic girdle"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "foot",
   "controls": {
@@ -91,15 +92,15 @@
       "max": 1.0,
       "default": 0.6,
       "changes": "Sets the height of the hock, the raised heel joint on the rear of the leg. Higher values raise it.",
-      "at_min": "0.0: the hock sits low, and the segment below it is short.",
-      "at_max": "1.0: the hock is raised higher, and the segment from hock to toes is longer and more upright."
+      "at_min": "At 0 the metatarsus inclines farther forward and the hock sits lower above a planted paw.",
+      "at_max": "At 1 the metatarsus stands more upright and raises the hock above the paw while maintaining its length."
     }
   },
   "chain": {
     "segments": [
-      [-0.037, -0.265, 0.275],
-      [0.071, -0.226, -0.39],
-      [-0.016, -0.264, 0.153]
+      [0.012, -0.3461, 0.0992],
+      [0.012, -0.3174, -0.1218],
+      [0.006, -0.1887, 0.0921]
     ],
     "radii": [0.105, 0.082, 0.047, 0.039],
     "motion": "auto",
@@ -134,17 +135,17 @@
         "name": "knee or elbow",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 106.6,
-        "bend_axis": [0.9863, 0.0304, 0.162],
-        "bend_deg": [15, 160]
+        "rest_bend_deg": 37.0,
+        "bend_axis": [0.9993, 0.036, 0.0047],
+        "bend_deg": [15, 105]
       },
       {
         "name": "hock or wrist",
         "type": "hinge",
         "at": 2,
-        "rest_bend_deg": 90.5,
-        "bend_axis": [-0.9865, -0.0332, -0.1604],
-        "bend_deg": [15, 160]
+        "rest_bend_deg": 47.0,
+        "bend_axis": [-0.9994, -0.0351, -0.0069],
+        "bend_deg": [15, 106]
       }
     ],
     "socket": {
@@ -158,7 +159,7 @@
       "stand": "rest",
       "move": "rest",
       "stowed": {
-        "bend": [150, 150]
+        "bend": [85, 93]
       },
       "air": "rest",
       "water": "rest"
@@ -180,6 +181,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:105 (_digitigrade)",
+  "source": "globberator/parts/research_legs.py:120 (_digitigrade)",
   "limits": []
 }

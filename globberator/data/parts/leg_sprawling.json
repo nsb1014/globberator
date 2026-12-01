@@ -7,9 +7,13 @@
       {
         "title": "The skeleton of the green iguana and its intraspecific morphological variation",
         "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13645038/"
+      },
+      {
+        "title": "The skeleton of the green iguana, pelvic limb",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13645038/"
       }
     ],
-    "measurement_basis": "Compare hip-to-knee and knee-to-ankle lengths and neutral support angle with a matched adult iguana. Avoid applying hindlimb measurements to the forelimb use without a separate check.",
+    "measurement_basis": "In Iguana iguana the femur and fibula each account for about a third of the hindlimb. Use the knee-to-ankle line as the crus proxy. The shared forelimb use is a generalized construction.",
     "rest_pose": {
       "front": "The upper limb projects from the lateral body. The lower limb turns toward a support point outboard of the trunk.",
       "side": "The raised joint remains recognizable without lifting the seated digits from their intended support pose.",
@@ -17,6 +21,14 @@
     },
     "control_invariants": [
       "Sprawl preserves femur and shank length and allows the foot to sit in its support frame. Digit count changes belong to the separate foot."
+    ],
+    "proportions": [
+      {
+        "measure": "Crus over femur",
+        "landmarks": "Knee to ankle divided by hip to knee.",
+        "target": 1,
+        "tolerance": 0.1
+      }
     ]
   },
   "category": "locomotion",
@@ -39,7 +51,8 @@
         "shoulder girdle (scapula/coracoid) and trunk wall at z ~ +0.32, x ~ +0.05 to +0.08 m from midline",
         "pelvic girdle (ilium/ischium) and pelvic segment of core at z ~ +0.07, x ~ +0.05 to +0.08 m"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "foot",
   "controls": {
@@ -64,7 +77,7 @@
   "chain": {
     "segments": [
       [0.3853, -0.1402, -0.17],
-      [0.1, -0.19, 0.2]
+      [0.12, -0.285, 0.289]
     ],
     "radii": [0.081, 0.064, 0.037],
     "motion": "auto",
@@ -99,8 +112,8 @@
         "name": "elbow or knee",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 76.2,
-        "bend_axis": [-0.4772, -0.7438, -0.468],
+        "rest_bend_deg": 78.6,
+        "bend_axis": [-0.4831, -0.7153, -0.5048],
         "bend_deg": [20, 130]
       }
     ],
@@ -137,7 +150,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:250 (_sprawling)",
+  "source": "globberator/parts/research_legs.py:265 (_sprawling)",
   "limits": [
     "digits 5 is the default and the maximum; the front view changes little between them."
   ]

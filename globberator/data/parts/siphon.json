@@ -65,7 +65,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:676 (siphon)",
+  "source": "globberator/parts/research_locomotion.py:679 (siphon)",
   "limits": [
     "At aim_deg 90 the opening faces up and away, so it is hidden in the front view."
   ]

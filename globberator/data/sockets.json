@@ -71,6 +71,7 @@
       "default_tip": ""
     },
     "tail_segmented": {
+      "follow_segment": true,
       "kind": "hand",
       "joint": "terminal",
       "forward": [0, 0, -1],

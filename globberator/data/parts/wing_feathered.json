@@ -7,9 +7,13 @@
       {
         "title": "U.S. Fish and Wildlife Service feather-position guide",
         "url": "https://www.fws.gov/lab/featheratlas/id-position.html"
+      },
+      {
+        "title": "Johnston, Variation in size and shape in pigeons, Table 2",
+        "url": "https://sora.unm.edu/sites/default/files/journals/wilson/v102n02/p0213-p0225.pdf"
       }
     ],
-    "measurement_basis": "Measure normalized chord and compare the hand-supported and forearm-supported feather roots in a named bird species and posture. Quantitative targets are pending.",
+    "measurement_basis": "Rock pigeon humerus, ulna and carpometacarpus means give the structural arm proportions. Feather projection extends past the manus. Folding changes span direction and feather overlap while preserving bone lengths.",
     "rest_pose": {
       "front": "The proximal wing seats along the neutral thorax with room for the paired wings.",
       "side": "The leading mantle remains above the layered feather fan.",
@@ -17,6 +21,20 @@
     },
     "control_invariants": [
       "Primary count and slot changes preserve the mantle and distinct inner and outer fans. Fold keeps the feather roots attached and avoids obvious intersections."
+    ],
+    "proportions": [
+      {
+        "measure": "Ulna over humerus",
+        "landmarks": "Elbow to wrist divided by shoulder to elbow.",
+        "target": 1.21,
+        "tolerance": 0.08
+      },
+      {
+        "measure": "Manus over ulna",
+        "landmarks": "Wrist to end of modeled hand support divided by elbow to wrist.",
+        "target": 0.61,
+        "tolerance": 0.08
+      }
     ]
   },
   "category": "locomotion",
@@ -38,7 +56,8 @@
       "overlap": [
         "shoulder girdle (scapula, coracoid, clavicle furcula) and the lateral thoracic wall beside the keel"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "flap",
   "controls": {
@@ -79,8 +98,8 @@
   "chain": {
     "segments": [
       [0.16, 0.025, -0.095],
-      [0.15, 0.03, -0.011],
-      [0.15, 0.004, -0.079]
+      [0.221, 0.0442, -0.0162],
+      [0.123, 0.0033, -0.0648]
     ],
     "radii": [0.048, 0.045, 0.033, 0.021],
     "motion": "auto",
@@ -116,7 +135,7 @@
         "at": 1,
         "rest_bend_deg": 26.4,
         "bend_axis": [0.2012, -0.9761, 0.0821],
-        "bend_deg": [10, 160]
+        "bend_deg": [10, 80]
       },
       {
         "name": "wrist",
@@ -124,14 +143,14 @@
         "at": 2,
         "rest_bend_deg": 25.4,
         "bend_axis": [-0.2083, 0.9136, -0.3493],
-        "bend_deg": [0, 170]
+        "bend_deg": [0, 67]
       }
     ],
     "states": {
       "stand": "stowed",
       "move": "stowed",
       "stowed": {
-        "bend": [150, 165]
+        "bend": [74, 56]
       },
       "air": "rest",
       "water": "stowed"
@@ -158,7 +177,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_locomotion.py:432 (wing_feathered)",
+  "source": "globberator/parts/research_locomotion.py:435 (wing_feathered)",
   "limits": [
     "slots has a small visible effect, seen only up close.",
     "primaries at 10 and 11 look nearly the same at these views.",

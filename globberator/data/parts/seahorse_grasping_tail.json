@@ -7,9 +7,13 @@
       {
         "title": "Why the seahorse tail is square",
         "url": "https://pubmed.ncbi.nlm.nih.gov/26138983/"
+      },
+      {
+        "title": "Project Seahorse identification guide, tail-ring counts",
+        "url": "https://cites.unia.es/file.php/1/files/guide-seahorses.pdf#page=20"
       }
     ],
-    "measurement_basis": "Measure cross-sections normal to the centerline at the base, midtail, and near the tip. Verify four corner regions and taper. A calibrated ring-size profile is pending.",
+    "measurement_basis": "Hippocampus capensis has 32–37 caudal rings. The smooth underlying rig groups four external rings per link. An approximately square cross-section leaves four corners visible. Seat the descending chain below the caudal trunk.",
     "rest_pose": {
       "front": "The armor retains paired corners around the central axis.",
       "side": "The tail coils ventrally and tapers continuously into the inner turn.",
@@ -17,6 +21,20 @@
     },
     "control_invariants": [
       "Curl preserves the armor faces and smooth taper. At the open and coiled ends, rings retain overlap and the exposed tail tip remains free."
+    ],
+    "proportions": [
+      {
+        "measure": "Tail ring count",
+        "landmarks": "Count the raised circumferential plates between the caudal mount and tip.",
+        "target": 34.5,
+        "tolerance": 2.5
+      },
+      {
+        "measure": "Cross-section depth over breadth",
+        "landmarks": "Measure across opposite armor faces normal to the shaft at midtail. Use a design tolerance for the rounded corners.",
+        "target": 1,
+        "tolerance": 0.16
+      }
     ]
   },
   "category": "manipulation",
@@ -30,9 +48,10 @@
     "orient": "native",
     "default_position": {
       "u": 0.08,
-      "theta": 90.0
+      "theta": -90.0
     },
-    "symmetry": "center"
+    "symmetry": "center",
+    "pivot_inset_in_root_radii": 0.5
   },
   "controls": {
     "size": {
@@ -79,7 +98,7 @@
         "at": 1,
         "rest_bend_deg": 10.8,
         "bend_axis": [-1.0, 0.0, 0.0],
-        "bend_deg": [-10, 25]
+        "bend_deg": [0, 18]
       },
       {
         "name": "segment 2",
@@ -87,7 +106,7 @@
         "at": 2,
         "rest_bend_deg": 24.2,
         "bend_axis": [-1.0, 0.0, 0.0],
-        "bend_deg": [-10, 40]
+        "bend_deg": [11, 32]
       },
       {
         "name": "segment 3",
@@ -95,7 +114,7 @@
         "at": 3,
         "rest_bend_deg": 38.9,
         "bend_axis": [-1.0, 0.0, 0.0],
-        "bend_deg": [-10, 55]
+        "bend_deg": [22, 46]
       },
       {
         "name": "segment 4",
@@ -103,7 +122,7 @@
         "at": 4,
         "rest_bend_deg": 54.6,
         "bend_axis": [-1.0, 0.0, 0.0],
-        "bend_deg": [-10, 70]
+        "bend_deg": [36, 63]
       },
       {
         "name": "segment 5",
@@ -111,7 +130,7 @@
         "at": 5,
         "rest_bend_deg": 71.0,
         "bend_axis": [-1.0, 0.0, 0.0],
-        "bend_deg": [-10, 85]
+        "bend_deg": [52, 79]
       },
       {
         "name": "segment 6",
@@ -119,7 +138,7 @@
         "at": 6,
         "rest_bend_deg": 88.1,
         "bend_axis": [-1.0, 0.0, -0.0],
-        "bend_deg": [-10, 105]
+        "bend_deg": [70, 96]
       },
       {
         "name": "segment 7",
@@ -127,7 +146,7 @@
         "at": 7,
         "rest_bend_deg": 105.6,
         "bend_axis": [-1.0, -0.0, 0.0],
-        "bend_deg": [-10, 120]
+        "bend_deg": [87, 112]
       }
     ],
     "socket": {

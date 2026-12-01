@@ -70,7 +70,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:613 (tail_fin_heterocercal)",
+  "source": "globberator/parts/research_locomotion.py:616 (tail_fin_heterocercal)",
   "limits": [
     "The fork control changes the lower lobe's base only slightly, and the front view looks the same at every setting."
   ]

@@ -47,7 +47,7 @@
       "Digit count and curl belong to the hand. Their changes preserve the wrist seat and the orientation of the palm.",
       "For a knuckle-walking hand, the backs of the middle phalanges of the supporting fingers meet the floor. Check the index, middle, and ring fingers on a flat plane with the wrist seated in its load-bearing pose and the thumb and fingertips clear."
     ],
-    "modeling_limits": "A fused shoulder transition may soften the contour. Judge the seated joint and visible shoulder shape on a neutral host. Record any persistent wrist seam separately from orientation."
+    "modeling_limits": "A fused shoulder transition may soften the contour. The shoulder pivot lies a quarter of the root radius lateral to the ribcage surface, within the deltoid. Judge the seated joint and visible shoulder shape on a neutral host. Record any persistent wrist seam separately from orientation."
   },
   "category": "manipulation",
   "summary": "Shoulder-elbow-wrist arm ending in a hand (ape arm, frog forelimb).",
@@ -59,8 +59,8 @@
     "host": "body",
     "orient": "native",
     "default_position": {
-      "u": 0.727,
-      "theta": -35.0
+      "u": 0.73,
+      "theta": 0
     },
     "symmetry": "pair",
     "sinks_in": {
@@ -69,7 +69,8 @@
         "Shoulder girdle, the scapula and the lateral thoracic wall. The root sits under the upper trunk mesh at the shoulder joint.",
         "Distal forearm, the wrist. Knuckle-walking digits are flexed and rest on the dorsal middle phalanges, so the mesh contact is at the knuckle region."
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": -0.25
   },
   "capability": "hand",
   "controls": {
@@ -84,10 +85,10 @@
   },
   "chain": {
     "segments": [
-      [0.106, -0.272, 0.058],
-      [0.06, -0.208, 0.078]
+      [0.052, -0.294, -0.01],
+      [0.042, -0.228, 0.042]
     ],
-    "radii": [0.082, 0.052, 0.035],
+    "radii": [0.064, 0.037, 0.035],
     "motion": "auto",
     "joints": [
       {
@@ -119,8 +120,8 @@
         "name": "elbow",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 9.9,
-        "bend_axis": [-0.7749, -0.4054, -0.485],
+        "rest_bend_deg": 12.2,
+        "bend_axis": [-0.984, -0.1752, 0.0331],
         "bend_deg": [0, 150]
       }
     ],
@@ -157,7 +158,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_manipulation.py:96 (arm_grasping)",
+  "source": "globberator/parts/research_manipulation.py:109 (arm_grasping)",
   "limits": [
     "Finger count, curl and knuckle support are hand controls."
   ]

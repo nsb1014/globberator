@@ -99,7 +99,7 @@ def avian_swim_flipper(g, p):
             angle = math.tau * i / 20
             t = .5 + .5 * math.cos(angle)
             camber = .013 * t * (1 - t) * (1 - x / .51)
-            thickness = depth * p["thickness"] * math.sin(angle) * (.70 + .60 * t)
+            thickness = min(depth, .091 * (leading - trailing)) * p["thickness"] * math.sin(angle) * (.70 + .60 * t)
             ring.append(V(x, y + camber + thickness, lerp(trailing, leading, t) * p["chord"]) * p["size"])
         rings.append(ring)
     g.setup(finish="sculpt")
@@ -241,7 +241,7 @@ _PARTS_1 = [
     Part("seahorse_grasping_tail", "manipulation", "Tapered four-faced armored tail with ventral coiling.",
          ["seahorse", "prehensile", "holdfast"], {"size": (.4, 2., 1.), "curl": (0., 1.08, .91)},
          seahorse_grasping_tail, attach="limb", orient="native", preset=seahorse_chain,
-         symmetry="center", hint={"u": .08, "theta": 90.}),
+         symmetry="center", hint={"u": .08, "theta": -90.}),
     Part("reptile_rib_patagium", "locomotion", "Thoracic membrane carried by six elongated rib ridges.",
          ["draco", "lizard", "glide", "patagium", "rib", "membrane"],
          {"size": (.45, 2., 1.), "spread": (.16, 1., 1.)}, reptile_rib_patagium,
@@ -267,7 +267,7 @@ _PARTS_1 = [
 ]
 
 _TRAITS_1 = {
-    "seahorse_grasping_tail": {"function": "grasp", "construction": "deformable", "chain_skinning": "smooth",
+    "seahorse_grasping_tail": {"function": "grasp", "construction": "deformable", "chain_skinning": "rings",
                               "shape": "prehensile plated ringed coiling tail"},
     "reptile_rib_patagium": {"function": "fly", "shape": "lateral thoracic rib fan gliding membrane"},
     "avian_swim_flipper": {"function": "swim", "construction": "deformable", "chain_skinning": "smooth",

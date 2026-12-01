@@ -214,7 +214,7 @@ class MetaballBuilder(SolidBuilder):
                 self.soft_chains.append((limb, (joints[0], midpoint), root_radii))
             return
         if part and (limb["role"] not in ("leg", "tail") or metadata["construction"] == "rigid"
-                     or metadata.get("chain_skinning") == "smooth"):
+                     or metadata.get("chain_skinning") in ("smooth", "rings")):
             self.research_limb_prim(limb)
             return
         radii[0] = limb.get("root_radius", radii[0])

@@ -1,6 +1,6 @@
 # Part library cleanup plan
 
-Status: Phase A triage is recorded and Phase B sockets and tips are implemented. See the [Phase B pilot results](../research/socket_pilots/README.md) and [Phase A audit records](../research/part_records.json).
+Status: Phase A triage is recorded and Phases B and C are implemented. The [Phase C limb review](../research/limb_review/README.md) covers all 15 families. See the [Phase B pilot results](../research/socket_pilots/README.md) and [Phase A audit records](../research/part_records.json).
 
 ## Findings before the cleanup
 

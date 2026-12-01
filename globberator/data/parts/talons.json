@@ -86,7 +86,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:209 (talons)",
+  "source": "globberator/parts/research_manipulation.py:225 (talons)",
   "limits": [
     "At grip 1 the toes shorten and converge, so the claws do not spread."
   ]

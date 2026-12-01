@@ -76,7 +76,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:316 (stinger)",
+  "source": "globberator/parts/research_manipulation.py:343 (stinger)",
   "limits": [
     "At hook 0 the tip is a straight point with no curved barb."
   ]

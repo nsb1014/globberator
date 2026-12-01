@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:711 (web_interbrachial)",
+  "source": "globberator/parts/research_locomotion.py:714 (web_interbrachial)",
   "limits": [
     "Depth changes the width of the web more than its height; the web stays low at every setting.",
     "At scallop 1 the notches between spokes are deep, so the outline reads as spiky."

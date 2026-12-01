@@ -74,7 +74,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:598 (fin_median)",
+  "source": "globberator/parts/research_locomotion.py:601 (fin_median)",
   "limits": [
     "Each render shows one fin; no separate second dorsal or anal fin appears."
   ]

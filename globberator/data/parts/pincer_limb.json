@@ -7,9 +7,13 @@
       {
         "title": "Anatomy of the post-larval blue crab",
         "url": "https://repository.library.noaa.gov/view/noaa/46687/noaa_46687_DS1.pdf#page=86"
+      },
+      {
+        "title": "First record of Austruca albimana and Tirmilyra concinnus from India",
+        "url": "https://doi.org/10.1007/s44289-024-00013-w"
       }
     ],
-    "measurement_basis": "Measure carpus-to-chela length and movable finger length relative to the chela base on a single species. Numerical targets are pending.",
+    "measurement_basis": "Austruca albimana provides a large-chela finger-to-palm reference. Measure in the oblique grasp plane. Bulk and left–right asymmetry change section breadth while the moving and fixed finger continue to meet around the same hinge.",
     "rest_pose": {
       "front": "The arm leaves its lateral host with distinct cuticular sections.",
       "side": "The carpus separates the proximal arm from the widening chela.",
@@ -17,6 +21,14 @@
     },
     "control_invariants": [
       "Claw bulk and asymmetry preserve the opening plane and the carpus seat. Each claw retains a fixed and a movable finger."
+    ],
+    "proportions": [
+      {
+        "measure": "Dactylus over palm length",
+        "landmarks": "Moving pivot to terminal dactyl tip divided by carpus-to-pivot distance.",
+        "target": 1.35,
+        "tolerance": 0.15
+      }
     ]
   },
   "category": "manipulation",
@@ -39,7 +51,8 @@
         "Anterolateral margin of the carapace, the first pereiopod socket (coxa and ischium region), overlapping about 6 mm into the core.",
         "Lateral-anterior corner of the prosoma, at the coxal articulation of leg pair 1 region; extend into the prosomal shell about 4.5 mm so the coxa is seated inside the rigid carapace."
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "grasp",
   "controls": {
@@ -145,7 +158,7 @@
   "hinges": [
     {
       "name": "jaw",
-      "axis": [0, 0, 1],
+      "axis": [0.1133, -0.6179, 0.7781],
       "angle": -26.0
     }
   ],

@@ -990,8 +990,10 @@ class Animator:
                     lift = self._out_of_reach(st, posed_world)
                 if lift:
                     st["swinging"] = True
-                    st["swing_t"] = 0.0
                     st["swing_dur"] = (1.0 - duty) / self.gait_freq if mv else 0.22 * math.sqrt(self.leg_len)
+                    # Only the fraction of this step after toe-off is swing time.
+                    st["swing_t"] = ((ph - duty) / (1.0 - duty) - dt / st["swing_dur"]
+                                     if mv and crossed and ph >= duty else 0.0)
                     st["lift"] = st["plant"].copy()
                     st["lift_h"] = self._lift_height()
             if st["swinging"]:
@@ -2074,8 +2076,11 @@ class Animator:
                 # The foot leaves the ground from its toe, turning about it until the
                 # toe-off pitch has faded.
                 fade = 1.0 - smooth(clamp(s / .35, 0.0, 1.0))
-                angle += toe_off * fade - strike * smooth(clamp((s - .6) / .4, 0.0, 1.0))
-                return angle, (contacts["toe"] - contacts["sole"] + st["sole_local"]) * fade
+                landing = smooth(clamp((s - .6) / .4, 0.0, 1.0)) if strike else 0.0
+                angle += toe_off * fade - strike * landing
+                toe = contacts["toe"] - contacts["sole"] + st["sole_local"]
+                heel = contacts["heel"] - contacts["sole"] + st["sole_local"]
+                return angle, toe * fade + heel * landing
             return angle, Vector()
         if not contacts or not moving:
             return 0.0, Vector()

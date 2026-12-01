@@ -251,7 +251,7 @@ def test_isolated_edits(t):
         bends = any(abs(sg[0]) > 1e-6 for sg in instance["segments"])
         # Off the midline: a reflected pair. On it: single only if the shape is itself
         # symmetric; a sideways-bending shape is mirrored so the creature stays symmetric.
-        t.check(sum(l["uid"] == "fore" for l in b.limbs) == (2 if theta != 90 or bends else 1), "surface and shape determine copy count")
+        t.check(sum(l["uid"] == "fore" for l in b.limbs) == (2 if abs(instance["theta"]) != 90 or bends else 1), "surface and shape determine copy count")
     expanded, _ = ops.apply_all(base, [{"op": "scale_body", "w": 1.15}])
     t.check(landmarks(expanded)["fore"][0].x > landmarks(base)["fore"][0].x, "chest width carries the root outward")
     reset()
@@ -1709,6 +1709,8 @@ def run(fast=False):
     test_motion_data(t)
     test_part_files(t)
     test_tip_sockets(t)
+    from tests import limb_anatomy
+    limb_anatomy.check(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

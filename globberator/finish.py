@@ -168,7 +168,7 @@ def part_regions(part, params, skip_slots=(), *, assembly=False, seated=False):
                 mesh = cage
             else:
                 mesh = finish_region(piece, slot, *cage, cut, detail)
-                if part.mount and piece.finish_for(slot) not in (*SUBDIVISION_LEVELS, "direct"):
+                if (part.mount or part.preset) and piece.finish_for(slot) not in (*SUBDIVISION_LEVELS, "direct"):
                     mesh = _discard_collapsed_shells(*mesh)
             regions.append((slot, *mesh))
         out[pn] = regions

@@ -7,9 +7,13 @@
       {
         "title": "Locomotor, ecological and phylogenetic drivers of skeletal proportions in frogs",
         "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10439368/"
+      },
+      {
+        "title": "Kargo, Nelson and Rome, Jumping in frogs, Table 1",
+        "url": "https://doi.org/10.1242/jeb.205.12.1683"
       }
     ],
-    "measurement_basis": "Compare thigh, tibiofibula, and proximal tarsal lengths between joint centers in a selected web-footed jumper. Reference ratios for the chosen species and support pose are pending.",
+    "measurement_basis": "Four Rana pipiens. Segment means of 26.8, 30.7 and 15.4 mm describe the thigh, shank and proximal tarsals. The webbed foot begins at the distal tarsal station.",
     "rest_pose": {
       "front": "The two folded limbs clear each other and identifiable toes spread from each foot.",
       "side": "The thigh, shank, and ankle form the folded Z with a broad proximal mass.",
@@ -17,6 +21,20 @@
     },
     "control_invariants": [
       "The fold control changes bend angles while keeping the three main spans and their anatomical order. Scaling keeps the leg and webbed tip in proportion."
+    ],
+    "proportions": [
+      {
+        "measure": "Tibiofibula over femur",
+        "landmarks": "Knee to ankle divided by hip to knee.",
+        "target": 1.15,
+        "tolerance": 0.06
+      },
+      {
+        "measure": "Proximal tarsus over femur",
+        "landmarks": "Ankle to instep divided by hip to knee.",
+        "target": 0.575,
+        "tolerance": 0.04
+      }
     ]
   },
   "category": "locomotion",
@@ -38,7 +56,8 @@
       "overlap": [
         "Pelvic/ilium girdle at the posterior-lateral trunk, around the hip socket. Deep enough to seat the femoral head inside the core."
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "foot",
   "controls": {
@@ -62,8 +81,8 @@
   "chain": {
     "segments": [
       [0.2792, -0.1533, 0.119],
-      [0.0627, -0.1441, -0.324],
-      [-0.0474, -0.194, 0.2103]
+      [0.0679, -0.1561, -0.3509],
+      [-0.0319, -0.1305, 0.1414]
     ],
     "radii": [0.107, 0.09, 0.046, 0.026],
     "motion": "auto",
@@ -100,7 +119,7 @@
         "at": 1,
         "rest_bend_deg": 89.5,
         "bend_axis": [0.5457, 0.7997, -0.2502],
-        "bend_deg": [10, 160]
+        "bend_deg": [10, 111]
       },
       {
         "name": "ankle",
@@ -108,7 +127,7 @@
         "at": 2,
         "rest_bend_deg": 114.4,
         "bend_axis": [-0.9796, 0.0229, -0.1997],
-        "bend_deg": [10, 160]
+        "bend_deg": [30, 132]
       }
     ],
     "socket": {
@@ -122,7 +141,7 @@
       "stand": "rest",
       "move": "rest",
       "stowed": {
-        "bend": [150, 155]
+        "bend": [102, 125]
       },
       "air": "rest",
       "water": "rest"
@@ -144,7 +163,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:274 (_jumping)",
+  "source": "globberator/parts/research_legs.py:289 (_jumping)",
   "limits": [
     "At fold 0 the leg is nearly straight and reads as a long stilt-like leg, not a folded one.",
     "The foot has five webbed toes at every fold setting."

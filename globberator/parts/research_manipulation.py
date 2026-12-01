@@ -57,6 +57,10 @@ def pincer_limb(g, p):
         g.slot("detail")
         _oval(g, s, joint, radii, segs=22, rings=12)
 
+    # Rotate the complete chela about the carpus-to-palm axis. Both fingers,
+    # the moving pivot and its hinge share this oblique grasping plane.
+    roll = CHELA_ROLL
+    start = len(g.current.prims)
     spread = .65 + .35 * bulk
     g.slot("accent")
     _loft(g, s, [
@@ -64,7 +68,7 @@ def pincer_limb(g, p):
         end + V(.063, .010, .005),
     ], [(w * bulk, h * spread) for w, h in ((.040, .049), (.074, .097), (.073, .104), (.052, .073))],
         sides=30, density=6)
-    _loft(g, s, [end + V(x, y * spread, z) for x, y, z in (
+    _loft(g, s, [end + V(x + .20 * max(0, x - .040), y * spread, z) for x, y, z in (
         (.005, .046, .002), (.087, .063, -.001), (.151, .057, -.004),
         (.205, .034, -.006), (.236, -.008, -.004),
     )], [(w * bulk, h * spread) for w, h in ((.062, .057), (.057, .049), (.038, .032), (.021, .017), (.003, .003))],
@@ -77,12 +81,21 @@ def pincer_limb(g, p):
     g.use("jaw")
     g.setup(voxel=.0017 * s, detail=1.1, smooth=.35)
     g.slot("claw")
-    _loft(g, s, [joint + V(x, y * spread, z) for x, y, z in (
+    _loft(g, s, [joint + V(1.20 * x, y * spread, z) for x, y, z in (
         (-.023, .006, 0), (.024, -.026, 0), (.080, -.043, -.013),
         (.136, -.032, -.018), (.176, -.005, -.020), (.195, .021, -.020),
     )], [(w * bulk, h * spread) for w, h in ((.049, .045), (.051, .048), (.040, .036), (.027, .024), (.015, .013), (.0024, .0024))],
         sides=24)
     g.use("self")
+    anchor = palm * s
+    for prim in [*g.current.prims[start:], *g.pieces["jaw"].prims]:
+        prim.v = [anchor + roll @ (v - anchor) for v in prim.v]
+    g.pivots["jaw"] = anchor + roll @ (joint * s - anchor)
+
+
+_palm, _end = _pincer_joints()[-2:]
+CHELA_ROLL = rot((_end - _palm).normalized(), math.radians(40))
+JAW_PIVOT = _palm + CHELA_ROLL @ (_end + V(.040, -.050, .019) - _palm)
 
 
 def _pincer_preset(p):
@@ -90,7 +103,7 @@ def _pincer_preset(p):
 
 
 def _grasping_joints():
-    return [V(0, 0, 0), V(.106, -.272, .058), V(.166, -.480, .136)]
+    return [V(0, 0, 0), V(.052, -.294, -.010), V(.094, -.522, .032)]
 
 
 def arm_grasping(g, p):
@@ -99,19 +112,19 @@ def arm_grasping(g, p):
     g.setup(voxel=.0018 * s, detail=3.2, smooth=.38)
     g.slot("skin")
     _loft(g, s, [
-        shoulder + V(.012, .084, -.003), shoulder + V(.015, .065, 0),
-        shoulder + V(.017, .030, .005), shoulder + V(.013, -.029, .012),
+        shoulder + V(-.056, .050, -.003), shoulder + V(-.031, .041, 0),
+        shoulder + V(-.010, .024, .005), shoulder + V(.013, -.029, .012),
         shoulder.lerp(elbow, .37) + V(.006, 0, .013), shoulder.lerp(elbow, .66), elbow,
         elbow.lerp(wrist, .27), elbow.lerp(wrist, .61), wrist, wrist - UP * .014,
     ], [
-        (.012, .012), (.048, .051), (.074, .081), (.082, .082),
-        (.072, .073), (.061, .055), (.054, .053),
-        (.061, .060), (.047, .043), (.034, .031), (.019, .018),
+        (.012, .012), (.048, .051), (.057, .061), (.063, .066),
+        (.052, .056), (.041, .041), (.036, .038),
+        (.045, .044), (.038, .036), (.029, .025), (.014, .014),
     ], sides=32, up=FORWARD, density=6)
 
 
 def _grasping_preset(p):
-    return _preset(p, _grasping_joints(), (.082, .052, .035))
+    return _preset(p, _grasping_joints(), (.064, .037, .035))
 
 
 def _hydrostatic_path(curl, taper):
@@ -120,8 +133,11 @@ def _hydrostatic_path(curl, taper):
     for i, step in enumerate((.095, .079, .064, .049, .035, .023)):
         angle = .42 + 3.10 * curl * (i / 5) ** 1.14
         points.append(points[-1] + V(math.cos(angle), math.sin(angle), .15) * step)
-    radii = [.091, .083, .067, .055, .044, .035, .029, .023,
-             .046 * taper + .010, .037 * taper + .004, .023 * taper]
+    lengths = [(b - a).length for a, b in zip(points, points[1:])]
+    length = sum(lengths)
+    tip = .044 * taper
+    root = tip + length * math.tan(math.radians(9.93 / 2))
+    radii = [lerp(root, tip, sum(lengths[:i]) / length) for i in range(len(points))]
     return points, radii
 
 
@@ -258,12 +274,20 @@ def claws(g, p):
 
 def _tail_joints(segments, arch):
     points = [V(0, 0, 0)]
+    # Relative boundaries of the five metasomal articles in E. italicus.
+    # Interpolate cumulative length to preserve total length at other counts.
+    boundaries = (0, 2.20, 4.90, 7.85, 11.30, 16.95)
+    def station(i):
+        u = 5 * i / segments
+        j = min(int(u), 4)
+        return .835 * lerp(boundaries[j], boundaries[j + 1], u - j) / boundaries[-1]
+
     for i in range(segments):
         t = (i + .5) / segments
         angle = lerp(-.66, .27 + 2.45 * arch, t)
-        distance = (.98 - .29 * t) / segments
+        distance = station(i + 1) - station(i)
         points.append(points[-1] + V(0, math.cos(angle), math.sin(angle)) * distance)
-    radii = [lerp(.068, .027, i / segments) for i in range(segments + 1)]
+    radii = [lerp(.058, .048, i / segments) for i in range(segments + 1)]
     return points, radii
 
 
@@ -310,7 +334,10 @@ def tail_segmented(g, p):
 
 
 def _tail_preset(p):
-    return _preset(p, *_tail_joints(round(p["segments"]), p["arch"]), motion="tail")
+    joints, radii = _tail_joints(round(p["segments"]), p["arch"])
+    # The tip seats on the exposed joint inside the final armored shell.
+    radii[-1] *= .63
+    return _preset(p, joints, radii, motion="tail")
 
 
 def stinger(g, p):
@@ -343,8 +370,10 @@ BUILDERS = {
     "stinger": stinger,
 }
 OVERRIDES = {
-    "pincer_limb": {"cap": "grasp", "bones": [{"name": "jaw", "pivot": (.558, -.042, .092), "axis": (0, 0, 1), "angle": -26.0}]},
-    "arm_grasping": {"cap": "hand"},
+    "pincer_limb": {"cap": "grasp", "bones": [
+        {"name": "jaw", "pivot": tuple(JAW_PIVOT), "axis": tuple(CHELA_ROLL @ FORWARD), "angle": -26.0}
+    ]},
+    "arm_grasping": {"cap": "hand", "root_inset": -.25, "hint": {"u": .73, "theta": 0}},
     "arm_hydrostatic": {"cap": "hand"},
     "suckers": {"orient": "surface"},
     "talons": {"cap": "foot"},

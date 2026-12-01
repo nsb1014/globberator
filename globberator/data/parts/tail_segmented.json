@@ -7,9 +7,13 @@
       {
         "title": "Comparative morphology of scorpion metasomata",
         "url": "https://pubmed.ncbi.nlm.nih.gov/33444929/"
+      },
+      {
+        "title": "Euscorpius naupliensis, comparative measurements of E. italicus and relatives",
+        "url": "https://www.academia.edu/3190677"
       }
     ],
-    "measurement_basis": "Count five external metasomal segments in the default before mounting the telson. Segment length ratios are species-specific and await a matched reference.",
+    "measurement_basis": "The five-article reference uses the first male column of the comparative table (E. italicus). Divide individual article lengths by their sum, excluding the telson. Other segment counts interpolate along the same length profile.",
     "rest_pose": {
       "front": "The proximal segment stays on the rear body midline.",
       "side": "Five outer sections form the default arch with a clear distal attachment for the telson.",
@@ -17,6 +21,20 @@
     },
     "control_invariants": [
       "The scorpion reference uses the five-section default. Arch variation changes the chain pose while keeping the sections connected and the terminal mount available."
+    ],
+    "proportions": [
+      {
+        "measure": "First article fraction",
+        "landmarks": "First interarticular span divided by the sum of the five spans.",
+        "target": 0.13,
+        "tolerance": 0.015
+      },
+      {
+        "measure": "Terminal article fraction",
+        "landmarks": "Fifth interarticular span divided by the sum of the five spans.",
+        "target": 0.333,
+        "tolerance": 0.025
+      }
     ]
   },
   "category": "manipulation",
@@ -38,7 +56,8 @@
       "overlap": [
         "Posterior end of the mesosoma (the tergite and pleural region of segment 7 of the mesosoma), along the midline; the first metasomal segment is sunk into the mesosoma ring."
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "controls": {
     "size": {
@@ -61,7 +80,7 @@
     "arch": {
       "min": 0.0,
       "max": 1.0,
-      "default": 0.8,
+      "default": 0.65,
       "changes": "Curls the chain up and over: 0 straight, 1 curled tightly.",
       "at_min": "Straight, near-upright chain.",
       "at_max": "Chain curls strongly, with the tip tucked back toward the base."
@@ -69,13 +88,13 @@
   },
   "chain": {
     "segments": [
-      [0.0, 0.1773, -0.069],
-      [0.0, 0.1748, 0.0367],
-      [0.0, 0.1181, 0.118],
-      [0.0, 0.0321, 0.1521],
-      [0.0, -0.052, 0.1341]
+      [0.0, 0.0995, -0.043],
+      [0.0, 0.1324, 0.0128],
+      [0.0, 0.1198, 0.0822],
+      [0.0, 0.0762, 0.1519],
+      [0.0, -0.011, 0.2781]
     ],
-    "radii": [0.068, 0.0598, 0.0516, 0.0434, 0.0352, 0.027],
+    "radii": [0.058, 0.056, 0.054, 0.052, 0.05, 0.0302],
     "motion": "tail",
     "joints": [
       {
@@ -117,7 +136,7 @@
         "name": "segment I-II",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 33.1,
+        "rest_bend_deg": 28.9,
         "bend_axis": [1.0, -0.0, 0.0],
         "bend_deg": [-15, 55]
       },
@@ -125,7 +144,7 @@
         "name": "segment II-III",
         "type": "hinge",
         "at": 2,
-        "rest_bend_deg": 33.1,
+        "rest_bend_deg": 28.9,
         "bend_axis": [1.0, 0.0, 0.0],
         "bend_deg": [-15, 55]
       },
@@ -133,7 +152,7 @@
         "name": "segment III-IV",
         "type": "hinge",
         "at": 3,
-        "rest_bend_deg": 33.1,
+        "rest_bend_deg": 28.9,
         "bend_axis": [1.0, 0.0, 0.0],
         "bend_deg": [-15, 55]
       },
@@ -141,12 +160,13 @@
         "name": "segment IV-V",
         "type": "hinge",
         "at": 4,
-        "rest_bend_deg": 33.1,
+        "rest_bend_deg": 28.9,
         "bend_axis": [1.0, 0.0, -0.0],
         "bend_deg": [-15, 55]
       }
     ],
     "socket": {
+      "follow_segment": true,
       "kind": "hand",
       "joint": "terminal",
       "forward": [0, 0, -1],
@@ -177,6 +197,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_manipulation.py:297 (tail_segmented)",
+  "source": "globberator/parts/research_manipulation.py:321 (tail_segmented)",
   "limits": []
 }

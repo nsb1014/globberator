@@ -1217,10 +1217,16 @@ class Animator:
             ahead += .5 * self.duty / self.gait_freq
         target = self._rest_footprint(st, ahead)
         # A broad paw settles onto its pads with zero vertical speed and
-        # acceleration. Baked samples then interpolate cleanly into contact.
+        # acceleration.
         lift_phase = progress
         if "pad_roll_surface" in st:
             lift_phase = progress ** 3 * (10 + progress * (-15 + 6 * progress))
+            if self.humanoid and len(st["lengths"]) == 2 and self.profile in ("walk", "run"):
+                # As the pelvis vaults onto the other foot, the unloaded paw
+                # must rise immediately or the trailing knee locks straight.
+                # Recover on the ordinary swing arc and blend back by its apex.
+                pickup = (1. - self.run_weight) * (1. - smooth(min(2 * progress, 1.)))
+                lift_phase += pickup * (progress - lift_phase)
         arc_height = math.sin(math.pi * lift_phase)
         if "knuckle_level" in st:
             # Lift off and settle with zero vertical velocity at the knuckles.

@@ -80,8 +80,10 @@ def measure(case):
         return np.array(C4i @ (arm.matrix_world @ bone.head))
 
     frames = {s: [] for s in legs}
+    joint_positions = []
     for i, (travel, state) in enumerate(schedule.frames[:-1]):  # omit duplicate loop end
         bpy.context.scene.frame_set(1 + i)
+        joint_positions.append(np.array([bone.head[:] for bone in arm.pose.bones]))
         points = evaluated_positions(parts)
         pelvis = .5 * (head(legs[1], 0) + head(legs[-1], 0))
         for side, leg in legs.items():
@@ -100,6 +102,7 @@ def measure(case):
                 centroid=float((band[:, 2].mean() - pelvis[2]) / L),
                 heel=float((heel[2] - pelvis[2]) / L), toe=float((toe[2] - pelvis[2]) / L),
                 pitch_height=float((toe[1] - heel[1]) / L), floor=float(bottom / L),
+                extension=float(np.linalg.norm(head(leg, -1) - head(leg, 0)) / L),
                 ankle=float((head(leg, -1)[2] - pelvis[2]) / L),
                 wrist=float((head(arms[side], -1)[2] - head(arms[side], 0)[2]) / arms[side]["length"])))
 
@@ -119,12 +122,20 @@ def measure(case):
             support_keys=len(loaded), support_keys_ahead=sum(s["centroid"] > 0 for s in loaded),
             max_registered_drift=drift, max_support_height=max(abs(s["floor"]) for s in loaded),
             swing_clearance=max(s["floor"] for s in samples if not s["support"]),
+            max_swing_extension=max(s["extension"] for s in samples if not s["support"]),
             wrist_range=[min(s["wrist"] for s in samples), max(s["wrist"] for s in samples)],
             wrist_ankle_correlation=float(np.corrcoef([s["wrist"] for s in samples], [s["ankle"] for s in samples])[0, 1]))
-    return dict(case=case, frames=len(schedule.frames) - 1, sides=sides)
+    # Apply the suite's no-pop check to the evaluated action, including its seam.
+    poses = np.asarray(joint_positions)
+    steps = np.linalg.norm(np.roll(poses, -1, axis=0) - poses, axis=2).max(axis=1)
+    neighbors = .5 * (np.roll(steps, 1) + np.roll(steps, -1))
+    moving = steps > .01 * max(rig["leg_len"], rig["body_len"], 2 * rig["body_h"])
+    worst = float((steps[moving] / np.maximum(1e-6, neighbors[moving])).max())
+    return dict(case=case, frames=len(schedule.frames) - 1, max_baked_step_ratio=worst, sides=sides)
 
 
 def validate(row):
+    assert row["max_baked_step_ratio"] <= 3., (row["case"], row["max_baked_step_ratio"])
     for side, metrics in row["sides"].items():
         start, mid, end = metrics["strike_mid_push_off"]
         label = (row["case"], side, metrics)
@@ -134,6 +145,8 @@ def validate(row):
         assert end["pitch_height"] < mid["pitch_height"] - .01, label
         if start["patch"] == "heel":
             assert start["pitch_height"] > mid["pitch_height"] + .01, label
+        if row["case"] == "ball-hip":
+            assert metrics["max_swing_extension"] < .995, (label, "unloaded knee reached lockout")
         assert metrics["max_support_height"] < .015 and metrics["max_registered_drift"] < .025, label
         assert metrics["swing_clearance"] > .06 and metrics["wrist_ankle_correlation"] < -.8, label
         assert metrics["wrist_range"][0] < -.1 and metrics["wrist_range"][1] > .1, label

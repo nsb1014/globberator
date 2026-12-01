@@ -2,6 +2,7 @@
   {
     "case": "standard",
     "frames": 25,
+    "max_baked_step_ratio": 1.7680341032711973,
     "sides": {
       "1": {
         "strike_mid_push_off": [
@@ -35,6 +36,7 @@
         "max_registered_drift": 0.005358462129013142,
         "max_support_height": 0.005957129578064529,
         "swing_clearance": 0.10038100505556413,
+        "max_swing_extension": 0.966192899448903,
         "wrist_range": [
           -0.28385166823363844,
           0.2771165970409199
@@ -73,6 +75,7 @@
         "max_registered_drift": 0.005359683381819598,
         "max_support_height": 0.005956958150124154,
         "swing_clearance": 0.09914255928682648,
+        "max_swing_extension": 0.9743774589661296,
         "wrist_range": [
           -0.28236026835773426,
           0.27562139460032453
@@ -84,6 +87,7 @@
   {
     "case": "short-legged",
     "frames": 19,
+    "max_baked_step_ratio": 1.8104710327959999,
     "sides": {
       "1": {
         "strike_mid_push_off": [
@@ -117,6 +121,7 @@
         "max_registered_drift": 6.681007952440328e-05,
         "max_support_height": 0.002172183319892054,
         "swing_clearance": 0.10322753743687475,
+        "max_swing_extension": 0.9760965987488124,
         "wrist_range": [
           -0.2838527087087413,
           0.27546138588465435
@@ -155,6 +160,7 @@
         "max_registered_drift": 6.593618275479734e-05,
         "max_support_height": 0.002123833390813089,
         "swing_clearance": 0.1027907438381955,
+        "max_swing_extension": 0.9825425460596451,
         "wrist_range": [
           -0.2812714526453998,
           0.2768654377060674
@@ -166,6 +172,7 @@
   {
     "case": "ball-hip",
     "frames": 27,
+    "max_baked_step_ratio": 2.1361373319077503,
     "sides": {
       "1": {
         "strike_mid_push_off": [
@@ -180,9 +187,9 @@
           {
             "phase": 0.4938271604938331,
             "patch": "sole",
-            "centroid": 0.002118025553300167,
-            "heel": -0.10774467709107138,
-            "toe": 0.057763613712404856,
+            "centroid": 0.0021180034931906847,
+            "heel": -0.10774469915118087,
+            "toe": 0.057763591652295374,
             "pitch_height": -0.0011872854932837
           },
           {
@@ -199,11 +206,12 @@
         "max_registered_drift": 0.005705248550367718,
         "max_support_height": 1.5516309325178345e-06,
         "swing_clearance": 0.1074103140666824,
+        "max_swing_extension": 0.9824515301138272,
         "wrist_range": [
           -0.28070444675082756,
           0.26545595487751916
         ],
-        "wrist_ankle_correlation": -0.9611356461423199
+        "wrist_ankle_correlation": -0.9607451463961973
       },
       "-1": {
         "strike_mid_push_off": [
@@ -236,12 +244,13 @@
         "support_keys_ahead": 8,
         "max_registered_drift": 0.005691470886511848,
         "max_support_height": 8.812786511841401e-07,
-        "swing_clearance": 0.10983541629231992,
+        "swing_clearance": 0.10983546997471562,
+        "max_swing_extension": 0.9853122747852175,
         "wrist_range": [
           -0.2792575884687068,
           0.2650219040160479
         ],
-        "wrist_ankle_correlation": -0.9619481855746831
+        "wrist_ankle_correlation": -0.961538317696857
       }
     }
   }

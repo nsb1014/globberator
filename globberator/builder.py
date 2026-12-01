@@ -350,6 +350,7 @@ class Builder:
         self.wing_guides = []
         self.details = []           # [(verts, faces, bone)]
         self.core = next((p for p in self.recipe["parts"] if catalog.get(p["part"]).attach == "core"), None)
+        self.rim_bone = None
         self.core_geometry = None
         if self.core:
             part = catalog.get(self.core["part"])
@@ -612,6 +613,13 @@ class Builder:
                     self.add_bone(f"{l['name']}_bend_{k}", bones[k], J[k], J[k + 1])
                     for k in range(1, len(bones) - 1)
                 ]
+
+        if self.core and self.core["part"] == "bell_radial":
+            center = self.core_origin(sp)
+            self.bell_radius = max(v.x for v in self.core_geometry[0]) * self.core["scale"]
+            pivot = center + RIGHT * (.50 * self.bell_radius)
+            self.rim_bone = self.add_bone("bell_rim", self.spine_bones[self.hub], pivot,
+                                          center + RIGHT * self.bell_radius)
 
     # -------------------------------------------------------- geometry
     def body_prim(self):
@@ -996,6 +1004,14 @@ class Builder:
                 jb = self.add_bone("%s_%s" % (l["name"], b["name"]), end_bone, piv, piv + M.to_3x3() @ Vector((0, 0.05, 0)))
                 bone_of[b["name"]] = jb
                 jaws.append({"bone": jb, "axis": list(b["axis"]), "angle": b["angle"], "role": hinge_role(part, b["name"])})
+            if part.id == "hand_basic" and l["role"] == "arm" and not l["tip_params"].get("knuckle_walk"):
+                for digit in ("thumb", "index", "middle", "ring", "little"):
+                    if digit not in ctx.pivots:
+                        continue
+                    pivot, tip = (M @ ctx.pivots[key] for key in (digit, digit + "_tip"))
+                    bone = self.add_bone(l["name"] + "_" + digit, end_bone, pivot, tip)
+                    axis = (0, 1, 0) if digit == "thumb" else (1, 0, 0)
+                    jaws.append({"bone": bone, "axis": axis, "angle": 40., "role": "digit"})
             for pn, piece in regions.items():
                 for slot, rv, rf in piece:
                     verts = [M @ v for v in rv]
@@ -1124,6 +1140,12 @@ class Builder:
         for limb, medial, anchors, chord, dorsal in self.wing_guides:
             wing_fold.install(arm, limb, self.names, medial, anchors, chord, dorsal)
         self.skin_weights(skin)
+        for limb in self.limbs:
+            digits = [j["bone"] for j in limb.get("jaws", ()) if j["role"] == "digit"]
+            if digits:
+                for obj in (skin, parts_ob):
+                    if obj is not None:
+                        self.weight_digits(obj, limb["bones"][-1], digits)
         for ob in (skin, parts_ob):
             if ob is None:
                 continue
@@ -1143,6 +1165,9 @@ class Builder:
             # Half-width and half-height of the trunk at each spine bone, so motion can keep limbs out of it.
             "spine_radii": [[w, h] for w, h in zip(self.spine.vw, self.spine.vh)],
         }
+        if self.core and self.core["part"] == "bell_radial":
+            rig["bell_center"] = list(self.core_origin(self.spine))
+            rig["bell_rim"] = self.rim_bone
         if rc.get("gait") == "humanoid":
             rig["gait"] = "humanoid"
         if "locomotion" in rc:
@@ -1158,6 +1183,37 @@ class Builder:
         arm[file_format.ARMATURE_RIG] = json.dumps(rig)
         arm[file_format.ARMATURE_REPORT] = json.dumps(report)
         return {"armature": arm, "skin": skin, "parts": parts_ob, "rig": rig, "report": report, "recipe": rc}
+
+    def weight_digits(self, obj, palm, digits):
+        """Transfer the palm's existing influence along the fitted digit axes."""
+        owner = obj.vertex_groups.get(self.names[palm])
+        if owner is None:
+            return
+        axes = []
+        for bone in digits:
+            start = kit.to_blender(self.rest[bone])
+            span = kit.to_blender(self.tails[bone]) - start
+            axes.append((bone, start, span))
+        groups = {}
+        for vertex in obj.data.vertices:
+            weight = next((w.weight for w in vertex.groups if w.group == owner.index), 0.)
+            if not weight:
+                continue
+            nearest = None
+            for bone, start, span in axes:
+                delta = vertex.co - start
+                t = delta.dot(span) / span.length_squared
+                distance = (delta - span * min(1., max(0., t))).length_squared
+                if nearest is None or distance < nearest[0]:
+                    nearest = distance, bone, t
+            _, bone, t = nearest
+            share = min(1., max(0., t / .32))
+            if share:
+                if bone not in groups:
+                    name = self.names[bone]
+                    groups[bone] = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
+                groups[bone].add([vertex.index], weight * share, "REPLACE")
+                owner.add([vertex.index], weight * (1 - share), "REPLACE")
 
     def details_object(self, col, name):
         if not self.details:
@@ -1234,6 +1290,17 @@ class Builder:
             weights = self.humanoid_weights(P, edges)
         else:
             weights = self.projected_weights(P)
+        if self.rim_bone is not None:
+            # Restrict the response to trunk-weighted bell tissue on one side.
+            offset = (P - np.asarray(self.core_origin(self.spine))) / self.bell_radius
+            sector = self.weight_transition((offset[:, 0] - .45) / .48)
+            rim = np.zeros(len(P))
+            for bone in self.spine_bones:
+                if bone in weights:
+                    share = weights[bone] * sector
+                    weights[bone] -= share
+                    rim += share
+            weights[self.rim_bone] = rim
         total = np.maximum(sum(weights.values()), 1e-8)
         for b, arr in weights.items():
             values = np.round(arr / total, 3)

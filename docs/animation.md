@@ -142,3 +142,20 @@ python3 pf.py animations bake CREATURE.blend --review REVIEW.json --entry hoofed
 - **Statuses:** `ready` entries have a native clip the rig supports. `reference_only` entries are pose guides for authoring new clips. `incompatible` and `unavailable` entries explain what is missing.
 - **Bake report:** the bake writes a new GLB and a report with contact and deformation findings. If a finding needs review, the export is held until you rerun with `--accept-review`.
 - **Open runtime gaps:** listed in the [checklist](../animation_library/CHECKLIST.md).
+
+## Application coverage
+
+`pf.py animations list` includes the rig's native clips even when no study deck matches its anatomy. An eight-legged rig can use its procedural gait directly. The hexapod tripod study still requires six legs.
+
+| Application | Runtime behavior and limits |
+| --- | --- |
+| Braking and landing | `walk_halt` starts in stride and decelerates through the existing foot planner. `landing` starts at contact and absorbs the load on planted legs. |
+| Hands and carrying | Suitable rigs can reach, grasp and bite across constructions. Rebuilding a basic hand adds independent thumb and finger influences for the fitted digit count. A hand fitted for knuckle support keeps its authored contact surface. |
+| Climbing | `regrip` holds one wrist anchor while its partner opens, lifts and closes. It requires a pair of grasping arms. Wall traversal and reacquiring a wall after a fall require additional contact planning. |
+| Feeding | An upright arm and articulated mouth enable `hand_feed`. Grounded rigs with jaws can `peck`. Water profiles with a moving mouth can `suction_feed`. |
+| Flight | `takeoff` loads the legs before transitioning into flight. A four-legged rig with a multi-anchor gliding membrane and a flight profile can glide with its limbs spread. |
+| Swimming | Paired paddles trim the bank during a turn. Surface fin and gill hinges also move relative to their mounts. |
+| Axial and radial motion | Long, segmented legless crawl rigs can coil and release. A rebuilt radial bell can pulse about its fitted center or retract one rim sector while the opposite side holds still. |
+| Sensing, display and reaction | A grounded rig can scan or startle while its feet hold position. The cervical rib hood supports a local display that returns to the fitted width. |
+
+Run the application checks with `blender -b -t 4 --python-exit-code 1 -P tests/blender/application_motion.py`. They build fixtures from the shipped library, bake individual clips and sample the reimported GLB. Each result records the study's eligibility separately from the clip exercised.

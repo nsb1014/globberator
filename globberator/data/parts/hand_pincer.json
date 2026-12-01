@@ -97,7 +97,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/tips.py:194 (hand_pincer)",
+  "source": "globberator/parts/tips.py:204 (hand_pincer)",
   "limits": [
     "The prongs are thin and taper to points; they are small against a large base.",
     "The renders show two prongs only; no teeth or serrations are visible on them."

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import bpy
 
 from . import baker, deformation, export, file_format
-from .animator import GROUND_CLIPS, MOTION_CAPABILITIES, Animator
+from .animator import GROUND_CLIPS, IDLE_LOOP, MOTION_CAPABILITIES, Animator, _paddles
 from .character import _verify_glb
 
 
@@ -58,6 +58,8 @@ def find_archetypes(rig, recipe):
     elif len(legs) == 6:
         decks.add("hexapod")
 
+    if "multianchor_glide_membrane" in names:
+        decks.add("glider")
     if wings:
         decks.add("glider")
         if any("bat_" in family for family in families) or "bat_tail_membrane" in names:
@@ -97,6 +99,14 @@ def assess(entry, animator, archetypes):
     elif entry["id"] == "hoofed_quadruped.gallop" and "hoofed_gallop" not in MOTION_CAPABILITIES:
         status = "unavailable"
         reason = "The runtime does not implement hoofed gallop"
+    elif clip == "crawl" and animator.rig.get("locomotion") != "crawl":
+        status = "incompatible"
+        reason = "Set the recipe locomotion profile to crawl and rebuild to enable this clip"
+    elif entry["id"] == "cetacean.flipper_bank_left" and not (
+            any(p["cap"] == "paddle" for p in animator.rig["parts"])
+            or any(_paddles(limb) for limb in animator.rig["limbs"])):
+        status = "incompatible"
+        reason = "Flipper banking requires a paddle part or limb"
     elif clip not in animator.clips or (clip in ("walk", "run", "hop") and not animator.legs):
         status = "incompatible"
         reason = f"The completed rig cannot perform the {clip!r} clip"
@@ -122,7 +132,7 @@ def list_entries(result, catalog, archetype=None):
     displayed = [archetype] if archetype else archetypes
     entries = [assess(entry, animator, archetypes) for entry in catalog
                if entry["archetype"] in displayed]
-    result = {"archetypes": archetypes, "entries": entries}
+    result = {"archetypes": archetypes, "native_clips": list(animator.clips), "entries": entries}
     if not displayed:
         result["message"] = ("No body plan matched this rig's anatomy. "
                              "Use --type TYPE to inspect a deck and see compatibility reasons.")
@@ -131,13 +141,21 @@ def list_entries(result, catalog, archetype=None):
 
 def _contact_check(rig, clip, length):
     an = Animator(rig)
-    if clip not in GROUND_CLIPS or not an.legs:
-        return {"status": "not_applicable", "method": "stance-foot targets for recurring ground gaits"}
+    planted_actions = ("walk_halt", "landing", "startle", "peck", "scan", "hand_feed")
+    if clip not in (*GROUND_CLIPS, *planted_actions) or not an.legs:
+        return {"status": "not_applicable", "method": "stance-foot targets for supported ground clips"}
+    if clip == "walk_halt":
+        an.play("walk")
+        an.advance_to(2 * an.cycle_length())
+    elif clip in planted_actions:
+        an.play("idle")
+        an.advance_to(IDLE_LOOP)
     an.play(clip)
     samples = max(8, round(length * baker.FPS))
     dt = length / samples
-    for _ in range(samples * 3):
-        an.step(dt)
+    if clip in GROUND_CLIPS:
+        for _ in range(samples * 3):
+            an.step(dt)
     stance = 0
     drift = 0.0
     for _ in range(samples):

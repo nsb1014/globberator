@@ -68,6 +68,27 @@ def underside_contacts(pts):
     return {"heel": heel.copy(), "sole": Vector((sole.x, low, sole.z)), "toe": toe.copy()}
 
 
+def walking_sole_z(points, frame, scale, leg_length):
+    """Fore-aft center of the fitted foot material within 0.2% of leg length of the floor."""
+    fitted = np.asarray(points) @ np.asarray(frame).T * scale
+    band = fitted[fitted[:, 1] <= fitted[:, 1].min() + .002 * leg_length]
+    return float(band[:, 2].mean())
+
+
+def pad_roll_surface(points, frame, scale):
+    """Fitted surface vertices supporting a toe pad as its pitch changes.
+
+    Store only vertices that can meet the floor over the digitigrade strike,
+    roll and recovery range. Reflection keeps the same support heights.
+    """
+    xyz = np.asarray(points)
+    support = set()
+    for angle in range(-24, 25, 2):
+        posed = frame @ Matrix.Rotation(math.radians(angle), 3, 'X')
+        support.add(int(np.argmin(xyz @ np.asarray(posed[1]))))
+    return [list(frame @ points[i] * scale) for i in sorted(support)]
+
+
 def part_ground_contacts(part, params, basis=None, *, seated=False):
     pts = part_points(part, params, seated=seated)
     if basis is not None:
@@ -450,13 +471,19 @@ class Builder:
                 base["motion_cap"] = part.mount["motion_cap"]
             foot = None
             if part is not None and kind == "foot":
-                contacts = underside_contacts(part_points(part, l["tip_params"], seated=True))
+                points = part_points(part, l["tip_params"], seated=True)
+                contacts = underside_contacts(points)
+                # The sole's lowest material band can sit ahead of the generic
+                # IK contact point, especially on short legs with wide boots.
+                base["walk_sole_z"] = walking_sole_z(points, socket_frame, tip_scale, length)
                 foot = {k: socket_frame @ v * tip_scale for k, v in contacts.items()}
             elif part is None and family and family.cap == "foot":
                 end = joints[-1] - hip
                 pts = [rotation @ v * scale - end for v in part_points(family, l["params"])]
                 foot = underside_contacts(pts)
             base.update(limb_motion(family, part, len(joints) - 2, scale, l.get("bend_limits"), foot))
+            if foot and part and base.get("stance") == "digitigrade":
+                base["pad_roll_surface"] = pad_roll_surface(points, socket_frame, tip_scale)
             if knuckles:
                 base["stance"] = "knuckle"
                 base["knuckle_local"] = list(level.transposed() @ sole)
@@ -494,6 +521,8 @@ class Builder:
                 m["mirrored"] = True
                 m["side"] = -base["side"]
                 m["sole_local"] = Vector((-sole.x, sole.y, sole.z))
+                if "pad_roll_surface" in m:
+                    m["pad_roll_surface"] = [[-x, y, z] for x, y, z in base["pad_roll_surface"]]
                 if "knuckle_local" in m:
                     m["knuckle_local"] = list(MIRROR.to_3x3() @ Vector(base["knuckle_local"]))
                 if "contacts" in m:

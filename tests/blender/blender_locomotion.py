@@ -7,11 +7,14 @@ import sys
 import tempfile
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from globberator import baker, builder, export, recipe
 from globberator.animator import Animator
+from tests import rigs
+from tests.phase_e_fit import evaluated_positions, tree, triangles
 
 
 def reset():
@@ -108,6 +111,77 @@ def same_pose(a, b):
                for x, y in zip(a.G, b.G))
 
 
+def check_wing_clearance(result, *, half_frames=False):
+    """Track exposed material on each skinned wing outside its neutral shoulder seat."""
+    rig, arm, parts, skin = (result[k] for k in ("rig", "armature", "parts", "skin"))
+    arm.animation_data.action = None
+    for track in arm.animation_data.nla_tracks:
+        track.mute = True
+    arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    surfaces = triangles(skin.data)
+    rest = evaluated_positions(parts)
+    host = tree(evaluated_positions(skin), surfaces)
+    owner = np.array([parts.vertex_groups[max(v.groups, key=lambda g: g.weight).group].name
+                      for v in parts.data.vertices])
+
+    def signed_gap(tree, point):
+        nearest, normal, _, distance = tree.find_nearest(Vector(point))
+        return distance if normal.dot(Vector(point) - nearest) >= 0 else -distance
+
+    regions, seats = {}, {}
+    wing_faces = triangles(parts.data)
+    for wing in (limb for limb in rig["limbs"] if limb["role"] == "wing"):
+        shoulder = arm.pose.bones[rig["names"][wing["bones"][0]]]
+        groups = {b.name for b in (shoulder, *shoulder.children_recursive)}
+        lateral = wing["side"] * (rest[:, 0] - shoulder.head.x)
+        owned = np.isin(owner, list(groups))
+        if wing.get("finger_guides"):
+            # The bat inner web is tethered along the flank. Its digit fan
+            # provides an independent flight control beyond that attachment.
+            owned = np.isin(owner, [rig["names"][i] for i in wing["finger_guides"]])
+        else:
+            seat = owned & (lateral <= wing["radii"][0])
+            seats[wing["name"]] = wing_faces[seat[wing_faces].all(axis=1)]
+        candidates = np.flatnonzero(owned & (lateral > wing["radii"][0]))
+        exposed = [i for i in candidates if signed_gap(host, rest[i]) > .01 * wing["length"]]
+        assert len(exposed) > 100, (wing["name"], len(exposed))
+        regions[wing["name"]] = exposed
+    assert len(regions) == 2
+    minima, counts = {}, {}
+    arm.data.pose_position = "POSE"
+    for clip in ("fly", "glide", "fly_to_glide", "glide_to_fly"):
+        track = arm.animation_data.nla_tracks[clip]
+        track.mute = False
+        strip = track.strips[0]
+        if half_frames:
+            frames = np.arange(strip.frame_start + .5, strip.frame_end, 1.)
+        else:
+            frames = np.linspace(strip.frame_start, strip.frame_end, 33)
+        closest = math.inf
+        for at in frames:
+            bpy.context.scene.frame_set(int(at), subframe=at % 1)
+            trunk = evaluated_positions(skin)
+            host = tree(trunk, surfaces)
+            lo, hi = trunk.min(axis=0), trunk.max(axis=0)
+            current = evaluated_positions(parts)
+            for name, indices in regions.items():
+                if name in seats:
+                    assert host.overlap(tree(current, seats[name])), (clip, at, name, "detached shoulder")
+                points = current[indices]
+                # A point farther from the bounds than the closest sample
+                # cannot improve that minimum. Keep all possible penetrations.
+                near = points[((lo - closest <= points) & (points <= hi + closest)).all(axis=1)]
+                gap = min((signed_gap(host, point) for point in near), default=math.inf)
+                assert gap > 0, (clip, at, name, "wing surface inside torso", gap)
+                closest = min(closest, gap)
+        track.mute = True
+        minima[clip], counts[clip] = round(closest, 7), len(frames)
+    family = next(limb["family"] for limb in rig["limbs"] if limb["role"] == "wing")
+    print(json.dumps({"wing": family, "playback": "GLB half-frames" if half_frames else "baked poses",
+                      "samples_per_clip": counts, "minimum_exposed_skin_clearance_m": minima}), flush=True)
+
+
 def check_transitions():
     reset()
     result = specimen("flight", wings=True, fins=True, metaball=True)
@@ -129,16 +203,28 @@ def check_transitions():
     travel = {}
     assert tuple(baker.bake_all(arm, travel=travel)) == anim.clips
     assert set(travel) == set(anim.clips) - {"idle"}
+    check_wing_clearance(result)
     with tempfile.TemporaryDirectory() as output:
         glb = export.export(result, str(Path(output) / "flight.glb"))
         data = Path(glb).read_bytes()
         size = struct.unpack_from("<I", data, 12)[0]
         assert {action["name"] for action in json.loads(data[20:20 + size])["animations"]} == set(anim.clips)
         reset()
+        bpy.context.scene.render.fps = baker.FPS
         bpy.ops.import_scene.gltf(filepath=glb)
         # Blender 4.5 names imported actions after the clip; earlier importers append "_<object>".
         names = {action.name for action in bpy.data.actions}
         assert all(clip in names or any(name.startswith(f"{clip}_") for name in names) for clip in anim.clips)
+        imported = next(obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE")
+        meshes = baker.skinned_meshes(imported)
+        check_wing_clearance({"rig": rig, "armature": imported,
+                              "parts": next(obj for obj in meshes if "_parts" in obj.name),
+                              "skin": next(obj for obj in meshes if "_skin" in obj.name)}, half_frames=True)
+
+    reset()
+    bat = builder.build(rigs.metaball_flyer(), "preview")
+    baker.bake_all(bat["armature"], ["fly", "glide", "fly_to_glide", "glide_to_fly"])
+    check_wing_clearance(bat)
 
     reset()
     result = specimen("axial_lateral", tail=True, metaball=True)

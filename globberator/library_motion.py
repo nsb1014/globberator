@@ -181,12 +181,13 @@ def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False):
     arm.data.pose_position = "POSE"
     travel = {}
     durations = baker.bake_all(arm, clips=native_clips, travel=travel)
+    rig = baker.fitted_rig_of(arm)
     metrics = deformation.inspect_clips(arm, list(arm.animation_data.nla_tracks))
     flagged = set(deformation.flagged_clips(metrics))
     checks = {}
     for clip in native_clips:
         checks[clip] = {
-            "contacts": _contact_check(result["rig"], clip, durations[clip]),
+            "contacts": _contact_check(rig, clip, durations[clip]),
             "deformation": {"status": "unavailable" if clip not in metrics else
                             "review" if clip in flagged else "pass",
                             **metrics.get(clip, {})},

@@ -5,13 +5,13 @@ import math
 
 import bpy
 
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from .animator import (
     ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS, TURNS,
     C4i, Animator, available_clips, write_pose,
 )
-from . import file_format, leg_pose
+from . import builder, catalog, file_format, leg_pose
 
 FPS = 30
 CLIPS = list(LEGACY_CLIPS)
@@ -20,6 +20,32 @@ SMOOTH_LOOPS = (*FREE_LOOPS, "crawl")
 
 def rig_of(arm):
     return json.loads(arm[file_format.ARMATURE_RIG])
+
+
+def fitted_rig_of(arm):
+    rig = rig_of(arm)
+    # Earlier baked assets already store their fitted tip socket and controls.
+    # Recover their walking footprint and toe-pad roll from that same surface.
+    surfaces = {}
+    for limb in rig["limbs"]:
+        recover_pad = limb.get("stance") == "digitigrade" and "pad_roll_surface" not in limb
+        recover_walk = "walk_sole_z" not in limb and "length" in limb
+        if not (recover_pad or recover_walk):
+            continue
+        if (limb.get("socket") or {}).get("kind") != "foot" or "tip_scale" not in limb:
+            continue
+        part = catalog.get(limb.get("tip"))
+        if part:
+            params = {**part.defaults(), **limb.get("tip_params", {})}
+            key = part.id, tuple(sorted(params.items()))
+            if key not in surfaces:
+                surfaces[key] = builder.part_points(part, params, seated=True)
+            frame = Matrix(limb["socket"]["frame"])
+            if recover_pad:
+                limb["pad_roll_surface"] = builder.pad_roll_surface(surfaces[key], frame, limb["tip_scale"])
+            if recover_walk:
+                limb["walk_sole_z"] = builder.walking_sole_z(surfaces[key], frame, limb["tip_scale"], limb["length"])
+    return rig
 
 
 def skinned_meshes(arm):
@@ -163,13 +189,13 @@ def _keyframe(arm, clip, poses):
 
 
 def bake(arm, clip, contacts=None, tracker=None):
-    rig = rig_of(arm)
+    rig = fitted_rig_of(arm)
     poses, length, loop, roots = _record(arm, rig, clip, contacts, tracker)
     act = _keyframe(arm, clip, poses)
     slot = getattr(arm.animation_data, "action_slot", None)
     if clip in FREE_CLIPS or clip == "crawl":
         _smooth_curves(act, slot, loop)
-    elif roots is not None:
+    elif roots is not None or (clip == "hop" and sum(limb["role"] == "leg" for limb in rig["limbs"]) == 1):
         # glTF samples gait poses at the bake rate and interpolates between keys.
         # Blender's default Bezier handles otherwise shift the skin between those samples.
         for curve in _action_curves(act, slot):
@@ -303,7 +329,7 @@ def bake_terrain(arm, clip, ground, seconds=4.0, name=None):
     The clip carries root motion, so the creature climbs and descends with the
     terrain in any engine. Returns the clip name, length and contact measurements.
     """
-    rig = rig_of(arm)
+    rig = fitted_rig_of(arm)
     an = Animator(rig, ground=ground)
     if clip not in GROUND_CLIPS or clip not in an.clips:
         raise ValueError(f"Terrain clips are walk, run or crawl on this rig; available: {', '.join(an.clips)}")
@@ -313,7 +339,7 @@ def bake_terrain(arm, clip, ground, seconds=4.0, name=None):
 
 def bake_turn(arm, name):
     """Bake a turn in place (turn_left_90, turn_right_180 ...) with its rotation as root motion."""
-    rig = rig_of(arm)
+    rig = fitted_rig_of(arm)
     an = Animator(rig)
     if name not in TURNS or not an.can_play(name):
         raise ValueError(f"{name!r} needs legs and one of: {', '.join(TURNS)}")
@@ -325,7 +351,7 @@ def bake_turn(arm, name):
 
 def bake_path(arm, points, base="walk", ground=None, name=None):
     """Bake a one-shot walk (or run) that steers along recipe-space points (x, z), optionally over `ground`."""
-    rig = rig_of(arm)
+    rig = fitted_rig_of(arm)
     an = Animator(rig, ground=ground)
     an.follow_path(points, base)
     length = sum(((Vector((x1, 0, z1)) - Vector((x0, 0, z0))).length
@@ -344,7 +370,7 @@ def bake_reach(arm, target, limb=None, name="reach_target"):
     Returns the arm used, the closest distance its tip came to the target and
     whether the target is within the arm's length from the shoulder.
     """
-    rig = rig_of(arm)
+    rig = fitted_rig_of(arm)
     an = Animator(rig)
     an.play("idle")
     an.advance_to(IDLE_LOOP)

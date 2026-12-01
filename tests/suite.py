@@ -350,6 +350,73 @@ def test_animation(t):
         t.check(ok, "%s plays all actions" % key)
 
 
+def test_single_leg_hop(t):
+    """Find toe-off and touchdown on the baked sole before measuring the posed knee."""
+    from globberator import baker
+    from tests.phase_e_fit import evaluated_positions
+    from tests.phase_f_bipeds import owner_indices
+
+    reset()
+    result = builder.build(test_rigs.hopper(), "preview")
+    arm, rig = result["armature"], result["rig"]
+    leg = rig["limbs"][0]
+    hoof = owner_indices(result, leg, -1)
+    bones = [arm.pose.bones[rig["names"][i]] for i in leg["bones"]]
+    baker.bake_all(arm, ["hop"])
+    track = arm.animation_data.nla_tracks["hop"]
+    track.mute = False
+    strip = track.strips[0]
+    samples = []
+    for k in range(2 * round(strip.frame_end - strip.frame_start) + 1):
+        frame = strip.frame_start + .5 * k
+        bpy.context.scene.frame_set(int(frame), subframe=frame % 1)
+        hip, knee, ankle = [b.head.copy() for b in bones]
+        low = evaluated_positions(result["parts"])[hoof, 1].min() / leg["length"]
+        flex = math.degrees((knee - hip).angle(ankle - knee))
+        samples.append((low, flex, (ankle - hip).length / leg["length"]))
+    airborne = [i for i, (low, _, _) in enumerate(samples) if low > .01]
+    t.check(bool(airborne), "hopper's baked sole lifts clear of the ground")
+    if not airborne:
+        return
+    launch, landing = airborne[0] - 1, airborne[-1] + 1
+    t.check(launch >= 0 and landing < len(samples), "hopper starts and ends on the ground")
+    if launch < 0 or landing == len(samples):
+        return
+    apex = max(airborne, key=lambda i: samples[i][0])
+    t.check(samples[launch][2] > .95 and samples[launch][1] < 35,
+            "hopper extends its knee before the sole leaves the ground")
+    t.check(samples[apex][1] > samples[launch][1] + 25 and samples[apex][0] > .25,
+            "hopper folds the airborne knee clear of the ground at the apex")
+    t.check(samples[landing][1] < 40 and max(s[1] for s in samples[landing:]) > samples[landing][1] + 25,
+            "hopper reaches for contact and then absorbs the landing through the planted knee")
+    t.check(max(s[1] for s in samples[:launch]) > samples[0][1] + 15,
+            "hopper compresses its planted support leg before pushing off")
+    t.check(min(s[0] for s in samples) > -.005 and abs(samples[-1][1] - samples[0][1]) < 1,
+            "hopper stays above the floor and recovers its original standing posture")
+
+    # Hop is also a live action over a walking cycle. Enter and exit at the
+    # underlying gait pose, retaining travel and gait phase while the action plays.
+    walking, overlay = Animator(rig), Animator(rig)
+    for runner in (walking, overlay):
+        runner.play("walk")
+        runner.advance_to(.37)
+    overlay.play("hop")
+    overlay.pose()
+    entry = max((a.o - b.o).length for a, b in zip(walking.G, overlay.G))
+    for _ in range(90):
+        walking.step(1 / 60)
+        overlay.step(1 / 60)
+    # The action can provoke an early step. Compare the terminal overlay to
+    # the same adapted footprints with the action removed.
+    last = [bone.o.copy() for bone in overlay.G]
+    overlay.action = ""
+    overlay.pose()
+    exit_delta = max((position - bone.o).length for position, bone in zip(last, overlay.G))
+    t.check(entry < 1e-5 and exit_delta < 1e-5 and abs(overlay.gait_clock - walking.gait_clock) < 1e-5
+            and (overlay.world.o - walking.world.o).length < 1e-5,
+            "hopper hop overlay enters and rejoins the walking pose without resetting travel")
+
+
 def islands(ob):
     """Sizes of connected vertex islands, largest first."""
     return [len(vertices) for vertices in vertex_islands(ob)]
@@ -1733,6 +1800,7 @@ def run(fast=False):
     test_solid_assembly(t)
     test_parts(t, fast)
     test_animation(t)
+    test_single_leg_hop(t)
     test_build_and_export(t)
     test_library_catalog_original(t)
     test_library_motion(t)
@@ -1753,10 +1821,15 @@ def run(fast=False):
     from tests import bat_membrane, limb_anatomy
     limb_anatomy.check(t)
     bat_membrane.check(t)
-    from tests import phase_f_bipeds, phase_f_knuckle, phase_f_parts
+    from tests import phase_f_bipeds, phase_f_knuckle, phase_f_many_legs, phase_f_parts
+    from tests import phase_f_paw_contact, phase_f_transitions, phase_f_walk
     phase_f_parts.check(t)
     phase_f_bipeds.check(t)
+    phase_f_many_legs.check(t)
+    phase_f_walk.check(t)
+    phase_f_transitions.check(t)
     phase_f_knuckle.check(t)
+    phase_f_paw_contact.check(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

@@ -285,9 +285,11 @@ class Animator:
         self.speed = self.turn = self.target_speed = self.target_turn = 0.0
         self.clip, self.action, self.action_t = "idle", "", 0.0
         self.look_point = None
+        self.hop_from_plant = False
         self.legs, self.arms, self.apps = [], [], []
         self.leg_len = max(rig["leg_len"], 0.05)
         self.gait_clock, self.gait_freq, self.duty, self.profile = 0.0, 1.0, 0.6, "walk"
+        self.run_progress = 0.0
         self.slither_phase = self.bob_vel = self.prev_bob = 0.0
         self.air_height = None
         for l in rig["limbs"]:
@@ -297,9 +299,20 @@ class Animator:
                   "u": l["u"], "sole_local": Vector(l["sole_local"]), "plant": Vector(), "swinging": False, "swing_t": 0.0,
                   "swing_dur": 0.3, "lift": Vector(), "phase": 0.0, "prev_phase": 0.0, "offset": 0.0, "foot": Vector(), "lift_h": 0.1,
                   "tip_frame": Matrix(l.get("tip_frame", [[1, 0, 0], [0, 1, 0], [0, 0, 1]])), "jaws": l.get("jaws", [])}
+            if l.get("pad_roll_surface"):
+                st["pad_roll_surface"] = [Vector(p) for p in l["pad_roll_surface"]]
             if "knuckle_local" in l:
                 st["knuckle_local"] = Vector(l["knuckle_local"])
                 st["knuckle_level"] = st["tip_frame"].col[2].rotation_difference(-UPV).to_matrix()
+            if l.get("family") == "wing_feathered":
+                # Open the fitted aft-swept humerus to broadside. The mount
+                # elevation and apparent radius of the shoulder set how far its
+                # underside can dip before the feathers sweep into the torso.
+                upper = J[1] - J[0]
+                st["flight_sweep"] = clamp(math.atan2(-upper.z, st["side"] * upper.x), 0., math.radians(45))
+                _, normal = self._trunk_gap(self._trunk(False), J[0])
+                flank = math.asin(clamp(normal.y, -1., 1.)) if normal else 0.
+                st["flight_lift"] = clamp(flank, 0., math.atan2(l["radii"][0], upper.length))
             st["bend_ref"] = self._bend_references(J, l)
             st["reach"] = self._straightest_reach(J, l, st["bend_ref"])
             if l.get("contacts"):
@@ -491,7 +504,7 @@ class Animator:
         self.step_boost = 1.0
         sweep = min((2 * math.hypot((st["rest_j"][-1] - st["rest_j"][0]).x, (st["rest_j"][-1] - st["rest_j"][0]).z)
                      * math.sin(math.radians(30)) for st in self.legs
-                     if leg_pose.sprawls(st["rest_j"], st["side"], st["length"], SPRAWL_LIMIT)), default=None)
+                     if leg_pose.sprawls(st["rest_j"], st["side"], st["length"], SPRAWL_LIMIT)), default=math.inf)
         for leg in self.legs:
             if "knuckle_level" in leg and len(leg["lengths"]) == 2:
                 root = leg["rest_j"][0]
@@ -499,41 +512,94 @@ class Animator:
                 ends = [self._knuckle_wrist_z(leg, height, angle) for angle in (-KNUCKLE_WRIST_TRAVEL, KNUCKLE_WRIST_TRAVEL)]
                 # Leave the same 10% reach reserve as _stride_cap for torso motion.
                 travel = max(.02 * L, .9 * abs(ends[1] - ends[0]))
-                sweep = travel if sweep is None else min(sweep, travel)
-        if sweep is not None and sweep < min(.6 * L, cap):
+                sweep = min(sweep, travel)
+        stride = min(.6 * L, cap, sweep)
+        point_cap = self._fit_point_footprints(stride, cap)
+        sweep = min(sweep, point_cap)
+        if sweep < min(.6 * L, cap):
             self.step_boost = min(min(.6 * L, cap) / sweep, 1.6)
             cap = sweep
-        self.walk_speed = min(.6 * L, cap) * self._freq("walk") / self._duty("walk")
-        run_cap = cap
+        cap = min(cap, point_cap)
+        strides = {"walk": min(.6 * L, cap), "run": min(.95 * L, cap)}
         if self.humanoid:
             for leg in self.legs:
                 if "knuckle_level" in leg:
                     continue
-                # Travel is symmetric about the loaded sole, but ankle reach
-                # differs at heel strike and toe-off on a long fitted foot.
-                leg["run_stance_ankles"] = list(self._run_stance_ankles(leg))
+                # Place the fitted sole below the hip. A long foot gives its
+                # ankle different reach at heel strike and toe-off.
+                leg["stance_ankles"] = {}
                 reach = .985 * leg["reach"]
-                for travel_fraction, ankle in leg["run_stance_ankles"]:
-                    if abs(travel_fraction) < 1e-6:
+                for profile in strides:
+                    if profile == "walk" and "walk_sole_z" not in leg["l"]:
+                        # Unmeasured custom feet retain their authored walk neutral.
                         continue
-                    # Allow the same pelvis adjustment that the runtime can
-                    # actually apply; _standing_clearance chooses the least drop.
-                    dy = min(0., ankle.y + MAX_PELVIS_DROP * L)
-                    room = math.sqrt(max(0., reach ** 2 - ankle.x ** 2 - dy ** 2))
-                    half = (room - math.copysign(1., travel_fraction) * ankle.z) / abs(travel_fraction)
-                    run_cap = min(run_cap, 2 * max(half, .02 * L))
-        self.run_speed = min(.95 * L, run_cap) * self._freq("run") / self._duty("run")
+                    samples = list(self._stance_ankles(leg, profile))
+                    leg["stance_ankles"][profile] = samples
+                    for fraction, ankle in samples:
+                        if abs(fraction) < 1e-6:
+                            continue
+                        dy = min(0., ankle.y + MAX_PELVIS_DROP * L)
+                        room = math.sqrt(max(0., reach ** 2 - ankle.x ** 2 - dy ** 2))
+                        half = (room - math.copysign(1., fraction) * ankle.z) / abs(fraction)
+                        strides[profile] = min(strides[profile], 2 * max(half, .02 * L))
+        self.walk_speed = strides["walk"] * self._freq("walk") / self._duty("walk")
+        self.run_speed = strides["run"] * self._freq("run") / self._duty("run")
 
-    def _run_stance_ankles(self, leg):
+    def _stance_ankles(self, leg, profile):
         """Ankle relative to the hip for a centered footprint, before stride travel."""
         root, end = leg["rest_j"][0], leg["rest_j"][-1]
         sole = leg["sole_local"]
-        contact = Vector((end.x + sole.x - root.x, -root.y, 0.))
+        center = leg["l"].get("walk_sole_z", sole.z) if profile == "walk" else sole.z
+        contact = Vector((end.x + sole.x - root.x, -root.y, sole.z - center))
         for k in range(17):
             t = k / 16
-            pitch, pivot = self._foot_roll(leg, run_stance=t)
+            pitch, pivot = self._foot_roll(leg, stance_phase=t, profile=profile)
             basis = self._foot_basis(leg, pitch)
             yield 1 - 2 * t, contact - sole + pivot - basis @ pivot
+
+    def _fit_point_footprints(self, stride, reach_cap):
+        """Spread crowded tarsal footprints along the body while their mounts remain reachable."""
+        tracks = {}
+        for leg in self.legs:
+            if leg["l"].get("stance") != "point" or not leg["side"]:
+                continue
+            joints = leg["rest_j"]
+            ankle = joints[-1]
+            points = [joints[-2], ankle, ankle + leg["sole_local"]]
+            points.extend(ankle + offset for offset in leg.get("contacts", {}).values())
+            radius = max((leg["l"].get("radii") or ())[-2:], default=0.)
+            # The walking ankle centers under its mount fore and aft. Keep the
+            # whole terminal link and claw clear when both strides approach.
+            shift = joints[0].z - ankle.z
+            bounds = (min(p.x for p in points) - radius, max(p.x for p in points) + radius,
+                      min(p.z for p in points) + shift - radius, max(p.z for p in points) + shift + radius)
+            tracks.setdefault(leg["side"], []).append((joints[0].z, bounds, leg))
+        cap = math.inf
+        for track in tracks.values():
+            ordered = sorted(track, key=lambda row: row[0])
+            gaps = []
+            for i, (_, rear, _) in enumerate(ordered):
+                for j in range(i + 1, len(ordered)):
+                    front = ordered[j][1]
+                    if rear[0] <= front[1] and front[0] <= rear[1]:
+                        gaps.append((i, j, front[2] - rear[3]))
+            # Solve the required spacing from each end. Their average shares
+            # the extra room between the front and rear of each crowded row.
+            forward = [0.] * len(ordered)
+            backward = [0.] * len(ordered)
+            for i, j, gap in gaps:
+                forward[j] = max(forward[j], forward[i] + stride - gap)
+            for i, j, gap in reversed(gaps):
+                backward[i] = min(backward[i], backward[j] - stride + gap)
+            # Keep the mount inside the step and both endpoints inside the
+            # fitted reach budget. Shorten the stride only for residual crowding.
+            room = .5 * min(stride, max(0., reach_cap - stride))
+            shifts = [clamp((a + b) * .5, -room, room) for a, b in zip(forward, backward)]
+            for (_, _, leg), shift in zip(ordered, shifts):
+                leg["footprint_shift"] = shift
+            for i, j, gap in gaps:
+                cap = min(cap, max(.02 * self.leg_len, gap + shifts[j] - shifts[i]))
+        return cap
 
     def _stride_cap(self):
         half = float("inf")
@@ -561,11 +627,10 @@ class Animator:
             reach = (.985 if self.humanoid else .94) * leg["reach"]
             vertical = math.sqrt(max(0.0, reach * reach - horizontal * horizontal))
             drop = max(drop, hip.y + leg["sole_local"].y - vertical)
-            if profile == "run":
-                for travel_fraction, ankle in leg.get("run_stance_ankles", ()):
-                    fore_aft = ankle.z + travel_fraction * half_stride
-                    vertical = math.sqrt(max(0., reach ** 2 - ankle.x ** 2 - fore_aft ** 2))
-                    drop = max(drop, -ankle.y - vertical)
+            for travel_fraction, ankle in leg.get("stance_ankles", {}).get(profile, ()):
+                fore_aft = ankle.z + travel_fraction * half_stride
+                vertical = math.sqrt(max(0., reach ** 2 - ankle.x ** 2 - fore_aft ** 2))
+                drop = max(drop, -ankle.y - vertical)
         return min(drop, MAX_PELVIS_DROP * self.leg_len)
 
     def _duty(self, p):
@@ -684,19 +749,26 @@ class Animator:
             self.variant = name
             self.turn_goal, self.turned = spec["turn"], 0.0
             return True
+        # Re-selecting a course or changing gait along it carries the current
+        # stride. A fresh directional clip still starts at its steady speed.
+        same_course = self.moving() and self.variant.partition("_")[2] == name.partition("_")[2]
         self.play(spec["base"])
         self.variant = name
         if "direction" in spec:
             self.move_dir = spec["direction"].copy()
             upright = self.humanoid or len(self.legs) <= 2
-            speed = self.speed * direction_scale(self.move_dir, spec["base"], upright)
-            limit = self._sideways_speed_limit()
+            speed = self.target_speed * direction_scale(self.move_dir, spec["base"], upright)
+            limit = self._sideways_speed_limit(self._duty(spec["base"]))
             if limit and abs(self.move_dir.x) > 1e-6:
                 speed = min(speed, limit / abs(self.move_dir.x))
-            self.target_speed = self.speed = speed
-            self._prime()
+            self.target_speed = speed
+            if not same_course:
+                self.speed = speed
+                self._prime()
         if "curve" in spec:
-            self.target_turn = self.turn = spec["curve"]
+            self.target_turn = spec["curve"]
+            if not same_course:
+                self.turn = self.target_turn
         return True
 
     def follow_path(self, points, base="walk"):
@@ -709,7 +781,7 @@ class Animator:
         self.variant = base + "_path"
         self.path = [Vector((float(x), 0.0, float(z))) for x, z in points]
         self.path_index = 0
-        self.path_speed = self.speed
+        self.path_speed = self.target_speed
         self.path_done = False
 
     def _steer_path(self):
@@ -762,10 +834,21 @@ class Animator:
         if name in ACTIONS:
             if self.clip in FREE_CLIPS:
                 self.play("idle")
+            # A hop can also overlay a moving gait. Only the standing action
+            # starts from a fixed sole and can time its launch to that plant.
+            self.hop_from_plant = (name == "hop" and len(self.legs) == 1
+                                   and not self.moving() and not self.legs[0]["swinging"])
             self.action, self.action_t = name, 0.0
             return True
         was_free = self.clip in FREE_CLIPS
+        moving_change = (self.legs and self.clip in ("idle", "walk", "run")
+                         and self.profile in ("walk", "run") and name in ("walk", "run")
+                         and self.moving())
         self.clip = name
+        if moving_change:
+            self.profile = name
+            self.target_speed = self.run_speed if name == "run" else self.walk_speed
+            return True
         if name in FREE_CLIPS:
             self.action = ""
             self.motion_time = 0.0
@@ -799,7 +882,28 @@ class Animator:
             self.pose()
         return True
 
+    @property
+    def run_weight(self):
+        """Smooth walk/run mix; fractional only during a moving gait change."""
+        return smooth(self.run_progress)
+
+    def _transition_step(self, dt):
+        target = float(self.profile == "run")
+        if self.run_progress == target:
+            return
+        # Give each loaded leg at least half a walking stride to change gait,
+        # and carry the transition through the normal acceleration interval.
+        duration = max(.5 / self._freq("walk"), abs(self.run_speed - self.walk_speed) / (3 * max(self.walk_speed, .3)))
+        self.run_progress = move_toward(self.run_progress, target, dt / duration)
+        weight = self.run_weight
+        self.duty = (1 - weight) * self._duty("walk") + weight * self._duty("run")
+        for st in self.legs:
+            walk, run = st["walk_offset"], st["run_offset"]
+            delta = (run - walk + .5) % 1.0 - .5
+            st["offset"] = (walk + weight * delta) % 1.0
+
     def _apply_profile(self):
+        self.run_progress = float(self.profile == "run")
         self.duty = self._duty(self.profile)
         profile = "walk" if self.profile == "crawl" else self.profile
         for st in self.legs:
@@ -817,6 +921,14 @@ class Animator:
         hips = [st["rest_j"][0].y - (st["rest_j"][-1] + st["sole_local"]).y for st in self.legs]
         return min(lift, .35 * min(hips)) if hips else lift
 
+    def _gait_reference(self):
+        """Nominal cadence and speed for the current walk/run mixture."""
+        if self.profile == "crawl":
+            return self._freq("crawl"), CRAWL_SPEED_FACTOR * self.walk_speed
+        weight = self.run_weight
+        cadence = (1 - weight) * self._freq("walk") + weight * self._freq("run")
+        return cadence, (1 - weight) * self.walk_speed + weight * self.run_speed
+
     def _step_freq(self):
         """Stepping rate for the current travel and turn.
 
@@ -824,10 +936,7 @@ class Animator:
         swing the feet across the body, so they count triple: steps get shorter and
         quicker, the way animals sidestep, and feet stay on their own side.
         """
-        f = self._freq(self.profile)
-        ref = self.run_speed if self.profile == "run" else self.walk_speed
-        if self.profile == "crawl":
-            ref *= CRAWL_SPEED_FACTOR
+        f, ref = self._gait_reference()
         across = abs(self.speed * self.move_dir.x)
         along = abs(self.speed * self.move_dir.z)
         turning = abs(self.turn) * .5 * self.rig["body_len"]
@@ -860,12 +969,9 @@ class Animator:
         The step rate eases, so a turn only quickens as fast as the steps do; the planted
         feet then never sweep further across the stance than at a steady turn.
         """
-        f = self._freq(self.profile)
+        f, ref = self._gait_reference()
         if freq >= SIDESTEP_CAP * f - 1e-9:
             return float("inf")
-        ref = self.run_speed if self.profile == "run" else self.walk_speed
-        if self.profile == "crawl":
-            ref *= CRAWL_SPEED_FACTOR
         turning = freq * ref / (f * SIDESTEP)
         width = self._stance_half_width()
         if width:
@@ -878,12 +984,13 @@ class Animator:
         width = min(widths, default=0.0)
         return width if width > .02 * self.leg_len else None
 
-    def _sideways_speed_limit(self):
+    def _sideways_speed_limit(self, duty=None):
         """Sideways speed at which the quickest steps still fit inside the stance."""
         width = self._stance_half_width()
         if not width:
             return None
-        return 2 * STANCE_SHARE * width * SIDESTEP_CAP * self._freq(self.profile) / max(self.duty, 1e-6)
+        duty = self.duty if duty is None else duty
+        return 2 * STANCE_SHARE * width * SIDESTEP_CAP * self._freq(self.profile) / max(duty, 1e-6)
 
     def _prime(self):
         """Start a gait in its steady state, as if already walking."""
@@ -917,8 +1024,10 @@ class Animator:
         self.target_turn = turn_rate
         want = "run" if running and forward > 0.5 else "walk"
         if want != self.profile:
+            moving_change = self.legs and self.moving() and self.profile in ("walk", "run")
             self.profile = want
-            self._apply_profile()
+            if not moving_change:
+                self._apply_profile()
 
     def advance_to(self, t, dt=1.0 / 30.0):
         while self.time < t - 1e-6:
@@ -1036,16 +1145,24 @@ class Animator:
         if not self.legs:
             self.slither_phase += self._slither_rate() * dt
             return
+        previous_duty = self.duty
+        self._transition_step(dt)
         self._ease_step_rate(dt)
         mv = self.moving()
         if mv:
             self.gait_clock += self.gait_freq * dt
         duty = self.duty
+        changing = mv and previous_duty != duty
         for st in self.legs:
             ph = (self.gait_clock + st["offset"]) % 1.0
             prev = st["prev_phase"]
             st["phase"] = st["prev_phase"] = ph
-            crossed = (prev < duty <= ph) or (ph < prev and (prev < duty or ph >= duty))
+            if changing and st["swinging"] and prev >= previous_duty:
+                # An airborne foot keeps its lift point and progress. Retime the
+                # distance remaining in its swing to the approaching phase wrap.
+                remaining = max(1e-6, 1.0 - st["swing_t"])
+                st["swing_dur"] = (1.0 - prev) / (self.gait_freq * remaining)
+            crossed = (prev < previous_duty and ph >= duty) or (ph < prev and (prev < previous_duty or ph >= duty))
             if not st["swinging"]:
                 home = self._rest_footprint(st, 0.0)
                 drift = (st["plant"] - home).length
@@ -1068,7 +1185,9 @@ class Animator:
                     st["lift_h"] = self._lift_height()
             if st["swinging"]:
                 st["swing_t"] += dt / st["swing_dur"]
-                s = clamp(st["swing_t"], 0.0, 1.0)
+                # Floating point accumulation can leave a grounded pad one tick
+                # short of touchdown, causing it to choose a second landing site.
+                s = 1.0 if st["swing_t"] >= 1.0 - 1e-8 else max(0., st["swing_t"])
                 target = self._swing_foot(st, s, mv)
                 if s >= 1.0:
                     st["swinging"] = False
@@ -1079,15 +1198,30 @@ class Animator:
             # Share of its stance the planted foot has spent (see _foot_roll).
             if st["swinging"]:
                 st["stance_t"] = 0.0
+            elif changing and ph < duty:
+                # Complete the current heel-to-toe roll at the new release
+                # phase. A fixed stance duration otherwise releases a bent leg.
+                if ph < prev or prev >= previous_duty:
+                    st["stance_t"] = ph / duty
+                else:
+                    left = (duty - ph) / max(previous_duty - prev, 1e-6)
+                    st["stance_t"] = 1.0 - (1.0 - st["stance_t"]) * min(1.0, left)
             elif mv:
                 st["stance_t"] = st.get("stance_t", ph / max(duty, 1e-6)) + dt * self.gait_freq / max(duty, 1e-6)
 
     def _swing_foot(self, st, progress, moving):
-        ahead = (1.0 - progress) * st["swing_dur"]
+        # A coarse sample can overshoot touchdown. Predict from the actual
+        # contact time inside that step instead of advancing the plant again.
+        ahead = (1.0 - st["swing_t"]) * st["swing_dur"]
         if moving:
             ahead += .5 * self.duty / self.gait_freq
         target = self._rest_footprint(st, ahead)
-        arc_height = math.sin(math.pi * progress)
+        # A broad paw settles onto its pads with zero vertical speed and
+        # acceleration. Baked samples then interpolate cleanly into contact.
+        lift_phase = progress
+        if "pad_roll_surface" in st:
+            lift_phase = progress ** 3 * (10 + progress * (-15 + 6 * progress))
+        arc_height = math.sin(math.pi * lift_phase)
         if "knuckle_level" in st:
             # Lift off and settle with zero vertical velocity at the knuckles.
             arc_height *= arc_height
@@ -1104,15 +1238,17 @@ class Animator:
         """
         planted = [math.sin(math.pi * clamp(st.get("stance_t", 0.0), 0.0, 1.0)) for st in legs if not st["swinging"]]
         L = self.leg_len
-        if self.duty >= .5:
-            if not planted:
-                return 0.0
-            return .05 * L * (sum(planted) / len(planted) - 2.0 / math.pi)
-        if planted:
-            return -.05 * L * min(sum(planted), 1.0)
-        # In the air: an arc from take-off (the leg that just left, early in its swing)
-        # to touchdown (the leg about to land, late in its swing).
-        return .05 * L * min(math.sin(math.pi * clamp(st["swing_t"], 0.0, 1.0)) for st in legs)
+        def bob(duty):
+            if duty >= .5:
+                return .05 * L * (sum(planted) / len(planted) - 2.0 / math.pi) if planted else 0.
+            if planted:
+                return -.05 * L * min(sum(planted), 1.0)
+            return .05 * L * min(math.sin(math.pi * clamp(st["swing_t"], 0.0, 1.0)) for st in legs)
+
+        if 0 < self.run_progress < 1:
+            weight = self.run_weight
+            return (1 - weight) * bob(self._duty("walk")) + weight * bob(self._duty("run"))
+        return bob(self.duty)
 
     def _neighbor_swinging(self, st):
         if any(o is not st and o["swinging"] and o["l"]["uid"] == st["l"]["uid"] for o in self.legs):
@@ -1144,8 +1280,8 @@ class Animator:
         rj = st["rest_j"]
         home = rj[-1] + st["sole_local"]
         speed = self.walk_speed if hasattr(self, "walk_speed") else 0.0
-        center_sole = "run_stance_ankles" in st and self.profile == "run"
-        if center_sole:
+        center_sole = "stance_ankles" in st and self.profile in ("walk", "run")
+        if center_sole and self.profile == "run":
             speed = min(speed, self.run_speed)
         weight = clamp(abs(self.speed) / max(speed, 1e-6), 0.0, 1.0) if speed else 0.0
         centered = rj[-1].z - rj[0].z
@@ -1161,8 +1297,11 @@ class Animator:
         if center_sole:
             # Place the loaded sole under the pelvis at midstance. Centering
             # the ankle puts the foot's full forefoot offset ahead of the hip.
-            centered += st["sole_local"].z
+            run_center = st["sole_local"].z
+            walk_center = st["l"].get("walk_sole_z", 0.)
+            centered += walk_center + self.run_weight * (run_center - walk_center)
         home.z -= weight * centered
+        home.z += weight * st.get("footprint_shift", 0.)
         return home
 
     # -------------------------------------------------------------- tracks
@@ -1181,6 +1320,40 @@ class Animator:
                 f = smooth((t - a[0]) / max(b[0] - a[0], 1e-4))
                 return a[1] + (b[1] - a[1]) * f
         return keys[-1][1]
+
+    def _single_leg_hop(self, leg):
+        """Vertical travel of the trunk and sole, relative to their standing pose."""
+        length = leg["length"]
+        # Leave some bend at release even on a nearly straight fitted chain.
+        hip = leg["rest_j"][0] - UPV * self.walk_settle
+        ankle = self.world.inv() @ leg["foot"] - leg["sole_local"]
+        offset = hip - ankle
+        reach = .975 * leg["reach"]
+        vertical = math.sqrt(max(0.0, reach * reach - offset.x ** 2 - offset.z ** 2))
+        extension = min(.10 * length, max(0.0, vertical - offset.y))
+        preload, absorption = .14 * length, .12 * length
+        release, contact = 16 / 30, 32 / 30
+        apex = .30 * length
+        # The planted push and absorption meet the ballistic arc at its vertical speed.
+        speed = 4 * apex / (contact - release)
+        push = 2 * (preload + extension) / speed
+        catch = 2 * (absorption + extension) / speed
+        t = self.action_t
+        if t < release - push:
+            return -preload * smooth(min(1.0, t / min(.35, release - push))), 0.0
+        if t <= release:
+            phase = (t - release + push) / push
+            return -preload + (preload + extension) * phase ** 2, 0.0
+        if t < contact:
+            phase = (t - release) / (contact - release)
+            flight = 4 * apex * phase * (1 - phase)
+            tuck = .18 * length * math.sin(math.pi * phase) ** 2
+            return extension + flight, flight + tuck
+        if t < contact + catch:
+            phase = (t - contact) / catch
+            return -absorption + (absorption + extension) * (1 - phase) ** 2, 0.0
+        recovery = clamp((t - contact - catch) / .23, 0.0, 1.0)
+        return -absorption * (1 - smooth(recovery)), 0.0
 
     def osc(self, n, phase=0.0):
         return math.sin(TAU * n * self.otime / IDLE_LOOP + phase)
@@ -1210,10 +1383,12 @@ class Animator:
         aft = 1.0 - progress
         return (.045 + .42 * min(aft, 1.2) ** 1.4) * math.sin(phase - 2.8 * aft)
 
-    def _pose_chain(self, st, rotations=()):
+    def _pose_chain(self, st, rotations=(), root_shift=None):
         gp = self.G[st["l"]["parent_bone"]]
         for k, bone in enumerate(st["bones"]):
             posed = self._carry(bone, rotations[k] if rotations else None)
+            if k == 0 and root_shift is not None:
+                posed.o += gp.b @ root_shift
             if 0 < k < len(st["bones"]) - 1:
                 previous = self.G[st["bones"][k - 1]].o
                 outgoing = posed.b @ (st["rest_j"][k + 1] - st["rest_j"][k])
@@ -1280,7 +1455,14 @@ class Animator:
         return out
 
     def _wing_chain(self, st, mode, phase, side):
-        rotations = [self._wing_rotation(mode, phase, side)]
+        shoulder = self._wing_rotation(mode, phase, side)
+        if mode == "fly" and "flight_sweep" in st:
+            # Keep the trailing feathers out of the flank and let a high
+            # shoulder carry its ventral mantle around the bottom of the beat.
+            down = .5 * (1 - math.sin(phase))
+            shoulder = (rot(BACKV, side * st["flight_lift"] * down ** 2)
+                        @ rot(UPV, -side * st["flight_sweep"]) @ shoulder)
+        rotations = [shoulder]
         strength = .018 if mode == "glide" else .31
         for k in range(1, len(st["bones"])):
             lag = phase - min(.45 * k, 1.6)
@@ -1532,6 +1714,7 @@ class Animator:
             limb, bones = st["l"], st["bones"]
             role, side = limb["role"], st["side"] or 1.0
             rotations = []
+            root_shift = None
             if swim and role == "tail" and axial:
                 progress = self.spine_progress[limb["parent_bone"]]
                 previous = angles[limb["parent_bone"]]
@@ -1560,6 +1743,14 @@ class Animator:
                 if air_weight:
                     target = self._wing_chain(st, *air_b, side)
                     rotations = [self._mix_orientation(a, b, air_weight) for a, b in zip(rotations, target)]
+                if "flight_sweep" in st:
+                    # Roll over the underside of the fitted shoulder cap on the
+                    # downstroke. Its rim stays seated as the shaft swings below it.
+                    upper = (st["rest_j"][1] - st["rest_j"][0]).normalized()
+                    elevation = math.asin(clamp((rotations[0] @ upper).y, -1., 1.))
+                    drop = min(0., elevation - math.asin(upper.y))
+                    rim = -UPV * limb["radii"][0]
+                    root_shift = rim - rot(BACKV, side * drop) @ rim
             elif not swim and role in ("leg", "tail"):
                 tuck = .32 if role == "leg" else -.04
                 trim = (1 - air_weight) * math.sin(air_a[1] + .65) + air_weight * math.sin(air_b[1] + .65)
@@ -1574,7 +1765,7 @@ class Animator:
                     rotations = self._wing_fold(st)
             else:
                 rotations = self._state_rotations(st, "water" if swim else "air") or []
-            self._pose_chain(st, rotations)
+            self._pose_chain(st, rotations, root_shift)
 
         for p in self.rig["parts"]:
             side = -1.0 if p["mirrored"] else 1.0
@@ -1609,9 +1800,14 @@ class Animator:
         hub_bone = spine[hub]
         off = Vector()
         pitch = roll = 0.0
-        crouch = self.track("crouch") * max(self.leg_len, rig["body_h"])
-        jump = self.track("jump") * max(self.leg_len * 0.6, rig["body_h"] * 0.8)
         legs = self.legs
+        if self.action == "hop" and self.hop_from_plant:
+            off.y, sole_lift = self._single_leg_hop(legs[0])
+            crouch = jump = 0.0
+        else:
+            crouch = self.track("crouch") * max(self.leg_len, rig["body_h"])
+            jump = self.track("jump") * max(self.leg_len * 0.6, rig["body_h"] * 0.8)
+            sole_lift = .85 * jump
         curve = None
         if not legs:
             # With no legs to fold, a crouch sinks no farther than the body's clearance.
@@ -1657,9 +1853,10 @@ class Animator:
             grounded = clamp(1.0 - jump / max(.1 * self.leg_len, 1e-6), 0.0, 1.0)
             # The body lowers to the height its gait's stride needs as it speeds up. Upright
             # bipeds stand tall when still; other bodies keep their walking height.
-            settle = self.run_settle if self.profile == "run" else self.walk_settle
-            speed = self.run_speed if self.profile == "run" else self.walk_speed
-            gait = settle * clamp(abs(self.speed) / max(speed, 1e-6), 0, 1)
+            weight = self.run_weight
+            walk = self.walk_settle * clamp(abs(self.speed) / max(self.walk_speed, 1e-6), 0, 1)
+            run = self.run_settle * clamp(abs(self.speed) / max(self.run_speed, 1e-6), 0, 1)
+            gait = (1 - weight) * walk + weight * run
             off.y -= max(0.0 if self.humanoid else self.walk_settle, gait) * grounded
         if curve:
             heading, point = curve[hub_bone]
@@ -1709,8 +1906,8 @@ class Animator:
         # limbs
         for st in legs:
             target = inv @ st["foot"]
-            if jump > 0.0:
-                target = target + UPV * jump * 0.85
+            if sole_lift > 0.0:
+                target = target + UPV * sole_lift
             self._solve(st, target, True)
         for ai, st in enumerate(self.arms):
             base = self._rest_end(st)
@@ -1723,7 +1920,8 @@ class Animator:
                 side_sign = -1 if leg["side"] * st["side"] < 0 else 1
                 sweep = -math.cos(math.pi * progress) * side_sign * math.copysign(1, self.speed)
             # The paired stride sets the amplitude. The mount and resting arm set the plane.
-            speed = self.run_speed if self.profile == "run" else self.walk_speed
+            weight = self.run_weight
+            speed = (1 - weight) * self.walk_speed + weight * self.run_speed
             half_stride = speed * self.duty / max(self.gait_freq, 1e-6) * .5
             swing = sweep * math.atan2(half_stride, self.leg_len) * min(moving, 1.2)
             # Keep hanging hands outside the knees' forward swing envelope.
@@ -1745,10 +1943,11 @@ class Animator:
                     angle = clamp(angle, low, high)
                 offset = rot(swing_axis, angle) @ offset
             t = shoulder + idle_turn @ offset + Vector((clearance, 0.0, 0.0))
-            if self.humanoid and self.profile == "run" and st["run_hinge"] is not None:
+            if self.humanoid and weight > 0 and st["run_hinge"] is not None:
                 forward = G[hub_bone].b @ self.move_dir
                 running = self._running_arm(st, gp, forward, outward, swing, sweep, clearance)
-                t = t.lerp(shoulder + running, min(moving, 1.0))
+                run_target = t.lerp(shoulder + running, min(moving, 1.0))
+                t = self._swing_toward(st, t, run_target, weight) if weight < 1 else run_target
             up_w = self.track("arms_up")
             if up_w > 0.0:
                 head = G[spine[-1]].o
@@ -2315,7 +2514,20 @@ class Animator:
             basis = frame @ basis @ frame.inverted_safe()
         return basis
 
-    def _foot_roll(self, st, run_stance=None):
+    def _foot_roll(self, st, stance_phase=None, profile=None):
+        pitch, pivot = self._roll_profile(st, stance_phase, profile)
+        surface = st.get("pad_roll_surface")
+        if surface and abs(pitch) > 1e-5:
+            # A forward toe landmark can sit above the floor. Find the effective
+            # pivot from the lowest point of the fitted pad at this orientation.
+            local_up = self._foot_basis(st, pitch).transposed() @ UPV
+            response = UPV - local_up
+            if response.length_squared > 1e-12:
+                rise = st["sole_local"].y - min(p.dot(local_up) for p in surface)
+                pivot += response * ((rise - pivot.dot(response)) / response.length_squared)
+        return pitch, pivot
+
+    def _roll_profile(self, st, stance_phase=None, profile=None):
         """Pitch of a leg's foot (about the creature's side axis; positive lowers the toe)
         and the point of the foot it turns about, which stays put on the ground.
 
@@ -2326,12 +2538,15 @@ class Animator:
         """
         contacts = st.get("contacts")
         stance = st["l"].get("stance")
-        moving = run_stance is not None or self.moving()
+        moving = stance_phase is not None or self.moving()
         strike = math.radians(12) if stance == "plantigrade" else 0.0
         toe_off = {"plantigrade": 30, "digitigrade": 22, "unguligrade": 15}.get(stance, 0.0)
-        toe_off = math.radians(toe_off) * (.6 if run_stance is None and self.profile == "walk" else 1.0)
+        roll_weight = .6 if profile == "walk" else 1.
+        if stance_phase is None and self.profile in ("walk", "run"):
+            roll_weight = .6 + .4 * self.run_weight
+        toe_off = math.radians(toe_off) * roll_weight
         clearance = .20 if self.humanoid else .35
-        if run_stance is None and st["swinging"]:
+        if stance_phase is None and st["swinging"]:
             s = clamp(st["swing_t"], 0.0, 1.0)
             angle = -clearance * math.sin(math.pi * s)
             if contacts and moving:
@@ -2346,7 +2561,7 @@ class Animator:
             return angle, Vector()
         if not contacts or not moving:
             return 0.0, Vector()
-        t = run_stance if run_stance is not None else clamp(st.get("stance_t", st["phase"] / max(self.duty, 1e-6)), 0.0, 1.0)
+        t = stance_phase if stance_phase is not None else clamp(st.get("stance_t", st["phase"] / max(self.duty, 1e-6)), 0.0, 1.0)
         if t < .15 and strike:
             return -strike * (1.0 - smooth(t / .15)), contacts["heel"] - contacts["sole"] + st["sole_local"]
         if t > .6 and toe_off:

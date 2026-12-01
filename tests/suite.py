@@ -609,6 +609,7 @@ def _check_humanoid_gait(t, label, rig):
         worst_plant, least_forward, lateral = 0.0, float("inf"), 0.0
         least_hock = float("inf")
         swing_samples = []
+        elbow_bends = {arm["l"]["name"]: [] for arm in anim.arms}
         for frame in range(120):
             anim.step(dt)
             if frame < 60:
@@ -632,6 +633,9 @@ def _check_humanoid_gait(t, label, rig):
                     hock = next_joint - knee - axis * (next_joint - knee).dot(axis)
                     least_hock = min(least_hock, -hock.z)
             for arm in anim.arms:
+                if clip == "run":
+                    shoulder, elbow, wrist = (anim.G[bone].o for bone in arm["bones"])
+                    elbow_bends[arm["l"]["name"]].append(math.degrees((elbow - shoulder).angle(wrist - elbow)))
                 phase = arm["gait_leg"]["phase"]
                 expected = -1 if phase < .07 or phase > .93 else 1 if abs(phase - anim.duty) < .07 else 0
                 if expected:
@@ -644,6 +648,10 @@ def _check_humanoid_gait(t, label, rig):
         t.check(worst_plant < .004 * anim.leg_len, f"{label} {clip} keeps stance feet planted ({worst_plant:.5f})")
         t.check(len(swing_samples) >= 10 and min(swing_samples) > 0,
                 f"{label} {clip} arms counter-swing with the stepping legs")
+        if clip == "run":
+            for arm_name, bends in elbow_bends.items():
+                t.check(max(bends) > 45 and max(bends) - min(bends) > 12,
+                        f"{label} {arm_name} flexes through the run ({min(bends):.1f}–{max(bends):.1f} degrees)")
         if least_hock != float("inf"):
             t.check(least_hock > .02 * anim.leg_len, f"{label} {clip} hocks fold rearward ({least_hock:.4f})")
 

@@ -1,57 +1,47 @@
-# Agent workflow
+# Build and animate with Globberator
 
-## Objective
+Use the user's reference and intent to build a neutral-clay asset. Keep the recipe, fitted parts, review images and exports in the current build directory. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
 
-Quickly model and animate 3D game assets from a library of general parts. Parts are generic building blocks meant to work across many creatures and combinations. Your job is to adapt them to the asset you are making.
+`pf` stands for `python3 pf.py` from the active checkout, or `blender -b --python-exit-code 1 -P pf.py --` when Python lacks `bpy`. Replace uppercase placeholders with paths or IDs for the current build.
 
-## Rules
+## Start with the input you have
 
-- **No templates.** The repository has no example creatures. Build from the part library and match motion with the [animation library](animation_library/README.md). The rigs in `tests/rigs.py` are for tests only. Previous renders are not design references unless the user designates them.
-- **Adapt parts in your asset, never the part.** Fit each part to your asset through its controls and your recipe: placement (`u`, `theta`, `offset`), `scale`, `rot`, the part's `params`, and custom geometry. If the available controls cannot produce the target, use the build-local workflow below.
-- **The part library is read-only.** Building, fitting and animating never edit it. Add or change parts only when the user asks, following [research/README.md](research/README.md).
-- **No licensed material.** Never commit third-party images, frames, traced outlines or quoted text.
-- **Neutral clay.** Build and review everything as uniform clay. Judge shape, pose and articulation.
+| Input | First action |
+| --- | --- |
+| New creature | Record the pose, reference view, defining proportions and requested actions. Mark hidden anatomy as inferred. If a referenced image is missing, flag it. Start a recipe with `pf new --out RECIPE`. |
+| Existing recipe or part | Keep the instance UID so children retain their host. Inspect the mounted part or isolate it with `pf part RECIPE --uid UID --out DIR`. Change only the fit, shape or motion the task calls for. |
+| Motion for a completed rig | Run `pf animations list CREATURE.blend`. Use its embedded recipe and matching accepted review to bake selected actions. Return to fitting if the rig lacks the required articulation. |
+| One-shot character from a brief | Use `pf character BRIEF.json --out DIR`. Inspect the preview and check unresolved features and clips. Continue from the emitted recipe for revisions. See the [one-shot workflow](docs/ai-loop.md#one-shot-characters). |
 
-## Runtime
+## Fit shape and motion together
 
-Run commands from the checkout root. If shell Python lacks `bpy`, use `blender -b --python-exit-code 1 -P pf.py --` in place of `python3 pf.py`. Details are in [docs/](docs/).
+1. Block out the spine and limb lengths against the reference landmarks. Apply recipe operations with `pf apply RECIPE OPS.json --out NEXT.json`. Open one small render to check the view and renderer before generating a full set.
+2. Search by host, function or shape with `pf search TERM`. Inspect the closest family with `pf describe --part ID`. Check its proportions, controls, mount and compatible tips. For motion, inspect the part's hinges or limb states and identify which piece should move relative to which parent.
+3. Fit the instance with its parameters, scale, rotation and placement. Use `pf surface RECIPE X Y Z` to locate a mount and `pf attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json` to place a local shape. For a limb tip, add `--on LIMB_UID`. Inspect normalization warnings and a close-up on the assembled host.
+4. For independently moving parts, preview one mounted joint at rest and at the extremes before mirroring or baking a full motion set. A rigid detail can follow its host. A finger, valve or other independently moving piece needs a driven joint and vertices weighted to it.
 
-Check that `python3 pf.py --help` runs, then render one small image and open it before building a review set. If `libEGL.so.1` is missing, install a software OpenGL runtime (Mesa), or report that rendering is blocked. Driver warnings are fine if a usable image was written.
+### When a part or motion is missing
 
-## Build
+Use this path for a new part or an alteration to an existing one. Research the unresolved feature using the target and the [reference rules](research/README.md). Record its mount, measurable landmarks and, for a moving part, its pivot, axis and range. Try recipe controls, a local shape or an authored limb chain first.
 
-1. **Target.** Use the user's own images and intent. If the target is missing, say so and never substitute a repository image. Before building, record the view and pose, the silhouette and proportion landmarks, and what each proportion measures.
-2. **Start.** `mkdir -p out/asset && python3 pf.py new --out out/asset/recipe.json`. To revise an existing asset, start from its recipe.
-3. **Find parts.** `python3 pf.py search "TERM"`, then read the part's file, `globberator/data/parts/ID.json` (also shown by `python3 pf.py describe --part ID`). It says what the part is for, what each control changes and looks like at each end, which recipe settings fit it, and its limits. Check `closest` and `differs` when choosing between similar parts. Fit a part by changing its recipe settings and controls, never its file. Preview a shape with `python3 pf.py part SHAPE.json --out DIR`. If nothing fits, try a simpler term or model custom geometry.
-4. **Proportions first.** Fit the spine and limbs with `set_spine` operations through `python3 pf.py apply RECIPE OPS.json --out NEXT.json`. Locate landmarks with `python3 pf.py surface RECIPE X Y Z`.
-5. **Attach.** `python3 pf.py attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`, adding `--on LIMB_UID` for a limb tip. Check front and side renders, and read the normalize and build warnings.
+When the fit requires code, create an empty runtime directory **outside the shared checkout** inside the current build. From the checkout, run `git archive HEAD | tar -x -C "$BUILD_RUNTIME"` and record `git rev-parse HEAD`. Work from that copy for subsequent previews, review, baking and export.
 
-For library work, read the family's `spec_card.default_proportions` and compare the finished mesh at default controls to its landmarks. The card links the front, side and top reference views. For a limb, use `motion.states` for its reference poses and `attach.compatible_tips` for the supported tip IDs. A limb with no terminal socket keeps its integrated end. The [Phase E checks](research/phase_e/README.md) exercise the shipped cards through the builder.
+Follow the nearest family's sculpt and finish. Register a new ID in `globberator/catalog.py` before it constructs `BY_ID`. Add any required tip or host socket in `globberator/data/sockets.json`. Test that the private CLI resolves the part and assembles it on its host. Keep changed source with the recipe. Shared library development requires an explicit request and follows the [research guide](research/README.md). Keep third-party images, frames, tracings and quotations out of the repository.
 
-## Build-local parts
+## Review the fitted asset
 
-Use the steps the current asset needs. For a fit change, start from the existing recipe and retain the instance UID. For a missing shape or motion, compare the nearest family with the target and record its distinguishing landmarks, mount, and any required range of motion. Follow the reference rules in [the research guide](research/README.md).
+Run `pf review RECIPE --out REVIEW_DIR` on the final recipe. It renders front, side, three-quarter and head views. Add the reference-matched angle and close-ups needed to judge defining features. Give a fresh vision reviewer only the intent, references and current renders. Ask for the part, view, evidence and severity of each finding. The reviewer inspects without editing.
 
-Start with recipe controls, local shapes, or an authored limb chain. If a new builder or animation driver is needed, copy the framework into the build directory outside the shared checkout. For a Git checkout, `git archive HEAD | tar -x -C "$BUILD_RUNTIME"` populates an existing empty directory with the committed source. Record the source revision. Define the part under a build-specific ID in that copy, following the nearest builder's sculpt, mount, finish and motion conventions. Include the definition in `globberator/catalog.py`'s `PARTS` before `BY_ID` is built. For a socket-mounted tip or limb family, register its mount or host in the private copy's `globberator/data/sockets.json` before importing the part. Confirm that the private runtime can resolve the ID and assemble it on the intended host. Run the private copy's `pf.py` for preview, assembly, review, bake and export. Keep the recipe and changed source together with the build.
+Check findings against the reference, fix significant mismatches and rerender affected views. Regenerate the review set after a recipe or private-source change. The review hash covers the recipe only. After inspecting the current set, run `pf review RECIPE --out REVIEW_DIR --accept "what you inspected"`. Record unresolved findings.
 
-Fit the part in neutral clay on the intended host. For independent motion, exercise one mounted joint through its full range before mirroring or baking the creature. After reimport, check a weighted point on the moving piece relative to its parent through the clip. For a supporting surface, also check its world-space contact. Repeat the affected review after changing geometry or motion code, even if the recipe hash is unchanged.
+## Export what was requested
 
-## Review
+| Deliverable | Command |
+| --- | --- |
+| Static model or editable rig | `pf build RECIPE --no-anim --out DIR --formats glb,blend` |
+| GLB with selected library actions | `pf animations list RECIPE` to see compatible studies. Use `pf animations bake RECIPE --entry ID --review REVIEW_DIR/review.json --out DIR`, repeating `--entry` for each selection. A completed Globberator `.blend` can replace the recipe in both commands. |
+| Editable rig and full native motion set | `pf build RECIPE --review REVIEW_DIR/review.json --out DIR --formats glb,blend`. Add directional loops, turns, paths, terrain or reach targets when requested. See [motion options](docs/animation.md). |
 
-1. Render views matched to the target, plus front, side and three-quarter, and labeled close-ups of defining features: `python3 pf.py render RECIPE --out DIR --views front,side,threequarter [--focus head]`.
-2. Start a fresh vision subagent with no inherited history. Give it only the intent, the target images and the current renders, not failed drafts or your own diagnosis. Ask for part, view, evidence and severity for each finding. The reviewer must not edit files.
-3. Verify each finding against the target before editing. Fix significant mismatches, rerender, and have a fresh reviewer check the changes. Report any unresolved issues as pending.
-4. `python3 pf.py review RECIPE --out out/asset/review`, then add `--accept "what you checked"` once the draft passes. Build with `python3 pf.py build RECIPE --review out/asset/review/review.json --out out/asset/export --formats glb,blend`, reimport the export, and check silhouette, attachments and material.
+Select studies marked `ready`. A `reference_only` study supplies poses for authoring. Check the rig's `native_clips` for playable motions even when no deck matches. If a selected bake flags contact or deformation, inspect the finding before using `--accept-review`.
 
-## Motion
-
-1. `python3 pf.py animations list CREATURE.blend` lists the library entries that fit the rig. Choose `ready` entries for the requested actions.
-2. `python3 pf.py animations bake CREATURE.blend --review REVIEW.json --entry ID --out DIR`, repeating `--entry` for each selection. Review any flagged contact or deformation findings before passing `--accept-review`, and preview the baked motion from the side and at an oblique angle.
-3. For game movement sets or specific motions, add these to `pf.py build` and check the report's figures. See [docs/animation.md](docs/animation.md).
-   - **Directional loops:** `--directions 4|8`
-   - **Turns:** `--turns`
-   - **Path walks:** `--path POINTS`
-   - **Walks over specific ground:** `--terrain MESH`
-   - **A reach toward a point:** `--reach-target X Y Z`
-
-For an upright humanoid from one image, use the [one-shot path](docs/ai-loop.md#one-shot-characters).
+Reimport the delivered file. Check silhouette, attachments and clay material. For animation, watch the requested action from the side and an oblique angle, including its first and last frames. Check a weighted point relative to its parent for independent movement, and planted contacts in world space for drift. Deliver the requested files and identify any fit or motion that still needs review.

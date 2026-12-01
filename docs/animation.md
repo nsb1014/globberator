@@ -2,6 +2,8 @@
 
 Every creature animates procedurally from its rig, and the motion is baked into standard animation clips. Exported GLB files carry a skinned mesh and its clips, so they import directly into game engines and tools that read glTF. You can also select clips from the animation library for a finished creature.
 
+For one requested action, go to [Animation library](#animation-library). For an anatomy-to-clip lookup, see [Application coverage](#application-coverage).
+
 ## Procedural motion
 
 `globberator/animator.py` plans footprints for 0 to 8 or more legs:
@@ -23,7 +25,7 @@ Which clips a creature gets depends on its rig and its recipe's `locomotion` pro
 | --- | --- |
 | Solid or skin rigs | `idle`, `walk`, `run`, `roar`; `wave` requires an arm and `hop` requires support limbs. Legless rigs slither. |
 | Metaball rigs | `idle`; support limbs enable `walk`, `run` and `hop`, arms enable `wave`, and a moving mouth enables `roar`. |
-| Metaball arms, graspers, jaws | `reach`, `grasp`, `bite` |
+| Arms, articulated graspers, articulated mouths | Enable `reach`, `grasp`, and `bite`, respectively, across construction modes. |
 | `crawl` | `crawl` |
 | `axial_vertical`, `axial_lateral`, and `paddling` with paddles | `swim` (with metaball construction, also `swim_turn`) |
 | `flight` with wings or flapping parts | `fly`, `glide` (with metaball construction, also the fly and glide transitions) |
@@ -132,7 +134,9 @@ python3 pf.py animate RECIPE --review REVIEW.json --clip reach --reach-target X 
 
 ## Animation library
 
-The [animation library](../animation_library/README.md) holds 348 original eight-frame pose sheets for 15 body plans: travel, transitions, idles, feeding, combat and reactions. Browse it offline in [index.html](../animation_library/index.html). Match a completed creature to the library's entries, then bake the selected native clips:
+The [animation library](../animation_library/README.md) holds 348 original eight-frame pose sheets for 15 body plans: travel, transitions, idles, feeding, combat and reactions. Browse it offline in [index.html](../animation_library/index.html). List a recipe or a completed Globberator `.blend` to see the rig’s playable `native_clips` and the matching study entries. Pass the study’s `id` to `animations bake --entry`. For example, a legless crawl rig matching the serpentine deck can select `serpentine.bottom_slither`; its exported clip is named `crawl`. Repeat `--entry` to include additional ready studies in the same GLB.
+
+For a hoofed quadruped with an accepted recipe review:
 
 ```sh
 python3 pf.py animations list CREATURE.blend

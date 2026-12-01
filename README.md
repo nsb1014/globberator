@@ -4,6 +4,8 @@ A Spore-style creature builder that runs inside Blender. You assemble a creature
 
 ![Part library](preview/parts.png)
 
+Agents building or revising an asset can start with the [agent workflow](AGENTS.md).
+
 ## Install
 
 **Blender editor.** Requires Blender 4.2 or later, with SciPy available to Blender's Python.
@@ -23,21 +25,21 @@ pip install bpy numpy scipy pillow
 python3 pf.py --help
 ```
 
-Every command also runs through a regular Blender: `blender -b -P pf.py -- <command>`.
+Every command also runs through a regular Blender: `blender -b --python-exit-code 1 -P pf.py -- <command>`.
 
 ## Quick start
 
 ```sh
 mkdir -p out/asset
 python3 pf.py new --name "My creature" --out out/asset/recipe.json
-python3 pf.py search "webbed foot"                     # find parts by shape, anatomy or function
-python3 pf.py describe --part foot_webbed_long         # exact controls and ranges
-python3 pf.py attach out/asset/recipe.json SHAPE.json --u .3 --theta -40 --out out/asset/recipe.json
-python3 pf.py review out/asset/recipe.json --out out/asset/review          # render review views
-python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "what you checked"
-python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats glb,blend
-python3 pf.py animations list out/asset/export/CREATURE.blend               # matching motions from the animation library
+python3 pf.py search "eye"
+python3 pf.py describe --part eye_camera
+echo '{"part":"eye_camera","params":{}}' > out/asset/eye.json
+python3 pf.py attach out/asset/recipe.json out/asset/eye.json --uid eye --u .85 --theta 0 --out out/asset/fitted.json
+python3 pf.py review out/asset/fitted.json --out out/asset/review
 ```
+
+Open the images in `out/asset/review` and inspect the fit. To export animated GLB and Blender files, record your inspection with `python3 pf.py review out/asset/fitted.json --out out/asset/review --accept "YOUR INSPECTION NOTE"`, then run `python3 pf.py build out/asset/fitted.json --review out/asset/review/review.json --out out/asset/export --formats glb,blend`. For a specific action, start with `python3 pf.py animations list out/asset/fitted.json` and follow the [selected-clip workflow](docs/animation.md#animation-library).
 
 The repository has no example creatures. Build each one from the part library and match its motion with the animation library.
 
@@ -48,11 +50,11 @@ The repository has no example creatures. Build each one from the part library an
 | `new`, `normalize`, `apply` | Start a recipe, clamp it into the style ranges, apply editor operations |
 | `search`, `describe` | Find part families, and read their controls, placement rules and operations |
 | `part`, `attach`, `surface` | Inspect or extract one shape, attach it to a creature, locate a body landmark |
-| `review` | Render assembly review views and record acceptance. Building, animating and turntables require an accepted review. |
+| `review` | Render assembly review views and record acceptance. Animated builds, clip previews and turntables require an accepted review. Use `build --no-anim` for a static export. |
 | `build` | Export GLB, FBX, USDZ, OBJ or .blend with baked clips. Optional extras: directional and turning clips (`--directions`, `--turns`), path walks (`--path`), walks over a terrain mesh (`--terrain`), a reach toward a point (`--reach-target`) and a contact report. |
 | `render`, `animate`, `turntable`, `gallery` | Stills, clip videos, turntables, contact sheets |
 | `animations list`, `animations bake` | Select and bake animation-library motions for a completed creature |
-| `character` | Compile a classified humanoid brief into a rigged clay character |
+| `character` | Compile a humanoid brief or a version 2 creature brief into a rigged clay asset |
 | `library`, `thumbs` | Export parts as standalone GLBs, render palette thumbnails |
 | `test [--fast]` | Run the test suite from a source checkout |
 

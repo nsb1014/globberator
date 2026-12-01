@@ -10,7 +10,16 @@
     "control_invariants": [
       "Static side measurement of membrane depth along root, mid-tail, and tip; check for self-overlap at the bend extremes."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/31.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.015,
+        "max": 0.6,
+        "basis": "Functional design band for Salamander-like continuous dorsal/ventral fin membrane following a tapered axial tail. A median blade or bank of blades works in the sagittal plane. Its root and any included axial core can thicken that plane but must leave the transverse envelope substantially narrower than the vertical one."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Continuous dorsal and ventral tail membrane over a tapered axial core.",

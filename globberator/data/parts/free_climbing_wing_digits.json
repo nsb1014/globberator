@@ -3,14 +3,29 @@
   "purpose": "A juvenile wing hand with two free clawed digits that can grip a branch. Pick it over the listed alternatives when two free digits are needed; a single thumb or a continuous flight edge does not match.",
   "spec_card": {
     "reference_anatomy": "juvenile climbing bird wing hand: two free clawed digits",
-    "measurement_basis": "The catalog identifies Hoatzin (Opisthocomus hoazin) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Hoatzin (Opisthocomus hoazin) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front and side resolve two hooked free digits. Top separates those from the trailing projections of the wing-hand base."
     },
     "control_invariants": [
       "Measure distance between the two free tips at grip limits. Seat the base on a wing proxy and check that a branch can meet both claws before the wing surface."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/14.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.008,
+        "max": 0.48,
+        "basis": "Functional design band for Hoatzin (Opisthocomus hoazin). The grasping, anchoring or levering elements project appreciably beyond their basal seat. The smaller crosswise dimension must fit several times within that reach, including folded or fanned members."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 2,
+        "max": 2,
+        "basis": "A climbing hoatzin hatchling uses two separately clawed wing digits. Count disconnected terminal keratin surfaces in their dedicated region."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Nestling wing hand with two free climbing digits.",

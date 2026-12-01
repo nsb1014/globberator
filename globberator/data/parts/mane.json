@@ -10,7 +10,17 @@
     "control_invariants": [
       "Attach along a neutral neck and count readable tips at both spread extremes. Check root overlap and lateral clearance."
     ],
-    "modeling_limits": "The clumps read as solid lobes with pointed tips, not as soft hair. At minimum spread the clumps press together into one compact block."
+    "modeling_limits": "The clumps read as solid lobes with pointed tips, not as soft hair. At minimum spread the clumps press together into one compact block.",
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.2,
+        "max": 1.0,
+        "basis": "Functional design band. Overlapping groups of hair clumps form a neck crest. Even when swept, the cluster occupies a broader field than a single pencil-like lock.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Shaggy mane of soft clumps over the neck or head (lions, minotaurs, horses).",

@@ -29,6 +29,21 @@
         "target": 0.65,
         "tolerance": 0.12
       }
+    ],
+    "reference_views": "research/phase_e/views/37.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle/greatest span",
+        "min": 0.015,
+        "max": 0.5,
+        "basis": "Functional design band for A generalized smooth vertebrate tail. Use the tapered domestic-cat tail as a baseline for the slim default variant. An elongated axial lever, appendage or blade extends several shaft widths from its insertion. This whole-part reach check includes the gentle resting curve."
+      },
+      {
+        "metric": "mounted tail/head-body length",
+        "min": 0.53,
+        "max": 0.77,
+        "basis": "USDA Wildlife Services, Free-ranging and feral cats. Domestic cat length reference: tail 30 cm, head and body 46 cm. Fit a size-one tail at recipe scale 0.35 to a fixed 46 cm longitudinal neutral host and compare its joint-chain arc to host length."
+      }
     ]
   },
   "category": "locomotion",
@@ -44,6 +59,23 @@
       "u": 0.407,
       "theta": -90.0
     },
+    "compatible_tips": [
+      "annelid_terminal_holdfast_discs",
+      "anuran_terminal_adhesive_pads",
+      "claws",
+      "crustacean_tail_fan",
+      "hand_basic",
+      "hand_pincer",
+      "horseshoe_crab_telson_spike",
+      "lamellar_climbing_digit",
+      "opposed_toe_bundles",
+      "pincer_crescent",
+      "stinger",
+      "suspensory_hook_manus",
+      "tail_fin_heterocercal",
+      "toad_stellate_digit_organs",
+      "wyvern_tail_spade"
+    ],
     "symmetry": "centre",
     "sinks_in": {
       "fraction_of_root_radius": 0.75,
@@ -158,6 +190,7 @@
       }
     ],
     "socket": {
+      "follow_segment": true,
       "kind": "hand",
       "joint": "terminal",
       "forward": [0, 0, -1],

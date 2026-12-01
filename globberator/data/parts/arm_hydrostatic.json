@@ -29,6 +29,15 @@
         "target": 9.93,
         "tolerance": 2
       }
+    ],
+    "reference_views": "research/phase_e/views/02.jpg",
+    "default_proportions": [
+      {
+        "metric": "shaft taper degrees",
+        "min": 7.93,
+        "max": 11.93,
+        "basis": "Xie et al., Arm taper angle diversity among various octopus species, supplementary figure S1. Full taper angle from equivalent mesh radii at 25% and 75% of rig arc length."
+      }
     ]
   },
   "category": "manipulation",
@@ -44,6 +53,23 @@
       "u": 0.645,
       "theta": -35.0
     },
+    "compatible_tips": [
+      "annelid_terminal_holdfast_discs",
+      "anuran_terminal_adhesive_pads",
+      "claws",
+      "crustacean_tail_fan",
+      "hand_basic",
+      "hand_pincer",
+      "horseshoe_crab_telson_spike",
+      "lamellar_climbing_digit",
+      "opposed_toe_bundles",
+      "pincer_crescent",
+      "stinger",
+      "suspensory_hook_manus",
+      "tail_fin_heterocercal",
+      "toad_stellate_digit_organs",
+      "wyvern_tail_spade"
+    ],
     "symmetry": "pair",
     "sinks_in": {
       "fraction_of_root_radius": 1.2,
@@ -195,6 +221,7 @@
       }
     ],
     "socket": {
+      "follow_segment": true,
       "kind": "hand",
       "joint": "terminal",
       "forward": [1, 0, 0],

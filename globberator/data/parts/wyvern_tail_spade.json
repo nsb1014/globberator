@@ -16,6 +16,16 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/41.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.015,
+        "max": 0.45,
+        "basis": "Functional design band. The fictional spade is a thin bilateral terminal blade with its stalk in the blade plane.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
     ]
   },
   "category": "aesthetics",
@@ -35,7 +45,14 @@
     "socket_kinds": [
       "hand"
     ],
-    "reference_radius": 0.014
+    "reference_radius": 0.014,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "controls": {
     "size": {

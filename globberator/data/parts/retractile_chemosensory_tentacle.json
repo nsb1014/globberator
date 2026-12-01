@@ -3,14 +3,23 @@
   "purpose": "A small retractile sensory tentacle on the face, seated in a rimmed canal. Pick it when one extendable sensing organ is wanted. Use whiskers, tentacle_fringe or nostril_slit for other facial sensing.",
   "spec_card": {
     "reference_anatomy": "short eversible tentacle seated in a rimmed facial canal",
-    "measurement_basis": "The catalog identifies Ringed caecilian (Siphonops annulatus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Ringed caecilian (Siphonops annulatus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front shows a rounded mound with a rimmed opening; side shows a projecting tentacle and top confirms its single central attachment and extension."
     },
     "control_invariants": [
       "At reach=0 verify only the rim/bump remains; at reach=1 measure tentacle length >= mound radius and ensure it emerges from the canal rather than the mound surface."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/29.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 1.2,
+        "basis": "Functional design band. A short sensory projection emerges from a broad facial canal. Its stalk and buried socket together should have appreciable forward reach relative to the mounting width. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Short eversible facial tentacle in a recessed aperture.",

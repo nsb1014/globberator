@@ -12,7 +12,16 @@
     "control_invariants": [
       "Fit on a belly plane; sweep reach min/default/max and offset, ensuring vesicles touch without base embedding."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/10.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. Two recurved soft vesicles deploy from one ventral tube. The paired vesicles reach from their shared tube towards the substrate. The short crosswise envelope should fit within that reach."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Two recurved soft vesicles deploy from one ventral tube.",

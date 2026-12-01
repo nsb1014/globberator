@@ -3,14 +3,35 @@
   "purpose": "Two opposing rows of small, separate finlets along the tail, one row above and one below. Pick it for a row of detached tail finlets with gaps between them. Use fin_median or tail_fin_heterocercal for a continuous tail fin.",
   "spec_card": {
     "reference_anatomy": "two opposing rows of detached, independently rooted finlets along the tail with exposed skin gaps",
-    "measurement_basis": "The catalog identifies Yellowfin tuna (Thunnus albacares) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Yellowfin tuna (Thunnus albacares) as an anatomical exemplar.",
     "rest_pose": {
       "side": "Side shows two rows of short triangular blades with exposed gaps and decreasing size. Top is nearly edge-on. The catalog exposes a size control."
     },
     "control_invariants": [
       "Mount on a neutral peduncle and verify each upper and lower root seats separately. Record gap-to-chord ratio and compare it with the separate dorsal spinelet part."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/32.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.015,
+        "max": 0.6,
+        "basis": "Functional design band for Yellowfin tuna (Thunnus albacares). A median blade or bank of blades works in the sagittal plane. Its root and any included axial core can thicken that plane but must leave the transverse envelope substantially narrower than the vertical one."
+      },
+      {
+        "metric": "separate fin elements",
+        "min": 16,
+        "max": 16,
+        "basis": "Design scope: two opposed banks of eight separate caudal finlets with individual roots."
+      },
+      {
+        "metric": "shortest/tallest fin element",
+        "min": 0.2,
+        "max": 0.8,
+        "basis": "Design band for reduction towards the caudal peduncle. Smallest detached finlet should remain recognizable while appreciably shorter than the largest."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Eight independently rooted finlets in each of two opposing caudal banks.",
@@ -61,82 +82,114 @@
     {
       "name": "dorsal_01",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.018, 0.081],
+      "range_deg": [-12, 0]
     },
     {
       "name": "dorsal_02",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.0163, 0.0583],
+      "range_deg": [-12, 0]
     },
     {
       "name": "dorsal_03",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.0146, 0.0356],
+      "range_deg": [-12, 0]
     },
     {
       "name": "dorsal_04",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.0129, 0.0129],
+      "range_deg": [-12, 0]
     },
     {
       "name": "dorsal_05",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.0111, -0.0099],
+      "range_deg": [-12, 0]
     },
     {
       "name": "dorsal_06",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.0094, -0.0326],
+      "range_deg": [-12, 0]
     },
     {
       "name": "dorsal_07",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.0077, -0.0553],
+      "range_deg": [-12, 0]
     },
     {
       "name": "dorsal_08",
       "axis": [1, 0, 0],
-      "angle": -12
+      "angle": -12,
+      "default_pivot": [0.0, 0.006, -0.078],
+      "range_deg": [-12, 0]
     },
     {
       "name": "ventral_01",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.018, 0.081],
+      "range_deg": [0, 12]
     },
     {
       "name": "ventral_02",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.0163, 0.0583],
+      "range_deg": [0, 12]
     },
     {
       "name": "ventral_03",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.0146, 0.0356],
+      "range_deg": [0, 12]
     },
     {
       "name": "ventral_04",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.0129, 0.0129],
+      "range_deg": [0, 12]
     },
     {
       "name": "ventral_05",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.0111, -0.0099],
+      "range_deg": [0, 12]
     },
     {
       "name": "ventral_06",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.0094, -0.0326],
+      "range_deg": [0, 12]
     },
     {
       "name": "ventral_07",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.0077, -0.0553],
+      "range_deg": [0, 12]
     },
     {
       "name": "ventral_08",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.006, -0.078],
+      "range_deg": [0, 12]
     }
   ],
   "closest": [

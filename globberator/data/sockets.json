@@ -1,4 +1,11 @@
 {
+  "surface": {
+    "muzzle": {"seat": "nose", "anchor": [0, -0.008, 0.232], "snap_radius": 0.095,
+               "scale": 0.47, "scale_control": "taper", "scale_slope": -0.13},
+    "nose_pad": {"accepts_seat": "nose"},
+    "bell_radial": {"rim": "radial"},
+    "tentacle_fringe": {"fits_rim": "radial", "rim_radius": 0.230}
+  },
   "limbs": {
     "leg_plantigrade": {
       "kind": "foot",
@@ -64,6 +71,7 @@
       "default_tip": "tarsal_hook"
     },
     "tail_flexible": {
+      "follow_segment": true,
       "kind": "hand",
       "joint": "terminal",
       "forward": [0, 0, -1],
@@ -79,6 +87,8 @@
       "default_tip": ""
     },
     "seahorse_grasping_tail": {
+      "mounted_profile": true,
+      "follow_segment": true,
       "kind": "hand",
       "joint": "terminal",
       "forward": [0, 0, -1],
@@ -86,6 +96,7 @@
       "default_tip": ""
     },
     "arm_hydrostatic": {
+      "follow_segment": true,
       "kind": "hand",
       "joint": "terminal",
       "forward": [1, 0, 0],
@@ -393,7 +404,7 @@
       "kinds": [
         "foot"
       ],
-      "radius": 0.017
+      "radius": 0.032
     },
     "hoof_frog_heel_assembly": {
       "kinds": [
@@ -412,7 +423,7 @@
       "kinds": [
         "foot"
       ],
-      "radius": 0.012
+      "radius": 0.029
     },
     "nail_rim_cushion_foot": {
       "kinds": [

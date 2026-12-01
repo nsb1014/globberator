@@ -1,6 +1,26 @@
 {
   "id": "foot_avian",
   "purpose": "Three forward toes and a recurved hind toe. Mount at the distal foot socket.",
+  "spec_card": {
+    "reference_anatomy": "Bird foot with three anterior digits and one posterior hallux.",
+    "measurement_basis": "Extracted distal anatomy from the Phase B socket pilots. Inspect at default scale in the authored socket frame.",
+    "rest_pose": {
+      "default_shape": "The hallux opposes the fan of anterior toes. Curved terminal claws clear the supporting pads."
+    },
+    "control_invariants": [
+      "Keep opposition of the hind toe and distinguish pad contact from claw tips."
+    ],
+    "modeling_limits": "Represents external geometry and the documented contact regions. Load-dependent pad and soft tissue deformation require separate evidence.",
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for Bird foot with three anterior digits and one posterior hallux. A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Three forward toes and a recurved hind toe.",
   "search_terms": "foot avian",
@@ -17,7 +37,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.035
+    "reference_radius": 0.035,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

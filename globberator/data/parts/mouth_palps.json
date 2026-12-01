@@ -3,14 +3,23 @@
   "purpose": "Short jointed feelers on the underside of the mouth, for handling food. Use for a pair of small jointed mouth palps; segments sets the joint count.",
   "spec_card": {
     "reference_anatomy": "paired short jointed feelers beneath the mouth",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "top": "Top and side show linked rounded segments and contrasting thicknesses along one articulated probe. The bilateral set is a mounting choice."
     },
     "control_invariants": [
       "Attach paired palps to a neutral mouth and measure joint spacing and minimum inter-palp clearance."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/21.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. A mouth palp is a sensory or handling appendage whose reach extends beyond its own lateral bulk. The catalog pools beetle palps and crab maxillipeds. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Short jointed mouth feelers or plates that handle food (beetle palps, crab maxillipeds).",
@@ -79,7 +88,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:332 (mouth_palps)",
+  "source": "globberator/parts/research_feeding.py:321 (mouth_palps)",
   "limits": [
     "At maximum plate the palp becomes a flat, wide blade and loses its jointed look."
   ]

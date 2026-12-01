@@ -12,7 +12,28 @@
     "control_invariants": [
       "Fit over a plane with spread/slack sweep; ensure every plaque reaches the plane while root remains attached."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/04.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.008,
+        "max": 0.48,
+        "basis": "Functional design band for Blue mussel (Mytilus edulis). The grasping, anchoring or levering elements project appreciably beyond their basal seat. The smaller crosswise dimension must fit several times within that reach, including folded or fanned members."
+      },
+      {
+        "metric": "plaques per tether",
+        "min": 1,
+        "max": 1,
+        "basis": "One terminal substrate plaque per byssal thread. Compare disconnected finished plaque and thread components."
+      },
+      {
+        "metric": "largest plaque breadth/longest tether",
+        "min": 0.015,
+        "max": 0.45,
+        "basis": "Attachment design: each plaque is a compact distal footprint; its transverse breadth occupies a fraction of the longest free byssal thread."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Separate soft byssal tethers leave one root and end in substrate plaques.",

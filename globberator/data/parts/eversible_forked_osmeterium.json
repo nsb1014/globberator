@@ -3,14 +3,23 @@
   "purpose": "A soft display fork that comes out of one slit on the back behind the head and folds back into it. Pick it when a single forked organ on the back is wanted, instead of the closest parts tongue, arm_hydrostatic or siphon.",
   "spec_card": {
     "reference_anatomy": "head anterior surface",
-    "measurement_basis": "The catalog identifies Black swallowtail (Papilio polyxenes) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Black swallowtail (Papilio polyxenes) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front view clearly branches into two tapered arms from one stalk; side view shows tapered eversible profile; bounds 0.1424 x 0.2281 x 0.0684."
     },
     "control_invariants": [
       "Test retracted/extended pose and ensure fork clears the muzzle."
     ],
-    "modeling_limits": "Deploy above the default changes the branch length and spread only slightly. At deploy 0 the fork is a compact knot with no branches visible."
+    "modeling_limits": "Deploy above the default changes the branch length and spread only slightly. At deploy 0 the fork is a compact knot with no branches visible.",
+    "reference_views": "research/phase_e/views/10.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.25,
+        "max": 1.6,
+        "basis": "Functional design band. The deployed osmeterium bifurcates at the top of a stalk. Its spread should be comparable to vertical reach within the sweep of the two arms. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "A soft fork deploys above the larval prothorax.",

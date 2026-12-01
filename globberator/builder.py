@@ -113,6 +113,9 @@ def limb_motion(family, tip, inner, scale, recipe_limits=None, foot=None):
         out["joint_any"] = [bool(kinds[k]) if k < len(kinds) and (not recipe_limits or k >= len(recipe_limits)
                                                                      or recipe_limits[k] is None) else False
                             for k in range(len(limits))]
+    explicit_axes = [joint.get("axis") for joint in motion.get("joints", ())]
+    if any(explicit_axes):
+        out["joint_axes"] = _per_joint(explicit_axes, inner)
     states = motion.get("states")
     if states:
         resolved = {}
@@ -344,8 +347,7 @@ class Builder:
             return sp.bottom_y()
         return self.core_origin(sp).y + min(v.y for v in self.core_geometry[0]) * self.core["scale"]
 
-    def fringe_mount(self, instance):
-        from .parts.research_feeding import TENTACLE_FRINGE_RADIUS
+    def fringe_mount(self, instance, rim_radius):
 
         radius = max(math.hypot(v.x, v.z) for v in self.core_geometry[0])
         steps = 120
@@ -355,7 +357,7 @@ class Builder:
             query = Vector((radius * math.cos(angle), 0, radius * math.sin(angle)))
             point, _, _, _ = self.core_bvh.find_nearest(query)
             rim.append((math.hypot(point.x, point.z), point.y))
-        radius_model = TENTACLE_FRINGE_RADIUS * instance["params"]["size"]
+        radius_model = rim_radius * instance["params"]["size"]
         origin, core_scale = self.core_origin(self.spine), self.core["scale"]
 
         def mount(vertex):
@@ -386,7 +388,7 @@ class Builder:
             part = catalog.get(l["tip"]) if l["tip"] else None
             host = family.socket if family else l.get("socket")
             kind = host["kind"] if host else (part.mount["kinds"][0] if part else "hand")
-            socket_frame = rotation @ sockets.rest_frame(host, kind, l["segments"][-1])
+            socket_frame = rotation @ sockets.rest_frame(host, kind, l.get("socket_forward", l["segments"][-1]))
             tip_scale = radii[-1] / part.mount["radius"] if part else scale
             role, sole = "appendage", Vector((0, -radii[-1], 0))
             if family and family.cap == "foot":
@@ -442,6 +444,8 @@ class Builder:
                 pts = [rotation @ v * scale - end for v in part_points(family, l["params"])]
                 foot = underside_contacts(pts)
             base.update(limb_motion(family, part, len(joints) - 2, scale, l.get("bend_limits"), foot))
+            if "joint_axes" in base:
+                base["joint_axes"] = [list(rotation @ Vector(axis)) if axis else None for axis in base["joint_axes"]]
             if self.recipe.get("construction") == "metaball":
                 if part:
                     base["tip_cap"] = part.cap
@@ -465,6 +469,9 @@ class Builder:
             elif lateral:        # off the midline -> reflected twin (automatic)
                 m = dict(base)
                 m["joints"] = [Vector((-j.x, j.y, j.z)) for j in joints]
+                if "joint_axes" in m:
+                    # A hinge rotation axis is an axial vector under reflection.
+                    m["joint_axes"] = [[a[0], -a[1], -a[2]] if a else None for a in base["joint_axes"]]
                 if "socket" in m:
                     m["socket"] = {**base["socket"], "frame": [list(row) for row in MIRROR.to_3x3() @ socket_frame]}
                 m["name"] = l["uid"] + "_m"
@@ -684,6 +691,8 @@ class Builder:
             basis = MIRROR.to_3x3() @ basis
         matrix = xform(basis, limb["joints"][0])
         params = limb["params"]
+        if limb["tip"] and part.socket and part.socket.get("mounted_profile"):
+            params = {**params, "_mounted_tip": True}
         if limb["mirrored"] and part_info.motion(part.id).get("paired_asymmetry"):
             params = {**params, "_mirrored": True}
         ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)
@@ -767,7 +776,7 @@ class Builder:
                         bind = ring_weights(verts, faces, joints, bones)
                     elif ((self.rigid_surfaces and chain_skinning != "smooth"
                          and not (self.deform_surface_chains and limb["role"] in ("wing", "fin")))
-                            or (part.id == "tail_segmented" and slot == "accent")):
+                            or region == "rigid"):
                         bind = shell_weights(verts, faces, joints, bones, ground=limb["role"] == "leg")
                     else:
                         bind = limb_weights(verts, joints, bones)
@@ -840,28 +849,31 @@ class Builder:
     def place_parts(self):
         sp = self.spine
         limb_of = {(l["uid"], l["mirrored"]): l for l in self.limbs}
-        muzzles = {p["uid"] for p in self.recipe["parts"] if p["part"] == "muzzle"}
-        nose_mounts = {}
-        mounted_noses = []
+        seats = {p["uid"]: catalog.get(p["part"]).surface_mount.get("seat") for p in self.recipe["parts"]}
+        mounts = {}
+        children = []
+        core_rim = catalog.get(self.core["part"]).surface_mount.get("rim") if self.core else None
 
-        def muzzle_mount(instance, matrix, bone, mirrored):
-            from .parts.research_feeding import muzzle_nose_scale, muzzle_nose_socket
-
+        def record_mount(instance, spec, matrix, bone, mirrored):
             params = instance["params"]
-            anchor, size = muzzle_nose_socket(params), muzzle_nose_scale(params)
-            nose_mounts.setdefault(instance["uid"], []).append((matrix, anchor, size, bone, mirrored, instance["u"]))
-            self.parts_rig[-1]["nose_socket"] = list(matrix @ anchor)
-            self.parts_rig[-1]["nose_snap_radius"] = .095 * instance["scale"] * instance["params"]["size"]
+            unit = params["size"]
+            anchor = Vector(spec["anchor"]) * unit
+            scale = unit * (spec["scale"] + spec["scale_slope"] * params[spec["scale_control"]])
+            mounts.setdefault(instance["uid"], []).append((matrix, anchor, scale, bone, mirrored, instance["u"]))
+            key = spec["seat"]
+            self.parts_rig[-1][key + "_socket"] = list(matrix @ anchor)
+            self.parts_rig[-1][key + "_snap_radius"] = spec["snap_radius"] * instance["scale"] * unit
 
         for p in self.recipe["parts"]:
             part = catalog.get(p["part"])
             if part.attach == "core":
                 continue
-            if part.id == "nose_pad" and p["on"] in muzzles:
-                mounted_noses.append(p)
+            spec = part.surface_mount
+            if spec.get("accepts_seat") and seats.get(p["on"]) == spec["accepts_seat"]:
+                children.append(p)
                 continue
-            if self.core and self.core["part"] == "bell_radial" and part.id == "tentacle_fringe" and p["on"] == "body":
-                origin, mount = self.fringe_mount(p)
+            if core_rim and spec.get("fits_rim") == core_rim and p["on"] == "body":
+                origin, mount = self.fringe_mount(p, spec["rim_radius"])
                 matrix = xform(Matrix.Identity(3), origin)
                 self.place(part, p["params"], matrix, self.spine_bones[self.hub], p["uid"], False, p["uid"], p["u"], mount)
                 continue
@@ -888,8 +900,8 @@ class Builder:
             rot = Euler([math.radians(a) for a in p["rot"]], "ZXY").to_matrix()
             M = xform(basis @ rot @ Matrix.Diagonal((p["scale"],) * 3), s["p"])
             bone, _ = self.place(part, p["params"], M, parent, p["uid"], False, p["uid"], p["u"])
-            if part.id == "muzzle":
-                muzzle_mount(p, M, bone, False)
+            if spec.get("seat"):
+                record_mount(p, spec, M, bone, False)
             twin = p.get("mirror") is not False and (
                 (not on_limb and abs(abs(p["theta"]) - 90.0) > 1e-3)
                 or (on_limb and not l.get("single") and (l["side"] != 0.0 or abs(s["p"].x) > 1e-4))
@@ -902,17 +914,17 @@ class Builder:
                     mparent = self.spine_bone_at(sp.surface(p["u"], 180.0 - p["theta"])["v"])
                 mirrored_matrix = MIRROR @ M
                 bone, _ = self.place(part, p["params"], mirrored_matrix, mparent, p["uid"] + "_m", True, p["uid"], p["u"])
-                if part.id == "muzzle":
-                    muzzle_mount(p, mirrored_matrix, bone, True)
+                if spec.get("seat"):
+                    record_mount(p, spec, mirrored_matrix, bone, True)
 
-        for nose in mounted_noses:
-            part = catalog.get("nose_pad")
-            rot = Euler([math.radians(a) for a in nose["rot"]], "ZXY").to_matrix()
-            for matrix, anchor, size, bone, mirrored, u in nose_mounts[nose["on"]]:
-                basis = rot @ Matrix.Diagonal((nose["scale"] * size,) * 3)
-                mount = matrix @ xform(basis, anchor + BACK * nose["offset"])
-                name = nose["uid"] + ("_m" if mirrored else "")
-                self.place(part, nose["params"], mount, bone, name, mirrored, nose["uid"], u)
+        for child in children:
+            part = catalog.get(child["part"])
+            rot = Euler([math.radians(a) for a in child["rot"]], "ZXY").to_matrix()
+            for matrix, anchor, size, bone, mirrored, u in mounts[child["on"]]:
+                basis = rot @ Matrix.Diagonal((child["scale"] * size,) * 3)
+                mount = matrix @ xform(basis, anchor + BACK * child["offset"])
+                name = child["uid"] + ("_m" if mirrored else "")
+                self.place(part, child["params"], mount, bone, name, mirrored, child["uid"], u)
 
     def place_tips(self):
         for l in self.limbs:

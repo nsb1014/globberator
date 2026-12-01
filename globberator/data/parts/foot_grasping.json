@@ -15,6 +15,15 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for An ape-like foot with four long toes and an opposing hallux beside a defined heel. A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      }
     ]
   },
   "category": "locomotion",
@@ -40,7 +49,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.05
+    "reference_radius": 0.05,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

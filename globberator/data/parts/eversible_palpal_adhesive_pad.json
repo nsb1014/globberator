@@ -12,7 +12,16 @@
     "control_invariants": [
       "Rotate paired palps toward a plane; compare extend min/default and inspect distal faces from below."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/10.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. A solifuge palp extends a fitting pad from its paired terminal lips. The deployed palp projects beyond its adhesive terminal pad. Its smallest thickness should occupy a fraction of the complete exposed span."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "A solifuge palp extends a fitting pad from its paired terminal lips.",

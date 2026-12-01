@@ -3,14 +3,23 @@
   "purpose": "A pushing foot with four paddle-like flaps around its tip. Pick it for a leg foot that spreads flaps for contact area; use leg_arthropod for a plain jointed leg, or claws for a grasping tip.",
   "spec_card": {
     "reference_anatomy": "Paired horseshoe-crab pushing foot with four distal paddle-like flaps that increase contact area.",
-    "measurement_basis": "The catalog identifies Atlantic horseshoe crab (Limulus polyphemus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Atlantic horseshoe crab (Limulus polyphemus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front resolves four broad petal-like end flaps. Side shows them attached around the end of a narrow segment."
     },
     "control_invariants": [
       "Compare span and continuity of all four terminal flaps across the splay range, with the foot mounted on a neutral posterior leg."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/27.jpg",
+    "default_proportions": [
+      {
+        "metric": "least pusher petal breadth/thickness",
+        "min": 1.45,
+        "max": 10,
+        "basis": "Class-level design band for the four Limulus terminal processes. Each of the four broadest projecting plates must have a flattened working face; it can splay around a three-dimensional pretarsus."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Four deployable processes frame the tip of a horseshoe crab pushing leg.",

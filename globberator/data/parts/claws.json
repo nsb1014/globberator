@@ -9,6 +9,21 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/06.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.025,
+        "max": 0.7,
+        "basis": "Class-level design band. Row of four curved toe claws in sheaths; extend pushes them out and curve sets the hook. Four adjacent sheaths and their curving claws form a row with less relief than its working span."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 4,
+        "max": 4,
+        "basis": "Design count for the four-claw default extension array. Count disconnected terminal keratin surfaces in their dedicated region."
+      }
     ]
   },
   "category": "manipulation",
@@ -36,7 +51,20 @@
       "foot",
       "hand"
     ],
-    "reference_radius": 0.08
+    "reference_radius": 0.08,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "capability": "foot",
   "controls": {

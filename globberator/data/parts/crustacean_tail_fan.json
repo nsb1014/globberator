@@ -9,6 +9,15 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/07.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.52,
+        "basis": "Functional design band for A decapod tail fan based on a central telson and paired lateral uropod plates. The paddling or steering surface spreads along its planform. Include the proximal seat and raised rays when limiting depth to roughly half of fore-aft reach."
+      }
     ]
   },
   "category": "locomotion",
@@ -28,7 +37,14 @@
     "socket_kinds": [
       "hand"
     ],
-    "reference_radius": 0.09
+    "reference_radius": 0.09,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "controls": {
     "size": {

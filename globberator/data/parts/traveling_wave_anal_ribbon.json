@@ -10,7 +10,16 @@
     "control_invariants": [
       "Measure lobe wavelength and peak-to-root amplitude in side view at default phase, then compare poses at phase 0 and 0.5."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/39.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.002,
+        "max": 0.22,
+        "basis": "Functional design band for Black ghost knifefish (Apteronotus albifrons). A narrow projecting edge, row or ribbon follows a substantially longer attachment or support line. Allow relief, overlap and slight curvature through the load-bearing thickness."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Ventral ray ribbon with a fixed insertion and phase-driven lateral undulation.",

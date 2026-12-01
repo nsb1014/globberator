@@ -71,6 +71,13 @@ def head_bovine(g, p):
            (.126 * muzzle, .048), (.126 * muzzle, .043), (.093 * muzzle, .030)],
           sides=38, density=6, exponent=.70)
 
+    # Set the temple breadth to roughly 0.44 of the poll-to-muzzle chord.
+    # Use the same transverse scale for the cheek, eyelid and hinged ramus.
+    for piece in g.pieces.values():
+        for primitive in piece.prims:
+            for vertex in primitive.v:
+                vertex.x *= .60
+
 
 def pincer_crescent(g, p):
     """Crab claw: +Y follows the wrist and +Z is normal to the pinch plane."""

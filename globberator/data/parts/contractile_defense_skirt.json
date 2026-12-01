@@ -3,14 +3,23 @@
   "purpose": "A spined dome whose lower perimeter can tuck inward under the body. Pick it for a body that closes its edge around a soft underside; use urchin_radial_spines for spines without a closing rim, or shell or imbricated_scale_armor for hard plates.",
   "spec_card": {
     "reference_anatomy": "spined dome with contracting lower perimeter",
-    "measurement_basis": "The catalog identifies European hedgehog (Erinaceus europaeus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies European hedgehog (Erinaceus europaeus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Top shows four fixed rows of spines; side/front show a continuous lower rim tucked under the dome. Bounds x -0.1313..0.1319, y -0.0608..0.0650, z -0.1685..0.1610."
     },
     "control_invariants": [
       "Compare close 0 versus 1 for monotonic inward lower-rim motion."
     ],
-    "modeling_limits": "The spines stay in four fixed rows and do not change length with close. close changes only the lower perimeter; the spiny top stays the same."
+    "modeling_limits": "The spines stay in four fixed rows and do not change length with close. close changes only the lower perimeter; the spiny top stays the same.",
+    "reference_views": "research/phase_e/views/06.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.15,
+        "max": 0.85,
+        "basis": "Functional design band. A hedgehog's mantle forms a domed cover around its body; include the downturned margins in measuring vertical relief. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Spiny dorsal skirt with a contracting ventral lip.",
@@ -64,7 +73,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1100 (contractile_defense_skirt)",
+  "source": "globberator/parts/regional/vertebrates.py:1104 (contractile_defense_skirt)",
   "limits": [
     "The spines stay in four fixed rows and do not change length with close.",
     "close changes only the lower perimeter; the spiny top stays the same."

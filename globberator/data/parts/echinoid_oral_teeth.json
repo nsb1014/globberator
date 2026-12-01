@@ -3,14 +3,41 @@
   "purpose": "Five hard, wedge-shaped teeth set in a ring around one oral opening, for scraping. Pick it over jaws_toothed when the teeth form a radial ring around a single opening.",
   "spec_card": {
     "reference_anatomy": "five wedge teeth arranged radially around one oral opening",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "top": "Top unambiguously shows five separate wedges in a fivefold ring with a central opening; front/side show hard tapered tooth profiles."
     },
     "control_invariants": [
       "When mounted, count exactly 5 teeth and verify their centroids lie within 10% radial distance of a common oral center."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/09.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.8,
+        "max": 1.25,
+        "basis": "Functional design target. The five lantern teeth converge around one center. A fivefold oral array has a near-circular plan envelope even when a tooth aligns with only one measurement axis. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      },
+      {
+        "metric": "radial_element_count",
+        "min": 5,
+        "max": 5,
+        "basis": "Five teeth form the pentaradial Aristotle’s lantern of a regular sea urchin. Count distinct finished element axes."
+      },
+      {
+        "metric": "smallest_pitch/turn",
+        "min": 0.18,
+        "max": 0.22,
+        "basis": "Five teeth form the pentaradial Aristotle’s lantern of a regular sea urchin. One sector of a regular 5-element array occupies 1/5 turn. Allow ±10% of one sector for curvature and a noncircular mouth when measuring the mean axis of each element."
+      },
+      {
+        "metric": "largest_pitch/turn",
+        "min": 0.18,
+        "max": 0.22,
+        "basis": "Five teeth form the pentaradial Aristotle’s lantern of a regular sea urchin. One sector of a regular 5-element array occupies 1/5 turn. Allow ±10% of one sector for curvature and a noncircular mouth when measuring the mean axis of each element."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Five exposed tooth tips surrounding the sea urchin oral lumen.",

@@ -1,0 +1,30 @@
+{
+  "seahorse_grasping_tail": {
+    "rest": {
+      "clearance": 0.0107035,
+      "socket_radii": 3.5678
+    },
+    "flex": {
+      "clearance": 0.0104551,
+      "socket_radii": 3.485
+    },
+    "extend": {
+      "clearance": 0.0105393,
+      "socket_radii": 3.5131
+    }
+  },
+  "arm_hydrostatic": {
+    "rest": {
+      "clearance": 0.0202746,
+      "socket_radii": 3.0719
+    },
+    "flex": {
+      "clearance": 0.0202735,
+      "socket_radii": 3.0717
+    },
+    "extend": {
+      "clearance": 0.0202759,
+      "socket_radii": 3.0721
+    }
+  }
+}

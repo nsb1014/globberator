@@ -15,6 +15,21 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/04.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.4,
+        "max": 1.75,
+        "basis": "Functional design band for Eastern mole (Scalopus aquaticus). The broad front contact surface occupies a substantial fraction of the digit reach; the digging claw or flexed support digits can alter length."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 5,
+        "max": 5,
+        "basis": "The eastern mole digging manus has one free ungual on each of five rays. Count disconnected terminal keratin surfaces in their dedicated region."
+      }
     ]
   },
   "category": "locomotion",
@@ -34,7 +49,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.017
+    "reference_radius": 0.017,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

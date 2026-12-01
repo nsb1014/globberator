@@ -2,15 +2,24 @@
   "id": "imbricated_scale_armor",
   "purpose": "A curved patch of overlapping, staggered oval scales over the body. Pick it for a scaly covering that overlaps like roof tiles. Use plate for sparse, separate upright plates.",
   "spec_card": {
-    "reference_anatomy": "trunk/body surface",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Curved patch of staggered, overlapping pangolin scales.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Views clearly show overlapping rows of individual teardrop scales covering a broad panel; bounds 0.4875 x 0.2280 x 0.9590 establish dense surface coverage."
     },
     "control_invariants": [
       "Verify scale normals/overlap direction after body wrap."
     ],
-    "modeling_limits": "At wrap 0.95 the patch is nearly flat and reads as a sheet of scales. At size 0.5 the individual scales are very small."
+    "modeling_limits": "At wrap 0.95 the patch is nearly flat and reads as a sheet of scales. At size 0.5 the individual scales are very small.",
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.04,
+        "max": 0.65,
+        "basis": "Functional design band. A sheet of staggered scales follows a convex trunk. Allow curvature but keep the fore–aft extent greater than the patch depth. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Curved patch of staggered, overlapping pangolin scales.",

@@ -1,6 +1,26 @@
 {
   "id": "tarsal_hook",
   "purpose": "Terminal curved hook on an articulated tarsus. Mount at the distal foot socket.",
+  "spec_card": {
+    "reference_anatomy": "Curved terminal hook at the end of an arthropod tarsus.",
+    "measurement_basis": "Extracted distal anatomy from the Phase B socket pilots. Inspect at default scale in the authored socket frame.",
+    "rest_pose": {
+      "default_shape": "A single curved tip projects past the proximal seat. The distal point provides the support contact."
+    },
+    "control_invariants": [
+      "Retain the seat and the distal curve as tip size varies."
+    ],
+    "modeling_limits": "Represents external geometry and the documented contact regions. Load-dependent pad and soft tissue deformation require separate evidence.",
+    "reference_views": "research/phase_e/views/38.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. Terminal curved hook on an articulated tarsus. A curved terminal point must project beyond its proximal seat. Its envelope is shorter in the direction normal to the hook plane."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Terminal curved hook on an articulated tarsus.",
   "search_terms": "tarsal hook",
@@ -17,7 +37,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.014
+    "reference_radius": 0.014,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

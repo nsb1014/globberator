@@ -10,7 +10,16 @@
     "control_invariants": [
       "The cuff stays embedded in the soft shoulder and the blade clears the hard shell at both stroke limits and across five flex settings."
     ],
-    "modeling_limits": "The measured fit uses a rigid three-sided shell notch and a compliant shoulder proxy. A different notch needs its own position and scale."
+    "modeling_limits": "The measured fit uses a rigid three-sided shell notch and a compliant shoulder proxy. A different notch needs its own position and scale.",
+    "reference_views": "research/phase_e/views/33.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.002,
+        "max": 0.22,
+        "basis": "Functional design band for Green sea turtle (Chelonia mydas). The thin dimension of the supported swimming or flight surface should occupy at most about one fifth of its greatest span; root reinforcement, sweep and camber contribute to the whole-part envelope."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Cheloniid shoulder cuff and tapered digit-supported blade with elbow flex.",

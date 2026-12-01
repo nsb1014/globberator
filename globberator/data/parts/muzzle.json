@@ -10,7 +10,16 @@
     "control_invariants": [
       "Taper narrows the anterior section as it increases. At both assembly scales the pad intersects and projects past the muzzle, and the upper jaw intersects its underside."
     ],
-    "modeling_limits": "The generic muzzle is broader relative to its projection than the catalog canine observation. Taper changes the front width and leaves the projection fixed."
+    "modeling_limits": "The generic muzzle is broader relative to its projection than the catalog canine observation. Taper changes the front width and leaves the projection fixed.",
+    "reference_views": "research/phase_e/views/22.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.65,
+        "max": 1.5,
+        "basis": "Functional design target. The blunt mammal muzzle carries a nose pad over paired jaws. Keep root breadth and height comparable. The catalog single canine length/root-radius comparison uses different landmarks, documented in the Phase D fixture. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Rounded mammal muzzle that carries the nose pad and jaws; taper narrows its front.",
@@ -24,6 +33,14 @@
     "default_position": {
       "u": 0.96,
       "theta": 90.0
+    },
+    "surface_mount": {
+      "seat": "nose",
+      "anchor": [0, -0.008, 0.232],
+      "snap_radius": 0.095,
+      "scale": 0.47,
+      "scale_control": "taper",
+      "scale_slope": -0.13
     },
     "symmetry": "centre",
     "sinks_in": {
@@ -72,7 +89,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:74 (muzzle)",
+  "source": "globberator/parts/research_feeding.py:63 (muzzle)",
   "limits": [
     "The generic muzzle is broader relative to its projection than the catalog canine observation. Taper changes the front width and leaves the projection fixed."
   ]

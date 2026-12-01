@@ -3,14 +3,23 @@
   "purpose": "A single long feeding tube made from two joined mouthparts, stored as a flat coil and straightened for use. Pick it over antenna_segmented or mouth_trunk when the mouthpart is a coiled tube that stows flat under the head.",
   "spec_card": {
     "reference_anatomy": "joined siphoning tube stored in a planar coil",
-    "measurement_basis": "The catalog identifies Monarch butterfly (Danaus plexippus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Monarch butterfly (Danaus plexippus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Side clearly shows a compact narrowing spiral of roughly two turns; front/top show the tube as a single joined conduit rather than separate antennae. Coil diameter is about 0.15 while tube diameter is 0.012 (diameter/tube ratio ~12.5), supporting a stowed coil interpretation."
     },
     "control_invariants": [
       "Host-fit check: at u=0.5, theta=90, verify coil lies flat against the facial seat and does not self-intersect; separately check uncoil=1 for a continuous tube."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/06.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0,
+        "max": 0.33,
+        "basis": "Functional design target. For a planar coiled tube, reserve at least three tube widths across the side silhouette of the coil. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "A joined pair of flexible galeae stows in a narrowing ventral coil.",

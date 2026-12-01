@@ -3,14 +3,23 @@
   "purpose": "A row of tall, rear-swept spines running from the nape along the back. Use it for a continuous dorsal crest of spines.",
   "spec_card": {
     "reference_anatomy": "continuous row of rear-swept spines from nape down back",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Side view shows a tapered row from tall nape spines toward the tail; top confirms a single dorsal centerline. Bounds x ±0.0128, y -0.0294..0.1457, z -0.5210..0.0065."
     },
     "control_invariants": [
       "Check 60-spine setting for readable separation and no ridge collapse."
     ],
-    "modeling_limits": "At 60 spines the blades pack so close they read as one fine ridge."
+    "modeling_limits": "At 60 spines the blades pack so close they read as one fine ridge.",
+    "reference_views": "research/phase_e/views/07.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.008,
+        "max": 0.2,
+        "basis": "Functional design band. One narrow row of spines follows the dorsal midline. The lizard catalog gives single-root diameter / row length 0.008/0.464; allow the full connected seat to be wider. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Row of tall pointed scales from the nape along the back, largest over the neck.",

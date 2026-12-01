@@ -3,14 +3,23 @@
   "purpose": "One broad cupped oral lobe per side of the mouth. Pick it over oral_arms when the feeding appendage should be a broad flat lobe, not a rope-like arm.",
   "spec_card": {
     "reference_anatomy": "paired broad cupped oral lobes flanking mouth",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "The isolated part shows a smooth broad lobe with shallow depth and rounded edges. The neutral fit still needs to establish its pairing and rim coverage."
     },
     "control_invariants": [
       "Mount two mirrored lobes alongside the oral pole and measure free-edge gap and coverage."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/07.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. A single dependent lobe forms a broad oral curtain along the body. The height of the lobe must exceed its outward projection in X. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "One broad cupped oral lobe of a lobate comb jelly.",

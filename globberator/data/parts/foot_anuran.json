@@ -1,6 +1,26 @@
 {
   "id": "foot_anuran",
   "purpose": "Long webbed rays for a jumping frog. Mount at the distal foot socket.",
+  "spec_card": {
+    "reference_anatomy": "Frog hindfoot with long rays and interdigital webbing.",
+    "measurement_basis": "Extracted distal anatomy from the Phase B socket pilots. Inspect at default scale in the authored socket frame.",
+    "rest_pose": {
+      "default_shape": "Broad membrane spans five rays and narrows to free toe tips."
+    },
+    "control_invariants": [
+      "Keep the web between the rays with the cut edge proximal to the toe tips."
+    ],
+    "modeling_limits": "Represents external geometry and the documented contact regions. Load-dependent pad and soft tissue deformation require separate evidence.",
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.52,
+        "basis": "Functional design band for Frog hindfoot with long rays and interdigital webbing. The paddling or steering surface spreads along its planform. Include the proximal seat and raised rays when limiting depth to roughly half of fore-aft reach."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Long webbed rays for a jumping frog.",
   "search_terms": "foot anuran",
@@ -17,7 +37,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.026
+    "reference_radius": 0.026,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

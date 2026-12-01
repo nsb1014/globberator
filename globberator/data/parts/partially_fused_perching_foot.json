@@ -15,6 +15,27 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/25.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for Belted kingfisher (Megaceryle alcyon). A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 4,
+        "max": 4,
+        "basis": "The kingfisher foot has four distinct distal toe tips despite fusion of adjacent forward toes. Count disconnected terminal keratin surfaces in their dedicated region."
+      },
+      {
+        "metric": "terminal fore-aft spread/foot length",
+        "min": 0.45,
+        "max": 1.0,
+        "basis": "Functional opposition band: distal claws must reach across both anterior and posterior portions of the default foot, even where some toes share a base."
+      }
     ]
   },
   "category": "locomotion",
@@ -34,7 +55,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.014
+    "reference_radius": 0.014,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

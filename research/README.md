@@ -20,6 +20,12 @@ Parts and motion code serve many creatures, not one. Every part must:
 
 Never tune a part, motion rule or test threshold to one creature or rig. Derive it from the part's or rig's own geometry. The rigs in `tests/rigs.py` are generic hosts for checking this, not targets.
 
+### Documenting a default proportion
+
+Record the landmarks, part frame, range and basis in `spec_card.default_proportions`. A reference measurement needs identified anatomical landmarks and units. When only the anatomical function is known, label the range as a design tolerance and explain the shape it protects. Keep specimen calibration limitations in the card. Measure the finished mesh, or the joint centers when the target names a bone span. Keep all whole-part dimensions in the authored +X lateral, +Y up, +Z forward frame. Document the fixture for any measurement that depends on its host.
+
+Keep the rest view sheet, thumbnail, compatible mounts, movement roles and audit measurements with the part. The [verification commands and evidence](phase_e/README.md) cover default proportions, seated limb roots, mirrored rest poses and supported tip pairings. Use them after changing a builder, a joint, a seat or an anatomical target.
+
 ## Where parts live
 
 | Location | What it holds | How it changes |

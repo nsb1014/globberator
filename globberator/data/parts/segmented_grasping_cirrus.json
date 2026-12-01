@@ -10,7 +10,16 @@
     "control_invariants": [
       "Measure chain centerline arc angle and terminal-tip-to-base distance at grip 0.0, 0.58, and 1.0."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/32.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.008,
+        "max": 0.48,
+        "basis": "Functional design band for Rosy feather star (Antedon bifida). The grasping, anchoring or levering elements project appreciably beyond their basal seat. The smaller crosswise dimension must fit several times within that reach, including folded or fanned members."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "A crinoid cirrus with a short ossicle chain and a terminal contact hook.",

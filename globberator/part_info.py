@@ -13,7 +13,7 @@ Each file has two kinds of field:
   is out of date.
 * Authored fields are written by hand and checked against renders of each control
   at its minimum and maximum (tools/sweep_controls.py): `purpose`, `limits`, and for
-  each control `changes`, `at_min` and `at_max`. An optional `spec_card` records
+  each control `changes`, `at_min` and `at_max`. The `spec_card` records
   the anatomical target for the part audit. Refreshing keeps these fields.
 
 Limbs also carry `motion`, which the animator reads. Its generated part, one entry per
@@ -184,6 +184,11 @@ def generated(part):
         "attach": {"kind": part.attach, "host": traits["host"], "orient": part.orient,
                    "default_position": _round(part.hint)},
     }
+    if part.surface_mount:
+        info["attach"]["surface_mount"] = part.surface_mount
+    if part.socket:
+        info["attach"]["compatible_tips"] = sorted(p.id for p in catalog.PARTS
+                                                 if p.mount and part.socket["kind"] in p.mount["kinds"])
     if part.symmetry is not None:
         info["attach"]["symmetry"] = part.symmetry
     measured = MEASURED.get(part.id, {})
@@ -196,6 +201,8 @@ def generated(part):
     if part.mount:
         info["attach"]["socket_kinds"] = part.mount["kinds"]
         info["attach"]["reference_radius"] = part.mount["radius"]
+        info["attach"]["compatible_families"] = sorted(p.id for p in catalog.PARTS
+                                                      if p.socket and p.socket["kind"] in part.mount["kinds"])
     if part.cap:
         info["capability"] = part.cap
     info["controls"] = {
@@ -220,8 +227,10 @@ def generated(part):
     if motion or part.bones or (part.attach in ("surface", "core") and part.cap == "flap"):
         info["motion"] = motion
     if part.bones:
-        info["hinges"] = [{"name": b["name"], "axis": _round(list(b["axis"])), "angle": b.get("angle")}
-                          for b in part.bones]
+        ctx = part.build(part.defaults())
+        info["hinges"] = [{"name": b["name"], "axis": _round(list(b["axis"])), "angle": b["angle"],
+                           "default_pivot": _round(list(ctx.pivots[b["name"]])),
+                           "range_deg": sorted((0, b["angle"]))} for b in part.bones]
     if "closest" in traits:
         info["closest"] = traits["closest"]
         info["differs"] = traits["differs"]
@@ -386,6 +395,11 @@ def check(require_authored=True):
             missing = [key for key in AUTHORED[:1] if not existing.get(key)]
             missing += [f"controls.{name}.{key}" for name, control in existing.get("controls", {}).items()
                         for key in AUTHORED_CONTROL if not control.get(key)]
+            spec = existing.get("spec_card") or {}
+            for field in ("reference_anatomy", "measurement_basis", "default_proportions",
+                          "rest_pose", "reference_views", "control_invariants"):
+                if not spec.get(field):
+                    missing.append("spec_card." + field)
             missing += motion_problems(existing.get("motion"), part)
             if missing:
                 problems.append(f"{part.id}: unwritten {', '.join(missing)}")

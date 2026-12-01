@@ -16,6 +16,21 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/37.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.05,
+        "max": 0.8,
+        "basis": "Functional design band for Red-necked wallaby (Notamacropus rufogriseus). A long central metatarsus, toe or paired digit should project farther forward than its overall lateral span, allowing an offset accessory toe or enlarged lateral fringe."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 2,
+        "max": 2,
+        "basis": "Two grooming claws emerge separately from the syndactyl sleeve. Count disconnected terminal keratin surfaces in their dedicated region."
+      }
     ]
   },
   "category": "locomotion",
@@ -35,7 +50,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.012
+    "reference_radius": 0.012,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

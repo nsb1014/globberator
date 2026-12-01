@@ -10,7 +10,16 @@
     "control_invariants": [
       "Measure root-to-root spacing and tip gap in front view at open 0.28 and open 1.0."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/23.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.008,
+        "max": 0.48,
+        "basis": "Functional design band for European earwig (Forficula auricularia). The grasping, anchoring or levering elements project appreciably beyond their basal seat. The smaller crosswise dimension must fit several times within that reach, including folded or fanned members."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Two separately rooted male earwig cerci curve into a bilateral grip.",

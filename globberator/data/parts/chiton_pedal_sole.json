@@ -10,7 +10,16 @@
     "control_invariants": [
       "Fit under a long host body on a plane; sweep width and offset to confirm full sole contact without edge float."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/05.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.65,
+        "basis": "Functional design band for Chiton-like broad continuous ventral muscular sole, rounded toe/heel, no digits. A horizontal seat or radial contact field has substantially less vertical relief than fore-aft diameter. Allow the raised central mass and the thickness of the surrounding rim."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Broad continuous ventral foot with rounded toe and heel margins.",

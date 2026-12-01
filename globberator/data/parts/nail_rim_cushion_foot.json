@@ -16,6 +16,21 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/22.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.45,
+        "max": 1.6,
+        "basis": "Functional design band for African savanna elephant (Loxodonta africana). A hoof capsule or shared load-bearing sole needs substantial transverse breadth while allowing a longer toe or a broad heel. A narrow rod fails this class-level support requirement."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 3,
+        "max": 3,
+        "basis": "The African elephant hindfoot exemplar has three exposed anterior nails. Scope is the hindfoot, which differs from the forefoot. Count disconnected terminal keratin surfaces in their dedicated region."
+      }
     ]
   },
   "category": "locomotion",
@@ -35,7 +50,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.038
+    "reference_radius": 0.038,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

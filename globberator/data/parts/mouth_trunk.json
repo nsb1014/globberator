@@ -3,14 +3,23 @@
   "purpose": "A long flexible trunk or proboscis at the mouth. Use for a trunk-like feeding or sensing organ; set length and droop for its reach and arch.",
   "spec_card": {
     "reference_anatomy": "long tapering flexible proboscis/trunk at the mouth",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Side shows a curved, tapered trunk with a clear bent base and blunt tip; front/top confirm nonzero thickness and elongated reach."
     },
     "control_invariants": [
       "At length=1, measure reach from mouth root to tip >= 2 trunk-base diameters; sweep jaw hinge and ensure trunk remains attached without host penetration."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/21.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.5,
+        "basis": "Functional design target. The free proboscis is slender relative to its reach. Keep the full lateral envelope below half the forward projection at rest. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Long flexible trunk or proboscis that curls up when 'opened'.",
@@ -62,7 +71,9 @@
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 50.0
+      "angle": 50.0,
+      "default_pivot": [0.0, 0.1838, -0.1375],
+      "range_deg": [0, 50.0]
     }
   ],
   "closest": [

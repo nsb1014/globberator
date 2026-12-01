@@ -15,6 +15,15 @@
     },
     "control_invariants": [
       "Retain the continuous body surface and its defining radial or bilateral layout across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/03.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.1,
+        "max": 0.8,
+        "basis": "Functional design band for A medusa body core with a shallow radial umbrella and a scalloped bell margin. A shallow medusa canopy must rise above the rim while remaining less deep than its diameter."
+      }
     ]
   },
   "category": "locomotion",
@@ -29,6 +38,9 @@
     "default_position": {
       "u": 0.5,
       "theta": -90.0
+    },
+    "surface_mount": {
+      "rim": "radial"
     },
     "symmetry": "radial",
     "sinks_in": {

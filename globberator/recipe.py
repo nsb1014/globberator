@@ -172,28 +172,6 @@ def normalize(src):
                         default_tip = ""
         shape_params = catalog.normalize_params(family, raw_params, uid, w) if family else None
         shape = family.preset(shape_params) if family else l
-        s_src = shape.get("segments")
-        if not isinstance(s_src, list) or not s_src:
-            w.append("limb %s has no segments; using a default leg" % uid)
-            s_src = [[0.1, -0.3, 0.0], [0.0, -0.3, 0.0]]
-        segs = []
-        for k, sv in enumerate(s_src if family else s_src[:LIMITS["segments"][1]]):
-            x, y, z = _vec(list(sv), [0.0, -0.3, 0.0]) if family else _vec(sv, [0.0, -0.3, 0.0])
-            ln = (x * x + y * y + z * z) ** 0.5
-            lo, hi = (0.001, 8.0) if family else LIMITS["segment_len"]
-            if ln < lo:
-                w.append("limb %s segment %d too short" % (uid, k))
-                x, y, z = (0.0, -lo, 0.0) if ln < 1e-6 else (x / ln * lo, y / ln * lo, z / ln * lo)
-            elif ln > hi:
-                w.append("limb %s segment %d too long (%.2f), scaled to %.2f" % (uid, k, ln, hi))
-                x, y, z = x / ln * hi, y / ln * hi, z / ln * hi
-            segs.append([round(x, 4), round(y, 4), round(z, 4)])
-        r_src = list(shape.get("radii", [])) if family else (l.get("radii") if isinstance(l.get("radii"), list) else [])
-        radii = []
-        for k in range(len(segs) + 1):
-            dr = 0.12 + (0.06 - 0.12) * k / len(segs)
-            rv = _num(r_src[k], dr) if k < len(r_src) else (_num(r_src[-1], dr) if r_src else dr)
-            radii.append(_clamp(rv, (0.001, 3.0) if family else LIMITS["limb_radius"], "limb %s radius %d" % (uid, k), w))
         tip = str(l.get("tip", shape.get("tip", default_tip)) or "")
         if not tip and default_tip and src.get("version", 1) < 3:
             tip = default_tip
@@ -226,6 +204,30 @@ def normalize(src):
                 if isinstance(supplied, dict):
                     params.update(supplied)
                 tip_params = catalog.normalize_params(part, params, "limb %s tip" % uid, w)
+        if tip and socket and socket.get("mounted_profile"):
+            shape = family.preset({**shape_params, "_mounted_tip": True})
+        s_src = shape.get("segments")
+        if not isinstance(s_src, list) or not s_src:
+            w.append("limb %s has no segments; using a default leg" % uid)
+            s_src = [[0.1, -0.3, 0.0], [0.0, -0.3, 0.0]]
+        segs = []
+        for k, sv in enumerate(s_src if family else s_src[:LIMITS["segments"][1]]):
+            x, y, z = _vec(list(sv), [0.0, -0.3, 0.0]) if family else _vec(sv, [0.0, -0.3, 0.0])
+            ln = (x * x + y * y + z * z) ** 0.5
+            lo, hi = (0.001, 8.0) if family else LIMITS["segment_len"]
+            if ln < lo:
+                w.append("limb %s segment %d too short" % (uid, k))
+                x, y, z = (0.0, -lo, 0.0) if ln < 1e-6 else (x / ln * lo, y / ln * lo, z / ln * lo)
+            elif ln > hi:
+                w.append("limb %s segment %d too long (%.2f), scaled to %.2f" % (uid, k, ln, hi))
+                x, y, z = x / ln * hi, y / ln * hi, z / ln * hi
+            segs.append([round(x, 4), round(y, 4), round(z, 4)])
+        r_src = list(shape.get("radii", [])) if family else (l.get("radii") if isinstance(l.get("radii"), list) else [])
+        radii = []
+        for k in range(len(segs) + 1):
+            dr = 0.12 + (0.06 - 0.12) * k / len(segs)
+            rv = _num(r_src[k], dr) if k < len(r_src) else (_num(r_src[-1], dr) if r_src else dr)
+            radii.append(_clamp(rv, (0.001, 3.0) if family else LIMITS["limb_radius"], "limb %s radius %d" % (uid, k), w))
         # Symmetry rules: author on the +X side; near the midline snaps to centre (x = 0).
         raw = wrap_angle(_num(l.get("theta"), -45.0))
         theta, centre = placement.centred(raw, placement.symmetry(family) if family else "any")
@@ -244,6 +246,8 @@ def normalize(src):
             "scale": _clamp(_num(l.get("scale"), 1.0), LIMITS["scale"], uid + ".scale", w),
             "rot": limb_rot,
         })
+        if family and "socket_forward" in shape:
+            limbs[-1]["socket_forward"] = list(shape["socket_forward"])
         if socket and not family:
             limbs[-1]["socket"] = socket
         if l.get("mirror") is False and src.get("version", 1) >= 2:
@@ -280,8 +284,9 @@ def normalize(src):
     has_core = False
     p_in = src.get("parts") if isinstance(src.get("parts"), list) else []
     source_parts = [expand(p) for p in p_in[:LIMITS["parts"]]]
-    muzzle_ids = {str(p["uid"]).strip() for p in source_parts
-                  if isinstance(p, dict) and p.get("part") == "muzzle" and "uid" in p}
+    seats = {str(p["uid"]).strip(): part.surface_mount["seat"] for p in source_parts
+             if isinstance(p, dict) and "uid" in p and (part := catalog.get(str(p.get("part", ""))))
+             and "seat" in part.surface_mount}
     for i, p in enumerate(source_parts):
         if not isinstance(p, dict):
             continue
@@ -300,8 +305,8 @@ def normalize(src):
         has_core |= core
         uid = _unique(p.get("uid", "p%d" % i), used)
         on = str(p.get("on", "body"))
-        on_muzzle = pid == "nose_pad" and on in muzzle_ids
-        if on != "body" and on not in limb_ids and not on_muzzle:
+        on_seat = on in seats and seats[on] == part.surface_mount.get("accepts_seat")
+        if on != "body" and on not in limb_ids and not on_seat:
             w.append("part %s attached to unknown limb '%s'; moved to body" % (uid, on))
             on = "body"
         if part.host == "limb" and on == "body":
@@ -336,11 +341,13 @@ def normalize(src):
         if single:
             parts[-1]["mirror"] = False
         locate(p, parts[-1])
-    placed_muzzles = {p["uid"] for p in parts if p["part"] == "muzzle"}
+    placed_seats = {p["uid"]: catalog.get(p["part"]).surface_mount.get("seat") for p in parts}
     for p in parts:
-        if p["part"] == "nose_pad" and p["on"] not in {"body"} | limb_ids | placed_muzzles:
-            w.append("nose pad %s has no muzzle host; moved to body" % p["uid"])
-            p.update(on="body", **catalog.get("nose_pad").hint)
+        part = catalog.get(p["part"])
+        seat = part.surface_mount.get("accepts_seat")
+        if seat and p["on"] != "body" and p["on"] not in limb_ids and placed_seats.get(p["on"]) != seat:
+            w.append("part %s has no %s seat; moved to body" % (p["uid"], seat))
+            p.update(on="body", **part.hint)
             locate({}, p)
     r["parts"] = parts
     return r, w

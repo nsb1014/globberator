@@ -3,14 +3,23 @@
   "purpose": "A serrated funnel-shaped stopper on a long curved stalk that closes an opening. Pick it over plate, nautilus_protective_hood or sabellid_radiolar_crown when the part is a stalked stopper.",
   "spec_card": {
     "reference_anatomy": "A long-stalked funnel stopper with a serrated circular rim for closing a protective tube.",
-    "measurement_basis": "The catalog identifies Common serpulid worm (Serpula vermicularis) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Common serpulid worm (Serpula vermicularis) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front shows the bent stalk and expanded stopper. Top resolves the circular rim and its radial teeth."
     },
     "control_invariants": [
       "Use a neutral tube to compare stopper and tube-mouth diameters and measure closed-seat coverage across extension and rim limits."
     ],
-    "modeling_limits": "Extension changes stalk length; the stalk curve looks similar at every setting."
+    "modeling_limits": "Extension changes stalk length; the stalk curve looks similar at every setting.",
+    "reference_views": "research/phase_e/views/35.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.2,
+        "max": 0.95,
+        "basis": "Functional design band. A serpulid stopper sits on an elongated stalk below its flared cap. Its height should exceed cap width. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Stalk-borne serrated funnel that seats against a tubeworm tube opening.",

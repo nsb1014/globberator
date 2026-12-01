@@ -9,6 +9,15 @@
     },
     "control_invariants": [
       "Retain the continuous body surface and its defining radial or bilateral layout across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/29.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.5,
+        "max": 2.2,
+        "basis": "Functional design band for A flattened batoid core with pectoral fins continuous from the central body into the lateral disc tips. The radially rooted or bilateral field occupies a broad footprint in both host-surface directions. Allow the ray tips and an oval or diamond-like margin."
+      }
     ]
   },
   "category": "locomotion",

@@ -10,7 +10,16 @@
     "control_invariants": [
       "Measure left/right sheath centroid spacing and cirrus fan height in front view at deployment 0.85."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/22.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.04,
+        "max": 0.8,
+        "basis": "Functional design band for Bilateral ribbed sheaths carrying many thin retractile cirri. A projecting branch, stalk, funnel or sleeve must expose an axis beyond the proximal seat. Expanded ends, bristles and rims add crosswise bulk."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Bilateral outer buccal sheaths with thin retractile cirri.",

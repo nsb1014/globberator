@@ -1,6 +1,26 @@
 {
   "id": "foot_plantigrade",
   "purpose": "Arched bare foot with a heel pad and five separate toes. Mount at the distal foot socket.",
+  "spec_card": {
+    "reference_anatomy": "Human plantigrade foot with a medial arch and five toes.",
+    "measurement_basis": "Extracted distal anatomy from the Phase B socket pilots. Inspect at default scale in the authored socket frame.",
+    "rest_pose": {
+      "default_shape": "Heel and metatarsal pads meet the support plane, with a longer medial hallux and a raised arch."
+    },
+    "control_invariants": [
+      "Preserve heel and forefoot support while keeping the medial midfoot elevated."
+    ],
+    "modeling_limits": "Represents external geometry and the documented contact regions. Load-dependent pad and soft tissue deformation require separate evidence.",
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "forefoot breadth/foot length",
+        "min": 0.35,
+        "max": 0.41,
+        "basis": "ANSUR II, NATICK/TR-15/007, measurements 35 and 36. The Phase B human pilot measures transverse metatarsal breadth against heel-to-longest-toe length."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Arched bare foot with a heel pad and five separate toes.",
   "search_terms": "foot plantigrade",
@@ -17,7 +37,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.049
+    "reference_radius": 0.049,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

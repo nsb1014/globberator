@@ -10,7 +10,16 @@
     "control_invariants": [
       "Ground-plane fit with body load axis: verify the distal fan is coplanar with the substrate and the proximal hinge remains elevated rather than sinking through it."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/15.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.42,
+        "basis": "Functional design band for Great blue-spotted mudskipper (Boleophthalmus pectinirostris). The flattened distal fan, rays or feathers create a broad working surface. A thick root, pitched blade or folded digit can occupy part of the short envelope."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Mudskipper pectoral lever with a separate distal hinge and ray-supported contact fan.",
@@ -54,7 +63,9 @@
     {
       "name": "contact_fan",
       "axis": [0, 0, 1],
-      "angle": 37.0
+      "angle": 37.0,
+      "default_pivot": [0.054, -0.047, -0.011],
+      "range_deg": [0, 37.0]
     }
   ],
   "closest": [

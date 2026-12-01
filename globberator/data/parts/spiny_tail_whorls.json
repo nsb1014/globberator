@@ -3,14 +3,23 @@
   "purpose": "A tail section wrapped in rigid spiny rings. Pick it over tail_segmented when the tail needs rigid spine rings instead of articulated segments.",
   "spec_card": {
     "reference_anatomy": "tapering tail section wrapped in rigid backward-pointing spine rings",
-    "measurement_basis": "The catalog identifies Egyptian spiny-tailed lizard (Uromastyx aegyptia) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Egyptian spiny-tailed lizard (Uromastyx aegyptia) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Side/top show seven repeated rigid whorls on a tapering open tail; front shows radial spine silhouette and clear inter-ring gaps. Bounds 0.0679 x 0.0605 x 0.1600."
     },
     "control_invariants": [
       "Fit at u=0.04 theta=90; verify ring count changes in whole steps 4..10 and underside/inter-ring bends stay open."
     ],
-    "modeling_limits": "The rings control changes the number of spine rings, not the size of each spine."
+    "modeling_limits": "The rings control changes the number of spine rings, not the size of each spine.",
+    "reference_views": "research/phase_e/views/34.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.12,
+        "max": 0.85,
+        "basis": "Functional design band. Multiple defensive whorls encircle a longitudinal tail segment. Keep the maximum spike span below the length of the repeated series. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Backward-pointing scale whorls seated around a tapering tail section.",

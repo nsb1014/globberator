@@ -10,7 +10,22 @@
     "control_invariants": [
       "Spread changes distal reach while both insertion rows preserve their radii and angular coverage."
     ],
-    "modeling_limits": "Thin pinnules overlap in axial projection. Tube retraction and species-level likeness are unverified."
+    "modeling_limits": "Thin pinnules overlap in axial projection. Tube retraction and species-level likeness are unverified.",
+    "reference_views": "research/phase_e/views/31.jpg",
+    "default_proportions": [
+      {
+        "metric": "long_lobe_turns",
+        "min": 1.0,
+        "max": 6.0,
+        "basis": "Sabella spallanzanii has two unequal branchial lobes; the large lobe coils through one or more revolutions. Count winding of the long insertion row around the axis, independently of the curvature of free pinnules. The upper bound is a practical model allowance. https://nimpis.marinepests.gov.au/species/species/70"
+      },
+      {
+        "metric": "short_lobe_turns",
+        "min": 0.4,
+        "max": 1.0,
+        "basis": "The shorter Sabella spallanzanii lobe describes a semicircle or circle. Allow two fifths of a turn at the lower end for the discrete terminal insertion rows. https://nimpis.marinepests.gov.au/species/species/70"
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Paired fan-worm lobes with pinnulated and spirally arranged radioles.",

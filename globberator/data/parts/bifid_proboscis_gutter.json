@@ -10,7 +10,16 @@
     "control_invariants": [
       "The collecting-side transverse depression remains continuous through the fork at both splay limits."
     ],
-    "modeling_limits": "The tracks narrow near the terminal tips. Surface depth describes the mesh and does not measure particle flow."
+    "modeling_limits": "The tracks narrow near the terminal tips. Surface depth describes the mesh and does not measure particle flow.",
+    "reference_views": "research/phase_e/views/03.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0,
+        "max": 0.25,
+        "basis": "Functional design target. A dorsoventrally flattened collecting ribbon must have at least four times its total thickness in forward reach, including the raised margins. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Spoon-worm proboscis with a forked distal ribbon and surface particle grooves.",

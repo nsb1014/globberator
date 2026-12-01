@@ -3,14 +3,23 @@
   "purpose": "Opposing upper and lower bill rims, each set with staggered comb-like lamellae. Pick it for a filtering bill edge; use beak_hooked for a hooked bill or racked_baleen_plates for hanging baleen.",
   "spec_card": {
     "reference_anatomy": "opposing upper/lower bill rims with staggered lamellae",
-    "measurement_basis": "The catalog identifies Chilean flamingo (Phoenicopterus chilensis) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Chilean flamingo (Phoenicopterus chilensis) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Side exposes two separated opposing rails with dense repeated comb teeth; front shows paired margins rather than a closed bill; top confirms two independent curved rails. Each rail is about 0.15 long and 24 lamellae are visibly repeated."
     },
     "control_invariants": [
       "Host-fit check: at u=0.91, theta=-90, verify both rails seat symmetrically on the oral front and default gape remains approximately 0.065 without rail intersection."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/04.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. The apposed lamellar margins form a longitudinal filter along the bill. The modeled portion includes the broad bill rim and must have more forward reach than transverse span. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Opposing bill margins with staggered hooked lamellar rows.",
@@ -63,7 +72,9 @@
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 8
+      "angle": 8,
+      "default_pivot": [0.0, 0.0, -0.052],
+      "range_deg": [0, 8]
     }
   ],
   "closest": [

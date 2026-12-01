@@ -15,7 +15,17 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
-    ]
+    ],
+    "reference_views": "research/phase_e/views/16.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.45,
+        "max": 1.6,
+        "basis": "Functional design band for Domestic horse (Equus ferus caballus). A hoof capsule or shared load-bearing sole needs substantial transverse breadth while allowing a longer toe or a broad heel. A narrow rod fails this class-level support requirement."
+      }
+    ],
+    "detail_view": "research/phase_e/views/detail-1.jpg"
   },
   "category": "locomotion",
   "summary": "Hoof with one concave sole, heel buttresses and central frog.",
@@ -34,7 +44,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.04
+    "reference_radius": 0.04,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

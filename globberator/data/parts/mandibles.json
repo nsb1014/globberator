@@ -3,14 +3,23 @@
   "purpose": "Paired jaws that close sideways, for gripping and cutting food. Use for insect or arachnid-style biting jaws; curl and tines set the shape.",
   "spec_card": {
     "reference_anatomy": "paired sideways-closing curved cutting jaws with inner tine",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "top": "Top shows one crescent blade with an inner spur and rounded base. Its paired working position depends on the host placement."
     },
     "control_invariants": [
       "Mount a mirrored pair at the mouth margin. Measure the meeting gap and inner spur clearance at the gape limits."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. A single grasping mandible projects forward from its joint. Include the medial tines, while keeping their lateral envelope below the blade reach. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Sideways-closing jaw: one curved blade with up to three inner tines and an optional pincer spur (beetle mandibles, chelicerae).",
@@ -88,7 +97,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:305 (mandibles)",
+  "source": "globberator/parts/research_feeding.py:294 (mandibles)",
   "limits": [
     "Tines are small spurs; they do not read as large branches even at maximum."
   ]

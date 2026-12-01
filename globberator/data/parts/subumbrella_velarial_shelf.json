@@ -10,7 +10,22 @@
     "control_invariants": [
       "Measure aperture-to-rim width and shelf depth at contraction 0 and 1 in top/side; verify aperture remains open at maximum contraction."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/35.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.65,
+        "basis": "Functional design band for Mangrove box jellyfish (Tripedalia cystophora). A horizontal seat or radial contact field has substantially less vertical relief than fore-aft diameter. Allow the raised central mass and the thickness of the surrounding rim."
+      },
+      {
+        "metric": "clear aperture/bell width",
+        "min": 0.25,
+        "max": 0.85,
+        "basis": "Functional velarium design band: the shelf reduces the opening but leaves a substantial central flow path. Compare the minimum clear diameter about the central axis with the external bell width."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Box jellyfish velarium with a four-cornered seat and deformable central aperture.",

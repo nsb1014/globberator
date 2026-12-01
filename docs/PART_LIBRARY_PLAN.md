@@ -1,6 +1,6 @@
 # Part library cleanup plan
 
-Status: Phase A triage is recorded and Phases B, C and D are implemented. The [Phase D review](../research/phase_d/README.md) closes all 30 assigned rows and retains all 328 active families. The [Phase C limb review](../research/limb_review/README.md) covers all 15 families. See the [Phase B pilot results](../research/socket_pilots/README.md) and [Phase A audit records](../research/part_records.json).
+Status: Phase A triage is recorded and Phases B, C, D and E are implemented. The [Phase E report](../research/phase_e/README.md) covers the default proportions of all 328 retained families, mounted rest poses and compatible pairings. The [Phase D review](../research/phase_d/README.md) closes all 30 assigned rows and retains all 328 active families. The [Phase C limb review](../research/limb_review/README.md) covers all 15 families. See the [Phase B pilot results](../research/socket_pilots/README.md) and [Phase A audit records](../research/part_records.json).
 
 ## Findings before the cleanup
 
@@ -66,7 +66,7 @@ The audit records cover all 322 active parts. 275 have enough evidence to keep a
 | C | Correct grasping-arm segment proportions and fore–aft elbow bend. Rework plantigrade knee posture and hip clearance, and open up the resting digitigrade hindlimb chain. Confirm the hydrostatic arm root, frog stance and bat membrane anchors on anatomy-appropriate neutral hosts. |
 | D | Compare the dolphin dorsal fin with the generic median fin at physical scale and check the surface bat wing's role alongside the articulated limb. Resolve the recorded attachment, clearance and underside anatomy checks before making surface consolidation or rebuild decisions. |
 
-The spec cards identify anatomical targets and the audit records identify the measured defaults. Five cards contain structured numerical proportion targets, and 45 cards include structured reference sources. For the remaining anatomy-specific parts, reference ratios or tolerances are outstanding. Record those landmarks against a suitable exemplar before changing geometry for that part. Generic and fictional parts use documented design targets. A default mesh extent is a measurement of the build, and host seating has its own fixture check.
+At the Phase A baseline, the spec cards identified anatomical targets and the audit records identified the measured defaults. Five cards contained structured numerical proportion targets, and 45 cards included structured reference sources. The Phase E cards now distinguish reference-derived ranges from functional design tolerances. Some anatomical landmarks still lack species-specific calibration. Record those landmarks against a suitable exemplar before changing geometry for that part. Generic and fictional parts use documented design targets. A default mesh extent is a measurement of the build, and host seating has its own fixture check.
 
 ## Phase B: separate end effectors from limbs
 

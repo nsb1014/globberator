@@ -47,7 +47,28 @@
       "Digit count and curl belong to the hand. Their changes preserve the wrist seat and the orientation of the palm.",
       "For a knuckle-walking hand, the backs of the middle phalanges of the supporting fingers meet the floor. Check the index, middle, and ring fingers on a flat plane with the wrist seated in its load-bearing pose and the thumb and fingertips clear."
     ],
-    "modeling_limits": "A fused shoulder transition may soften the contour. The shoulder pivot lies a quarter of the root radius lateral to the ribcage surface, within the deltoid. Judge the seated joint and visible shoulder shape on a neutral host. Record any persistent wrist seam separately from orientation."
+    "modeling_limits": "A fused shoulder transition may soften the contour. The shoulder pivot lies a quarter of the root radius lateral to the ribcage surface, within the deltoid. Judge the seated joint and visible shoulder shape on a neutral host. Record any persistent wrist seam separately from orientation.",
+    "reference_views": "research/phase_e/views/01.jpg",
+    "default_proportions": [
+      {
+        "metric": "span 2/span 1",
+        "min": 0.74,
+        "max": 0.84,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Elbow center to wrist center divided by shoulder center to elbow center. Default rig joint centers approximate reference bone lengths."
+      },
+      {
+        "metric": "extended hand length/upper arm",
+        "min": 0.54,
+        "max": 0.62,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Reference default hand measured with extended fingers from wrist to longest fingertip."
+      },
+      {
+        "metric": "extended palm breadth/hand length",
+        "min": 0.4,
+        "max": 0.48,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Breadth at metacarpal heads excluding the thumb on the reference hand."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Shoulder-elbow-wrist arm ending in a hand (ape arm, frog forelimb).",
@@ -62,6 +83,23 @@
       "u": 0.73,
       "theta": 0
     },
+    "compatible_tips": [
+      "annelid_terminal_holdfast_discs",
+      "anuran_terminal_adhesive_pads",
+      "claws",
+      "crustacean_tail_fan",
+      "hand_basic",
+      "hand_pincer",
+      "horseshoe_crab_telson_spike",
+      "lamellar_climbing_digit",
+      "opposed_toe_bundles",
+      "pincer_crescent",
+      "stinger",
+      "suspensory_hook_manus",
+      "tail_fin_heterocercal",
+      "toad_stellate_digit_organs",
+      "wyvern_tail_spade"
+    ],
     "symmetry": "pair",
     "sinks_in": {
       "fraction_of_root_radius": 0.5,

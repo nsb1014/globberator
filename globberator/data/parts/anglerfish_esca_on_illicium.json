@@ -3,14 +3,23 @@
   "purpose": "A median dorsal stalk on the head that ends in a forked bait lure. Use it for a soft lure on a stalk. The closest part is antenna_segmented, which is a jointed sensor.",
   "spec_card": {
     "reference_anatomy": "median dorsal illicium with terminal bifid esca",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Front shows the split two-lobed bait; side shows a single long arched stalk and terminal bait; top confirms centered stalk and fork. Bounds span 0.220 in stalk axis versus 0.0714 width, giving the expected slender ray."
     },
     "control_invariants": [
       "Host-fit check: at body u=0.89, theta=90, verify stalk root is seated and bait clears the head by at least one bait diameter."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/01.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.5,
+        "basis": "Functional design target. The median lure projects forward on a slender ray. Its full lateral envelope including bait must occupy less than half its forward reach. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Pivoted median dorsal ray carrying a bifid terminal bait.",
@@ -54,7 +63,9 @@
     {
       "name": "illicium",
       "axis": [1, 0, 0],
-      "angle": 40
+      "angle": 40,
+      "default_pivot": [0.0, -0.004, 0.0],
+      "range_deg": [0, 40]
     }
   ],
   "closest": [

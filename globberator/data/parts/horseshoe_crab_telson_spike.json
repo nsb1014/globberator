@@ -9,6 +9,15 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle/greatest span",
+        "min": 0.015,
+        "max": 0.5,
+        "basis": "Functional design band for A horseshoe-crab telson with a single tapering rigid shaft and a distinct proximal joint. An elongated axial lever, appendage or blade extends several shaft widths from its insertion. This whole-part reach check includes the gentle resting curve."
+      }
     ]
   },
   "category": "locomotion",
@@ -28,7 +37,14 @@
     "socket_kinds": [
       "hand"
     ],
-    "reference_radius": 0.022
+    "reference_radius": 0.022,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "controls": {
     "size": {

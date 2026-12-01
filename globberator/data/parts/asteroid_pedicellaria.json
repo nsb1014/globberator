@@ -3,14 +3,23 @@
   "purpose": "A ring of about ten small crossed-jaw clusters on one surface spine, for cleaning and guarding. Pick it over hand_pincer when the jaws are small and cluster on a spine with no supporting hand or large limb.",
   "spec_card": {
     "reference_anatomy": "Small wreath of crossed-jaw pedicellariae clustered around one sea-star surface spine, without a supporting hand or limb.",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "top": "Front and top resolve a ring of short stalks with visibly opposed open jaws."
     },
     "control_invariants": [
       "Count jaw pairs and check jaw-tip gap across the gape range on a neutral surface. Verify each stalk seats while neighboring pairs clear one another."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/02.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.5,
+        "max": 2.0,
+        "basis": "Class-level design band. Wreath of crossed-valve pedicellariae around a sea star spine. The crossed jaws form a ring around one spine, so the two transverse diameters should be within a factor of two."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Wreath of crossed-valve pedicellariae around a sea star spine.",

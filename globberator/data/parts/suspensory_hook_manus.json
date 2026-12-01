@@ -16,6 +16,21 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/36.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.008,
+        "max": 0.48,
+        "basis": "Functional design band for Brown-throated three-toed sloth (Bradypus variegatus). The grasping, anchoring or levering elements project appreciably beyond their basal seat. The smaller crosswise dimension must fit several times within that reach, including folded or fanned members."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 3,
+        "max": 3,
+        "basis": "The three-toed sloth forefoot requires three independently identifiable hanging hooks. Count disconnected terminal keratin surfaces in their dedicated region."
+      }
     ]
   },
   "category": "locomotion",
@@ -36,7 +51,20 @@
       "foot",
       "hand"
     ],
-    "reference_radius": 0.016
+    "reference_radius": 0.016,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "capability": "foot",
   "controls": {

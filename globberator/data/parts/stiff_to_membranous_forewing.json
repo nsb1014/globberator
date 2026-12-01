@@ -10,7 +10,16 @@
     "control_invariants": [
       "Measure basal and distal thickness at the same chord fraction in a transverse section, then inspect transition readability on the neutral thorax at default and raised poses."
     ],
-    "modeling_limits": "At the center of the transverse section, the basal plate is 0.0200 thick and the apical membrane 0.0038 at unit size. The ratio measures the built mesh. Flex and specimen thickness remain unverified."
+    "modeling_limits": "At the center of the transverse section, the basal plate is 0.0200 thick and the apical membrane 0.0038 at unit size. The ratio measures the built mesh. Flex and specimen thickness remain unverified.",
+    "reference_views": "research/phase_e/views/35.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.002,
+        "max": 0.22,
+        "basis": "Functional design band for Brown marmorated stink bug (Halyomorpha halys). The thin dimension of the supported swimming or flight surface should occupy at most about one fifth of its greatest span; root reinforcement, sweep and camber contribute to the whole-part envelope."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "A thick bug forewing plate transitions into a thin rounded membrane.",

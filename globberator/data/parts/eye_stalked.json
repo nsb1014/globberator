@@ -3,14 +3,24 @@
   "purpose": "Eye on a movable stalk that rises from the head and folds down into a socket. Use it for an eye that stands up on a stalk and can be withdrawn.",
   "spec_card": {
     "reference_anatomy": "stalked movable eye",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Front/side clearly show bulbous eye on curved stalk with basal socket bulb; top confirms stalk-to-eye offset and ringed eye cap."
     },
     "control_invariants": [
       "Seat basal bulb in anterior-lateral orbit and test retraction without interpenetration; model bounds 0.239 x 0.274 x 0.161, upright reach/eye width ~1.15 (model ratio, not sourced crustacean ratio)."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/11.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.08,
+        "max": 0.65,
+        "basis": "Functional design band. A crab eye and socket form a stalk longer than its minor transverse span. Catalog root diameter/reach is 0.030/0.060; include room for an offset eye bulb. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Eye on a movable stalk that folds down into a socket.",

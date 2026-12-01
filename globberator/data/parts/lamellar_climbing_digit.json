@@ -15,7 +15,17 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
-    ]
+    ],
+    "reference_views": "research/phase_e/views/19.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.05,
+        "max": 0.8,
+        "basis": "Functional design band for Tokay gecko (Gekko gecko). A long central metatarsus, toe or paired digit should project farther forward than its overall lateral span, allowing an offset accessory toe or enlarged lateral fringe."
+      }
+    ],
+    "detail_view": "research/phase_e/views/detail-2.jpg"
   },
   "category": "manipulation",
   "summary": "Single broad adhesive digit with transverse lamellae and tip claw.",
@@ -34,7 +44,20 @@
       "foot",
       "hand"
     ],
-    "reference_radius": 0.0025
+    "reference_radius": 0.0025,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "controls": {
     "size": {

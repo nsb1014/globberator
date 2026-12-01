@@ -10,7 +10,16 @@
     "control_invariants": [
       "At both curl limits, each rasp root enters its own lobe and its tip projects beyond the surface. The inner branches on both sides engage the test cavity."
     ],
-    "modeling_limits": "In the standard cavity the inner branches carry the load. The outer branches have clearance. Contact areas come from a rigid proxy and assume a compliant seat."
+    "modeling_limits": "In the standard cavity the inner branches carry the load. The outer branches have clearance. Contact areas come from a rigid proxy and assume a compliant seat.",
+    "reference_views": "research/phase_e/views/02.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. Unequal rasp-bearing uropods seat at the curled end of a hermit crab abdomen. The uropods project in different directions around the coiled holdfast. The jointed abdomen remains shorter through its thickness than through its grip arc."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Unequal rasp-bearing uropods seat at the curled end of a hermit crab abdomen.",

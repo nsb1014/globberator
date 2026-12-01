@@ -29,6 +29,15 @@
         "target": 0.18,
         "tolerance": 0.025
       }
+    ],
+    "reference_views": "research/phase_e/views/02.jpg",
+    "default_proportions": [
+      {
+        "metric": "blade thickness/chord",
+        "min": 0.155,
+        "max": 0.205,
+        "basis": "Kinematics and hydrodynamics analyses of swimming penguins. Finished proximal blade section at 35% of span, excluding the shoulder."
+      }
     ]
   },
   "category": "locomotion",
@@ -137,7 +146,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/regional/motion.py:93 (avian_swim_flipper)",
+  "source": "globberator/parts/regional/motion.py:105 (avian_swim_flipper)",
   "limits": [
     "The foil is one smooth solid with no feathers or separate primaries.",
     "chord changes are subtle in the front view."

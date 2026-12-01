@@ -3,14 +3,23 @@
   "purpose": "Three overlapping arched plates in a row that curl with the trunk joints. Pick it for a segmented, rolling armour row; use carapace for a single continuous shell.",
   "spec_card": {
     "reference_anatomy": "three overlapping arched tergites for rolling trunk armor",
-    "measurement_basis": "The catalog identifies Common pill woodlouse (Armadillidium vulgare) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Common pill woodlouse (Armadillidium vulgare) as an anatomical exemplar.",
     "rest_pose": {
       "top": "Three separate overlapping arches are visible from above. Front exposes their common open vault without the terminal shields visible on rolling_trunk_band_armor."
     },
     "control_invariants": [
       "Mount on a neutral jointed trunk. Measure overlap across the curl range and verify the three arches remain seated."
     ],
-    "modeling_limits": "At curl 1 the arches wrap almost into a closed ring, so the separate plates are hard to read."
+    "modeling_limits": "At curl 1 the arches wrap almost into a closed ring, so the separate plates are hard to read.",
+    "reference_views": "research/phase_e/views/30.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.05,
+        "max": 0.85,
+        "basis": "Functional design band. Successive woodlouse arches form a longitudinal body section. Allow enough vault to wrap the dorsum without a taller-than-long assembly. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Three overlapping arch plates curl with the trunk joints of a pill woodlouse.",

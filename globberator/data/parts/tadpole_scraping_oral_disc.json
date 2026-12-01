@@ -2,15 +2,24 @@
   "id": "tadpole_scraping_oral_disc",
   "purpose": "Shallow, flat, round oral disc with transverse rows of small teeth and paired jaw sheaths. Pick it over suckers, mouth_wide or jaws_toothed when the mouth is a flat scraping disc.",
   "spec_card": {
-    "reference_anatomy": "feeding",
-    "measurement_basis": "The catalog identifies American bullfrog (Lithobates catesbeianus), premetamorphic larva as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Shallow larval oral disc with transverse scraper rows and jaw sheaths.",
+    "measurement_basis": "The catalog identifies American bullfrog (Lithobates catesbeianus), premetamorphic larva as an anatomical exemplar.",
     "rest_pose": {
       "front": "Thin oval oral disc has a clear toothed/fringed scraping rim; bounds 0.1260 x 0.0806 x 0.0595."
     },
     "control_invariants": [
       "Verify rim remains exposed and does not clip through the host mouth."
     ],
-    "modeling_limits": "The labial teeth are too small to resolve at the default render scale."
+    "modeling_limits": "The labial teeth are too small to resolve at the default render scale.",
+    "reference_views": "research/phase_e/views/37.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1,
+        "max": 3,
+        "basis": "Functional design target. The bullfrog larval disc supports transverse tooth rows around the oral opening. Require an oval wider than it is tall in anterior view. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Shallow larval oral disc with transverse scraper rows and jaw sheaths.",

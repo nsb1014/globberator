@@ -3,14 +3,23 @@
   "purpose": "A heart-shaped, shallow facial ruff around the eyes that funnels sound. Pick it for a broad, smooth face disc with a notch above the eyes. Use ear_pinna or mane for other sound-collecting or mane-like shapes.",
   "spec_card": {
     "reference_anatomy": "heart-shaped radial acoustic face disc/ruff around eyes",
-    "measurement_basis": "The catalog identifies Barn owl (Tyto alba) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Barn owl (Tyto alba) as an anatomical exemplar.",
     "rest_pose": {
       "front": "A continuous heart-shaped rim rises around two clear orbital seats. The lateral depressions and low radial relief are easiest to see in oblique close-up."
     },
     "control_invariants": [
       "The perimeter should clear both eyes and rise above both lateral recesses on a fitted face."
     ],
-    "modeling_limits": "The depressions mark external ear regions. The model omits ear canals, separate feathers and acoustic simulation."
+    "modeling_limits": "The depressions mark external ear regions. The model omits ear canals, separate feathers and acoustic simulation.",
+    "reference_views": "research/phase_e/views/28.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 2.0,
+        "max": 8.0,
+        "basis": "Functional design band. A facial ruff surrounding both orbits forms a shallow collecting bowl. Require at least twice as much facial height as total fore–aft depth including the supporting back wall. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Continuous heart-shaped facial ruff with a radial feather wall.",

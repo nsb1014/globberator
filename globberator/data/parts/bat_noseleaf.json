@@ -3,14 +3,23 @@
   "purpose": "A bat nose ornament: a horseshoe-shaped nasal base around paired nostrils, with a tall pointed spear rising above it. The closest part is nose_pad.",
   "spec_card": {
     "reference_anatomy": "bat noseleaf",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Front has paired nostril depressions in a horseshoe base with a tall pointed spear; side proves spear rises separately; top shows bilateral base."
     },
     "control_invariants": [
       "Seat centerline on muzzle and keep base flush; model bounds 0.190 x 0.240 x 0.083, spear height/base width ~1.26 (model ratio, not sourced bat proportion)."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/03.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.35,
+        "max": 1.5,
+        "basis": "Functional design band. A phyllostomid-type facial leaf combines a tall spear and bilateral horseshoe. A narrow isolated spike or a broad transverse bar loses one of those profiles. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Thin facial spear and raised horseshoe surrounding paired nostrils.",

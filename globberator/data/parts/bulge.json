@@ -10,7 +10,16 @@
     "control_invariants": [
       "Fit on a neutral rounded surface and measure visible rise and seat overlap as the three size controls vary independently."
     ],
-    "modeling_limits": "Rendered alone the whole mass shows; on a body most of it is buried by design. taper barely shows in renders (moves the surface at most 4.5% of the part's size)."
+    "modeling_limits": "Rendered alone the whole mass shows; on a body most of it is buried by design. taper barely shows in renders (moves the surface at most 4.5% of the part's size).",
+    "reference_views": "research/phase_e/views/04.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.1,
+        "max": 0.85,
+        "basis": "Functional design band. A blended local mound needs positive relief and a broader footprint than its elevation at rest."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Soft muscle mass or hump that blends into the body (shoulders, haunches, chest, humps, bellies).",

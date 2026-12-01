@@ -10,7 +10,16 @@
     "control_invariants": [
       "Compare fit on the same neutral thorax and document whether the surface part has a distinct static role alongside bat_flight_wing."
     ],
-    "modeling_limits": "The surface family uses its own span, chord, fold and scallop controls. Select bat_flight_wing when jointed shoulder, elbow, wrist or finger posing is required."
+    "modeling_limits": "The surface family uses its own span, chord, fold and scallop controls. Select bat_flight_wing when jointed shoulder, elbow, wrist or finger posing is required.",
+    "reference_views": "research/phase_e/views/41.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.65,
+        "basis": "Class-level design band. Membrane wing with finger struts and an optional raised, scalloped profile. The proximal struts and distal membrane must present a recognizable thin face even with the default surface-wing fold."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Membrane wing with finger struts and an optional raised, scalloped profile.",

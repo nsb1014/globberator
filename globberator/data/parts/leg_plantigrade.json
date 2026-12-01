@@ -68,7 +68,46 @@
       "Ankle outset changes stance width while keeping the end frame usable by the foot. Check mirrored clearance on the neutral host.",
       "The leg ends at the ankle socket. The foot tip owns its sole, arch, toes, and contact landmarks."
     ],
-    "modeling_limits": "Measure the free limb below the host blend. Check skin smoothness and contact at the heel and forefoot on the built surface. Record deviations where blending obscures landmarks."
+    "modeling_limits": "Measure the free limb below the host blend. Check skin smoothness and contact at the heel and forefoot on the built surface. Record deviations where blending obscures landmarks.",
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "span 2/span 1",
+        "min": 0.96,
+        "max": 1.12,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Knee center to ankle center divided by hip center to knee center. Default rig joint centers approximate reference bone lengths."
+      },
+      {
+        "metric": "thigh equivalent radius/leg length",
+        "min": 0.1,
+        "max": 0.14,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Section of proximal thigh at 20% of hip-knee span."
+      },
+      {
+        "metric": "calf equivalent radius/leg length",
+        "min": 0.063,
+        "max": 0.087,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Calf section at 32% of knee-ankle span."
+      },
+      {
+        "metric": "ankle equivalent radius/leg length",
+        "min": 0.036,
+        "max": 0.052,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Ankle section at 94% of knee-ankle span."
+      },
+      {
+        "metric": "mounted foot length/leg length",
+        "min": 0.29,
+        "max": 0.35,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Heel to longest toe after seating the reference tip at the default ankle radius."
+      },
+      {
+        "metric": "forefoot breadth/foot length",
+        "min": 0.35,
+        "max": 0.41,
+        "basis": "2012 Anthropometric Survey of U.S. Army Personnel, NATICK/TR-15/007. Transverse metatarsal breadth relative to heel-to-toe length of the mounted reference foot."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Ape leg (hip ball, knee hinge, ankle) that stands on the whole sole.",
@@ -83,6 +122,40 @@
       "u": 0.2,
       "theta": 0
     },
+    "compatible_tips": [
+      "annelid_terminal_holdfast_discs",
+      "anuran_terminal_adhesive_pads",
+      "bat_hindfoot",
+      "burrowing_forefoot",
+      "claws",
+      "elongate_lagomorph_hindfoot",
+      "foot_anuran",
+      "foot_avian",
+      "foot_grasping",
+      "foot_hoof",
+      "foot_plantigrade",
+      "foot_sprawling",
+      "foot_webbed_long",
+      "hoof_frog_heel_assembly",
+      "individually_lobate_swim_toes",
+      "inward_claw_bearing_forefoot",
+      "lamellar_climbing_digit",
+      "nail_rim_cushion_foot",
+      "offset_two_toe_running_foot",
+      "opposed_toe_bundles",
+      "partially_fused_perching_foot",
+      "paw_digitigrade",
+      "paw_padded",
+      "sand_fringe_digit",
+      "splayed_two_toe_sole",
+      "split_axis_bark_grip_foot",
+      "suspensory_hook_manus",
+      "syndactyl_grooming_toes",
+      "talons",
+      "tarsal_hook",
+      "toad_stellate_digit_organs",
+      "totipalmate_hallux_swim_web"
+    ],
     "symmetry": "pair",
     "sinks_in": {
       "fraction_of_root_radius": 0.57,

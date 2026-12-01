@@ -1,9 +1,8 @@
 """Feeding anatomy in the research frame (+Y up, +Z forward)."""
 import math
 
+from .. import sockets
 from ..kit import RIGHT, UP, V, lerp, smoothstep
-
-TENTACLE_FRINGE_RADIUS = 0.230
 
 
 def _sized(sculpt):
@@ -59,16 +58,6 @@ _MUZZLE_HALF_PROFILE = (
     (.694, -.927), (.475, -.999), (.252, -.988),
     (.108, -.990), (0., -.991),
 )
-
-
-def muzzle_nose_socket(params):
-    """Local seat for an independent, +Z facing nose pad."""
-    return V(0, -.008, .232) * params["size"]
-
-
-def muzzle_nose_scale(params):
-    """Scale the nose pad to match the width of this muzzle's tip."""
-    return params["size"] * (.47 - .13 * params["taper"])
 
 
 def muzzle(g, p):
@@ -431,29 +420,36 @@ def _ring(g, radius, thickness):
 
 
 def tentacle_fringe(g, p):
-    radius = TENTACLE_FRINGE_RADIUS
+    radius = sockets.SURFACE["tentacle_fringe"]["rim_radius"]
     count = round(p.get("count", 80))
     sway = p["sway"]
     g.setup(finish="direct")
     g.slot("base")
     _ring(g, radius, 0.0055)
+    root_spacing = 2 * radius * math.sin(math.pi / count)
+    mean_length = .231 + .56 * .141
     for index in range(104):
         angle = math.tau * (index % count) / count
         variation = 0.56 + 0.27 * math.sin(index * 2.317) + 0.17 * math.sin(index * 3.683)
         # Unused strands stay inside the support ring so count changes keep the cage stable.
         length = 0.231 + variation * 0.141 if index < count else 0.001
+        # The normalized catalog strand radius is 0.025 of free length.
+        # Reserve clearance between neighboring roots on a densely populated rim.
+        root_radius = min(.025 * length, .39 * root_spacing) if index < count else .001
         radial = V(math.cos(angle), 0, math.sin(angle))
         tangent = UP.cross(radial)
         points, radii = [], []
         for k in range(10):
             t = k / 9
-            phase = math.tau * (1.22 * t + variation)
+            # A common drift at each depth carries neighboring filaments
+            # together even when their free ends are at different depths.
+            phase = math.tau * (1.22 * length * t / mean_length + .14 * math.sin(2 * angle))
             bend = sway * length * t * (0.25 + 0.15 * math.sin(phase))
             dangle = sway * length * 0.13 * t * math.sin(phase + angle)
             points.append(radial * (radius + bend) + tangent * dangle + V(0, -length * t, 0))
-            width = (0.00166 + 0.00036 * variation) * (1.0 - t * 0.96)
+            width = root_radius * (1.0 - t * 0.96)
             radii.append(width)
-        g.loft(points, radii, sides=8, up=radial, density=3)
+        g.loft(points, radii, sides=8, up=radial, density=1)
 
 
 def gill_slits(g, p):

@@ -3,14 +3,24 @@
   "purpose": "Faceted compound eye bulging from the side of the head. Use it for a large, many-faceted domed eye.",
   "spec_card": {
     "reference_anatomy": "faceted compound eye",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Front has a domed field of many individually readable facets and rim; side shows dome rise; top confirms lateral oval footprint."
     },
     "control_invariants": [
       "Sink base into lateral head and ensure facet dome projects outward; model bounds 0.168 x 0.205 x 0.130, dome width/height ~1.58 (model ratio, not sourced arthropod ratio)."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/11.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.35,
+        "max": 1.0,
+        "basis": "Functional design band. The dome needs a rounded two-dimensional facet field. Its shorter footprint span should cover at least a third of its longer span, even in an oval eye. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Faceted compound eye bulging from the side of the head.",

@@ -23,6 +23,15 @@
         "target": 0.44,
         "tolerance": 0.04
       }
+    ],
+    "reference_views": "research/phase_e/views/15.jpg",
+    "default_proportions": [
+      {
+        "metric": "extended palm breadth/hand length",
+        "min": 0.4,
+        "max": 0.48,
+        "basis": "ANSUR II adult anthropometric design band. Across metacarpal heads excluding the thumb, divided by wrist-to-fingertip reach with fingers extended."
+      }
     ]
   },
   "category": "manipulation",
@@ -41,7 +50,14 @@
     "socket_kinds": [
       "hand"
     ],
-    "reference_radius": 0.035
+    "reference_radius": 0.035,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "capability": "hand",
   "controls": {

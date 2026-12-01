@@ -3,14 +3,23 @@
   "purpose": "External cheek opening at the side of the mouth, leading into a blind pocket. Pick it over mouth_wide or pelican_expandable_buccal_pouch when the pocket needs its own side opening.",
   "spec_card": {
     "reference_anatomy": "side cheek aperture leading into a blind pouch",
-    "measurement_basis": "The catalog identifies Plains pocket gopher (Geomys bursarius) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Plains pocket gopher (Geomys bursarius) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front visibly exposes a circular side opening; side shows the attached bulbous blind pocket tapering away, and top confirms localized lateral placement."
     },
     "control_invariants": [
       "On head host, verify opening diameter is at least 20% of pouch length and pouch extends posteriorly from the aperture without a second exit."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/11.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1,
+        "max": 4,
+        "basis": "Functional design target. A longitudinal lateral sac bulges outside the cheek and a slot-shaped entrance admits material. For the default filled wall profile allow a broad transverse volume relative to height. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "External cheek aperture leading to a blind storage pocket.",

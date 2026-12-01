@@ -10,7 +10,16 @@
     "control_invariants": [
       "Check cheek attachment and bilateral mirroring on a head host."
     ],
-    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check.",
+    "reference_views": "research/phase_e/views/09.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 2.0,
+        "max": 20.0,
+        "basis": "Functional design band. A fictional display membrane expands in its facial plane. The distal ridges and root give real thickness while retaining a broad frontal fan."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "One small swept cheek membrane with radial relief and a single fleshy root.",

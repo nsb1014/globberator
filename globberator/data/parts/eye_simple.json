@@ -3,14 +3,24 @@
   "purpose": "Small simple eye: one bead, or a row of up to five beads. Use it for light-sensing spots rather than a large eye; set cluster for the count.",
   "spec_card": {
     "reference_anatomy": "simple bead/ocellus eye group",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Front shows two discrete smooth bead eyes in a row; side/top confirm shallow bead group rather than camera eye or facet field."
     },
     "control_invariants": [
       "Place on anterior-dorsal or lateral prosoma surface and verify cluster count=2 remains legible; model bounds 0.210 x 0.121 x 0.115, row length/height ~1.83 (model ratio, not sourced ocellus spacing)."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/11.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.1,
+        "max": 0.85,
+        "basis": "Functional design band. The default's separate ocelli occupy a row, giving one longer cluster axis and a resolvable bead diameter on the second axis. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Small bead eye or light-sensing spot: scorpion median and lateral eyes, jellyfish rhopalia, lizard parietal eye.",

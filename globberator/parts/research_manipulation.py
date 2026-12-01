@@ -263,6 +263,11 @@ def claws(g, p):
     g.setup(voxel=.0012 * s, detail=2.8, smooth=.37)
     roots = [V((i - 1.5) * .070, -.020, .015 - abs(i - 1.5) * .013) for i in range(4)]
     g.slot("base")
+    if g.seated:
+        # Join the four individual sheaths to the single wrist or ankle seat.
+        # A four-digit host supplies this tissue when the claws are used alone.
+        g.oval(V(0, -.013, -.006) * s, V(.113, .022, .025) * s)
+
     for i, b in enumerate(roots):
         k = 1 - .10 * abs(i - 1.5)
         _loft(g, s, [b - V(0, -.008, .024), b, b + V(0, -.004, .022), b + V(0, -.006, .034)],

@@ -3,14 +3,23 @@
   "purpose": "A tapering chain of hollow terminal tail segments, fixed in place. Pick it over tail_segmented or tail_club when the tail tip should be a set of hollow, open-ended rings.",
   "spec_card": {
     "reference_anatomy": "tail tip",
-    "measurement_basis": "The catalog identifies Western diamondback rattlesnake (Crotalus atrox) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Western diamondback rattlesnake (Crotalus atrox) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Side and top show a sequence of tapering repeating segments. Front resolves a proximal opening, and the builder carries inner wall loops through each segment and caps the visible terminal tip."
     },
     "control_invariants": [
       "Seat the proximal end on a neutral tail. Measure overlap and interior clearance between neighboring segments across the count range. The current control changes count."
     ],
-    "modeling_limits": "Segments are fixed in the built shape; no joint movement is modelled. The tip is a single closed oval, so the last segment looks different from the others."
+    "modeling_limits": "Segments are fixed in the built shape; no joint movement is modelled. The tip is a single closed oval, so the last segment looks different from the others.",
+    "reference_views": "research/phase_e/views/18.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.08,
+        "max": 0.75,
+        "basis": "Functional design band. A series of interlocking terminal keratin shells extends along the tail axis. The maximum segment width remains shorter than the assembled rattle. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Tapered series of hollow terminal keratin segment walls.",

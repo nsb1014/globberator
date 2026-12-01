@@ -3,14 +3,23 @@
   "purpose": "A paired underside lever with a root block and two forks, held folded against the belly until released. Pick it for a spring-loaded abdominal jump. leg_jumping is a jumping hind leg; tail_segmented and crustacean_tail_fan are other tail forms.",
   "spec_card": {
     "reference_anatomy": "springtail-like ventral furcula: paired abdominal lever folded into a ventral catch",
-    "measurement_basis": "The catalog identifies Globular springtail (Dicyrtomina ornata) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Globular springtail (Dicyrtomina ornata) as an anatomical exemplar.",
     "rest_pose": {
       "side": "The basal lever lies below the abdomen at rest. Two medial shoulders engage the stationary ventral catch. The lever and prongs swing behind the catch at full release."
     },
     "control_invariants": [
       "Mount to a neutral abdominal underside at release 0 and 1. Measure catch overlap in the closed pose and free travel past it in the open pose."
     ],
-    "modeling_limits": "The catch uses solid overlap to depict engagement. This static control omits elasticity, latch force and substrate impulse."
+    "modeling_limits": "The catch uses solid overlap to depict engagement. This static control omits elasticity, latch force and substrate impulse.",
+    "reference_views": "research/phase_e/views/19.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.008,
+        "max": 0.48,
+        "basis": "Functional design band for Globular springtail (Dicyrtomina ornata). The grasping, anchoring or levering elements project appreciably beyond their basal seat. The smaller crosswise dimension must fit several times within that reach, including folded or fanned members."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "A paired abdominal springfork swings from a fixed underside catch.",

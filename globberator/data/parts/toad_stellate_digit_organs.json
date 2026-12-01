@@ -15,6 +15,16 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/38.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.55,
+        "max": 1.0,
+        "basis": "Functional design band. Four principal tactile lobes radiate from one fore-digit. The second principal span should exceed half the largest for a stellate contact array. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
     ]
   },
   "category": "sensory",
@@ -34,7 +44,20 @@
       "foot",
       "hand"
     ],
-    "reference_radius": 0.012
+    "reference_radius": 0.012,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "controls": {
     "size": {
@@ -66,7 +89,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/motion.py:150 (toad_stellate_digit_organs)",
+  "source": "globberator/parts/regional/motion.py:162 (toad_stellate_digit_organs)",
   "limits": [
     "The lobules are small and blur together at the smallest size."
   ]

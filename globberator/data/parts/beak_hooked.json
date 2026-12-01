@@ -3,14 +3,23 @@
   "purpose": "A hooked, tearing beak with a pointed upper tip above a lower jaw. Use it for a raptor-style hooked bill.",
   "spec_card": {
     "reference_anatomy": "hooked upper tearing beak over lower jaw",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Side clearly shows pointed down-curved upper hook over a separated lower jaw and base cere; front shows bilateral bill mass; top shows tapered upper profile. Overall axial span 0.260 is about 1.8x the 0.144 width, consistent with a projecting beak."
     },
     "control_invariants": [
       "Host-fit check: at u=0.97, theta=90, verify cere/root overlaps skull while hooked tip remains outside the face and jaw gap stays open."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/03.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. A tearing rostrum projects farther forward than the upper and lower bill spread laterally. The catalog pools a hawk and an octopus, so its root radii cannot represent full bill width. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Hooked tearing beak with a cere (hawk) or a parrot-like beak hidden among the arms (octopus).",
@@ -80,7 +89,9 @@
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 23.0
+      "angle": 23.0,
+      "default_pivot": [0.0, -0.028, -0.03],
+      "range_deg": [0, 23.0]
     }
   ],
   "closest": [
@@ -101,7 +112,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:271 (beak_hooked)",
+  "source": "globberator/parts/research_feeding.py:260 (beak_hooked)",
   "limits": [
     "At hook 0 the upper tip is blunt, with no hook.",
     "The cere control makes only a small change in the renders.",

@@ -8,7 +8,8 @@ class Ctx:
     """Build context: several pieces (one per bone). `use(name)` switches piece,
     `slot(name)` sets the sculpt region; other calls forward to the current piece."""
 
-    def __init__(self, bones):
+    def __init__(self, bones, *, seated=False):
+        self.seated = seated
         self.pieces = {"self": Piece()}
         for b in bones:
             self.pieces[b["name"]] = Piece()
@@ -60,6 +61,7 @@ class Part:
         self.params = params        # name -> (min, max, default)
         self.build_fn = build
         self.attach = attach
+        self.surface_mount = sockets.SURFACE.get(id, {})
         self.mount = sockets.TIPS[id] if attach == "tip" else None
         self.socket = sockets.HOSTS.get(id) if attach == "limb" else None
         self.orient = "socket" if self.mount else orient
@@ -82,7 +84,7 @@ class Part:
         return {k: v[2] for k, v in self.params.items()}
 
     def build(self, p, *, seated=False):
-        ctx = Ctx(self.bones)
+        ctx = Ctx(self.bones, seated=seated)
         if self.model_axes:
             # Builders may override a pivot in their profile coordinates.
             ctx.pivots = {key: self.model_axes.transposed() @ v for key, v in ctx.pivots.items()}

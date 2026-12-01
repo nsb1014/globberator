@@ -10,7 +10,16 @@
     "control_invariants": [
       "Changing sweep keeps the mount chord and thickness nearly constant. The tip crosses from forward to aft over the sweep range."
     ],
-    "modeling_limits": "The shallow root needs extra inset when a long fin spans a convex body. Size 3 needed a 0.09 inset to cover the full root on the comparison body."
+    "modeling_limits": "The shallow root needs extra inset when a long fin spans a convex body. Size 3 needed a 0.09 inset to cover the full root on the comparison body.",
+    "reference_views": "research/phase_e/views/11.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.015,
+        "max": 0.6,
+        "basis": "Functional design band for Generic median dorsal (or flipped anal) fin: upright swept triangular sail on the body midline. A median blade or bank of blades works in the sagittal plane. Its root and any included axial core can thicken that plane but must leave the transverse envelope substantially narrower than the vertical one."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Upright swept triangular fin on the midline; ventral flips it under the body as an anal fin.",

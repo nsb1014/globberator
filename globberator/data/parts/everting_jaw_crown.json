@@ -3,14 +3,41 @@
   "purpose": "A soft tapered sleeve that rolls out of the mouth and ends in four curved hook jaws. Pick it over mouth_trunk or jaws_toothed when the mouth should be an everting sleeve with radial hooks.",
   "spec_card": {
     "reference_anatomy": "everted tapered sleeve ending in four radial hook jaws",
-    "measurement_basis": "The catalog identifies Bloodworm (Glycera dibranchiata) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Bloodworm (Glycera dibranchiata) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front shows four curved hook tips arranged radially around the opening; side shows the tapered sleeve and exposed distal crown; top confirms four-way layout."
     },
     "control_invariants": [
       "On a mouth host, verify exactly 4 hooks and sleeve length from root to crown is at least 2x crown diameter."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/10.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.75,
+        "max": 1.33,
+        "basis": "Functional design target. Four radial jaws emerge from the cross section of a pharyngeal sleeve. Keep the transverse envelope close to round while allowing the soft cuff to flatten. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      },
+      {
+        "metric": "radial_element_count",
+        "min": 4,
+        "max": 4,
+        "basis": "Four jaws surround the everted pharynx of Glycera dibranchiata. Count distinct finished element axes."
+      },
+      {
+        "metric": "smallest_pitch/turn",
+        "min": 0.205,
+        "max": 0.295,
+        "basis": "Four jaws surround the everted pharynx of Glycera dibranchiata. One sector of a regular 4-element array occupies 1/4 turn. Allow ±18% of one sector for curvature and a noncircular mouth when measuring the mean axis of each element."
+      },
+      {
+        "metric": "largest_pitch/turn",
+        "min": 0.205,
+        "max": 0.295,
+        "basis": "Four jaws surround the everted pharynx of Glycera dibranchiata. One sector of a regular 4-element array occupies 1/4 turn. Allow ±18% of one sector for curvature and a noncircular mouth when measuring the mean axis of each element."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "External bloodworm pharynx cuff ending in four radial curved jaw tips.",

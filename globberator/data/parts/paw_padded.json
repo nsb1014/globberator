@@ -38,7 +38,16 @@
       "Size and toe spread preserve the socket seat and usable pad contact.",
       "Digit-count variants retain a broad central pad and room for separate toe pads."
     ],
-    "modeling_limits": "Pad shape and toe divisions can soften where sculpted volumes join. Keep the support pads distinguishable. A reference breadth-to-length ratio remains to be measured."
+    "modeling_limits": "Pad shape and toe divisions can soften where sculpted volumes join. Keep the support pads distinguishable. A reference breadth-to-length ratio remains to be measured.",
+    "reference_views": "research/phase_e/views/26.jpg",
+    "default_proportions": [
+      {
+        "metric": "pad height spread/paw length",
+        "min": 0,
+        "max": 0.02,
+        "basis": "Pad force distribution in Greyhounds and Labrador Retrievers. Functional contact band. Difference in support height between central pad and two middle digital pads in quiet standing, relative to hind-paw length."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Paw with a central pad and four digital pads.",
@@ -64,7 +73,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.05
+    "reference_radius": 0.05,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

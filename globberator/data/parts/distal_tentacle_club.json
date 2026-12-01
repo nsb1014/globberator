@@ -3,14 +3,23 @@
   "purpose": "A thin strike stalk that broadens into a flattened grip club with sucker zones on one face, for grasping prey. Pick it over arm_hydrostatic or suckers when a single narrow stalk with a grip club at its tip is needed.",
   "spec_card": {
     "reference_anatomy": "thin strike stalk ending in flattened sucker club",
-    "measurement_basis": "The catalog identifies European squid (Loligo vulgaris) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies European squid (Loligo vulgaris) as an anatomical exemplar.",
     "rest_pose": {
       "side": "Side shows a very thin stalk expanding into a long club; top exposes the expanded face and repeated sucker texture, distinguishing it from a uniform arm."
     },
     "control_invariants": [
       "On body host, verify club width is at least 2x stalk width and sucker zones remain on one face in side/top views."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/08.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.33,
+        "basis": "Functional design target. The carrier stalk and sucker-bearing club form one elongated strike assembly. Require at least three club widths over its forward reach. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Squid strike stalk with a broadened distal sucker club.",

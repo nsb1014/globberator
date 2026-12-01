@@ -9,6 +9,7 @@ with (Path(__file__).parent / "data" / "sockets.json").open(encoding="utf-8") as
     _library = json.load(stream)
 HOSTS = _library["limbs"]
 TIPS = _library["tips"]
+SURFACE = _library["surface"]
 
 
 def basis(normal, forward):

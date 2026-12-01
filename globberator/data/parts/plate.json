@@ -10,7 +10,16 @@
     "control_invariants": [
       "Place on a neutral dorsum and measure thickness-to-height and root penetration at both lean extremes."
     ],
-    "modeling_limits": "At height 3 the plate is a very tall, thin spike. At width 2.5 the plate becomes a broad, slanted face that reads as flat rather than upright."
+    "modeling_limits": "At height 3 the plate is a very tall, thin spike. At width 2.5 the plate becomes a broad, slanted face that reads as flat rather than upright.",
+    "reference_views": "research/phase_e/views/28.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.035,
+        "max": 0.6,
+        "basis": "Functional design band. An upright stegosaur plate requires broad lateral surfaces separated by a much narrower cross section."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Upright armor plate (stegosaurus back plates).",

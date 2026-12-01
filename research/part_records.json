@@ -105,6 +105,15 @@
       "next_sources": "Use oral-disc views and resting versus attached profiles for living jawless fish."
     }
   ],
+  "phase_e_verification": {
+    "baseline_revision": "b405f72bd7a783005816c10a9c43bca8138f977c",
+    "active_families": 328,
+    "default_proportion_checks": 382,
+    "measurements_by_part": "research/phase_e/proportions.json",
+    "mounted_limb_poses": "research/phase_e/pose/measurements.json",
+    "terminal_fit": "research/phase_e/fit/README.md",
+    "method_and_limits": "research/phase_e/README.md"
+  },
   "phase_a_audit": {
     "baseline_revision": "807b48eb1a88dd6e8ae2f4f42455ca22b02f4e7e",
     "method": "Default front, side and top clay renders and mesh bounds cover the active library. Selected parts also have oblique or underside views, neutral-host fixtures or static control sweeps. Entries identify the evidence actually used and give a remaining check when anatomy, proportions, contact or fit is unresolved. Mesh bounds measure the build and do not establish biological ratios. A keep decision recognizes a distinct part in the available views and does not certify mounted contact or reference proportions.",

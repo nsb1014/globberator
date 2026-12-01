@@ -3,14 +3,23 @@
   "purpose": "A pair of flattened, rigid tusks that rise outside the upper jaw and arc back over the rostrum. Pick it instead of horn_tusk, dolphin_gape or jaws_toothed when the feature is a flat strap that curves backward.",
   "spec_card": {
     "reference_anatomy": "paired flattened mandibular tusks forming backward-curving arch",
-    "measurement_basis": "The catalog identifies Strap-toothed beaked whale (Mesoplodon layardii), adult male as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Strap-toothed beaked whale (Mesoplodon layardii), adult male as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front shows a symmetric paired arch with inward-curving tips; side reveals flattened strap-like tusk profile and top shows the two separated arcs."
     },
     "control_invariants": [
       "On rostrum host, verify bilateral symmetry within 5% and tusk tips approach the midline without intersecting at default curl."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/14.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.5,
+        "max": 2,
+        "basis": "Functional design target. The opposing tusks must rise above the snout and sweep across it. The transverse reach of this pair and the height of its arch should be of comparable order. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Mandibular strap tusks curve backward and inward above the rostrum.",

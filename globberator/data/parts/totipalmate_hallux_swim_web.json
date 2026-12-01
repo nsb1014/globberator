@@ -15,6 +15,21 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/39.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.52,
+        "basis": "Functional design band for Double-crested cormorant (Nannopterum auritum). The paddling or steering surface spreads along its planform. Include the proximal seat and raised rays when limiting depth to roughly half of fore-aft reach."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 4,
+        "max": 4,
+        "basis": "The cormorant web joins all four digits, retaining one distal claw on each. Count disconnected terminal keratin surfaces in their dedicated region."
+      }
     ]
   },
   "category": "locomotion",
@@ -34,7 +49,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.018
+    "reference_radius": 0.018,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

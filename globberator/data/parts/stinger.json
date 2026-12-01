@@ -15,6 +15,15 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/35.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. Bulbous venom vesicle ending in a curved sharp barb, on the tail tip. The distal barb projects past the bulb; curvature and vesicle diameter are included in the crosswise envelope."
+      }
     ]
   },
   "category": "manipulation",
@@ -40,7 +49,14 @@
     "socket_kinds": [
       "hand"
     ],
-    "reference_radius": 0.026
+    "reference_radius": 0.026,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "controls": {
     "size": {
@@ -81,7 +97,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:346 (stinger)",
+  "source": "globberator/parts/research_manipulation.py:351 (stinger)",
   "limits": [
     "At hook 0 the tip is a straight point with no curved barb."
   ]

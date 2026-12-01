@@ -3,14 +3,23 @@
   "purpose": "Outer ear flap on the side of the head, with a cupped inner bowl. Use it for a visible external ear; shape it with point, cup and flat.",
   "spec_card": {
     "reference_anatomy": "external ear pinna",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Front clearly reads a tall pointed flap with deep inner bowl and lower ridge; side shows ear thickness, top shows cupped rim."
     },
     "control_invariants": [
       "Attach to rear-top cranium with base partly sunk; model bounds 0.167 x 0.244 x 0.112, height/width ~1.46 (model ratio, not sourced mammal ratio)."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/09.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.35,
+        "max": 0.95,
+        "basis": "Functional design band. The pinna has a vertical long axis. Catalog canine/feline/primate median root diameter to ear length is 0.032/0.059; whole-flap breadth additionally includes its outer rim. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "External ear flap: tall pointed cone (fox, cat) or flat rounded ear close to the head (ape).",

@@ -1,6 +1,26 @@
 {
   "id": "paw_digitigrade",
   "purpose": "Four-toed padded paw with an optional medial dewclaw. Mount at the distal foot socket.",
+  "spec_card": {
+    "reference_anatomy": "Canine paw with four distal digital pads and one central support pad.",
+    "measurement_basis": "Extracted distal anatomy from the Phase B socket pilots. Inspect at default scale in the authored socket frame.",
+    "rest_pose": {
+      "default_shape": "The two middle toes project forward. The optional medial dewclaw sits proximal to the load-bearing toes."
+    },
+    "control_invariants": [
+      "Keep the middle digital pads and central pad within the support band at default scale."
+    ],
+    "modeling_limits": "Represents external geometry and the documented contact regions. Load-dependent pad and soft tissue deformation require separate evidence.",
+    "reference_views": "research/phase_e/views/26.jpg",
+    "default_proportions": [
+      {
+        "metric": "pad height spread/paw length",
+        "min": 0,
+        "max": 0.02,
+        "basis": "Phase B canine support-plane design band. Compare the central pad and both middle digital pads on a level sole and divide their vertical spread by paw length."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Four-toed padded paw with an optional medial dewclaw.",
   "search_terms": "paw digitigrade",
@@ -17,7 +37,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.039
+    "reference_radius": 0.039,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

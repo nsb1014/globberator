@@ -3,14 +3,23 @@
   "purpose": "A compressed, extensible foot with a narrow stalk and a swollen terminal anchor. Pick it over foot_hoof or chiton_pedal_sole when the foot must burrow with a bulb at its tip.",
   "spec_card": {
     "reference_anatomy": "razor-clam foot: narrow stalk expanding to a distal sediment-anchor bulb",
-    "measurement_basis": "The catalog identifies Atlantic jackknife clam (Ensis leei) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Atlantic jackknife clam (Ensis leei) as an anatomical exemplar.",
     "rest_pose": {
       "side": "Side and top resolve a narrow stalk continuous with a swollen distal wedge. The front view compresses both into an end-on bulb."
     },
     "control_invariants": [
       "Mount through a neutral valve gap. Measure proximal width, maximum distal width and clearance across extension and dilation."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/10.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.04,
+        "max": 0.8,
+        "basis": "Functional design band for Atlantic jackknife clam (Ensis leei). A projecting branch, stalk, funnel or sleeve must expose an axis beyond the proximal seat. Expanded ends, bristles and rims add crosswise bulk."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Razor clam foot with a narrow root and a dilatable terminal anchor.",

@@ -3,14 +3,23 @@
   "purpose": "A dome of two fixed shields joined by overlapping bands that can roll the trunk shut. Pick it over carapace when the middle bands must overlap and close.",
   "spec_card": {
     "reference_anatomy": "two fixed shields joined by three overlapping rolling waist bands",
-    "measurement_basis": "The catalog identifies Southern three-banded armadillo (Tolypeutes matacus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Southern three-banded armadillo (Tolypeutes matacus) as an anatomical exemplar.",
     "rest_pose": {
       "top": "Top shows distinct end shields connected by overlapping mid-trunk bands. Side shows a curved shell with a lower opening. The end shields distinguish it from the three-arch tergite row."
     },
     "control_invariants": [
       "Measure the ventral gap at both curl endpoints and inspect overlap with each end shield on an unadorned neutral trunk."
     ],
-    "modeling_limits": "At curl 1.0 the bands roll into a near-closed ball with the underside opening hidden. Curl changes the shape strongly; the change is not a small adjustment."
+    "modeling_limits": "At curl 1.0 the bands roll into a near-closed ball with the underside opening hidden. Curl changes the shape strongly; the change is not a small adjustment.",
+    "reference_views": "research/phase_e/views/30.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.1,
+        "max": 0.9,
+        "basis": "Functional design band. A rolling armadillo shell curves over the trunk; its two end shields and bridging bands extend farther along the trunk than they rise. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Two fixed trunk shields with three overlapping waist bands.",

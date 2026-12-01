@@ -10,7 +10,16 @@
     "control_invariants": [
       "Place behind a neutral head and measure fan breadth-to-thickness and root clearance across the tilt range."
     ],
-    "modeling_limits": "The frill is one solid sheet with a scalloped top edge; separate ribs or bony ridges are not visible. The frill has no thickness at its rim beyond a thin edge, so it reads as a plate, not a volume."
+    "modeling_limits": "The frill is one solid sheet with a scalloped top edge; separate ribs or bony ridges are not visible. The frill has no thickness at its rim beyond a thin edge, so it reads as a plate, not a volume.",
+    "reference_views": "research/phase_e/views/14.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 1.5,
+        "max": 20.0,
+        "basis": "Functional design band. Display membrane and radial supports spread across a near-frontal sheet. Vertical extent should exceed fore–aft thickness even with a swept rim."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Fan-shaped neck frill or bony shield behind the head (triceratops, frilled lizard).",

@@ -3,14 +3,23 @@
   "purpose": "Fan of broad tail feathers that spreads for steering and braking. Use it for a wide, open tail fan.",
   "spec_card": {
     "reference_anatomy": "Broad fan of rigid tail feathers attached at the rear abdomen/pygostyle for steering and braking.",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "top": "Top shows overlapping narrow feathers spreading around a shared root. Side confirms a thin fan."
     },
     "control_invariants": [
       "Measure fan angle and count independent feathers at the default and the spread limits while checking the root overlap."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/37.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.52,
+        "basis": "Functional design band for Broad fan of rigid tail feathers attached at the rear abdomen/pygostyle for steering and braking. The paddling or steering surface spreads along its planform. Include the proximal seat and raised rays when limiting depth to roughly half of fore-aft reach."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Fan of tail feathers that spreads for steering and braking.",

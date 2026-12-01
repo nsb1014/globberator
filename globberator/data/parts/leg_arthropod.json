@@ -35,6 +35,21 @@
         "target": 0.98,
         "tolerance": 0.07
       }
+    ],
+    "reference_views": "research/phase_e/views/19.jpg",
+    "default_proportions": [
+      {
+        "metric": "span 1/span 2",
+        "min": 0.092,
+        "max": 0.142,
+        "basis": "Locomotor system simulations and muscle modeling of Carausius morosus, Table 2.1. Body mount to femur base divided by femur base to tibial hinge. Default rig joint centers approximate reference bone lengths."
+      },
+      {
+        "metric": "span 3/span 2",
+        "min": 0.91,
+        "max": 1.05,
+        "basis": "Locomotor system simulations and muscle modeling of Carausius morosus, Table 2.1. Tibial hinge to first tarsal article divided by femur span. Default rig joint centers approximate reference bone lengths."
+      }
     ]
   },
   "category": "locomotion",
@@ -50,6 +65,40 @@
       "u": 0.528,
       "theta": -35.0
     },
+    "compatible_tips": [
+      "annelid_terminal_holdfast_discs",
+      "anuran_terminal_adhesive_pads",
+      "bat_hindfoot",
+      "burrowing_forefoot",
+      "claws",
+      "elongate_lagomorph_hindfoot",
+      "foot_anuran",
+      "foot_avian",
+      "foot_grasping",
+      "foot_hoof",
+      "foot_plantigrade",
+      "foot_sprawling",
+      "foot_webbed_long",
+      "hoof_frog_heel_assembly",
+      "individually_lobate_swim_toes",
+      "inward_claw_bearing_forefoot",
+      "lamellar_climbing_digit",
+      "nail_rim_cushion_foot",
+      "offset_two_toe_running_foot",
+      "opposed_toe_bundles",
+      "partially_fused_perching_foot",
+      "paw_digitigrade",
+      "paw_padded",
+      "sand_fringe_digit",
+      "splayed_two_toe_sole",
+      "split_axis_bark_grip_foot",
+      "suspensory_hook_manus",
+      "syndactyl_grooming_toes",
+      "talons",
+      "tarsal_hook",
+      "toad_stellate_digit_organs",
+      "totipalmate_hallux_swim_web"
+    ],
     "symmetry": "pair",
     "sinks_in": {
       "fraction_of_root_radius": 0.85,
@@ -171,7 +220,7 @@
         "rest_bend_deg": 0.0,
         "bend_axis": null,
         "bend_deg": [-45, 45],
-        "axis": [0.0816, -0.3573, -0.9304]
+        "axis": [-0.05685, -0.6806, -0.73044]
       }
     ],
     "socket": {

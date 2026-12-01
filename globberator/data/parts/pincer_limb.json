@@ -29,6 +29,15 @@
         "target": 1.35,
         "tolerance": 0.15
       }
+    ],
+    "reference_views": "research/phase_e/views/27.jpg",
+    "default_proportions": [
+      {
+        "metric": "dactylus/palm",
+        "min": 1.2,
+        "max": 1.5,
+        "basis": "First record of Austruca albimana and Tirmilyra concinnus from India. Greatest distance to moving finger skin from the jaw pivot, divided by carpus-to-pivot distance."
+      }
     ]
   },
   "category": "manipulation",
@@ -159,7 +168,9 @@
     {
       "name": "jaw",
       "axis": [0.1133, -0.6179, 0.7781],
-      "angle": -26.0
+      "angle": -26.0,
+      "default_pivot": [0.5658, -0.0354, 0.056],
+      "range_deg": [-26.0, 0]
     }
   ],
   "closest": [

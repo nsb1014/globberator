@@ -9,6 +9,15 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.45,
+        "max": 1.6,
+        "basis": "Functional design band for A compact generic hoof with a tall external wall and two rounded, split toe lobes at the default setting. A hoof capsule or shared load-bearing sole needs substantial transverse breadth while allowing a longer toe or a broad heel. A narrow rod fails this class-level support requirement."
+      }
     ]
   },
   "category": "locomotion",
@@ -27,7 +36,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.057
+    "reference_radius": 0.057,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

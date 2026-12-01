@@ -15,6 +15,15 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/03.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for A compact bat hindfoot with five independently hooked toes on a shared heel. A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      }
     ]
   },
   "category": "locomotion",
@@ -33,7 +42,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.02
+    "reference_radius": 0.02,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "controls": {
     "size": {

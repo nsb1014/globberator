@@ -2,15 +2,24 @@
   "id": "paired_to_single_caudal_scute_crest",
   "purpose": "Raised crocodile-style dorsal scutes along the tail, arranged in offset side rows and a central row. Pick it over salamander_axial_fin when the tail ridge should be separate scutes rather than one continuous fin.",
   "spec_card": {
-    "reference_anatomy": "baseline default anatomy and fit",
-    "measurement_basis": "The catalog identifies Saltwater crocodile (Crocodylus porosus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Separate crocodilian dorsal scutes moving from two lateral ranks into one median crest.",
+    "measurement_basis": "The catalog identifies Saltwater crocodile (Crocodylus porosus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Distinct scute rows transition from paired lateral ranks to centered median row; top/side show axial progression. Measured mesh extents (x,y,z)=[0.0905, 0.0389, 0.2413]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
     },
     "control_invariants": [
       "Recheck at control extrema and on intended host; verify no intersection or scale drift."
     ],
-    "modeling_limits": "bend has a small visible effect in these renders."
+    "modeling_limits": "bend has a small visible effect in these renders.",
+    "reference_views": "research/phase_e/views/25.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.1,
+        "max": 0.7,
+        "basis": "Functional design band. Paired crocodilian scute rows converge into a longitudinal single rank, making the tail section longer than its basal breadth. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Separate crocodilian dorsal scutes moving from two lateral ranks into one median crest.",

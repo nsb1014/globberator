@@ -33,6 +33,23 @@
         "target": 0.24,
         "tolerance": 0.05
       }
+    ],
+    "reference_views": "research/phase_e/views/31.jpg",
+    "default_proportions": [
+      {
+        "metric": "exposed_height/head_length",
+        "min": 0.13,
+        "max": 0.21,
+        "basis": "Reference-informed default band. Phase D projected dwarf-seahorse skeleton height/head length 0.17 ±0.04. Height is measured above the neutral roof from the default crest's highest vertex. https://commons.wikimedia.org/wiki/File:Hippocampus_zosterae_skeleton.jpg",
+        "definition": "Highest Y above the roof at the mount divided by the 0.51-unit projected head length of the dorsal ellipsoid fixture in research/phase_d/sensory."
+      },
+      {
+        "metric": "roof_seat_chord/head_length",
+        "min": 0.19,
+        "max": 0.29,
+        "basis": "Specimen-informed default band. Projected roof seat of the CC0 dwarf-seahorse skeleton spans 0.24 ±0.05 head lengths. https://commons.wikimedia.org/wiki/File:Hippocampus_zosterae_skeleton.jpg",
+        "definition": "In the Phase D mounted side-view fixture, the sagittal chord across the crown at local roof height divided by 0.51 head length."
+      }
     ]
   },
   "category": "aesthetics",

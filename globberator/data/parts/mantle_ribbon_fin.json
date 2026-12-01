@@ -10,7 +10,16 @@
     "control_invariants": [
       "Measure ribbon length-to-breadth ratio and root continuity in top/side; check phase endpoints 0 and 1 are geometrically identical."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.002,
+        "max": 0.22,
+        "basis": "Functional design band for Common cuttlefish (Sepia officinalis). A narrow projecting edge, row or ribbon follows a substantially longer attachment or support line. Allow relief, overlap and slight curvature through the load-bearing thickness."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Cuttlefish lateral mantle ribbon with a continuous root and traveling wave.",

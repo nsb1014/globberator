@@ -10,7 +10,34 @@
     "control_invariants": [
       "The manubrium meets the bell at arm scales 0.8 and 1.15. Each of the four default arms intersects the mouth collar."
     ],
-    "modeling_limits": "The oral opening is a blind recess. The part supplies external feeding anatomy and omits the gastrovascular cavity."
+    "modeling_limits": "The oral opening is a blind recess. The part supplies external feeding anatomy and omits the gastrovascular cavity.",
+    "reference_views": "research/phase_e/views/24.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.8,
+        "max": 1.25,
+        "basis": "Functional design target. Four frilled arms should surround the bell axis rather evenly at rest. Allow edge frills and unequal droop to perturb the two horizontal spans by up to about one-quarter. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      },
+      {
+        "metric": "radial_element_count",
+        "min": 4,
+        "max": 4,
+        "basis": "The original medusa catalog records four arms about a central manubrium. Count distinct finished element axes."
+      },
+      {
+        "metric": "smallest_pitch/turn",
+        "min": 0.2,
+        "max": 0.3,
+        "basis": "The original medusa catalog records four arms about a central manubrium. One sector of a regular 4-element array occupies 1/4 turn. Allow ±20% of one sector for curvature and a noncircular mouth when measuring the mean axis of each element."
+      },
+      {
+        "metric": "largest_pitch/turn",
+        "min": 0.2,
+        "max": 0.3,
+        "basis": "The original medusa catalog records four arms about a central manubrium. One sector of a regular 4-element array occupies 1/4 turn. Allow ±20% of one sector for curvature and a noncircular mouth when measuring the mean axis of each element."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Frilled arms hanging from a central disc, placed under a bell.",
@@ -79,7 +106,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:380 (oral_arms)",
+  "source": "globberator/parts/research_feeding.py:369 (oral_arms)",
   "limits": [
     "The oral opening is a blind recess. The part supplies external feeding anatomy and omits the gastrovascular cavity."
   ]

@@ -1726,6 +1726,10 @@ def run(fast=False):
     test_motion_data(t)
     test_part_files(t)
     test_tip_sockets(t)
+    from tests import phase_e_pose, phase_e_proportions, phase_e_surface
+    phase_e_surface.check(t)
+    phase_e_proportions.check_all(t.check, catalog.PARTS)
+    phase_e_pose.check(t)
     from tests import bat_membrane, limb_anatomy
     limb_anatomy.check(t)
     bat_membrane.check(t)

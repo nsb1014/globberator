@@ -125,6 +125,7 @@ DEFORMABLE_FAMILIES = frozenset((
 ))
 RIGID_CHAINS = frozenset(("leg_arthropod", "pincer_limb", "tail_segmented"))
 REGIONS = {
+    "tail_segmented": {"accent": "rigid"},
     "bat_flight_wing": {"root": "metaball", "base": "deformable"},
     "muzzle": {"skin": "metaball"},
     "jaws_toothed": {"base": "deformable", "teeth": "rigid"},
@@ -259,6 +260,9 @@ def describe_part(p):
                 data["params"][name].update({k: control[k] for k in ("changes", "at_min", "at_max")
                                              if control.get(k)})
         data["fit"] = info.get("fit")
+        data["attachment"] = info["attach"]
+        if "hinges" in info:
+            data["hinges"] = info["hinges"]
         if "chain" in info and "joints" in info["chain"]:
             data["joints"] = info["chain"]["joints"]
         if "motion" in info:

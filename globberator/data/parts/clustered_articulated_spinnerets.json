@@ -3,14 +3,23 @@
   "purpose": "Three pairs of two-segment, finger-like appendages clustered on the underside of an abdominal tip. Pick it for a rear cluster of silk-placing appendages; use mouth_palps or antenna_segmented for jointed appendages on the head or front.",
   "spec_card": {
     "reference_anatomy": "three paired, two-segment silk-placement appendages clustered at abdominal tip",
-    "measurement_basis": "The catalog identifies Golden silk orb-weaver (Trichonephila clavipes) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Golden silk orb-weaver (Trichonephila clavipes) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front and top distinguish six appendages arrayed as three bilateral pairs. Larger outer pairs show rounded segment joints."
     },
     "control_invariants": [
       "Measure the smallest tip-to-tip clearance across the gather range on a neutral abdomen and verify that all six bases stay seated."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/06.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. Three paired spinnerets articulate around the abdominal tip. Paired articulated appendages expose free silk-placement tips beyond the basal cluster. The smallest dimension should be less than their full working span."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Three paired spinnerets articulate around the abdominal tip.",

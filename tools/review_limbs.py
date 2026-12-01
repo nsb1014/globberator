@@ -27,7 +27,10 @@ def fixture(part):
             ring["h"] *= .79
         return recipe
     if part.id == "leg_digitigrade":
-        return rigs.pawed_quadruped()
+        recipe = rigs.pawed_quadruped()
+        # Seat the paired roots on the lateral girdles of this narrow trunk.
+        return rigs._build(recipe, [{"op": "set_limb", "uid": limb["uid"], "theta": part.hint["theta"]}
+                                    for limb in recipe["limbs"]])
     recipe, _ = rigs._trunk(part.id, part.id)
     position = dict(part.hint)
     if part.id.startswith("tail_"):
@@ -35,7 +38,7 @@ def fixture(part):
     if part.id == "arm_hydrostatic":
         length = rigs.chain_length(part.id)
         recipe["spine"] = rigs._tube(6, length / 4.5, length * .12, base=length)
-        position.update(u=.90, theta=-60)
+        position.update(u=.80)  # paired oral bases seat before the crown narrows to its tip
     if part.id == "bat_flight_wing":
         recipe["spine"] = rigs._tube(8, 1.12, .13, base=.9)
         recipe = rigs._build(recipe, [{"op": "add_limb", "uid": "hind", "family": "leg_digitigrade",

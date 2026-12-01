@@ -3,14 +3,23 @@
   "purpose": "Paired rows of hanging filter plates on the palate, forming a curtain inside the mouth. Pick it for a filter-feeding mouth lined with plates, rather than a mouth with teeth, which is the closest part, jaws_toothed.",
   "spec_card": {
     "reference_anatomy": "paired palatal racks of hanging filter plates",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Top shows two opposing curved racks with dense medial plate rows (144x262 px); side shows hanging plate curtain (262x84 px)."
     },
     "control_invariants": [
       "Inspect medial fringe spacing at close range and with size extremes."
     ],
-    "modeling_limits": "At high plate counts the plates are packed tightly, so the gaps between them are hard to see at full-body scale."
+    "modeling_limits": "At high plate counts the plates are packed tightly, so the gaps between them are hard to see at full-body scale.",
+    "reference_views": "research/phase_e/views/28.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. The paired baleen racks run along the maxillae. The length of their fringe-bearing rows should exceed their separation including lateral plate width. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Paired palatal racks with transverse plates and medial fringes.",

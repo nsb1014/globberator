@@ -10,7 +10,16 @@
     "control_invariants": [
       "Fifteen successive cross sections from 60% through 95% of the length retain a shallower inner arc than the opposing outer arc at both coil limits."
     ],
-    "modeling_limits": "The gripping band is part of the continuous tail skin. The gradual change in curvature is easiest to read in cross section."
+    "modeling_limits": "The gripping band is part of the continuous tail skin. The gradual change in curvature is easiest to read in cross section.",
+    "reference_views": "research/phase_e/views/40.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.025,
+        "max": 0.7,
+        "basis": "Class-level design band. Tapered prehensile tail with a continuous ventral contact band. The gripping strip follows the inside of the coil; its transverse thickness should stay below the overall extent of the wrapped tail."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Tapered prehensile tail with a continuous ventral contact band.",

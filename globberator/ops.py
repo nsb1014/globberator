@@ -238,9 +238,9 @@ def apply(r, op):
         if i < 0:
             return "no part %s" % op.get("uid", "")
         removed = r["parts"].pop(i)
-        if removed.get("part") == "muzzle":
-            r["parts"] = [p for p in r["parts"] if p.get("on") != removed["uid"]]
         part = catalog.get(removed.get("part"))
+        if part and part.surface_mount.get("seat"):
+            r["parts"] = [p for p in r["parts"] if p.get("on") != removed["uid"]]
         if part and part.attach == "core":
             r.pop("ground_y", None)
     else:

@@ -3,14 +3,23 @@
   "purpose": "A long, slender probing bill whose upper tip bends and whose lower jaw opens toward the tip. Pick it over beak_hooked or jaws_toothed when a slender probe with a bending tip is needed.",
   "spec_card": {
     "reference_anatomy": "slender bill with independently flexed upper tip and distal gape",
-    "measurement_basis": "The catalog identifies Common snipe (Gallinago gallinago) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Common snipe (Gallinago gallinago) as an anatomical exemplar.",
     "rest_pose": {
       "side": "Side clearly shows two long narrow jaws with a separated distal tip and slight upward upper-tip flex; front shows the paired bill end, while top confirms narrow probe proportions."
     },
     "control_invariants": [
       "Fit to a head and verify bill length is at least 3x basal width and the gape is confined to the distal half."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/08.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.25,
+        "basis": "Functional design target. The snipe uses a narrow probing bill. Require an exposed longitudinal module at least four times its maximum width, including its upper-tip joint. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Slender probing bill with independent upper-tip flex and lower-jaw gape.",

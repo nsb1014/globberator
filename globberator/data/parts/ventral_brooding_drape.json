@@ -3,14 +3,23 @@
   "purpose": "A dependent abdominal fold that can cover an object resting on separate feet. Its free edge lowers around the object and rises to allow transfer.",
   "spec_card": {
     "reference_anatomy": "A broad dependent abdominal fold draped over a separate foot-supported brood floor.",
-    "measurement_basis": "The catalog identifies Emperor penguin (Aptenodytes forsteri) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Emperor penguin (Aptenodytes forsteri) as an anatomical exemplar.",
     "rest_pose": {
       "top": "The abdominal fold projects over the foot-supported egg. At full cover the free edge reaches the side platforms and blocks anterior transfer."
     },
     "control_invariants": [
       "Keep an egg under the projected fold in both settings. The low-cover edge must clear the transfer path and the high-cover edge must reach the two foot margins."
     ],
-    "modeling_limits": "The fit depends on foot height and egg size. Dynamic tissue contact, warmth and biological transfer are unverified."
+    "modeling_limits": "The fit depends on foot height and egg size. Dynamic tissue contact, warmth and biological transfer are unverified.",
+    "reference_views": "research/phase_e/views/40.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.95,
+        "max": 3.5,
+        "basis": "Functional design band. A broad abdominal skin fold must span both foot platforms while draping forward over an egg. Retain more transverse coverage than a single narrow tongue. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Ventral abdominal fold forming a cover over the feet.",

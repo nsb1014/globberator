@@ -203,7 +203,7 @@ def sand_fringe_digit(g, p):
             a = lerp(.0019,.00105,t)
             x = sign * a
             width = .0032 * fringe * (.66 + .34 * math.sin(math.pi*t))
-            outline = [(x*.68,-.00065,z-.0011),(x*.82,-.00065,z+.00165),
+            outline = [(x*.48,-.00035,z-.0011),(x*.58,-.00035,z+.00165),
                        (x+sign*width*.67,-.0011,z+.0024),(x+sign*width,-.0013,z+.0031),
                        (x+sign*width*.6,-.00088,z+.0001)]
             g.leaf([V(*point)*size for point in outline], UP, .00054*size, cup=.1)

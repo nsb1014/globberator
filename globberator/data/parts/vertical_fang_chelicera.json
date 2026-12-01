@@ -2,15 +2,24 @@
   "id": "vertical_fang_chelicera",
   "purpose": "Feeding part: a rounded basal segment with a separately hinged, long fang that folds into a groove on its underside. Pick it over mandibles, centipede_forcipules or beak_hooked when the fang should fold in and sweep in a near fore-aft plane.",
   "spec_card": {
-    "reference_anatomy": "feeding",
-    "measurement_basis": "The catalog identifies Chilean rose tarantula (Grammostola rosea) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "A sagittal fang tucks into the groove of a heavy basal chelicera.",
+    "measurement_basis": "The catalog identifies Chilean rose tarantula (Grammostola rosea) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Paired cheliceral base supports long vertical fang points; silhouette and bilateral spacing are clear; bounds 0.1620 x 0.2648 x 0.2949."
     },
     "control_invariants": [
       "Verify fang tips clear the mouth plane through full rotation."
     ],
-    "modeling_limits": "At open 0 most of the fang is hidden in the groove; only the tip shows."
+    "modeling_limits": "At open 0 most of the fang is hidden in the groove; only the tip shows.",
+    "reference_views": "research/phase_e/views/40.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. A mygalomorph fang folds beneath the basal chelicera in a sagittal plane. The basal segment and fang must remain narrower than their combined vertical envelope. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "A sagittal fang tucks into the groove of a heavy basal chelicera.",

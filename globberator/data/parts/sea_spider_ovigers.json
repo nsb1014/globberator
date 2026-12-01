@@ -10,7 +10,16 @@
     "control_invariants": [
       "Uniform scaling preserves the article sequence and the four grooming-spine groups."
     ],
-    "modeling_limits": "The measured Nymphon article lengths are displayed at ten times natural size. The fixed pose and diameters are inferred. Fine spines need a close side view."
+    "modeling_limits": "The measured Nymphon article lengths are displayed at ten times natural size. The fixed pose and diameters are inferred. Fine spines need a close side view.",
+    "reference_views": "research/phase_e/views/31.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.008,
+        "max": 0.48,
+        "basis": "Functional design band for Paired slender ten-segment anterior ovigers with terminal grooming spines. The grasping, anchoring or levering elements project appreciably beyond their basal seat. The smaller crosswise dimension must fit several times within that reach, including folded or fanned members."
+      }
+    ]
   },
   "category": "manipulation",
   "summary": "Slender ten-article oviger with terminal grooming spines.",

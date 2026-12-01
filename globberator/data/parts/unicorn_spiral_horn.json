@@ -10,7 +10,17 @@
     "control_invariants": [
       "Count complete turns and measure relief height relative to root diameter at both relief limits."
     ],
-    "modeling_limits": "relief at its minimum leaves the shaft almost smooth."
+    "modeling_limits": "relief at its minimum leaves the shaft almost smooth.",
+    "reference_views": "research/phase_e/views/39.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.025,
+        "max": 0.5,
+        "basis": "Functional design band. The fantasy horn is a tapered shaft with a continuous external helix. The relief should remain a small fraction of the main axis.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Single tapered forehead horn with one raised spiral.",

@@ -6,13 +6,20 @@ and are available to the AI loop.
 import math
 
 from .. import Part
-from ...kit import UP, V, lerp, rot
+from ...kit import UP, V, lerp, rot, smoothstep
 from ..research_locomotion import _closed_rings
 
 
 # --------------------------------------------------------------------------
 # Locomotor and terminal anatomy. Native coordinates are metres, +Y up, +Z forward
 # --------------------------------------------------------------------------
+
+def _tail_tangent(theta, progress, p):
+    # An occupied terminal socket leaves the plane of the preceding turn.
+    # The rest of the tail still wraps ventrally around the grasped support.
+    pitch = .64 * min(1., p["curl"]) * smoothstep(.64, 1., progress) if p.get("_mounted_tip") else 0.
+    return V(math.sin(pitch), -math.cos(theta) * math.cos(pitch), math.sin(theta) * math.cos(pitch))
+
 
 def _tail_sections(p):
     """Sample constant-length armor rings along a tapering ventral coiling arc."""
@@ -27,15 +34,18 @@ def _tail_sections(p):
         sections.append((center.copy(), theta, radius))
         middle = (i + .5) / count
         turn = .14 + curl * 8.7 * middle ** 2.18
-        center += size * (.93 / count) * V(0, -math.cos(turn), math.sin(turn))
+        center += size * (.93 / count) * _tail_tangent(turn, middle, p)
     return sections
 
 
 def seahorse_chain(p):
     sections = _tail_sections(p)[::4]
+    radii = [r for _, _, r in sections]
+    radii[-1] *= .5  # radius of the terminal armor rim
     return {
         "segments": [tuple(b[0] - a[0]) for a, b in zip(sections, sections[1:])],
-        "radii": [r for _, _, r in sections],
+        "radii": radii,
+        "socket_forward": tuple(_tail_tangent(sections[-1][1], 1., p)),
         "motion": "tail",
     }
 
@@ -44,21 +54,23 @@ def seahorse_grasping_tail(g, p):
     """One plated, four-faced tail with a continuous tapered terminal coil."""
     sections = _tail_sections(p)
     rings = []
-    for (start, initial, width), (end, final, next_width) in zip(sections, sections[1:]):
+    for index, ((start, initial, width), (end, final, next_width)) in enumerate(zip(sections, sections[1:])):
         for t, relief in ((0., .94), (.25, 1.04), (.72, 1.00)):
             center, theta = start.lerp(end, t), lerp(initial, final, t)
             radial = V(0, math.sin(theta), math.cos(theta))
             radius = lerp(width, next_width, t) * relief
+            across = radial.cross(_tail_tangent(theta, (index+t)/32, p))
             ring = []
             for j in range(16):
                 angle = math.tau * (j + .5) / 16
                 x, q = math.cos(angle), math.sin(angle)
-                ring.append(center + V(math.copysign(abs(x) ** .57, x) * radius, 0, 0)
+                ring.append(center + across * (math.copysign(abs(x) ** .57, x) * radius)
                             + radial * (math.copysign(abs(q) ** .57, q) * radius * .89))
             rings.append(ring)
     center, theta, radius = sections[-1]
     radial = V(0, math.sin(theta), math.cos(theta))
-    rings.append([center + V(radius * .50 * math.cos(math.tau * (j + .5) / 16), 0, 0)
+    across = radial.cross(_tail_tangent(theta, 1., p))
+    rings.append([center + across * (radius * .50 * math.cos(math.tau * (j + .5) / 16))
                   + radial * (radius * .45 * math.sin(math.tau * (j + .5) / 16))
                   for j in range(16)])
     g.setup(finish="subsurf_low")

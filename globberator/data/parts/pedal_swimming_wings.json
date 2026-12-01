@@ -10,7 +10,16 @@
     "control_invariants": [
       "Measure root length and blade area in top view; inspect stroke extrema for tip clearance and verify twist does not invert the root."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/26.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.42,
+        "basis": "Functional design band for Sea angel (Clione limacina). The flattened distal fan, rays or feathers create a broad working surface. A thick root, pitched blade or folded digit can occupy part of the short envelope."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "A sea-angel pedal wing with a fleshy root and twistable paddle.",

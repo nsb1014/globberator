@@ -10,7 +10,22 @@
     "control_invariants": [
       "Static stance check on a plane: verify all three tips can reach the ground with the web/root remaining above and no ray-to-ray intersection."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/08.jpg",
+    "default_proportions": [
+      {
+        "metric": "walking ray count",
+        "min": 3,
+        "max": 3,
+        "basis": "The northern sea robin walking-ray exemplar has three free lower rays, each with its own root and contact tip."
+      },
+      {
+        "metric": "thickest walking ray/reach",
+        "min": 0.015,
+        "max": 0.24,
+        "basis": "Design band for an individually slender free walking ray. Its smaller crosswise dimension should be under one quarter of reach. The three rays can diverge in different planes."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Three free walking rays with tapered tips and a local fin-web proxy.",
@@ -56,17 +71,23 @@
     {
       "name": "rostral_ray",
       "axis": [1, 0, 0],
-      "angle": 24
+      "angle": 24,
+      "default_pivot": [0.008, -0.007, 0.006],
+      "range_deg": [0, 24]
     },
     {
       "name": "middle_ray",
       "axis": [1, 0, 0],
-      "angle": -20
+      "angle": -20,
+      "default_pivot": [0.009, -0.008, -0.005],
+      "range_deg": [-20, 0]
     },
     {
       "name": "caudal_ray",
       "axis": [1, 0, 0],
-      "angle": 23
+      "angle": 23,
+      "default_pivot": [0.007, -0.008, -0.017],
+      "range_deg": [0, 23]
     }
   ],
   "closest": [

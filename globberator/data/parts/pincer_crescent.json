@@ -15,6 +15,15 @@
     },
     "control_invariants": [
       "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/27.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. Broad crab claw with recurved tips and a hinged opposing finger. The curved fingers enclose an opening in the grasp plane. The out-of-plane thickness of the palm must remain smaller than reach across the chela."
+      }
     ]
   },
   "category": "manipulation",
@@ -33,7 +42,14 @@
     "socket_kinds": [
       "hand"
     ],
-    "reference_radius": 0.055
+    "reference_radius": 0.055,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "capability": "grasp",
   "controls": {
@@ -79,7 +95,9 @@
     {
       "name": "jaw",
       "axis": [0.0, -1.0, 0.0],
-      "angle": -28.0
+      "angle": -28.0,
+      "default_pivot": [0.066, 0.0, 0.127],
+      "range_deg": [-28.0, 0]
     }
   ],
   "closest": [
@@ -98,7 +116,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/anatomy.py:75 (pincer_crescent)",
+  "source": "globberator/parts/anatomy.py:82 (pincer_crescent)",
   "limits": [
     "hook changes only the finger tips; the claw body stays the same."
   ]

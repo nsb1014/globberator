@@ -3,14 +3,23 @@
   "purpose": "A soft, tree-branched oral tentacle with many small distal fronds. Pick it over the listed alternatives when the stalk must bend and fold its branches together.",
   "spec_card": {
     "reference_anatomy": "tree-branched soft oral collecting tentacle",
-    "measurement_basis": "The catalog identifies Orange-footed sea cucumber (Cucumaria frondosa) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Orange-footed sea cucumber (Cucumaria frondosa) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front and side show a single stalk splitting into many small distal fronds; top confirms a branched crown rather than a simple arm."
     },
     "control_invariants": [
       "On body host, verify stalk root is seated and crown height is about 1.5x stalk length with at least 3 primary branches visible in front."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/08.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.25,
+        "max": 1.5,
+        "basis": "Functional design target. An extended bushy distal fan must reach a substantial fraction of the upright tentacle height while retaining a distinct stalk below. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "A sea cucumber oral collecting tentacle with branching distal fronds.",

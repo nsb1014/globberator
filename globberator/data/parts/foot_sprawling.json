@@ -1,6 +1,26 @@
 {
   "id": "foot_sprawling",
   "purpose": "Splayed reptilian foot with long clawed rays. Mount at the distal foot socket.",
+  "spec_card": {
+    "reference_anatomy": "Splayed reptilian foot on a laterally mounted limb.",
+    "measurement_basis": "Extracted distal anatomy from the Phase B socket pilots. Inspect at default scale in the authored socket frame.",
+    "rest_pose": {
+      "default_shape": "Clawed toes diverge across the support plane from a common proximal foot."
+    },
+    "control_invariants": [
+      "The digit count changes without shifting the proximal ankle seat."
+    ],
+    "modeling_limits": "Represents external geometry and the documented contact regions. Load-dependent pad and soft tissue deformation require separate evidence.",
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for Splayed reptilian foot on a laterally mounted limb. A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Splayed reptilian foot with long clawed rays.",
   "search_terms": "foot sprawling",
@@ -17,7 +37,15 @@
     "socket_kinds": [
       "foot"
     ],
-    "reference_radius": 0.037
+    "reference_radius": 0.037,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {

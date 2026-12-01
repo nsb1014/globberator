@@ -2,15 +2,24 @@
   "id": "head_bovine",
   "purpose": "A heavy, integrated head with a broad muzzle, nostril pad and hinged lower jaw. Use it for a blunt, wide-faced head on the body.",
   "spec_card": {
-    "reference_anatomy": "feeding",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Integrated bovine skull with ridged brows, cheeks, muzzle and hinged lower jaw.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
-      "front": "Bulky bovine head has broad muzzle, nostrils and cheek volume; bounds 0.5068 x 0.6027 x 0.7362."
+      "front": "At rest the upper and lower jaws share a centerline. The broad nasal pad and the separate nostrils face forward below the eyes."
     },
     "control_invariants": [
       "Check horn socket and neck transition on body host."
     ],
-    "modeling_limits": "Brow ridges are subtle in these renders; the head reads as a broad, rounded skull. brow has only a slight effect on the render, most visible at the eye ridge in the three-quarter view."
+    "modeling_limits": "Brow ridges are subtle in these renders; the head reads as a broad, rounded skull. brow has only a slight effect on the render, most visible at the eye ridge in the three-quarter view.",
+    "reference_views": "research/phase_e/views/15.jpg",
+    "default_proportions": [
+      {
+        "metric": "temple_width/poll_to_muzzle",
+        "min": 0.34,
+        "max": 0.54,
+        "basis": "Mature Somba taurine cattle, 75 cows and 27 bulls. Temple breadth divided by poll-to-muzzle length averages approximately 0.42 for cows and 0.44 for bulls, calculated from sex-specific group means. The broader design interval allows variation in the skull and our straight sagittal chord proxy for the tape measurement. https://bec.uac.bj/uploads/publication/f33713cef83f26041efb35a2517c146a.pdf"
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Integrated bovine skull with ridged brows, cheeks, muzzle and hinged lower jaw.",
@@ -71,7 +80,9 @@
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 27.0
+      "angle": 27.0,
+      "default_pivot": [0.0, -0.123, 0.112],
+      "range_deg": [0, 27.0]
     }
   ],
   "closest": [

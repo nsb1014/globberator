@@ -3,14 +3,23 @@
   "purpose": "A paired fin with a thick, fleshy lobe near the body that runs into a flat fan of fin rays. Pick it when the fin needs a movable joint between the lobe and the ray fan. Use fin_paired for a plain paired fin and avian_swim_flipper for a bird-like flipper.",
   "spec_card": {
     "reference_anatomy": "paired lobe-finned appendage: thick muscular proximal lobe transitioning through a joint into a distal ray fan",
-    "measurement_basis": "The catalog identifies West Indian Ocean coelacanth (Latimeria chalumnae) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies West Indian Ocean coelacanth (Latimeria chalumnae) as an anatomical exemplar.",
     "rest_pose": {
       "side": "Observed/default: distinct fleshy lobe plus fine-ridged distal fan. Metadata claims a movable distal joint; deployed/folded claim remains unobserved."
     },
     "control_invariants": [
       "Render fold=0 and fold=1 from side and top; verify the distal fan bends at one joint while the proximal lobe remains fixed and separate."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.42,
+        "basis": "Functional design band for West Indian Ocean coelacanth (Latimeria chalumnae). The flattened distal fan, rays or feathers create a broad working surface. A thick root, pitched blade or folded digit can occupy part of the short envelope."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Muscular lateral fin lobe continuing into a jointed asymmetrical distal ray fringe.",
@@ -54,7 +63,9 @@
     {
       "name": "distal_fan",
       "axis": [0, 0, 1],
-      "angle": 40
+      "angle": 40,
+      "default_pivot": [0.095, -0.018, -0.021],
+      "range_deg": [0, 40]
     }
   ],
   "closest": [

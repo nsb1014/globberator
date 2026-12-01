@@ -3,14 +3,23 @@
   "purpose": "A broad rear fan that acts as a terminal rudder across the rear trunk margin, with a scalloped free edge. Choose it over the closest parts when the rear fin should be a wide fan across the full rear margin.",
   "spec_card": {
     "reference_anatomy": "Broad terminal rear rudder spanning the blunt trunk margin, with a scalloped free edge.",
-    "measurement_basis": "The catalog identifies Ocean sunfish (Mola mola) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Ocean sunfish (Mola mola) as an anatomical exemplar.",
     "rest_pose": {
       "side": "A deep, thin fan fills the rear profile and its free edge has repeated scallops/ossicle-like lobes. The front view is expected to show only a sliver because the plate is thin, while the side view exposes the full depth."
     },
     "control_invariants": [
       "At turn=-1, 0, +1, measure rear-fan centroid lateral displacement and confirm the scalloped edge remains present in side/three-quarter views without detaching from the trunk seat."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/38.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.025,
+        "max": 0.7,
+        "basis": "Class-level design band. Broad terminal rudder with a full-depth seat and scalloped ossicle-supported margin. The rudder fits across the rear margin of the body. Its thickness through the leading and trailing faces should remain small compared with its cross-body span."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Broad terminal rudder with a full-depth seat and scalloped ossicle-supported margin.",

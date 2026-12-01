@@ -3,14 +3,23 @@
   "purpose": "A row of eight overlapping shell valves across the back, each rounded at its ends. Pick it over carapace when separate overlapping plates are needed rather than one domed shell.",
   "spec_card": {
     "reference_anatomy": "long overlapping row of dorsal valves",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Top/side views show a longitudinal sequence of overlapping hard valves with peripheral girdle; curl 0 remains a straight row. Bounds x ±0.2700, y 0.0150..0.1750, z -0.5096..0.5052."
     },
     "control_invariants": [
       "Check maximum curl for valve self-intersection."
     ],
-    "modeling_limits": "At the maximum curl the row looks folded rather than smoothly curved."
+    "modeling_limits": "At the maximum curl the row looks folded rather than smoothly curved.",
+    "reference_views": "research/phase_e/views/05.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.28,
+        "max": 0.9,
+        "basis": "Functional design band. Eight broad transverse chiton valves form an elongated oval row in dorsal view. Width must stay smaller than total row length. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Eight overlapping shell valves with rounded end caps.",

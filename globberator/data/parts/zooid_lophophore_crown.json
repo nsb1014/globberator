@@ -2,15 +2,24 @@
   "id": "zooid_lophophore_crown",
   "purpose": "Feeding part: a collar carrying twelve slender tentacles in one open funnel around the feeding opening. Pick it over tentacle_fringe when the tentacles form a single open funnel on a collar.",
   "spec_card": {
-    "reference_anatomy": "feeding",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Single funnel of ciliated feeding tentacles on an oral collar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Circular crown of many tentacle rays surrounds a central zooid opening; bounds 0.3185 x 0.2185 x 0.3184."
     },
     "control_invariants": [
       "Check crown ray count/spacing after host scaling."
     ],
-    "modeling_limits": "flare changes only the spread of the tentacles; the collar does not change."
+    "modeling_limits": "flare changes only the spread of the tentacles; the collar does not change.",
+    "reference_views": "research/phase_e/views/41.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.8,
+        "max": 1.25,
+        "basis": "Functional design target. The single lophophore funnels ciliated tentacles around one oral center. Its two horizontal spans should remain comparable in axial view. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Single funnel of ciliated feeding tentacles on an oral collar.",

@@ -35,6 +35,21 @@
         "target": 0.575,
         "tolerance": 0.04
       }
+    ],
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "span 2/span 1",
+        "min": 1.09,
+        "max": 1.21,
+        "basis": "Kargo, Nelson and Rome, Jumping in frogs, Table 1. Knee to ankle divided by hip to knee. Default rig joint centers approximate reference bone lengths."
+      },
+      {
+        "metric": "span 3/span 1",
+        "min": 0.535,
+        "max": 0.615,
+        "basis": "Kargo, Nelson and Rome, Jumping in frogs, Table 1. Ankle to instep divided by hip to knee. Default rig joint centers approximate reference bone lengths."
+      }
     ]
   },
   "category": "locomotion",
@@ -50,6 +65,40 @@
       "u": 0.35,
       "theta": 30.0
     },
+    "compatible_tips": [
+      "annelid_terminal_holdfast_discs",
+      "anuran_terminal_adhesive_pads",
+      "bat_hindfoot",
+      "burrowing_forefoot",
+      "claws",
+      "elongate_lagomorph_hindfoot",
+      "foot_anuran",
+      "foot_avian",
+      "foot_grasping",
+      "foot_hoof",
+      "foot_plantigrade",
+      "foot_sprawling",
+      "foot_webbed_long",
+      "hoof_frog_heel_assembly",
+      "individually_lobate_swim_toes",
+      "inward_claw_bearing_forefoot",
+      "lamellar_climbing_digit",
+      "nail_rim_cushion_foot",
+      "offset_two_toe_running_foot",
+      "opposed_toe_bundles",
+      "partially_fused_perching_foot",
+      "paw_digitigrade",
+      "paw_padded",
+      "sand_fringe_digit",
+      "splayed_two_toe_sole",
+      "split_axis_bark_grip_foot",
+      "suspensory_hook_manus",
+      "syndactyl_grooming_toes",
+      "talons",
+      "tarsal_hook",
+      "toad_stellate_digit_organs",
+      "totipalmate_hallux_swim_web"
+    ],
     "symmetry": "pair",
     "sinks_in": {
       "fraction_of_root_radius": 0.67,

@@ -2,15 +2,25 @@
   "id": "tail_tuft",
   "purpose": "Hairy tuft for a tail tip. Place it at the rear tip (u near 0).",
   "spec_card": {
-    "reference_anatomy": "feeding",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Hairy tuft for the tail tip (lions, bulls, donkeys); place at the rear tip (u near 0).",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "front": "Compact tuft has a central root and multiple rounded lobes/rays visible from top; bounds 0.2621 x 0.1990 x 0.3242."
     },
     "control_invariants": [
       "Verify tuft remains centered at tail tip and rays do not collapse under scale."
     ],
-    "modeling_limits": "At length 0.3 the tuft is a small lumpy cap, not a set of separate strands."
+    "modeling_limits": "At length 0.3 the tuft is a small lumpy cap, not a set of separate strands.",
+    "reference_views": "research/phase_e/views/37.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.35,
+        "max": 1.0,
+        "basis": "Functional design band. A tail tassel with coarse bundled hairs fills a second dimension around its root instead of forming a single filament.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Hairy tuft for the tail tip (lions, bulls, donkeys); place at the rear tip (u near 0).",

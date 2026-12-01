@@ -10,7 +10,16 @@
     "control_invariants": [
       "At zero gape all four opposing cusp pairs overlap vertically, with continuous clearance for drainage between interleaved crowns."
     ],
-    "modeling_limits": "The drainage check is geometric. Loaded prey retention and the biological sieve aperture require specimen data."
+    "modeling_limits": "The drainage check is geometric. Loaded prey retention and the biological sieve aperture require specimen data.",
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.33,
+        "basis": "Functional design target. A unilateral postcanine row occupies a narrow buccolingual band. Reserve at least three row widths along the postcanine series. Near-closure aperture is checked separately in the Phase D fixture. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Opposing postcanine rows with tall center cusps and smaller lobes.",

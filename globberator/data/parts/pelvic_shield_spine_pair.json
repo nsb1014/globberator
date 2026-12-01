@@ -3,14 +3,23 @@
   "purpose": "A flat ventral shield with two long serrated spines, one on each side, hinged at the shield's edges. Use it for a paired pelvic spine pair on a flat ventral plate. Use plate for a plate with no spines, and stinger for a single spine.",
   "spec_card": {
     "reference_anatomy": "flat ventral shield with bilateral serrated hinged spines",
-    "measurement_basis": "The catalog identifies Three-spined stickleback (Gasterosteus aculeatus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Three-spined stickleback (Gasterosteus aculeatus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Top view shows one shield and two symmetric serrated spines; side shows edge seating and clearance. Bounds 0.0664 x 0.0411 x 0.1007; paired spine tips remain distinct."
     },
     "control_invariants": [
       "Fit on a body at u=0.55, theta=-90; verify both hinges clear the ventral surface through spread 0..1."
     ],
-    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check.",
+    "reference_views": "research/phase_e/views/26.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 1.3,
+        "basis": "Functional design band. A stickleback pelvic girdle supports two splayed spines. Require a substantial transverse seat while allowing their fore–aft sweep. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Ventral skeletal shield with bilateral spine seats and serrated pelvic spines.",
@@ -55,12 +64,16 @@
     {
       "name": "left",
       "axis": [1, 0.12, 0],
-      "angle": -60
+      "angle": -60,
+      "default_pivot": [0.016, -0.003, -0.005],
+      "range_deg": [-60, 0]
     },
     {
       "name": "right",
       "axis": [-1, 0.12, 0],
-      "angle": -60
+      "angle": -60,
+      "default_pivot": [-0.016, -0.003, -0.005],
+      "range_deg": [-60, 0]
     }
   ],
   "closest": [

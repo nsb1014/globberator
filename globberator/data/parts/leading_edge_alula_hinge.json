@@ -3,14 +3,23 @@
   "purpose": "A small digit with a cluster of four leading-edge feathers that can lift ahead of a wing to open a narrow gap. Pick it over wing_feathered or bat_flight_wing when this cluster must lift independently of the main feather fan.",
   "spec_card": {
     "reference_anatomy": "bird alula: small digit-rooted leading-edge feather cluster that lifts independently ahead of the wing",
-    "measurement_basis": "The catalog identifies Rock pigeon (Columba livia) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Rock pigeon (Columba livia) as an anatomical exemplar.",
     "rest_pose": {
       "side": "Observed/default: four-lobed feather cluster attached to a small rounded base. Metadata claims independent hinge lift; no deployed lift is observed here."
     },
     "control_invariants": [
       "Render lift=0 and lift=45 in side view and verify a measurable leading-edge gap opens ahead of the digit without detaching the feather cluster."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/19.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.42,
+        "basis": "Functional design band for Rock pigeon (Columba livia). The flattened distal fan, rays or feathers create a broad working surface. A thick root, pitched blade or folded digit can occupy part of the short envelope."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Independently protracting digit and leading-edge feather cluster.",

@@ -15,6 +15,15 @@
     },
     "control_invariants": [
       "Retain the continuous body surface and its defining radial or bilateral layout across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/39.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.38,
+        "max": 0.62,
+        "basis": "Reference-informed default band. The bare Arbacia punctulata test is about half its diameter in height; a figured specimen is 12 mm high at 25 mm diameter. Allow ±0.12 for individual profile and projecting tubercles. https://www.palaeo-electronica.org/2010_3/224/system.htm"
+      }
     ]
   },
   "category": "aesthetics",

@@ -319,7 +319,7 @@ class Animator:
     def _bend_references(J, l):
         """Each inner joint's rest bend axis (None where it bends any way or has no limit).
 
-        A joint straight at rest takes the axis of the nearest joint that is bent.
+        A straight hinge uses its authored axis, with the nearest bent joint as a fallback.
         """
         limits = l.get("joint_limits") or ()
         any_way = l.get("joint_any") or ()
@@ -328,11 +328,18 @@ class Animator:
             axis = (J[k] - J[k - 1]).cross(J[k + 1] - J[k])
             axes.append(axis.normalized() if axis.length > 1e-6 * (J[k] - J[k - 1]).length * (J[k + 1] - J[k]).length
                         else None)
+        authored = l.get("joint_axes") or ()
         out = []
         for k, axis in enumerate(axes):
             if k >= len(limits) or limits[k] is None or (k < len(any_way) and any_way[k]):
                 out.append(None)
                 continue
+            if axis is None and k < len(authored) and authored[k]:
+                span = (J[k + 1] - J[k]).normalized()
+                normal = Vector(authored[k])
+                normal -= span * normal.dot(span)
+                if normal.length_squared > 1e-12:
+                    axis = normal.normalized()
             if axis is None:
                 bent = [i for i, a in enumerate(axes) if a is not None]
                 axis = axes[min(bent, key=lambda i: abs(i - k))] if bent else None

@@ -3,14 +3,23 @@
   "purpose": "A tapered, ridged sensory stalk rising from a conical sheath. Pick it for one raised, retractable sensory stalk. Use antenna_segmented for a jointed antenna or paired_branchial_plumes for plumes.",
   "spec_card": {
     "reference_anatomy": "one raised retractile lamellate rhinophore in a sheath",
-    "measurement_basis": "The catalog identifies Sea lemon (Doris pseudoargus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Sea lemon (Doris pseudoargus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front and side show a tapered stalk with repeated transverse ridges rising from a broad conical collar; top shows the central opening/rim."
     },
     "control_invariants": [
       "On a host, verify withdrawn extension leaves the stalk below the sheath rim and that stalk height at extension=1.0 is at least 2x sheath height."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/30.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.12,
+        "max": 0.85,
+        "basis": "Functional design band. The nudibranch's lamellate rhinophore rises higher than its collar is wide, leaving a distinct stalk above the sheath. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Retractile lamellate nudibranch sensory stalk in a raised sheath.",

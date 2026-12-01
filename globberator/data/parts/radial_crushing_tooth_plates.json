@@ -10,7 +10,16 @@
     "control_invariants": [
       "At minimum opening all ridges meet their own plate and the opposing surfaces approach without collision."
     ],
-    "modeling_limits": "The opening control separates the paired plates. Adult interlocking under load and wear require specimen evidence."
+    "modeling_limits": "The opening control separates the paired plates. Adult interlocking under load and wear require specimen evidence.",
+    "reference_views": "research/phase_e/views/28.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.5,
+        "max": 2,
+        "basis": "Functional design target. The grinding plates must offer a two-dimensional occlusal field for fan-shaped ridges. Neither side of the plate footprint should exceed the other by more than a factor of two. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Two dense dental plates with radiating ridges and free grooves.",

@@ -2,15 +2,24 @@
   "id": "ventral_protrusible_suction_mouth",
   "purpose": "A mouth on the underside of the head, carried on a tubular collar that ends in a flared oral lip ring. Choose it over the closest parts when the mouth sits under the head with a flared lip ring at its end.",
   "spec_card": {
-    "reference_anatomy": "feeding",
-    "measurement_basis": "The catalog identifies White sturgeon (Acipenser transmontanus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Elliptical ventral mouth with a protruding collar.",
+    "measurement_basis": "The catalog identifies White sturgeon (Acipenser transmontanus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front shows a flared terminal rim. Side shows the protruding curved collar and its continuous transition into the lip."
     },
     "control_invariants": [
       "Mount below a neutral head. Measure rim diameter, clearance and collar projection at neutral and extreme reach."
     ],
-    "modeling_limits": "Reach between 0.82 and 1.0 looks nearly the same. At reach 0 the collar folds into a flat brim that hangs out below the mouth. flare changes only the base and lip width, and the effect is small."
+    "modeling_limits": "Reach between 0.82 and 1.0 looks nearly the same. At reach 0 the collar folds into a flat brim that hangs out below the mouth. flare changes only the base and lip width, and the effect is small.",
+    "reference_views": "research/phase_e/views/40.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 1,
+        "max": 4,
+        "basis": "Functional design target. The ventral sturgeon mouth is transversely expanded. The side-to-side span of the lip ring should exceed the forward span of the mounted lip and carrier module. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Elliptical ventral mouth with a protruding collar.",

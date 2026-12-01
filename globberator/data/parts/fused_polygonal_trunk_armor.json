@@ -2,15 +2,24 @@
   "id": "fused_polygonal_trunk_armor",
   "purpose": "A rigid, faceted armour panel that wraps the trunk around an open fin seat. Pick it over the closest parts carapace, shell or imbricated_scale_armor when a faceted plate with an open fin seat is wanted.",
   "spec_card": {
-    "reference_anatomy": "trunk/body surface",
-    "measurement_basis": "The catalog identifies Yellow boxfish (Ostracion cubicus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Rigid boxfish shell coupon with polygonal sutures, two corners and an open fin seat.",
+    "measurement_basis": "The catalog identifies Yellow boxfish (Ostracion cubicus) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Surface is a contiguous armored shell with visibly polygonal panel segmentation; bounds 0.0659 x 0.0838 x 0.1040."
     },
     "control_invariants": [
       "Check polygon seams remain fused (no gaps) when wrapped around trunk."
     ],
-    "modeling_limits": "Thickness changes the rim and plate depth only slightly."
+    "modeling_limits": "Thickness changes the rim and plate depth only slightly.",
+    "reference_views": "research/phase_e/views/14.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.35,
+        "max": 1.3,
+        "basis": "Functional design band. A boxfish-type trunk enclosure has room for the body across its width, but cannot form a transverse bar. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Rigid boxfish shell coupon with polygonal sutures, two corners and an open fin seat.",

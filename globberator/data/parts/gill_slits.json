@@ -3,14 +3,29 @@
   "purpose": "A row of vertical gill slits on an oval pad behind the head. Use it for a slit row where water leaves the mouth.",
   "spec_card": {
     "reference_anatomy": "row of vertical gill slits on an oval branchial pad",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
     "rest_pose": {
       "side": "Side shows one oval pad with five evenly spaced vertical grooves; front/top confirm grooves are shallow and embedded in one pad, not free filaments."
     },
     "control_invariants": [
       "On lateral head/trunk host, count default 5 slits and verify pad major axis is at least 2x minor axis with slits spanning at least 60% of its length."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/14.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.5,
+        "basis": "Functional design target. The serial outlets lie along the side of the branchial region. The entire patch must run at least two local thicknesses along the body. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      },
+      {
+        "metric": "midheight_slit_count",
+        "min": 5,
+        "max": 5,
+        "basis": "The original shark entry records five external gill slits. Count distinct local depressions along the mid-height sagittal profile of the exposed branchial face."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Row of vertical slits behind the head where water leaves the mouth.",
@@ -78,7 +93,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:459 (gill_slits)",
+  "source": "globberator/parts/research_feeding.py:455 (gill_slits)",
   "limits": [
     "The slits appear as shallow dark grooves on an oval pad, not as deep openings.",
     "The pad is a single oval block; the renders show no separate gill filaments."

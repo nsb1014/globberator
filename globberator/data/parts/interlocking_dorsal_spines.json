@@ -3,7 +3,7 @@
   "purpose": "A rigid dorsal display of two unequal spines on a shared trough. Pick it over fin_median, stinger or horn_sweep when the spines must fold down into the trough and lock upright.",
   "spec_card": {
     "reference_anatomy": "Two triggerfish dorsal spines with a medial locking face and a recessed dorsal trough.",
-    "measurement_basis": "The catalog identifies Reef triggerfish (Rhinecanthus rectangulus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Reef triggerfish (Rhinecanthus rectangulus) as an anatomical exemplar.",
     "rest_pose": {
       "oblique": "A stout primary spine and shorter locking spine rise from separate sockets. The staggered roots let the spines fold side by side in the recessed dorsal patch.",
       "section": "The shorter spine meets the rear recess of the upright primary. Releasing it opens a gap before the pair lowers."
@@ -11,7 +11,16 @@
     "control_invariants": [
       "Across the raise and release limits, measure the spine-to-trough clearance and the overlap of the upright lock."
     ],
-    "modeling_limits": "The lock uses slight solid overlap to mark static engagement. Pivot stagger, lateral travel and trough shape are inferred fixture geometry. Mechanical load and species-specific joint kinematics remain unverified."
+    "modeling_limits": "The lock uses slight solid overlap to mark static engagement. Pivot stagger, lateral travel and trough shape are inferred fixture geometry. Mechanical load and species-specific joint kinematics remain unverified.",
+    "reference_views": "research/phase_e/views/18.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.08,
+        "max": 0.8,
+        "basis": "Functional design band. A primary spine must rise far enough above its shallow trench to engage a shorter trigger spine. Include lateral clearance between their bases. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Paired triggerfish dorsal spines, with a recessed first spine and shared supporting trough.",
@@ -64,12 +73,16 @@
     {
       "name": "primary_spine",
       "axis": [1, 0, 0],
-      "angle": -75.0
+      "angle": -75.0,
+      "default_pivot": [0.0, -0.006, 0.027],
+      "range_deg": [-75.0, 0]
     },
     {
       "name": "locking_spine",
       "axis": [1, 0, 0],
-      "angle": -63.0
+      "angle": -63.0,
+      "default_pivot": [0.009, -0.005, 0.008],
+      "range_deg": [-63.0, 0]
     }
   ],
   "closest": [

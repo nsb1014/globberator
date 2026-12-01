@@ -3,14 +3,23 @@
   "purpose": "A fleshy lateral mount that splits into two rami, each ending in a fan of bristles, as on a ragworm. Pick it over leg_arthropod, crustacean_swimmerets or paired_branchial_plumes when the side lobe is divided into two bristle-tipped branches.",
   "spec_card": {
     "reference_anatomy": "ragworm parapodium: one lateral fleshy mount splitting into two bristle-tipped rami",
-    "measurement_basis": "The catalog identifies King ragworm (Alitta virens) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies King ragworm (Alitta virens) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Front separates two fleshy branches that share a base and end in two distinct fans of bristles."
     },
     "control_invariants": [
       "Measure the smallest gap between fans across the spread range while confirming both branches retain the same lateral seat."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/04.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.04,
+        "max": 0.8,
+        "basis": "Functional design band for King ragworm (Alitta virens). A projecting branch, stalk, funnel or sleeve must expose an axis beyond the proximal seat. Expanded ends, bristles and rims add crosswise bulk."
+      }
+    ]
   },
   "category": "locomotion",
   "summary": "Divided ragworm parapodium with two rami and separate chaetal fans.",

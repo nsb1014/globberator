@@ -3,14 +3,23 @@
   "purpose": "A tongue that is projected out on a long stalk and ends in a flat adhesive pad. Pick it when the tongue reaches well beyond the mouth. It is a projected tongue, not a tongue that stays inside the mouth.",
   "spec_card": {
     "reference_anatomy": "projected stalk ending in flat adhesive pad",
-    "measurement_basis": "The catalog identifies Ensatina (Ensatina eschscholtzii) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Ensatina (Ensatina eschscholtzii) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Side shows a long tapered stalk terminating in a broad pad (300x58 px); front/top show pad-over-stalk alignment (50x58 and 50x300 px)."
     },
     "control_invariants": [
       "Check retracted reach minimum for storage-section clearance."
     ],
-    "modeling_limits": "Reach from the default 0.81 to the maximum 1.0 changes the stalk length only slightly."
+    "modeling_limits": "Reach from the default 0.81 to the maximum 1.0 changes the stalk length only slightly.",
+    "reference_views": "research/phase_e/views/28.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.33,
+        "basis": "Functional design target. The projected stalk carries the adhesive pad out of the salamander mouth. At least three pad widths must fit along the deployed stalk and pad. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Ballistic tongue pad on an extended skeletal and soft-tissue tether.",

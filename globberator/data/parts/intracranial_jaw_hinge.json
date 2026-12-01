@@ -3,14 +3,23 @@
   "purpose": "A two-part skull where the front skull segment can lift on its own hinge above the rear braincase. Pick it when the front of the head should move independently of the back.",
   "spec_card": {
     "reference_anatomy": "anterior skull segment lifts independently above posterior braincase",
-    "measurement_basis": "The catalog identifies West Indian Ocean coelacanth (Latimeria chalumnae) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies West Indian Ocean coelacanth (Latimeria chalumnae) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Side view shows a clear seam/step and separate anterior and posterior skull masses; top shows two longitudinal sectors and front shows the joined skull silhouette. Longitudinal bounds span z=0.316 with a visible articulated break."
     },
     "control_invariants": [
       "At elevate_deg=16 measure roof step in side view and require it to increase over default while posterior mass stays fixed."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/18.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. The cranial section extends along the midline across a transverse joint. The front-to-back span of its roof must exceed its transverse breadth. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "Anterior cranial sector articulates independently of the posterior braincase.",
@@ -62,7 +71,9 @@
     {
       "name": "ethmosphenoid",
       "axis": [1, 0, 0],
-      "angle": -7
+      "angle": -7,
+      "default_pivot": [0.0, 0.012, -0.006],
+      "range_deg": [-7, 0]
     }
   ],
   "closest": [

@@ -3,14 +3,23 @@
   "purpose": "A pair of curved feeding scoops with two rows of coarse bristles, projecting ahead of the head. Use it over antenna_segmented when the antenna should be one curved, bristled scoop rather than jointed segments.",
   "spec_card": {
     "reference_anatomy": "paired curved scoops with two rows of coarse bristles",
-    "measurement_basis": "The catalog identifies Pacific mole crab (Emerita analoga) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "The catalog identifies Pacific mole crab (Emerita analoga) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Side shows a curved scoop carrying two facing bristle rows (184x244 px); front/top show the narrow paired projection and bristle silhouette."
     },
     "control_invariants": [
       "Inspect smallest size for bristle readability and fold pose for collision."
     ],
-    "modeling_limits": "At the smallest size the bristles are too fine to read. The fold control changes the scoop's pose more than its size."
+    "modeling_limits": "At the smallest size the bristles are too fine to read. The fold control changes the scoop's pose more than its size.",
+    "reference_views": "research/phase_e/views/33.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0,
+        "max": 0.5,
+        "basis": "Functional design target. The raised antennal scoop carries rows of flexible setae along its curved span. The transverse thickness must stay below half of its standing reach. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
   },
   "category": "feeding",
   "summary": "A curved mole crab antenna supports two facing rows of coarse plumose setae.",

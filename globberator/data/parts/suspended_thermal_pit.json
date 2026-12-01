@@ -3,14 +3,23 @@
   "purpose": "A recessed sensory pit with an inner membrane, set behind and below the nostril. Pick it over nostril_slit, tympanum or eye_camera when the feature is a pit opening rather than a slit, ear or eye.",
   "spec_card": {
     "reference_anatomy": "recessed loreal thermal pit with free-sided inner membrane",
-    "measurement_basis": "The catalog identifies Western diamondback rattlesnake (Crotalus atrox) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Western diamondback rattlesnake (Crotalus atrox) as an anatomical exemplar.",
     "rest_pose": {
       "front": "A continuous rim encloses a recessed oval membrane. In section its edge seats into the chamber walls, with empty space in front and behind."
     },
     "control_invariants": [
       "Preserve a seated peripheral membrane and an open space behind its central face at both depth limits."
     ],
-    "modeling_limits": "The membrane rim intersects the surrounding wall to seal the chambers. Tissue thickness, vent geometry and infrared sensing remain inferred or unmodeled."
+    "modeling_limits": "The membrane rim intersects the surrounding wall to seal the chambers. Tissue thickness, vent geometry and infrared sensing remain inferred or unmodeled.",
+    "reference_views": "research/phase_e/views/36.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1.05,
+        "max": 2.5,
+        "basis": "Functional design band. The loreal pit aperture is oblique and oval rather than a long slit. Keep the rim's frontal breadth and height within a factor of 2.5. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "sensory",
   "summary": "Loreal chamber with a free-sided internal sensor membrane.",

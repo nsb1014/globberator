@@ -2,15 +2,24 @@
   "id": "expandable_trunk_envelope",
   "purpose": "A single curved skin panel that bows outward along the side of the trunk between fixed borders. Pick it for an expanding belly skin with no seams at the edges; use the closest part bulge when separate seams are wanted.",
   "spec_card": {
-    "reference_anatomy": "trunk/body surface",
-    "measurement_basis": "The catalog identifies Guineafowl puffer (Arothron meleagris) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Local puffer skin envelope widening continuously between fixed trunk borders.",
+    "measurement_basis": "The catalog identifies Guineafowl puffer (Arothron meleagris) as an anatomical exemplar.",
     "rest_pose": {
       "front": "Views show a symmetric enclosed envelope/pouch, broad in cross-section and tapering at its opening; bounds 0.194 x 0.1338 x 0.284, supporting expandable volume."
     },
     "control_invariants": [
       "Check host intersection at minimum and maximum expansion controls."
     ],
-    "modeling_limits": "Inflation changes the depth and width of the bowl; the two edges stay in place. At inflation 0 the panel is a shallow, narrow trough."
+    "modeling_limits": "Inflation changes the depth and width of the bowl; the two edges stay in place. At inflation 0 the panel is a shallow, narrow trough.",
+    "reference_views": "research/phase_e/views/10.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.2,
+        "max": 1.0,
+        "basis": "Functional design band. A distensible puffer trunk retains an enclosed volume between the anterior and posterior attachments. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Local puffer skin envelope widening continuously between fixed trunk borders.",

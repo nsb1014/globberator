@@ -921,9 +921,13 @@ def inward_claw_bearing_forefoot(g, p):
     size, flex = p["size"], p["flex"]
     g.setup(voxel=.0011 * size, smooth=.26, detail=3.9, slot_finish={"keratin": "subsurf_low"})
     g.slot("skin")
-    g.loft([V(*point) * size for point in ((0., .043, -.022), (0., .013, -.009),
+    # Tuck the upper wrist under the shank on a mounted specimen.
+    cuff = (0., .021, -.004) if g.seated else (0., .043, -.022)
+    wrist = (0., .010, -.004) if g.seated else (0., .013, -.009)
+    upper_sections = ((.016, .015), (.031, .024)) if g.seated else ((.025, .023), (.033, .026))
+    g.loft([V(*point) * size for point in (cuff, wrist,
              (0., -.023, .007), (0., -.040, .032), (0., -.049, .050))],
-           [(w * size, h * size) for w, h in ((.025, .023), (.033, .026),
+           [(w * size, h * size) for w, h in (*upper_sections,
              (.046, .029), (.053, .026), (.038, .021))],
            sides=20, density=3, exponent=.75)
     for x, length, width in ((-.032, .044, .014), (0., .075, .020), (.033, .060, .017)):

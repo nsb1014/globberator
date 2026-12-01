@@ -35,6 +35,21 @@
         "target": 0.61,
         "tolerance": 0.08
       }
+    ],
+    "reference_views": "research/phase_e/views/41.jpg",
+    "default_proportions": [
+      {
+        "metric": "span 2/span 1",
+        "min": 1.13,
+        "max": 1.29,
+        "basis": "Johnston, Variation in size and shape in pigeons, Table 2. Elbow to wrist divided by shoulder to elbow. Default rig joint centers approximate reference bone lengths."
+      },
+      {
+        "metric": "span 3/span 2",
+        "min": 0.53,
+        "max": 0.69,
+        "basis": "Johnston, Variation in size and shape in pigeons, Table 2. Wrist to end of modeled hand support divided by elbow to wrist. Default rig joint centers approximate reference bone lengths."
+      }
     ]
   },
   "category": "locomotion",

@@ -11,7 +11,7 @@ from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from globberator import baker, builder, export, recipe
-from globberator.animator import Animator, LEGACY_CLIPS
+from globberator.animator import Animator
 
 
 def reset():
@@ -53,7 +53,13 @@ def sample(anim, clip):
             posed_spans = [anim.G[b].o - anim.G[a].o for a, b in zip(bones, bones[1:])]
             for rest_span, posed_span in zip(rest_spans, posed_spans):
                 assert abs(posed_span.length - rest_span.length) < 4e-6
-            if limb["role"] == "wing":
+            if limb["role"] == "wing" and clip == "swim":
+                # The water pose folds the spans against the flank.
+                root, tip = anim.G[bones[0]].o, anim.G[bones[-1]].o
+                parent = anim.G[limb["parent_bone"]].b
+                lateral = abs((parent.transposed() @ (tip - root)).x)
+                assert lateral < .6 * abs((joints[-1] - joints[0]).x), (lateral, limb["name"])
+            elif limb["role"] == "wing":
                 for k, (a, b) in enumerate(zip(rest_spans, rest_spans[1:])):
                     normal = a.cross(b)
                     if normal.length_squared > 1e-8:
@@ -157,17 +163,19 @@ def run():
     reset()
     rig = specimen(wings=True, fins=True)["rig"]
     anim = Animator(rig)
-    assert anim.clips == LEGACY_CLIPS
+    # These solid fixtures have neither support limbs nor arms for hops or waves.
+    ground_clips = ("idle", "walk", "run", "roar")
+    assert anim.clips == ground_clips
     assert not any(anim.play(clip) for clip in ("swim", "fly", "glide"))
     empty = dict(rig, limbs=[], parts=[])
-    assert Animator(dict(empty, locomotion="flight")).clips == LEGACY_CLIPS
-    assert Animator(dict(empty, locomotion="paddling")).clips == LEGACY_CLIPS
+    assert Animator(dict(empty, locomotion="flight")).clips == ground_clips
+    assert Animator(dict(empty, locomotion="paddling")).clips == ground_clips
 
     for profile, axis in (("axial_vertical", 1), ("axial_lateral", 0)):
         reset()
         result = specimen(profile, tail=True)
         anim = Animator(result["rig"])
-        assert anim.clips == (*LEGACY_CLIPS, "swim") and not anim.play("fly")
+        assert anim.clips == (*ground_clips, "swim") and not anim.play("fly")
         tail = next(limb["bones"][-1] for limb in anim.rig["limbs"] if limb["role"] == "tail")
         poses = sample(anim, "swim")
         amplitude = max(pose[tail].o[axis] for pose in poses) - min(pose[tail].o[axis] for pose in poses)
@@ -178,7 +186,7 @@ def run():
     reset()
     result = specimen("paddling", fins=True, wings=True)
     anim = Animator(result["rig"])
-    assert anim.clips == (*LEGACY_CLIPS, "swim") and not anim.play("fly")
+    assert anim.clips == (*ground_clips, "swim") and not anim.play("fly")
     fin = next(p["bone"] for p in anim.rig["parts"] if p["cap"] == "paddle")
     poses = sample(anim, "swim")
     assert poses[7][fin].b.to_quaternion().rotation_difference(poses[23][fin].b.to_quaternion()).angle > .5
@@ -187,7 +195,7 @@ def run():
     reset()
     result = specimen("flight", fins=True, wings=True)
     anim = Animator(result["rig"])
-    assert anim.clips == (*LEGACY_CLIPS, "fly", "glide") and not anim.play("swim")
+    assert anim.clips == (*ground_clips, "fly", "glide") and not anim.play("swim")
     wing = next(limb["bones"][-1] for limb in anim.rig["limbs"] if limb["role"] == "wing")
     excursions = {}
     for clip in ("fly", "glide"):

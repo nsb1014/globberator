@@ -588,6 +588,18 @@ def test_humanoid_gait(t):
 
 
 def _check_humanoid_gait(t, label, rig):
+    # play() can enter a gait partway through a swing, including on the first frame.
+    # A stale foot target produces a visible jump on the very next pose.
+    anim = Animator(rig)
+    for clip in ("run", "walk", "run"):
+        anim.play(clip)
+        start = [anim.posed_tip(leg) for leg in anim.legs]
+        anim.step(anim.cycle_length() / 600)
+        jump = max((anim.posed_tip(leg) - before).length / leg["length"]
+                   for leg, before in zip(anim.legs, start))
+        t.check(jump < .015, f"{label} enters {clip} continuously ({jump:.4f} leg lengths)")
+        for _ in range(65):
+            anim.step(anim.cycle_length() / 120)
     # Readable cadence, in leg lengths: a human stride cycle lasts about 1.1 sqrt(L) s
     # walking and 0.77 sqrt(L) running; allow 8% quicker.
     for clip, minimum in (("walk", 1.0), ("run", .7)):
@@ -1733,6 +1745,10 @@ def run(fast=False):
     from tests import bat_membrane, limb_anatomy
     limb_anatomy.check(t)
     bat_membrane.check(t)
+    from tests import phase_f_bipeds, phase_f_knuckle, phase_f_parts
+    phase_f_parts.check(t)
+    phase_f_bipeds.check(t)
+    phase_f_knuckle.check(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

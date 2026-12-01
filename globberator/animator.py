@@ -1253,19 +1253,25 @@ class Animator:
         crouch = max(v for action in ACTIONS.values() for _, v in action["tracks"].get("crouch", [[0, 0]]))
         lowest = crouch * max(self.leg_len, self.rig["body_h"]) + max(self.walk_settle, self.run_settle, 0.0)
         points = zigzag(-1.0, up * math.cos(math.radians(30)) + BACKV * math.sin(math.radians(30)))
-        sweep = math.radians(40)
         if min(p.y - r for p, r in zip(points, radii)) - lowest < .02 * st["length"]:
             points = zigzag(1.0, up)
-            sweep = 0.0
         points[0] = J[0].copy()
         frame = lambda u, c: Matrix((u, c, u.cross(c))).transposed()
         rotations, previous = [], Matrix.Identity(3)
+        incoming = None
+        folded_tip = Vector()
         for k in range(len(st["bones"])):
             if k >= n - 1:
                 rotations.append(Matrix.Identity(3))
                 continue
             u_rest = (J[k + 1] - J[k]).normalized()
             u_fold = (points[k + 1] - points[k]).normalized()
+            if incoming is not None:
+                # First constrain the shaft direction. Applying the hinge correction
+                # after aligning the feather chord also turns the vanes into the trunk.
+                u_fold = self._limit_bend(st, k, incoming, u_fold, X()) @ u_fold
+            incoming = u_fold
+            folded_tip += lengths[k] * u_fold
             c_rest = -BACKV + u_rest * u_rest.z
             c_fold = -BACKV + u_fold * u_fold.z
             if c_rest.length_squared < 1e-8 or c_fold.length_squared < 1e-8:
@@ -1274,8 +1280,16 @@ class Animator:
                 basis = frame(u_fold, c_fold.normalized()) @ frame(u_rest, c_rest.normalized()).transposed()
             rotations.append(previous.transposed() @ basis)
             previous = basis
-        # Turn the raised or lowered elbow along the flank before limiting the wrist.
-        rotations[0] = rot(UPV, side * sweep) @ rotations[0]
+        # Roll the gathered wing up onto its flank. Turning the folded arm
+        # about the body length preserves the aft direction of long primaries.
+        # Use only the roll needed to bring the hand within two root radii
+        # of the fitted torso, with a 45-degree upper-flank limit.
+        lateral = side * folded_tip.x
+        transverse = math.hypot(lateral, folded_tip.y)
+        available = width + 2 * radii[0] - side * J[0].x
+        if lateral > available and transverse > 1e-6:
+            angle = math.acos(clamp(available / transverse, -1, 1)) - math.atan2(folded_tip.y, lateral)
+            rotations[0] = rot(BACKV, side * clamp(angle, 0, math.pi / 4)) @ rotations[0]
         st["fold"] = rotations
         return rotations
 

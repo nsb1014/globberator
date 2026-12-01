@@ -298,7 +298,7 @@ def run():
     reset()
     result = specimen(gestures=True, metaball=True)
     anim = Animator(result["rig"])
-    assert set(anim.clips) == {"idle", "roar", "wave", "reach", "grasp", "bite"}
+    assert set(anim.clips) == {"idle", "roar", "wave", "reach", "grasp", "regrip", "bite"}
     arm = next(limb for limb in anim.rig["limbs"] if limb["role"] == "arm")
     hand, claw = arm["bones"][-1], arm["jaws"][0]["bone"]
     mouth = next(part["jaws"][0]["bone"] for part in anim.rig["parts"] if part["cap"] == "mouth")

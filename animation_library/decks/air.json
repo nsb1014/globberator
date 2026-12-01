@@ -170,7 +170,8 @@
     "style": {
       "reach": 0.45,
       "tilt": 0.72
-    }
+    },
+    "native_clip": "scan"
   },
   {
     "archetype": "bird",
@@ -212,7 +213,8 @@
     "style": {
       "reach": 0.87,
       "pitch": 1.11
-    }
+    },
+    "native_clip": "peck"
   },
   {
     "archetype": "bird",
@@ -989,7 +991,8 @@
     "style": {
       "reach": 1.25,
       "tilt": 0.52
-    }
+    },
+    "native_clip": "glide"
   },
   {
     "archetype": "glider",

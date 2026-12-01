@@ -100,6 +100,11 @@ def _record(arm, rig, clip, contacts=None, tracker=None):
         an.play(clip)
         length = an.cycle_length()
         loop = clip in FREE_LOOPS
+    elif clip == "walk_halt":
+        an.play("walk")
+        an.advance_to(2 * an.cycle_length())
+        an.play(clip)
+        length, loop = ACTIONS[clip]["length"], False
     else:
         an.play("idle")
         an.advance_to(IDLE_LOOP)
@@ -110,7 +115,7 @@ def _record(arm, rig, clip, contacts=None, tracker=None):
         frames = round(length * FPS)
         dt = length / frames
     poses = []
-    roots = [] if clip in (*FREE_CLIPS, *GROUND_CLIPS) or variant else None
+    roots = [] if clip in (*FREE_CLIPS, *GROUND_CLIPS) or variant or clip == "walk_halt" else None
     initial = an.world.inv()
     for f in range(frames + 1):
         if contacts is not None and clip == "walk" and f < frames:
@@ -177,13 +182,16 @@ def _keyframe(arm, clip, poses):
     act.use_fake_user = True
     arm.animation_data_create()
     arm.animation_data.action = act
+    unit_scale = Vector((1, 1, 1))
+    animated_scale = {name for pose in poses for name, (_, _, scale) in pose.items()
+                      if (scale - unit_scale).length > 1e-4}
     for f, pose in enumerate(poses):
         for pb in arm.pose.bones:
             loc, q, s = pose[pb.name]
             pb.location, pb.rotation_quaternion, pb.scale = loc, q, s
             pb.keyframe_insert("location", frame=f + 1, group=pb.name)
             pb.keyframe_insert("rotation_quaternion", frame=f + 1, group=pb.name)
-            if (s - s.__class__((1, 1, 1))).length > 1e-4 or f == 0:
+            if f == 0 or pb.name in animated_scale:
                 pb.keyframe_insert("scale", frame=f + 1, group=pb.name)
     return act
 

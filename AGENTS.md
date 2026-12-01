@@ -7,7 +7,7 @@ Quickly model and animate 3D game assets from a library of general parts. Parts 
 ## Rules
 
 - **No templates.** The repository has no example creatures. Build from the part library and match motion with the [animation library](animation_library/README.md). The rigs in `tests/rigs.py` are for tests only. Previous renders are not design references unless the user designates them.
-- **Adapt parts in your asset, never the part.** Fit each part to your asset through its controls and your recipe: placement (`u`, `theta`, `offset`), `scale`, `rot`, the part's `params`, and custom geometry. If a part cannot be adapted to what you need, report it.
+- **Adapt parts in your asset, never the part.** Fit each part to your asset through its controls and your recipe: placement (`u`, `theta`, `offset`), `scale`, `rot`, the part's `params`, and custom geometry. If the available controls cannot produce the target, use the build-local workflow below.
 - **The part library is read-only.** Building, fitting and animating never edit it. Add or change parts only when the user asks, following [research/README.md](research/README.md).
 - **No licensed material.** Never commit third-party images, frames, traced outlines or quoted text.
 - **Neutral clay.** Build and review everything as uniform clay. Judge shape, pose and articulation.
@@ -27,6 +27,14 @@ Check that `python3 pf.py --help` runs, then render one small image and open it 
 5. **Attach.** `python3 pf.py attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`, adding `--on LIMB_UID` for a limb tip. Check front and side renders, and read the normalize and build warnings.
 
 For library work, read the family's `spec_card.default_proportions` and compare the finished mesh at default controls to its landmarks. The card links the front, side and top reference views. For a limb, use `motion.states` for its reference poses and `attach.compatible_tips` for the supported tip IDs. A limb with no terminal socket keeps its integrated end. The [Phase E checks](research/phase_e/README.md) exercise the shipped cards through the builder.
+
+## Build-local parts
+
+Use the steps the current asset needs. For a fit change, start from the existing recipe and retain the instance UID. For a missing shape or motion, compare the nearest family with the target and record its distinguishing landmarks, mount, and any required range of motion. Follow the reference rules in [the research guide](research/README.md).
+
+Start with recipe controls, local shapes, or an authored limb chain. If a new builder or animation driver is needed, copy the framework into the build directory outside the shared checkout. For a Git checkout, `git archive HEAD | tar -x -C "$BUILD_RUNTIME"` populates an existing empty directory with the committed source. Record the source revision. Define the part under a build-specific ID in that copy, following the nearest builder's sculpt, mount, finish and motion conventions. Include the definition in `globberator/catalog.py`'s `PARTS` before `BY_ID` is built. For a socket-mounted tip or limb family, register its mount or host in the private copy's `globberator/data/sockets.json` before importing the part. Confirm that the private runtime can resolve the ID and assemble it on the intended host. Run the private copy's `pf.py` for preview, assembly, review, bake and export. Keep the recipe and changed source together with the build.
+
+Fit the part in neutral clay on the intended host. For independent motion, exercise one mounted joint through its full range before mirroring or baking the creature. After reimport, check a weighted point on the moving piece relative to its parent through the clip. For a supporting surface, also check its world-space contact. Repeat the affected review after changing geometry or motion code, even if the recipe hash is unchanged.
 
 ## Review
 

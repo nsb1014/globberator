@@ -468,7 +468,7 @@ def test_build_and_export(t):
     contacts = []
     clips = baker.bake_all(res["armature"], contacts=contacts)
     from globberator.animator import available_clips
-    offered = [c for c in baker.CLIPS if c in available_clips(res["rig"])]
+    offered = available_clips(res["rig"])
     t.check(sorted(clips) == sorted(offered) and "wave" not in clips,
             f"every clip the rig can play is baked, and no wave without arms {sorted(clips)}")
     d = tempfile.mkdtemp()
@@ -957,7 +957,8 @@ def test_solid_assembly(t):
         result = builder.build(rig(), "preview")
         meshes = (result["skin"], result["parts"])
         names = result["rig"]["names"]
-        limb_bones = [{names[b] for b in limb["bones"]} for limb in result["rig"]["limbs"] if limb.get("family")]
+        limb_bones = [{names[b] for b in limb["bones"]} | {names[j["bone"]] for j in limb["jaws"]}
+                      for limb in result["rig"]["limbs"] if limb.get("family")]
 
         def blended_in_one_limb(obj, v):
             groups = {obj.vertex_groups[g.group].name for g in v.groups if g.weight > 0}

@@ -136,9 +136,9 @@ def hand_basic(g, p):
           (.058, .024), (.054, .020), (.044, .012)], sides=32, exponent=.81)
     # Keep the thumb web inside the palm profile and merge it into the thumb.
     g.oval(V(-.039, .041, .008) * s, V(.022, .033, .018) * s, rot(BACK, .30))
-    for x, y, span, radius, splay in (
-        (-.043, .087, .090, .0140, -.010), (-.014, .095, .100, .0140, -.002),
-        (.015, .093, .090, .0125, .006), (.043, .084, .072, .0105, .014),
+    for digit, x, y, span, radius, splay in (
+        ("index", -.043, .087, .090, .0140, -.010), ("middle", -.014, .095, .100, .0140, -.002),
+        ("ring", .015, .093, .090, .0125, .006), ("little", .043, .084, .072, .0105, .014),
     ):
         if x > .04 and p["digits"] == 4:
             continue
@@ -158,6 +158,8 @@ def hand_basic(g, p):
                       (x + .3 * splay, level + .001, .045),
                       (x + .5 * splay, level - .028, .051)]
             stations = [V(a).lerp(V(b), p["knuckle_walk"]) for a, b in zip(stations, folded)]
+        g.pivots[digit] = V(stations[1]) * s
+        g.pivots[digit + "_tip"] = V(stations[-1]) * s
         loft(stations,
              [(r * radius, w * radius) for r, w in
               ((1.02, 1.00), (1.04, 1.08), (.92, .90), (.94, .83), (.76, .69), (.61, .57))])
@@ -167,12 +169,20 @@ def hand_basic(g, p):
          [(.021, .019), (.021, .018), (.017, .014), (.015, .013),
           (.011, .010), (.007, .007)], sides=22)
 
+    g.pivots["thumb"] = V(-.044, .033, .021) * s
+    g.pivots["thumb_tip"] = V(-.073 + .009 * curl, .083, .061 + .012 * curl) * s
+
     # Keep the circular wrist seat and taper into an adult metacarpal breadth.
+    def taper(v):
+        blend = min(1., max(0., v.y / (.055 * s)))
+        v.x *= 1. - .32 * blend
+        v.y *= .90
+
     for prim in g.current.prims:
         for v in prim.v:
-            blend = min(1., max(0., v.y / (.055 * s)))
-            v.x *= 1. - .32 * blend
-            v.y *= .90
+            taper(v)
+    for v in g.pivots.values():
+        taper(v)
 
 
 def hand_claw(g, p):

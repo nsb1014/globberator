@@ -45,8 +45,8 @@ AIR_TRANSITIONS = {
 }
 AIR_TRANSITION_LENGTH = 2.4
 SWIM_CLIPS = ("swim", "swim_turn")
-FREE_LOOPS = ("swim", *AIR_MOTION)
-FREE_CLIPS = (*SWIM_CLIPS, *AIR_MOTION, *AIR_TRANSITIONS)
+FREE_LOOPS = ("bell_pulse", "swim", *AIR_MOTION)
+FREE_CLIPS = ("rim_retract", "bell_pulse", *SWIM_CLIPS, *AIR_MOTION, *AIR_TRANSITIONS)
 CRAWL_SPEED_FACTOR = .48
 ACTIONS = {
     "roar": {"length": 2.4, "tracks": {
@@ -66,7 +66,38 @@ ACTIONS = {
         "head_pitch": [[0, 0], [.58, 7], [1.12, 5], [1.8, 0]]}},
     "grasp": {"length": 1.8, "tracks": {
         "reach": [[0, 0], [.66, 1], [1.13, .86], [1.8, 0]],
+        "finger_curl": [[0, 0], [.64, 0], [.94, 1], [1.48, 1], [1.8, 0]],
         "grasp": [[0, .09], [.52, .92], [.74, .95], [.92, 0], [1.55, 0], [1.8, .09]]}},
+    "takeoff": {"length": 1.0, "tracks": {
+        "crouch": [[0, 0], [.20, .10], [.37, 0], [1, 0]],
+        "jump": [[0, 0], [.37, 0], [.56, .72], [1, .72]],
+        "flap": [[0, 0], [.44, 0], [.66, 1], [1, 1]]}},
+    "walk_halt": {"length": 1.5, "tracks": {}},
+    "peck": {"length": .75, "tracks": {
+        "crouch": [[0, 0], [.22, .13], [.40, .09], [.75, 0]],
+        "head_pitch": [[0, 0], [.24, 48], [.40, 22], [.75, 0]],
+        "mouth": [[0, 0], [.21, .52], [.29, 0], [.52, .15], [.75, 0]]}},
+    "suction_feed": {"length": .65, "tracks": {
+        "mouth": [[0, 0], [.12, 1], [.25, .87], [.38, 0], [.65, 0]]}},
+    "display": {"length": 1.5, "tracks": {
+        "spread": [[0, 0], [.43, 1], [1.04, 1], [1.5, 0]]}},
+    "regrip": {"length": 1.5, "tracks": {
+        "release": [[0, 0], [.32, 1], [.92, 1], [1.24, 0], [1.5, 0]],
+        "lift_hand": [[0, 0], [.32, 0], [.62, 1], [.92, 0], [1.5, 0]]}},
+    "coil": {"length": 2.4, "tracks": {
+        "coil": [[0, 0], [1.1, 1], [1.45, 1], [2.4, 0]]}},
+    "landing": {"length": .85, "tracks": {
+        "crouch": [[0, 0], [.18, .14], [.32, .12], [.85, 0]],
+        "head_pitch": [[0, 0], [.2, 8], [.85, 0]]}},
+    "startle": {"length": .9, "tracks": {
+        "crouch": [[0, 0], [.12, .07], [.32, .05], [.9, 0]],
+        "head_pitch": [[0, 0], [.12, -16], [.32, -10], [.9, 0]]}},
+    "scan": {"length": 2.0, "tracks": {
+        "head_yaw": [[0, 0], [.6, 24], [1.15, 24], [2, 0]],
+        "head_tilt": [[0, 0], [.65, 9], [1.15, 9], [2, 0]]}},
+    "hand_feed": {"length": 2.0, "tracks": {
+        "hand_to_mouth": [[0, 0], [.65, 1], [1.22, 1], [2, 0]],
+        "mouth": [[0, 0], [.56, .7], [.85, .85], [1.1, 0], [2, 0]]}},
     "bite": {"length": 1.25, "tracks": {
         "mouth": [[0, 0], [.27, .95], [.42, 1], [.53, 0], [1.25, 0]],
         "head_pitch": [[0, 0], [.30, -12], [.53, 15], [.78, 4], [1.25, 0]]}},
@@ -118,7 +149,13 @@ def _paddles(limb):
 
 
 def _grasps(limb):
-    return bool(limb.get("jaws")) and "grasp" in (limb.get("tip_cap"), limb.get("family_cap"))
+    return any(joint.get("role") in ("grip", "digit") for joint in limb.get("jaws", ())) or (
+        bool(limb.get("jaws")) and "grasp" in (limb.get("tip_cap"), limb.get("family_cap")))
+
+
+def _membrane_glider(rig):
+    return (sum(l["role"] == "leg" for l in rig["limbs"]) == 4
+            and any(p.get("part") == "multianchor_glide_membrane" for p in rig["parts"]))
 
 
 def available_clips(rig):
@@ -131,17 +168,38 @@ def available_clips(rig):
     # hopping needs legs. (Legless rigs keep walk and run, which slither.)
     eligible = {"idle": True, "walk": True, "run": True, "roar": True, "wave": arms, "hop": legs}
     clips = tuple(clip for clip in LEGACY_CLIPS if eligible[clip])
+    mouth = any(part["cap"] == "mouth" and part.get("jaws") for part in parts)
     if rig.get("construction") == "metaball":
-        mouth = any(part["cap"] == "mouth" and part.get("jaws") for part in parts)
         eligible = {"idle": True, "walk": legs, "run": legs, "roar": mouth, "wave": arms, "hop": legs}
         clips = tuple(clip for clip in LEGACY_CLIPS if eligible[clip])
-        if arms:
-            clips += ("reach",)
-        if any(_grasps(limb) for limb in limbs):
-            clips += ("grasp",)
-        if mouth:
-            clips += ("bite",)
+    if arms:
+        clips += ("reach",)
+    if any(_grasps(limb) for limb in limbs):
+        clips += ("grasp",)
+    grip_sides = {l["side"] for l in limbs if l["role"] == "arm" and _grasps(l)}
+    if {-1., 1.} <= grip_sides:
+        clips += ("regrip",)
+    if mouth:
+        clips += ("bite",)
+    if arms and mouth and rig.get("gait") == "humanoid":
+        clips += ("hand_feed",)
+    if legs:
+        clips += ("landing", "startle", "scan", "walk_halt")
+    if legs and mouth:
+        clips += ("peck",)
+    if mouth and profile in WATER_MOTION:
+        clips += ("suction_feed",)
+    if any(p.get("part") == "cervical_rib_hood" for p in parts):
+        clips += ("display",)
+    if profile == "flight" and _membrane_glider(rig):
+        clips += ("glide",)
+    if "bell_center" in rig:
+        clips += ("bell_pulse",)
+    if "bell_rim" in rig:
+        clips += ("rim_retract",)
     if profile == "crawl":
+        if not legs and len(rig["spine"]) >= 6 and rig["body_len"] > 6 * max(rig["body_w"], rig["body_h"]):
+            clips += ("coil",)
         return clips + ("crawl",)
     swim = SWIM_CLIPS if rig.get("construction") == "metaball" else ("swim",)
     air = (*AIR_MOTION, *AIR_TRANSITIONS) if rig.get("construction") == "metaball" else tuple(AIR_MOTION)
@@ -152,7 +210,8 @@ def available_clips(rig):
         return clips + swim
     if profile == "flight" and (any(limb["role"] == "wing" for limb in limbs)
                                 or any(part["cap"] == "flap" for part in parts)):
-        return clips + air
+        launch = ("takeoff",) if legs else ()
+        return tuple(dict.fromkeys((*clips, *air, *launch)))
     return clips
 
 
@@ -656,6 +715,10 @@ class Animator:
         return s / math.sqrt(self.leg_len)
 
     def cycle_length(self):
+        if self.clip == "rim_retract":
+            return .73
+        if self.clip == "bell_pulse":
+            return 1.6
         if self.clip in SWIM_CLIPS:
             return WATER_MOTION[self.locomotion][0] * (2 if self.clip == "swim_turn" else 1)
         if self.clip in AIR_MOTION:
@@ -831,6 +894,12 @@ class Animator:
         self.move_dir = BACKV.copy()
         self.turn_goal = self.path = None
         self.variant = ""
+        if name == "walk_halt":
+            if not self.moving() or self.clip != "walk":
+                self.play("walk")
+            self.play("idle")
+            self.action, self.action_t = name, 0.0
+            return True
         if name in ACTIONS:
             if self.clip in FREE_CLIPS:
                 self.play("idle")
@@ -838,6 +907,10 @@ class Animator:
             # starts from a fixed sole and can time its launch to that plant.
             self.hop_from_plant = (name == "hop" and len(self.legs) == 1
                                    and not self.moving() and not self.legs[0]["swinging"])
+            if name == "regrip":
+                self.grip_pose = [pose.copy() for pose in self.G]
+                self.clip = "idle"
+                self.speed = self.target_speed = self.turn = self.target_turn = 0.
             self.action, self.action_t = name, 0.0
             return True
         was_free = self.clip in FREE_CLIPS
@@ -1066,7 +1139,10 @@ class Animator:
             self._follow_ground(dt)
         if self.action:
             self.action_t += dt
-            if self.action_t > ACTIONS[self.action]["length"]:
+            if self.action_t > ACTIONS[self.action]["length"] + 1e-8:
+                if self.action == "takeoff":
+                    self.play("fly")
+                    return
                 self.action = ""
         self._gait(dt, posed_world)
         # Body sway and the tail keep time with the gait, but never faster than the gait's
@@ -1084,6 +1160,8 @@ class Animator:
         self.pose()
 
     def _free_speed(self, at):
+        if self.clip in ("bell_pulse", "rim_retract"):
+            return 0.0
         if self.clip in SWIM_CLIPS:
             rate = WATER_MOTION[self.locomotion][1]
         elif self.clip in AIR_TRANSITIONS:
@@ -1178,6 +1256,9 @@ class Animator:
                 if lift:
                     st["swinging"] = True
                     st["swing_dur"] = (1.0 - duty) / self.gait_freq if mv else 0.22 * math.sqrt(self.leg_len)
+                    if not mv and self.action == "walk_halt":
+                        # Short legs still need time to lower a settling foot into contact.
+                        st["swing_dur"] = max(.24, st["swing_dur"])
                     # Only the fraction of this step after toe-off is swing time.
                     st["swing_t"] = ((ph - duty) / (1.0 - duty) - dt / st["swing_dur"]
                                      if mv and crossed and ph >= duty else 0.0)
@@ -1680,6 +1761,24 @@ class Animator:
         return (source, phase_a), (target, phase_b), weight
 
     def _pose_free(self):
+        if self.clip == "rim_retract":
+            t = min(1., self.motion_time / self.cycle_length())
+            curl = smooth(t / .22) if t < .22 else smooth((1. - t) / .78)
+            rim = self.rig["bell_rim"]
+            for i in range(1, len(self.rest)):
+                self._set(i, self._carry(i, rot(BACKV, .8 * curl) if i == rim else None))
+            return
+        if self.clip == "bell_pulse":
+            # Squeeze about the fitted bell axis. Radial displacement grows
+            # toward the rim, while the longer dome keeps its approximate volume.
+            t = self.motion_time / self.cycle_length() % 1
+            compression = smooth(t / .32) if t < .32 else smooth((1 - t) / .68)
+            width = 1 - .16 * compression
+            basis = Matrix.Diagonal((width, 1 / width**2, width))
+            center = Vector(self.rig["bell_center"])
+            self._set(0, X(basis, center + basis @ (self.rest[0] - center)))
+            self._carry_unposed()
+            return
         swim = self.clip in SWIM_CLIPS
         if swim:
             phase = TAU * (self.motion_time / WATER_MOTION[self.locomotion][0] % 1.0)
@@ -1757,6 +1856,11 @@ class Animator:
                     drop = min(0., elevation - math.asin(upper.y))
                     rim = -UPV * limb["radii"][0]
                     root_shift = rim - rot(BACKV, side * drop) @ rim
+            elif self.clip == "glide" and role == "leg" and _membrane_glider(self.rig):
+                span = (st["rest_j"][-1] - st["rest_j"][0]).normalized()
+                leading = .5 if st["u"] >= .5 else -.5
+                target = Vector((side, -.12, leading)).normalized()
+                rotations = [arc(span, target)] + [None] * (len(bones) - 1)
             elif not swim and role in ("leg", "tail"):
                 tuck = .32 if role == "leg" else -.04
                 trim = (1 - air_weight) * math.sin(air_a[1] + .65) + air_weight * math.sin(air_b[1] + .65)
@@ -1778,6 +1882,9 @@ class Animator:
             rotation = None
             if swim and p["cap"] == "paddle":
                 rotation = self._paddle_rotation(phase - .45 * (1 - p["u"]), side, .25 if axial else 1.0)
+                if self.clip == "swim_turn":
+                    trim = -.14 if side > 0 else -.06
+                    rotation = rot(BACKV, trim * pulse) @ rotation
             elif swim and self._stow_rotation(p, "water") is not None:
                 rotation = self._stow_rotation(p, "water")
             elif not swim and p["cap"] == "flap":
@@ -1785,6 +1892,17 @@ class Animator:
                 if air_weight:
                     rotation = self._mix_orientation(rotation, self._wing_rotation(*air_b, side), air_weight)
             self._set(p["bone"], self._carry(p["bone"], rotation))
+            if swim:
+                for hinge in p["jaws"]:
+                    role = hinge.get("role")
+                    if role not in ("fin", "gill"):
+                        continue
+                    # Feather after the proximal stroke. Gill ventilation uses
+                    # a slower excursion and returns to its rest angle each cycle.
+                    extent = .45 if role == "fin" else .18
+                    fraction = extent * (.5 - .5 * math.cos(phase - .45 * (1 - p["u"])))
+                    local = rot(hinge["axis"], math.radians(hinge["angle"]) * fraction)
+                    self._set(hinge["bone"], self._carry(hinge["bone"], p["_F"] @ local @ p["_Fi"]))
         self._carry_unposed()
 
     def _carry_unposed(self):
@@ -1792,7 +1910,38 @@ class Animator:
             if not self.flag[i]:
                 self._set(i, self._carry(i))
 
+    def _pose_regrip(self):
+        """Hold the supporting contacts in their captured stance, including the wrist."""
+        release, lift = self.track("release"), self.track("lift_hand")
+        shoulders, hinges = {}, {}
+        for st in self.arms:
+            if st["side"] <= 0 or not _grasps(st["l"]):
+                continue
+            shoulders[st["bones"][0]] = rot(BACKV, .14 * lift)
+            F = st["tip_frame"]
+            for hinge in st["jaws"]:
+                amount = 1. - release if hinge.get("role") == "digit" else release
+                local = rot(hinge["axis"], math.radians(hinge["angle"]) * amount)
+                hinges[hinge["bone"]] = F @ local @ F.inverted_safe()
+
+        # Rebuild from captured local transforms so mounted details follow the
+        # free hand, and all other contacts retain their world positions.
+        for bone, captured in enumerate(self.grip_pose):
+            parent = self.parents[bone]
+            if parent < 0:
+                self.G[bone] = captured.copy()
+            elif bone in hinges:
+                self.G[bone] = self._carry(bone, hinges[bone])
+            else:
+                local = self.grip_pose[parent].inv() @ captured
+                self.G[bone] = self.G[parent] @ local
+                if bone in shoulders:
+                    self.G[bone].b = shoulders[bone] @ self.G[bone].b
+
     def pose(self):
+        if self.action == "regrip":
+            self._pose_regrip()
+            return
         rig, G = self.rig, self.G
         self.flag = [False] * len(self.rest)
         self._set(0, X())
@@ -1851,7 +2000,7 @@ class Animator:
                 roll += follow * self.ground_roll
         off.y += 0.012 * rig["body_h"] * self.osc(2.0) * idle_w
         off.y += -crouch + jump
-        hb = euler(pitch, 0.0, roll)
+        hb = euler(pitch, math.radians(.25 * self.track("head_yaw")), roll)
         pivot = self.rest[hub_bone]
         if legs:
             # The standing settle fades out over the start of a jump (and back in on
@@ -1878,6 +2027,7 @@ class Animator:
         if self.look_point is not None:
             d = inv @ self.look_point - self.rest[spine[-1]]
             look_yaw = clamp(math.atan2(d.x, d.z), -0.9, 0.9)
+        look_yaw += math.radians(self.track("head_yaw"))
         head_pitch = math.radians(self.track("head_pitch")) + .04 * math.sin(TAU * self.gait_clock * 2.0) * moving
         shake = math.radians(14.0) * self.track("shake") * math.sin(self.time * 18.0)
         tilt = math.radians(self.track("head_tilt"))
@@ -1969,6 +2119,12 @@ class Animator:
                 hip = self._hip_now(st)
                 reaching = hip + Vector((st["side"] * .43, .08, .76)) * L
                 t = self._swing_toward(st, t, reaching, reach)
+            feed = self.track("hand_to_mouth")
+            if feed and ai == 0:
+                muzzle = next(p for p in self.rig["parts"] if p["cap"] == "mouth" and p["jaws"])
+                parent = self.G[muzzle["parent"]]
+                target = parent @ self._rest_rel(muzzle["bone"])
+                t = self._swing_toward(st, t, target, feed)
             wv = self.track("wave")
             if wv > 0.0 and ai == 0:
                 hip = self._hip_now(st)
@@ -1997,6 +2153,25 @@ class Animator:
         for p in rig["parts"]:
             self._pose_part(p, moving, idle_w)
         self._carry_unposed()
+        if self.action == "takeoff" and self.action_t > .44:
+            self._release_to_flight()
+
+    def _release_to_flight(self):
+        """Blend local joint transforms from perch release into the first flight pose."""
+        launch = self.G[:]
+        clip, motion_time = self.clip, self.motion_time
+        self.clip = "fly"
+        self.motion_time = self.action_t - ACTIONS["takeoff"]["length"]
+        self.pose()
+        flight = self.G[:]
+        self.clip, self.motion_time = clip, motion_time
+        weight = smooth(clamp((self.action_t - .44) / .56, 0., 1.))
+        for i, parent in enumerate(self.parents):
+            a, b = launch[i], flight[i]
+            if parent >= 0:
+                a, b = launch[parent].inv() @ a, flight[parent].inv() @ b
+            local = X(self._mix_orientation(a.b, b.b, weight), a.o.lerp(b.o, weight))
+            self.G[i] = self.G[parent] @ local if parent >= 0 else local
 
     def _slither_wave(self):
         """Wavelength and peak curvature of a legless body's lateral wave.
@@ -2035,8 +2210,11 @@ class Animator:
         k = TAU * length / wavelength
         phase = TAU * self.slither_phase
 
-        def heading(s):     # integral of amplitude sin(phase + k s) along the body
-            return -amplitude * length / k * math.cos(phase + k * s)
+        coil = self.track("coil")
+        coil_angle = min(.80 * TAU, length / max(3 * self.rig["body_w"], .05))
+        def heading(s):
+            wave = -amplitude * length / k * math.cos(phase + k * s)
+            return (1 - coil) * wave + coil * coil_angle * (s - .5)
         progress = [self.spine_progress[b] for b in spine]
         nodes = [heading(s) for s in progress]
         spans = [heading(.5 * (a + b)) for a, b in zip(progress, progress[1:])]
@@ -2508,7 +2686,8 @@ class Animator:
         grasping = self.action == "grasp" and _grasps(st["l"])
         F = st["tip_frame"]
         for jw in st["jaws"]:
-            open_ = self._hinge_open(jw.get("role", "grip"), self.moving(), 1.0 - self.moving(), st["side"], grasping)
+            role = jw.get("role", "grip")
+            open_ = self._hinge_open(role, self.moving(), 1.0 - self.moving(), st["side"], grasping)
             r = F @ rot(jw["axis"], math.radians(jw["angle"]) * open_) @ F.inverted_safe()
             self._set(jw["bone"], self._carry(jw["bone"], r))
 
@@ -2733,6 +2912,12 @@ class Animator:
                     if d < 0.09:
                         blink = min(blink, 0.1 + 0.9 * d / 0.09)
             rloc = rot(BACKV, math.radians(10.0 * self.osc(1.0, 0.3)) * idle_w) @ Matrix.Diagonal((1, 1, blink))
+        elif p.get("part") == "ear_pinna" and self.action == "scan":
+            side = -1. if p["mirrored"] else 1.
+            rloc = rot(UPV, side * math.radians(self.track("head_yaw")))
+        elif p.get("part") == "cervical_rib_hood" and self.action == "display":
+            # Stretch in the local rib plane about the cervical mount.
+            rloc = Matrix.Diagonal((1 + .30 * self.track("spread"), 1, 1))
         elif cap == "flop":
             a = 0.12 * self.osc(2.0, ph) * (0.5 + idle_w * 0.5) + clamp(self.bob_vel * 25.0, -0.4, 0.4) + 0.15 * moving * math.sin(TAU * self.gait_clock * 2.0)
             rloc = rot(RIGHTV, a)
@@ -2773,6 +2958,8 @@ class Animator:
         swimming = self.clip in SWIM_CLIPS
         if role == "jaw":
             return self.track("mouth") + .06 * (.5 + .5 * self.osc(1.0, 2.0 + phase)) * idle_w
+        if role == "digit":
+            return self.track("finger_curl") if grasping else 0.
         if role == "grip":
             if grasping:
                 return self.track("grasp")

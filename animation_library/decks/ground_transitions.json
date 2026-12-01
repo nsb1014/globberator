@@ -86,6 +86,7 @@
   {
     "archetype": "hoofed_quadruped",
     "action": "walk_halt",
+    "native_clip": "walk_halt",
     "title": "Walk to square halt",
     "category": "transition",
     "pattern": "stop",

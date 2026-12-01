@@ -26,7 +26,7 @@
     "reaction": 44,
     "transition": 57
   },
-  "existing_clip_bindings": 33,
+  "existing_clip_bindings": 47,
   "entries": [
     {
       "archetype": "bat",
@@ -995,6 +995,7 @@
         "pitch": 0.52,
         "reach": 0.82
       },
+      "native_clip": "hand_feed",
       "id": "biped.bite",
       "sheet": "sheets/biped/bite.png",
       "frame_count": 8,
@@ -1574,6 +1575,7 @@
         "lift": 0.36,
         "tilt": 0.4
       },
+      "native_clip": "startle",
       "id": "biped.startle",
       "sheet": "sheets/biped/startle.png",
       "frame_count": 8,
@@ -1689,6 +1691,7 @@
         "lift": 0.84,
         "pitch": 0.89
       },
+      "native_clip": "landing",
       "id": "biped.landing",
       "sheet": "sheets/biped/landing.png",
       "frame_count": 8,
@@ -1917,6 +1920,7 @@
         "reach": 0.87,
         "pitch": 1.11
       },
+      "native_clip": "peck",
       "id": "bird.peck_food",
       "sheet": "sheets/bird/peck_food.png",
       "frame_count": 8,
@@ -2032,6 +2036,7 @@
         "reach": 0.45,
         "tilt": 0.72
       },
+      "native_clip": "scan",
       "id": "bird.scan",
       "sheet": "sheets/bird/scan.png",
       "frame_count": 8,
@@ -2598,6 +2603,7 @@
     {
       "archetype": "bird",
       "action": "perch_push_takeoff",
+      "native_clip": "takeoff",
       "title": "Foot-assisted perch takeoff",
       "category": "transition",
       "pattern": "takeoff",
@@ -3124,6 +3130,7 @@
     {
       "archetype": "cetacean",
       "action": "flipper_bank_left",
+      "native_clip": "swim_turn",
       "title": "Flipper bank left",
       "category": "locomotion",
       "pattern": "turn",
@@ -4633,6 +4640,7 @@
         "tilt": 0.36,
         "reach": 1.48
       },
+      "native_clip": "suction_feed",
       "id": "fish.suction_feed",
       "sheet": "sheets/fish/suction_feed.png",
       "frame_count": 8,
@@ -7029,6 +7037,7 @@
         "reach": 1.25,
         "tilt": 0.52
       },
+      "native_clip": "glide",
       "id": "glider.glide",
       "sheet": "sheets/glider/glide.png",
       "frame_count": 8,
@@ -8500,6 +8509,7 @@
         "tilt": 0.84,
         "pitch": 0.25
       },
+      "native_clip": "scan",
       "id": "hoofed_quadruped.scan",
       "sheet": "sheets/hoofed_quadruped/scan.png",
       "frame_count": 8,
@@ -8969,6 +8979,7 @@
         "pitch": 0.8,
         "tilt": 0.35
       },
+      "native_clip": "startle",
       "id": "hoofed_quadruped.flinch",
       "sheet": "sheets/hoofed_quadruped/flinch.png",
       "frame_count": 8,
@@ -9230,6 +9241,7 @@
     {
       "archetype": "hoofed_quadruped",
       "action": "walk_halt",
+      "native_clip": "walk_halt",
       "title": "Walk to square halt",
       "category": "transition",
       "pattern": "stop",
@@ -12339,6 +12351,7 @@
         "tilt": 0.78,
         "reach": 1.1
       },
+      "native_clip": "bell_pulse",
       "id": "radial.bell_pulse",
       "sheet": "sheets/radial/bell_pulse.png",
       "frame_count": 8,
@@ -12531,6 +12544,7 @@
     {
       "archetype": "radial",
       "action": "local_rim_retract",
+      "native_clip": "rim_retract",
       "title": "Local rim retract",
       "category": "reaction",
       "pattern": "hit",

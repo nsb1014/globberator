@@ -187,7 +187,8 @@
     "style": {
       "pitch": 0.52,
       "reach": 0.82
-    }
+    },
+    "native_clip": "hand_feed"
   },
   {
     "archetype": "biped",
@@ -261,7 +262,8 @@
       "pitch": 0.54,
       "lift": 0.36,
       "tilt": 0.4
-    }
+    },
+    "native_clip": "startle"
   },
   {
     "archetype": "biped",
@@ -318,7 +320,8 @@
     "style": {
       "lift": 0.84,
       "pitch": 0.89
-    }
+    },
+    "native_clip": "landing"
   },
   {
     "archetype": "hoofed_quadruped",
@@ -469,7 +472,8 @@
       "reach": 0.8,
       "tilt": 0.84,
       "pitch": 0.25
-    }
+    },
+    "native_clip": "scan"
   },
   {
     "archetype": "hoofed_quadruped",
@@ -586,7 +590,8 @@
       "lift": 0.68,
       "pitch": 0.8,
       "tilt": 0.35
-    }
+    },
+    "native_clip": "startle"
   },
   {
     "archetype": "hoofed_quadruped",

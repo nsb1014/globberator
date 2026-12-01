@@ -12,7 +12,9 @@ def measure(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(path))
     arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
-    action = next(a for a in bpy.data.actions if "walk" in a.name.lower().split("_"))
+    track = arm.animation_data.nla_tracks.get("walk")
+    assert track is not None, "Export has no walk track"
+    action = track.strips[0].action
     for track in arm.animation_data.nla_tracks:
         track.mute = True
     arm.animation_data.action = action

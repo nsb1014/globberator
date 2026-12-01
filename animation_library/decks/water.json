@@ -253,7 +253,8 @@
       "pitch": 0.75,
       "tilt": 0.36,
       "reach": 1.48
-    }
+    },
+    "native_clip": "suction_feed"
   },
   {
     "archetype": "fish",
@@ -429,6 +430,7 @@
   {
     "archetype": "cetacean",
     "action": "flipper_bank_left",
+    "native_clip": "swim_turn",
     "title": "Flipper bank left",
     "category": "locomotion",
     "pattern": "turn",
@@ -1515,7 +1517,8 @@
       "pitch": 0.6,
       "tilt": 0.78,
       "reach": 1.1
-    }
+    },
+    "native_clip": "bell_pulse"
   },
   {
     "archetype": "radial",
@@ -1826,6 +1829,7 @@
   {
     "archetype": "radial",
     "action": "local_rim_retract",
+    "native_clip": "rim_retract",
     "title": "Local rim retract",
     "category": "reaction",
     "pattern": "hit",

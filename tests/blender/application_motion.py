@@ -1,0 +1,193 @@
+"""Exercise one use case per application through the shipped rig, deck and GLB paths.
+
+blender -b -t 4 --python-exit-code 1 -P tests/blender/application_motion.py
+"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import bpy
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from globberator import animation_catalog, baker, export, library_motion
+from globberator.cli import build, reset
+from tests import rigs
+
+
+def attach(recipe, part, **placement):
+    return rigs._build(recipe, [{"op": "add_part", "uid": part, "part": part, **placement}])
+
+
+def cases():
+    biped = attach(rigs.humanoid(), "mouth_jaws", u=.97, theta=-90)
+    claw = rigs.clawed_hexapod()
+    bird = dict(rigs.winged_biped(), locomotion="flight")
+    water = attach(rigs.metaball_swimmer(), "hinged_gill_cover", u=.8, theta=0)
+    glider = attach(dict(rigs.quadruped(), locomotion="flight"), "multianchor_glide_membrane")
+    fish = attach(dict(water, locomotion="axial_lateral"), "mouth_jaws", u=.95, theta=-90)
+    fish["parts"] = [p for p in fish["parts"] if p["part"] != "flukes_cetacean"]
+    bell = attach(rigs.legless(), "bell_radial")
+    # List the open studies alongside the closest playable control. This keeps
+    # a passing control from being mistaken for coverage of the missing action.
+    yield "braking", rigs.quadruped(), "walk_halt", "hoofed_quadruped.walk_halt"
+    yield "many-legged gait", rigs.legged(4), "walk", None
+    yield "landing", biped, "landing", "biped.landing"
+    yield "feeding", biped, "hand_feed", "biped.bite"
+    yield "suction feeding", fish, "suction_feed", "fish.suction_feed"
+    yield "pecking", attach(bird, "mouth_jaws", u=.95, theta=-90), "peck", "bird.peck_food"
+    yield "startle", biped, "startle", "biped.startle"
+    yield "quadruped startle", rigs.quadruped(), "startle", "hoofed_quadruped.flinch"
+    yield "digit curl", biped, "grasp", None
+    yield "solid claw", claw, "grasp", None
+    yield "metaball claw", dict(claw, construction="metaball"), "grasp", None
+    yield "perch grip", claw, "regrip", "climber.wall_reacquire"
+    yield "gliding", glider, "glide", "glider.glide"
+    yield "takeoff", bird, "takeoff", "bird.perch_push_takeoff"
+    yield "ear orientation", rigs.quadruped(), "scan", "hoofed_quadruped.scan"
+    yield "sensing", bird, "scan", "bird.scan"
+    yield "display", attach(rigs.legless(), "cervical_rib_hood"), "display", None
+    yield "ventilation", water, "swim", None
+    yield "steering", water, "swim_turn", "cetacean.flipper_bank_left"
+    yield "axial travel", dict(rigs.legless(), locomotion="crawl"), "crawl", "serpentine.bottom_slither"
+    yield "coiling", dict(rigs.legless(), locomotion="crawl"), "coil", None
+    yield "radial reaction", bell, "rim_retract", "radial.local_rim_retract"
+    yield "radial movement", bell, "bell_pulse", "radial.bell_pulse"
+
+
+def probe(path, clip, rig, joint=None):
+    """Measure evaluated mesh samples after loading just the exported clip."""
+    reset()
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    arm, = (o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+    track, = arm.animation_data.nla_tracks
+    assert track.name == clip, (track.name, clip)
+    arm.animation_data.action = track.strips[0].action
+    arm.animation_data.use_nla = False
+    meshes = baker.skinned_meshes(arm)
+    indices = {}
+    parent = None
+    for obj in meshes:
+        if joint:
+            group = obj.vertex_groups.get(joint)
+            if group is None:
+                continue
+            parent = arm.pose.bones[joint].parent
+            ids = [v.index for v in obj.data.vertices
+                   if any(w.group == group.index and w.weight > .99 for w in v.groups)]
+        else:
+            ids = list(range(len(obj.data.vertices)))
+        if ids:
+            indices[obj] = ids[::max(1, len(ids) // 128)]
+    assert indices, (clip, joint)
+    samples, tracks, support_tips = [], [], []
+    names = rig["names"]
+    legs = [l for l in rig["limbs"] if l["role"] == "leg"]
+    arms = [l for l in rig["limbs"] if l["role"] == "arm"]
+    first, last = arm.animation_data.action.frame_range
+    for frame in np.linspace(first, last, 13):
+        bpy.context.scene.frame_set(int(frame), subframe=frame % 1)
+        dg = bpy.context.evaluated_depsgraph_get()
+        points = []
+        for obj, ids in indices.items():
+            mesh = obj.evaluated_get(dg)
+            matrix = mesh.matrix_world
+            if parent:
+                matrix = (arm.matrix_world @ parent.matrix).inverted() @ matrix
+            points.extend(tuple(matrix @ mesh.data.vertices[i].co) for i in ids)
+        if clip == "regrip":
+            support = next(limb for limb in arms if limb["side"] < 0)
+            support_tips.append([tuple(arm.matrix_world @ arm.pose.bones[names[j["bone"]]].tail)
+                                 for j in support["jaws"]])
+        samples.append(points)
+        tracks.append([tuple(arm.matrix_world @ arm.pose.bones[n].head) for n in names])
+    data = np.asarray(samples)
+    assert np.isfinite(data).all()
+    excursion = float(np.linalg.norm(data - data[0], axis=2).max())
+    assert excursion > 1e-5, (clip, joint, excursion)
+    trajectory = np.asarray(tracks)
+    if clip in ("landing", "startle"):
+        feet = trajectory[:, [l["bones"][-1] for l in legs]]
+        drift = np.linalg.norm(feet - feet[0], axis=2).max()
+        assert drift < .05 * rig["leg_len"], (clip, "support drift", drift)
+    elif clip == "regrip":
+        support = next(l for l in arms if l["side"] < 0)
+        wrist = trajectory[:, support["bones"][-1]]
+        drift = np.linalg.norm(wrist - wrist[0], axis=1).max()
+        tip_drift = np.linalg.norm(np.asarray(support_tips) - support_tips[0], axis=2).max()
+        assert max(drift, tip_drift) < .025 * support["length"], ("support grip drift", drift, tip_drift)
+    elif clip == "hand_feed":
+        jaw = next(p for p in rig["parts"] if p["cap"] == "mouth")
+        distance = np.linalg.norm(trajectory[:, arms[0]["bones"][-1]] - trajectory[:, jaw["bone"]], axis=1)
+        assert distance.min() < .85 * distance[0], ("hand approach", distance)
+    elif clip == "takeoff":
+        feet = trajectory[:, [l["bones"][-1] for l in legs], 2]
+        assert (feet[-1] - feet[0]).min() > .02 * rig["leg_len"], ("release", feet)
+    elif clip == "bell_pulse":
+        widths = np.ptp(data[:, :, 0], axis=1)
+        assert widths.min() < .90 * widths[0] and abs(widths[-1] - widths[0]) < .01 * widths[0]
+    elif clip == "rim_retract":
+        x = data[0, :, 0]
+        displacement = np.linalg.norm(data - data[0], axis=2)
+        assert displacement[:, x < np.median(x)].max() < 1e-4
+        assert displacement[:, x > np.quantile(x, .9)].max() > .02 * np.ptp(x)
+        assert displacement[-1].max() < 1e-4
+    elif clip == "coil":
+        ends = trajectory[:, rig["spine"][-1]] - trajectory[:, rig["spine"][0]]
+        distances = np.linalg.norm(ends, axis=1)
+        assert distances.min() < .65 * distances[0], ("axial curvature", distances)
+    return excursion
+
+
+def run(directory):
+    catalog = {e["id"]: e for e in animation_catalog.load_catalog()}
+    for name, recipe, clip, entry_id in cases():
+        reset()
+        result = build(recipe, "preview")
+        rig = result["rig"]
+        decks = library_motion.find_archetypes(rig, recipe)
+        entry = catalog[entry_id] if entry_id else None
+        listing = library_motion.list_entries(result, [], None)
+        assert clip in listing["native_clips"], (name, clip, decks)
+        status = "native"
+        if entry:
+            status = library_motion.list_entries(result, [entry], entry["archetype"])["entries"][0]["status"]
+            if entry.get("native_clip") == clip:
+                assert status == "ready", (entry_id, status, decks)
+        joint = None
+        if clip == "grasp":
+            gripper = next(l for l in rig["limbs"] if l["jaws"])
+            joint = rig["names"][gripper["jaws"][0]["bone"]]
+        elif name == "ear orientation":
+            ear = next(p for p in rig["parts"] if p["part"] == "ear_pinna")
+            joint = rig["names"][ear["bone"]]
+        elif clip == "display":
+            hood = next(p for p in rig["parts"] if p["part"] == "cervical_rib_hood")
+            joint = rig["names"][hood["bone"]]
+        elif clip in ("peck", "suction_feed"):
+            mouth = next(p for p in rig["parts"] if p["cap"] == "mouth")
+            joint = rig["names"][mouth["jaws"][0]["bone"]]
+        elif name == "ventilation":
+            cover = next(p for p in rig["parts"] if p["part"] == "hinged_gill_cover")
+            joint = rig["names"][cover["jaws"][0]["bone"]]
+        travel_report = {}
+        lengths = baker.bake_all(result["armature"], [clip], travel=travel_report)
+        if clip == "walk_halt":
+            course = np.asarray(travel_report[clip]["samples"])
+            assert course[-1, 2] > 0 and np.allclose(course[-3:, :], course[-1, :])
+            contacts = library_motion._contact_check(rig, clip, lengths[clip])
+            assert contacts["status"] == "pass", contacts
+        elif clip == "swim_turn":
+            assert abs(travel_report[clip]["samples"][-1][3] - 30) < .01
+        path = directory / (clip + ".glb")
+        export.export(result, str(path), "glb")
+        travel = probe(path, clip, rig, joint)
+        print(json.dumps(dict(application=name, study=entry_id, status=status, decks=decks,
+                              exported=clip, joint=joint, sampled_excursion=round(travel, 6))), flush=True)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        run(Path(tmp))

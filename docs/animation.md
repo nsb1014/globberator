@@ -5,10 +5,10 @@ Every creature animates procedurally from its rig, and the motion is baked into 
 ## Procedural motion
 
 `globberator/animator.py` plans footprints for 0 to 8 or more legs:
-- **Legs:** FABRIK IK, with standing clearance chosen from leg reach and stride. The torso is posed first, then the limbs.
+- **Legs:** FABRIK IK, with standing clearance chosen from leg reach and stride. On upright runs the stride centers the loaded sole beneath the pelvis at midstance. Heel strike and toe-off contribute different ankle offsets when the solver checks reach. The torso is posed first, then the limbs.
 - **Body:** spine, neck and tail motion, plus part behaviors: eyes look and blink, jaws open, ears flop, wings flap. The legless gait keeps spine undulation.
 - **Wings:** on the ground, wing chains rest folded flat against the flank, and only a flap action (`roar`, `hop`) spreads and beats them, with the downstroke eased so the wing stays above the ground.
-- **Arms:** an optional arm swings opposite the nearest support limb on its side. The stride sets its timing. Its fitted shoulder, resting arm direction and bend limits govern the sweep. The solver checks clearance along the chain as well as at the wrist.
+- **Arms:** an optional arm swings opposite the nearest support limb on its side. The stride sets its timing. Its fitted shoulder, resting arm direction and bend limits govern the sweep. For an upright runner with a two-span arm, the elbow flexes through the stride and the shoulder swings the arm across its neutral position in the torso frame. The solver checks clearance along the chain as well as at the wrist.
 - **Chains:** one segment is a rigid span, two segments use a single bend, and longer chains follow their authored bend directions.
 
 The animator reads each part's `motion` data (see [recipes-and-parts.md](recipes-and-parts.md)):

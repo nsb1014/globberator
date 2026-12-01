@@ -1,6 +1,11 @@
 """Render Phase F motion sheets and optionally check the baked gait through GLB.
 
 blender -b -t 2 --python-exit-code 1 -P tools/review_phase_f.py -- --check-glb
+
+To compare two revisions, run this script from the earlier checkout with
+--save-bakes /tmp/phase-f-before. From the revised checkout, pass
+--compare-bakes /tmp/phase-f-before. The before and revised clips are aligned
+by stride phase and played at the revised clip's baked frame rate.
 """
 import argparse
 import json
@@ -15,9 +20,10 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+# Capture a comparison from the checkout that supplies the earlier rig and baker.
+sys.path.insert(0, str(Path.cwd() if "--save-bakes" in sys.argv else ROOT))
 
-from globberator import baker, export, render
+from globberator import baker, export, file_format, render
 from globberator.animator import Animator
 from globberator.cli import build, objs, reset
 from tests import phase_f_bipeds, phase_f_parts, rigs
@@ -113,7 +119,8 @@ def sheet(case, result, objects, pose, folder):
     if scene.world is None:
         scene.world = bpy.data.worlds.new("Review background")
     scene.world.color = (.025, .03, .036)
-    views = [("Side", 90, 0 if biped else 2), ("Oblique", 38, 24)]
+    side_label = "Side   /   travel ←" if case in GAITS else "Side"
+    views = [(side_label, 90, 0 if biped else 2), ("Oblique", 38, 24)]
     if case == "wing_fold":
         views.append(("Mounted wing  /  high oblique", 55, 45))
     width = len(phases) * (SIZE + 2) - 2
@@ -246,15 +253,148 @@ def check_glb(result, objects, pose):
     return report
 
 
+def load_bake(path):
+    """Append the baseline rig with its own baked action into the review scene."""
+    with bpy.data.libraries.load(str(path)) as (source, chosen):
+        chosen.objects = source.objects
+    for obj in chosen.objects:
+        bpy.context.scene.collection.objects.link(obj)
+    arm = next(obj for obj in chosen.objects if obj.type == "ARMATURE")
+    meshes = baker.skinned_meshes(arm)
+    return dict(armature=arm, rig=baker.rig_of(arm),
+                skin=next(obj for obj in meshes if "_skin" in obj.name),
+                parts=next(obj for obj in meshes if "_parts" in obj.name))
+
+
+def compare_bakes(case, revised, baseline, folder):
+    """Play each NLA bake at the same stride phase through identical fixed cameras."""
+    before = load_bake(baseline / f"{case}.blend")
+    versions = [before, revised]
+    arms = [version["armature"] for version in versions]
+    strips = [arm.animation_data.nla_tracks[0].strips[0] for arm in arms]
+    displacement = [np.asarray(json.loads(strip.action[file_format.ACTION_ROOT_TRAVEL])["samples"])[:, 2]
+                    for strip in strips]
+    count = round(strips[1].frame_end - strips[1].frame_start)
+    size = 264
+    phases = [i / count for i in range(count)]
+    is_walk = case == "knuckle_walk"
+
+    def sample(version_index, phase):
+        strip = strips[version_index]
+        number = strip.frame_start + phase * (strip.frame_end - strip.frame_start)
+        bpy.context.scene.frame_set(int(number), subframe=number % 1)
+
+    whole, hand, markers = [], [], []
+    for version_index, version in enumerate(versions):
+        limbs = [l for l in version["rig"]["limbs"] if not l["mirrored"]]
+        arm = next(l for l in limbs if l["uid"] == ("fore" if is_walk else "arm"))
+        leg = next(l for l in limbs if l["uid"] == ("hind" if is_walk else "leg"))
+        names = version["rig"]["names"]
+        markers.append([names[arm["bones"][-1]], names[leg["bones"][-1]]])
+        if is_walk:
+            forearm = phase_f_bipeds.owner_indices(version, arm, 1)
+        for phase in phases:
+            sample(version_index, phase)
+            parts = phase_f_parts.coordinates(version["parts"])
+            whole.extend([parts, phase_f_parts.coordinates(version["skin"])])
+            if is_walk:
+                hand.append(parts[forearm])
+
+    views = [("Side   /   travel ←", np.concatenate(whole), 90, 0)]
+    if is_walk:
+        views.append(("Oblique   /   near forearm and hand", np.concatenate(hand), 30, 12))
+    else:
+        views.append(("Oblique", views[0][1], 38, 14))
+    frames = [Image.new("RGB", (size * 2 + 4, size * 2 + 122), PAPER) for _ in phases]
+    durations = [(strip.frame_end - strip.frame_start) / baker.FPS for strip in strips]
+    before_label = f"Before · {durations[0]:.2f} s"
+    if abs(durations[0] - durations[1]) > .001:
+        before_label += " source, retimed"
+    for frame in frames:
+        draw = ImageDraw.Draw(frame)
+        draw.text((9, 4), TITLES[case], fill=INK, font=font(22))
+        draw.text((frame.width - 9, 13), "Matched stride phase", anchor="ra", fill=INK, font=font(12))
+        draw.text((9, 36), before_label, fill=INK, font=font(16))
+        draw.text((size + 13, 36), f"Revised · {durations[1]:.2f} s playback", fill=INK, font=font(16))
+        draw.text((9, frame.height - 22), "○ near wrist    □ near ankle", fill="#eeddbd", font=font(13))
+
+    cam = render.setup("workbench", size)
+    scene = bpy.context.scene
+    scene.display.render_aa = "FXAA"
+    render.floor()
+    with TemporaryDirectory() as temp:
+        path = str(Path(temp) / "tile.png")
+        for row, (label, points, yaw, pitch) in enumerate(views):
+            frame_motion(cam, points, yaw, pitch)
+            y = 76 + row * (size + 24)
+            for frame in frames:
+                ImageDraw.Draw(frame).text((9, y - 18), label, fill=INK, font=font(13))
+            for version_index, version in enumerate(versions):
+                for idx, other in enumerate(versions):
+                    for obj in objs(other):
+                        obj.hide_render = idx != version_index
+                arm = version["armature"]
+                x = version_index * (size + 4)
+                for idx, phase in enumerate(phases):
+                    sample(version_index, phase)
+                    render.render(path)
+                    with Image.open(path) as image:
+                        tile = image.convert("RGB")
+                    draw = ImageDraw.Draw(tile)
+                    if row == 0:
+                        # The camera tracks the root. Move the ground ruler by
+                        # the baked root displacement to make ground travel visible.
+                        track = displacement[version_index]
+                        moved = np.interp(phase, np.linspace(0, 1, len(track)), track) - track[0]
+                        pixels = size / cam.data.ortho_scale
+                        spacing = pixels * abs(track[-1] - track[0]) / 4
+                        ground_y = round(size * .5 + pixels * cam.location.z)
+                        draw.line((0, ground_y, size, ground_y), fill="#899094")
+                        for mark in np.arange(moved * pixels % spacing, size, spacing):
+                            draw.line((mark, ground_y, mark, ground_y + 5), fill="#899094")
+                    for j, name in enumerate(markers[version_index]):
+                        world = arm.matrix_world @ arm.pose.bones[name].head
+                        camera = cam.matrix_world.inverted() @ world
+                        u = size * (.5 + camera.x / cam.data.ortho_scale)
+                        v = size * (.5 - camera.y / cam.data.ortho_scale)
+                        box = (u - 3, v - 3, u + 3, v + 3)
+                        shape = draw.rectangle if j else draw.ellipse
+                        shape(box, outline="#eeddbd", width=1)
+                    frames[idx].paste(tile, (x, y))
+    for obj in objs(revised):
+        obj.hide_render = False
+    # Match the baked FPS. Alternating 33/34 ms avoids drift over a 30 fps loop.
+    times = [round(i * 1000 / baker.FPS) for i in range(count + 1)]
+    frames[0].save(folder / f"{case}_comparison.webp", save_all=True, append_images=frames[1:],
+                   duration=np.diff(times).tolist(), loop=0, quality=83, method=4)
+
+
+def save_bakes(cases, folder):
+    """Run inside the baseline checkout to preserve its fixture, baker and NLA track."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for case in cases:
+        setup_case(case)
+        bpy.ops.wm.save_as_mainfile(filepath=str(folder.resolve() / f"{case}.blend"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=CASES, action="append", help="repeat to select fixtures")
     parser.add_argument("--out", type=Path, default=ROOT / "research/phase_f")
     parser.add_argument("--check-glb", action="store_true", help="round-trip each selected gait")
+    parser.add_argument("--save-bakes", type=Path, help="capture the selected gait scenes from the working checkout")
+    parser.add_argument("--compare-bakes", type=Path, help="render before/after playback against saved baseline gait scenes")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    if args.save_bakes:
+        if args.check_glb or args.compare_bakes or any(case not in GAITS for case in args.case or ()):
+            parser.error("--save-bakes captures gait scenes only")
+        save_bakes(args.case or GAITS, args.save_bakes)
+        return
     for case in args.case or CASES:
         result, objects, pose = setup_case(case)
         sheet(case, result, objects, pose, args.out)
+        if args.compare_bakes and case in ("conventional", "remounted", "knuckle_walk"):
+            compare_bakes(case, result, args.compare_bakes, args.out)
         if args.check_glb and case in GAITS:
             check_glb(result, objects, pose)
 

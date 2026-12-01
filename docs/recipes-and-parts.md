@@ -18,7 +18,7 @@ Use `pf.py describe --part ID` to find a tip's accepted socket kinds and referen
 
 Omit `tip` to use a family's default. Set `"tip": ""` in a version 3 recipe to leave the socket bare. To use your own joint chain, supply `segments` and `radii`. You can specify its frame with, for example, `"socket": {"kind":"foot","forward":[0,0,1],"normal":[0,-1,0]}`. A custom chain without a frame takes a level foot or a hand following its last span, according to the mounted tip.
 
-For knuckle walking, mount `hand_basic` on a wrist and set `tip_params.knuckle_walk` to 1. In automatic motion mode, a fully folded hand within reach of the floor joins the gait's support schedule. The animator levels the backs of the index, middle and ring middle phalanges for ground contact. Partial folds and out-of-reach hands retain their arm motion.
+For knuckle walking, mount `hand_basic` on a wrist and set `tip_params.knuckle_walk` to 1. In automatic motion mode, a fully folded hand within reach of the floor joins the gait's support schedule. The gait places the loaded knuckle row where the fitted shoulder and elbow can carry it with a nearly straight wrist. The backs of the index, middle and ring middle phalanges stay planted during support. The hand follows the forearm as it lifts. Partial folds and out-of-reach hands retain their arm motion.
 
 Normalization upgrades version 1 and 2 built-in effectors to their separate defaults and carries toe count, dewclaw, finger count and knuckle support to the matching tip. Explicit replacements take precedence. Previously saved recipes with differently sized replacement tips may need a relative size adjustment.
 

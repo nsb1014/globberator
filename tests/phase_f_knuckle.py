@@ -3,6 +3,7 @@
 blender -b -t 2 --python-exit-code 1 -P tests/phase_f_knuckle.py
 """
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -65,9 +66,8 @@ def check_classification():
         assert [l["role"] for l in assembly.limbs if l["uid"] == "fore"] == [expected, expected]
 
 
-def check(t=None):
-    check_classification()
-    result = builder.build(rigs.knuckle_walker(), quality="preview")
+def check_walk(recipe):
+    result = builder.build(recipe, quality="preview")
     anim = Animator(result["rig"])
     fore = [s for s in anim.legs if s["l"]["uid"] == "fore"]
     assert len(anim.legs) == 4 and len(fore) == 2 and not anim.arms
@@ -75,6 +75,23 @@ def check(t=None):
     vertices = [contact_vertices(result, st["l"]) for st in fore]
     coords = np.empty(3 * len(result["parts"].data.vertices), dtype=np.float32)
     separation = {name: float("inf") for name in vertices[0][1]}
+    obj, arm = result["parts"], result["armature"]
+    owners = {}
+    for st in anim.legs:
+        names = [anim.rig["names"][b] for b in st["bones"]]
+        groups = {obj.vertex_groups[name].index for name in names}
+        owners[st["l"]["name"]] = np.array([v.index for v in obj.data.vertices
+                                            if any(w.group in groups and w.weight > 0 for w in v.groups)])
+    fore_bones = [[arm.pose.bones[anim.rig["names"][b]] for b in st["bones"]] for st in fore]
+    rest_wrist = [(elbow.bone.matrix_local.inverted_safe() @ wrist.bone.matrix_local).to_quaternion()
+                  for _, elbow, wrist in fore_bones]
+    hind_copies = {st["side"]: owners[st["l"]["name"]] for st in anim.legs if st["l"]["uid"] == "hind"}
+    wrist_peak = [{"stance": 0., "swing": 0.} for _ in fore]
+    previous_wrist = [None, None]
+    step_change = 0.
+    elbows = [[], []]
+    upper_axes = [[], []]
+    rear_gap = float("inf")
     anim.play("walk")
     interval = anim.cycle_length() / 64
     planted = [None, None]
@@ -99,6 +116,27 @@ def check(t=None):
             patches, regions = vertices[i]
             points = [obj.matrix_world @ obj.data.vertices[index].co for index in patches]
             length = st["length"]
+            shoulder, elbow, wrist = fore_bones[i]
+            upper = (elbow.head - shoulder.head).normalized()
+            lower = (wrist.head - elbow.head).normalized()
+            elbows[i].append(math.degrees(upper.angle(lower)))
+            upper_axes[i].append(upper)
+            # Compare the actual moving hand relative to its forearm with the
+            # same joint's fitted rest frame, including mounted/mirrored sockets.
+            relative = (elbow.matrix.inverted_safe() @ wrist.matrix).to_quaternion()
+            load = "swing" if st["swinging"] else "stance"
+            deviation = math.degrees(rest_wrist[i].rotation_difference(relative).angle)
+            wrist_peak[i][load] = max(wrist_peak[i][load], min(deviation, 360 - deviation))
+            if previous_wrist[i] is not None:
+                delta = math.degrees(previous_wrist[i].rotation_difference(relative).angle)
+                step_change = max(step_change, min(delta, 360 - delta))
+            previous_wrist[i] = relative
+            # In this straight walk Blender -Y is forward. A positive gap
+            # separates the entire moving forelimb, including the hand, from its hind leg.
+            y = coords.reshape(-1, 3)[:, 1]
+            gap = y[hind_copies[st["side"]]].min() - y[owners[st["l"]["name"]]].max()
+            rear_gap = min(rear_gap, gap / length)
+            assert heights[owners[st["l"]["name"]]].min() > -.001 * length
             # Allow one sample at the phase wrap for floating point timing.
             if min(st["phase"], 1 - st["phase"], abs(st["phase"] - anim.duty)) > 1 / 64:
                 assert st["swinging"] == (st["phase"] > anim.duty)
@@ -123,12 +161,31 @@ def check(t=None):
     assert travel > .5 and min(clearance) > .03, (travel, clearance)
     assert max_drift < .02 and max_height_error < .01, (max_drift, max_height_error)
     assert min(separation.values()) > 0, separation
-    if t is not None:
-        t.check(True, "Both knuckle rows plant and lift in phase as the trunk advances")
+    elbow_range = [max(v) - min(v) for v in elbows]
+    shoulder_range = [max(math.degrees(a.angle(b)) for a in axes for b in axes) for axes in upper_axes]
+    assert all(max(values.values()) <= 18. for values in wrist_peak), wrist_peak
+    assert step_change < 6., step_change
+    assert min(elbow_range) > 25. and min(shoulder_range) > 12., (elbow_range, shoulder_range)
+    assert rear_gap > .02, rear_gap
     return {"landings": landings, "lifts": lifts, "travel_leg_lengths": travel,
             "max_stance_drift_forelimb_lengths": max_drift, "max_ground_error_forelimb_lengths": max_height_error,
             "min_gap_above_highest_support_patch_forelimb_lengths": separation,
-            "peak_swing_clearance_forelimb_lengths": clearance}
+            "peak_swing_clearance_forelimb_lengths": clearance, "peak_wrist_departure_deg": wrist_peak,
+            "max_wrist_change_per_sample_deg": step_change, "elbow_excursion_deg": elbow_range,
+            "shoulder_excursion_deg": shoulder_range, "min_hindlimb_clearance_forelimb_lengths": float(rear_gap),
+            "walk_speed_m_per_s": anim.speed, "cycle_seconds": anim.cycle_length(),
+            "planted_travel_m": anim.speed * anim.cycle_length() * anim.duty}
+
+
+def check(t=None):
+    check_classification()
+    report = check_walk(rigs.knuckle_walker())
+    tilted = rigs.knuckle_walker()
+    next(l for l in tilted["limbs"] if l["uid"] == "fore")["rot"] = [11, 5, -6]
+    report["rotated_mount"] = check_walk(tilted)
+    if t is not None:
+        t.check(True, "Both forelimbs carry and recover the folded hands within their fitted wrist tolerance")
+    return report
 
 
 if __name__ == "__main__":

@@ -144,6 +144,13 @@
         "bend_deg": [0, 40]
       }
     ],
+    "socket": {
+      "kind": "hand",
+      "joint": "terminal",
+      "forward": [0, 0, -1],
+      "normal": [0, -1, 0],
+      "default_tip": ""
+    },
     "states": {
       "stand": "rest",
       "move": "rest",

@@ -1,6 +1,6 @@
 {
   "id": "leg_plantigrade",
-  "purpose": "A jointed leg (hip, knee, ankle) that stands flat on the whole sole. Pick it for an upright, flat-footed leg; toe-walking legs use leg_digitigrade.",
+  "purpose": "A thigh and shank terminating at a level ankle socket for a heel-bearing foot.",
   "spec_card": {
     "reference_anatomy": "Adult human weight-bearing leg in relaxed upright stance with a separate plantigrade foot at the ankle.",
     "reference_sources": [
@@ -125,15 +125,6 @@
       "changes": "Moves the ankle sideways, outward along +X. The knee moves half as far.",
       "at_min": "0: the lower leg sits straight under the knee, with no sideways offset.",
       "at_max": "0.18: the ankle and foot sit clearly to one side, angling the lower leg outward."
-    },
-    "bare_foot": {
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "whole_numbers": true,
-      "changes": "Whole-number switch. 0 removes the foot; 1 adds a flat foot with toes at the ankle.",
-      "at_min": "0: the shin tapers to a blunt point at the ankle, with no foot or toes.",
-      "at_max": "1: a flat foot with a heel pad and separate toes along the front edge."
     }
   },
   "chain": {
@@ -141,7 +132,7 @@
       [-0.038, -0.3431, 0.1386],
       [0.017, -0.3198, 0.0112]
     ],
-    "radii": [0.139, 0.093, 0.072],
+    "radii": [0.139, 0.093, 0.049],
     "motion": "auto",
     "joints": [
       {
@@ -179,6 +170,13 @@
         "bend_deg": [0, 150]
       }
     ],
+    "socket": {
+      "kind": "foot",
+      "joint": "ankle",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_plantigrade"
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
@@ -205,6 +203,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:214 (_plantigrade)",
+  "source": "globberator/parts/research_legs.py:219 (_plantigrade)",
   "limits": []
 }

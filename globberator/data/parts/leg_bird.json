@@ -1,6 +1,6 @@
 {
   "id": "leg_bird",
-  "purpose": "A bird-style hind leg: a thigh hidden in the body, a long bare lower leg, and a reversed ankle with three forward toes and one back toe. Pick it for a bird or bird-like leg. The thigh feathering and lower-leg scales are adjustable.",
+  "purpose": "An avian chain with a raised hock and a distal foot socket.",
   "spec_card": {
     "reference_anatomy": "An anisodactyl bird hindlimb with the upper limb near the body, a raised intertarsal joint, a distal tarsometatarsal shaft, and a separate four-toed foot.",
     "reference_sources": [
@@ -120,6 +120,13 @@
         "bend_deg": [10, 165]
       }
     ],
+    "socket": {
+      "kind": "foot",
+      "joint": "ankle",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_avian"
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
@@ -146,7 +153,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:362 (_bird)",
+  "source": "globberator/parts/research_legs.py:371 (_bird)",
   "limits": [
     "feathered between 0.7 and 1.0 changes the thigh only slightly.",
     "scutes is a switch: 0 leaves the lower leg bare, 1 adds scales."

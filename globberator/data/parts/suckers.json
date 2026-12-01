@@ -74,7 +74,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:248 (suckers)",
+  "source": "globberator/parts/research_manipulation.py:176 (suckers)",
   "limits": [
     "Individual cups are not resolved at the default render scale; only a dotted texture shows.",
     "At rows 1 the render shows a smooth strip with no visible cups.",

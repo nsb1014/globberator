@@ -89,101 +89,29 @@ def _pincer_preset(p):
     return _preset(p, _pincer_joints(), (.045, .037, .034, .044, .071))
 
 
-def _grasping_joints(knuckle):
-    return [V(0, 0, 0), V(.057, -.285, .058), V(.291, -.359, .141),
-            V(.375, -.364 - .038 * knuckle, .163)]
-
-
-def _grasping_hand(g, scale, wrist, axis, digits, knuckle):
-    """Pronated left hand, with a broad metacarpal arch and palmar thumb opposition."""
-    radial = axis.cross(UP).normalized()
-    dorsal = radial.cross(axis)
-    basis = Matrix((axis, dorsal, radial)).transposed()
-
-    def hand(point):
-        return wrist + basis @ V(point)
-
-    # Omit the pinky in the four-digit form and bring in the ulnar palm edge.
-    ulnar = .013 * (5 - digits)
-    profile = (
-        (-.020, .000, .000, .027, .024),
-        (.008, .000, .000, .032, .024),
-        (.034, .001, .001, .044, .025),
-        (.065, .003, .001, .053, .023),
-        (.087, .004, -.001, .057, .021),
-        (.105, .003, .003, .052, .018),
-        (.117, .002, .008, .036, .013),
-    )
-    _loft(g, scale,
-          [hand((x, y, z + ulnar * .5 * max(x, 0) / .117)) for x, y, z, _, _ in profile],
-          [(width - ulnar * .5 * max(x, 0) / .117, depth) for x, _, _, width, depth in profile],
-          sides=30, up=dorsal, exponent=.81, density=5)
-
-    # Thenar and hypothenar pads leave the center of the palm shallower.
-    _oval(g, scale, hand((.047, -.014, .030)), (.034, .018, .023), basis=basis)
-    _oval(g, scale, hand((.050, -.012, -.033 + ulnar)), (.034, .015, .018), basis=basis)
-
-    # Lengths, splay and resting flexion progress from index to pinky.
-    fingers = (
-        (.104, .046, .088, .0130, .125, .13),
-        (.111, .011, .101, .0135, .045, .19),
-        (.103, -.021, .091, .0120, -.060, .25),
-        (.088, -.050, .074, .0105, -.165, .31),
-    )
-    for x, z, length, radius, splay, relaxed in fingers[:digits - 1]:
-        root = V(x, .003, z)
-        joints = [root]
-        for proportion, angle in (
-            (.44, relaxed + .61 * knuckle),
-            (.33, .34 + relaxed + .87 * knuckle),
-            (.23, .72 + relaxed + 1.43 * knuckle),
-        ):
-            ray = V(math.cos(angle), -math.sin(angle), splay).normalized()
-            joints.append(joints[-1] + ray * (proportion * length))
-        root, proximal, middle, tip = joints
-        points = [root + V(-.019, -.001, -.10 * z), root, root.lerp(proximal, .52), proximal,
-                  proximal.lerp(middle, .53), middle, middle.lerp(tip, .67), tip]
-        sections = ((.81, .86), (.97, 1.09), (.89, .96), (.96, 1.02),
-                    (.81, .87), (.83, .87), (.72, .77), (.36, .47))
-        _loft(g, scale, [hand(point) for point in points],
-              [(depth * radius, width * radius) for depth, width in sections], sides=20, up=radial, density=4)
-
-    # The distal thumb turns toward the index side of the palmar surface.
-    thumb = (
-        (.025, -.011, .025),
-        (.044, -.019, .046),
-        (.065, -.030, .066),
-        (.084, -.039 - .005 * knuckle, .067),
-        (.102, -.046 - .009 * knuckle, .056 - .008 * knuckle),
-        (.111, -.049 - .010 * knuckle, .045 - .012 * knuckle),
-    )
-    _loft(g, scale, [hand(point) for point in thumb],
-          [(.021, .019), (.019, .017), (.016, .015), (.014, .013), (.012, .010), (.005, .006)],
-          sides=22, up=dorsal, density=5)
+def _grasping_joints():
+    return [V(0, 0, 0), V(.106, -.272, .058), V(.166, -.480, .136)]
 
 
 def arm_grasping(g, p):
     s = p.get("size", 1.0)
-    knuckle = p["knuckle_walk"]
-    shoulder, elbow, wrist, pad = _grasping_joints(knuckle)
-    axis = (pad - wrist).normalized()
+    shoulder, elbow, wrist = _grasping_joints()
     g.setup(voxel=.0018 * s, detail=3.2, smooth=.38)
     g.slot("skin")
     _loft(g, s, [
         shoulder + V(.012, .084, -.003), shoulder + V(.015, .065, 0),
         shoulder + V(.017, .030, .005), shoulder + V(.013, -.029, .012),
         shoulder.lerp(elbow, .37) + V(.006, 0, .013), shoulder.lerp(elbow, .66), elbow,
-        elbow.lerp(wrist, .27), elbow.lerp(wrist, .61), wrist, wrist + axis * .010,
+        elbow.lerp(wrist, .27), elbow.lerp(wrist, .61), wrist, wrist - UP * .014,
     ], [
         (.012, .012), (.048, .051), (.074, .081), (.082, .082),
         (.072, .073), (.061, .055), (.054, .053),
-        (.061, .060), (.047, .043), (.034, .031), (.029, .030),
+        (.061, .060), (.047, .043), (.034, .031), (.019, .018),
     ], sides=32, up=FORWARD, density=6)
-    _grasping_hand(g, s, wrist, axis, round(p["fingers"]), knuckle)
 
 
 def _grasping_preset(p):
-    return _preset(p, _grasping_joints(p["knuckle_walk"]), (.082, .052, .035, .046))
+    return _preset(p, _grasping_joints(), (.082, .052, .035))
 
 
 def _hydrostatic_path(curl, taper):

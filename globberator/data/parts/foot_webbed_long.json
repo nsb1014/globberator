@@ -19,7 +19,7 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.075,
       "theta": -35.0
@@ -30,7 +30,11 @@
       "overlap": [
         "Distal end of the tarsal segment of hind_leg_L. The foot is a terminal extension, so it only needs to seat into the tarsus."
       ]
-    }
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.035
   },
   "capability": "foot",
   "controls": {

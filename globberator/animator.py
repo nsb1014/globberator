@@ -1584,7 +1584,11 @@ class Animator:
             swing = sweep * half_stride / max(self.leg_len, 1e-6) * L * min(moving, 1.2)
             # Keep hanging hands outside the knees' forward swing envelope.
             clearance = st["side"] * self._hand_clearance(st, .20 * L) * min(moving, 1.0) if self.legs else 0.0
-            t = base + Vector((clearance, 0.0, swing)) + Vector((0, 0.03 * L * self.osc(2.0, ai), 0)) * idle_w
+            # Sway the hanging arm about its shoulder. Shortening the reach
+            # vertically would flex a nearly straight elbow into the rib cage.
+            shoulder = self._hip_now(st)
+            idle_turn = rot(RIGHTV, .03 * self.osc(2.0, ai) * idle_w)
+            t = shoulder + idle_turn @ (base - shoulder) + Vector((clearance, 0.0, swing))
             up_w = self.track("arms_up")
             if up_w > 0.0:
                 head = G[spine[-1]].o
@@ -1804,7 +1808,7 @@ class Animator:
                 "hand": max(0.0, min(hand + .15 * L, rest_gap)),
                 # A hand low on the body keeps near its standing height above the ground
                 # (see _clear_hand). Hands that hang higher than half the arm's length are left free.
-                "floor": max(0.0, min(stand, .5 * L)),
+                "floor": max(0.0, min(stand, .5 * L), st["l"].get("hand_reach", 0.) / .75),
                 "curl": self._curl_table(rj),
                 "out": out,
             }
@@ -1874,7 +1878,7 @@ class Animator:
         samples over the range where curling shortens the chain, or None for a chain that
         is straight at rest or too short to curl.
         """
-        if len(rj) < 4:
+        if len(rj) < 3:
             return None
         v = [rj[k + 1] - rj[k] for k in range(len(rj) - 1)]
         bends, frames = [], [Matrix.Identity(3)]
@@ -1889,7 +1893,7 @@ class Animator:
         if top < math.radians(2):
             return None
         table = {"v": v, "bends": bends, "frames": frames, "samples": [], "rest": (rj[-1] - rj[0]).length}
-        high = min(3.0, math.radians(165) / top)
+        high = math.radians(165) / top if len(v) == 2 else min(3.0, math.radians(165) / top)
         for i in range(65):
             s = high * i / 64
             d = Animator._curl_points(table, s)[-1].length
@@ -1911,7 +1915,7 @@ class Animator:
         return points
 
     def _curl_chain(self, table, gp, root, target):
-        """Joints of a chain of three or more spans reaching for `target`.
+        """Joints of a bent chain reaching for `target`.
 
         The chain curls about its own rest bends just enough to span the distance, then
         swings rigidly about its root by the shortest turn onto the target. The pose is a
@@ -1964,10 +1968,15 @@ class Animator:
             angle, pivot = self._foot_roll(st)
             st["pivot"] = pivot
             end_b = rot(RIGHTV, angle)
+            if st["l"].get("socket"):
+                frame = st["tip_frame"]
+                end_b = frame @ end_b @ frame.inverted_safe()
             target = target - st["sole_local"] + pivot - end_b @ pivot
         if len(lens) == 1:
             d = target - root
             j[1] = root + (d if d.length_squared > 1e-10 else j[1] - root).normalized() * lens[0]
+        elif not is_leg and self._arm_info(st)["curl"] is not None:
+            j = self._curl_chain(self._arm_info(st)["curl"], gp, root, target)
         elif len(lens) == 2:
             d = target - root
             distance = clamp(d.length, abs(lens[0] - lens[1]) + 1e-5, sum(lens) - 1e-5)
@@ -1993,8 +2002,6 @@ class Animator:
             j = self._sprawl_chain(st, gp, root, target)
         elif is_leg and n == 4:
             j = self._hock_chain(st, gp, root, target)
-        elif not is_leg and self._arm_info(st)["curl"] is not None:
-            j = self._curl_chain(self._arm_info(st)["curl"], gp, root, target)
         elif (target - root).length >= sum(lens) * 0.999:
             d = (target - root).normalized()
             for k in range(1, n):

@@ -34,8 +34,8 @@ def burrowing_forefoot(g, p):
     size = p["size"]
     g.setup(voxel=.00040 * size, smooth=.30, detail=3.2)
     g.slot("skin")
-    # Turn the plantar-facing profile toward the +X-side wall.
-    palm_frame = rot((0, 0, 1), math.radians(90. + p["roll"]))
+    # Roll the palm about its socket-forward axis.
+    palm_frame = rot((0, 0, 1), math.radians(p["roll"]))
 
     def in_palm(point):
         return (palm_frame @ V(*point)) * size

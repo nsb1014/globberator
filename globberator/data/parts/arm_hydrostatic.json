@@ -181,6 +181,13 @@
         "bend_deg": [0, 120]
       }
     ],
+    "socket": {
+      "kind": "hand",
+      "joint": "terminal",
+      "forward": [1, 0, 0],
+      "normal": [0, -1, 0],
+      "default_tip": ""
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
@@ -207,7 +214,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_manipulation.py:200 (arm_hydrostatic)",
+  "source": "globberator/parts/research_manipulation.py:128 (arm_hydrostatic)",
   "limits": [
     "The root end is a flat, faceted cut where the arm meets the body.",
     "At curl 1.5 the coil is tight and sits only at the far end of the arm."

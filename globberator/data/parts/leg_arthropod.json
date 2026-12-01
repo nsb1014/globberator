@@ -1,6 +1,6 @@
 {
   "id": "leg_arthropod",
-  "purpose": "A thin, jointed walking leg with a ball joint at the body and a hooked claw at the tip. Pick it for a slender, many-jointed leg rather than a thick limb with a heel.",
+  "purpose": "An articulated arthropod leg ending at the tarsal hook socket.",
   "spec_card": {
     "reference_anatomy": "A generalized walking insect leg with a seated coxa, long femur and tibia, and a short jointed tarsus with a terminal claw.",
     "reference_sources": [
@@ -155,6 +155,13 @@
         "axis": [0.0816, -0.3573, -0.9304]
       }
     ],
+    "socket": {
+      "kind": "foot",
+      "joint": "tarsus",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "tarsal_hook"
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
@@ -181,6 +188,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:77 (_arthropod)",
+  "source": "globberator/parts/research_legs.py:78 (_arthropod)",
   "limits": []
 }

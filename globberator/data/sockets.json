@@ -1,0 +1,467 @@
+{
+  "limbs": {
+    "leg_plantigrade": {
+      "kind": "foot",
+      "joint": "ankle",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_plantigrade",
+      "legacy_controls": {
+        "bare_foot": null
+      }
+    },
+    "leg_digitigrade": {
+      "kind": "foot",
+      "joint": "metatarsophalangeal",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "paw_digitigrade",
+      "legacy_controls": {
+        "paw": null,
+        "dewclaw": "dewclaw"
+      }
+    },
+    "leg_sprawling": {
+      "kind": "foot",
+      "joint": "wrist",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_sprawling",
+      "legacy_controls": {
+        "digits": "digits"
+      }
+    },
+    "arm_grasping": {
+      "kind": "hand",
+      "joint": "wrist",
+      "forward": [0, -1, 0],
+      "normal": [-1, 0, 0],
+      "default_tip": "hand_basic",
+      "legacy_controls": {
+        "fingers": "digits",
+        "knuckle_walk": "knuckle_walk"
+      }
+    },
+    "leg_jumping": {
+      "kind": "foot",
+      "joint": "instep",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_anuran"
+    },
+    "leg_bird": {
+      "kind": "foot",
+      "joint": "ankle",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_avian"
+    },
+    "leg_arthropod": {
+      "kind": "foot",
+      "joint": "tarsus",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "tarsal_hook"
+    },
+    "tail_flexible": {
+      "kind": "hand",
+      "joint": "terminal",
+      "forward": [0, 0, -1],
+      "normal": [0, -1, 0],
+      "default_tip": ""
+    },
+    "tail_segmented": {
+      "kind": "hand",
+      "joint": "terminal",
+      "forward": [0, 0, -1],
+      "normal": [0, -1, 0],
+      "default_tip": ""
+    },
+    "seahorse_grasping_tail": {
+      "kind": "hand",
+      "joint": "terminal",
+      "forward": [0, 0, -1],
+      "normal": [0, -1, 0],
+      "default_tip": ""
+    },
+    "arm_hydrostatic": {
+      "kind": "hand",
+      "joint": "terminal",
+      "forward": [1, 0, 0],
+      "normal": [0, -1, 0],
+      "default_tip": ""
+    }
+  },
+  "tips": {
+    "foot_plantigrade": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.049
+    },
+    "paw_digitigrade": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.039
+    },
+    "foot_sprawling": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.037
+    },
+    "foot_anuran": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.026,
+      "motion_cap": "paddle"
+    },
+    "foot_avian": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.035
+    },
+    "tarsal_hook": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.014
+    },
+    "foot_paw": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.06
+    },
+    "foot_hoof": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.057
+    },
+    "foot_claw": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.036
+    },
+    "foot_pad": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.1
+    },
+    "foot_spike": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.036
+    },
+    "foot_webbed": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.04,
+      "motion_cap": "paddle"
+    },
+    "hand_basic": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.035,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "hand_claw": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.045,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "hand_tentacle": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.036,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "hand_mitt": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.048,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "hand_pincer": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.05,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "pincer_crescent": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.055,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "paw_padded": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.05
+    },
+    "foot_grasping": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.05
+    },
+    "foot_webbed_long": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.035,
+      "motion_cap": "paddle"
+    },
+    "claws": {
+      "kinds": [
+        "foot",
+        "hand"
+      ],
+      "radius": 0.08
+    },
+    "talons": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.04
+    },
+    "stinger": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.026,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "bat_hindfoot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.02,
+      "model_axes": [
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, 0, -1]
+      ]
+    },
+    "crustacean_tail_fan": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.09,
+      "model_axes": [
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, 0, -1]
+      ]
+    },
+    "tail_fin_heterocercal": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.04,
+      "model_axes": [
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, 0, -1]
+      ]
+    },
+    "horseshoe_crab_telson_spike": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.022,
+      "model_axes": [
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, 0, -1]
+      ]
+    },
+    "lamellar_climbing_digit": {
+      "kinds": [
+        "foot",
+        "hand"
+      ],
+      "radius": 0.0025
+    },
+    "sand_fringe_digit": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.007
+    },
+    "opposed_toe_bundles": {
+      "kinds": [
+        "foot",
+        "hand"
+      ],
+      "radius": 0.006
+    },
+    "anuran_terminal_adhesive_pads": {
+      "kinds": [
+        "foot",
+        "hand"
+      ],
+      "radius": 0.01,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "toad_stellate_digit_organs": {
+      "kinds": [
+        "foot",
+        "hand"
+      ],
+      "radius": 0.012,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "wyvern_tail_spade": {
+      "kinds": [
+        "hand"
+      ],
+      "radius": 0.014,
+      "model_axes": [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0]
+      ]
+    },
+    "annelid_terminal_holdfast_discs": {
+      "kinds": [
+        "foot",
+        "hand"
+      ],
+      "radius": 0.035
+    },
+    "burrowing_forefoot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.017
+    },
+    "elongate_lagomorph_hindfoot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.017
+    },
+    "hoof_frog_heel_assembly": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.04
+    },
+    "individually_lobate_swim_toes": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.018,
+      "motion_cap": "paddle"
+    },
+    "inward_claw_bearing_forefoot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.012
+    },
+    "nail_rim_cushion_foot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.038
+    },
+    "offset_two_toe_running_foot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.018
+    },
+    "partially_fused_perching_foot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.014
+    },
+    "splayed_two_toe_sole": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.021
+    },
+    "split_axis_bark_grip_foot": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.015
+    },
+    "suspensory_hook_manus": {
+      "kinds": [
+        "foot",
+        "hand"
+      ],
+      "radius": 0.016
+    },
+    "syndactyl_grooming_toes": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.012
+    },
+    "totipalmate_hallux_swim_web": {
+      "kinds": [
+        "foot"
+      ],
+      "radius": 0.018,
+      "motion_cap": "paddle"
+    }
+  }
+}

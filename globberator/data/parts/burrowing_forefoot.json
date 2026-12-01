@@ -25,12 +25,16 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.017
   },
   "capability": "foot",
   "controls": {
@@ -55,9 +59,9 @@
     "role": "foot",
     "stance": "plantigrade",
     "contacts": {
-      "heel": [-0.0036, -0.0109, -0.0017],
-      "sole": [-0.0071, -0.0147, 0.0124],
-      "toe": [-0.0067, -0.0127, 0.0232]
+      "heel": [0.0033, -0.0074, -0.0005],
+      "sole": [0.0091, -0.0104, 0.0171],
+      "toe": [0.0088, -0.01, 0.0263]
     }
   },
   "closest": [

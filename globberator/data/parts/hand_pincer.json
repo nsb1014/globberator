@@ -25,11 +25,15 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "surface",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
-    }
+    },
+    "socket_kinds": [
+      "hand"
+    ],
+    "reference_radius": 0.05
   },
   "capability": "grasp",
   "controls": {
@@ -58,7 +62,7 @@
   "hinges": [
     {
       "name": "jaw",
-      "axis": [0, 0, 1],
+      "axis": [0.0, -1.0, 0.0],
       "angle": -30.0
     }
   ],
@@ -70,7 +74,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/tips.py:175 (hand_pincer)",
+  "source": "globberator/parts/tips.py:194 (hand_pincer)",
   "limits": [
     "The prongs are thin and taper to points; they are small against a large base.",
     "The renders show two prongs only; no teeth or serrations are visible on them."

@@ -19,11 +19,15 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "surface",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
-    }
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.057
   },
   "capability": "foot",
   "controls": {

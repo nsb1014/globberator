@@ -26,12 +26,17 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "socket_kinds": [
+      "foot",
+      "hand"
+    ],
+    "reference_radius": 0.016
   },
   "capability": "foot",
   "controls": {

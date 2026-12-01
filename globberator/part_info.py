@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parent
 FOLDER = ROOT / "data" / "parts"
 AUTHORED = ("purpose", "limits")
 AUTHORED_CONTROL = ("changes", "at_min", "at_max")
-AUTHORED_MOTION = ("role", "stance", "root", "hinges", "states")
+AUTHORED_MOTION = ("role", "stance", "root", "hinges", "paired_asymmetry", "states")
 AUTHORED_JOINT = ("name", "type", "bend_deg", "axis")
 ROLES = ("leg", "arm", "wing", "flipper", "tail", "tentacle", "claw")
 STATES = ("stand", "move", "stowed", "air", "water")
@@ -191,6 +191,9 @@ def generated(part):
         pen = measured["penetration"]
         info["attach"]["sinks_in"] = {"fraction_of_root_radius": pen.get("default_fraction_of_root_radius"),
                                       "overlap": pen.get("overlap_regions", [])}
+    if part.mount:
+        info["attach"]["socket_kinds"] = part.mount["kinds"]
+        info["attach"]["reference_radius"] = part.mount["radius"]
     if part.cap:
         info["capability"] = part.cap
     info["controls"] = {
@@ -207,6 +210,8 @@ def generated(part):
                                        for j in measured["joints"]]
     motion = {}
     if part.preset and part.attach == "limb":
+        if part.socket:
+            motion["socket"] = {k: v for k, v in part.socket.items() if k != "legacy_controls"}
         motion["joints"] = chain_joints(chain["segments"])
     if part.attach == "tip" and part.cap == "foot":
         motion["contacts"] = foot_contacts(part)
@@ -253,6 +258,8 @@ def merge(generated_info, existing):
                                      **{k: old_joints.get(j["at"], {})[k] for k in AUTHORED_JOINT[2:]
                                         if k in old_joints.get(j["at"], {})}}
                                     for j in value["joints"]]
+            if "socket" in value:
+                motion["socket"] = value["socket"]
             if "contacts" in value:
                 motion["contacts"] = value["contacts"]
             if "states" in old:

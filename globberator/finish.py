@@ -1,5 +1,6 @@
 """Sculpt finishing in Blender: voxel remesh / boolean carve / smooth / decimate,
 or subdivision for thin plates. Results are cached per (part, params, piece, slot)."""
+from collections import Counter
 import hashlib
 import json
 
@@ -128,12 +129,29 @@ def finish_region(piece, slot, verts, faces, cut, detail=1.0):
     return out
 
 
-def part_regions(part, params, skip_slots=(), *, assembly=False):
+def _discard_collapsed_shells(vertices, faces):
+    """Discard isolated zero-volume faces left by voxel shell decimation."""
+    uses = Counter(index for face in faces for index in face)
+    # A collapsed shell can also be two coincident, oppositely wound faces.
+    # In either case every incident face has exactly the same vertex set.
+    small = Counter(tuple(sorted(f)) for f in faces if all(uses[i] <= 2 for i in f))
+    if not small:
+        return vertices, faces
+    kept = [f for f in faces if any(uses[i] > 2 for i in f)
+            or any(uses[i] != small[tuple(sorted(f))] for i in f)]
+    if len(kept) == len(faces):
+        return vertices, faces
+    indices = sorted({i for face in kept for i in face})
+    index = {old: new for new, old in enumerate(indices)}
+    return [vertices[i] for i in indices], [tuple(index[i] for i in face) for face in kept]
+
+
+def part_regions(part, params, skip_slots=(), *, assembly=False, seated=False):
     """Cached regions in the part frame, including the skin input to fusion."""
-    key = hashlib.sha1(json.dumps([part.id, params, sorted(skip_slots), assembly], sort_keys=True).encode()).hexdigest()
+    key = hashlib.sha1(json.dumps([part.id, params, sorted(skip_slots), assembly, seated], sort_keys=True).encode()).hexdigest()
     if key in _cache:
         return _cache[key]
-    ctx = part.build(params)
+    ctx = part.build(params, seated=seated)
     out = {}
     for pn, piece in ctx.pieces.items():
         cut = piece.cage(None, True)
@@ -150,6 +168,8 @@ def part_regions(part, params, skip_slots=(), *, assembly=False):
                 mesh = cage
             else:
                 mesh = finish_region(piece, slot, *cage, cut, detail)
+                if part.mount and piece.finish_for(slot) not in (*SUBDIVISION_LEVELS, "direct"):
+                    mesh = _discard_collapsed_shells(*mesh)
             regions.append((slot, *mesh))
         out[pn] = regions
     _cache[key] = (ctx, out)

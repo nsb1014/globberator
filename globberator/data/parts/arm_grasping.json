@@ -1,6 +1,6 @@
 {
   "id": "arm_grasping",
-  "purpose": "A three-joint arm (shoulder, elbow, wrist) that ends in a grasping hand with a thumb. Pick it for a hand that grips; use knuckle_walk to curl the fingers closed.",
+  "purpose": "A shoulder and elbow chain terminating at a hand socket on the wrist. The default hand supports grasping and knuckle poses.",
   "spec_card": {
     "reference_anatomy": "Adult human arm in relaxed upright stance with a separate grasping hand at the wrist.",
     "reference_sources": [
@@ -80,32 +80,14 @@
       "changes": "Scales the whole arm and hand uniformly.",
       "at_min": "Scale 0.4: a small arm, 40 percent of the default size in every direction.",
       "at_max": "Scale 3.0: a large arm, three times the default size in every direction."
-    },
-    "fingers": {
-      "min": 4,
-      "max": 5,
-      "default": 5,
-      "whole_numbers": true,
-      "changes": "Whole-number count of digits including the thumb: 5 keeps the little finger; 4 removes it and narrows the outer palm.",
-      "at_min": "4: four digits, the thumb and three fingers, with the little finger removed.",
-      "at_max": "5: five digits, the thumb and four fingers. Matches the default."
-    },
-    "knuckle_walk": {
-      "min": 0.0,
-      "max": 1.0,
-      "default": 0.0,
-      "changes": "Flexes the fingers at their joints, curling the hand inward. 0 is open; 1 is fully curled.",
-      "at_min": "0.0: fingers open and spread, as in the default.",
-      "at_max": "1.0: fingers curled inward; the hand looks shorter and closed, like a fist."
     }
   },
   "chain": {
     "segments": [
-      [0.057, -0.285, 0.058],
-      [0.234, -0.074, 0.083],
-      [0.084, -0.005, 0.022]
+      [0.106, -0.272, 0.058],
+      [0.06, -0.208, 0.078]
     ],
-    "radii": [0.082, 0.052, 0.035, 0.046],
+    "radii": [0.082, 0.052, 0.035],
     "motion": "auto",
     "joints": [
       {
@@ -137,24 +119,23 @@
         "name": "elbow",
         "type": "hinge",
         "at": 1,
-        "rest_bend_deg": 59.3,
-        "bend_axis": [-0.2934, 0.134, 0.9466],
+        "rest_bend_deg": 9.9,
+        "bend_axis": [-0.7749, -0.4054, -0.485],
         "bend_deg": [0, 150]
-      },
-      {
-        "name": "wrist",
-        "type": "hinge",
-        "at": 2,
-        "rest_bend_deg": 14.1,
-        "bend_axis": [-0.2205, 0.3316, 0.9173],
-        "bend_deg": [-70, 70]
       }
     ],
+    "socket": {
+      "kind": "hand",
+      "joint": "wrist",
+      "forward": [0, -1, 0],
+      "normal": [-1, 0, 0],
+      "default_tip": "hand_basic"
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
       "stowed": {
-        "bend": [130, 30]
+        "bend": [130]
       },
       "air": "rest",
       "water": "rest"
@@ -176,10 +157,8 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_manipulation.py:165 (arm_grasping)",
+  "source": "globberator/parts/research_manipulation.py:96 (arm_grasping)",
   "limits": [
-    "The thumb is always present; fingers counts all digits including the thumb.",
-    "The 4-digit change is small in these renders.",
-    "At maximum knuckle_walk, the lowest region is on the distal segment of the middle finger. The current curl does not produce the intended knuckle-walking contact."
+    "Finger count, curl and knuckle support are hand controls."
   ]
 }

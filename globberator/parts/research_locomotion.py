@@ -233,7 +233,7 @@ def paw_padded(g, p):
     surface = BVHTree.FromPolygons(form.vertices, form.faces)
     _plantar_pad(g, surface, V(0, -.098, .067), .061, .045, .014, size, metacarpal=True)
     for center, angle in pads:
-        _plantar_pad(g, surface, center, .85 * width, .028, .013, size, angle)
+        _plantar_pad(g, surface, center, .85 * width, .028, .023, size, angle)
 
 
 def foot_webbed_long(g, p):

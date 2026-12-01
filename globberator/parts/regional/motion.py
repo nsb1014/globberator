@@ -209,7 +209,7 @@ def anuran_terminal_adhesive_pads(g, p):
     """One terminal toe disc with a low plantar face and a narrow joining neck."""
     rings = []
     size, width, thickness = p["size"], p["width"], p["thickness"]
-    # Tips use +Y as the distal direction and +Z as their local plantar normal.
+    # These profile stations use longitudinal and plantar coordinates.
     profile = (
         (-.024, .006, -.006, .004), (-.020, .012, -.011, .009),
         (-.010, .015, -.012, .013), (.000, .017, -.010, .017),
@@ -263,7 +263,7 @@ _PARTS_1 = [
     Part("anuran_terminal_adhesive_pads", "locomotion", "Expanded adhesive disc at the end of one treefrog digit.",
          ["treefrog", "frog", "toe", "adhesive", "plantar", "disc"],
          {"size": (.4, 2., 1.), "width": (.77, 1.28, 1.), "thickness": (.7, 1.3, 1.),
-          "flex": (-18., 26., 0.)}, anuran_terminal_adhesive_pads, attach="tip", orient="plantar"),
+          "flex": (-18., 26., 0.)}, anuran_terminal_adhesive_pads, attach="tip"),
 ]
 
 _TRAITS_1 = {

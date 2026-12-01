@@ -8,7 +8,7 @@ from . import catalog
 from .solid import SolidBuilder
 from .recipe import default_recipe, normalize
 
-LIMB_FIELDS = ("segments", "radii", "tip", "tip_params", "motion", "bend_limits")
+LIMB_FIELDS = ("socket", "segments", "radii", "tip", "tip_params", "motion", "bend_limits")
 FAMILY_FIELDS = ("family", "params", "tip", "tip_params", "bend_limits")
 PART_FIELDS = ("part", "params")
 

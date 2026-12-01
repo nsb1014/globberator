@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
 
-from . import catalog, file_format, finish, kit, part_info
+from . import catalog, file_format, finish, kit, part_info, sockets
 from . import recipe as R
 from .spine import Spine, up_of, RIGHT, BACK
 
@@ -47,12 +47,12 @@ def xform(basis3, origin):
     return m
 
 
-def part_points(part, params):
+def part_points(part, params, *, seated=False):
     """Surface points of a built part in its own frame (sculpted regions where it has them)."""
-    ctx = part.build(params)
+    ctx = part.build(params, seated=seated)
     if any(pc.finish_for(slot) in finish.SCULPT_LEVELS
            for pc in ctx.pieces.values() for slot in pc.slots()):
-        _, regions = finish.part_regions(part, params, assembly=True)
+        _, regions = finish.part_regions(part, params, assembly=True, seated=seated)
         return [v for piece in regions.values() for _, verts, _ in piece for v in verts]
     return [p for pc in ctx.pieces.values() for p in pc.cage()[0]]
 
@@ -66,8 +66,8 @@ def underside_contacts(pts):
     return {"heel": heel.copy(), "sole": Vector((sole.x, low, sole.z)), "toe": toe.copy()}
 
 
-def part_ground_contacts(part, params, basis=None):
-    pts = part_points(part, params)
+def part_ground_contacts(part, params, basis=None, *, seated=False):
+    pts = part_points(part, params, seated=seated)
     if basis is not None:
         pts = [basis @ p for p in pts]
     if not pts:
@@ -347,15 +347,15 @@ class Builder:
                 joints.append(joints[-1] + (rotation @ Vector(sg)) * scale)
             part = catalog.get(l["tip"]) if l["tip"] else None
             family = catalog.get(l.get("family"))
-            if part and part.orient == "palm_in" and not family:
-                # The wrist blends into the forearm's terminal loft. Keep a
-                # bulky authored forearm from forming a cuff around the palm.
-                wrist_radius = .035 * l["tip_params"]["size"] * scale
-                radii[-1] = min(radii[-1], wrist_radius)
+            host = family.socket if family else l.get("socket")
+            kind = host["kind"] if host else (part.mount["kinds"][0] if part else "hand")
+            socket_frame = rotation @ sockets.rest_frame(host, kind, l["segments"][-1])
+            tip_scale = radii[-1] / part.mount["radius"] if part else scale
             role, sole = "appendage", Vector((0, -radii[-1], 0))
             if family and family.cap == "foot":
                 role = "leg"
-                sole = part_sole(family, l["params"], rotation) * scale - (joints[-1] - hip)
+                if part is None:
+                    sole = part_sole(family, l["params"], rotation) * scale - (joints[-1] - hip)
             elif family and family.cap in ("hand", "grasp"):
                 role = "arm"
             elif family and family.cap == "flap":
@@ -363,10 +363,10 @@ class Builder:
             elif family and family.cap == "paddle":
                 role = "fin"
             if part is not None:
-                if part.cap == "foot":
-                    sole, _ = part_ground_contacts(part, l["tip_params"])
-                    role, sole = "leg", sole * scale
-                elif part.cap in ("hand", "grasp"):
+                if kind == "foot":
+                    sole, _ = part_ground_contacts(part, l["tip_params"], socket_frame, seated=True)
+                    role, sole = "leg", sole * tip_scale
+                elif part.cap in ("hand", "grasp", "foot"):
                     role = "arm"
             if l["motion"] in ("tail", "fin", "wing"):
                 role = l["motion"]
@@ -386,11 +386,20 @@ class Builder:
                     "tip": l["tip"], "tip_params": l["tip_params"], "role": role, "has_foot": role == "leg",
                     "scale": scale, "sole_local": sole, "length": length, "mirrored": False,
                     "side": 1.0 if lateral else 0.0}
-            if part and part.id in ("foot_webbed", "foot_webbed_long"):
-                base["motion_cap"] = "paddle"
+            if host or not family:
+                base["socket"] = {"kind": kind, "joint": host["joint"] if host else "terminal",
+                                  "radius": radii[-1], "frame": [list(row) for row in socket_frame]}
+                base["tip_scale"] = tip_scale
+            if part and role == "arm":
+                points = part_points(part, l["tip_params"], seated=True)
+                base["hand_reach"] = max(v.length for v in points) * tip_scale
+                base["hand_width"] = max(math.hypot(v.x, v.y) for v in points) * tip_scale
+            if part and part.mount.get("motion_cap"):
+                base["motion_cap"] = part.mount["motion_cap"]
             foot = None
-            if part is not None and part.cap == "foot":
-                foot = {k: v * scale for k, v in underside_contacts(part_points(part, l["tip_params"])).items()}
+            if part is not None and kind == "foot":
+                contacts = underside_contacts(part_points(part, l["tip_params"], seated=True))
+                foot = {k: socket_frame @ v * tip_scale for k, v in contacts.items()}
             elif part is None and family and family.cap == "foot":
                 end = joints[-1] - hip
                 pts = [rotation @ v * scale - end for v in part_points(family, l["params"])]
@@ -419,6 +428,8 @@ class Builder:
             elif lateral:        # off the midline -> reflected twin (automatic)
                 m = dict(base)
                 m["joints"] = [Vector((-j.x, j.y, j.z)) for j in joints]
+                if "socket" in m:
+                    m["socket"] = {**base["socket"], "frame": [list(row) for row in MIRROR.to_3x3() @ socket_frame]}
                 m["name"] = l["uid"] + "_m"
                 m["mirrored"] = True
                 m["side"] = -base["side"]
@@ -499,6 +510,9 @@ class Builder:
                 tail = J[k + 1] if k + 1 < len(J) else J[k] + (J[k] - J[k - 1]).normalized() * max(l["radii"][-1] * 1.5, 0.03)
                 bones.append(self.add_bone("%s_%d" % (l["name"], k), l["parent_bone"] if k == 0 else bones[k - 1], J[k], tail))
             l["bones"] = bones
+            if "socket" in l:
+                l["socket"]["bone"] = bones[-1]
+                l["socket"]["position"] = list(J[-1])
             if "ball_radius" in l:
                 l["joint_support"] = [
                     self.add_bone(f"{l['name']}_bend_{k}", bones[k], J[k], J[k + 1])
@@ -632,11 +646,7 @@ class Builder:
             basis = MIRROR.to_3x3() @ basis
         matrix = xform(basis, limb["joints"][0])
         params = limb["params"]
-        tip = catalog.get(limb["tip"]) if limb.get("tip") else None
-        if tip is not None and tip.cap == "foot":
-            # A mounted foot (a hoof, another paw) replaces the leg's own foot.
-            params = {**params, **{key: 0 for key in ("paw", "bare_foot") if key in part.params}}
-        if part.id == "pincer_limb" and limb["mirrored"] and params["asymmetry"]:
+        if limb["mirrored"] and part_info.motion(part.id).get("paired_asymmetry"):
             params = {**params, "_mirrored": True}
         ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)
         flip = limb["mirrored"]
@@ -814,31 +824,15 @@ class Builder:
         for l in self.limbs:
             if not l["tip"]:
                 l.setdefault("jaws", [])
-                l.setdefault("tip_frame", [list(r) for r in Matrix.Identity(3)])
+                if "socket" in l:
+                    l["tip_frame"] = l["socket"]["frame"]
+                else:
+                    l.setdefault("tip_frame", [list(r) for r in Matrix.Identity(3)])
                 continue
             part = catalog.get(l["tip"])
-            J = l["joints"]
-            end = J[-1]
-            if part.cap == "foot" or part.orient == "native":
-                M = xform(Matrix.Identity(3), end)
-                if l["mirrored"]:
-                    M = xform(Matrix.Diagonal((-1, 1, 1)), end)
-            else:
-                d = (J[-1] - J[-2]).normalized()
-                # Authored tips use the +X-side limb. Reflect its whole frame
-                # so the other hand also faces its thigh and keeps chirality.
-                if part.orient == "plantar":
-                    palm = -UP
-                else:
-                    palm = -RIGHT + BACK * .35 if part.orient == "palm_in" and l["side"] else BACK
-                if l["mirrored"]:
-                    od = Vector((-d.x, d.y, d.z))
-                    M = MIRROR @ xform(frame(od, palm), Vector((-end.x, end.y, end.z)))
-                else:
-                    M = xform(frame(d, palm), end)
-            M = M @ Matrix.Scale(l["scale"], 4)
+            M = xform(Matrix(l["socket"]["frame"]), l["joints"][-1]) @ Matrix.Scale(l["tip_scale"], 4)
             end_bone = l["bones"][-1]
-            ctx, regions = finish.part_regions(part, l["tip_params"], assembly=not self.rigid_surfaces)
+            ctx, regions = finish.part_regions(part, l["tip_params"], assembly=not self.rigid_surfaces, seated=True)
             flip = M.to_3x3().determinant() < 0
             jaws, bone_of = [], {"self": end_bone}
             for b in part.bones:
@@ -898,13 +892,13 @@ class Builder:
             length = max(v.z for v in verts) - min(v.z for v in verts)
             voxel = min(max(max(height, length) / 260.0, 0.004), 0.025)
             budget = 26000
-            hand_sizes = [l["scale"] * l["tip_params"]["size"] for l in self.limbs if l["tip"] == "hand_basic"]
+            hand_sizes = [l["tip_scale"] * l["tip_params"]["size"] for l in self.limbs if "hand_width" in l]
             if hand_sizes:
                 # Preserve the gaps and rounded pads of the fingers during
                 # body fusion, even when a tall torso sets the base resolution.
                 voxel = min(voxel, max(.0038, .0032 * min(hand_sizes)))
                 budget = 44000
-            detail_voxels = [.0028 * l["scale"] * l["tip_params"]["size"] for l in self.limbs
+            detail_voxels = [.0028 * l["tip_scale"] * l["tip_params"]["size"] for l in self.limbs
                              if l["tip"] in ("paw_padded", "foot_grasping")]
             detail_voxels += [.0034 * p["scale"] * p["params"]["size"] for p in self.recipe["parts"]
                               if p["part"] == "muzzle"]
@@ -1106,10 +1100,10 @@ class Builder:
                 if norm > 1e-6:
                     axis = bisector / norm
             half_width = 1.6 * radii[i + 1]
-            if i + 1 == len(directions) and limb["tip"] == "hand_basic":
+            if i + 1 == len(directions) and "hand_width" in limb:
                 # Seat the wrist in the forearm and let the palm and
                 # digits follow one bone beyond the short wrist blend.
-                half_width = .025 * limb["scale"] * limb["tip_params"]["size"]
+                half_width = .72 * radii[-1]
             fraction = self.weight_transition(.5 + ((points - joints[i + 1]) @ axis) / (2.0 * half_width))
             if i == 0 and "ball_radius" in limb:
                 radius = limb["ball_radius"]
@@ -1169,16 +1163,15 @@ class Builder:
             # The capsule distance is continuous even where two spans meet.
             extension = max(2.5 * radii[-1], .05)
             outer_radius = radii[-1]
-            if limb["tip"] == "hand_basic":
-                size = limb["scale"] * limb["tip_params"]["size"]
-                extension = .23 * size
-                # The wrist radius describes the forearm, not the width of
-                # the palm and thumb. Give the hand its own distal envelope.
-                outer_radius = .125 * size
+            distal = directions[-1]
+            if "hand_width" in limb:
+                distal = np.array(limb["socket"]["frame"])[:, 2]
+                extension = limb["hand_reach"]
+                outer_radius = limb["hand_width"]
             depth = np.full(len(points), np.inf)
-            start_radii = radii if limb["tip"] != "hand_basic" else (*radii[:-1], outer_radius)
+            start_radii = (*radii[:-1], outer_radius)
             for a, direction, length, start_radius, end_radius in zip(
-                    joints, np.vstack((directions, directions[-1])),
+                    joints, np.vstack((directions, distal)),
                     (*lengths, extension), start_radii, (*radii[1:], outer_radius)):
                 offset = points - a
                 t = np.clip(offset @ direction / length, 0.0, 1.0)

@@ -19,7 +19,7 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.19,
       "theta": -90.0
@@ -30,7 +30,11 @@
       "overlap": [
         "caudal peduncle end of the core"
       ]
-    }
+    },
+    "socket_kinds": [
+      "hand"
+    ],
+    "reference_radius": 0.04
   },
   "controls": {
     "size": {

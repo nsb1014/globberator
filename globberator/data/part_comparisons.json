@@ -527,6 +527,18 @@
       ],
       "differs": "A narrow multi-jointed labium folds back under the head and bends at its distal joints against the feeding surface, with a visible longitudinal groove."
     },
+    "foot_anuran": {
+      "closest": [
+        "foot_webbed_long"
+      ],
+      "differs": "A low instep fans into five elongated rays with a scalloped membrane margin."
+    },
+    "foot_avian": {
+      "closest": [
+        "talons"
+      ],
+      "differs": "Three forward rays and a rear-facing hallux retain the original bird limb’s recurved claws."
+    },
     "foot_carried_shell_operculum": {
       "closest": [
         "shell",
@@ -534,6 +546,18 @@
         "plate"
       ],
       "differs": "A foot-mounted rigid plate seats into a shell opening during withdrawal, with a shell aperture rim that constrains its path."
+    },
+    "foot_plantigrade": {
+      "closest": [
+        "foot_grasping"
+      ],
+      "differs": "An arched heel-bearing sole carries a forward great toe beside four progressively shorter toes."
+    },
+    "foot_sprawling": {
+      "closest": [
+        "foot_grasping"
+      ],
+      "differs": "Three to five long, splayed clawed rays extend from a low reptilian palm."
     },
     "fossorial_tibial_shovel": {
       "closest": [
@@ -1064,6 +1088,12 @@
         "reptile_rib_patagium"
       ],
       "differs": "A shallow passive skin sheet follows the flank and limb margins without an extended rib fan."
+    },
+    "paw_digitigrade": {
+      "closest": [
+        "paw_padded"
+      ],
+      "differs": "A compact distal pad and four rounded toe pads fit the raised metatarsals, with an optional raised medial dewclaw."
     },
     "pedal_swimming_wings": {
       "closest": [
@@ -1632,6 +1662,12 @@
         "jaws_toothed"
       ],
       "differs": "A ventral disc carries successive transverse rows of small labial teeth and paired upper and lower keratin jaw sheaths inside marginal papillae."
+    },
+    "tarsal_hook": {
+      "closest": [
+        "foot_avian"
+      ],
+      "differs": "A single curved terminal hook seats on the distal arthropod tarsus."
     },
     "tarsal_spur_socket": {
       "closest": [

@@ -1,6 +1,6 @@
 {
   "id": "leg_jumping",
-  "purpose": "A long hind leg with a thigh, a long shank, an elongated ankle and a webbed five-toed foot. Pick it for a leg that is folded at rest and extends for a jump. Use fold to set how far it is folded.",
+  "purpose": "A folded jumping leg ending at the base of the webbed foot.",
   "spec_card": {
     "reference_anatomy": "A web-footed frog hindlimb folded in a crouch, with a strong thigh, long tibiofibula, and elongated ankle elements.",
     "reference_sources": [
@@ -111,6 +111,13 @@
         "bend_deg": [10, 160]
       }
     ],
+    "socket": {
+      "kind": "foot",
+      "joint": "instep",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_anuran"
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
@@ -137,7 +144,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:268 (_jumping)",
+  "source": "globberator/parts/research_legs.py:274 (_jumping)",
   "limits": [
     "At fold 0 the leg is nearly straight and reads as a long stilt-like leg, not a folded one.",
     "The foot has five webbed toes at every fold setting."

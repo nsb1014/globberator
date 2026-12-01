@@ -158,7 +158,8 @@ def test_research_library(t):
         t.check(bool(data.get("differs")) and data.get("closest")
                 and all(c in active_ids and c != identifier for c in data["closest"]),
                 f"{identifier} names its closest active families and how it differs")
-    t.check(set(catalog.COMPARISONS) == set(catalog.REGIONAL), "every comparison entry belongs to an expanded family")
+    expected = set(catalog.REGIONAL) | {p.id for p in catalog.research_legs.FOOT_PARTS}
+    t.check(set(catalog.COMPARISONS) == expected, "every expanded family and extracted foot has a comparison")
     for query, expected in (("human hands", "hand_basic"), ("round pupil", "eye_camera"),
                             ("bird foot", "talons"), ("dorsal crest", "crest_dorsal")):
         t.check([part.id for part in catalog.search(query, limit=1)] == [expected],
@@ -270,7 +271,7 @@ def leg_recipe(n):
         u = 0.3 + 0.4 * i / max(pairs - 1, 1) if pairs > 1 else 0.45
         o.append({"op": "add_limb", "uid": "p%d" % i, "u": u, "theta": -50, "segments": [[0.15, -0.3, 0], [0.03, -0.32, 0.04]], "radii": [0.1, 0.07, 0.05], "tip": "foot_paw", "tip_params": {"size": 0.8}})
     if n % 2:
-        o.append({"op": "add_limb", "uid": "c", "u": 0.5 if pairs else 0.45, "theta": -90, "segments": [[0, -0.232, -0.05], [0, -0.242, 0.05]], "radii": [0.12, 0.08, 0.06], "tip": "foot_pad", "tip_params": {"size": 0.8}})
+        o.append({"op": "add_limb", "uid": "c", "u": 0.5 if pairs else 0.45, "theta": -90, "segments": [[0, -0.232, -0.05], [0, -0.242, 0.05]], "radii": [0.12, 0.08, 0.06], "tip": "foot_pad", "tip_params": {"size": 1.33}})
     return ops.apply_all(r, o)[0]
 
 
@@ -758,9 +759,10 @@ def test_humanoid_joins(t):
     _check_humanoid_gait(t, "humanoid", fitted["rig"])
     part = catalog.get("hand_basic")
     _, regions = finish.part_regions(part, part.defaults(), assembly=True)
-    palm = [v for _, vertices, _ in regions["self"] for v in vertices if .064 < v.y < .077]
+    palm = [v for _, vertices, _ in regions["self"] for v in vertices if .058 < v.z < .070 and v.x > -.04]
     width = max(v.x for v in palm) - min(v.x for v in palm)
-    thickness = max(v.z for v in palm) - min(v.z for v in palm)
+    central = [v for v in palm if abs(v.x) < .02]  # exclude the opposed thumb
+    thickness = max(v.y for v in central) - min(v.y for v in central)
     t.check(width > 1.45 * thickness, "hand palm is broad across the knuckles and thin through its depth")
 
     def positions(mesh):
@@ -1168,7 +1170,7 @@ def test_terrain_and_reach(t):
                   if track.name == "walk_terrain")
     root = rig["names"][0]
     spans = [max(k.co.y for k in c.keyframe_points) - min(k.co.y for k in c.keyframe_points)
-             for c in (action.layers[0].strips[0].channelbags[0].fcurves if action.layers else action.fcurves)
+             for c in (action.layers[0].strips[0].channelbags[0].fcurves if getattr(action, "layers", None) else action.fcurves)
              if c.data_path == f'pose.bones["{root}"].location']
     t.check(spans and max(spans) > .5 * travelled, "terrain clip carries root motion on the root bone")
     vertical = Terrain([_terrain_mesh(.15, vertical=True)])
@@ -1291,6 +1293,106 @@ def test_leg_outline(t):
         bulge.add(anim, bulged, carried)
         t.check(bulge.report()["max_skin_poke_leg_lengths"] > leg_pose.MAX_OUTLINE_POKE,
                 f"{label} outline catches a knee bulging outward ({bulge.report()})")
+
+
+def test_tip_sockets(t):
+    from mathutils import Matrix
+    from globberator import sockets
+
+    for part in catalog.BY_ID.values():
+        if part.attach == "tip":
+            t.check(part.orient == "socket" and part.mount["radius"] > 0
+                    and set(part.mount["kinds"]) <= {"foot", "hand"},
+                    f"{part.id} declares a socket seat")
+        if part.socket:
+            host = part.socket
+            frame = sockets.basis(host["normal"], host["forward"])
+            default = catalog.get(host["default_tip"])
+            t.check(abs(frame.determinant() - 1) < 1e-6 and
+                    (not host["default_tip"] or host["kind"] in default.mount["kinds"]),
+                    f"{part.id} declares a right-handed socket and compatible default")
+    try:
+        sockets.basis((0, -1, 0), (0, 2, 0))
+    except ValueError:
+        t.check(True, "parallel socket vectors are rejected")
+    else:
+        t.check(False, "parallel socket vectors are rejected")
+
+    source = R.default_recipe()
+    source.update(version=2, limbs=[
+        {"family": "leg_digitigrade", "params": {"dewclaw": 1}, "tip": ""},
+        {"family": "arm_grasping", "params": {"fingers": 4, "knuckle_walk": 1}},
+        {"family": "leg_plantigrade", "params": {"bare_foot": 0}},
+        {"family": "leg_sprawling", "params": {"digits": 3}, "tip": "foot_hoof"},
+    ])
+    migrated, warnings = R.normalize(source)
+    paw, hand, bare, override = migrated["limbs"]
+    t.check(not warnings and paw["tip_params"]["dewclaw"] == 1
+            and hand["tip_params"]["digits"] == 4 and hand["tip_params"]["knuckle_walk"] == 1
+            and not bare["tip"] and override["tip"] == "foot_hoof"
+            and R.normalize(migrated) == (migrated, []), "legacy effectors migrate once and explicit tips win")
+    source.update(version=R.VERSION, limbs=[{"family": "leg_sprawling", "tip": "hand_pincer"}])
+    rejected, warnings = R.normalize(source)
+    t.check(not rejected["limbs"][0]["tip"] and any("incompatible" in w for w in warnings),
+            "hand-only tips cannot replace feet")
+    source["limbs"] = [{"family": "arm_grasping", "tip": "hand_pincer",
+                        "scale": 1.6, "rot": [20, 35, 15], "theta": 0}]
+    reset()
+    rig = builder.build(source, "preview")["rig"]
+    left, right = rig["limbs"]
+    mirror = Matrix.Diagonal((-1., 1., 1.))
+    for limb in (left, right):
+        socket = limb["socket"]
+        t.check(socket["bone"] == limb["bones"][-1]
+                and (Vector(rig["rest"][socket["bone"]]) - Vector(limb["joints"][-1])).length < 1e-5
+                and abs(limb["tip_scale"] * catalog.get("hand_pincer").mount["radius"] - socket["radius"]) < 1e-6,
+                f"{limb['name']} seats the scaled pincer on its terminal bone")
+    a, b = (Matrix(l["tip_frame"]) for l in (left, right))
+    t.check(all((mirror @ a.col[i] - b.col[i]).length < 1e-6 for i in range(3)),
+            "the rotated socket and its mounted geometry reflect once")
+    ja, jb = left["jaws"][0], right["jaws"][0]
+    hinge = Matrix.Rotation(math.radians(ja["angle"]), 3, Vector(ja["axis"]))
+    pivot = Vector(rig["rest"][ja["bone"]])
+    point = Vector((0, 0, .09))
+    t.check((mirror @ (pivot + a @ hinge @ point)
+             - (Vector(rig["rest"][jb["bone"]]) + b @ hinge @ point)).length < 1e-5,
+            "left and right jaws carry the same partly opened point about mirrored pivots")
+
+    hand = catalog.get("hand_basic")
+    palm = builder.part_points(hand, {**hand.defaults(), "curl": 0})
+    length = max(p.z for p in palm)
+    metacarpals = [p.x for p in palm if .058 < p.z < .073 and p.y > -.012]
+    upper_arm = Vector(catalog.get("arm_grasping").preset({"size": 1})["segments"][0]).length
+    t.check(.54 <= length / upper_arm <= .62 and .40 <= (max(metacarpals) - min(metacarpals)) / length <= .48,
+            "extended hand length and metacarpal breadth fit the grasping-arm spec")
+    # Compare the actually emitted cage at both size limits. The wrist seat
+    # stays fixed while the free digit moves farther from or closer to it.
+    reference = hand.build(hand.defaults()).pieces["self"].cage()[0]
+    seat = [i for i, v in enumerate(reference) if v.length < hand.mount["radius"] * .95]
+    distal = max(range(len(reference)), key=lambda i: reference[i].z)
+    for size in hand.params["size"][:2]:
+        vertices = hand.build({**hand.defaults(), "size": size}, seated=True).pieces["self"].cage()[0]
+        t.check(bool(seat) and max((vertices[i] - reference[i]).length for i in seat) < 1e-5
+                and (size - 1) * (vertices[distal].length - reference[distal].length) > 0,
+                f"size {size} changes the distal reach while keeping the wrist seat")
+
+    folded = builder.part_points(hand, {**hand.defaults(), "knuckle_walk": 1})
+    ground = max(v.z for v in folded)
+    for low, high in [(-.041, -.021), (-.020, 0), (0, .019)]:
+        digit = [v for v in folded if low < v.x < high]
+        t.check(ground - max(v.z for v in digit if -.044 < v.y < -.013) < .002,
+                "supporting middle phalanx meets the knuckle plane")
+    t.check(max(v.z for v in folded if v.x < -.046) < ground - .01
+            and max(v.z for v in folded if v.y < -.048) < ground - .002,
+            "opposed thumb and tucked fingertips clear the knuckle plane")
+    for pid in ("paw_padded", "paw_digitigrade"):
+        paw = catalog.get(pid)
+        pts = builder.part_points(paw, paw.defaults())
+        center = min(v.y for v in pts if -.02 < v.z < .072)
+        for side in (-1, 1):
+            middle = min(v.y for v in pts if .10 < v.z and 0 < side * v.x < .047)
+            t.check(abs(middle - center) < .02 * (max(v.z for v in pts) - min(v.z for v in pts)),
+                    f"{pid} central and middle digital pads share support on side {side}")
 
 
 def test_part_files(t):
@@ -1606,6 +1708,7 @@ def run(fast=False):
     test_all_clips(t)
     test_motion_data(t)
     test_part_files(t)
+    test_tip_sockets(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

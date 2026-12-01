@@ -10,6 +10,16 @@ A recipe is a small JSON file holding a creature's spine, limbs, parts and shape
 
 `u` runs along the spine from its first ring to its last. On a vertical spine pointing up, `theta -90` faces forward and `theta 90` faces back. Use `pf.py surface RECIPE X Y Z` to estimate `u` and `theta` for a landmark, and check the coordinates before trusting a named socket.
 
+### Wrist and ankle sockets
+
+A socket sits at the final joint. Its radius is the terminal chain radius, including family size and instance scale. The limb's `motion.socket` gives the joint name, socket kind, default tip and two directions in the limb's rest frame. In tip space, +Z points toward the digits and −Y points outward through the sole or palm. The builder projects forward onto the sole or palm plane and constructs a right-handed frame. Rotation carries that frame with the limb. Mirroring reflects the entire fitted assembly once, including its hinge pivots and axes of rotation.
+
+Use `pf.py describe --part ID` to find a tip's accepted socket kinds and reference radius. Set `tip_params.size` to 1 for the nominal fit. The ratio of socket radius to reference radius scales the sculpt. A size adjustment changes its distal dimensions while preserving the proximal seat. Contact landmarks are expressed in tip coordinates. The built rig records the terminal bone, socket position, rest basis and radius.
+
+Omit `tip` to use a family's default. Set `"tip": ""` in a version 3 recipe to leave the socket bare. To use your own joint chain, supply `segments` and `radii`. You can specify its frame with, for example, `"socket": {"kind":"foot","forward":[0,0,1],"normal":[0,-1,0]}`. A custom chain without a frame takes a level foot or a hand following its last span, according to the mounted tip.
+
+Normalization upgrades version 1 and 2 built-in effectors to their separate defaults and carries toe count, dewclaw, finger count and knuckle support to the matching tip. Explicit replacements take precedence. Previously saved recipes with differently sized replacement tips may need a relative size adjustment.
+
 Placement details:
 - Off-midline attachments are reflected to a twin. Set `"mirror": false` to keep one on its authored side.
 - A limb's optional `bend_limits` gives a degree range `[min, max]` (or `null`) for each internal joint, counted outward from the host. 0 is straight, positive bends toward the joint's rest bend side and negative the other way, as in a part's `motion.joints[].bend_deg`, which it replaces for that joint. The solver keeps the limit when it has to shorten a reach or step.

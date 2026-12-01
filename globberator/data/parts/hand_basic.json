@@ -33,11 +33,15 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "palm_in",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
-    }
+    },
+    "socket_kinds": [
+      "hand"
+    ],
+    "reference_radius": 0.035
   },
   "capability": "hand",
   "controls": {
@@ -64,6 +68,23 @@
       "changes": "Bend of the four fingers at their joints, toward the palm.",
       "at_min": "Fingers are straight and extend away from the palm.",
       "at_max": "Fingers are bent strongly at the joints, with the tips folded toward the palm."
+    },
+    "digits": {
+      "min": 4,
+      "max": 5,
+      "default": 5,
+      "whole_numbers": true,
+      "changes": "Counts the thumb and fingers.",
+      "at_min": "Omits the little finger.",
+      "at_max": "Four fingers and an opposed thumb."
+    },
+    "knuckle_walk": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0,
+      "changes": "Folds the middle phalanges into a supporting row.",
+      "at_min": "Fingers follow the curl control.",
+      "at_max": "The index, middle and ring knuckles share the distal support plane."
     }
   },
   "fit": {
@@ -76,7 +97,6 @@
   },
   "source": "globberator/parts/tips.py:121 (hand_basic)",
   "limits": [
-    "The wrist end is a plain tapered stump that finishes in a small point.",
-    "The thumb keeps the same position and shape across the curl range; only the four fingers change."
+    "The thumb retains its opposed position in the knuckle-support pose."
   ]
 }

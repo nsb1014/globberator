@@ -19,7 +19,7 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.793,
       "theta": -35.0
@@ -31,7 +31,12 @@
         "Distal phalanx tip of each digit, not the core",
         "None. Claws are keratin sheaths on the distal phalanges and do not touch the core."
       ]
-    }
+    },
+    "socket_kinds": [
+      "foot",
+      "hand"
+    ],
+    "reference_radius": 0.08
   },
   "capability": "foot",
   "controls": {
@@ -77,7 +82,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:313 (claws)",
+  "source": "globberator/parts/research_manipulation.py:241 (claws)",
   "limits": [
     "The row is fixed at four claws; the count cannot be changed."
   ]

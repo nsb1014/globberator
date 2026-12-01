@@ -1,8 +1,8 @@
 # Part library cleanup plan
 
-Status: Phase A triage is ready for review. Every active part has a recorded disposition or evidence-based deferral. See the [audit records](../research/part_records.json).
+Status: Phase A triage is recorded and Phase B sockets and tips are implemented. See the [Phase B pilot results](../research/socket_pilots/README.md) and [Phase A audit records](../research/part_records.json).
 
-## Why
+## Findings before the cleanup
 
 The parts should be general building blocks. Define each part from its intended anatomy and function, then fit the finished parts to assets through recipe settings. Two problems get in the way of that today:
 

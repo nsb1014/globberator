@@ -48,7 +48,7 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.6,
       "theta": -35.0
@@ -60,7 +60,11 @@
         "None. The paw is a distal segment attached to the carpus of the foreleg and does not touch the core.",
         "None. The paw is a distal segment attached to the hock of the hindleg and does not touch the core."
       ]
-    }
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.05
   },
   "capability": "foot",
   "controls": {
@@ -94,9 +98,9 @@
     "role": "foot",
     "stance": "digitigrade",
     "contacts": {
-      "heel": [0.0179, -0.0905, 0.0011],
-      "sole": [0.0001, -0.1129, 0.1141],
-      "toe": [-0.0257, -0.0915, 0.1777]
+      "heel": [0.0107, -0.0914, 0.0011],
+      "sole": [0.0003, -0.1135, 0.1188],
+      "toe": [-0.0258, -0.0926, 0.1806]
     }
   },
   "fit": {

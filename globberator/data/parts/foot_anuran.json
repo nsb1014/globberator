@@ -1,0 +1,56 @@
+{
+  "id": "foot_anuran",
+  "purpose": "Long webbed rays for a jumping frog. Mount at the distal foot socket.",
+  "category": "foot",
+  "summary": "Long webbed rays for a jumping frog.",
+  "search_terms": "foot anuran",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "socket",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.026
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Adjusts overall tip size relative to the socket.",
+      "at_min": "Smallest distal outline.",
+      "at_max": "Largest distal outline."
+    }
+  },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.0238, -0.1601, 0.3382],
+      "sole": [-0.0135, -0.1892, 0.3961],
+      "toe": [-0.0, -0.1802, 0.4194]
+    }
+  },
+  "closest": [
+    "foot_webbed_long"
+  ],
+  "differs": "A low instep fans into five elongated rays with a scalloped membrane margin.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_legs.py:287 (frog_foot)",
+  "limits": []
+}

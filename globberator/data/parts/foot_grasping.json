@@ -25,7 +25,7 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.344,
       "theta": -35.0
@@ -36,7 +36,11 @@
       "overlap": [
         "Distal shank and the ankle, where it meets the leg mesh."
       ]
-    }
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.05
   },
   "capability": "foot",
   "controls": {

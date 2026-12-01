@@ -1,0 +1,56 @@
+{
+  "id": "foot_plantigrade",
+  "purpose": "Arched bare foot with a heel pad and five separate toes. Mount at the distal foot socket.",
+  "category": "foot",
+  "summary": "Arched bare foot with a heel pad and five separate toes.",
+  "search_terms": "foot plantigrade",
+  "function": "support",
+  "construction": "rigid",
+  "attach": {
+    "kind": "tip",
+    "host": "limb_end",
+    "orient": "socket",
+    "default_position": {
+      "u": 0.5,
+      "theta": 90.0
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.049
+  },
+  "capability": "foot",
+  "controls": {
+    "size": {
+      "min": 0.4,
+      "max": 3.0,
+      "default": 1.0,
+      "changes": "Adjusts overall tip size relative to the socket.",
+      "at_min": "Smallest distal outline.",
+      "at_max": "Largest distal outline."
+    }
+  },
+  "motion": {
+    "role": "foot",
+    "stance": "plantigrade",
+    "contacts": {
+      "heel": [-0.0161, -0.0778, -0.0927],
+      "sole": [0.0163, -0.103, 0.171],
+      "toe": [-0.0695, -0.0899, 0.2619]
+    }
+  },
+  "closest": [
+    "foot_grasping"
+  ],
+  "differs": "An arched heel-bearing sole carries a forward great toe beside four progressively shorter toes.",
+  "fit": {
+    "op": "tip=ID and tip_params on an add_limb or set_limb",
+    "settings": {
+      "tip_params": "this part's controls (below)",
+      "scale (of the limb)": "scales the tip together with its limb"
+    },
+    "not_applied": {}
+  },
+  "source": "globberator/parts/research_legs.py:442 (human_foot)",
+  "limits": []
+}

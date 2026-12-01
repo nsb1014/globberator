@@ -1,6 +1,6 @@
 {
   "id": "leg_sprawling",
-  "purpose": "A reptile-style limb with a long upper segment, an elbow or knee that sits out to the side, and a clawed hand or foot. Pick it when the limb should spread out from the body rather than hang under it. The sprawl angle and number of digits are adjustable.",
+  "purpose": "A laterally projecting leg with a level socket for the splayed reptile foot.",
   "spec_card": {
     "reference_anatomy": "A green-iguana-like sprawling hindlimb with an outward proximal span and a separate clawed foot.",
     "reference_sources": [
@@ -59,15 +59,6 @@
       "changes": "Angle of the upper segment in whole degrees. Low values hang the segment steeply down; high values lay it nearly horizontal, sprawling out to the side.",
       "at_min": "The upper segment hangs steeply downward, with the foot under the body.",
       "at_max": "The upper segment lies nearly horizontal, with the elbow pushed out to the side."
-    },
-    "digits": {
-      "min": 3,
-      "max": 5,
-      "default": 5,
-      "whole_numbers": true,
-      "changes": "Whole number count of digits on the hand or foot, from 3 to 5.",
-      "at_min": "Three clawed digits on the foot.",
-      "at_max": "No visible change from the default; five clawed digits."
     }
   },
   "chain": {
@@ -113,6 +104,13 @@
         "bend_deg": [20, 130]
       }
     ],
+    "socket": {
+      "kind": "foot",
+      "joint": "wrist",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_sprawling"
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
@@ -139,7 +137,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:247 (_sprawling)",
+  "source": "globberator/parts/research_legs.py:250 (_sprawling)",
   "limits": [
     "digits 5 is the default and the maximum; the front view changes little between them."
   ]

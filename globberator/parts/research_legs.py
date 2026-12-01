@@ -1,11 +1,12 @@
 """Researched walking limbs. All landmarks are on the +X side, relative to the hip.
 
 The same joint stations place the rig and the sculpt. The last station is the
-ankle or toe base; the terminal anatomy is built into each sculpt.
+ankle or toe base where the separate tip seats.
 """
 import math
 from functools import partial
 
+from . import Part
 from ..kit import BACK, RIGHT, UP, V, lerp
 
 
@@ -34,7 +35,7 @@ def _plantigrade_joints(p):
     half_outset = .5 * p.get("ankle_outset", 0)
     knee = V(-.038 + half_outset, -.37 * math.cos(incline + half_angle), .37 * math.sin(incline + half_angle))
     ankle = knee + V(.017 + half_outset, -.32 * math.cos(incline - half_angle), .32 * math.sin(incline - half_angle))
-    return [V(0, 0, 0), knee, ankle], [.139, .093, .072]
+    return [V(0, 0, 0), knee, ankle], [.139, .093, .049]
 
 
 def _sprawling_joints(p):
@@ -95,6 +96,9 @@ def _arthropod(g, p, joints):
         r = lerp(.023, .014, i / (len(tarsus) - 1))
         _spindle(g, start, end, [(0, .55 * r, .55 * r), (.14, 1.12 * r, 1.12 * r),
                                   (.76, .92 * r, .92 * r), (.91, .98 * r, .98 * r), (1, .48 * r, .48 * r)])
+
+
+def tarsal_hook(g, p, tip):
     _hook(g, tip, V(-.44, .04, .70), .055, .014, .035)
 
 
@@ -115,15 +119,16 @@ def _digitigrade(g, p, joints):
             knee.lerp(hock, .72) + V(.025, 0, .014), hock + V(.015, 0, 0)],
            [.044, .044, .026, .018], up=RIGHT)
     g.oval(hock + V(0, .009, -.018), (.043, .044, .053))
-    if p.get("paw", 1) >= .5:
-        # The leg's own padded paw; a mounted foot tip (hoof, other paw) replaces it.
-        pad = ankle + V(0, -.028, .045)
-        g.oval(pad, (.086, .052, .092))
-        for i, reach in enumerate((.116, .137, .138, .114)):
-            x = (i - 1.5) * .048
-            g.oval(pad + V(x, -.009, reach - .035), (.028, .037, .049), segs=20)
-    if p.get("dewclaw", 0) >= .5:
-        digit = hock.lerp(ankle, .64) + V(-.030, 0, .01)
+
+
+def digitigrade_paw(g, p, ankle):
+    pad = ankle + V(0, -.028, .045)
+    g.oval(pad, (.086, .052, .092))
+    for i, reach in enumerate((.116, .137, .138, .114)):
+        x = (i - 1.5) * .048
+        g.oval(pad + V(x, -.015, reach - .035), (.028, .037, .049), segs=20)
+    if p["dewclaw"]:
+        digit = ankle + V(-.032, .048, -.015)
         g.oval(digit, (.019, .024, .017))
         _hook(g, digit + V(-.005, -.008, .005), V(-.32, -.7, .6), .036, .011, .014)
 
@@ -219,8 +224,6 @@ def _plantigrade(g, p, joints):
             knee.lerp(ankle, .86), ankle, ankle + V(0, -.039, .002), ankle + V(0, -.062, .022)],
            [(.020, .021), (.086, .078), (.14, .125), (.151, .136), (.127, .111), (.098, .092),
             (.115, .102), (.093, .092), (.061, .055), (.049, .049), (.044, .043), (.038, .036)], up=RIGHT, sides=26)
-    if p.get("bare_foot", 1):
-        plantigrade_foot(g, ankle)
 
 
 def plantigrade_foot(g, ankle):
@@ -232,7 +235,7 @@ def plantigrade_foot(g, ankle):
     g.loft([ankle + V(-.037, .048, .009), ankle + V(-.043, .019, .012),
             ankle + V(-.045, .004, .010), ankle + V(-.035, -.013, .008)],
            [(.010, .009), (.016, .010), (.014, .010), (.009, .007)], up=RIGHT, sides=18)
-    g.loft([ankle + V(.003, .102, -.034), ankle + V(.003, .052, -.047),
+    g.loft([ankle + V(.002, .058, -.023), ankle + V(.002, .035, -.032),
             ankle + V(.002, .005, -.062), ankle + V(0, -.038, -.073)],
            [(.024, .019), (.021, .015), (.022, .017), (.028, .023)], up=BACK, sides=18)
     # Great toe through little toe, in anatomical order on the +X side.
@@ -251,6 +254,9 @@ def _sprawling(g, p, joints):
             elbow.lerp(wrist, .62), wrist], [(.055, .061), (.083, .086), (.09, .08),
             (.071, .067), (.062, .064), (.073, .065), (.055, .048), (.035, .035)],
            up=UP, sides=24)
+
+
+def reptile_foot(g, p, wrist):
     palm = wrist + V(.01, -.019, .057)
     g.oval(palm, (.064, .032, .077))
     toes = [(-1.05, .138), (-.53, .188), (-.04, .238), (.44, .23), (1.09, .161)]
@@ -276,6 +282,9 @@ def _jumping(g, p, joints):
             (.079, .075), (.068, .063), (.046, .045), (.045, .043),
             (.043, .039), (.03, .031), (.023, .027)], up=RIGHT, sides=24)
     g.oval(ankle + V(0, 0, -.004), (.047, .044, .052))
+
+
+def frog_foot(g, p, instep):
     palm = instep + V(0, -.013, .042)
     g.oval(palm, (.039, .022, .060))
     ends = []
@@ -374,6 +383,9 @@ def _bird(g, p, joints):
             r = lerp(.037, .031, t)
             _spindle(g, start + BACK * r * .32, end + BACK * r * .32,
                      [(0, r * .55, r * .82), (.67, r * .77, r), (1, r * .70, r * .96)])
+
+
+def bird_foot(g, p, ankle):
     g.oval(ankle + V(0, -.013, .021), (.052, .031, .055))
     for angle, length in ((-.76, .223), (-.08, .271), (.57, .232), (2.66, .170)):
         d = V(math.sin(angle), 0, math.cos(angle))
@@ -415,6 +427,31 @@ def _preset(joints_fn, p):
 BUILDERS = {name: partial(_build, joints, sculpt) for name, (joints, sculpt) in _FAMILIES.items()}
 PRESETS = {name: partial(_preset, joints) for name, (joints, _) in _FAMILIES.items()}
 EXTRA_PARAMS = {"leg_plantigrade": {"incline_deg": (0.0, 24.0, 12.0),
-                                  "ankle_outset": (0.0, .18, 0.0), "bare_foot": (0, 1, 1)},
-                "leg_digitigrade": {"paw": (0, 1, 1)}}
+                                  "ankle_outset": (0.0, .18, 0.0)}}
 OVERRIDES = {"leg_bird": {"topology_changes": ("feathered",)}}
+
+
+def _build_foot(sculpt, g, p):
+    g.setup(voxel=.0021 * p["size"], detail=2.35, smooth=.38)
+    g.slot("base")
+    sculpt(g, p, V(0, 0, 0))
+    for primitive in g.current.prims:
+        primitive.v = [v * p["size"] for v in primitive.v]
+
+
+def human_foot(g, p, origin):
+    plantigrade_foot(g, origin)
+
+
+FOOT_PARTS = [
+    Part(pid, "foot", description, tags, {"size": (.4, 3., 1.), **controls},
+         partial(_build_foot, sculpt), attach="tip", cap="foot", discrete=tuple(controls))
+    for pid, description, tags, sculpt, controls in (
+        ("foot_plantigrade", "Arched bare foot with a heel pad and five separate toes.", ["human", "heel"], human_foot, {}),
+        ("paw_digitigrade", "Four-toed padded paw with an optional medial dewclaw.", ["canine", "paw"], digitigrade_paw, {"dewclaw": (0, 1, 0)}),
+        ("foot_sprawling", "Splayed reptilian foot with long clawed rays.", ["reptile", "digits"], reptile_foot, {"digits": (3, 5, 5)}),
+        ("foot_anuran", "Long webbed rays for a jumping frog.", ["frog", "web"], frog_foot, {}),
+        ("foot_avian", "Three forward toes and a recurved hind toe.", ["bird", "talon"], bird_foot, {}),
+        ("tarsal_hook", "Terminal curved hook on an articulated tarsus.", ["insect", "hook"], tarsal_hook, {}),
+    )
+]

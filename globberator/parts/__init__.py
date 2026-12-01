@@ -1,5 +1,6 @@
 """Part definitions. Each module exposes PARTS: a list of Part objects."""
-from mathutils import Vector
+from mathutils import Matrix, Vector
+from .. import sockets
 from ..kit import Piece
 
 
@@ -49,11 +50,17 @@ class Part:
         self.params = params        # name -> (min, max, default)
         self.build_fn = build
         self.attach = attach
-        self.orient = orient
+        self.mount = sockets.TIPS[id] if attach == "tip" else None
+        self.socket = sockets.HOSTS.get(id) if attach == "limb" else None
+        self.orient = "socket" if self.mount else orient
         self.cap = cap
         self.mirror = mirror
         self.hint = hint or {"u": 0.5, "theta": 90.0}
         self.bones = bones or []    # [{"name", "pivot": (x,y,z), "axis": (x,y,z), "angle": deg}]
+        self.model_axes = Matrix(self.mount["model_axes"]) if self.mount and "model_axes" in self.mount else None
+        if self.model_axes:
+            self.bones = [{**b, "axis": tuple(self.model_axes @ Vector(b["axis"])),
+                           "pivot": tuple(self.model_axes @ Vector(b["pivot"]))} for b in self.bones]
         self.preset = preset
         self.host = host
         self.symmetry = symmetry
@@ -63,8 +70,34 @@ class Part:
     def defaults(self):
         return {k: v[2] for k, v in self.params.items()}
 
-    def build(self, p):
+    def build(self, p, *, seated=False):
         ctx = Ctx(self.bones)
+        if self.model_axes:
+            # Builders may override a pivot in their profile coordinates.
+            ctx.pivots = {key: self.model_axes.transposed() @ v for key, v in ctx.pivots.items()}
         ctx.slot("base")
         self.build_fn(ctx, p)
+        if self.model_axes:
+            for piece in ctx.pieces.values():
+                for primitive in piece.prims:
+                    primitive.v = [self.model_axes @ v for v in primitive.v]
+            ctx.pivots = {key: self.model_axes @ v for key, v in ctx.pivots.items()}
+        if seated and self.mount and p["size"] != 1:
+            # Preserve the proximal seat as distal size varies. Work in the
+            # unit sculpt so the transition occupies the same anatomical region.
+            size, radius = p["size"], self.mount["radius"]
+            def fit(point):
+                unit = point / size
+                distance = unit.length
+                if distance <= radius:
+                    return unit
+                # Unit slope at the seat approaches the requested distal
+                # slope monotonically, even at the smallest supported size.
+                span = distance - radius
+                fitted = radius + span * (size + (1. - size) * radius / distance)
+                return unit * (fitted / distance)
+            for piece in ctx.pieces.values():
+                for primitive in piece.prims:
+                    primitive.v = [fit(v) for v in primitive.v]
+            ctx.pivots = {key: fit(v) for key, v in ctx.pivots.items()}
         return ctx

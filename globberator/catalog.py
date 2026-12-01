@@ -34,7 +34,7 @@ for module in regional.MODULES:
 with (Path(__file__).resolve().parent / "data" / "part_comparisons.json").open(encoding="utf-8") as _file:
     COMPARISONS = json.load(_file)["parts"]
 
-PARTS = (RESEARCH + [LEGACY[pid] for pid in COMPLEMENTARY] + anatomy.PARTS + pilots.PARTS
+PARTS = (RESEARCH + research_legs.FOOT_PARTS + [LEGACY[pid] for pid in COMPLEMENTARY] + anatomy.PARTS + pilots.PARTS
          + list(REGIONAL.values()))
 BY_ID = {**LEGACY, **{part.id: part for part in PARTS + head.CHARACTER_PARTS}}
 
@@ -246,6 +246,9 @@ def describe_part(p):
     data.update(traits)
     if p.symmetry is not None:
         data["symmetry"] = p.symmetry
+    if p.mount:
+        data["socket_kinds"] = p.mount["kinds"]
+        data["reference_radius"] = p.mount["radius"]
     if p.preset:
         data["default_chain"] = p.preset(p.defaults())
     info = _part_file(p.id)

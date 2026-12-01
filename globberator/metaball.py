@@ -221,7 +221,6 @@ class MetaballBuilder(SolidBuilder):
         paired_support = limb["role"] == "leg" and limb["side"] != 0 and not limb.get("single")
         self.fields.extend(limb_field(joints, radii, paired=paired_support))
         self.soft_chains.append((limb, joints, radii))
-        self.family_foot(limb, radii[-1])
 
     def place_region(self, part, piece, slot, vertices, faces, bone):
         metadata = catalog.metadata(part)

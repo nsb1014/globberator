@@ -7349,6 +7349,42 @@
     }
   },
   "parts": {
+    "foot_anuran": {
+      "origin": "leg_jumping",
+      "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
+      "evidence": "research/socket_pilots/README.md",
+      "likeness": "No independent held-out reference measurement for the extracted tip."
+    },
+    "foot_avian": {
+      "origin": "leg_bird",
+      "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
+      "evidence": "research/socket_pilots/README.md",
+      "likeness": "No independent held-out reference measurement for the extracted tip."
+    },
+    "foot_plantigrade": {
+      "origin": "leg_plantigrade",
+      "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
+      "evidence": "research/socket_pilots/README.md",
+      "likeness": "No independent held-out reference measurement for the extracted tip."
+    },
+    "foot_sprawling": {
+      "origin": "leg_sprawling",
+      "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
+      "evidence": "research/socket_pilots/README.md",
+      "likeness": "No independent held-out reference measurement for the extracted tip."
+    },
+    "paw_digitigrade": {
+      "origin": "leg_digitigrade",
+      "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
+      "evidence": "research/socket_pilots/README.md",
+      "likeness": "No independent held-out reference measurement for the extracted tip."
+    },
+    "tarsal_hook": {
+      "origin": "leg_arthropod",
+      "fit_test": "Mount on the source family, reflect the limb, then replace it with another foot tip on the same socket.",
+      "evidence": "research/socket_pilots/README.md",
+      "likeness": "No independent held-out reference measurement for the extracted tip."
+    },
     "ambulacral_tube_feet": {
       "gates_at_promotion": {
         "structure": "passed",

@@ -1,5 +1,5 @@
 """Limb tips. Origin at the limb's end joint.
-Feet: +Y up, +Z forward, sole below the origin. Hands: +Y along the arm, +Z forward."""
+Built tips use +Z distal and -Y through the sole or palm."""
 import math
 from ..kit import V, UP, BACK, RIGHT, rot, curve_points, taper, lerp
 from . import Part
@@ -119,10 +119,10 @@ def foot_webbed(g, p):
 
 
 def hand_basic(g, p):
-    """Left hand with palm toward +Z, fingertips toward +Y and thumb on -X."""
+    """Left-hand profile in longitudinal stations, with the thumb on the radial edge."""
     s = p["size"]
     length, curl = p["fingers"], p["curl"]
-    g.setup(voxel=0.0020 * s, detail=12, smooth=.42)
+    g.setup(voxel=0.0020 * s, detail=8.5, smooth=.42)
     g.slot("skin")
 
     def loft(stations, radii, sides=20, exponent=1.0):
@@ -130,9 +130,9 @@ def hand_basic(g, p):
                sides=sides, up=BACK, exponent=exponent)
 
     # The loft radius order here is palm width, then palm thickness.
-    loft([(0, -.052, -.002), (0, -.015, -.002), (-.002, .013, -.001),
+    loft([(0, -.022, -.002), (0, -.015, -.002), (-.002, .013, -.001),
           (.002, .047, -.004), (.002, .075, -.004), (0, .092, -.003), (0, .104, -.001)],
-         [(.035, .033), (.036, .028), (.041, .024), (.051, .025),
+         [(.017, .016), (.028, .023), (.037, .024), (.051, .025),
           (.058, .024), (.054, .020), (.044, .012)], sides=32, exponent=.81)
     # Keep the thumb web inside the palm profile and merge it into the thumb.
     g.oval(V(-.039, .041, .008) * s, V(.022, .033, .018) * s, rot(BACK, .30))
@@ -140,13 +140,25 @@ def hand_basic(g, p):
         (-.043, .087, .090, .0140, -.010), (-.014, .095, .100, .0140, -.002),
         (.015, .093, .090, .0125, .006), (.043, .084, .072, .0105, .014),
     ):
+        if x > .04 and p["digits"] == 4:
+            continue
         reach = span * length
         flex = (.20 + curl * .53) * reach
-        loft([(x * .86, y - .024, -.003), (x, y, -.004),
+        stations = [(x * .86, y - .024, -.003), (x, y, -.004),
               (x + splay * .28, y + reach * .29, -.004),
               (x + splay * .52, y + reach * .53, flex * .17),
               (x + splay * .75, y + reach * (.76 - .11 * curl), flex * .47),
-              (x + splay, y + reach * (.97 - .32 * curl), flex * .92)],
+              (x + splay, y + reach * (.97 - .32 * curl), flex * .92)]
+        if p["knuckle_walk"]:
+            # Middle phalanges lie across the support plane. Distal phalanges
+            # turn back toward the wrist and the opposed thumb stays lifted.
+            level = .131 if x < .04 else .120
+            folded = [(x * .86, y - .024, -.003), (x, y, -.004),
+                      (x, level - .018, .001), (x, level, .010),
+                      (x + .3 * splay, level + .001, .045),
+                      (x + .5 * splay, level - .028, .051)]
+            stations = [V(a).lerp(V(b), p["knuckle_walk"]) for a, b in zip(stations, folded)]
+        loft(stations,
              [(r * radius, w * radius) for r, w in
               ((1.02, 1.00), (1.04, 1.08), (.92, .90), (.94, .83), (.76, .69), (.61, .57))])
     loft([(-.027, .018, .010), (-.044, .033, .021), (-.058, .051, .029),
@@ -154,6 +166,13 @@ def hand_basic(g, p):
           (-.073 + .009 * curl, .083, .061 + .012 * curl)],
          [(.021, .019), (.021, .018), (.017, .014), (.015, .013),
           (.011, .010), (.007, .007)], sides=22)
+
+    # Keep the circular wrist seat and taper into an adult metacarpal breadth.
+    for prim in g.current.prims:
+        for v in prim.v:
+            blend = min(1., max(0., v.y / (.055 * s)))
+            v.x *= 1. - .32 * blend
+            v.y *= .90
 
 
 def hand_claw(g, p):
@@ -178,11 +197,11 @@ def hand_pincer(g, p):
     g.setup(voxel=0.003 * s)
     g.slot("accent")
     g.loft([V(0, 0.0, 0), V(0, 0.06 * s, 0), V(0, 0.13 * s, 0)], [(0.05 * bk * s, 0.04 * bk * s), (0.075 * bk * s, 0.055 * bk * s), (0.06 * bk * s, 0.045 * bk * s)], sides=24, up=BACK)
-    g.loft(curve_points(V(-0.02 * s, 0.13 * s, 0), UP, V(0.35, 0, 0), 0.15 * s, 5), [0.032 * s * bk, 0.03 * s * bk, 0.022 * s * bk, 0.012 * s * bk, 0.003 * s], sides=18, up=BACK)
+    g.loft(curve_points(V(-0.02 * s, 0.13 * s, 0), UP, V(0.16, 0, 0), 0.15 * s, 5), [0.032 * s * bk, 0.03 * s * bk, 0.022 * s * bk, 0.012 * s * bk, 0.003 * s], sides=18, up=BACK)
     g.use("jaw")
     g.setup(voxel=0.003 * s)
     g.slot("accent")
-    g.loft(curve_points(V(0.035 * s, 0.14 * s, 0), UP, V(-0.4, 0, 0), 0.13 * s, 5), [0.026 * s * bk, 0.024 * s * bk, 0.018 * s * bk, 0.01 * s * bk, 0.003 * s], sides=18, up=BACK)
+    g.loft(curve_points(V(0.035 * s, 0.14 * s, 0), UP, V(-0.16, 0, 0), 0.13 * s, 5), [0.026 * s * bk, 0.024 * s * bk, 0.018 * s * bk, 0.01 * s * bk, 0.003 * s], sides=18, up=BACK)
 
 
 def hand_tentacle(g, p):
@@ -221,8 +240,8 @@ PARTS = [
     Part("foot_webbed", "foot", "Flat webbed foot or flipper (ducks, frogs, seals).", ["duck", "frog", "aquatic"],
          {"size": (0.4, 3.0, 1.0), "length": (0.5, 2.0, 1.0)}, foot_webbed, cap="foot", **T),
     Part("hand_basic", "hand", "Four-fingered hand with palm and thumb (humanoids, apes, minotaurs).", ["humanoid", "ape", "minotaur", "cartoon"],
-         {"size": (0.4, 3.0, 1.0), "fingers": (0.5, 1.8, 1.0), "curl": (0.0, 1.0, 0.4)},
-         hand_basic, cap="hand", orient="palm_in", **T),
+         {"size": (0.4, 3.0, 1.0), "fingers": (0.5, 1.8, 1.0), "curl": (0.0, 1.0, 0.4), "digits": (4, 5, 5), "knuckle_walk": (0., 1., 0.)},
+         hand_basic, cap="hand", discrete=("digits",), **T),
     Part("hand_claw", "hand", "Clawed hand with three long curved talons (raptors, monsters, sloths).", ["monster", "raptor", "dragon", "menacing"],
          {"size": (0.4, 3.0, 1.0), "claw": (0.4, 2.5, 1.0)}, hand_claw, cap="hand", **T),
     Part("hand_pincer", "hand", "Crab / scorpion pincer with a hinged finger.", ["crab", "scorpion", "lobster", "arthropod"],

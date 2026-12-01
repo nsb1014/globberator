@@ -1,6 +1,6 @@
 {
   "id": "leg_digitigrade",
-  "purpose": "A leg that stands on its toes, with a raised heel (hock) and a toe pad. Pick it for a toe-walking leg; use leg_plantigrade when the whole sole rests on the ground.",
+  "purpose": "A toe-walking leg with a raised hock and metatarsal span terminating at the paw socket.",
   "spec_card": {
     "reference_anatomy": "Pawed adult domestic dog hindlimb standing square. The knee points forward, the hock is raised, and the paw supports weight through its pads.",
     "reference_sources": [
@@ -93,24 +93,6 @@
       "changes": "Sets the height of the hock, the raised heel joint on the rear of the leg. Higher values raise it.",
       "at_min": "0.0: the hock sits low, and the segment below it is short.",
       "at_max": "1.0: the hock is raised higher, and the segment from hock to toes is longer and more upright."
-    },
-    "dewclaw": {
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "whole_numbers": true,
-      "changes": "Whole-number switch. 0 has no extra digit; 1 adds a small hooked dewclaw on the lower inner leg.",
-      "at_min": "0: the lower leg has no extra digit.",
-      "at_max": "1: a small hooked digit on the inner side of the lower leg, above the paw."
-    },
-    "paw": {
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "whole_numbers": true,
-      "changes": "Whole-number switch for the leg's own padded paw. The builder turns it off when a foot tip (a hoof or another paw) is mounted.",
-      "at_min": "0: no paw; the cannon ends in a rounded stump ready for a tip part.",
-      "at_max": "1: a padded paw with four toe pads under the ankle."
     }
   },
   "chain": {
@@ -165,6 +147,13 @@
         "bend_deg": [15, 160]
       }
     ],
+    "socket": {
+      "kind": "foot",
+      "joint": "metatarsophalangeal",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "paw_digitigrade"
+    },
     "states": {
       "stand": "rest",
       "move": "rest",
@@ -191,6 +180,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:101 (_digitigrade)",
+  "source": "globberator/parts/research_legs.py:105 (_digitigrade)",
   "limits": []
 }

@@ -17,6 +17,8 @@ import bpy
 import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
 
 from . import catalog, file_format, finish, kit, part_info, sockets, wing_fold
 from . import recipe as R
@@ -1197,7 +1199,12 @@ class Builder:
     def skin_weights(self, skin):
         me = skin.data
         P = np.array([[v.co.x, v.co.z, -v.co.y] for v in me.vertices])
-        weights = self.humanoid_weights(P) if self.recipe.get("gait") == "humanoid" else self.projected_weights(P)
+        if self.recipe.get("gait") == "humanoid":
+            edges = np.empty((len(me.edges), 2), dtype=np.int32)
+            me.edges.foreach_get("vertices", edges.ravel())
+            weights = self.humanoid_weights(P, edges)
+        else:
+            weights = self.projected_weights(P)
         total = np.maximum(sum(weights.values()), 1e-8)
         for b, arr in weights.items():
             values = np.round(arr / total, 3)
@@ -1250,7 +1257,29 @@ class Builder:
 
         return weights
 
-    def humanoid_weights(self, points):
+    def _shoulder_envelope(self, points, edges, envelope, radius):
+        """Blend across the shoulder seam by distance along the fused surface."""
+        arm_side = envelope >= .5
+        a, b = edges.T
+        crossing = arm_side[a] != arm_side[b]
+        if not crossing.any():
+            return envelope
+        length = np.linalg.norm(points[a] - points[b], axis=1)
+        left, right = a[crossing], b[crossing]
+        fraction = (.5 - envelope[left]) / (envelope[right] - envelope[left])
+        # Seed graph distance at the interpolated seam, including its sub-edge position.
+        start = np.full(len(points), np.inf)
+        np.minimum.at(start, left, fraction * length[crossing])
+        np.minimum.at(start, right, (1 - fraction) * length[crossing])
+        seeds = np.flatnonzero(np.isfinite(start))
+        source = len(points)
+        graph = csr_matrix((np.r_[length, length, start[seeds]],
+                            (np.r_[a, b, np.full_like(seeds, source)], np.r_[b, a, seeds])),
+                           shape=(source + 1, source + 1))
+        distance = dijkstra(graph, indices=source, limit=radius)[:-1]
+        return self.weight_transition(.5 + np.where(arm_side, distance, -distance) / (2 * radius))
+
+    def humanoid_weights(self, points, edges=None):
         """Continuous limb envelopes with a separate transition at each joint."""
         transition = self.weight_transition
         fused = [limb for limb in self.limbs if "ball_radius" not in limb]
@@ -1318,7 +1347,10 @@ class Builder:
                 # the other leg outside this limb's binding envelope.
                 upper_thigh = transition(1 - abs(drop - .42 * r) / (1.5 * r))
                 depth -= .95 * r * limb["glute_shape"] * rear * own_side * upper_thigh
-            envelopes.append(seat * (1.0 - transition((depth - .55 * margin) / margin)))
+            envelope = seat * (1.0 - transition((depth - .55 * margin) / margin))
+            if limb["role"] == "arm" and self.quality != "preview" and edges is not None:
+                envelope = self._shoulder_envelope(points, edges, envelope, radii[0])
+            envelopes.append(envelope)
 
         influence = np.sum(envelopes, axis=0) if envelopes else np.zeros(len(points))
         normalizer = np.maximum(1.0, influence)

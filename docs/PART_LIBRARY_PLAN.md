@@ -118,9 +118,9 @@ Begin animation work after the retained parts are complete, their supporting doc
 
 ### Posture review follow-up
 
-The baked-motion review at `8a9c747` identified four defects and two tuning candidates. The work below is pending. Start with the gait transition because it affects ordinary changes of speed. The remaining three defects can be worked independently.
+The baked-motion review at `8a9c747` identified four defects and two tuning candidates. All six changes are implemented on PR #30. The table records the baseline and acceptance criteria. The [posture follow-up measurements and baked comparisons](../research/phase_f/README.md#whole-body-posture-follow-up) show the results.
 
-| Priority | Observed behavior | Planned fix and acceptance check |
+| Priority | Observed behavior | Fix and acceptance check |
 | --- | --- | --- |
 | 1. Walk ↔ run | On the first 1/60 s tick into a run, the wrist travels 77–79% of leg length. Slowing to a walk raises the pelvis by 9% in one tick and produces 3.7% planted-foot drift. Selecting the other clip directly moves the planted sole 21–34% immediately. | Carry stride phase and the active footprint through a moving gait change. Blend pelvis motion, arm swing and elbow bend from the current pose as speed changes. Exercise continuous driving and direct walk/run selection in both directions with either foot loaded. Preserve fresh clip starts for baking. Require continuous position at the switch, then compare frame-to-frame wrist and pelvis travel and velocity changes against steady strides sampled at the same phase and rate. Keep loaded skin drift within 2.5% of leg length through the first stride and preserve opposite arm swing. |
 | 2. Eight-legged recovery | All six neighboring pairs on the same side intersect at some point. Crossings occur in 16 of 36 sampled poses. At 42% of the stride a recovering terminal hook crosses the adjacent lower leg. | Adapt the recovery path to the spacing of the fitted mounts and the swept width of the neighboring limbs. Keep the loaded feet planted. Require zero adjacent mesh crossings through the baked stride, including half frames and finer samples around closest approach. Recheck the six-legged control, foot clearance, and the projected torso center relative to the grounded feet. |

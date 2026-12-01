@@ -1,0 +1,662 @@
+{
+  "fixture": "conventional Phase F biped",
+  "fps": 60,
+  "leg_length_m": 0.6939500836455518,
+  "units": "Positions, drift and travel in fitted leg lengths; pelvis velocities in leg lengths/second. Seconds and unitless correlations are labelled separately.",
+  "baseline_revision": "8a9c74721d3ec6355630f4e0cba01d09d63f3d88",
+  "switch": "Requested around midstance after three steady strides. Same sole vertex at switch, neutral-offset registration between heel/sole/toe patches throughout the next complete gait-clock cycle. Left and right denote +X and -X.",
+  "trials": {
+    "before": {
+      "steady_walk_walk_left": {
+        "seconds": 0.9166666666666666,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.03906046286654386,
+        "first_frame_pelvis_jump": 0.01824496714589456,
+        "pelvis_velocity_before": [
+          0.121824,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          0.08162,
+          0.026976,
+          1.091318
+        ],
+        "pelvis_velocity_change": 0.04836795439800029,
+        "max_first_stride_registered_drift": 0.006150054156676909,
+        "max_first_stride_same_patch_drift": 0.0038641687525426136,
+        "wrist_ankle_correlations": [
+          -0.9832510281097441,
+          -0.9822073819323461
+        ],
+        "worst_pelvis_step": 0.025333877828624094,
+        "worst_wrist_step": 0.03938398876318753
+      },
+      "steady_walk_walk_right": {
+        "seconds": 0.9166666666666666,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 1.4410258368250327e-06,
+        "first_frame_wrist_jump": 0.039215213419696415,
+        "first_frame_pelvis_jump": 0.01822212515056375,
+        "pelvis_velocity_before": [
+          -0.101506,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          -0.060523,
+          0.026976,
+          1.091318
+        ],
+        "pelvis_velocity_change": 0.04901668394957756,
+        "max_first_stride_registered_drift": 0.006150054156676909,
+        "max_first_stride_same_patch_drift": 0.0038641687525426136,
+        "wrist_ankle_correlations": [
+          -0.983446705286007,
+          -0.9821764390740358
+        ],
+        "worst_pelvis_step": 0.025333877828624066,
+        "worst_wrist_step": 0.03937425681510474
+      },
+      "steady_run_run_left": {
+        "seconds": 0.65,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.16479166277237214,
+        "first_frame_pelvis_jump": 0.04964549416681746,
+        "pelvis_velocity_before": [
+          0.045911,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          0.009857,
+          0.025938,
+          2.9786
+        ],
+        "pelvis_velocity_change": 0.1422904170297254,
+        "max_first_stride_registered_drift": 0.007799752119350573,
+        "max_first_stride_same_patch_drift": 0.00637013616718219,
+        "wrist_ankle_correlations": [
+          -0.9566458764200851,
+          -0.9546251647139423
+        ],
+        "worst_pelvis_step": 0.05307517921632098,
+        "worst_wrist_step": 0.16666522819178523
+      },
+      "steady_run_run_right": {
+        "seconds": 0.65,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 1.4410258368250327e-06,
+        "first_frame_wrist_jump": 0.16595049634606468,
+        "first_frame_pelvis_jump": 0.049646198121551764,
+        "pelvis_velocity_before": [
+          -0.054557,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          -0.018676,
+          0.025938,
+          2.9786
+        ],
+        "pelvis_velocity_change": 0.14224669901495504,
+        "max_first_stride_registered_drift": 0.007799752119350573,
+        "max_first_stride_same_patch_drift": 0.006370528149559453,
+        "wrist_ankle_correlations": [
+          -0.9618004136526267,
+          -0.9553947872072432
+        ],
+        "worst_pelvis_step": 0.053075179216320836,
+        "worst_wrist_step": 0.1663427002316146
+      },
+      "drive_walk_run_left": {
+        "seconds": 0.8,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.7684790619328081,
+        "first_frame_pelvis_jump": 0.043582103577976115,
+        "pelvis_velocity_before": [
+          0.121824,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          0.08162,
+          -2.349074,
+          1.145875
+        ],
+        "pelvis_velocity_change": 2.40389489793011,
+        "max_first_stride_registered_drift": 0.008381078863043002,
+        "max_first_stride_same_patch_drift": 0.006113772508436135,
+        "wrist_ankle_correlations": [
+          -0.9511086143111468,
+          -0.8853991780082613
+        ],
+        "worst_pelvis_step": 0.051137500732840756,
+        "worst_wrist_step": 0.7684790619328081
+      },
+      "drive_walk_run_right": {
+        "seconds": 0.8,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 1.4410258368250327e-06,
+        "first_frame_wrist_jump": 0.7888200956665203,
+        "first_frame_pelvis_jump": 0.04357254607123015,
+        "pelvis_velocity_before": [
+          -0.101506,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          -0.060523,
+          -2.349074,
+          1.145875
+        ],
+        "pelvis_velocity_change": 2.4039080382966356,
+        "max_first_stride_registered_drift": 0.008405661938388764,
+        "max_first_stride_same_patch_drift": 0.0062602623932432435,
+        "wrist_ankle_correlations": [
+          -0.894946518164917,
+          -0.9506707008731976
+        ],
+        "worst_pelvis_step": 0.05156468215928076,
+        "worst_wrist_step": 0.7888200956665203
+      },
+      "drive_run_walk_left": {
+        "seconds": 0.6166666666666667,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.2644079984085732,
+        "first_frame_pelvis_jump": 0.10275397320287212,
+        "pelvis_velocity_before": [
+          0.045911,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          0.009857,
+          5.42771,
+          2.924043
+        ],
+        "pelvis_velocity_change": 5.5398045840768715,
+        "max_first_stride_registered_drift": 0.03668435243278157,
+        "max_first_stride_same_patch_drift": 0.03669673797670241,
+        "wrist_ankle_correlations": [
+          -0.9480808635386057,
+          -0.871265577757832
+        ],
+        "worst_pelvis_step": 0.10275397320287212,
+        "worst_wrist_step": 0.2644079984085732
+      },
+      "drive_run_walk_right": {
+        "seconds": 0.6166666666666667,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 1.4410258368250327e-06,
+        "first_frame_wrist_jump": 0.24031253509710634,
+        "first_frame_pelvis_jump": 0.10275431331984766,
+        "pelvis_velocity_before": [
+          -0.054557,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          -0.018676,
+          5.42771,
+          2.924043
+        ],
+        "pelvis_velocity_change": 5.5398034613478195,
+        "max_first_stride_registered_drift": 0.03668547828108917,
+        "max_first_stride_same_patch_drift": 0.03669673797670241,
+        "wrist_ankle_correlations": [
+          -0.8653549017536512,
+          -0.9493128953153407
+        ],
+        "worst_pelvis_step": 0.10275431331984766,
+        "worst_wrist_step": 0.24031253509710634
+      },
+      "play_walk_run_left": {
+        "seconds": 0.65,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.3188486211215705,
+        "first_frame_load_jump": 0.3192158186196461,
+        "first_frame_wrist_jump": 0.7360052279281405,
+        "first_frame_pelvis_jump": 0.0912172409543194,
+        "pelvis_velocity_before": [
+          0.121824,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          -0.096578,
+          -4.590503,
+          2.9786
+        ],
+        "pelvis_velocity_change": 5.01793736689025,
+        "max_first_stride_registered_drift": 0.3201159746883812,
+        "max_first_stride_same_patch_drift": 0.006370528149559496,
+        "wrist_ankle_correlations": [
+          -0.9593496009162411,
+          -0.9580777902748882
+        ],
+        "worst_pelvis_step": 0.05227317894122674,
+        "worst_wrist_step": 0.16572082260574153
+      },
+      "play_walk_run_right": {
+        "seconds": 0.65,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.3367399124802695,
+        "first_frame_load_jump": 0.33687686438820547,
+        "first_frame_wrist_jump": 0.7501500212627931,
+        "first_frame_pelvis_jump": 0.08897355927023397,
+        "pelvis_velocity_before": [
+          -0.101506,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          0.189437,
+          -4.42614,
+          2.9786
+        ],
+        "pelvis_velocity_change": 4.870003158374442,
+        "max_first_stride_registered_drift": 0.337940562903365,
+        "max_first_stride_same_patch_drift": 0.006170562991201873,
+        "wrist_ankle_correlations": [
+          -0.9578582619750724,
+          -0.9602839126554463
+        ],
+        "worst_pelvis_step": 0.051452171948414,
+        "worst_wrist_step": 0.1663477303591078
+      },
+      "play_run_walk_left": {
+        "seconds": 0.9166666666666666,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.21248214169149648,
+        "first_frame_load_jump": 0.21248214169149648,
+        "first_frame_wrist_jump": 0.3221214718290309,
+        "first_frame_pelvis_jump": 0.08515982454748229,
+        "pelvis_velocity_before": [
+          0.045911,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          -0.746941,
+          4.935485,
+          1.091318
+        ],
+        "pelvis_velocity_change": 5.446522571661769,
+        "max_first_stride_registered_drift": 0.2124821426492355,
+        "max_first_stride_same_patch_drift": 0.21248214169149648,
+        "wrist_ankle_correlations": [
+          -0.9818691726820871,
+          -0.9835436876611361
+        ],
+        "worst_pelvis_step": 0.025534561781795733,
+        "worst_wrist_step": 0.03936814535123784
+      },
+      "play_run_walk_right": {
+        "seconds": 0.9166666666666666,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.21879959896488194,
+        "first_frame_load_jump": 0.21879959896488194,
+        "first_frame_wrist_jump": 0.2993112735858245,
+        "first_frame_pelvis_jump": 0.08444602499854542,
+        "pelvis_velocity_before": [
+          -0.054557,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          0.820779,
+          4.879285,
+          1.091318
+        ],
+        "pelvis_velocity_change": 5.407223080356731,
+        "max_first_stride_registered_drift": 0.21879959896488194,
+        "max_first_stride_same_patch_drift": 0.21879959896488194,
+        "wrist_ankle_correlations": [
+          -0.9827350684592451,
+          -0.9819758086252387
+        ],
+        "worst_pelvis_step": 0.025300839763832836,
+        "worst_wrist_step": 0.039383965695608286
+      }
+    },
+    "revised": {
+      "steady_walk_walk_left": {
+        "seconds": 0.9166666666666666,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.03906046286654386,
+        "first_frame_pelvis_jump": 0.01824496714589456,
+        "pelvis_velocity_before": [
+          0.121824,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          0.08162,
+          0.026976,
+          1.091318
+        ],
+        "pelvis_velocity_change": 0.04836795439800029,
+        "max_first_stride_registered_drift": 0.006148614762264912,
+        "max_first_stride_same_patch_drift": 0.0038641687525426166,
+        "wrist_ankle_correlations": [
+          -0.9824105170532106,
+          -0.9820286733687376
+        ],
+        "worst_pelvis_step": 0.025333877828624094,
+        "worst_wrist_step": 0.03938398876318753
+      },
+      "steady_walk_walk_right": {
+        "seconds": 0.9166666666666666,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.039215213419696415,
+        "first_frame_pelvis_jump": 0.01822212515056375,
+        "pelvis_velocity_before": [
+          -0.101506,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          -0.060523,
+          0.026976,
+          1.091318
+        ],
+        "pelvis_velocity_change": 0.04901668394957756,
+        "max_first_stride_registered_drift": 0.006150054156676909,
+        "max_first_stride_same_patch_drift": 0.0038641687525426166,
+        "wrist_ankle_correlations": [
+          -0.9824687869921926,
+          -0.9820496993488381
+        ],
+        "worst_pelvis_step": 0.025333877828624066,
+        "worst_wrist_step": 0.03937425681510474
+      },
+      "steady_run_run_left": {
+        "seconds": 0.65,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 1.4410258368250327e-06,
+        "first_frame_wrist_jump": 0.16479166277237214,
+        "first_frame_pelvis_jump": 0.04964549416681746,
+        "pelvis_velocity_before": [
+          0.045911,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          0.009857,
+          0.025938,
+          2.9786
+        ],
+        "pelvis_velocity_change": 0.1422904170297254,
+        "max_first_stride_registered_drift": 0.007799752119350541,
+        "max_first_stride_same_patch_drift": 0.006370136167182185,
+        "wrist_ankle_correlations": [
+          -0.9570720680099248,
+          -0.9581120034307095
+        ],
+        "worst_pelvis_step": 0.05307517921632098,
+        "worst_wrist_step": 0.16666522819178523
+      },
+      "steady_run_run_right": {
+        "seconds": 0.65,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.16595049634606468,
+        "first_frame_pelvis_jump": 0.049646198121551764,
+        "pelvis_velocity_before": [
+          -0.054557,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          -0.018676,
+          0.025938,
+          2.9786
+        ],
+        "pelvis_velocity_change": 0.14224669901495504,
+        "max_first_stride_registered_drift": 0.007799752119350573,
+        "max_first_stride_same_patch_drift": 0.0063701361671822014,
+        "wrist_ankle_correlations": [
+          -0.9571088637969186,
+          -0.9567522374829494
+        ],
+        "worst_pelvis_step": 0.053075179216320836,
+        "worst_wrist_step": 0.1663427002316146
+      },
+      "drive_walk_run_left": {
+        "seconds": 0.7333333333333333,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.04093059014578632,
+        "first_frame_pelvis_jump": 0.019151756535788544,
+        "pelvis_velocity_before": [
+          0.121824,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          0.083435,
+          0.02127,
+          1.145875
+        ],
+        "pelvis_velocity_change": 0.07424756937630055,
+        "max_first_stride_registered_drift": 0.008614489695431255,
+        "max_first_stride_same_patch_drift": 0.005913269318582777,
+        "wrist_ankle_correlations": [
+          -0.9379019134733575,
+          -0.9636642227342621
+        ],
+        "worst_pelvis_step": 0.051049031936896735,
+        "worst_wrist_step": 0.1661461203182656
+      },
+      "drive_walk_run_right": {
+        "seconds": 0.7333333333333333,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.04138388334438331,
+        "first_frame_pelvis_jump": 0.019129003570499802,
+        "pelvis_velocity_before": [
+          -0.101506,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          -0.061734,
+          0.021615,
+          1.145875
+        ],
+        "pelvis_velocity_change": 0.07482246877004144,
+        "max_first_stride_registered_drift": 0.00814413711716624,
+        "max_first_stride_same_patch_drift": 0.005935988433634107,
+        "wrist_ankle_correlations": [
+          -0.962799760667818,
+          -0.9415272894975735
+        ],
+        "worst_pelvis_step": 0.05098171967545898,
+        "worst_wrist_step": 0.16617613645744259
+      },
+      "drive_run_walk_left": {
+        "seconds": 0.8,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.16090422273470478,
+        "first_frame_pelvis_jump": 0.048776677233879344,
+        "pelvis_velocity_before": [
+          0.045911,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          0.01003,
+          0.121911,
+          2.924043
+        ],
+        "pelvis_velocity_change": 0.24257342254299927,
+        "max_first_stride_registered_drift": 0.005988065957073985,
+        "max_first_stride_same_patch_drift": 0.005449734335599372,
+        "wrist_ankle_correlations": [
+          -0.9038586376974026,
+          -0.9611137859797028
+        ],
+        "worst_pelvis_step": 0.048776677233879344,
+        "worst_wrist_step": 0.16090422273470478
+      },
+      "drive_run_walk_right": {
+        "seconds": 0.8,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 1.4410258368250327e-06,
+        "first_frame_wrist_jump": 0.16161141850783808,
+        "first_frame_pelvis_jump": 0.04877595553591591,
+        "pelvis_velocity_before": [
+          -0.054557,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          -0.018676,
+          0.119836,
+          2.924043
+        ],
+        "pelvis_velocity_change": 0.24057559289239358,
+        "max_first_stride_registered_drift": 0.005774478762093238,
+        "max_first_stride_same_patch_drift": 0.00551740961489503,
+        "wrist_ankle_correlations": [
+          -0.9579744649270704,
+          -0.9031002271468047
+        ],
+        "worst_pelvis_step": 0.04877595553591591,
+        "worst_wrist_step": 0.16161141850783808
+      },
+      "play_walk_run_left": {
+        "seconds": 0.7333333333333333,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.04093059014578632,
+        "first_frame_pelvis_jump": 0.019151756535788544,
+        "pelvis_velocity_before": [
+          0.121824,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          0.083435,
+          0.02127,
+          1.145875
+        ],
+        "pelvis_velocity_change": 0.07424756937630055,
+        "max_first_stride_registered_drift": 0.008614489695431255,
+        "max_first_stride_same_patch_drift": 0.005913269318582777,
+        "wrist_ankle_correlations": [
+          -0.9379019134733575,
+          -0.9636642227342621
+        ],
+        "worst_pelvis_step": 0.051049031936896735,
+        "worst_wrist_step": 0.1661461203182656
+      },
+      "play_walk_run_right": {
+        "seconds": 0.7333333333333333,
+        "initial_stance_progress": 0.4547073317853165,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.04138388334438331,
+        "first_frame_pelvis_jump": 0.019129003570499802,
+        "pelvis_velocity_before": [
+          -0.101506,
+          0.053866,
+          1.091318
+        ],
+        "pelvis_velocity_after": [
+          -0.061734,
+          0.021615,
+          1.145875
+        ],
+        "pelvis_velocity_change": 0.07482246877004144,
+        "max_first_stride_registered_drift": 0.00814413711716624,
+        "max_first_stride_same_patch_drift": 0.005935988433634107,
+        "wrist_ankle_correlations": [
+          -0.962799760667818,
+          -0.9415272894975735
+        ],
+        "worst_pelvis_step": 0.05098171967545898,
+        "worst_wrist_step": 0.16617613645744259
+      },
+      "play_run_walk_left": {
+        "seconds": 0.8,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 0.0,
+        "first_frame_wrist_jump": 0.16090422273470478,
+        "first_frame_pelvis_jump": 0.048776677233879344,
+        "pelvis_velocity_before": [
+          0.045911,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          0.01003,
+          0.121911,
+          2.924043
+        ],
+        "pelvis_velocity_change": 0.24257342254299927,
+        "max_first_stride_registered_drift": 0.005988065957073985,
+        "max_first_stride_same_patch_drift": 0.005449734335599372,
+        "wrist_ankle_correlations": [
+          -0.9038586376974026,
+          -0.9611137859797028
+        ],
+        "worst_pelvis_step": 0.048776677233879344,
+        "worst_wrist_step": 0.16090422273470478
+      },
+      "play_run_walk_right": {
+        "seconds": 0.8,
+        "initial_stance_progress": 0.4786392966161225,
+        "immediate_load_jump": 0.0,
+        "first_frame_load_jump": 1.4410258368250327e-06,
+        "first_frame_wrist_jump": 0.16161141850783808,
+        "first_frame_pelvis_jump": 0.04877595553591591,
+        "pelvis_velocity_before": [
+          -0.054557,
+          -0.111708,
+          2.9786
+        ],
+        "pelvis_velocity_after": [
+          -0.018676,
+          0.119836,
+          2.924043
+        ],
+        "pelvis_velocity_change": 0.24057559289239358,
+        "max_first_stride_registered_drift": 0.005774478762093238,
+        "max_first_stride_same_patch_drift": 0.00551740961489503,
+        "wrist_ankle_correlations": [
+          -0.9579744649270704,
+          -0.9031002271468047
+        ],
+        "worst_pelvis_step": 0.04877595553591591,
+        "worst_wrist_step": 0.16161141850783808
+      }
+    }
+  }
+}

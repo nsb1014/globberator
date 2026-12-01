@@ -11,7 +11,7 @@
       "Retain the target anatomy and a usable proximal seat across the part controls."
     ]
   },
-  "category": "foot",
+  "category": "locomotion",
   "summary": "Rounded hoof with adjustable groove width. Set split to 0 for a closed, boot-shaped toe.",
   "search_terms": "cloven hoof hooves split hoof boot shoe unsplit boot",
   "function": "support",
@@ -57,6 +57,11 @@
       "toe": [-0.0551, -0.124, 0.133]
     }
   },
+  "closest": [
+    "hoof_frog_heel_assembly",
+    "splayed_two_toe_sole"
+  ],
+  "differs": "Split opens a cleft between two hard, flat bearing lobes. At zero the generic hoof becomes one closed boot with a continuous flat sole.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

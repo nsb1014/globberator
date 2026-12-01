@@ -61,6 +61,11 @@
       "at_max": "Two separate shelves with rounded inner ends and a gap at the centre."
     }
   },
+  "closest": [
+    "bulge",
+    "head_bovine"
+  ],
+  "differs": "A brow torus or projecting orbital shelf frames the eye from above. It can be positioned independently over an existing orbit.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

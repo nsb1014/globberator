@@ -52,6 +52,11 @@
       "at_max": "90 degrees: the funnel curves up and its opening faces up and away."
     }
   },
+  "closest": [
+    "staggered_ascidian_siphon_pair",
+    "stalked_jet_nectophore"
+  ],
+  "differs": "A short muscular funnel beside the head aims the excurrent jet through its free end. A single outlet can be oriented independently.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

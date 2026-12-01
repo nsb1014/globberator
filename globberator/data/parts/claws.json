@@ -74,6 +74,11 @@
       "toe": [-0.0343, -0.0537, 0.0768]
     }
   },
+  "closest": [
+    "talons",
+    "tarsal_hook"
+  ],
+  "differs": "Four separate claws emerge from sheaths. Extension and hook controls change the exposed claws independently of the host foot silhouette.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {
@@ -82,7 +87,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:257 (claws)",
+  "source": "globberator/parts/research_manipulation.py:260 (claws)",
   "limits": [
     "The row is fixed at four claws; the count cannot be changed."
   ]

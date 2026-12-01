@@ -78,7 +78,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:611 (syndactyl_grooming_toes)",
+  "source": "globberator/parts/regional/vertebrates.py:616 (syndactyl_grooming_toes)",
   "limits": [
     "flex changes only the claw tips; the shared sleeve stays the same."
   ]

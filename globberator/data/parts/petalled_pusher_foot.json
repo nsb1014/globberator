@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1576 (petalled_pusher_foot)",
+  "source": "globberator/parts/regional/arthropods.py:1579 (petalled_pusher_foot)",
   "limits": [
     "tip barely shows in renders (moves the surface at most 4.1% of the part's size)."
   ]

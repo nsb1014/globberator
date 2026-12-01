@@ -20,14 +20,11 @@ COMPLEMENTARY = (
 RESERVED_IDS = set(LEGACY) | {part.id for part in RESEARCH + anatomy.PARTS + pilots.PARTS + head.CHARACTER_PARTS}
 REGIONAL = {}         # id -> part, for the expanded families in parts/regional
 PART_TRAITS = pilots.TRAITS.copy()
-REGION_OF = {}        # id -> region module name, for palette grouping
 for module in regional.MODULES:
-    region = module.__name__.rsplit(".", 1)[-1]
     for part in module.PARTS:
         if part.id in RESERVED_IDS or part.id in REGIONAL:
             raise ValueError(f"Duplicate part id {part.id}")
         REGIONAL[part.id] = part
-        REGION_OF[part.id] = region
     PART_TRAITS.update(module.TRAITS)
 
 # Closest other families and how each expanded family differs (read-only package data).
@@ -98,8 +95,8 @@ FUNCTION_BY_ID = {
                      "leg_bird", "paw_padded", "foot_grasping", "talons", "claws"), "support"),
     **dict.fromkeys(("fin_paired", "fin_median", "dolphin_dorsal", "flukes_cetacean", "tail_fin_heterocercal",
                      "foot_webbed_long", "siphon", "web_interbrachial", "bell_radial"), "swim"),
-    **dict.fromkeys(("wing_feathered", "wing_membrane_insect", "bat_flight_wing"), "fly"),
-    **dict.fromkeys(("elytron", "carapace", "shell", "plate", "stinger"), "protect"),
+    **dict.fromkeys(("wing_feathered", "wing_membrane_insect", "bat_flight_wing", "bat_tail_membrane"), "fly"),
+    **dict.fromkeys(("elytron", "carapace", "shell", "plate", "stinger", "tail_club"), "protect"),
     "gill_slits": "breathe", "muzzle": "bulk", "bulge": "bulk", "cheek": "bulk",
     "dolphin_gape": "feed", "head_bovine": "feed", "tail_segmented": "balance",
     "tail_flexible": "balance", "leg_jumping": "jump",
@@ -152,7 +149,7 @@ def metadata(part):
         construction = "metaball"
     elif part.id in DEFORMABLE_FAMILIES or part.preset and part.id not in RIGID_CHAINS:
         construction = "deformable"
-    result = {"host": host, "function": FUNCTION_BY_ID.get(part.id, FUNCTIONS.get(part.category, "display")),
+    result = {"host": host, "function": FUNCTION_BY_ID.get(part.id, FUNCTIONS.get(part.placement_group, "display")),
               "shape": SEARCH_ALIASES.get(part.id, part.id.replace("_", " ")), "construction": construction}
     if part.id in REGIONS:
         result["regions"] = REGIONS[part.id].copy()
@@ -168,13 +165,13 @@ def _filter_key(value, aliases):
     return aliases.get(key, key)
 
 
-def search(query="", limit=5, *, host=None, function=None, shape=None):
+def search(query="", limit=5, *, host=None, function=None, shape=None, category=None):
     """Rank active families and match each supplied filter against one family."""
     limit = min(5, max(0, limit))
     exact = BY_ID.get(query.strip().casefold()) if query.strip() else None
     common = {"a", "an", "the", "of", "for", "with"}
     terms = _search_terms(query) - common
-    if not limit or not (terms or host or function or shape):
+    if not limit or not (terms or host or function or shape or category):
         return []
     if exact is not None and exact not in PARTS:
         return []
@@ -183,6 +180,8 @@ def search(query="", limit=5, *, host=None, function=None, shape=None):
     shape_terms = _search_terms(shape) - common if shape else set()
     matches = []
     for part in (exact,) if exact else PARTS:
+        if category and part.category != category:
+            continue
         data = metadata(part)
         if host and data["host"] != host:
             continue
@@ -190,7 +189,7 @@ def search(query="", limit=5, *, host=None, function=None, shape=None):
             if function != "locomotion" or data["function"] not in {"support", "fly", "swim", "jump", "balance"}:
                 continue
         labels = _search_terms(part.id + " " + data["shape"])
-        context = _search_terms(" ".join((part.desc, part.category, part.attach, *part.tags)))
+        context = _search_terms(" ".join((part.desc, part.category, part.placement_group, part.attach, *part.tags)))
         if (exact or terms <= labels | context) and shape_terms <= labels | _search_terms(part.desc):
             score = 3 * len((terms | shape_terms) & labels) + len(terms & context)
             matches.append((score, part))
@@ -210,13 +209,8 @@ def get(pid):
 
 def by_category():
     out = {}
-    for p in RESEARCH:
-        out.setdefault(p.category, []).append(p.id)
-    out["complementary"] = list(COMPLEMENTARY)
-    out["anatomy"] = [p.id for p in anatomy.PARTS]
-    out["pilots"] = [p.id for p in pilots.PARTS]
-    for pid, region in REGION_OF.items():
-        out.setdefault(region, []).append(pid)
+    for part in PARTS:
+        out.setdefault(part.category, []).append(part.id)
     return out
 
 

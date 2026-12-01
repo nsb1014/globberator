@@ -142,6 +142,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "arm_hydrostatic",
+    "leg_plantigrade"
+  ],
+  "differs": "A shoulder, elbow hinge and wrist position a separately mounted hand. The upper arm and forearm provide two lever segments for reaching.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

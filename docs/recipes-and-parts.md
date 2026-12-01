@@ -79,7 +79,8 @@ In `motion`, each inner joint's `bend_deg` is the [min, max] angle in degrees be
 Find parts by plain language, then read the exact controls:
 
 ```sh
-python3 pf.py search "gill cover"            # also accepts --host, --function and --shape filters
+python3 pf.py search "gill cover"
+python3 pf.py search --category locomotion --function swim --host body
 python3 pf.py describe --part hinged_gill_cover
 ```
 

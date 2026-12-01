@@ -17,7 +17,7 @@
       "Retain the target anatomy and a usable proximal seat across the part controls."
     ]
   },
-  "category": "foot",
+  "category": "locomotion",
   "summary": "Small bat foot with five curled toes.",
   "search_terms": "bat hind foot toes",
   "function": "support",
@@ -45,6 +45,11 @@
       "at_max": "A heel about 1.5 times the default size, with longer toes."
     }
   },
+  "closest": [
+    "suspensory_hook_manus",
+    "talons"
+  ],
+  "differs": "Five close-set curled toes form a small hanging foot. All five hooks point around the support from the same end of the foot.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

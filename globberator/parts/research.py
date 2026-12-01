@@ -14,6 +14,14 @@ PREVIEW_ANGLES = {
     "tail_feather_fan": (140, 62), "tail_flexible": (80, 12), "siphon": (-65, 25),
     "web_interbrachial": (17, 58), "bell_radial": (20, 28), "suckers": (40, 62),
     "gill_slits": (76, 14), "stinger": (88, 12), "tail_segmented": (80, 18),
+    "asymmetric_shell_holdfast": (155, -25), "hindfoot_excavation_spade": (20, -65),
+    "paired_labellar_sponge": (10, -65), "bifid_proboscis_gutter": (8, 60),
+    "shell_seated_foreflipper": (18, 55), "dolphin_dorsal": (90, 6),
+    "suspended_thermal_pit": (10, 4), "radial_acoustic_face_disc": (12, 9),
+    "ventral_pouch_opening": (20, -65), "ventral_brooding_drape": (155, -12),
+    "lateral_headfoil_sensor_seats": (15, 56), "rigid_eyestalk_antenna_crown": (65, 12),
+    "interdigitating_sieve_teeth": (65, -4), "wing_bat": (90, 4),
+    "seahorse_coronet": (135, 16), "sea_spider_ovigers": (78, 10),
 }
 
 

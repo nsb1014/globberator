@@ -84,7 +84,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:407 (bill_edge_filter)",
+  "source": "globberator/parts/regional/heads.py:418 (bill_edge_filter)",
   "limits": [
     "The two sides are separate left and right sets with a gap between them, not one closed bill.",
     "lamellae changes are visible mainly as tooth spacing on the rims."

@@ -68,6 +68,11 @@
       "at_max": "A long, slim rod that reaches far forward and tapers to a rounded tip."
     }
   },
+  "closest": [
+    "projectile_tongue_skeleton",
+    "paired_nectar_trapping_tongue"
+  ],
+  "differs": "A soft oral appendage projects from the jaw and can end in a sticky pad or a fork. Its distal outline distinguishes the capture and flicking forms.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

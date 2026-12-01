@@ -83,7 +83,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:473 (crossed_bill_tips)",
+  "source": "globberator/parts/regional/heads.py:484 (crossed_bill_tips)",
   "limits": [
     "Crossing changes the tip position only slightly across its range.",
     "Gape at 0 and 3 degrees looks nearly the same."

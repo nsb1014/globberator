@@ -1,7 +1,7 @@
 {
   "id": "paw_digitigrade",
   "purpose": "Four-toed padded paw with an optional medial dewclaw. Mount at the distal foot socket.",
-  "category": "foot",
+  "category": "locomotion",
   "summary": "Four-toed padded paw with an optional medial dewclaw.",
   "search_terms": "paw digitigrade",
   "function": "support",

@@ -162,6 +162,11 @@
       "angle": -26.0
     }
   ],
+  "closest": [
+    "hand_pincer",
+    "pincer_crescent"
+  ],
+  "differs": "The full jointed arm reaches from a body root to a chela. Its proximal walking-limb segments position the claw away from the trunk.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

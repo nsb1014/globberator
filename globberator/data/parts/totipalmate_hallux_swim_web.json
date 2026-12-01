@@ -66,8 +66,8 @@
   },
   "closest": [
     "foot_webbed_long",
-    "leg_bird",
-    "foot_grasping"
+    "individually_lobate_swim_toes",
+    "foot_anuran"
   ],
   "differs": "A rear or medial hallux joins the web extending to all three forward digits, giving the paddle a membrane anchored on both sides of the foot base. A fourth forward-fanned toe leaves out that connection.",
   "fit": {

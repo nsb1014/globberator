@@ -3,14 +3,14 @@
   "purpose": "A hard curved spade on the inner hind heel for digging backward. Pick it over claws, foot_hoof or paw_padded when one blade should sit on the heel and leave the toes free.",
   "spec_card": {
     "reference_anatomy": "reptile medial hind heel: one hard recurved excavation spade with toes left free",
-    "measurement_basis": "The catalog identifies Eastern spadefoot (Scaphiopus holbrookii) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Eastern spadefoot (Scaphiopus holbrookii) as an anatomical exemplar. Phase D measurements use finished mesh surfaces in part-local library units. The fixture dimensions describe a neutral fit study. Species-specific landmark tolerances remain unmeasured.",
     "rest_pose": {
-      "front": "The default renders show a single broad curved blade with a beveled edge. The separate part leaves its relationship to the heel and forward toes unverified."
+      "front": "The blade extends beyond the medial heel and behind the three forward toes on the neutral hindfoot."
     },
     "control_invariants": [
-      "Mount on a neutral hindfoot. Measure the medial heel overlap and minimum clearance to the forward digits at default and bevel limits."
+      "The heel intersects the blade at both bevel limits. The edge remains below the heel sole and clears all three forward toes."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The excavation edge is rigid. Soil resistance and backward digging motion were outside the static fit test."
   },
   "category": "locomotion",
   "summary": "Recurved medial metatarsal spade for backward excavation.",
@@ -65,6 +65,6 @@
   },
   "source": "globberator/parts/regional/reptiles.py:212 (hindfoot_excavation_spade)",
   "limits": [
-    "bevel changes the blade depth only slightly in the three-quarter views."
+    "The excavation edge is rigid. Soil resistance and backward digging motion were outside the static fit test."
   ]
 }

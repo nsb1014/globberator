@@ -3,14 +3,14 @@
   "purpose": "A feeding crown of two unequal fan-shaped lobes of curved, pinnulated filaments on a worm body. Use it when the crown should be two separate fans, not a ring around the mouth as in tentacle_fringe.",
   "spec_card": {
     "reference_anatomy": "two unequal fan-shaped lobes of pinnulated radioles",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "Finished central root positions place 17 radioles across 163.8 degrees at radius 0.035, and 29 across 464.4 degrees from radius 0.048 to 0.024.",
     "rest_pose": {
-      "top": "Front and side show a fan of fine branching filaments. Top shows an opening but the split and size difference between the two radiolar lobes remain unclear."
+      "axial": "The long insertion row curls past a complete turn beside a short open row. Pinnules obscure the roots when viewed through the complete crown."
     },
     "control_invariants": [
-      "Capture a close view along the crown axis. Trace both insertion rows and measure their radii and angular coverage."
+      "Spread changes distal reach while both insertion rows preserve their radii and angular coverage."
     ],
-    "modeling_limits": "In the default renders the two unequal lobes read as one splayed fan. The filaments are very thin; at the smallest size they are hard to make out."
+    "modeling_limits": "Thin pinnules overlap in axial projection. Tube retraction and species-level likeness are unverified."
   },
   "category": "feeding",
   "summary": "Paired fan-worm lobes with pinnulated and spirally arranged radioles.",
@@ -48,7 +48,7 @@
   "closest": [
     "tentacle_fringe"
   ],
-  "differs": "Feather-like filaments form a branching ring around the anterior end of a worm and retract into a cylindrical tube.",
+  "differs": "A short insertion arc and a longer spiral support two unequal fans of pinnulated radioles.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -64,7 +64,6 @@
   },
   "source": "globberator/parts/regional/invertebrates.py:497 (sabellid_radiolar_crown)",
   "limits": [
-    "In the default renders the two unequal lobes read as one splayed fan.",
-    "The filaments are very thin; at the smallest size they are hard to make out."
+    "Thin pinnules overlap in axial projection. Tube retraction and species-level likeness are unverified."
   ]
 }

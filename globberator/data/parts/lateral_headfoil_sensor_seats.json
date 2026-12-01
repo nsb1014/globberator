@@ -5,12 +5,12 @@
     "reference_anatomy": "continuous lateral headfoil crossbar",
     "measurement_basis": "The catalog identifies Scalloped hammerhead (Sphyrna lewini) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
     "rest_pose": {
-      "top": "Top shows a flattened crossbar with rounded ends and a shallow central notch. The exact sensor seating surfaces are difficult to identify at the ends."
+      "top": "Exposed eyes terminate the transverse headfoil. The paired nare seats lie medial to the eyes along the leading margin."
     },
     "control_invariants": [
-      "Mount matching eyes and nostrils on a neutral headfoil. Measure end-seat spacing and inspect clearance to the leading margin."
+      "At reduced and default spread, both eyes project laterally beyond the skin. The fitted slit nostrils remain on opposite leading margins, medial to the eyes."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The nare seats are shallow edge indentations. Fit nostril_slit for an external groove and lip. The internal passages and sensory performance are unmodeled."
   },
   "category": "sensory",
   "summary": "Continuous flattened cranial crossbar with lateral eye seats.",
@@ -72,8 +72,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:586 (lateral_headfoil_sensor_seats)",
+  "source": "globberator/parts/regional/heads.py:597 (lateral_headfoil_sensor_seats)",
   "limits": [
-    "The eye seats at the ends are small bumps and are hard to read at these sizes."
+    "The nare seats are shallow edge indentations. Fit nostril_slit for an external groove and lip. The internal passages and sensory performance are unmodeled."
   ]
 }

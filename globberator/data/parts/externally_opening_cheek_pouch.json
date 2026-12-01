@@ -71,7 +71,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1170 (externally_opening_cheek_pouch)",
+  "source": "globberator/parts/regional/heads.py:1188 (externally_opening_cheek_pouch)",
   "limits": [
     "The evert control changes only the far end of the pocket; the opening stays the same."
   ]

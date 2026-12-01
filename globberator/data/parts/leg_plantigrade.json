@@ -188,6 +188,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "leg_digitigrade",
+    "leg_sprawling"
+  ],
+  "differs": "A mostly upright thigh and shin put the ankle low enough for a heel-bearing foot. Its knee flexes fore and aft under the hip.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

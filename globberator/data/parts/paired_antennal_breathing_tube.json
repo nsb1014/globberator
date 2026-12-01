@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1786 (paired_antennal_breathing_tube)",
+  "source": "globberator/parts/regional/arthropods.py:1789 (paired_antennal_breathing_tube)",
   "limits": [
     "At separate 1.0 the two antennae spread wide to each side, well past the width of the head."
   ]

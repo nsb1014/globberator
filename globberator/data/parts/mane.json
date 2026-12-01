@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "The clumps read as solid lobes with pointed tips, not as soft hair. At minimum spread the clumps press together into one compact block."
   },
-  "category": "detail",
+  "category": "aesthetics",
   "summary": "Shaggy mane of soft clumps over the neck or head (lions, minotaurs, horses).",
   "search_terms": "neck mane neck fur",
   "function": "display",
@@ -52,6 +52,11 @@
       "at_max": "The clumps splay apart, with the outer ones turned outward."
     }
   },
+  "closest": [
+    "tail_tuft",
+    "frill"
+  ],
+  "differs": "A field of soft overlapping locks covers the neck or head over a broad seat. Its strands form a shaggy perimeter.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

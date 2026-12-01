@@ -71,7 +71,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1194 (paired_nectar_trapping_tongue)",
+  "source": "globberator/parts/regional/heads.py:1212 (paired_nectar_trapping_tongue)",
   "limits": [
     "tip_open changes only the fringed tips; the grooves and fork stay the same."
   ]

@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1753 (rolling_overlap_tergite_row)",
+  "source": "globberator/parts/regional/arthropods.py:1756 (rolling_overlap_tergite_row)",
   "limits": [
     "At curl 1 the arches wrap almost into a closed ring, so the separate plates are hard to read."
   ]

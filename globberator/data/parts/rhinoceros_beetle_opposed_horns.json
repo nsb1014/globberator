@@ -74,7 +74,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:221 (rhinoceros_beetle_opposed_horns)",
+  "source": "globberator/parts/regional/heads.py:232 (rhinoceros_beetle_opposed_horns)",
   "limits": [
     "Reach changes the horn length only modestly.",
     "In the front view the horn pair looks almost the same at every reach value."

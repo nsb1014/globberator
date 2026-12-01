@@ -5,12 +5,12 @@
     "reference_anatomy": "springtail-like ventral furcula: paired abdominal lever folded into a ventral catch",
     "measurement_basis": "The catalog identifies Globular springtail (Dicyrtomina ornata) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
     "rest_pose": {
-      "front": "Top shows separated tapered fork arms and side shows the arm passing alongside a block. The views do not establish whether the fork seats in the ventral catch."
+      "side": "The basal lever lies below the abdomen at rest. Two medial shoulders engage the stationary ventral catch. The lever and prongs swing behind the catch at full release."
     },
     "control_invariants": [
       "Mount to a neutral abdominal underside at release 0 and 1. Measure catch overlap in the closed pose and free travel past it in the open pose."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The catch uses solid overlap to depict engagement. This static control omits elasticity, latch force and substrate impulse."
   },
   "category": "locomotion",
   "summary": "A paired abdominal springfork swings from a fixed underside catch.",
@@ -40,9 +40,9 @@
       "min": 0.0,
       "max": 1.0,
       "default": 0.0,
-      "changes": "Swings the forks from their folded rest position backward and apart from the root.",
-      "at_min": "The forks lie folded together under the root, angled back close to the underside.",
-      "at_max": "The forks swing back and apart into a wide V, with the root block displaced to one side."
+      "changes": "Swings the basal lever, paired prongs and shoulders together around the underside hinge.",
+      "at_min": "The proximal shoulders overlap the catch under the abdomen.",
+      "at_max": "The two prongs point rearward and the stationary catch sits clear of the moving assembly."
     }
   },
   "closest": [
@@ -64,8 +64,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1430 (latched_ventral_springfork)",
+  "source": "globberator/parts/regional/arthropods.py:1433 (latched_ventral_springfork)",
   "limits": [
-    "At release 1 the lever parts look separated: a small block sits apart from the root, and the arms spread wide with a visible gap."
+    "The catch remains attached to the host. The moving fork clears it after the initial release."
   ]
 }

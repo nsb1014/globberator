@@ -140,8 +140,9 @@
     }
   ],
   "closest": [
-    "fin_median",
-    "tail_fin_heterocercal"
+    "segmented_spinelet_dorsal",
+    "crest_dorsal",
+    "paired_to_single_caudal_scute_crest"
   ],
   "differs": "Short repeatable, independently rooted fins form dorsal and ventral rows separated by exposed skin. A common placement and angle rig must preserve the gaps and diminishing footprint.",
   "fit": {

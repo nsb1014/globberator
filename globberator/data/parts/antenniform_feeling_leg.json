@@ -63,7 +63,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1610 (antenniform_feeling_leg)",
+  "source": "globberator/parts/regional/arthropods.py:1613 (antenniform_feeling_leg)",
   "limits": [
     "At size 0.5 the chain is very small and thin in the render.",
     "Sweep changes the leg's angle and chain bend mostly out of the front view; front-view reach barely changes."

@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1469 (folding_rostral_sheath)",
+  "source": "globberator/parts/regional/arthropods.py:1472 (folding_rostral_sheath)",
   "limits": [
     "Default bend is 0, so the sheath starts with its segments straight."
   ]

@@ -1,16 +1,39 @@
 {
   "id": "seahorse_coronet",
-  "purpose": "A compact, rounded bony head column with a blunt crown on top. Pick it for a short head knob or crown on the skull. Use crest_dorsal when the top is a long ridge running along the back.",
+  "purpose": "A compact bony column with a blunt, ridged crown for the top of the skull. Its broad seat tapers into a short flared crest.",
   "spec_card": {
-    "reference_anatomy": "compact cranial column ending in blunt crown",
-    "measurement_basis": "Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "reference_anatomy": "Dwarf seahorse (Hippocampus zosterae), blunt cranial coronet.",
+    "measurement_basis": "One CC0 skeleton photograph, 494 × 720 pixels. Estimated projected crown height 50 px, seat chord 69 px and head length 289 px. The absolute design bands allow for ambiguous roof contacts, obliquity and a simplified neutral head.",
     "rest_pose": {
-      "front": "The mesh shows a smooth blunt column above a rounded base. Its size and angle relative to an actual skull roof remain unresolved."
+      "front": "The broad seat tapers into a short column. A dorsal oblique view shows the slightly flared, undulating rim around a shallow crown depression."
     },
     "control_invariants": [
-      "Choose a species exemplar and measure crown height and fore–aft seat length relative to head length. Compare those landmarks on a neutral head."
+      "At default height the crown rises about 0.17 head lengths above a neutral skull roof. Changing height preserves the broad seat."
     ],
-    "modeling_limits": "Lean changes the column's angle mainly in the three-quarter view; the front view changes very little."
+    "modeling_limits": "The reference is an oblique view of a single skeleton with indeterminate life stage. Surface detail and variation across specimens are unmeasured.",
+    "reference_sources": [
+      {
+        "title": "Dadriaen, dwarf seahorse skeleton, 2016 (CC0)",
+        "url": "https://commons.wikimedia.org/wiki/File:Hippocampus_zosterae_skeleton.jpg",
+        "measurements": [
+          "Oblique side-view crown height perpendicular to the roof chord, projected roof chord, projected snout-tip to rear-skull length."
+        ]
+      }
+    ],
+    "proportions": [
+      {
+        "measure": "Exposed crown height divided by head length",
+        "landmarks": "Crown tip to local dorsal roof line, normal to the roof; snout tip to rear skull in side view.",
+        "target": 0.17,
+        "tolerance": 0.04
+      },
+      {
+        "measure": "Fore–aft coronet seat chord divided by head length",
+        "landmarks": "Distance between visible contacts with the roof, divided by the same projected head length.",
+        "target": 0.24,
+        "tolerance": 0.05
+      }
+    ]
   },
   "category": "aesthetics",
   "summary": "Compact median cranial column with a blunt dwarf-seahorse crown.",
@@ -48,9 +71,9 @@
       "min": -0.15,
       "max": 0.24,
       "default": 0.03,
-      "changes": "Shifts the upper column and crown sideways by a small amount.",
-      "at_min": "Upper column leans slightly to one side in the three-quarter view.",
-      "at_max": "Upper column leans slightly the other way in the three-quarter view. The front view barely changes."
+      "changes": "Tilts the crown fore–aft around its broad seat.",
+      "at_min": "The upper column stands more upright in side view.",
+      "at_max": "The upper column inclines farther toward the rear."
     }
   },
   "closest": [
@@ -72,6 +95,6 @@
   },
   "source": "globberator/parts/regional/heads.py:27 (seahorse_coronet)",
   "limits": [
-    "Lean changes the column's angle mainly in the three-quarter view; the front view changes very little."
+    "The reference is an oblique view of a single skeleton with indeterminate life stage. Surface detail and variation across specimens are unmeasured."
   ]
 }

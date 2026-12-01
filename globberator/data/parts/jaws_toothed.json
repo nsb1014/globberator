@@ -83,6 +83,11 @@
       "angle": 32.0
     }
   ],
+  "closest": [
+    "beak_hooked",
+    "mandibles"
+  ],
+  "differs": "An upper arcade and a hinged lower arcade face each other vertically across a tooth-lined gape. Tooth variants support slicing or large canines.",
   "regions": {
     "base": "deformable",
     "teeth": "rigid"

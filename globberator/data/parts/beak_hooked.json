@@ -83,6 +83,11 @@
       "angle": 23.0
     }
   ],
+  "closest": [
+    "jaws_toothed",
+    "distal_bill_flexure"
+  ],
+  "differs": "A sharp downturned upper bill overlaps the lower bill and tears with its keratin edge. The cere sits at the base.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

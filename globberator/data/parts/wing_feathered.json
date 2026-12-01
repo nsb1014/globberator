@@ -156,6 +156,11 @@
       "water": "stowed"
     }
   },
+  "closest": [
+    "bat_flight_wing",
+    "tail_feather_fan"
+  ],
+  "differs": "A shoulder, elbow and wrist carry overlapping flight feathers and slotted primaries. The wing folds along the body.",
   "regions": {
     "base": "deformable",
     "accent": "rigid",

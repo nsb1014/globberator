@@ -1,18 +1,18 @@
 {
   "id": "wing_bat",
-  "purpose": "A bat-style membrane wing on a single arm, with finger struts running out to a thin membrane. Use it for a membrane wing with visible spars; the scallop option gives a raised, scalloped profile.",
+  "purpose": "Use this surface-mounted bat-style wing for a fixed silhouette or whole-wing flap. Its spar-supported membrane has adjustable span, chord, fold and scallop. Use bat_flight_wing for a skinned forelimb and articulated fingers.",
   "spec_card": {
     "reference_anatomy": "bat-style arm-and-finger-strut membrane wing",
     "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
     "rest_pose": {
-      "top": "The membrane and finger supports read in the default views. This surface component could overlap the bat flight limb as a library choice, but the limb has a joint chain and the surface mount serves a different interface."
+      "oblique": "The single surface-mounted wing exits the flank as a spar-supported membrane. On the same lateral thorax seat the articulated bat_flight_wing has an elbow, wrist and free thumb."
     },
     "control_invariants": [
       "Compare fit on the same neutral thorax and document whether the surface part has a distinct static role alongside bat_flight_wing."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The surface family uses its own span, chord, fold and scallop controls. Select bat_flight_wing when jointed shoulder, elbow, wrist or finger posing is required."
   },
-  "category": "wing",
+  "category": "locomotion",
   "summary": "Membrane wing with finger struts and an optional raised, scalloped profile.",
   "search_terms": "wing bat",
   "function": "fly",
@@ -73,6 +73,11 @@
       "water": "stowed"
     }
   },
+  "closest": [
+    "bat_flight_wing",
+    "wing_membrane_insect"
+  ],
+  "differs": "A surface-mounted membrane and struts provide a wing outline at a chosen skin site. Span, chord, fold and scalloping can be set without a shoulder-to-wrist limb chain.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

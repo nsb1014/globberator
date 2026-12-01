@@ -1,7 +1,7 @@
 {
   "id": "foot_plantigrade",
   "purpose": "Arched bare foot with a heel pad and five separate toes. Mount at the distal foot socket.",
-  "category": "foot",
+  "category": "locomotion",
   "summary": "Arched bare foot with a heel pad and five separate toes.",
   "search_terms": "foot plantigrade",
   "function": "support",

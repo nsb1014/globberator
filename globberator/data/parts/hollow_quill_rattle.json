@@ -63,7 +63,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1164 (hollow_quill_rattle)",
+  "source": "globberator/parts/regional/vertebrates.py:1169 (hollow_quill_rattle)",
   "limits": [
     "At spread minimum the quills are almost hidden against the body in the front view."
   ]

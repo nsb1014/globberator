@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:844 (ventral_protrusible_suction_mouth)",
+  "source": "globberator/parts/regional/heads.py:862 (ventral_protrusible_suction_mouth)",
   "limits": [
     "Reach between 0.82 and 1.0 looks nearly the same.",
     "At reach 0 the collar folds into a flat brim that hangs out below the mouth.",

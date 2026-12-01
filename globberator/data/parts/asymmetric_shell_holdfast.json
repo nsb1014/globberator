@@ -3,14 +3,14 @@
   "purpose": "A terminal abdomen with two unequal uropods that hook into a shell or similar cavity. Pick it over tail_segmented or crustacean_tail_fan when the tail must anchor rather than swim or bend freely.",
   "spec_card": {
     "reference_anatomy": "Curled terminal abdomen with two unequal rasp-bearing uropods that hook into a shell cavity for anchoring.",
-    "measurement_basis": "The catalog identifies Common hermit crab (Pagurus bernhardus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "The catalog identifies Common hermit crab (Pagurus bernhardus) as an anatomical exemplar. Phase D measurements use finished mesh surfaces in part-local library units. The fixture dimensions describe a neutral fit study. Species-specific landmark tolerances remain unmeasured.",
     "rest_pose": {
-      "side": "The top and side show two differently shaped distal lobes and a curved terminal abdomen. The contact rasp and enclosed seat remain unclear at this scale."
+      "side": "Unequal terminal uropods carry 24 rasp teeth on each outer branch and 12 on each inner branch. Their undersides face the shell wall."
     },
     "control_invariants": [
-      "Place in a neutral shell cavity, measure each lobe's width and contact patch, and inspect rasp clearance at both curl limits."
+      "At both curl limits, each rasp root enters its own lobe and its tip projects beyond the surface. The inner branches on both sides engage the test cavity."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "In the standard cavity the inner branches carry the load. The outer branches have clearance. Contact areas come from a rigid proxy and assume a compliant seat."
   },
   "category": "manipulation",
   "summary": "Unequal rasp-bearing uropods seat at the curled end of a hermit crab abdomen.",
@@ -64,9 +64,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1859 (asymmetric_shell_holdfast)",
+  "source": "globberator/parts/regional/arthropods.py:1862 (asymmetric_shell_holdfast)",
   "limits": [
-    "The unequal uropods and rasp surfaces are hard to read at render scale; the two lobes look similar.",
-    "curl changes only the terminal uropod, and the change is small."
+    "In the standard cavity the inner branches carry the load. The outer branches have clearance. Contact areas come from a rigid proxy and assume a compliant seat."
   ]
 }

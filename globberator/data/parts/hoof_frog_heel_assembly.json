@@ -66,7 +66,7 @@
   },
   "closest": [
     "foot_hoof",
-    "paw_padded"
+    "splayed_two_toe_sole"
   ],
   "differs": "An inset V-shaped frog divides paired grooves and joins the rear heel buttresses inside the hollow sole. A rounded hoof or split count cannot encode an internal heel-to-sole support interface.",
   "fit": {
@@ -77,7 +77,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:484 (hoof_frog_heel_assembly)",
+  "source": "globberator/parts/regional/vertebrates.py:489 (hoof_frog_heel_assembly)",
   "limits": [
     "The frog, heel buttresses and sole cup are on the underside; view them from below."
   ]

@@ -1,7 +1,7 @@
 {
   "id": "tarsal_hook",
   "purpose": "Terminal curved hook on an articulated tarsus. Mount at the distal foot socket.",
-  "category": "foot",
+  "category": "locomotion",
   "summary": "Terminal curved hook on an articulated tarsus.",
   "search_terms": "tarsal hook",
   "function": "support",

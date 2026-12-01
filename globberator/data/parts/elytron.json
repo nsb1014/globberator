@@ -68,6 +68,11 @@
       "at_max": "A low, flat cover tilted sideways, with its outer edge lower than the crown."
     }
   },
+  "closest": [
+    "carapace",
+    "stiff_to_membranous_forewing"
+  ],
+  "differs": "Each domed cover meets its mate at a straight midline seam and hinges outward to uncover the flight wings.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

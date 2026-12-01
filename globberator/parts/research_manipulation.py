@@ -155,10 +155,10 @@ def _hydrostatic_preset(p):
 
 
 def _cup(g, base, normal, r, sides):
-    """Seven rings create a convex foot, a rounded lip, and a recessed bowl."""
+    """Build a convex foot, a raised lip, and a recessed bowl."""
     across = normal.cross(FORWARD).normalized()
     along = across.cross(normal).normalized()
-    profile = ((.47, 0), (.72, .15), (.99, .49), (1, .71), (.73, .74), (.54, .42), (.23, .27))
+    profile = ((.47, 0), (.99, .49), (1, .71), (.73, .74), (.23, .27))
     verts = [
         base + normal * (r * height) + (across * math.cos(a) + along * math.sin(a)) * (r * radius)
         for radius, height in profile
@@ -199,16 +199,19 @@ def suckers(g, p):
     _loft(g, s, [c for c, _, _, _, _ in sections], [(w, h) for _, _, _, w, h in sections],
           sides=24, density=3)
     g.slot("accent")
+    # Five rings cost ten triangles per side. Reserve 18k triangles for cups
+    # across the count range, leaving the remaining budget for the supporting arm.
+    cup_sides = min(12, 1800 // count)
     for i in range(count):
         t = (i + 1) / (count + 1)
         # Large proximal cups occupy longer intervals; distal rows converge at the tip.
         u = 1.0 - (1 - t) ** 1.34
         center, across, normal, width, depth = _sucker_section(u, width_scale)
         fraction = 0 if rows == 1 else (.51 if i % 2 else -.51)
-        radius = min(width * (.92 if rows == 1 else .53), .54 * rows / count * .72 * (1 - .64 * t))
+        radius = min(width * (.87 if rows == 1 else .50), .54 * rows / count * .65 * (1 - .64 * t))
         lift = depth * math.sqrt(1.0 - fraction ** 2) - radius * .12
         base = center + across * (fraction * width) + normal * lift
-        _cup(g, base * s, normal, radius * s, 12)
+        _cup(g, base * s, normal, radius * s, cup_sides)
 
 
 def _hook(g, s, start, direction, length, radius, curve, drop=0):

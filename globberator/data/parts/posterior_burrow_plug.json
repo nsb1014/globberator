@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1135 (posterior_burrow_plug)",
+  "source": "globberator/parts/regional/vertebrates.py:1140 (posterior_burrow_plug)",
   "limits": [
     "Tuck changes the underside only subtly; the outline from the front barely changes."
   ]

@@ -79,6 +79,11 @@
       "toe": [-0.0192, -0.075, 0.2047]
     }
   },
+  "closest": [
+    "hand_basic",
+    "foot_plantigrade"
+  ],
+  "differs": "An opposable hallux reaches across the other toes for a pedal grip. The foot retains a long plantar surface and a distinct heel.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

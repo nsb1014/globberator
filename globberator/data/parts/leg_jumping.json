@@ -147,6 +147,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "leg_sprawling",
+    "leg_bird"
+  ],
+  "differs": "A long folded thigh, shank and ankle form a compact Z that opens to extend the hindlimb for a jump.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

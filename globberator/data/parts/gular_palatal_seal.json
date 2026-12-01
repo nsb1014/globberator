@@ -84,7 +84,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:983 (gular_palatal_seal)",
+  "source": "globberator/parts/regional/heads.py:1001 (gular_palatal_seal)",
   "limits": [
     "The part is two smooth crescent shapes; the render shows no palate or tongue around them.",
     "At the minimum opening the folds meet, so the throat gap is closed in the renders."

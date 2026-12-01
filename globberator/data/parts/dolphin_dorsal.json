@@ -3,14 +3,14 @@
   "purpose": "Tall, hooked dorsal fin for the back of a dolphin-like swimmer. Use it for one fin with a wide base and a curved, pointed tip.",
   "spec_card": {
     "reference_anatomy": "Dolphin/cetacean falcate dorsal fin: one tall hooked fin with a wide body-root base.",
-    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "measurement_basis": "Phase D measurements use finished mesh surfaces in part-local library units. The fixture dimensions describe a neutral fit study. Species-specific landmark tolerances remain unmeasured.",
     "rest_pose": {
-      "side": "The broad-rooted swept profile overlaps the generic median fin in 86.8% of the union of their separately cropped and normalized side silhouettes. Physical proportions, root seating and role differences remain unresolved."
+      "side": "The default dorsal fin has a broad chord and a deeply seated base beneath a pointed, rearward-curved tip."
     },
     "control_invariants": [
-      "Compare unscaled root length, height, thickness and mount clearance on one neutral body. Sweep each part's controls before deciding whether one part can cover both roles."
+      "Size changes chord, root depth, thickness and exposed height proportionally. The central root remains embedded at both size limits on the comparison body."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The falcate outline is fixed. Its broad, deeply seated base needs a host with enough depth."
   },
   "category": "locomotion",
   "summary": "Falcate bottlenose dorsal fin with a wide base.",
@@ -37,6 +37,10 @@
       "at_max": "A large fin, well above the default size, with a long hooked tip."
     }
   },
+  "closest": [
+    "fin_median"
+  ],
+  "differs": "A broad, deeply seated base leads to a falcate tip above a concave trailing edge. Its long root chord remains broad relative to fin height.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -51,5 +55,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/pilots.py:45 (dolphin_dorsal)",
-  "limits": []
+  "limits": [
+    "The falcate outline is fixed. Its broad, deeply seated base needs a host with enough depth."
+  ]
 }

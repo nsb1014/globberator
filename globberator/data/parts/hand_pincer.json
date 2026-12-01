@@ -17,7 +17,7 @@
       "Retain the target anatomy and a usable proximal seat across the part controls."
     ]
   },
-  "category": "hand",
+  "category": "manipulation",
   "summary": "Crab / scorpion pincer with a hinged finger.",
   "search_terms": "hand pincer",
   "function": "grasp",
@@ -66,6 +66,11 @@
       "angle": -30.0
     }
   ],
+  "closest": [
+    "pincer_crescent",
+    "pincer_limb"
+  ],
+  "differs": "Two tapered prongs close from a compact palm on a hand socket. Their smooth inner margins and pointed ends give a narrow pinch.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

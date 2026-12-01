@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:659 (nasal_tactile_rosette)",
+  "source": "globberator/parts/regional/heads.py:670 (nasal_tactile_rosette)",
   "limits": [
     "contact changes the ray bend only modestly; in the front view the ray shapes barely change."
   ]

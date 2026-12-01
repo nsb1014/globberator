@@ -3,14 +3,14 @@
   "purpose": "A pair of broad, flat, opposing dental plates with radiating ridges, meeting across a crushing face. Use it for grinding or crushing plates in a mouth. Use jaws_toothed or echinoid_oral_teeth for pointed teeth.",
   "spec_card": {
     "reference_anatomy": "opposing ridged mineralized tooth plates",
-    "measurement_basis": "The catalog identifies Australian lungfish (Neoceratodus forsteri) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "Across a radius of 0.020 the finished crests are 0.00647 apart along the arc. Vertical clearance at minimum opening is 0.000612 in the neutral jaw mount.",
     "rest_pose": {
-      "front": "Front and side distinguish two facing plates. The available projections leave the radiating ridges across the contact faces unresolved."
+      "contact faces": "Six ridges diverge from a medial base on each facing plate, with valleys open toward the margins."
     },
     "control_invariants": [
-      "Inspect both opposing faces in a close oblique view and measure ridge pitch and clearance at closure on a neutral jaw fixture."
+      "At minimum opening all ridges meet their own plate and the opposing surfaces approach without collision."
     ],
-    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check."
+    "modeling_limits": "The opening control separates the paired plates. Adult interlocking under load and wear require specimen evidence."
   },
   "category": "feeding",
   "summary": "Two dense dental plates with radiating ridges and free grooves.",
@@ -63,6 +63,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1564 (radial_crushing_tooth_plates)",
-  "limits": []
+  "source": "globberator/parts/regional/heads.py:1586 (radial_crushing_tooth_plates)",
+  "limits": [
+    "The opening control separates the paired plates. Adult interlocking under load and wear require specimen evidence."
+  ]
 }

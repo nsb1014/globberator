@@ -59,6 +59,11 @@
       "at_max": "The eye sits low and compact against the head; the stalk is almost hidden."
     }
   },
+  "closest": [
+    "eye_camera",
+    "rigid_eyestalk_antenna_crown"
+  ],
+  "differs": "A globe sits at the distal end of a movable stalk and can lower towards its socket. The stalk supplies clearance above the head.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

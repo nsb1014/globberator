@@ -70,7 +70,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:46 (seahorse_suction_snout)",
+  "source": "globberator/parts/regional/heads.py:57 (seahorse_suction_snout)",
   "limits": [
     "Length changes the tube mainly in the three-quarter view; the front view changes little."
   ]

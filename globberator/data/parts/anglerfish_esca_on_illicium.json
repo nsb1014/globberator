@@ -74,7 +74,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:197 (anglerfish_esca_on_illicium)",
+  "source": "globberator/parts/regional/heads.py:208 (anglerfish_esca_on_illicium)",
   "limits": [
     "The bait lobes are thin, so they read as flat paddles from the front.",
     "At size 0.6 the lure is small and its bait loses detail."

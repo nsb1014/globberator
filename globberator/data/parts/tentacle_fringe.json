@@ -60,6 +60,11 @@
       "at_max": "Dense curtain with strands close together."
     }
   },
+  "closest": [
+    "oral_arms",
+    "sabellid_radiolar_crown"
+  ],
+  "differs": "Many fine simple tentacles originate around the perimeter of a bell, forming a marginal skirt around the central oral structures.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -73,7 +78,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:422 (tentacle_fringe)",
+  "source": "globberator/parts/research_feeding.py:433 (tentacle_fringe)",
   "limits": [
     "The count control changes strand density only; the outline of the ring does not change."
   ]

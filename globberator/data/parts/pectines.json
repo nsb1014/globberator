@@ -61,6 +61,11 @@
       "at_max": "Stalk tilts down and the teeth hang steeply below it."
     }
   },
+  "closest": [
+    "bipectinate_sensory_antenna",
+    "antenna_segmented"
+  ],
+  "differs": "A ground-facing comb beneath the body carries a single row of backward-pointing teeth for substrate sensing.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

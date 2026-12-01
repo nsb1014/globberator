@@ -60,6 +60,12 @@
       "at_max": "Tail-end spines shrink fast, so the crest tapers to a point."
     }
   },
+  "closest": [
+    "segmented_spinelet_dorsal",
+    "serial_caudal_finlets",
+    "paired_to_single_caudal_scute_crest"
+  ],
+  "differs": "A single raised rail carries a count-adjustable row of pointed scales. Falloff controls the change in blade height along the rail.",
   "regions": {
     "base": "deformable",
     "detail": "rigid"

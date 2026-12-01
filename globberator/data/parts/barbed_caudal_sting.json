@@ -55,7 +55,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/aquatic.py:1765 (barbed_caudal_sting)",
+  "source": "globberator/parts/regional/aquatic.py:1769 (barbed_caudal_sting)",
   "limits": [
     "Seen from the front it is only a small round seat, so check the side view for the blade.",
     "Only one control, so its shape cannot be changed beyond overall size."

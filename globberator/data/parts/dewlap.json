@@ -60,6 +60,11 @@
       "at_max": "The lower edge hangs lower, with the wrinkles smoothed out."
     }
   },
+  "closest": [
+    "vocal_sac",
+    "ventral_brooding_drape"
+  ],
+  "differs": "A thin display fold hangs below the throat. It extends as a flap with a free lower edge.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

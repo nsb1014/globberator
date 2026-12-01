@@ -68,6 +68,11 @@
       "at_max": "Long curved barb sweeping back and down over the bulb."
     }
   },
+  "closest": [
+    "barbed_caudal_sting",
+    "tail_club"
+  ],
+  "differs": "A swollen venom vesicle tapers into a curved terminal barb. The bulb and sting form one tail-tip silhouette.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {
@@ -76,7 +81,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:343 (stinger)",
+  "source": "globberator/parts/research_manipulation.py:346 (stinger)",
   "limits": [
     "At hook 0 the tip is a straight point with no curved barb."
   ]

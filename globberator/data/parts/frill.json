@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "The frill is one solid sheet with a scalloped top edge; separate ribs or bony ridges are not visible. The frill has no thickness at its rim beyond a thin edge, so it reads as a plate, not a volume."
   },
-  "category": "detail",
+  "category": "aesthetics",
   "summary": "Fan-shaped neck frill or bony shield behind the head (triceratops, frilled lizard).",
   "search_terms": "frill",
   "function": "display",
@@ -44,6 +44,11 @@
       "at_max": "The plate lies more open and flatter, and is shorter in the front view."
     }
   },
+  "closest": [
+    "cervical_rib_hood",
+    "dragon_cheek_frill"
+  ],
+  "differs": "A broad fan or shield seats behind the head and frames the neck across its width. It can serve as a bony occipital outline.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

@@ -3,14 +3,14 @@
   "purpose": "Locomotion tail: a tapered tail with a flattened contact strip on its underside, able to curl into a hook. Pick it over tail_flexible, seahorse_grasping_tail or paw_padded when a coiling tail with a flat grip surface is wanted.",
   "spec_card": {
     "reference_anatomy": "A prehensile coiling tail whose inner/ventral surface carries a continuous flattened gripping band, analogous to a seahorse or climbing mammal contact surface.",
-    "measurement_basis": "The catalog names Common ringtail possum (Pseudocheirus peregrinus) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "measurement_basis": "The catalog names Common ringtail possum (Pseudocheirus peregrinus) as a reference exemplar. Phase D measurements use finished mesh surfaces in part-local library units. The fixture dimensions describe a neutral fit study. Species-specific landmark tolerances remain unmeasured.",
     "rest_pose": {
-      "side": "The side view shows the distal hook and the bottom projection exposes a narrow inner line. It still leaves the width and continuity of the contact surface along the coil unresolved."
+      "side": "The tail tapers into a hook. A shallow, broad inner face follows the distal bend and narrows toward the tip."
     },
     "control_invariants": [
-      "Run a shaded/sectioned close-up or material-mask render at the inside of the coil and verify a continuous flattened band follows the inner curvature without relying on silhouette alone."
+      "Fifteen successive cross sections from 60% through 95% of the length retain a shallower inner arc than the opposing outer arc at both coil limits."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "The gripping band is part of the continuous tail skin. The gradual change in curvature is easiest to read in cross section."
   },
   "category": "locomotion",
   "summary": "Tapered prehensile tail with a continuous ventral contact band.",
@@ -64,8 +64,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:805 (ventral_tail_contact_strip)",
+  "source": "globberator/parts/regional/vertebrates.py:810 (ventral_tail_contact_strip)",
   "limits": [
-    "The contact strip does not show as a separate band in these renders."
+    "The gripping band is part of the continuous tail skin. The gradual change in curvature is easiest to read in cross section."
   ]
 }

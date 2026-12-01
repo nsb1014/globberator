@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:868 (paired_shaft_contour_feather)",
+  "source": "globberator/parts/regional/vertebrates.py:873 (paired_shaft_contour_feather)",
   "limits": [
     "Separation changes mainly how far the lower vane pulls away from the upper vane; the overall shape changes little."
   ]

@@ -63,7 +63,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1010 (serrated_primary_leading_edge)",
+  "source": "globberator/parts/regional/vertebrates.py:1015 (serrated_primary_leading_edge)",
   "limits": [
     "At incline 0.4 the teeth lie nearly flat on the vane and are hard to see.",
     "The teeth are small compared with the vane, so their detail is only clear in close views."

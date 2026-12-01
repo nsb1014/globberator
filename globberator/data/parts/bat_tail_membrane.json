@@ -12,10 +12,10 @@
     ],
     "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
   },
-  "category": "tail",
+  "category": "locomotion",
   "summary": "Triangular uropatagium between the splayed hindlimbs.",
   "search_terms": "bat triangular tail membrane uropatagium",
-  "function": "display",
+  "function": "fly",
   "construction": "deformable",
   "attach": {
     "kind": "surface",
@@ -37,6 +37,11 @@
       "at_max": "Large sheet, wider and longer across the view."
     }
   },
+  "closest": [
+    "web_interbrachial",
+    "wing_bat"
+  ],
+  "differs": "A triangular sheet occupies the space between the hindlimbs and the tail. Its broad forward edge and converging rear margins fit the pelvis.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

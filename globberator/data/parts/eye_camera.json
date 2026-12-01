@@ -78,6 +78,11 @@
       "at_max": "1.0: a round pupil, as in the default."
     }
   },
+  "closest": [
+    "eye_simple",
+    "eye_compound"
+  ],
+  "differs": "One image-forming eye exposes an iris and a round or slit pupil. Choose it when the direction and shape of the pupil should read.",
   "regions": {
     "base": "deformable",
     "white": "rigid",

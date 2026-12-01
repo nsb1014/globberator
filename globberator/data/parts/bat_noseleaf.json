@@ -70,7 +70,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:112 (bat_noseleaf)",
+  "source": "globberator/parts/regional/heads.py:123 (bat_noseleaf)",
   "limits": [
     "The spread control widens only the base; the spear keeps its width."
   ]

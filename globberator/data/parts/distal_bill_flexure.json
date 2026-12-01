@@ -71,7 +71,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1481 (distal_bill_flexure)",
+  "source": "globberator/parts/regional/heads.py:1499 (distal_bill_flexure)",
   "limits": [
     "The flex control acts only on the distal end of the upper bill."
   ]

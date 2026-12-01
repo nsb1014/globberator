@@ -42,7 +42,7 @@ def _find(lst, uid):
 def _snap_part(p, op):
     part = catalog.get(p.get("part", ""))
     if op.get("snap") and part is not None and p.get("on", "body") == "body":
-        hit = placement.snap_part(part.category, float(p.get("u", 0.5)), float(p.get("theta", 90.0)))
+        hit = placement.snap_part(part.placement_group, float(p.get("u", 0.5)), float(p.get("theta", 90.0)))
         if hit:
             p["u"], p["theta"] = hit[1], hit[2]
     p.pop("snap", None)
@@ -209,7 +209,7 @@ def apply(r, op):
         p = {"part": part.id, "u": part.hint["u"], "theta": part.hint["theta"]}
         p.update({k: v for k, v in op.items() if k != "op"})
         if "uid" not in p or _find(r["parts"], str(p["uid"])) >= 0:
-            p["uid"] = _new_uid(r, part.category)
+            p["uid"] = _new_uid(r, part.placement_group)
         _snap_part(p, op)
         r["parts"].append(p)
     elif name == "set_part":

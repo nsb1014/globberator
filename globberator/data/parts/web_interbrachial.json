@@ -59,6 +59,11 @@
       "at_max": "Deep notches between the spokes, giving a star-shaped edge."
     }
   },
+  "closest": [
+    "bat_tail_membrane",
+    "foot_webbed_long"
+  ],
+  "differs": "A sheet connects the proximal portions of several arms in an umbrella around the body, leaving their distal lengths free.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

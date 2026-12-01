@@ -82,7 +82,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:75 (monotreme_bill)",
+  "source": "globberator/parts/regional/heads.py:86 (monotreme_bill)",
   "limits": [
     "crown has little visible effect; the top shield changes only slightly at render size.",
     "width changes the bill's outline from side to side; its height stays about the same."

@@ -63,7 +63,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:392 (covert_train_elevation)",
+  "source": "globberator/parts/regional/vertebrates.py:397 (covert_train_elevation)",
   "limits": [
     "At low elevation the fan lies almost flat and shows little area from the side."
   ]

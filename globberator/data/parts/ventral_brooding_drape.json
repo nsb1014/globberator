@@ -1,16 +1,16 @@
 {
   "id": "ventral_brooding_drape",
-  "purpose": "Display part: a smooth, dependent abdominal fold shaped like a broad flap. Pick it over dewlap, nautilus_protective_hood or leg_bird when the fold should be a broad, flat abdominal flap.",
+  "purpose": "A dependent abdominal fold that can cover an object resting on separate feet. Its free edge lowers around the object and rises to allow transfer.",
   "spec_card": {
     "reference_anatomy": "A broad dependent abdominal fold draped over a separate foot-supported brood floor.",
     "measurement_basis": "The catalog identifies Emperor penguin (Aptenodytes forsteri) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
     "rest_pose": {
-      "top": "The part is a broad smooth flap with a thin inclined side profile. The standalone geometry leaves the three-sided floor junction unresolved."
+      "top": "The abdominal fold projects over the foot-supported egg. At full cover the free edge reaches the side platforms and blocks anterior transfer."
     },
     "control_invariants": [
-      "On a neutral parent with a foot-supported brood proxy, measure overhang coverage and gaps along the two side margins at both cover limits."
+      "Keep an egg under the projected fold in both settings. The low-cover edge must clear the transfer path and the high-cover edge must reach the two foot margins."
     ],
-    "modeling_limits": "The renders show a smooth fold alone; no feet or rim detail is visible at these views."
+    "modeling_limits": "The fit depends on foot height and egg size. Dynamic tissue contact, warmth and biological transfer are unverified."
   },
   "category": "aesthetics",
   "summary": "Ventral abdominal fold forming a cover over the feet.",
@@ -64,8 +64,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:726 (ventral_brooding_drape)",
+  "source": "globberator/parts/regional/vertebrates.py:731 (ventral_brooding_drape)",
   "limits": [
-    "The renders show a smooth fold alone; no feet or rim detail is visible at these views."
+    "The fit depends on foot height and egg size. Dynamic tissue contact, warmth and biological transfer are unverified."
   ]
 }

@@ -103,6 +103,11 @@
       "toe": [-0.0258, -0.0926, 0.1806]
     }
   },
+  "closest": [
+    "paw_digitigrade",
+    "nail_rim_cushion_foot"
+  ],
+  "differs": "A raised central plantar pad and three to five digital pads sit on a shared paw. Spread controls their lateral spacing.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

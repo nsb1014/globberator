@@ -3,14 +3,14 @@
   "purpose": "Two soft, grooved terminal lobes that spread side by side from a hinged proboscis. Pick it over mouth_trunk or mouth_palps when the mouth ends in two broad grooved pads for contact with a surface.",
   "spec_card": {
     "reference_anatomy": "two broad grooved terminal lobes on hinged proboscis",
-    "measurement_basis": "The catalog identifies Housefly (Musca domestica) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
+    "measurement_basis": "At full spread the middle cross-section of each finished pad has 14 resolved grooves at median pitch 0.00747. The middle groove measures 0.08172 across the inner 84% of the pad length.",
     "rest_pose": {
-      "front": "Front and top resolve two broad soft terminal lobes on a shared stalk. Their contact-face grooves are unclear in the available views."
+      "underside": "Both pads present a field of shallow, mouthward-curving grooves when spread on the feeding stalk."
     },
     "control_invariants": [
-      "Obliquely inspect the underside of both lobes on a neutral feeding appendage. Trace the grooves and measure their pitch and exposed length."
+      "The two pads fold toward each other at minimum spread and retain separate contact faces."
     ],
-    "modeling_limits": "Spread between the default (0.9) and maximum changes the lobes only a little."
+    "modeling_limits": "These are macroscopic surface grooves. Fine pseudotracheal branches and fluid transport are outside the model."
   },
   "category": "feeding",
   "summary": "Two soft labellar lobes unfold to expose grooved ventral faces.",
@@ -41,7 +41,7 @@
       "max": 1.0,
       "default": 0.9,
       "changes": "Tilts the lobes from folded together to lying side by side.",
-      "at_min": "Lobes fold down and overlap, pointing down and to the side.",
+      "at_min": "The two pads hang close together on either side of the stalk.",
       "at_max": "Almost the same as the default; the lobes lie side by side."
     }
   },
@@ -65,6 +65,6 @@
   },
   "source": "globberator/parts/regional/arthropods.py:1176 (paired_labellar_sponge)",
   "limits": [
-    "Spread between the default (0.9) and maximum changes the lobes only a little."
+    "These are macroscopic surface grooves. Fine pseudotracheal branches and fluid transport are outside the model."
   ]
 }

@@ -1,6 +1,6 @@
 # Part library cleanup plan
 
-Status: Phase A triage is recorded and Phases B and C are implemented. The [Phase C limb review](../research/limb_review/README.md) covers all 15 families. See the [Phase B pilot results](../research/socket_pilots/README.md) and [Phase A audit records](../research/part_records.json).
+Status: Phase A triage is recorded and Phases B, C and D are implemented. The [Phase D review](../research/phase_d/README.md) closes all 30 assigned rows and retains all 328 active families. The [Phase C limb review](../research/limb_review/README.md) covers all 15 families. See the [Phase B pilot results](../research/socket_pilots/README.md) and [Phase A audit records](../research/part_records.json).
 
 ## Findings before the cleanup
 
@@ -93,9 +93,9 @@ Sequence the remaining limb families using the Phase A findings and the dependen
 ## Phase D: fix remaining parts and consolidate the library
 
 1. **Fix standalone tips, surface parts, and core parts** assigned here in Phase A. Review each fix against its spec card and update its part file, thumbnail, and record in the same batch.
-2. **Merge near-duplicates** found in Phase A (from `closest`/`differs` and the reviews) into one part with a control. Examples to check: the webbed and swimming feet, the hoof variants, and the dorsal spine and finlet rows.
-3. **Retire** parts that lack a distinct purpose or cannot satisfy their anatomical and functional spec. Record the reason and any suitable replacement in the triage table.
-4. **Fix categories.** There are 13 categories today; several hold only one to five parts (`detail`, `horn`, `tail`, `hand`, `foot`, `mouth`, `wing`, `head`). Fold them into the function categories so search filters behave consistently.
+2. **Review potential duplicates** using `closest`, `differs`, the controls and built parts. Merge only clear duplicates. A small difference in silhouette, contact surface, adjustment or mount is enough to retain both. The review covers the webbed and swimming feet, hoof variants, dorsal spines and finlet rows.
+3. **Consider retirement** for a genuinely unreadable or unusable part after trying a correction. Record evidence and a suitable replacement for any retirement.
+4. **Fix categories.** The baseline had 13 categories; several hold only one to five parts (`detail`, `horn`, `tail`, `hand`, `foot`, `mouth`, `wing`, `head`). Fold them into the function categories so search filters behave consistently.
 5. Regenerate part files, thumbnails, `part_comparisons.json` and the records. Close out the triage rows for delivered work and review the remaining deferrals.
 
 ## Phase E: complete the part checks and documentation

@@ -78,7 +78,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:914 (inward_claw_bearing_forefoot)",
+  "source": "globberator/parts/regional/vertebrates.py:919 (inward_claw_bearing_forefoot)",
   "limits": [
     "The claws are not visible in these renders, so their inward folding cannot be judged from them."
   ]

@@ -5,12 +5,12 @@
     "reference_anatomy": "rigid curved lateral eyestalk with terminal knob and adjacent antenna socket",
     "measurement_basis": "The catalog identifies Stalk-eyed fly (Teleopsis dalmanni) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
     "rest_pose": {
-      "front": "The default mesh resolves a bow-shaped support with a knob. Which end features carry antennae or eyes remains unclear in the supplied projections."
+      "front": "The mirrored stalks rise from opposite sides of the capsule. Each rounded terminal eye sits lateral to a smaller forward antenna collar."
     },
     "control_invariants": [
-      "Render the crown on a neutral head with eye instances and inspect stalk separation and root overlap from above."
+      "Both roots must overlap the capsule. Each collar should accept a short antenna without hiding the terminal eye."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The terminal knob represents the eye surface. The antenna itself must be mounted separately. Eye facets and optical axes are unmodeled."
   },
   "category": "sensory",
   "summary": "A rigid side stalk on the head, ending in a knob for an eye with a small socket beside it for an antenna.",
@@ -58,8 +58,6 @@
   },
   "source": "globberator/parts/regional/arthropods.py:766 (rigid_eyestalk_antenna_crown)",
   "limits": [
-    "The renders show a small socket beside the knob, not a visible antenna.",
-    "The terminal knob is a plain rounded bulb with no eye detail visible.",
-    "Only size is available; the curve of the projection cannot be changed."
+    "The terminal knob represents the eye surface. The antenna itself must be mounted separately. Eye facets and optical axes are unmodeled."
   ]
 }

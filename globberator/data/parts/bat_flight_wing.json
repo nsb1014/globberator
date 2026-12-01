@@ -38,7 +38,7 @@
       }
     ]
   },
-  "category": "wing",
+  "category": "locomotion",
   "summary": "Jointed mammalian membrane with tapered digit spars and a free thumb.",
   "search_terms": "bat wing webbed fingers scalloped membrane web skeletal wing",
   "function": "fly",
@@ -133,6 +133,11 @@
       "water": "stowed"
     }
   },
+  "closest": [
+    "wing_bat",
+    "wing_feathered"
+  ],
+  "differs": "An articulated forelimb carries a free thumb and finger spars that deform the membrane as the hand folds.",
   "regions": {
     "root": "metaball",
     "base": "deformable"

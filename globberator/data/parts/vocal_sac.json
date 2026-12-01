@@ -51,6 +51,11 @@
       "at_max": "A smooth, wider, rounder sac with the pleats gone and a fuller lower belly."
     }
   },
+  "closest": [
+    "dewlap",
+    "ventral_pouch_opening"
+  ],
+  "differs": "An inflatable throat sac expands into a rounded volume beneath the jaw during a call.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

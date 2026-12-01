@@ -80,7 +80,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:563 (suspensory_hook_manus)",
+  "source": "globberator/parts/regional/vertebrates.py:568 (suspensory_hook_manus)",
   "limits": [
     "curl has a small visible effect; the hook shape changes little across its range."
   ]

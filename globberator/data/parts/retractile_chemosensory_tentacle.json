@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:939 (retractile_chemosensory_tentacle)",
+  "source": "globberator/parts/regional/heads.py:957 (retractile_chemosensory_tentacle)",
   "limits": [
     "At reach 0 the tentacle is withdrawn and only the rimmed opening and a short bump show.",
     "curl has little visible effect when reach is near 0, because the tentacle is withdrawn."

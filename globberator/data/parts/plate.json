@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "At height 3 the plate is a very tall, thin spike. At width 2.5 the plate becomes a broad, slanted face that reads as flat rather than upright."
   },
-  "category": "detail",
+  "category": "aesthetics",
   "summary": "Upright armor plate (stegosaurus back plates).",
   "search_terms": "plate",
   "function": "protect",
@@ -52,6 +52,11 @@
       "at_max": "The tip is pulled to the other side, so the plate looks tilted the opposite way."
     }
   },
+  "closest": [
+    "carapace",
+    "crest_dorsal"
+  ],
+  "differs": "An individual upright armor plate rises from a narrow dorsal seat. Separate placements can vary the size and spacing of successive plates.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

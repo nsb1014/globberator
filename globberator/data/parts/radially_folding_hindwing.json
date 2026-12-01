@@ -63,7 +63,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1333 (radially_folding_hindwing)",
+  "source": "globberator/parts/regional/arthropods.py:1336 (radially_folding_hindwing)",
   "limits": [
     "At fold 0.93 the fan collapses into a narrow upright package, so the wing no longer spreads."
   ]

@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1095 (contractile_defense_skirt)",
+  "source": "globberator/parts/regional/vertebrates.py:1100 (contractile_defense_skirt)",
   "limits": [
     "The spines stay in four fixed rows and do not change length with close.",
     "close changes only the lower perimeter; the spiny top stays the same."

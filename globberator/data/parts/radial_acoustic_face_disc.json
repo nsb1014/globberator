@@ -5,12 +5,12 @@
     "reference_anatomy": "heart-shaped radial acoustic face disc/ruff around eyes",
     "measurement_basis": "The catalog identifies Barn owl (Tyto alba) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
     "rest_pose": {
-      "front": "Front unmistakably reads as a broad heart-shaped continuous disc with an upper notch; side/top show shallow bowl depth. Individual radial feather relief and lateral ear recesses are not resolved."
+      "front": "A continuous heart-shaped rim rises around two clear orbital seats. The lateral depressions and low radial relief are easiest to see in oblique close-up."
     },
     "control_invariants": [
-      "Need a higher-resolution or three-quarter host render to verify radial wall texture and recessed lateral entrances; measure disc width > head-eye span while rim stays shallow."
+      "The perimeter should clear both eyes and rise above both lateral recesses on a fitted face."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The depressions mark external ear regions. The model omits ear canals, separate feathers and acoustic simulation."
   },
   "category": "sensory",
   "summary": "Continuous heart-shaped facial ruff with a radial feather wall.",
@@ -71,9 +71,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:752 (radial_acoustic_face_disc)",
+  "source": "globberator/parts/regional/heads.py:763 (radial_acoustic_face_disc)",
   "limits": [
-    "The radial feather relief is barely visible in the renders; the disc reads as a smooth bowl.",
-    "The lateral ear recesses are not clearly visible at full-body scale."
+    "The depressions mark external ear regions. The model omits ear canals, separate feathers and acoustic simulation."
   ]
 }

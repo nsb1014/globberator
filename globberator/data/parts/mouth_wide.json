@@ -51,6 +51,11 @@
       "at_max": "The top is flatter and wider, and the gape line curves down at the centre."
     }
   },
+  "closest": [
+    "dolphin_gape",
+    "jaws_toothed"
+  ],
+  "differs": "A broad lipless opening spans the face, providing a frog-like gape across a short head.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

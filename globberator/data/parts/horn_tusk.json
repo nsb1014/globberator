@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "Curve shows mainly in the three-quarter view; the front view changes little. At thickness 2.0 the base becomes a broad, faceted cone."
   },
-  "category": "horn",
+  "category": "aesthetics",
   "summary": "Ivory tusk curving out and up from the mouth (boar, elephant; walrus when curve is negative).",
   "search_terms": "horn tusk",
   "function": "protect",
@@ -52,6 +52,11 @@
       "at_max": "A tighter arc, with the tip curving back toward the base."
     }
   },
+  "closest": [
+    "horn_sweep",
+    "gape_interlocking_mandibular_tusks"
+  ],
+  "differs": "An individual curved tooth projects from the mouth. Its curvature fits an upturned tusk or a downward walrus-like projection.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

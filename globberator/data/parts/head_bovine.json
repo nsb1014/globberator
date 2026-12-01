@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "Brow ridges are subtle in these renders; the head reads as a broad, rounded skull. brow has only a slight effect on the render, most visible at the eye ridge in the three-quarter view."
   },
-  "category": "head",
+  "category": "feeding",
   "summary": "Integrated bovine skull with ridged brows, cheeks, muzzle and hinged lower jaw.",
   "search_terms": "bovine bull cattle cow skull head muzzle heavy brow jaw hinge",
   "function": "feed",
@@ -74,6 +74,11 @@
       "angle": 27.0
     }
   ],
+  "closest": [
+    "muzzle",
+    "supraorbital_ridge"
+  ],
+  "differs": "A complete skull places the brows, cheeks, broad muzzle and hinged lower jaw together. The component muzzle and ridge can be placed independently on an existing head.",
   "regions": {
     "base": "rigid",
     "detail": "rigid"

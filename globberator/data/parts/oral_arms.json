@@ -1,16 +1,16 @@
 {
   "id": "oral_arms",
-  "purpose": "Frilled arms that hang from a central disc. Use for a set of feeding arms; count sets how many arms there are.",
+  "purpose": "Frilled feeding arms descend from the lobed mouth of a short manubrium. Place them at the center of a jellyfish bell underside.",
   "spec_card": {
     "reference_anatomy": "frilled feeding arms hanging from a central disc",
-    "measurement_basis": "The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
+    "measurement_basis": "On the 0.410-radius neutral bell the fitted mouth center lies 0.00858 from its axis. The count control builds two through five lips and arms together.",
     "rest_pose": {
-      "front": "Front/side show four long arms with repeated rounded frills descending from a central hub; top shows radial four-arm arrangement. Bounds y span=0.3791 and x span=0.2555 support a multi-arm fan."
+      "ventral": "Four frilled arms descend from four mouth lobes at the center of the bell underside at the default count."
     },
     "control_invariants": [
-      "Place under a bell/manubrium host and verify arms attach at the subumbrellar center; current isolated render lacks the bell and four-lobed mouth required by the summary."
+      "The manubrium meets the bell at arm scales 0.8 and 1.15. Each of the four default arms intersects the mouth collar."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The oral opening is a blind recess. The part supplies external feeding anatomy and omits the gastrovascular cavity."
   },
   "category": "feeding",
   "summary": "Frilled arms hanging from a central disc, placed under a bell.",
@@ -61,6 +61,11 @@
       "at_max": "Five arms spread around the disc."
     }
   },
+  "closest": [
+    "tentacle_fringe",
+    "dendritic_oral_collecting_tentacle"
+  ],
+  "differs": "Broad frilled arms descend from a common central disc beneath a bell. Their central attachment leaves the bell margin free.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -76,6 +81,6 @@
   },
   "source": "globberator/parts/research_feeding.py:380 (oral_arms)",
   "limits": [
-    "The renders show the arms on a flat disc; the bell and four-lobed mouth named in the summary are not shown."
+    "The oral opening is a blind recess. The part supplies external feeding anatomy and omits the gastrovascular cavity."
   ]
 }

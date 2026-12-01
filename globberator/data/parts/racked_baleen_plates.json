@@ -71,7 +71,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:288 (racked_baleen_plates)",
+  "source": "globberator/parts/regional/heads.py:299 (racked_baleen_plates)",
   "limits": [
     "At high plate counts the plates are packed tightly, so the gaps between them are hard to see at full-body scale."
   ]

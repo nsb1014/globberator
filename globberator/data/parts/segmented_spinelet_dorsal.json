@@ -70,8 +70,9 @@
     }
   ],
   "closest": [
-    "fin_median",
-    "crest_dorsal"
+    "serial_caudal_finlets",
+    "crest_dorsal",
+    "interlocking_dorsal_spines"
   ],
   "differs": "Each serial module carries its own leading spine and trailing membrane. A folding row must preserve the individual spine-to-web boundary and seat each base independently.",
   "fit": {

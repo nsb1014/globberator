@@ -61,6 +61,11 @@
       "at_max": "Wide open fan, nearly flat when seen from the front."
     }
   },
+  "closest": [
+    "wing_feathered",
+    "bark_bracing_rectrix_pair"
+  ],
+  "differs": "A tail-rooted fan spreads multiple rectrices for steering and braking. Its feathers radiate from the rear of the body.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

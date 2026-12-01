@@ -78,6 +78,11 @@
       "toe": [0.0007, -0.124, 0.2008]
     }
   },
+  "closest": [
+    "foot_avian",
+    "claws"
+  ],
+  "differs": "Three forward toes oppose a rear hallux. Grip and curvature controls curl the long raptorial claws around a perch or prey.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {
@@ -86,7 +91,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:225 (talons)",
+  "source": "globberator/parts/research_manipulation.py:228 (talons)",
   "limits": [
     "At grip 1 the toes shorten and converge, so the claws do not spread."
   ]

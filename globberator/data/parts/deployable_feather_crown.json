@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:494 (deployable_feather_crown)",
+  "source": "globberator/parts/regional/heads.py:505 (deployable_feather_crown)",
   "limits": [
     "Between deploy 0.85 and 1 the lift changes only a little."
   ]

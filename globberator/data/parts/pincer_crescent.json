@@ -17,7 +17,7 @@
       "Retain the target anatomy and a usable proximal seat across the part controls."
     ]
   },
-  "category": "hand",
+  "category": "manipulation",
   "summary": "Broad crab claw with recurved tips and a hinged opposing finger.",
   "search_terms": "crab claw pincer crescent grasping hinged claw",
   "function": "grasp",
@@ -82,6 +82,11 @@
       "angle": -28.0
     }
   ],
+  "closest": [
+    "hand_pincer",
+    "pincer_limb"
+  ],
+  "differs": "A broad palm carries strongly recurved fingers with adjustable hook and serration. The inward tips enclose a rounded opening.",
   "regions": {
     "accent": "rigid"
   },

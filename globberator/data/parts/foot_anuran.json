@@ -1,7 +1,7 @@
 {
   "id": "foot_anuran",
   "purpose": "Long webbed rays for a jumping frog. Mount at the distal foot socket.",
-  "category": "foot",
+  "category": "locomotion",
   "summary": "Long webbed rays for a jumping frog.",
   "search_terms": "foot anuran",
   "function": "support",
@@ -42,7 +42,7 @@
   "closest": [
     "foot_webbed_long"
   ],
-  "differs": "A low instep fans into five elongated rays with a scalloped membrane margin.",
+  "differs": "Five narrow rays share a low instep and carry a fixed broad, scalloped web most of the way out to their small tips. This long-reaching foot is the default for the jumping leg.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

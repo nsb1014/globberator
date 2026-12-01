@@ -68,6 +68,11 @@
       "at_max": "A smaller, shallower ear, about three-quarters of the default height, lying flatter against the side."
     }
   },
+  "closest": [
+    "tympanum",
+    "folded_anterior_pseudotentacles"
+  ],
+  "differs": "A projecting cupped ear flap has a free outer rim. Its outline ranges from a tall point to a flattened rounded mammalian ear.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

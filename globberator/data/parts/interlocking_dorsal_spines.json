@@ -2,15 +2,16 @@
   "id": "interlocking_dorsal_spines",
   "purpose": "A rigid dorsal display of two unequal spines on a shared trough. Pick it over fin_median, stinger or horn_sweep when the spines must fold down into the trough and lock upright.",
   "spec_card": {
-    "reference_anatomy": "baseline default anatomy and fit",
+    "reference_anatomy": "Two triggerfish dorsal spines with a medial locking face and a recessed dorsal trough.",
     "measurement_basis": "The catalog identifies Reef triggerfish (Rhinecanthus rectangulus) as an anatomical exemplar. Default mesh bounds are recorded separately. Anatomical ratio and tolerance require landmark measurements of the reference exemplar.",
     "rest_pose": {
-      "side": "Side shows two unequal spines and a shared trough. The available pose leaves their locked contact and fully lowered seating unresolved."
+      "oblique": "A stout primary spine and shorter locking spine rise from separate sockets. The staggered roots let the spines fold side by side in the recessed dorsal patch.",
+      "section": "The shorter spine meets the rear recess of the upright primary. Releasing it opens a gap before the pair lowers."
     },
     "control_invariants": [
       "Across the raise and release limits, measure the spine-to-trough clearance and the overlap of the upright lock."
     ],
-    "modeling_limits": "At raised 0 the spines sit in the trough and show only as small bumps. Raising from the default to the maximum changes the spines by only a few degrees. release has a small visible effect and is hard to see in the front view."
+    "modeling_limits": "The lock uses slight solid overlap to mark static engagement. Pivot stagger, lateral travel and trough shape are inferred fixture geometry. Mechanical load and species-specific joint kinematics remain unverified."
   },
   "category": "aesthetics",
   "summary": "Paired triggerfish dorsal spines, with a recessed first spine and shared supporting trough.",
@@ -72,9 +73,8 @@
     }
   ],
   "closest": [
-    "fin_median",
-    "stinger",
-    "horn_sweep"
+    "segmented_spinelet_dorsal",
+    "crest_dorsal"
   ],
   "differs": "A stout leading spine locks in its raised pose when the second spine engages its base. The paired pivots and contact surfaces define the assembly.",
   "fit": {
@@ -92,8 +92,7 @@
   },
   "source": "globberator/parts/regional/aquatic.py:1647 (interlocking_dorsal_spines)",
   "limits": [
-    "At raised 0 the spines sit in the trough and show only as small bumps.",
-    "Raising from the default to the maximum changes the spines by only a few degrees.",
-    "release has a small visible effect and is hard to see in the front view."
+    "Release the upright lock before lowering the spines. The two surfaces share a small volume in the static locked pose.",
+    "The folded shafts clear the trough floor and remain joined to the stationary pivot seats."
   ]
 }

@@ -61,6 +61,11 @@
       "at_max": "A wide, flat blade with the joint rings still visible at its edges."
     }
   },
+  "closest": [
+    "sea_spider_ovigers",
+    "antenna_segmented"
+  ],
+  "differs": "Short jointed feelers or plates sit beside the feeding opening and handle material close to the mouth.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

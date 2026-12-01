@@ -62,6 +62,11 @@
       "at_max": "The fin hangs steeply downward from the flank, close to diagonal."
     }
   },
+  "closest": [
+    "fin_median",
+    "lobed_fin_with_distal_ray_fan"
+  ],
+  "differs": "A swept individual blade projects laterally from a flank seat for steering or lift. Pair the blades across the body.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

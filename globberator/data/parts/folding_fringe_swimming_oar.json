@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1931 (folding_fringe_swimming_oar)",
+  "source": "globberator/parts/regional/arthropods.py:1949 (folding_fringe_swimming_oar)",
   "limits": [
     "Spread above the default changes the blade only slightly.",
     "At spread 0 the fringe lies folded against the leg and the blade is a thin sliver."

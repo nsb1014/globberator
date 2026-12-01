@@ -191,6 +191,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "leg_sprawling",
+    "antenniform_feeling_leg"
+  ],
+  "differs": "A lateral coxa carries a chain of narrow hinged walking segments with a high bend and descending lower segments.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

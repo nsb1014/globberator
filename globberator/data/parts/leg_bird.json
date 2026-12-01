@@ -156,6 +156,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "leg_digitigrade",
+    "leg_jumping"
+  ],
+  "differs": "A proximal feathered thigh gives way to a bare elongated tarsus and a raised ankle. The distal socket accepts a separate avian foot.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

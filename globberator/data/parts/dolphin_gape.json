@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
   },
-  "category": "mouth",
+  "category": "feeding",
   "summary": "Shallow lip seam for a closed bottlenose rostrum.",
   "search_terms": "dolphin mouth smile crease long snout rostrum",
   "function": "feed",
@@ -37,6 +37,11 @@
       "at_max": "A long seam running most of the way along the snout side, slightly thicker."
     }
   },
+  "closest": [
+    "mouth_wide",
+    "muzzle"
+  ],
+  "differs": "A shallow closed lip seam follows the long sides of a bottlenose rostrum. It defines the mouth line on an existing snout.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

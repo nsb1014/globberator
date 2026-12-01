@@ -70,6 +70,11 @@
       "at_max": "1: a pointed spur near the tip forms a small pincer with the blade."
     }
   },
+  "closest": [
+    "jaws_toothed",
+    "vertical_fang_chelicera"
+  ],
+  "differs": "A curved jaw blade closes sideways with its opposite number. Inner tines and an optional spur provide lateral gripping edges.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

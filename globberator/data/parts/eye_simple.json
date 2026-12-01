@@ -53,6 +53,11 @@
       "at_max": "Five eyes in a row along the body, each smaller than the default."
     }
   },
+  "closest": [
+    "eye_camera",
+    "eye_compound"
+  ],
+  "differs": "A small bead or light-sensing spot can be repeated in a cluster. Its compact smooth surface keeps each eye readable at small scale.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

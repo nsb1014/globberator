@@ -84,7 +84,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1059 (valved_dorsal_spiracle)",
+  "source": "globberator/parts/regional/heads.py:1077 (valved_dorsal_spiracle)",
   "limits": [
     "open_deg changes the flap only slightly at this scale.",
     "At aperture above 1.0 the rim stands out as a separate raised ring from the body."

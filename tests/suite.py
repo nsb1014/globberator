@@ -148,7 +148,21 @@ def test_research_library(t):
             "camera-eye variants share one research family")
     t.check(catalog.get("eye_round") not in catalog.PARTS, "old eye IDs load outside the active palette")
     active_ids = {part.id for part in catalog.PARTS}
-    palette_ids = {identifier for ids in catalog.by_category().values() for identifier in ids}
+    palette = catalog.by_category()
+    palette_ids = {identifier for ids in palette.values() for identifier in ids}
+    t.check(set(palette) == {"aesthetics", "feeding", "locomotion", "manipulation", "sensory"}
+            and palette_ids == active_ids and sum(map(len, palette.values())) == len(active_ids),
+            "five functional palette groups list every active family exactly once")
+    for category, ids in palette.items():
+        t.check(all(catalog.get(pid).category == category and
+                    catalog.search(pid, category=category) == [catalog.get(pid)] for pid in ids),
+                f"{category} filter, part description and palette agree")
+    horn = catalog.get("horn_sweep")
+    t.check(not catalog.search(horn.id, category="feeding")
+            and catalog.search(horn.id, category="aesthetics", function="protect") == [horn]
+            and placement.symmetry(horn) == "pair"
+            and placement.snap_part(horn.placement_group, .926, 54)[0] == "horns",
+            "recategorized horns retain protective function and paired brow sockets")
     t.check(len(catalog.PARTS) == len(active_ids) > 300, f"active library has over 300 families ({len(active_ids)})")
     for identifier, part in catalog.REGIONAL.items():
         t.check(catalog.get(identifier) is part and identifier in active_ids and identifier in palette_ids
@@ -158,8 +172,11 @@ def test_research_library(t):
         t.check(bool(data.get("differs")) and data.get("closest")
                 and all(c in active_ids and c != identifier for c in data["closest"]),
                 f"{identifier} names its closest active families and how it differs")
-    expected = set(catalog.REGIONAL) | {p.id for p in catalog.research_legs.FOOT_PARTS}
-    t.check(set(catalog.COMPARISONS) == expected, "every expanded family and extracted foot has a comparison")
+    t.check(set(catalog.COMPARISONS) == active_ids, "every active family has a comparison")
+    t.check(all(entry["differs"].strip() and entry["closest"] and
+                all(other in active_ids and other != pid for other in entry["closest"])
+                for pid, entry in catalog.COMPARISONS.items()),
+            "every comparison names a distinct active alternative and describes the difference")
     for query, expected in (("human hands", "hand_basic"), ("round pupil", "eye_camera"),
                             ("bird foot", "talons"), ("dorsal crest", "crest_dorsal")):
         t.check([part.id for part in catalog.search(query, limit=1)] == [expected],

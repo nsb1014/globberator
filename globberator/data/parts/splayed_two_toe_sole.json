@@ -67,7 +67,8 @@
   },
   "closest": [
     "foot_hoof",
-    "paw_padded"
+    "hoof_frog_heel_assembly",
+    "nail_rim_cushion_foot"
   ],
   "differs": "Two large toe-bearing lobes share a broad soft sole with a distal cleft and separate dorsal nails. Under stance the lobes can diverge while the proximal pad remains continuous.",
   "fit": {

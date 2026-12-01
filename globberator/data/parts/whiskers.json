@@ -70,6 +70,11 @@
       "at_max": "The whiskers curve down more strongly toward their tips."
     }
   },
+  "closest": [
+    "antenna_segmented",
+    "stalked_camouflage_blades"
+  ],
+  "differs": "Several long stiff vibrissae fan from a compact facial pad, with separate fine tips around the snout.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

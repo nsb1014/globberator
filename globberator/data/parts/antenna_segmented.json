@@ -70,6 +70,11 @@
       "at_max": "A small fan of four lamellae at the tip."
     }
   },
+  "closest": [
+    "bipectinate_sensory_antenna",
+    "paired_antennal_breathing_tube"
+  ],
+  "differs": "The segmented feeler can end in a lamellate club or extend as a whip. Use the bipectinate antenna for lateral combs along the shaft.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

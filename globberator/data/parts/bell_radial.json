@@ -74,6 +74,11 @@
       "at_max": "No visible change from the default."
     }
   },
+  "closest": [
+    "sea_star_rayed_core",
+    "stalked_jet_nectophore"
+  ],
+  "differs": "A radial canopy forms the central swimming body. Its continuous bell margin surrounds the opening and contracts for propulsion.",
   "fit": {
     "op": "add_part with part=ID; a core part shapes the body itself",
     "settings": {

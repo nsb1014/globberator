@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1228 (clustered_articulated_spinnerets)",
+  "source": "globberator/parts/regional/arthropods.py:1231 (clustered_articulated_spinnerets)",
   "limits": [
     "gather changes the outline little when seen from the front.",
     "Each appendage has a fixed two-segment form; the joints are not adjustable."

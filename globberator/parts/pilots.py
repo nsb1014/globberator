@@ -188,10 +188,10 @@ def bat_hindfoot(g, p):
 
 
 PARTS = [
-    Part("flukes_cetacean", "tail", "Paired horizontal swept flukes with a medial notch.",
+    Part("flukes_cetacean", "locomotion", "Paired horizontal swept flukes with a medial notch.",
          ["cetacean", "whale", "dolphin", "swimming", "fluke"],
          {"span": (.3, 2.4, 1.05), "chord": (.09, .55, .29)}, flukes_cetacean,
-         orient="native", symmetry="center", hint={"u": .015, "theta": 90.0}),
+         orient="native", symmetry="center", placement_group="tail", hint={"u": .015, "theta": 90.0}),
     Part("dolphin_gape", "mouth", "Shallow lip seam for a closed bottlenose rostrum.",
          ["cetacean", "dolphin", "lip", "rostrum"], {"size": (.45, 1.6, 1)},
          dolphin_gape, orient="native", symmetry="pair", hint={"u": .86, "theta": -16.0}),
@@ -203,9 +203,9 @@ PARTS = [
          "chord": (.65, 1.4, 1), "thickness": (.65, 1.6, 1)}, bat_flight_wing,
          attach="limb", orient="native", cap="flap", preset=bat_wing_chain, symmetry="pair",
          hint={"u": .68, "theta": 4.0}),
-    Part("bat_tail_membrane", "tail", "Triangular uropatagium between the splayed hindlimbs.",
+    Part("bat_tail_membrane", "locomotion", "Triangular uropatagium between the splayed hindlimbs.",
          ["bat", "membrane", "uropatagium"], {"size": (.5, 1.8, 1)}, bat_tail_membrane,
-         orient="native", symmetry="center", hint={"u": .06, "theta": -90.0}),
+         orient="native", symmetry="center", placement_group="tail", hint={"u": .06, "theta": -90.0}),
     Part("bat_hindfoot", "foot", "Small bat foot with five curled toes.", ["bat", "chiroptera"],
          {"size": (.6, 1.5, 1)}, bat_hindfoot, attach="tip", orient="native"),
 ]

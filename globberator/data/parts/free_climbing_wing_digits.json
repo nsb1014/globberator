@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:691 (free_climbing_wing_digits)",
+  "source": "globberator/parts/regional/vertebrates.py:696 (free_climbing_wing_digits)",
   "limits": [
     "Grip changes only the claw curl; the digit positions stay fixed.",
     "The pinfeathers and the thin rear spar do not change with grip."

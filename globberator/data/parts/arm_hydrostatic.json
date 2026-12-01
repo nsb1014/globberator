@@ -211,6 +211,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "arm_grasping",
+    "tail_flexible"
+  ],
+  "differs": "A soft taper bends along its length and its distal surface can carry suckers. The whole arm can wrap around an object.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

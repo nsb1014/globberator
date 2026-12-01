@@ -63,7 +63,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1041 (interlocking_feather_vane_patch)",
+  "source": "globberator/parts/regional/vertebrates.py:1046 (interlocking_feather_vane_patch)",
   "limits": [
     "The patch is two thin rows of barbs; from the front it reads as a thin loop, not a full feather.",
     "Feather outline and overlap are not shown; only the hooked seam is modelled."

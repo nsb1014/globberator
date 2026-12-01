@@ -52,6 +52,11 @@
       "at_max": "A rounder, more bulging pad, with the nostrils still on its front face."
     }
   },
+  "closest": [
+    "suid_rostral_disc",
+    "nostril_slit"
+  ],
+  "differs": "A soft raised nasal pad groups the nostrils on one terminal surface, with comma-like nares or a flatter ape profile.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

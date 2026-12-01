@@ -71,7 +71,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:638 (waterline_split_eye)",
+  "source": "globberator/parts/regional/heads.py:649 (waterline_split_eye)",
   "limits": [
     "split_height changes the openings only by a small amount.",
     "The openings are shallow dents on the globe, and they are barely visible at small sizes."

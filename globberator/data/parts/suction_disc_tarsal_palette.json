@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1522 (suction_disc_tarsal_palette)",
+  "source": "globberator/parts/regional/arthropods.py:1525 (suction_disc_tarsal_palette)",
   "limits": [
     "Tilt changes which side of the palette faces the front view; compare tilt values in the three-quarter view."
   ]

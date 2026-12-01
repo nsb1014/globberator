@@ -60,6 +60,11 @@
       "at_max": "A deeper inner dish, with a dark inner wall along one side."
     }
   },
+  "closest": [
+    "ear_pinna",
+    "eye_simple"
+  ],
+  "differs": "A circular membrane sits in a raised rim behind the eye. Its face remains close to the head surface.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

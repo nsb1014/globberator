@@ -73,6 +73,12 @@
       "toe": [0.0155, -0.0436, 0.3285]
     }
   },
+  "closest": [
+    "foot_anuran",
+    "totipalmate_hallux_swim_web",
+    "individually_lobate_swim_toes"
+  ],
+  "differs": "Four or five forward rays fan from offset roots with rounded terminal pads. Web reach changes independently of toe count, exposing the pads and distal rays.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

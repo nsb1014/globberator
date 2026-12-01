@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1215 (tarsal_spur_socket)",
+  "source": "globberator/parts/regional/vertebrates.py:1220 (tarsal_spur_socket)",
   "limits": [
     "The spur is a thin sliver in the three-quarter view and is hard to see there."
   ]

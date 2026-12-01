@@ -61,6 +61,11 @@
       "at_max": "A tall, rounded cap with deep ridges running down its sides."
     }
   },
+  "closest": [
+    "shell",
+    "elytron"
+  ],
+  "differs": "A broad dorsal shield seats across the upper trunk. It can carry lateral teeth for a crab or form a compact beetle pronotum.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

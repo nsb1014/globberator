@@ -76,7 +76,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/aquatic.py:1714 (folding_peduncular_scalpel)",
+  "source": "globberator/parts/regional/aquatic.py:1718 (folding_peduncular_scalpel)",
   "limits": [
     "Opened above the default changes the blade angle only slightly."
   ]

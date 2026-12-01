@@ -39,12 +39,22 @@ class Ctx:
         return getattr(self.current, k)
 
 
+# Older definitions name the anatomical group used for snapping and symmetry.
+# The catalog presents those parts alongside families with the same function.
+LIBRARY_CATEGORY = {
+    "detail": "aesthetics", "horn": "aesthetics", "tail": "aesthetics",
+    "hand": "manipulation", "foot": "locomotion", "wing": "locomotion",
+    "mouth": "feeding", "head": "feeding",
+}
+
+
 class Part:
     def __init__(self, id, category, desc, tags, params, build, attach="surface", orient="surface", cap="",
                  mirror=False, hint=None, bones=None, preset=None, host=None, symmetry=None, discrete=(),
-                 topology_changes=(), root_inset=.5):
+                 topology_changes=(), root_inset=.5, placement_group=None):
         self.id = id
-        self.category = category
+        self.placement_group = placement_group or category
+        self.category = LIBRARY_CATEGORY.get(category, category)
         self.desc = desc
         self.tags = tags
         self.params = params        # name -> (min, max, default)

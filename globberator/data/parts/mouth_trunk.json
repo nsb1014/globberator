@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
   },
-  "category": "mouth",
+  "category": "feeding",
   "summary": "Long flexible trunk or proboscis that curls up when 'opened'.",
   "search_terms": "mouth trunk",
   "function": "feed",
@@ -65,6 +65,11 @@
       "angle": 50.0
     }
   ],
+  "closest": [
+    "coiling_siphoning_proboscis",
+    "bifid_proboscis_gutter"
+  ],
+  "differs": "A flexible, fleshy oral extension projects from the face and curls upward. Its broad base fits a trunk-like muzzle.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

@@ -83,7 +83,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1379 (intracranial_jaw_hinge)",
+  "source": "globberator/parts/regional/heads.py:1397 (intracranial_jaw_hinge)",
   "limits": [
     "breadth changes the skull width only slightly, mostly in the front view.",
     "elevate_deg changes the front segment only slightly; the step is small at every setting."

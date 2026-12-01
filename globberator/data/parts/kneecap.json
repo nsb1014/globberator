@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1266 (kneecap)",
+  "source": "globberator/parts/regional/vertebrates.py:1271 (kneecap)",
   "limits": [
     "Mount it on the lower segment just past the joint: u slightly above the joint's fraction of the limb (about .56 on leg_plantigrade), theta 90 on a near-vertical leg.",
     "Its size is not tied to the limb; set scale to match the limb's width at the joint.",

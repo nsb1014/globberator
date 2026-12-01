@@ -26,21 +26,32 @@ DORSAL = {"u": .89, "theta": 90}
 
 def seahorse_coronet(g, p):
     scale, height, lean = p["size"], p["height"], p["lean"]
+    # Broad roof seat, narrower shaft, low flared rim and depressed crown.
+    # The small undulations represent bony ridges on a blunt crown.
     stations = (
-        (-.032, .004, .040, .056),
-        (-.012, .001, .051, .061),
-        (.012, -.007, .045, .049),
-        (.034, -.017, .034, .035),
-        (.064, -.022, .027, .028),
-        (.093, -.029, .032, .033),
-        (.113, -.032, .031, .030),
-        (.126, -.033, .018, .020),
-        (.132, -.034, .005, .006),
+        (-.032, .004, .040, .056, 0.),
+        (-.012, .001, .051, .061, 0.),
+        (.004, -.003, .047, .056, 0.),
+        (.020, -.010, .038, .045, 0.),
+        (.042, -.018, .027, .032, .001),
+        (.064, -.024, .026, .029, .004),
+        (.078, -.026, .033, .034, .010),
+        (.082, -.026, .032, .033, .012),
+        (.078, -.026, .026, .027, .010),
+        (.069, -.026, .018, .018, .004),
+        (.068, -.026, .007, .007, 0.),
     )
-    g.setup(finish="direct")
-    _loft(g, scale,
-          [(0, y * height, z - max(0, y) * lean) for y, z, _, _ in stations],
-          [(w, d) for _, _, w, d in stations], sides=32, up=BACK, exponent=.74, density=5)
+    rings = []
+    for y, z, width, depth, relief in stations:
+        ring = []
+        for i in range(40):
+            a = math.tau * i / 40
+            ridge = (.5 + .5 * cos(4 * a + .45)) ** 1.5
+            crest = (y + relief * ridge) * height
+            ring.append(V(width * cos(a), crest, z + depth * sin(a) - max(0., crest) * lean) * scale)
+        rings.append(ring)
+    g.setup(finish="subsurf_low")
+    _closed_rings(g, rings)
 
 
 def seahorse_suction_snout(g, p):
@@ -752,7 +763,8 @@ FRONT_4 = {"u": .94, "theta": -90}
 def radial_acoustic_face_disc(g, p):
     """Continuous shallow facial ruff with a radial fringe and lateral recesses."""
     size, spread, cup = p["size"], p["spread"], p["cup"]
-    angles = [2 * pi * i / 100 for i in range(100)]
+    # Five perimeter samples per relief cycle keep the inner hem continuous.
+    angles = [2 * pi * i / 180 for i in range(180)]
     # The crest notch above the eyes and the pointed medial lower seam are
     # part of a single heart-shaped perimeter.
     outline = [(.1504 * (.78 * sin(a) ** 3 + .22 * sin(a)) * spread,
@@ -761,8 +773,14 @@ def radial_acoustic_face_disc(g, p):
     sections = ((.18, -.032), (.38, -.025), (.65, -.016), (.86, -.005), (.97, .005),
                 (1., .017), (.984, .031), (.934, .035), (.86, .030), (.77, .015),
                 (.63, .001), (.47, -.002), (.29, -.004), (.11, -.004))
+    # Smooth the cup profile between the lateral recess and the upturned rim.
+    # The rear rings follow the outside of the shell and meet the cup at r=1.
+    curve = PchipInterpolator([r for r, _ in reversed(sections[5:])],
+                              [z for _, z in reversed(sections[5:])])
+    front_radii = sorted({r for r, _ in sections[6:]} | {i / 40 for i in range(5, 40)}, reverse=True)
+    profiles = list(sections[:6]) + [(r, float(curve(r))) for r in front_radii]
     rings = []
-    for index, (r, height) in enumerate(sections):
+    for index, (r, height) in enumerate(profiles):
         points = []
         for a, (x, y) in zip(angles, outline):
             xx, yy = x * r, y * r
@@ -1549,15 +1567,19 @@ def interdigitating_sieve_teeth(g, p):
     size, gap = p["size"], p["gape"]
     for upper in (False,True):
         direction = -1 if upper else 1
-        y = (.020+gap*.012)*(-direction)
+        pivot = V(0, 0, -.035)
+        jaw_rotation = rot(RIGHT, direction * radians(13 * gap))
         for tooth in range(4):
             width = .017*(1.07-.11*tooth)
-            start = .021*tooth + (.007 if upper else 0)
+            start = .021*tooth + (.0105 if upper else 0)
+            crown_scale = 1 - .08 * tooth
+            y = -direction * .0098 * crown_scale
             outline = ((0.,0.),(.04,.17),(.16,.39),(.22,.26),(.33,.60),
                        (.44,.43),(.57,1.),(.65,.57),(.77,.70),(.85,.33),
                        (.94,.43),(1.,.09),(1.,-.14),(.55,-.21),(0.,-.14))
-            points = [V(.004*math.sin(tooth*.80),y + direction*.018*h*(1-.08*tooth),start+width*u)*size
-                      for u,h in outline]
+            points = [V(.004 * sin(tooth * .80), y + direction * .018 * h * crown_scale,
+                        start + width * u) for u, h in outline]
+            points = [(pivot + jaw_rotation @ (point - pivot)) * size for point in points]
             g.leaf(points, RIGHT, .0067*size,cup=.05)
 
 
@@ -1570,7 +1592,7 @@ def radial_crushing_tooth_plates(g, p):
         corners = ((-.025,.015),(-.023,-.008),(-.012,-.021),
                    (.002,-.021),(.024,-.013),(.036,.002),
                    (.028,.022),(.010,.030),(-.004,.022),(-.013,.022))
-        g.leaf([V(x,y,z)*size for x,z in corners], UP*sign, .006*size,cup=.12)
+        g.leaf([V(x,y,z)*size for x,z in corners], -UP*sign, .006*size,cup=.12)
         root=V(-.018,y,-.004)
         for i in range(6):
             turn = lerp(-.47,1.15,i/5) + (.05 if upper else 0.)

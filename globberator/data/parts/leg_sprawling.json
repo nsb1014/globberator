@@ -134,6 +134,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "leg_jumping",
+    "leg_arthropod"
+  ],
+  "differs": "A reptilian upper segment projects out to the side, placing the bent elbow or knee laterally before the lower segment descends to the foot.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

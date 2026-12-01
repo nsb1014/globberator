@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "The render shows one beam with three tines; it does not form a wide crown of branches. The tines stay at three per beam; they change in length but not in number."
   },
-  "category": "horn",
+  "category": "aesthetics",
   "summary": "Deer antler: one curved beam with tines along its front edge.",
   "search_terms": "horn antler",
   "function": "protect",
@@ -52,6 +52,11 @@
       "at_max": "The beam leans further over and the tines stand farther out from it."
     }
   },
+  "closest": [
+    "horn_sweep",
+    "horn_curl"
+  ],
+  "differs": "Distinct tines branch off a single curved beam, creating multiple terminal points on each antler.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

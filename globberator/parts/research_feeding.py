@@ -382,12 +382,23 @@ def oral_arms(g, p):
     frill = p["frill"]
     g.setup(finish="direct")
     g.slot("base")
-    g.oval((0, 0.012, 0), (0.042, 0.025, 0.042), segs=28)
-    for index in range(5):
+    # A short manubrium flares into oral lips between the arm roots.
+    rings = []
+    for radius, level, lobe in ((.018, .032, 0), (.034, .024, 0), (.039, .010, .04),
+                                (.033, -.006, .12), (.025, -.018, .22), (.017, -.017, .30),
+                                (.013, -.012, .34), (.011, .001, .30), (.007, .008, .20)):
+        ring = []
+        for j in range(72):
+            angle = -math.tau * j / 72
+            wave = math.cos(count * (angle - math.radians(55)))
+            r = radius * (1 + lobe * wave)
+            ring.append((r * math.cos(angle), level - .017 * lobe * wave, r * math.sin(angle)))
+        rings.append(ring)
+    _closed_sections(g, rings, (0, .037, 0), (0, .009, 0))
+    for index in range(count):
         angle = math.tau * index / count + math.radians(55)
         radial = V(math.cos(angle), 0, math.sin(angle))
         tangent = UP.cross(radial)
-        scale = 1.0 if index < count else 0.05
         points, radii = [], []
         for k in range(37):
             t = k / 36
@@ -397,10 +408,10 @@ def oral_arms(g, p):
             centre += tangent * (0.022 * math.sin(math.tau * (t - index * 0.16)) * t +
                                  frill * 0.014 * wave * t)
             centre.y = 0.017 - t * (0.34 + 0.018 * math.cos(angle + 0.65))
-            points.append(centre * scale)
+            points.append(centre)
             envelope = min(1.0, 0.44 + 3.2 * t, 0.055 + (1.0 - t) * 3.2)
-            width = 0.031 * envelope * (1 + 0.42 * frill * wave) * scale
-            radii.append((width, 0.010 * envelope * (1.0 - 0.27 * t) * scale))
+            width = 0.031 * envelope * (1 + 0.42 * frill * wave)
+            radii.append((width, 0.010 * envelope * (1.0 - 0.27 * t)))
         g.loft(points, radii, sides=18, up=radial - tangent * 0.45, exponent=0.77, density=2)
 
 

@@ -60,6 +60,11 @@
       "at_max": "Six slits in a tighter row."
     }
   },
+  "closest": [
+    "hinged_gill_cover",
+    "valved_dorsal_spiracle"
+  ],
+  "differs": "Several narrow upright outlets repeat along the side of the head. Each cut reads separately along the flank.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -73,7 +78,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:448 (gill_slits)",
+  "source": "globberator/parts/research_feeding.py:459 (gill_slits)",
   "limits": [
     "The slits appear as shallow dark grooves on an oval pad, not as deep openings.",
     "The pad is a single oval block; the renders show no separate gill filaments."

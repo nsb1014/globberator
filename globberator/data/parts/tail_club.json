@@ -12,10 +12,10 @@
     ],
     "modeling_limits": "The summary says knobbed, but the renders show a smooth ball with two spikes and no separate knobs. At spikes 0 the spikes are reduced to small points on each side."
   },
-  "category": "tail",
+  "category": "aesthetics",
   "summary": "Rounded bony club with side spikes for the tail tip (ankylosaurus); place at the rear tip (u near 0).",
   "search_terms": "tail club",
-  "function": "display",
+  "function": "protect",
   "construction": "rigid",
   "attach": {
     "kind": "surface",
@@ -44,6 +44,11 @@
       "at_max": "Longer, thicker spikes pointing out to each side."
     }
   },
+  "closest": [
+    "wyvern_tail_spade",
+    "stinger"
+  ],
+  "differs": "A rounded terminal mass with lateral spikes gives a tail a blunt striking head.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

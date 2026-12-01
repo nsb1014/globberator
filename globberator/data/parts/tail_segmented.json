@@ -181,6 +181,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "tail_flexible",
+    "spiny_tail_whorls"
+  ],
+  "differs": "A series of rigid ring segments forms an articulated arch with a seat at the end for a separate stinger.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {
@@ -197,6 +202,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_manipulation.py:321 (tail_segmented)",
+  "source": "globberator/parts/research_manipulation.py:324 (tail_segmented)",
   "limits": []
 }

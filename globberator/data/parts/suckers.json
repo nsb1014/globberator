@@ -3,14 +3,14 @@
   "purpose": "Two rows of suction cups along the underside of an arm, shrinking toward the tip. Use it for a gripping arm with cups.",
   "spec_card": {
     "reference_anatomy": "Two underside rows of suction cups along a gripping arm",
-    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "measurement_basis": "Phase D measurements use finished mesh surfaces in part-local library units. The fixture dimensions describe a neutral fit study. Species-specific landmark tolerances remain unmeasured.",
     "rest_pose": {
-      "front": "The isolated mesh reads as a thin taper in front and underside projections. Two rows of cups remain unresolved."
+      "front": "Two staggered rows face outward from the gripping surface. Each disc has a raised lip around a recessed center."
     },
     "control_invariants": [
-      "Mount a gripping arm and inspect a close oblique underside crop. Count both rows and measure cup diameter and center-to-center pitch."
+      "The total count is shared between rows. A single row stays centered. Disc rims remain distinct at the sampled count and row endpoints."
     ],
-    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence."
+    "modeling_limits": "Dense distal cups become difficult to resolve in a whole-arm view. The gripping surface is rigid and suction under load is untested."
   },
   "category": "manipulation",
   "summary": "Two rows of cupped suction discs along the underside of an arm, shrinking toward the tip.",
@@ -49,7 +49,7 @@
       "whole_numbers": true,
       "changes": "Sets the number of cups per arm.",
       "at_min": "Few large cups, each a separate round disc along the strip.",
-      "at_max": "Very many small cups that merge into a fine texture; the strip looks smooth."
+      "at_max": "Many smaller cups along the arm. A close view resolves the rim around each depression."
     },
     "rows": {
       "min": 1,
@@ -57,10 +57,15 @@
       "default": 2,
       "whole_numbers": true,
       "changes": "Sets one or two rows of cups along the underside.",
-      "at_min": "One row: a smooth strip with no visible cups.",
-      "at_max": "Two rows, the same as the default: a dotted texture across the strip."
+      "at_min": "One central row of cupped discs along the gripping surface.",
+      "at_max": "Two staggered rows, with the total count split between them."
     }
   },
+  "closest": [
+    "ambulacral_tube_feet",
+    "compound_ventral_suction_disc"
+  ],
+  "differs": "Two rows of small cupped discs seat directly along the underside of an arm and decrease in size towards its tip.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -76,8 +81,6 @@
   },
   "source": "globberator/parts/research_manipulation.py:192 (suckers)",
   "limits": [
-    "Individual cups are not resolved at the default render scale; only a dotted texture shows.",
-    "At rows 1 the render shows a smooth strip with no visible cups.",
-    "Above the default per_arm, cups merge into a fine texture and are not separately visible."
+    "Dense distal cups become difficult to resolve in a whole-arm view. The gripping surface is rigid and suction under load is untested."
   ]
 }

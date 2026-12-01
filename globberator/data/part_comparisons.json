@@ -1,5 +1,5 @@
 {
-  "maintenance": "Development data, read-only at runtime. For each expanded family: the closest other families and how this one differs. Update it alongside a part change, following research/README.md.",
+  "maintenance": "Development data for the active catalog. Each family names nearby alternatives and the anatomy, controls or attachment that distinguish it. Update alongside part changes, following research/README.md.",
   "parts": {
     "ambulacral_tube_feet": {
       "closest": [
@@ -27,6 +27,13 @@
       ],
       "differs": "A complete annular lip carries concentric keratin tooth fields around a central oral opening, with separate marginal fimbriae along the attachment rim."
     },
+    "antenna_segmented": {
+      "closest": [
+        "bipectinate_sensory_antenna",
+        "paired_antennal_breathing_tube"
+      ],
+      "differs": "The segmented feeler can end in a lamellate club or extend as a whip. Use the bipectinate antenna for lateral combs along the shaft."
+    },
     "antenniform_feeling_leg": {
       "closest": [
         "leg_arthropod",
@@ -39,6 +46,20 @@
         "paw_padded"
       ],
       "differs": "One expanded mucus adhesive disc forms at each digit end without a shared central pad field."
+    },
+    "arm_grasping": {
+      "closest": [
+        "arm_hydrostatic",
+        "leg_plantigrade"
+      ],
+      "differs": "A shoulder, elbow hinge and wrist position a separately mounted hand. The upper arm and forearm provide two lever segments for reaching."
+    },
+    "arm_hydrostatic": {
+      "closest": [
+        "arm_grasping",
+        "tail_flexible"
+      ],
+      "differs": "A soft taper bends along its length and its distal surface can carry suckers. The whole arm can wrap around an object."
     },
     "asteroid_pedicellaria": {
       "closest": [
@@ -91,11 +112,46 @@
       ],
       "differs": "A broad continuous flange spreads from the whole base of a flexible column and conforms locally to an uneven substrate."
     },
+    "bat_flight_wing": {
+      "closest": [
+        "wing_bat",
+        "wing_feathered"
+      ],
+      "differs": "An articulated forelimb carries a free thumb and finger spars that deform the membrane as the hand folds."
+    },
+    "bat_hindfoot": {
+      "closest": [
+        "suspensory_hook_manus",
+        "talons"
+      ],
+      "differs": "Five close-set curled toes form a small hanging foot. All five hooks point around the support from the same end of the foot."
+    },
     "bat_noseleaf": {
       "closest": [
         "nose_pad"
       ],
       "differs": "A nasal plate surrounds the apertures and projects up as a separate thin flap."
+    },
+    "bat_tail_membrane": {
+      "closest": [
+        "web_interbrachial",
+        "wing_bat"
+      ],
+      "differs": "A triangular sheet occupies the space between the hindlimbs and the tail. Its broad forward edge and converging rear margins fit the pelvis."
+    },
+    "beak_hooked": {
+      "closest": [
+        "jaws_toothed",
+        "distal_bill_flexure"
+      ],
+      "differs": "A sharp downturned upper bill overlaps the lower bill and tears with its keratin edge. The cere sits at the base."
+    },
+    "bell_radial": {
+      "closest": [
+        "sea_star_rayed_core",
+        "stalked_jet_nectophore"
+      ],
+      "differs": "A radial canopy forms the central swimming body. Its continuous bell margin surrounds the opening and contracts for propulsion."
     },
     "bifid_proboscis_gutter": {
       "closest": [
@@ -147,6 +203,13 @@
       ],
       "differs": "The broad ventral seat, paired quarter relief and four continuous teat branches are outside a generic bulk primitive."
     },
+    "bulge": {
+      "closest": [
+        "muzzle",
+        "supraorbital_ridge"
+      ],
+      "differs": "A featureless soft mound adds local volume wherever the host needs muscle, a hump or padding. It has no facial landmarks to align."
+    },
     "burrowing_forefoot": {
       "closest": [
         "hand_basic",
@@ -162,6 +225,13 @@
         "tentacle_fringe"
       ],
       "differs": "Several slender external tethers leave a common ventral notch and terminate separately in flat substrate plaques."
+    },
+    "carapace": {
+      "closest": [
+        "shell",
+        "elytron"
+      ],
+      "differs": "A broad dorsal shield seats across the upper trunk. It can carry lateral teeth for a crab or form a compact beetle pronotum."
     },
     "centipede_forcipules": {
       "closest": [
@@ -206,6 +276,13 @@
         "carapace"
       ],
       "differs": "Longitudinally overlapping dorsal valves are embedded in a peripheral girdle and can change alignment."
+    },
+    "claws": {
+      "closest": [
+        "talons",
+        "tarsal_hook"
+      ],
+      "differs": "Four separate claws emerge from sheaths. Extension and hook controls change the exposed claws independently of the host foot silhouette."
     },
     "closing_ventral_brood_folds": {
       "closest": [
@@ -259,6 +336,14 @@
         "crest_dorsal"
       ],
       "differs": "The dominant fan is formed by extended upper coverts rising in front of a shorter rectrix support plane. The two groups attach at different levels and move together during elevation."
+    },
+    "crest_dorsal": {
+      "closest": [
+        "segmented_spinelet_dorsal",
+        "serial_caudal_finlets",
+        "paired_to_single_caudal_scute_crest"
+      ],
+      "differs": "A single raised rail carries a count-adjustable row of pointed scales. Falloff controls the change in blade height along the rail."
     },
     "crinoid_pinnulate_arm": {
       "closest": [
@@ -346,6 +431,13 @@
       ],
       "differs": "The lowest pectoral rays are free, separately anchored and mobile below the main fin. Their attachment and stance must coexist with the intact webbed fin above."
     },
+    "dewlap": {
+      "closest": [
+        "vocal_sac",
+        "ventral_brooding_drape"
+      ],
+      "differs": "A thin display fold hangs below the throat. It extends as a flap with a free lower edge."
+    },
     "distal_bill_flexure": {
       "closest": [
         "beak_hooked",
@@ -361,6 +453,19 @@
       ],
       "differs": "A narrow strike stalk carries a flattened, expanded distal grip club with discrete sucker zones on one face."
     },
+    "dolphin_dorsal": {
+      "closest": [
+        "fin_median"
+      ],
+      "differs": "A broad, deeply seated base leads to a falcate tip above a concave trailing edge. Its long root chord remains broad relative to fin height."
+    },
+    "dolphin_gape": {
+      "closest": [
+        "mouth_wide",
+        "muzzle"
+      ],
+      "differs": "A shallow closed lip seam follows the long sides of a bottlenose rostrum. It defines the mouth line on an existing snout."
+    },
     "dorsal_brood_cell_patch": {
       "closest": [
         "plate",
@@ -374,6 +479,13 @@
       ],
       "differs": "Compact lateral cheek web with raised radiating ridges and scalloped margins, mirrored across the head in recipes."
     },
+    "ear_pinna": {
+      "closest": [
+        "tympanum",
+        "folded_anterior_pseudotentacles"
+      ],
+      "differs": "A projecting cupped ear flap has a free outer rim. Its outline ranges from a tall point to a flattened rounded mammalian ear."
+    },
     "echinoid_oral_teeth": {
       "closest": [
         "jaws_toothed"
@@ -385,6 +497,13 @@
         "paw_padded"
       ],
       "differs": "The carnivoran paw emphasizes a short rounded metapodium and discrete plantar pads. The draft elongates and lowers the heel-to-toe body, keeps the plantar surface continuous, and branches into four low unequal distal digits."
+    },
+    "elytron": {
+      "closest": [
+        "carapace",
+        "stiff_to_membranous_forewing"
+      ],
+      "differs": "Each domed cover meets its mate at a straight midline seam and hinges outward to uncover the flight wings."
     },
     "erectile_nectar_brush_tongue": {
       "closest": [
@@ -464,6 +583,48 @@
       ],
       "differs": "An external cheek slit leads into a blind, fur-lined pouch beside the mouth, forming a localized pocket with its own intake and independent fill volume."
     },
+    "eye_camera": {
+      "closest": [
+        "eye_simple",
+        "eye_compound"
+      ],
+      "differs": "One image-forming eye exposes an iris and a round or slit pupil. Choose it when the direction and shape of the pupil should read."
+    },
+    "eye_compound": {
+      "closest": [
+        "eye_camera",
+        "split_waterline_compound_eye"
+      ],
+      "differs": "A single exposed dome presents a field of facets across its surface. The split waterline family places separate lobes on either side of a rim."
+    },
+    "eye_simple": {
+      "closest": [
+        "eye_camera",
+        "eye_compound"
+      ],
+      "differs": "A small bead or light-sensing spot can be repeated in a cluster. Its compact smooth surface keeps each eye readable at small scale."
+    },
+    "eye_stalked": {
+      "closest": [
+        "eye_camera",
+        "rigid_eyestalk_antenna_crown"
+      ],
+      "differs": "A globe sits at the distal end of a movable stalk and can lower towards its socket. The stalk supplies clearance above the head."
+    },
+    "fin_median": {
+      "closest": [
+        "dolphin_dorsal",
+        "segmented_spinelet_dorsal"
+      ],
+      "differs": "A single triangular midline foil has an adjustable rearward sweep and can project ventrally as an anal fin. Its root chord is shorter relative to height than the dolphin dorsal."
+    },
+    "fin_paired": {
+      "closest": [
+        "fin_median",
+        "lobed_fin_with_distal_ray_fan"
+      ],
+      "differs": "A swept individual blade projects laterally from a flank seat for steering or lift. Pair the blades across the body."
+    },
     "five_row_bossed_scutes": {
       "closest": [
         "plate",
@@ -486,6 +647,13 @@
         "salamander_axial_fin"
       ],
       "differs": "An asymmetric expanded tail forms a broad flattened leaf outline with irregular edge cutouts and almost no projecting axial ridge."
+    },
+    "flukes_cetacean": {
+      "closest": [
+        "tail_fin_heterocercal",
+        "terminal_clavus"
+      ],
+      "differs": "Two swept lobes extend horizontally from the tail stock and meet at a central notch. Their span runs across the body."
     },
     "folded_anterior_pseudotentacles": {
       "closest": [
@@ -531,7 +699,7 @@
       "closest": [
         "foot_webbed_long"
       ],
-      "differs": "A low instep fans into five elongated rays with a scalloped membrane margin."
+      "differs": "Five narrow rays share a low instep and carry a fixed broad, scalloped web most of the way out to their small tips. This long-reaching foot is the default for the jumping leg."
     },
     "foot_avian": {
       "closest": [
@@ -547,6 +715,20 @@
       ],
       "differs": "A foot-mounted rigid plate seats into a shell opening during withdrawal, with a shell aperture rim that constrains its path."
     },
+    "foot_grasping": {
+      "closest": [
+        "hand_basic",
+        "foot_plantigrade"
+      ],
+      "differs": "An opposable hallux reaches across the other toes for a pedal grip. The foot retains a long plantar surface and a distinct heel."
+    },
+    "foot_hoof": {
+      "closest": [
+        "hoof_frog_heel_assembly",
+        "splayed_two_toe_sole"
+      ],
+      "differs": "Split opens a cleft between two hard, flat bearing lobes. At zero the generic hoof becomes one closed boot with a continuous flat sole."
+    },
     "foot_plantigrade": {
       "closest": [
         "foot_grasping"
@@ -558,6 +740,14 @@
         "foot_grasping"
       ],
       "differs": "Three to five long, splayed clawed rays extend from a low reptilian palm."
+    },
+    "foot_webbed_long": {
+      "closest": [
+        "foot_anuran",
+        "totipalmate_hallux_swim_web",
+        "individually_lobate_swim_toes"
+      ],
+      "differs": "Four or five forward rays fan from offset roots with rounded terminal pads. Web reach changes independently of toe count, exposing the pads and distal rays."
     },
     "fossorial_tibial_shovel": {
       "closest": [
@@ -573,6 +763,13 @@
         "claws"
       ],
       "differs": "Two free clawed digits project from the juvenile wing hand and can wrap a branch while developing wing surfaces remain clear. A single free thumb or a continuous flight edge misses the two-digit reach and release."
+    },
+    "frill": {
+      "closest": [
+        "cervical_rib_hood",
+        "dragon_cheek_frill"
+      ],
+      "differs": "A broad fan or shield seats behind the head and frames the neck across its width. It can serve as a bony occipital outline."
     },
     "fused_double_siphon": {
       "closest": [
@@ -596,6 +793,13 @@
         "jaws_toothed"
       ],
       "differs": "A flattened mandibular tooth rises outside the upper jaw and then curls along its rostrum, imposing a narrow limit on the closed-to-open gape."
+    },
+    "gill_slits": {
+      "closest": [
+        "hinged_gill_cover",
+        "valved_dorsal_spiracle"
+      ],
+      "differs": "Several narrow upright outlets repeat along the side of the head. Each cut reads separately along the flank."
     },
     "goby_pelvic_disc": {
       "closest": [
@@ -625,6 +829,27 @@
         "dewlap"
       ],
       "differs": "Opposing soft folds at the rear palate and tongue base form a seal across the pharynx while the front of the mouth can remain open."
+    },
+    "hand_basic": {
+      "closest": [
+        "foot_grasping",
+        "suspensory_hook_manus"
+      ],
+      "differs": "Four fingers and an opposing thumb extend from a broad palm at the wrist. This is a general-purpose hand for a grasping arm."
+    },
+    "hand_pincer": {
+      "closest": [
+        "pincer_crescent",
+        "pincer_limb"
+      ],
+      "differs": "Two tapered prongs close from a compact palm on a hand socket. Their smooth inner margins and pointed ends give a narrow pinch."
+    },
+    "head_bovine": {
+      "closest": [
+        "muzzle",
+        "supraorbital_ridge"
+      ],
+      "differs": "A complete skull places the brows, cheeks, broad muzzle and hinged lower jaw together. The component muzzle and ridge can be placed independently on an existing head."
     },
     "hindfoot_excavation_spade": {
       "closest": [
@@ -675,7 +900,7 @@
     "hoof_frog_heel_assembly": {
       "closest": [
         "foot_hoof",
-        "paw_padded"
+        "splayed_two_toe_sole"
       ],
       "differs": "An inset V-shaped frog divides paired grooves and joins the rear heel buttresses inside the hollow sole. A rounded hoof or split count cannot encode an internal heel-to-sole support interface."
     },
@@ -686,6 +911,34 @@
         "claws"
       ],
       "differs": "A compressible unsegmented abdominal lobe terminates in a soft pad with a curved row of fine hooks at its edge."
+    },
+    "horn_antler": {
+      "closest": [
+        "horn_sweep",
+        "horn_curl"
+      ],
+      "differs": "Distinct tines branch off a single curved beam, creating multiple terminal points on each antler."
+    },
+    "horn_curl": {
+      "closest": [
+        "horn_sweep",
+        "horn_antler"
+      ],
+      "differs": "A continuous ram horn coils around the side of the head and returns forward towards the ear. The large loop defines its silhouette."
+    },
+    "horn_sweep": {
+      "closest": [
+        "horn_curl",
+        "unicorn_spiral_horn"
+      ],
+      "differs": "One unbranched shaft offers separate controls for lift, sweep, splay and a terminal hook, allowing placement across a range of skull shapes."
+    },
+    "horn_tusk": {
+      "closest": [
+        "horn_sweep",
+        "gape_interlocking_mandibular_tusks"
+      ],
+      "differs": "An individual curved tooth projects from the mouth. Its curvature fits an upturned tusk or a downward walrus-like projection."
     },
     "horseshoe_crab_telson_spike": {
       "closest": [
@@ -709,8 +962,8 @@
     "individually_lobate_swim_toes": {
       "closest": [
         "foot_webbed_long",
-        "leg_bird",
-        "anuran_terminal_adhesive_pads"
+        "totipalmate_hallux_swim_web",
+        "rotating_hindflipper_foot"
       ],
       "differs": "Each toe carries its own elongate lobes with free lateral borders. Interdigital gaps remain open as the lobes turn edge-on on recovery and flare on the power stroke."
     },
@@ -730,9 +983,8 @@
     },
     "interlocking_dorsal_spines": {
       "closest": [
-        "fin_median",
-        "stinger",
-        "horn_sweep"
+        "segmented_spinelet_dorsal",
+        "crest_dorsal"
       ],
       "differs": "A stout leading spine locks in its raised pose when the second spine engages its base. The paired pivots and contact surfaces define the assembly."
     },
@@ -757,6 +1009,13 @@
         "claws"
       ],
       "differs": "The long digit claws turn in beneath the forefoot while a dorsal knuckle contact bears weight. The contact plane and resting claw recess are on different sides of the flexed digit chain."
+    },
+    "jaws_toothed": {
+      "closest": [
+        "beak_hooked",
+        "mandibles"
+      ],
+      "differs": "An upper arcade and a hinged lower arcade face each other vertically across a tooth-lined gape. Tooth variants support slicing or large canines."
     },
     "joined_terminal_median_fin_rim": {
       "closest": [
@@ -812,6 +1071,48 @@
       ],
       "differs": "A digit-rooted feather cluster can lift ahead of the main leading edge and create a narrow gap independently of the primary feather fan. Its local pivot precedes the wrist-tip feather hinge."
     },
+    "leg_arthropod": {
+      "closest": [
+        "leg_sprawling",
+        "antenniform_feeling_leg"
+      ],
+      "differs": "A lateral coxa carries a chain of narrow hinged walking segments with a high bend and descending lower segments."
+    },
+    "leg_bird": {
+      "closest": [
+        "leg_digitigrade",
+        "leg_jumping"
+      ],
+      "differs": "A proximal feathered thigh gives way to a bare elongated tarsus and a raised ankle. The distal socket accepts a separate avian foot."
+    },
+    "leg_digitigrade": {
+      "closest": [
+        "leg_plantigrade",
+        "leg_bird"
+      ],
+      "differs": "The raised hock and sloping metapodial keep the heel off the substrate and place the distal socket above the supporting toes."
+    },
+    "leg_jumping": {
+      "closest": [
+        "leg_sprawling",
+        "leg_bird"
+      ],
+      "differs": "A long folded thigh, shank and ankle form a compact Z that opens to extend the hindlimb for a jump."
+    },
+    "leg_plantigrade": {
+      "closest": [
+        "leg_digitigrade",
+        "leg_sprawling"
+      ],
+      "differs": "A mostly upright thigh and shin put the ankle low enough for a heel-bearing foot. Its knee flexes fore and aft under the hip."
+    },
+    "leg_sprawling": {
+      "closest": [
+        "leg_jumping",
+        "leg_arthropod"
+      ],
+      "differs": "A reptilian upper segment projects out to the side, placing the bent elbow or knee laterally before the lower segment descends to the foot."
+    },
     "limb_girdle_skin_fold": {
       "closest": [
         "plate",
@@ -827,6 +1128,20 @@
         "leg_sprawling"
       ],
       "differs": "A thick fleshy proximal lobe has a movable distal transition into a fin-ray fan. The lobe, distal flex axis and terminal fan require distinct sections and articulation."
+    },
+    "mandibles": {
+      "closest": [
+        "jaws_toothed",
+        "vertical_fang_chelicera"
+      ],
+      "differs": "A curved jaw blade closes sideways with its opposite number. Inner tines and an optional spur provide lateral gripping edges."
+    },
+    "mane": {
+      "closest": [
+        "tail_tuft",
+        "frill"
+      ],
+      "differs": "A field of soft overlapping locks covers the neck or head over a broad seat. Its strands form a shaggy perimeter."
     },
     "mantle_ribbon_fin": {
       "closest": [
@@ -850,6 +1165,27 @@
       ],
       "differs": "A broad bill ends in a blunt soft profile with nostrils set into its top rather than a cutting hook."
     },
+    "mouth_palps": {
+      "closest": [
+        "sea_spider_ovigers",
+        "antenna_segmented"
+      ],
+      "differs": "Short jointed feelers or plates sit beside the feeding opening and handle material close to the mouth."
+    },
+    "mouth_trunk": {
+      "closest": [
+        "coiling_siphoning_proboscis",
+        "bifid_proboscis_gutter"
+      ],
+      "differs": "A flexible, fleshy oral extension projects from the face and curls upward. Its broad base fits a trunk-like muzzle."
+    },
+    "mouth_wide": {
+      "closest": [
+        "dolphin_gape",
+        "jaws_toothed"
+      ],
+      "differs": "A broad lipless opening spans the face, providing a frog-like gape across a short head."
+    },
     "multianchor_glide_membrane": {
       "closest": [
         "bat_flight_wing",
@@ -871,6 +1207,13 @@
         "fin_paired"
       ],
       "differs": "The lure has a deployable soft silhouette that extends from a shell mantle opening and resembles an independent small fish."
+    },
+    "muzzle": {
+      "closest": [
+        "square_stop_canine_muzzle",
+        "nose_pad"
+      ],
+      "differs": "A rounded cheek-to-snout mass tapers gradually forward and provides a seat for separate jaws and a nose pad."
     },
     "nail_rim_cushion_foot": {
       "closest": [
@@ -912,6 +1255,20 @@
         "plate"
       ],
       "differs": "Successive antenna segments are flattened into overlapping plates, with an expanded free edge and an articulated seat ahead of the eyes."
+    },
+    "nose_pad": {
+      "closest": [
+        "suid_rostral_disc",
+        "nostril_slit"
+      ],
+      "differs": "A soft raised nasal pad groups the nostrils on one terminal surface, with comma-like nares or a flatter ape profile."
+    },
+    "nostril_slit": {
+      "closest": [
+        "nose_pad",
+        "valved_dorsal_spiracle"
+      ],
+      "differs": "A narrow slit and a small skin flap sit nearly flush under the snout. Each opening can be placed separately."
     },
     "odonate_prehensile_labium": {
       "closest": [
@@ -965,6 +1322,13 @@
         "talons"
       ],
       "differs": "Two opposing toe bundles act as broad grip faces with shared movement within each bundle."
+    },
+    "oral_arms": {
+      "closest": [
+        "tentacle_fringe",
+        "dendritic_oral_collecting_tentacle"
+      ],
+      "differs": "Broad frilled arms descend from a common central disc beneath a bell. Their central attachment leaves the bell margin free."
     },
     "oral_jet_nozzle": {
       "closest": [
@@ -1095,6 +1459,20 @@
       ],
       "differs": "A compact distal pad and four rounded toe pads fit the raised metatarsals, with an optional raised medial dewclaw."
     },
+    "paw_padded": {
+      "closest": [
+        "paw_digitigrade",
+        "nail_rim_cushion_foot"
+      ],
+      "differs": "A raised central plantar pad and three to five digital pads sit on a shared paw. Spread controls their lateral spacing."
+    },
+    "pectines": {
+      "closest": [
+        "bipectinate_sensory_antenna",
+        "antenna_segmented"
+      ],
+      "differs": "A ground-facing comb beneath the body carries a single row of backward-pointing teeth for substrate sensing."
+    },
     "pedal_swimming_wings": {
       "closest": [
         "fin_paired",
@@ -1162,6 +1540,20 @@
       ],
       "differs": "Paddle-like terminal flaps spread around a distal pusher-leg segment, increasing its contact area, and fold back alongside the segment."
     },
+    "pincer_crescent": {
+      "closest": [
+        "hand_pincer",
+        "pincer_limb"
+      ],
+      "differs": "A broad palm carries strongly recurved fingers with adjustable hook and serration. The inward tips enclose a rounded opening."
+    },
+    "pincer_limb": {
+      "closest": [
+        "hand_pincer",
+        "pincer_crescent"
+      ],
+      "differs": "The full jointed arm reaches from a body root to a chela. Its proximal walking-limb segments position the claw away from the trunk."
+    },
     "pinnate_polyp_bearing_leaf": {
       "closest": [
         "fin_paired",
@@ -1169,6 +1561,13 @@
         "plate"
       ],
       "differs": "A soft lateral leaf carries several independent polyp seats along a common plate rooted on a colony rachis."
+    },
+    "plate": {
+      "closest": [
+        "carapace",
+        "crest_dorsal"
+      ],
+      "differs": "An individual upright armor plate rises from a narrow dorsal seat. Separate placements can vary the size and spacing of successive plates."
     },
     "posterior_burrow_plug": {
       "closest": [
@@ -1341,7 +1740,7 @@
       "closest": [
         "tentacle_fringe"
       ],
-      "differs": "Feather-like filaments form a branching ring around the anterior end of a worm and retract into a cylindrical tube."
+      "differs": "A short insertion arc and a longer spiral support two unequal fans of pinnulated radioles."
     },
     "salamander_axial_fin": {
       "closest": [
@@ -1418,8 +1817,9 @@
     },
     "segmented_spinelet_dorsal": {
       "closest": [
-        "fin_median",
-        "crest_dorsal"
+        "serial_caudal_finlets",
+        "crest_dorsal",
+        "interlocking_dorsal_spines"
       ],
       "differs": "Each serial module carries its own leading spine and trailing membrane. A folding row must preserve the individual spine-to-web boundary and seat each base independently."
     },
@@ -1433,8 +1833,9 @@
     },
     "serial_caudal_finlets": {
       "closest": [
-        "fin_median",
-        "tail_fin_heterocercal"
+        "segmented_spinelet_dorsal",
+        "crest_dorsal",
+        "paired_to_single_caudal_scute_crest"
       ],
       "differs": "Short repeatable, independently rooted fins form dorsal and ventral rows separated by exposed skin. A common placement and angle rig must preserve the gaps and diminishing footprint."
     },
@@ -1468,6 +1869,13 @@
       ],
       "differs": "A main retractable filament with repeated side branches leaves an individual body-side sheath aperture."
     },
+    "shell": {
+      "closest": [
+        "carapace",
+        "rolling_trunk_band_armor"
+      ],
+      "differs": "A domed covering encloses a substantial body volume and carries grooves across the outer surface."
+    },
     "shell_seated_foreflipper": {
       "closest": [
         "fin_paired",
@@ -1475,6 +1883,13 @@
         "shell"
       ],
       "differs": "A broad shoulder cuff seats within the shell's anterior notch and transitions into a long, flattened digit-supported blade. Its recovery stroke has a constrained passage along the shell lip."
+    },
+    "siphon": {
+      "closest": [
+        "staggered_ascidian_siphon_pair",
+        "stalked_jet_nectophore"
+      ],
+      "differs": "A short muscular funnel beside the head aims the excurrent jet through its free end. A single outlet can be oriented independently."
     },
     "sliding_sabre_ovipositor": {
       "closest": [
@@ -1503,7 +1918,8 @@
     "splayed_two_toe_sole": {
       "closest": [
         "foot_hoof",
-        "paw_padded"
+        "hoof_frog_heel_assembly",
+        "nail_rim_cushion_foot"
       ],
       "differs": "Two large toe-bearing lobes share a broad soft sole with a distal cleft and separate dorsal nails. Under stance the lobes can diverge while the proximal pad remains continuous."
     },
@@ -1574,6 +1990,13 @@
       ],
       "differs": "A thickened basal forewing plate continues into a thin distal membrane with a visible transition and overlapping distal tips."
     },
+    "stinger": {
+      "closest": [
+        "barbed_caudal_sting",
+        "tail_club"
+      ],
+      "differs": "A swollen venom vesicle tapers into a curved terminal barb. The bulb and sting form one tail-tip silhouette."
+    },
     "stomatopod_hammer_limb": {
       "closest": [
         "pincer_limb"
@@ -1602,6 +2025,13 @@
       ],
       "differs": "An inward-facing flexible shelf creates a smaller outlet inside a box-shaped bell rim and deforms as the bell pulses."
     },
+    "suckers": {
+      "closest": [
+        "ambulacral_tube_feet",
+        "compound_ventral_suction_disc"
+      ],
+      "differs": "Two rows of small cupped discs seat directly along the underside of an arm and decrease in size towards its tip."
+    },
     "suction_disc_tarsal_palette": {
       "closest": [
         "suckers",
@@ -1615,6 +2045,13 @@
         "nose_pad"
       ],
       "differs": "A flared working face with paired forward-facing recessed vestibules and a full thick rim needs a distinct terminal outline and recess geometry."
+    },
+    "supraorbital_ridge": {
+      "closest": [
+        "bulge",
+        "head_bovine"
+      ],
+      "differs": "A brow torus or projecting orbital shelf frames the eye from above. It can be positioned independently over an existing orbit."
     },
     "surface_float_sail": {
       "closest": [
@@ -1663,6 +2100,55 @@
       ],
       "differs": "A ventral disc carries successive transverse rows of small labial teeth and paired upper and lower keratin jaw sheaths inside marginal papillae."
     },
+    "tail_club": {
+      "closest": [
+        "wyvern_tail_spade",
+        "stinger"
+      ],
+      "differs": "A rounded terminal mass with lateral spikes gives a tail a blunt striking head."
+    },
+    "tail_feather_fan": {
+      "closest": [
+        "wing_feathered",
+        "bark_bracing_rectrix_pair"
+      ],
+      "differs": "A tail-rooted fan spreads multiple rectrices for steering and braking. Its feathers radiate from the rear of the body."
+    },
+    "tail_fin_heterocercal": {
+      "closest": [
+        "flukes_cetacean",
+        "terminal_clavus"
+      ],
+      "differs": "Two lobes span vertically from the tail stock. The upper lobe carries the axial extension and can project past the lower one."
+    },
+    "tail_flexible": {
+      "closest": [
+        "tail_segmented",
+        "seahorse_grasping_tail"
+      ],
+      "differs": "A continuous tapering vertebrate tail bends along its length for balance and steering, with a variable slender or bushy outline."
+    },
+    "tail_segmented": {
+      "closest": [
+        "tail_flexible",
+        "spiny_tail_whorls"
+      ],
+      "differs": "A series of rigid ring segments forms an articulated arch with a seat at the end for a separate stinger."
+    },
+    "tail_tuft": {
+      "closest": [
+        "mane",
+        "tail_club"
+      ],
+      "differs": "A compact terminal bunch of hair surrounds the tail tip, leaving the proximal tail shaft exposed."
+    },
+    "talons": {
+      "closest": [
+        "foot_avian",
+        "claws"
+      ],
+      "differs": "Three forward toes oppose a rear hallux. Grip and curvature controls curl the long raptorial claws around a perch or prey."
+    },
     "tarsal_hook": {
       "closest": [
         "foot_avian"
@@ -1676,6 +2162,13 @@
         "talons"
       ],
       "differs": "A separate sheath projects from the tarsal shaft above the toe roots, seated around a raised spur base. A terminal claw rotates with a digit and cannot represent this mid-shaft insertion."
+    },
+    "tentacle_fringe": {
+      "closest": [
+        "oral_arms",
+        "sabellid_radiolar_crown"
+      ],
+      "differs": "Many fine simple tentacles originate around the perimeter of a bell, forming a marginal skirt around the central oral structures."
     },
     "terminal_clavus": {
       "closest": [
@@ -1698,11 +2191,18 @@
       ],
       "differs": "Each unwebbed fore-digit terminates in a radiating structure requiring more than a tapered finger tip."
     },
+    "tongue": {
+      "closest": [
+        "projectile_tongue_skeleton",
+        "paired_nectar_trapping_tongue"
+      ],
+      "differs": "A soft oral appendage projects from the jaw and can end in a sticky pad or a fork. Its distal outline distinguishes the capture and flicking forms."
+    },
     "totipalmate_hallux_swim_web": {
       "closest": [
         "foot_webbed_long",
-        "leg_bird",
-        "foot_grasping"
+        "individually_lobate_swim_toes",
+        "foot_anuran"
       ],
       "differs": "A rear or medial hallux joins the web extending to all three forward digits, giving the paddle a membrane anchored on both sides of the foot base. A fourth forward-fanned toe leaves out that connection."
     },
@@ -1712,6 +2212,13 @@
         "salamander_axial_fin"
       ],
       "differs": "A long, ventral anal ribbon sends an alternating wave along a continuous root while the trunk remains comparatively stable. The repeated ray stations and a controlled phase direction define the motion."
+    },
+    "tympanum": {
+      "closest": [
+        "ear_pinna",
+        "eye_simple"
+      ],
+      "differs": "A circular membrane sits in a raised rim behind the eye. Its face remains close to the head surface."
     },
     "unicorn_spiral_horn": {
       "closest": [
@@ -1801,12 +2308,54 @@
       ],
       "differs": "A robust basal cheliceral segment carries a separately hinged fang that folds into its ventral groove and sweeps in a near fore-aft plane."
     },
+    "vocal_sac": {
+      "closest": [
+        "dewlap",
+        "ventral_pouch_opening"
+      ],
+      "differs": "An inflatable throat sac expands into a rounded volume beneath the jaw during a call."
+    },
     "waterline_split_eye": {
       "closest": [
         "eye_camera",
         "eye_stalked"
       ],
       "differs": "A single eye presents two separate pupil openings and air-facing and water-facing optical zones within one globe, registered to the habitual surface line."
+    },
+    "web_interbrachial": {
+      "closest": [
+        "bat_tail_membrane",
+        "foot_webbed_long"
+      ],
+      "differs": "A sheet connects the proximal portions of several arms in an umbrella around the body, leaving their distal lengths free."
+    },
+    "whiskers": {
+      "closest": [
+        "antenna_segmented",
+        "stalked_camouflage_blades"
+      ],
+      "differs": "Several long stiff vibrissae fan from a compact facial pad, with separate fine tips around the snout."
+    },
+    "wing_bat": {
+      "closest": [
+        "bat_flight_wing",
+        "wing_membrane_insect"
+      ],
+      "differs": "A surface-mounted membrane and struts provide a wing outline at a chosen skin site. Span, chord, fold and scalloping can be set without a shoulder-to-wrist limb chain."
+    },
+    "wing_feathered": {
+      "closest": [
+        "bat_flight_wing",
+        "tail_feather_fan"
+      ],
+      "differs": "A shoulder, elbow and wrist carry overlapping flight feathers and slotted primaries. The wing folds along the body."
+    },
+    "wing_membrane_insect": {
+      "closest": [
+        "elytron",
+        "radially_folding_hindwing"
+      ],
+      "differs": "A thin veined wing emerges beneath the wing case and provides an individual flight surface."
     },
     "wyvern_tail_spade": {
       "closest": [

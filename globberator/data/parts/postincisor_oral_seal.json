@@ -84,7 +84,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1356 (postincisor_oral_seal)",
+  "source": "globberator/parts/regional/heads.py:1374 (postincisor_oral_seal)",
   "limits": [
     "projection changes only the incisor blocks; the lip folds stay the same."
   ]

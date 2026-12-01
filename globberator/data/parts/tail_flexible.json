@@ -172,6 +172,11 @@
       "water": "rest"
     }
   },
+  "closest": [
+    "tail_segmented",
+    "seahorse_grasping_tail"
+  ],
+  "differs": "A continuous tapering vertebrate tail bends along its length for balance and steering, with a variable slender or bushy outline.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {

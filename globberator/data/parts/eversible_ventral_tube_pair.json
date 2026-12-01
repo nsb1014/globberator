@@ -66,7 +66,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1646 (eversible_ventral_tube_pair)",
+  "source": "globberator/parts/regional/arthropods.py:1649 (eversible_ventral_tube_pair)",
   "limits": [
     "Reach 0 hides both vesicles inside the base, leaving only the short cylinder.",
     "Reach above the default extends the vesicles only slightly."

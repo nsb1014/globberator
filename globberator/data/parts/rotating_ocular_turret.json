@@ -84,7 +84,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:514 (rotating_ocular_turret)",
+  "source": "globberator/parts/regional/heads.py:525 (rotating_ocular_turret)",
   "limits": [
     "Yaw and pitch move only the aperture on the dome; the dome shape does not change.",
     "The aperture is a small, shallow opening with no interior detail visible."

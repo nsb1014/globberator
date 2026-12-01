@@ -51,6 +51,11 @@
       "at_max": "A thicker lip, with a wider and darker slit opening."
     }
   },
+  "closest": [
+    "nose_pad",
+    "valved_dorsal_spiracle"
+  ],
+  "differs": "A narrow slit and a small skin flap sit nearly flush under the snout. Each opening can be placed separately.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

@@ -25,7 +25,7 @@
       }
     ]
   },
-  "category": "hand",
+  "category": "manipulation",
   "summary": "Four-fingered hand with palm and thumb (humanoids, apes, minotaurs).",
   "search_terms": "humanoid hand human hand palm thumb fingers",
   "function": "grasp",
@@ -87,6 +87,11 @@
       "at_max": "The index, middle and ring knuckles share the distal support plane."
     }
   },
+  "closest": [
+    "foot_grasping",
+    "suspensory_hook_manus"
+  ],
+  "differs": "Four fingers and an opposing thumb extend from a broad palm at the wrist. This is a general-purpose hand for a grasping arm.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

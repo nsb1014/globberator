@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1209 (eversible_forked_osmeterium)",
+  "source": "globberator/parts/regional/arthropods.py:1212 (eversible_forked_osmeterium)",
   "limits": [
     "Deploy above the default changes the branch length and spread only slightly.",
     "At deploy 0 the fork is a compact knot with no branches visible."

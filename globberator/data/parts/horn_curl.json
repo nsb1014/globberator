@@ -12,7 +12,7 @@
     ],
     "modeling_limits": "At high thickness the inner opening of the coil closes up and the tip knob is hidden. At high turns the tip passes over the horn body, so the coil overlaps itself."
   },
-  "category": "horn",
+  "category": "aesthetics",
   "summary": "Ram horn spiraling back, down and forward around the ear.",
   "search_terms": "horn curl",
   "function": "protect",
@@ -60,6 +60,11 @@
       "at_max": "The tip sweeps out to the side, well away from the base."
     }
   },
+  "closest": [
+    "horn_sweep",
+    "horn_antler"
+  ],
+  "differs": "A continuous ram horn coils around the side of the head and returns forward towards the ear. The large loop defines its silhouette.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

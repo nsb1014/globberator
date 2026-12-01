@@ -51,6 +51,11 @@
       "at_max": "A more curved dome; facets on the outer edge tilt more steeply."
     }
   },
+  "closest": [
+    "eye_camera",
+    "split_waterline_compound_eye"
+  ],
+  "differs": "A single exposed dome presents a field of facets across its surface. The split waterline family places separate lobes on either side of a rim.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

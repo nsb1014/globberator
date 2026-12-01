@@ -1,7 +1,7 @@
 {
   "id": "foot_avian",
   "purpose": "Three forward toes and a recurved hind toe. Mount at the distal foot socket.",
-  "category": "foot",
+  "category": "locomotion",
   "summary": "Three forward toes and a recurved hind toe.",
   "search_terms": "foot avian",
   "function": "support",

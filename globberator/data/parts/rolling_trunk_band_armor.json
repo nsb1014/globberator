@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:542 (rolling_trunk_band_armor)",
+  "source": "globberator/parts/regional/vertebrates.py:547 (rolling_trunk_band_armor)",
   "limits": [
     "At curl 1.0 the bands roll into a near-closed ball with the underside opening hidden.",
     "Curl changes the shape strongly; the change is not a small adjustment."

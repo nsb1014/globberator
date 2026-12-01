@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:822 (paired_cervical_display_sacs)",
+  "source": "globberator/parts/regional/heads.py:840 (paired_cervical_display_sacs)",
   "limits": [
     "Inflate changes little between the default and its maximum; the outline is nearly the same."
   ]

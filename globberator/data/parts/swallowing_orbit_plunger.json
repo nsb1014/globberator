@@ -72,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1404 (swallowing_orbit_plunger)",
+  "source": "globberator/parts/regional/heads.py:1422 (swallowing_orbit_plunger)",
   "limits": [
     "At high retract the palatal pad is hidden behind the globe in the front view."
   ]

@@ -1,0 +1,877 @@
+{
+  "asymmetric_shell_holdfast": {
+    "curl_max": {
+      "released_withdrawal_1.0": 0.0048357,
+      "released_withdrawal_1.2": 0.0049198,
+      "large_outer": {
+        "lobe_width": 0.0658932,
+        "tooth_count": 24,
+        "protrusion": [
+          0.0049784,
+          0.0051403
+        ],
+        "tooth_root_signed_distance": [
+          -0.0038449,
+          -0.0036337
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              0.0022103,
+              0.0282524
+            ],
+            "area_within_0.004_of_wall": 0.0001352,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              0.0024692,
+              0.0290105
+            ],
+            "area_within_0.004_of_wall": 0.0001055,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          }
+        }
+      },
+      "large_inner": {
+        "lobe_width": 0.0656125,
+        "tooth_count": 12,
+        "protrusion": [
+          0.0050134,
+          0.0054063
+        ],
+        "tooth_root_signed_distance": [
+          -0.0038431,
+          -0.0036304
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              -0.0048436,
+              0.0238427
+            ],
+            "area_within_0.004_of_wall": 0.0008793,
+            "loaded_rasp_area_at_or_below_wall": 0.0004138
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              -0.0047781,
+              0.024041
+            ],
+            "area_within_0.004_of_wall": 0.0008817,
+            "loaded_rasp_area_at_or_below_wall": 0.0004108
+          }
+        }
+      },
+      "small_outer": {
+        "lobe_width": 0.0441705,
+        "tooth_count": 24,
+        "protrusion": [
+          0.0033212,
+          0.0034277
+        ],
+        "tooth_root_signed_distance": [
+          -0.002564,
+          -0.0024447
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              0.0052188,
+              0.0341635
+            ],
+            "area_within_0.004_of_wall": 0.0,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              0.0053711,
+              0.0341701
+            ],
+            "area_within_0.004_of_wall": 0.0,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          }
+        }
+      },
+      "small_inner": {
+        "lobe_width": 0.0432401,
+        "tooth_count": 12,
+        "protrusion": [
+          0.0033297,
+          0.0034073
+        ],
+        "tooth_root_signed_distance": [
+          -0.0025662,
+          -0.0024184
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              -0.0030937,
+              0.0270951
+            ],
+            "area_within_0.004_of_wall": 0.000426,
+            "loaded_rasp_area_at_or_below_wall": 0.0001695
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              -0.0028914,
+              0.0270983
+            ],
+            "area_within_0.004_of_wall": 0.000426,
+            "loaded_rasp_area_at_or_below_wall": 0.0001559
+          }
+        }
+      },
+      "withdrawal_max_elliptical_radius_1.0": 0.951903,
+      "withdrawal_max_elliptical_radius_1.2": 0.959145
+    },
+    "curl_min": {
+      "released_withdrawal_1.0": 0.0014278,
+      "released_withdrawal_1.2": 0.0025237,
+      "large_outer": {
+        "lobe_width": 0.0646991,
+        "tooth_count": 24,
+        "protrusion": [
+          0.0048154,
+          0.0051215
+        ],
+        "tooth_root_signed_distance": [
+          -0.0038875,
+          -0.0025205
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              0.0033114,
+              0.0326468
+            ],
+            "area_within_0.004_of_wall": 1.98e-05,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              0.0034563,
+              0.0328221
+            ],
+            "area_within_0.004_of_wall": 1.06e-05,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          }
+        }
+      },
+      "large_inner": {
+        "lobe_width": 0.0640922,
+        "tooth_count": 12,
+        "protrusion": [
+          0.0029884,
+          0.0051414
+        ],
+        "tooth_root_signed_distance": [
+          -0.0038417,
+          -0.0027974
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              -0.0040728,
+              0.0249982
+            ],
+            "area_within_0.004_of_wall": 0.0008242,
+            "loaded_rasp_area_at_or_below_wall": 0.0003449
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              -0.003999,
+              0.0250372
+            ],
+            "area_within_0.004_of_wall": 0.0008176,
+            "loaded_rasp_area_at_or_below_wall": 0.0003399
+          }
+        }
+      },
+      "small_outer": {
+        "lobe_width": 0.0445807,
+        "tooth_count": 24,
+        "protrusion": [
+          0.0033186,
+          0.0034462
+        ],
+        "tooth_root_signed_distance": [
+          -0.0025667,
+          -0.0024352
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              0.0002916,
+              0.0302162
+            ],
+            "area_within_0.004_of_wall": 0.0003486,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              0.0013526,
+              0.0307708
+            ],
+            "area_within_0.004_of_wall": 0.0001947,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          }
+        }
+      },
+      "small_inner": {
+        "lobe_width": 0.04454,
+        "tooth_count": 12,
+        "protrusion": [
+          0.0032722,
+          0.0034272
+        ],
+        "tooth_root_signed_distance": [
+          -0.0025636,
+          -0.0024274
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              -0.007389,
+              0.0241932
+            ],
+            "area_within_0.004_of_wall": 0.0002736,
+            "loaded_rasp_area_at_or_below_wall": 0.0004201
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              -0.0063494,
+              0.0246573
+            ],
+            "area_within_0.004_of_wall": 0.0003244,
+            "loaded_rasp_area_at_or_below_wall": 0.0003935
+          }
+        }
+      },
+      "withdrawal_max_elliptical_radius_1.0": 0.986693,
+      "withdrawal_max_elliptical_radius_1.2": 0.979782
+    },
+    "default": {
+      "released_withdrawal_1.0": 0.003841,
+      "released_withdrawal_1.2": 0.0043869,
+      "large_outer": {
+        "lobe_width": 0.0648862,
+        "tooth_count": 24,
+        "protrusion": [
+          0.0050066,
+          0.0051887
+        ],
+        "tooth_root_signed_distance": [
+          -0.0038451,
+          -0.0035583
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              0.0026391,
+              0.0307773
+            ],
+            "area_within_0.004_of_wall": 8.99e-05,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              0.0028875,
+              0.0312653
+            ],
+            "area_within_0.004_of_wall": 6.57e-05,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          }
+        }
+      },
+      "large_inner": {
+        "lobe_width": 0.0639068,
+        "tooth_count": 12,
+        "protrusion": [
+          0.0032181,
+          0.0051234
+        ],
+        "tooth_root_signed_distance": [
+          -0.0044729,
+          -0.0035399
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              -0.0045072,
+              0.0240294
+            ],
+            "area_within_0.004_of_wall": 0.0008462,
+            "loaded_rasp_area_at_or_below_wall": 0.0003779
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              -0.0044005,
+              0.0241758
+            ],
+            "area_within_0.004_of_wall": 0.0008465,
+            "loaded_rasp_area_at_or_below_wall": 0.0003723
+          }
+        }
+      },
+      "small_outer": {
+        "lobe_width": 0.0442518,
+        "tooth_count": 24,
+        "protrusion": [
+          0.0033222,
+          0.0034346
+        ],
+        "tooth_root_signed_distance": [
+          -0.0025632,
+          -0.0024455
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              0.0030368,
+              0.0329061
+            ],
+            "area_within_0.004_of_wall": 3.47e-05,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              0.0035179,
+              0.0330961
+            ],
+            "area_within_0.004_of_wall": 1.12e-05,
+            "loaded_rasp_area_at_or_below_wall": 0.0
+          }
+        }
+      },
+      "small_inner": {
+        "lobe_width": 0.0431917,
+        "tooth_count": 12,
+        "protrusion": [
+          0.0032898,
+          0.0034362
+        ],
+        "tooth_root_signed_distance": [
+          -0.002566,
+          -0.0024367
+        ],
+        "shells": {
+          "1.0": {
+            "rasp_wall_gap": [
+              -0.0050099,
+              0.0256101
+            ],
+            "area_within_0.004_of_wall": 0.0003943,
+            "loaded_rasp_area_at_or_below_wall": 0.0003249
+          },
+          "1.2": {
+            "rasp_wall_gap": [
+              -0.0044807,
+              0.025774
+            ],
+            "area_within_0.004_of_wall": 0.000415,
+            "loaded_rasp_area_at_or_below_wall": 0.0002756
+          }
+        }
+      },
+      "withdrawal_max_elliptical_radius_1.0": 0.962887,
+      "withdrawal_max_elliptical_radius_1.2": 0.964275
+    }
+  },
+  "hindfoot_excavation_spade": {
+    "bevel_max": {
+      "heel_vertices_inside": 116,
+      "medial_overlap_x": 0.0132139,
+      "toe_gap_lower_bound": 0.003112,
+      "edge_below_heel_sole": 0.0034672,
+      "triangulated_toe_clearance": 0.004296
+    },
+    "bevel_min": {
+      "heel_vertices_inside": 120,
+      "medial_overlap_x": 0.0132139,
+      "toe_gap_lower_bound": 0.003112,
+      "edge_below_heel_sole": 0.0002383,
+      "triangulated_toe_clearance": 0.0042915
+    },
+    "default": {
+      "heel_vertices_inside": 119,
+      "medial_overlap_x": 0.0132139,
+      "toe_gap_lower_bound": 0.003112,
+      "edge_below_heel_sole": 0.0021859,
+      "triangulated_toe_clearance": 0.0042942
+    }
+  },
+  "sea_spider_ovigers": {
+    "articles_per_side": 10,
+    "terminal_spine_counts": [
+      13,
+      10,
+      10,
+      9
+    ],
+    "terminal_claws_per_side": 1,
+    "bilateral_gap": 0.0055467,
+    "base_vertices_inside_host": 210
+  },
+  "suckers": {
+    "default": {
+      "cups_per_row": [
+        60,
+        60
+      ],
+      "diameter_range": [
+        0.0008871,
+        0.0116505
+      ],
+      "same_row_pitch": [
+        0.0041791,
+        0.0123464
+      ],
+      "intersections_with_next_three_cups": 0
+    },
+    "per_arm_max": {
+      "cups_per_row": [
+        140,
+        140
+      ],
+      "diameter_range": [
+        0.0003602,
+        0.0050082
+      ],
+      "same_row_pitch": [
+        0.0013561,
+        0.0053397
+      ],
+      "intersections_with_next_three_cups": 0
+    },
+    "per_arm_min": {
+      "cups_per_row": [
+        10,
+        10
+      ],
+      "diameter_range": [
+        0.0043326,
+        0.0676715
+      ],
+      "same_row_pitch": [
+        0.0416586,
+        0.0674522
+      ],
+      "intersections_with_next_three_cups": 0
+    },
+    "rows_min": {
+      "cups_per_row": [
+        120
+      ],
+      "diameter_range": [
+        0.0007124,
+        0.0058252
+      ],
+      "same_row_pitch": [
+        0.0019088,
+        0.0061876
+      ],
+      "intersections_with_next_three_cups": 0
+    }
+  },
+  "ventral_tail_contact_strip": {
+    "coil_max": {
+      "section_indices": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38
+      ],
+      "band_width_and_inner_to_outer_sagitta": [
+        [
+          0.0069278,
+          0.4512577
+        ],
+        [
+          0.006633,
+          0.3812761
+        ],
+        [
+          0.0063267,
+          0.3675806
+        ],
+        [
+          0.0060189,
+          0.3675985
+        ],
+        [
+          0.0057126,
+          0.3675958
+        ],
+        [
+          0.0054077,
+          0.3675818
+        ],
+        [
+          0.0051041,
+          0.3676287
+        ],
+        [
+          0.0048019,
+          0.3675693
+        ],
+        [
+          0.004501,
+          0.3676395
+        ],
+        [
+          0.0042012,
+          0.367601
+        ],
+        [
+          0.0039027,
+          0.3675901
+        ],
+        [
+          0.0036053,
+          0.3675886
+        ],
+        [
+          0.003309,
+          0.3675864
+        ],
+        [
+          0.0030137,
+          0.3675931
+        ],
+        [
+          0.0027195,
+          0.3675893
+        ]
+      ]
+    },
+    "coil_min": {
+      "section_indices": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38
+      ],
+      "band_width_and_inner_to_outer_sagitta": [
+        [
+          0.0069278,
+          0.4512667
+        ],
+        [
+          0.006633,
+          0.3813869
+        ],
+        [
+          0.0063267,
+          0.3675775
+        ],
+        [
+          0.0060189,
+          0.3675891
+        ],
+        [
+          0.0057126,
+          0.3676013
+        ],
+        [
+          0.0054077,
+          0.3675987
+        ],
+        [
+          0.0051041,
+          0.3675811
+        ],
+        [
+          0.0048019,
+          0.3675932
+        ],
+        [
+          0.004501,
+          0.367613
+        ],
+        [
+          0.0042012,
+          0.367574
+        ],
+        [
+          0.0039027,
+          0.3676013
+        ],
+        [
+          0.0036053,
+          0.3676154
+        ],
+        [
+          0.003309,
+          0.3676178
+        ],
+        [
+          0.0030137,
+          0.367562
+        ],
+        [
+          0.0027195,
+          0.3676025
+        ]
+      ]
+    },
+    "default": {
+      "section_indices": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38
+      ],
+      "band_width_and_inner_to_outer_sagitta": [
+        [
+          0.0069278,
+          0.4512634
+        ],
+        [
+          0.006633,
+          0.3813175
+        ],
+        [
+          0.0063267,
+          0.3675889
+        ],
+        [
+          0.0060189,
+          0.3676246
+        ],
+        [
+          0.0057126,
+          0.3675877
+        ],
+        [
+          0.0054077,
+          0.3676122
+        ],
+        [
+          0.0051041,
+          0.3675867
+        ],
+        [
+          0.0048019,
+          0.3675879
+        ],
+        [
+          0.004501,
+          0.3675877
+        ],
+        [
+          0.0042012,
+          0.3675523
+        ],
+        [
+          0.0039027,
+          0.3675946
+        ],
+        [
+          0.0036053,
+          0.3675695
+        ],
+        [
+          0.003309,
+          0.3676024
+        ],
+        [
+          0.0030137,
+          0.3676154
+        ],
+        [
+          0.0027195,
+          0.3676119
+        ]
+      ]
+    }
+  },
+  "shell_seated_foreflipper": {
+    "corner_0_-0.73": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0664845,
+      "cuff_inside_soft_seat": 66
+    },
+    "corner_0_0.75": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0530158,
+      "cuff_inside_soft_seat": 66
+    },
+    "corner_1_-0.73": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0482354,
+      "cuff_inside_soft_seat": 66
+    },
+    "corner_1_0.75": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0384041,
+      "cuff_inside_soft_seat": 66
+    },
+    "default": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0688137,
+      "cuff_inside_soft_seat": 66
+    },
+    "flex_max": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0307265,
+      "cuff_inside_soft_seat": 66
+    },
+    "flex_min": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0660214,
+      "cuff_inside_soft_seat": 66
+    },
+    "stroke_max": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0549944,
+      "cuff_inside_soft_seat": 66
+    },
+    "stroke_min": {
+      "min_vertex_shell_gap": 0.016,
+      "blade_to_lips": 0.0681483,
+      "cuff_inside_soft_seat": 66
+    },
+    "pose_grid": {
+      "flex": [
+        0,
+        0.25,
+        0.5,
+        0.75,
+        1
+      ],
+      "stroke": [
+        -0.73,
+        -0.545,
+        -0.36,
+        -0.175,
+        0.01,
+        0.195,
+        0.38,
+        0.565,
+        0.75
+      ],
+      "poses": 45,
+      "hard_shell_triangle_intersections": 0
+    }
+  },
+  "dolphin_dorsal": {
+    "default": {
+      "chord_at_mount": 0.4969213,
+      "thickness_at_mount": 0.0849459,
+      "height_above_mount": 0.3966904,
+      "depth_below_mount": 0.0906243,
+      "embedded_vertices": 481,
+      "tip_z": -0.225853,
+      "worst_central_root_gap": -0.075211
+    },
+    "size_max": {
+      "chord_at_mount": 0.8944583,
+      "thickness_at_mount": 0.1529027,
+      "height_above_mount": 0.7140427,
+      "depth_below_mount": 0.1631239,
+      "embedded_vertices": 463,
+      "tip_z": -0.40885,
+      "worst_central_root_gap": -0.124104
+    },
+    "size_min": {
+      "chord_at_mount": 0.2484606,
+      "thickness_at_mount": 0.042473,
+      "height_above_mount": 0.1983452,
+      "depth_below_mount": 0.0453122,
+      "embedded_vertices": 481,
+      "tip_z": -0.112926,
+      "worst_central_root_gap": -0.039487
+    }
+  },
+  "fin_median": {
+    "default": {
+      "chord_at_mount": 0.4149119,
+      "thickness_at_mount": 0.0788204,
+      "height_above_mount": 0.4389357,
+      "depth_below_mount": 0.0171637,
+      "embedded_vertices": 192,
+      "tip_z": -0.17954,
+      "worst_central_root_gap": -0.008309
+    },
+    "size_max": {
+      "chord_at_mount": 1.2447356,
+      "thickness_at_mount": 0.2364611,
+      "height_above_mount": 1.3168066,
+      "depth_below_mount": 0.0514912,
+      "embedded_vertices": 126,
+      "tip_z": -0.544548,
+      "worst_central_root_gap": 0.003993
+    },
+    "size_min": {
+      "chord_at_mount": 0.1659648,
+      "thickness_at_mount": 0.0315281,
+      "height_above_mount": 0.1755742,
+      "depth_below_mount": 0.0068655,
+      "embedded_vertices": 197,
+      "tip_z": -0.072606,
+      "worst_central_root_gap": -0.004407
+    },
+    "sweep_max": {
+      "chord_at_mount": 0.4149119,
+      "thickness_at_mount": 0.0788204,
+      "height_above_mount": 0.4389357,
+      "depth_below_mount": 0.0171637,
+      "embedded_vertices": 192,
+      "tip_z": -0.235143,
+      "worst_central_root_gap": -0.008297
+    },
+    "sweep_min": {
+      "chord_at_mount": 0.4149119,
+      "thickness_at_mount": 0.0788204,
+      "height_above_mount": 0.4389357,
+      "depth_below_mount": 0.0171637,
+      "embedded_vertices": 192,
+      "tip_z": 0.042868,
+      "worst_central_root_gap": -0.008356
+    },
+    "ventral_max": {
+      "chord_at_mount": 0.4149119,
+      "thickness_at_mount": 0.0788204,
+      "height_above_mount": 0.4389357,
+      "depth_below_mount": 0.0171637,
+      "embedded_vertices": 192,
+      "tip_z": -0.181516,
+      "worst_central_root_gap": -0.008309
+    }
+  }
+}

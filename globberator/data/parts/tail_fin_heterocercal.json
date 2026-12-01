@@ -62,6 +62,11 @@
       "at_max": "A notch appears where the lower lobe meets the base."
     }
   },
+  "closest": [
+    "flukes_cetacean",
+    "terminal_clavus"
+  ],
+  "differs": "Two lobes span vertically from the tail stock. The upper lobe carries the axial extension and can project past the lower one.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

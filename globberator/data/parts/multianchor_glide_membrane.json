@@ -5,12 +5,13 @@
     "reference_anatomy": "single continuous gliding membrane joining four limb anchors and continuing along the tail",
     "measurement_basis": "The catalog identifies Sunda colugo (Galeopterus variegatus) as an anatomical exemplar. The three-axis bounds in the audit measure the default mesh. Anatomical ratios and tolerances require landmark measurements from a reference exemplar.",
     "rest_pose": {
-      "top": "The top outline resolves four lateral corners plus a pointed rear extension, all within one continuous sheet. The isolated mesh leaves precise limb and tail seating unresolved."
+      "top": "The sheet meets the two front seats, two hind seats and tail tip on a neutral host. Minimum spread gathers the free margins between the same stationary seats.",
+      "oblique": "The gathered neck and flank panels bow down between the wrist and ankle seats. The tail point remains on the rear seat."
     },
     "control_invariants": [
       "Mount to a neutral host with four static limb anchors and a tail seat. Inspect top and oblique views at default and minimum spread for gaps and penetrations along all five seats."
     ],
-    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture."
+    "modeling_limits": "The five seats describe a static fixture. Moving or independently repositioned host limbs require separate fitting and skinning."
   },
   "category": "locomotion",
   "summary": "Continuous neck, flank and tail gliding panels.",
@@ -40,9 +41,9 @@
       "min": 0.45,
       "max": 1.0,
       "default": 1.0,
-      "changes": "Opens the panels from folded up into a V to lying wide and flat.",
-      "at_min": "The panels fold up on each side of the midline into a tent-like V.",
-      "at_max": "No visible change from the default; the panels lie wide and nearly flat."
+      "changes": "Tensions or gathers the unsupported sheet between fixed wrist, ankle and tail seats.",
+      "at_min": "The flank margins draw inward and downward between the four extended limb seats.",
+      "at_max": "The taut sheet spans the same seats with broad, shallowly cambered flanks."
     }
   },
   "closest": [
@@ -66,6 +67,6 @@
   },
   "source": "globberator/parts/regional/vertebrates.py:352 (multianchor_glide_membrane)",
   "limits": [
-    "spread at its maximum is the default value, so the maximum shows no change from the default."
+    "Seat all four limbs and the tail before adjusting spread. The control gathers the membrane between those anchors."
   ]
 }

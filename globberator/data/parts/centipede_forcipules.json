@@ -1,6 +1,26 @@
 {
   "id": "centipede_forcipules",
   "purpose": "A pair of long, hooked, jointed prey claws on a midline plate at the front of the body. Pick it over mandibles when the pair should be long, jointed and hooked.",
+  "spec_card": {
+    "reference_anatomy": "paired long hooked jointed forcipules on midline plate",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Top shows two symmetric multi-segment curved claws closing around a central plate; front shows paired hooks and near-contact tips; side shows jointed stepped segments. Pair width 0.375 is about 2x the 0.191 axial depth, visibly a broad anterior claw pair."
+    },
+    "control_invariants": [
+      "Host-fit check: at u=0.5, theta=90, ensure the midline plate seats at the body front and both claw roots are symmetric; open=0 should leave only a narrow tip gap."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/05.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 2,
+        "max": 20,
+        "basis": "Functional design target. The venom-claw pair sweeps across the head on a ventral plate. Allow thickness at the articulations while keeping the enclosing span at least twice the dorsoventral depth. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Paired hooked forcipules joined by a midline coxosternite.",
   "search_terms": "centipede forcipules",

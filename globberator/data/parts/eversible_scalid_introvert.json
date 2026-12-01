@@ -1,6 +1,26 @@
 {
   "id": "eversible_scalid_introvert",
   "purpose": "A cylindrical sleeve with a five-sided mouth and several rings of short outward scalids. Pick it over mouth_trunk or claws when the body needs a ringed sleeve covered in small projecting spines.",
+  "spec_card": {
+    "reference_anatomy": "priapulid introvert: cylindrical eversible sleeve with five-sided mouth and circumferential scalid rows",
+    "measurement_basis": "The catalog identifies Priapulid worm (Priapulus caudatus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "The end-on front view shows a polygonal opening surrounded by projections. Side resolves several rows of projections along the sleeve."
+    },
+    "control_invariants": [
+      "Count the exposed rows and measure opening width and sleeve clearance at the protrusion limits on a neutral anterior body."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/10.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.04,
+        "max": 0.8,
+        "basis": "Functional design band for Priapulid worm (Priapulus caudatus). A projecting branch, stalk, funnel or sleeve must expose an axis beyond the proximal seat. Expanded ends, bristles and rims add crosswise bulk."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Macroscopic priapulid introvert with several transverse rows of shallow projecting scalids.",
   "search_terms": "stretchable sleeve exposing repeated circumferential rows of scalids",

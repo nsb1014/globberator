@@ -1,6 +1,26 @@
 {
   "id": "ray_cephalic_lobes",
   "purpose": "Use for a flat ribbon-shaped feeding lobe rooted beside the mouth that can roll into a cup shape. Pick it over fin_paired when the lobe sits at the front of the head as a food-guiding ribbon.",
+  "spec_card": {
+    "reference_anatomy": "paired head-adjacent rollable feeding ribbons",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Side shows a long tapered ribbon (282x86 px); top shows the broad lobe footprint (96x282 px), while front shows its rolled thickness (96x86 px)."
+    },
+    "control_invariants": [
+      "Check roll=1 cup/slit transition and paired placement on a head."
+    ],
+    "modeling_limits": "At roll 1.0 the lobe folds into a short cup with a slit, so it stops reading as a flat ribbon.",
+    "reference_views": "research/phase_e/views/29.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.5,
+        "basis": "Functional design target. The cephalic lobe is an elongate, rollable feeding ribbon. Require at least two ribbon widths over its local forward reach. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "One rollable cephalic feeding ribbon rooted beside the mouth.",
   "search_terms": "rollable ribbon",

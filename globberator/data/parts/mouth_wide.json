@@ -1,6 +1,26 @@
 {
   "id": "mouth_wide",
   "purpose": "A very wide, lipless gape across the front of the head. Use for a broad mouth opening that sits flush with the skin.",
+  "spec_card": {
+    "reference_anatomy": "very wide lipless gape flush across the front of the head",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Front view shows a broad lens-shaped opening spanning x=-0.205..0.205 with a shallow dark slit and no lips; side shows flush shallow profile and top confirms broad oval footprint. The deliberately shallow cavity matches the stated construction."
+    },
+    "control_invariants": [
+      "At size=3 verify gape width scales to about 3x while remaining flush (no protruding muzzle); at curve extremes inspect line sweep."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/21.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 2,
+        "max": 12,
+        "basis": "Functional design target. The frog-like gape extends across the head. Require a transverse span of at least twice the total height including both lip margins. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Very wide lipless gape spanning the head (frog).",
   "search_terms": "wide mouth frog gape oral opening",
@@ -40,6 +60,11 @@
       "at_max": "The top is flatter and wider, and the gape line curves down at the centre."
     }
   },
+  "closest": [
+    "dolphin_gape",
+    "jaws_toothed"
+  ],
+  "differs": "A broad lipless opening spans the face, providing a frog-like gape across a short head.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -53,7 +78,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:242 (mouth_wide)",
+  "source": "globberator/parts/research_feeding.py:231 (mouth_wide)",
   "limits": [
     "The mouth is a shallow line on a lens-shaped face; it does not open into a visible cavity."
   ]

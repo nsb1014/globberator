@@ -1,6 +1,27 @@
 {
   "id": "mussel_mantle_lure",
   "purpose": "A broad soft mantle flap with a narrow forked streamer at its distal end. Pick it over fin_paired when a deployable lure should read as one flap with a split streamer.",
+  "spec_card": {
+    "reference_anatomy": "A broad mantle extension with a narrow bifurcate distal streamer.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Broad mantle flap terminates in a narrow forked streamer; side/top show deployed flap-to-streamer continuity. Measured mesh extents (x,y,z)=[0.0089, 0.0155, 0.035]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "deployment at its maximum equals the default, so the upper end adds no change. At deployment minimum the flap lies nearly flat and the streamer is hard to read.",
+    "reference_views": "research/phase_e/views/21.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.015,
+        "max": 0.5,
+        "basis": "Functional design band. The mantle lure narrows into thin streamers. Even the wider proximal portion is a membrane, with much less thickness than length. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "A broad mantle extension with a narrow bifurcate distal streamer.",
   "search_terms": "flap split streamer",

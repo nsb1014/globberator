@@ -1,6 +1,26 @@
 {
   "id": "lateral_headfoil_sensor_seats",
   "purpose": "A flattened, continuous crossbar across the front of the head, with small seats at both ends. Pick it for a single wide bar-shaped head piece. Use eye_camera for separate, individual eyes.",
+  "spec_card": {
+    "reference_anatomy": "continuous lateral headfoil crossbar",
+    "measurement_basis": "The catalog identifies Scalloped hammerhead (Sphyrna lewini) as an anatomical exemplar.",
+    "rest_pose": {
+      "top": "Exposed eyes terminate the transverse headfoil. The paired nare seats lie medial to the eyes along the leading margin."
+    },
+    "control_invariants": [
+      "At reduced and default spread, both eyes project laterally beyond the skin. The fitted slit nostrils remain on opposite leading margins, medial to the eyes."
+    ],
+    "modeling_limits": "The nare seats are shallow edge indentations. Fit nostril_slit for an external groove and lip. The internal passages and sensory performance are unmodeled.",
+    "reference_views": "research/phase_e/views/19.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 2.0,
+        "max": 5.0,
+        "basis": "Reference-informed default band. FAO diagnosis of Sphyrna lewini puts the distance from snout tip to rear blade insertion below half of head width. Use the front and rear extremes of the isolated blades as a proxy. The upper limit is a design cap for a foil with appreciable chord. https://www.fao.org/4/i3178e/i3178e.pdf#page=283"
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Continuous flattened cranial crossbar with lateral eye seats.",
   "search_terms": "continuous transverse cranial crossbar",
@@ -61,8 +81,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:586 (lateral_headfoil_sensor_seats)",
+  "source": "globberator/parts/regional/heads.py:597 (lateral_headfoil_sensor_seats)",
   "limits": [
-    "The eye seats at the ends are small bumps and are hard to read at these sizes."
+    "The nare seats are shallow edge indentations. Fit nostril_slit for an external groove and lip. The internal passages and sensory performance are unmodeled."
   ]
 }

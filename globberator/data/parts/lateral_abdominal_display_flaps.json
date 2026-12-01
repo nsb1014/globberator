@@ -1,6 +1,26 @@
 {
   "id": "lateral_abdominal_display_flaps",
   "purpose": "Paired thin flaps that spread from a raised abdominal plate into a broad display fan. Pick it over frill, tail_feather_fan or reptile_rib_patagium when the display is two side flaps on a central plate.",
+  "spec_card": {
+    "reference_anatomy": "Paired thin flaps wrap a raised abdominal display plate.",
+    "measurement_basis": "The catalog identifies Peacock spider (Maratus volans) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Three-lobed plate with bilateral broad lateral flaps is clear front; side/top show raised central plate and spread fan. Measured mesh extents (x,y,z)=[0.47, 0.2982, 0.1397]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "At spread 0 the flaps lie against the plate sides and show only as thin edges. The spread maximum equals the default, so the upper end adds no visible change.",
+    "reference_views": "research/phase_e/views/19.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.6,
+        "max": 3.0,
+        "basis": "Functional design band. A peacock spider fan presents a broad abdomen framed by lateral flaps; its front-facing panel has appreciable height and width. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Paired thin flaps wrap a raised abdominal display plate.",
   "search_terms": "lateral abdominal display flaps",

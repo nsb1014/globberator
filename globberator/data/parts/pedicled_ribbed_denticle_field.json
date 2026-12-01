@@ -1,6 +1,26 @@
 {
   "id": "pedicled_ribbed_denticle_field",
   "purpose": "A field of small raised denticles, each on a short stalk with a ribbed crown, in a regular grid. Use it for a textured skin field with individually raised points. Use plate for a continuous armour plate, and imbricated_scale_armor for overlapping scales.",
+  "spec_card": {
+    "reference_anatomy": "Magnified shark skin denticles with distinct stalks and three-ribbed swept crowns.",
+    "measurement_basis": "The catalog identifies Shortfin mako (Isurus oxyrinchus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Regular field of individually stalked, ribbed crowns with host gaps; top/side reveal repeated raised denticles. Measured mesh extents (x,y,z)=[0.0902, 0.0115, 0.0753]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "Between the minimum and the default tilt, the change is slight.",
+    "reference_views": "research/phase_e/views/26.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.45,
+        "basis": "Functional design band. A shark denticle field remains a low covering relative to the extent of skin it shields. Include the pedicles below the crown. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Magnified shark skin denticles with distinct stalks and three-ribbed swept crowns.",
   "search_terms": "pedicled ribbed denticle field",

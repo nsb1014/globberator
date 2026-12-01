@@ -1,6 +1,45 @@
 {
   "id": "avian_swim_flipper",
   "purpose": "A smooth, cambered swimming foil shaped like a penguin wing. Pick it for a swim-only flipper; use wing_feathered for a feathered flying wing.",
+  "spec_card": {
+    "reference_anatomy": "A penguin foreflipper with a continuous flattened foil and a tapered distal outline.",
+    "reference_sources": [
+      {
+        "title": "Functional anatomy of the penguin flipper",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/1404220/"
+      },
+      {
+        "title": "Kinematics and hydrodynamics analyses of swimming penguins",
+        "url": "https://doi.org/10.1242/jeb.242140"
+      }
+    ],
+    "measurement_basis": "The gentoo penguin foil has a published maximum thickness around 17.5–18.6 percent of chord. Compare dorsoventral thickness to leading-to-trailing-edge chord in the same section, away from the shoulder blend.",
+    "rest_pose": {
+      "front": "The leading edge is rounded and the sheet is visibly shallow.",
+      "side": "The root is thicker than the smooth distal end.",
+      "top": "The uninterrupted outline broadens and tapers to the tip."
+    },
+    "control_invariants": [
+      "Scale preserves the foil. Chord and thickness can vary while preserving the flattened section and the smooth leading and trailing edges."
+    ],
+    "proportions": [
+      {
+        "measure": "Foil thickness over chord",
+        "landmarks": "Maximum dorsoventral depth divided by section chord near the broad proximal blade.",
+        "target": 0.18,
+        "tolerance": 0.025
+      }
+    ],
+    "reference_views": "research/phase_e/views/02.jpg",
+    "default_proportions": [
+      {
+        "metric": "blade thickness/chord",
+        "min": 0.155,
+        "max": 0.205,
+        "basis": "Kinematics and hydrodynamics analyses of swimming penguins. Finished proximal blade section at 35% of span, excluding the shoulder."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Continuous penguin swimming foil with an avian joint chain.",
   "search_terms": "compact swept continuous penguin flipper foil",
@@ -14,7 +53,8 @@
       "u": 0.68,
       "theta": 0.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "paddle",
   "controls": {
@@ -52,6 +92,40 @@
     "radii": [0.025, 0.019, 0.012, 0.002],
     "motion": "auto"
   },
+  "motion": {
+    "role": "flipper",
+    "root": {
+      "name": "shoulder",
+      "type": "ball"
+    },
+    "joints": [
+      {
+        "name": "elbow",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 35.2,
+        "bend_axis": [0.0391, 0.9989, -0.0266],
+        "bend_deg": [20, 50]
+      },
+      {
+        "name": "wrist",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 3.4,
+        "bend_axis": [-0.1919, -0.952, -0.2386],
+        "bend_deg": [-10, 15]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": {
+        "bend": [45, 10]
+      },
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "closest": [
     "wing_feathered"
   ],
@@ -65,14 +139,14 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/regional/motion.py:93 (avian_swim_flipper)",
+  "source": "globberator/parts/regional/motion.py:105 (avian_swim_flipper)",
   "limits": [
     "The foil is one smooth solid with no feathers or separate primaries.",
     "chord changes are subtle in the front view."

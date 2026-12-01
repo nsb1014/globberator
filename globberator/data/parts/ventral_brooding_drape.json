@@ -1,6 +1,26 @@
 {
   "id": "ventral_brooding_drape",
-  "purpose": "Display part: a smooth, dependent abdominal fold shaped like a broad flap. Pick it over dewlap, nautilus_protective_hood or leg_bird when the fold should be a broad, flat abdominal flap.",
+  "purpose": "A dependent abdominal fold that can cover an object resting on separate feet. Its free edge lowers around the object and rises to allow transfer.",
+  "spec_card": {
+    "reference_anatomy": "A broad dependent abdominal fold draped over a separate foot-supported brood floor.",
+    "measurement_basis": "The catalog identifies Emperor penguin (Aptenodytes forsteri) as an anatomical exemplar.",
+    "rest_pose": {
+      "top": "The abdominal fold projects over the foot-supported egg. At full cover the free edge reaches the side platforms and blocks anterior transfer."
+    },
+    "control_invariants": [
+      "Keep an egg under the projected fold in both settings. The low-cover edge must clear the transfer path and the high-cover edge must reach the two foot margins."
+    ],
+    "modeling_limits": "The fit depends on foot height and egg size. Dynamic tissue contact, warmth and biological transfer are unverified.",
+    "reference_views": "research/phase_e/views/40.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.95,
+        "max": 3.5,
+        "basis": "Functional design band. A broad abdominal skin fold must span both foot platforms while draping forward over an egg. Retain more transverse coverage than a single narrow tongue. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Ventral abdominal fold forming a cover over the feet.",
   "search_terms": "ventral brooding drape",
@@ -53,8 +73,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:726 (ventral_brooding_drape)",
+  "source": "globberator/parts/regional/vertebrates.py:731 (ventral_brooding_drape)",
   "limits": [
-    "The renders show a smooth fold alone; no feet or rim detail is visible at these views."
+    "The fit depends on foot height and egg size. Dynamic tissue contact, warmth and biological transfer are unverified."
   ]
 }

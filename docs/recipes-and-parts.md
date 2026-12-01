@@ -10,9 +10,21 @@ A recipe is a small JSON file holding a creature's spine, limbs, parts and shape
 
 `u` runs along the spine from its first ring to its last. On a vertical spine pointing up, `theta -90` faces forward and `theta 90` faces back. Use `pf.py surface RECIPE X Y Z` to estimate `u` and `theta` for a landmark, and check the coordinates before trusting a named socket.
 
+### Wrist and ankle sockets
+
+A socket sits at the final joint. Its radius is the terminal chain radius, including family size and instance scale. The limb's `motion.socket` gives the joint name, socket kind, default tip and two directions in the limb's rest frame. In tip space, +Z points toward the digits and −Y points outward through the sole or palm. The builder projects forward onto the sole or palm plane and constructs a right-handed frame. Rotation carries that frame with the limb. Mirroring reflects the entire fitted assembly once, including its hinge pivots and axes of rotation.
+
+Use `pf.py describe --part ID` to find a tip's accepted socket kinds and reference radius. Set `tip_params.size` to 1 for the nominal fit. The ratio of socket radius to reference radius scales the sculpt. A size adjustment changes its distal dimensions while preserving the proximal seat. Contact landmarks are expressed in tip coordinates. The built rig records the terminal bone, socket position, rest basis and radius.
+
+Omit `tip` to use a family's default. Set `"tip": ""` in a version 3 recipe to leave the socket bare. To use your own joint chain, supply `segments` and `radii`. You can specify its frame with, for example, `"socket": {"kind":"foot","forward":[0,0,1],"normal":[0,-1,0]}`. A custom chain without a frame takes a level foot or a hand following its last span, according to the mounted tip.
+
+For knuckle walking, mount `hand_basic` on a wrist and set `tip_params.knuckle_walk` to 1. In automatic motion mode, a fully folded hand within reach of the floor joins the gait's support schedule. The gait places the loaded knuckle row where the fitted shoulder and elbow can carry it with a nearly straight wrist. The backs of the index, middle and ring middle phalanges stay planted during support. The hand follows the forearm as it lifts. Partial folds and out-of-reach hands retain their arm motion.
+
+Normalization upgrades version 1 and 2 built-in effectors to their separate defaults and carries toe count, dewclaw, finger count and knuckle support to the matching tip. Explicit replacements take precedence. Previously saved recipes with differently sized replacement tips may need a relative size adjustment.
+
 Placement details:
 - Off-midline attachments are reflected to a twin. Set `"mirror": false` to keep one on its authored side.
-- A limb's optional `bend_limits` gives a degree range `[min, max]` (or `null`) for each internal joint, counted outward from the host. The solver keeps the limit when it has to shorten a reach or step.
+- A limb's optional `bend_limits` gives a degree range `[min, max]` (or `null`) for each internal joint, counted outward from the host. 0 is straight, positive bends toward the joint's rest bend side and negative the other way, as in a part's `motion.joints[].bend_deg`, which it replaces for that joint. The solver keeps the limit when it has to shorten a reach or step.
 - `root_blend` (0 to 1) controls how a generic skin limb's root enters the body and how strongly the sculpt smooths the join.
 - Version 1 recipes migrate on load with their original placement. Version 2 saves the ring binding plus a derived `u` for the slider. To slide an instance, use `set_limb` or `set_part` with a new `u`. To refit the floor after a limb edit, apply `{"op": "reground"}`.
 
@@ -56,17 +68,25 @@ Every part has a file, `globberator/data/parts/<id>.json`, that describes it for
 | `attach` | Kind (limb, tip, surface or core), host, default `u` and `theta`, symmetry, and for measured families how deep the root sinks into the host |
 | `controls` | Each control's range and default, what it `changes`, and what it looks like `at_min` and `at_max` |
 | `chain`, `hinges` | A limb's default joint chain (segments, radii, joint types), or a part's hinged pieces |
+| `motion` | How the part moves; the animator reads it. A limb has its role (leg, arm, wing, flipper, tail, tentacle or claw), its root joint, each inner joint's name, type and bend range, and its rest pose in each state (`stand`, `move`, `stowed`, `air`, `water`). Legs and feet have a `stance`. Feet have their `contacts`. Hinged pieces have the action that drives each one |
 | `closest`, `differs` | Similar parts and how this one differs |
 | `fit` | The recipe operation that adds the part, the settings that adjust it, and settings that do not apply to it |
 | `limits` | What the part cannot do, or where a control has little effect |
 | `source` | The builder code |
 
+The `attachment` field in `pf.py describe --part ID` mirrors `attach` in the part file. A socket-bearing limb lists `compatible_tips`. Each tip lists its `compatible_families` among the active catalog. Custom segment chains use their own declared socket kind. The socket frame gives the contact normal and forward direction. Its reference radius sets the seat scale at the terminal joint. For surface attachments, `surface_mount` describes a named seat or a radial rim when one is available. For example, a nose pad can name its muzzle's instance UID as `on`, including when the child appears first in the recipe.
+
+Each spec card links its front, side and top reference views and describes the default proportions used for verification. Limb `motion` gives the rest state, allowed bends and local axes. For a surface hinge, `default_pivot` and `axis` use the default part frame. Zero degrees is the authored shape and `angle` is the signed excursion. Foot-tip contacts are local heel, sole and toe positions. The [Phase E review](../research/phase_e/README.md) identifies the fixtures and static poses used to check the assembled parts.
+
 The files ship read-only. Fit a part in the recipe, through its controls and the `fit` settings, never by editing its file. `purpose`, `limits` and the control descriptions are written by hand from renders of each control at its minimum and maximum (`tools/sweep_controls.py`); `tools/part_json.py --write` refreshes the rest from the code, and the test suite fails if a file is out of date.
+
+In `motion`, each inner joint's `bend_deg` is the [min, max] angle in degrees between the two spans that meet there. 0 is straight. Positive values bend toward the side the joint bends at rest, about `bend_axis` in the limb's own frame. Negative values bend the other way. `rest_bend_deg` is the bend in the default chain. A `ball` or `hydrostatic` joint bends any way, so its range is [0, max]. A state is `"rest"` (the default chain), the name of another state, or `{"bend": [...]}` with one angle per inner joint. Wings, for example, stand and move `"stowed"` and spread only in the `air`. A `stance` says how a foot rolls through a step: `plantigrade` (heel, then toe), `digitigrade` (on the toe pads, heel raised), `unguligrade` (on the tip), `knuckle` or `point`. A foot's `contacts` are the `heel`, `sole` and `toe` points of its underside in its own frame (+Z forward). `hinges` gives each hinged piece a role: `jaw` opens for mouth actions, `grip` for grasping, `fin` strokes when swimming, `spine` rises when alert, `gill` breathes, `eye` looks and `lure` twitches. To change a joint's range for one asset, set `bend_limits` on the limb in your recipe. Do not edit the part file.
 
 Find parts by plain language, then read the exact controls:
 
 ```sh
-python3 pf.py search "gill cover"            # also accepts --host, --function and --shape filters
+python3 pf.py search "gill cover"
+python3 pf.py search --category locomotion --function swim --host body
 python3 pf.py describe --part hinged_gill_cover
 ```
 

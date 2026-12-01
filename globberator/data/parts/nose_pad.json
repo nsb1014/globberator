@@ -1,6 +1,26 @@
 {
   "id": "nose_pad",
   "purpose": "A moist nose pad with two nostrils at the front of the muzzle. Use for a nose pad with bean-shaped nostrils; projection sets how far it bulges.",
+  "spec_card": {
+    "reference_anatomy": "moist rounded nose pad with paired comma-shaped nostrils",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Front has a rounded triangular pad and two recessed bean/comma openings; side confirms projection and top confirms a continuous pad."
+    },
+    "control_invariants": [
+      "Fit at u~0.99; confirm pad overlaps the rostral muzzle without floating and nostril centers stay within the front-facing pad width."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/22.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1.2,
+        "max": 3.0,
+        "basis": "Functional design band. A single transverse rhinarium carries two nares. The pad should be broader than its height while retaining an adequate vertical margin around the apertures. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Moist nose pad with comma-shaped nostrils (fox, cat) or a flat ape nose.",
   "search_terms": "nose pad",
@@ -13,6 +33,9 @@
     "default_position": {
       "u": 0.99,
       "theta": -90.0
+    },
+    "surface_mount": {
+      "accepts_seat": "nose"
     },
     "symmetry": "centre",
     "sinks_in": {
@@ -41,6 +64,11 @@
       "at_max": "A rounder, more bulging pad, with the nostrils still on its front face."
     }
   },
+  "closest": [
+    "suid_rostral_disc",
+    "nostril_slit"
+  ],
+  "differs": "A soft raised nasal pad groups the nostrils on one terminal surface, with comma-like nares or a flatter ape profile.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

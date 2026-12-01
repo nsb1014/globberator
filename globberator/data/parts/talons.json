@@ -1,6 +1,43 @@
 {
   "id": "talons",
   "purpose": "Grasping foot with four long curved claws, three forward and one back. Use it for a clutching foot.",
+  "spec_card": {
+    "reference_anatomy": "An anisodactyl raptor-style grip with three forward toes and a strong rear hallux.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://www.nature.com/articles/s41467-024-54297-9"
+      }
+    ],
+    "measurement_basis": "Check all four toe seats around a branch and verify the hallux opposes the closure of the forward group.",
+    "rest_pose": {
+      "default_shape": "An anisodactyl raptor-style grip with three forward toes and a strong rear hallux."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/38.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for An anisodactyl raptor-style grip with three forward toes and a strong rear hallux. A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 4,
+        "max": 4,
+        "basis": "The anisodactyl raptor foot bears four raptorial unguals, including its rear hallux. Count disconnected terminal keratin surfaces in their dedicated region."
+      },
+      {
+        "metric": "terminal fore-aft spread/foot length",
+        "min": 0.45,
+        "max": 1.0,
+        "basis": "Functional opposition band: distal claws must reach across both anterior and posterior portions of the default foot, even where some toes share a base."
+      }
+    ]
+  },
   "category": "manipulation",
   "summary": "Grasping foot with four long curved talons (three forward, one back, the back one largest).",
   "search_terms": "bird foot perching foot toes hallux",
@@ -9,7 +46,7 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.6,
       "theta": -35.0
@@ -20,7 +57,19 @@
       "overlap": [
         "distal tarsus and toe bones at the foot end of leg_L"
       ]
-    }
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.04,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {
@@ -49,6 +98,20 @@
       "at_max": "Toes shorter and bunched, with the claws converging toward the centre."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.0067, -0.1226, -0.1491],
+      "sole": [-0.0028, -0.1538, 0.06],
+      "toe": [0.0007, -0.124, 0.2008]
+    }
+  },
+  "closest": [
+    "foot_avian",
+    "claws"
+  ],
+  "differs": "Three forward toes oppose a rear hallux. Grip and curvature controls curl the long raptorial claws around a perch or prey.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {
@@ -57,7 +120,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_manipulation.py:281 (talons)",
+  "source": "globberator/parts/research_manipulation.py:228 (talons)",
   "limits": [
     "At grip 1 the toes shorten and converge, so the claws do not spread."
   ]

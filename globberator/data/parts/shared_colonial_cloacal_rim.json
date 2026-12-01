@@ -1,6 +1,26 @@
 {
   "id": "shared_colonial_cloacal_rim",
   "purpose": "A flat oval tunic disc with one central raised outlet, ringed by nine separate intake rims on short arms. Pick it for a colony of separate intake openings around one shared outlet. Use siphon or zooid_lophophore_crown for a single siphon or crown.",
+  "spec_card": {
+    "reference_anatomy": "one shared outlet ringed by nine separate intake rims",
+    "measurement_basis": "The catalog identifies Star ascidian (Botryllus schlosseri) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Top clearly shows one central raised outlet surrounded by nine separate peripheral rims on a flat disc (222x212 px); front/side confirm low disc profile (222x43 and 212x44 px)."
+    },
+    "control_invariants": [
+      "Check all nine rims remain seated and distinct under scale changes."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check.",
+    "reference_views": "research/phase_e/views/33.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0,
+        "max": 0.33,
+        "basis": "Functional design target. The common tunic patch carries shallow openings on an encrusting star-ascidian colony. Limit the height of the rims and patch to a third of the local footprint. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Common excurrent aperture ringed by individual exterior zooid openings.",
   "search_terms": "single central outlet enclosed by independently seated intake rims",

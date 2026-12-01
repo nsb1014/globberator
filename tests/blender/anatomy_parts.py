@@ -77,18 +77,18 @@ def test_part(part):
                     raise AssertionError((part.id, params, piece, slot, *error.args)) from error
                 if slot != "detail":
                     solids.append(([point / params["size"] for point in vertices], faces))
-        axis = 2 if part.id == "head_bovine" else 1
-        cutoff = .36 if axis == 2 else .174
+        # The muzzle and the socket-mounted claw both project along local +Z.
+        cutoff = .36 if part.id == "head_bovine" else .174
         surfaces = [BVHTree.FromPolygons(v, f) for v, f in solids]
         overlaps = surfaces[0].overlap(surfaces[1])
         assert overlaps, (part.id, params, "missing hinge contact")
         for overlap in overlaps:
             for (vertices, faces), index in zip(solids, overlap):
-                if min(vertices[v][axis] for v in faces[index]) < cutoff:
+                if min(vertices[v].z for v in faces[index]) < cutoff:
                     break
             else:
                 raise AssertionError((part.id, params, "distal collision"))
-        if axis == 2:
+        if part.id == "head_bovine":
             gape = projected_gape(solids, max(v.z for v in solids[1][0]) - .068)
             assert .002 < gape < .055, (part.id, params, gape)
 
@@ -111,7 +111,12 @@ def jaw_samples(rig):
             continue
         frame = Matrix(limb["tip_frame"])
         clip, phase = ("grasp", .70) if rig.get("construction") == "metaball" else ("roar", .90)
-        yield clip, phase, limb["bones"][-1], limb["jaws"][0], frame @ Vector((.027, .29, 0)), frame @ Vector((1, 0, 0))
+        # Sample the finished moving fingertip in its seated frame and actual scale.
+        part = catalog.get(limb["tip"])
+        _, regions = finish.part_regions(part, limb["tip_params"], seated=True)
+        fingertip = max((v for _, vs, _ in regions["jaw"] for v in vs), key=lambda v: v.z)
+        yield (clip, phase, limb["bones"][-1], limb["jaws"][0],
+               frame @ (fingertip * limb["tip_scale"]), frame @ Vector((1, 0, 0)))
 
 
 def check_motion(rig):

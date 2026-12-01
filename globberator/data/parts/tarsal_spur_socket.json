@@ -1,6 +1,27 @@
 {
   "id": "tarsal_spur_socket",
   "purpose": "A raised spur and sheath on the middle of a lower leg segment, above the toe roots. Pick it over leg_bird, claws or talons when the spur sits mid-shaft rather than at a toe tip.",
+  "spec_card": {
+    "reference_anatomy": "A short spur with its own sheath projecting from the side of a tarsal shaft.",
+    "measurement_basis": "The catalog identifies Red junglefowl (Gallus gallus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front and side separate the pointed lateral spur from the long cylinder. Top shows it projecting outward from the central shaft."
+    },
+    "control_invariants": [
+      "On a neutral bird leg, measure spur insertion as a fraction of tarsal length and its clearance to the forward toes at available lengths."
+    ],
+    "modeling_limits": "The spur is a thin sliver in the three-quarter view and is hard to see there.",
+    "reference_views": "research/phase_e/views/38.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.06,
+        "max": 0.75,
+        "basis": "Functional design band. A sharp spur projects from a limited length of tarsal shaft. Together they require one slimmer section orthogonal to the spur-shaft plane. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Tarsal segment with caudomedial spur core and sheath.",
   "search_terms": "tarsal spur socket",
@@ -53,7 +74,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1215 (tarsal_spur_socket)",
+  "source": "globberator/parts/regional/vertebrates.py:1224 (tarsal_spur_socket)",
   "limits": [
     "The spur is a thin sliver in the three-quarter view and is hard to see there."
   ]

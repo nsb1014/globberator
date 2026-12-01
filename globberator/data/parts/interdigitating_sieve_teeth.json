@@ -1,6 +1,26 @@
 {
   "id": "interdigitating_sieve_teeth",
   "purpose": "Two opposing rows of four lobed teeth that interlock when the mouth is nearly closed. Pick it over jaws_toothed or racked_baleen_plates when the feeding surface is a pair of interlocking tooth rows.",
+  "spec_card": {
+    "reference_anatomy": "opposing lobed rows interlock as a sieve when nearly closed",
+    "measurement_basis": "At zero gape the finished cusps overlap vertically by 0.00773 to 0.01018. The minimum sampled sagittal outlet height is 0.00200, with no cross-row triangle intersections.",
+    "rest_pose": {
+      "side": "Four paired lobed postcanines fan apart from a rear pivot. Near closure the upper and lower cusps interleave along the jaw."
+    },
+    "control_invariants": [
+      "At zero gape all four opposing cusp pairs overlap vertically, with continuous clearance for drainage between interleaved crowns."
+    ],
+    "modeling_limits": "The drainage check is geometric. Loaded prey retention and the biological sieve aperture require specimen data.",
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 0.33,
+        "basis": "Functional design target. A unilateral postcanine row occupies a narrow buccolingual band. Reserve at least three row widths along the postcanine series. Near-closure aperture is checked separately in the Phase D fixture. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Opposing postcanine rows with tall center cusps and smaller lobes.",
   "search_terms": "interdigitating sieve teeth",
@@ -29,9 +49,9 @@
       "min": 0.0,
       "max": 1.0,
       "default": 0.3,
-      "changes": "Moves the upper and lower tooth rows apart vertically.",
-      "at_min": "Rows sit close together with a small separation.",
-      "at_max": "Rows are separated by a wide gap, with the lower row clearly lower."
+      "changes": "Rotates the two tooth rows about the rear hinge.",
+      "at_min": "The opposing cusps interleave, leaving small draining outlets.",
+      "at_max": "The jaw opens into a wedge, widest at the forward teeth."
     }
   },
   "closest": [
@@ -52,8 +72,8 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1547 (interdigitating_sieve_teeth)",
+  "source": "globberator/parts/regional/heads.py:1565 (interdigitating_sieve_teeth)",
   "limits": [
-    "At gape minimum the gaps between the lobes are not clearly visible from these views."
+    "The drainage check is geometric. Loaded prey retention and the biological sieve aperture require specimen data."
   ]
 }

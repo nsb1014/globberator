@@ -1,6 +1,27 @@
 {
   "id": "pectines",
   "purpose": "A comb of backward-pointing teeth on a stalk under the body, used as a ground-sensing organ. Use it when a comb-shaped sensory organ is wanted.",
+  "spec_card": {
+    "reference_anatomy": "paired ventral combs with backward-pointing sensory teeth",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "side": "Side and top resolve a thin shaft with a regular row of backward-pointing comb teeth and a rounded root. A single comb is visible in the isolated part."
+    },
+    "control_invariants": [
+      "Mount a bilateral pair beneath a neutral trunk. Measure tooth-to-ground clearance and pair separation."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/26.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.015,
+        "max": 0.5,
+        "basis": "Functional design band. A pecten consists of a shallow shaft and a series of short teeth probing a surface. Include the arch of the tooth row in this allowance. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Comb-shaped ground-sensing organ under the body, teeth pointing back.",
   "search_terms": "pectines",
@@ -50,6 +71,11 @@
       "at_max": "Stalk tilts down and the teeth hang steeply below it."
     }
   },
+  "closest": [
+    "bipectinate_sensory_antenna",
+    "antenna_segmented"
+  ],
+  "differs": "A ground-facing comb beneath the body carries a single row of backward-pointing teeth for substrate sensing.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

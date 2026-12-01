@@ -1,7 +1,27 @@
 {
   "id": "horn_antler",
   "purpose": "A single antler beam with three forward-pointing tines. Use it for a deer-like branched horn on the head.",
-  "category": "horn",
+  "spec_card": {
+    "reference_anatomy": "Deer antler: one curved beam with tines along its front edge.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Branched antler has a thick root and multiple upward tines; bounds 0.2000 x 0.4918 x 0.2148."
+    },
+    "control_invariants": [
+      "Confirm root socket and tine clearance at horn scale extremes."
+    ],
+    "modeling_limits": "The render shows one beam with three tines; it does not form a wide crown of branches. The tines stay at three per beam; they change in length but not in number.",
+    "reference_views": "research/phase_e/views/16.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.12,
+        "max": 0.9,
+        "basis": "Functional design band. An antler beam and its tines rise from a single lateral root. The one-sided spread should remain smaller than its vertical extent in this upright rest form. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
+  "category": "aesthetics",
   "summary": "Deer antler: one curved beam with tines along its front edge.",
   "search_terms": "horn antler",
   "function": "protect",
@@ -41,6 +61,11 @@
       "at_max": "The beam leans further over and the tines stand farther out from it."
     }
   },
+  "closest": [
+    "horn_sweep",
+    "horn_curl"
+  ],
+  "differs": "Distinct tines branch off a single curved beam, creating multiple terminal points on each antler.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

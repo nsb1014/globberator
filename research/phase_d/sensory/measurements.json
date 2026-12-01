@@ -1,0 +1,155 @@
+{
+  "nautilus_protective_hood": {
+    "0": {
+      "aperture_samples": 10259,
+      "uncovered_samples": 0,
+      "uncovered_projected_area": 0.0,
+      "crease_below_flanks": 0.0048510979395359755
+    },
+    "1": {
+      "aperture_samples": 10259,
+      "uncovered_samples": 4112,
+      "uncovered_projected_area": 0.004112,
+      "crease_below_flanks": 0.0015804469585418701
+    }
+  },
+  "seahorse_coronet": {
+    "1": {
+      "head_length": 0.51,
+      "roof_y": 0.0027908525111051685,
+      "crown_height_over_head": 0.17373534272664273,
+      "seat_chord_over_head": 0.21665113813736858
+    },
+    "0.75": {
+      "head_length": 0.51,
+      "roof_y": 0.0027908525111051685,
+      "crown_height_over_head": 0.12893343843631255,
+      "seat_chord_over_head": 0.21522781428168802
+    },
+    "1.3": {
+      "head_length": 0.51,
+      "roof_y": 0.0027908525111051685,
+      "crown_height_over_head": 0.22749762203144633,
+      "seat_chord_over_head": 0.2176365431617288
+    }
+  },
+  "lateral_headfoil_sensor_seats": {
+    "0.82": {
+      "eye_center_spacing": 0.4362400770187378,
+      "eye_center_behind_front_margin": 0.00431201234459877,
+      "nare_spacing": 0.33455999999999997,
+      "eye_exposure_beyond_end": 0.002845749258995056
+    },
+    "1.0": {
+      "eye_center_spacing": 0.531999945640564,
+      "eye_center_behind_front_margin": 0.004312310367822647,
+      "nare_spacing": 0.408,
+      "eye_exposure_beyond_end": 0.002152949571609497
+    }
+  },
+  "radial_acoustic_face_disc": {
+    "rim_width": 0.30079999566078186,
+    "outside_eye_span": 0.148,
+    "shell_depth": 0.07130025699734688,
+    "left_right_recess_front_z": [
+      0.002439931035041809,
+      -0.007649078965187073
+    ],
+    "left_right_lateral_rim_front_z": [
+      0.027783840894699097,
+      0.02819015085697174
+    ]
+  },
+  "rigid_eyestalk_antenna_crown": {
+    "0.5": {
+      "eye_outer_span": 0.5523585464954376,
+      "root_x_overlap": 0.03040970697999,
+      "free_stalk_midspan": 0.28400000000000003,
+      "antenna_center_spacing": 0.466
+    },
+    "1": {
+      "eye_outer_span": 1.0207170929908753,
+      "root_x_overlap": 0.050819413959980006,
+      "free_stalk_midspan": 0.48400000000000004,
+      "antenna_center_spacing": 0.848
+    }
+  },
+  "suspended_thermal_pit": {
+    "0.7": {
+      "membrane_front_z": -0.009999997913837433,
+      "rear_chamber_gap": 0.0071999989449977875,
+      "peripheral_clearance_xplus_xminus_yplus_yminus": [
+        -0.0033875340595841408,
+        -0.0021433718502521515,
+        -0.0019001918844878674,
+        -0.0015477342531085014
+      ]
+    },
+    "1.0": {
+      "membrane_front_z": -0.01510000228881836,
+      "rear_chamber_gap": 0.01109999604523182,
+      "peripheral_clearance_xplus_xminus_yplus_yminus": [
+        -0.003046722151339054,
+        -0.0022492632269859314,
+        -0.001890833955258131,
+        -0.0015579876489937305
+      ]
+    },
+    "1.3": {
+      "membrane_front_z": -0.020200006663799286,
+      "rear_chamber_gap": 0.015000000596046448,
+      "peripheral_clearance_xplus_xminus_yplus_yminus": [
+        -0.00285361148416996,
+        -0.002305472269654274,
+        -0.0018857810646295547,
+        -0.0015634950250387192
+      ]
+    }
+  },
+  "ventral_pouch_opening": {
+    "0": {
+      "throat_probe_plane_y": -0.028,
+      "sampled_passage_area": 0.0033736473412987423,
+      "center_blind_wall_y": -0.004051730036735535,
+      "probe_collision_steps_of_24": 4
+    },
+    "0.7": {
+      "throat_probe_plane_y": -0.028,
+      "sampled_passage_area": 0.006260901697720148,
+      "center_blind_wall_y": -0.004051730036735535,
+      "probe_collision_steps_of_24": 0
+    },
+    "1": {
+      "throat_probe_plane_y": -0.028,
+      "sampled_passage_area": 0.007497722131729836,
+      "center_blind_wall_y": -0.004051730036735535,
+      "probe_collision_steps_of_24": 0
+    }
+  },
+  "ventral_brooding_drape": {
+    "0": {
+      "egg_plan_coverage": 1.0,
+      "egg_center_y": -0.09097232224179529,
+      "egg_triangle_pairs_intersecting": 0,
+      "transfer_collisions_at_5mm_increments": 0,
+      "egg_forward_gap": null,
+      "left_right_floor_gap_at_x_0055": [
+        0.04136489584373154,
+        0.041369395994412084
+      ],
+      "lowest_free_edge": -0.06614859402179718
+    },
+    "1": {
+      "egg_plan_coverage": 1.0,
+      "egg_center_y": -0.09097232224179529,
+      "egg_triangle_pairs_intersecting": 0,
+      "transfer_collisions_at_5mm_increments": 15,
+      "egg_forward_gap": 0.011031069695949549,
+      "left_right_floor_gap_at_x_0055": [
+        -0.0008260358936914014,
+        -0.0008216251499780225
+      ],
+      "lowest_free_edge": -0.11422862857580185
+    }
+  }
+}

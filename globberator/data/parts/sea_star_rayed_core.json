@@ -1,6 +1,31 @@
 {
   "id": "sea_star_rayed_core",
   "purpose": "A flat body of five continuous rays around a central disc, with no separate arm joints. Use it for a starfish-like core; use bell_radial for a pulsing bell margin.",
+  "spec_card": {
+    "reference_anatomy": "A typical sea star with five continuous rays around a low central disc.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://repository.library.noaa.gov/view/noaa/40565/noaa_40565_DS1.pdf#page=13"
+      }
+    ],
+    "measurement_basis": "Compare oral groove depth and ray length-to-disc radius against a representative five-armed specimen.",
+    "rest_pose": {
+      "default_shape": "A typical sea star with five continuous rays around a low central disc."
+    },
+    "control_invariants": [
+      "Retain the continuous body surface and its defining radial or bilateral layout across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/31.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.65,
+        "basis": "Functional design band for A typical sea star with five continuous rays around a low central disc. A horizontal seat or radial contact field has substantially less vertical relief than fore-aft diameter. Allow the raised central mass and the thickness of the surrounding rim."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Continuous five-rayed sea star core with oral grooves.",
   "search_terms": "five continuous tapered rays around a flattened disc",

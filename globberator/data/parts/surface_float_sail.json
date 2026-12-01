@@ -1,6 +1,26 @@
 {
   "id": "surface_float_sail",
   "purpose": "Pick for an elongated buoyant sac with a continuous raised sail along its top. Compare crest_dorsal, bell_radial and wing_membrane_insect.",
+  "spec_card": {
+    "reference_anatomy": "elongated buoyant float with a continuous raised dorsal sail seam",
+    "measurement_basis": "The catalog identifies Portuguese man o’ war (Physalia physalis) as an anatomical exemplar.",
+    "rest_pose": {
+      "side": "Observed/default: buoyant sac silhouette and integrated notched dorsal sail. Metadata claims rise/lean controls; no alternate deployed crest state is observed."
+    },
+    "control_invariants": [
+      "Render front at lean=-1 and lean=1 plus side at rise=0.5 and rise=1.24; verify crest tilt changes left/right and crest height changes without separating from the float."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/36.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.025,
+        "max": 0.7,
+        "basis": "Class-level design band. A man o' war float with an elongated buoyant envelope and integrated crest. The pneumatophore and raised sail share a long attachment axis. Their combined smaller dimension should occupy under seventy percent of the longitudinal span."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "A man o' war float with an elongated buoyant envelope and integrated crest.",
   "search_terms": "elongated buoyant envelope with a longitudinal dorsal sail",

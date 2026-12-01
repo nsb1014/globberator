@@ -1,7 +1,59 @@
 {
   "id": "bat_flight_wing",
   "purpose": "A bat-style flight wing: a scalloped membrane on a jointed arm, with long finger spars and a small free thumb. Use it for a flapping membrane wing.",
-  "category": "wing",
+  "spec_card": {
+    "reference_anatomy": "A bat wing with a free short thumb, elongated digit supports, and webbing from the hand to the flank.",
+    "reference_sources": [
+      {
+        "title": "Development of bat flight and the evolution of wing digits",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1458926/"
+      },
+      {
+        "title": "Ecological Morphology of Neotropical Bat Wing Structures, Table 1",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8181164/"
+      }
+    ],
+    "measurement_basis": "Rhinophylla pumilio provides distal span targets. The forearm is elbow to wrist. The outer support follows digit III to the wingtip, and the innermost spar follows digit V toward the flank. Bent spar arc lengths approximate the bone sums.",
+    "rest_pose": {
+      "front": "The wing reads as a thin membrane on a jointed forelimb.",
+      "side": "The root and limb supports remain visible without ballooning the membrane.",
+      "top": "The thumb projects freely. The leading support and three branch spars divide the membrane into distinct bays."
+    },
+    "control_invariants": [
+      "Chord and thickness retain the free thumb and the connection of each spar to a membrane bay. Scale preserves the wrist and root geometry.",
+      "The mirrored webs stay continuous from extension through compound flexion. Each finger pivots from the wrist. Shared mesh rows follow its spar from wrist to tip, and the intervening panels gather along those seams while the inner edge stays on the flank."
+    ],
+    "proportions": [
+      {
+        "measure": "Digit III over forearm",
+        "landmarks": "Wrist to outer wingtip along its support divided by elbow-to-wrist distance.",
+        "target": 2.26,
+        "tolerance": 0.2
+      },
+      {
+        "measure": "Digit V over forearm",
+        "landmarks": "Wrist along the innermost free spar to its membrane bay divided by forearm span.",
+        "target": 1.54,
+        "tolerance": 0.18
+      }
+    ],
+    "reference_views": "research/phase_e/views/03.jpg",
+    "default_proportions": [
+      {
+        "metric": "digit III/forearm",
+        "min": 2.06,
+        "max": 2.46,
+        "basis": "Ecological Morphology of Neotropical Bat Wing Structures, Table 1. Outer spar from wrist to tip along the digit, relative to the elbow-to-wrist span."
+      },
+      {
+        "metric": "digit V/forearm",
+        "min": 1.36,
+        "max": 1.72,
+        "basis": "Ecological Morphology of Neotropical Bat Wing Structures, Table 1. Innermost finger support length divided by elbow-to-wrist span."
+      }
+    ]
+  },
+  "category": "locomotion",
   "summary": "Jointed mammalian membrane with tapered digit spars and a free thumb.",
   "search_terms": "bat wing webbed fingers scalloped membrane web skeletal wing",
   "function": "fly",
@@ -14,7 +66,8 @@
       "u": 0.68,
       "theta": 4.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "flap",
   "controls": {
@@ -53,6 +106,53 @@
     "radii": [0.076, 0.052, 0.039, 0.021, 0.003],
     "motion": "auto"
   },
+  "motion": {
+    "role": "wing",
+    "root": {
+      "name": "shoulder",
+      "type": "ball"
+    },
+    "joints": [
+      {
+        "name": "elbow",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 67.4,
+        "bend_axis": [0.0378, -0.9992, 0.0156],
+        "bend_deg": [24, 150]
+      },
+      {
+        "name": "wrist",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 34.9,
+        "bend_axis": [0.0364, 0.9932, -0.1102],
+        "bend_deg": [12, 128]
+      },
+      {
+        "name": "digits",
+        "type": "hinge",
+        "at": 3,
+        "rest_bend_deg": 22.2,
+        "bend_axis": [0.0389, 0.987, -0.156],
+        "bend_deg": [10, 69]
+      }
+    ],
+    "states": {
+      "stand": "stowed",
+      "move": "stowed",
+      "stowed": {
+        "bend": [148, 125, 68]
+      },
+      "air": "rest",
+      "water": "stowed"
+    }
+  },
+  "closest": [
+    "wing_bat",
+    "wing_feathered"
+  ],
+  "differs": "An articulated forelimb carries a free thumb and finger spars that deform the membrane as the hand folds.",
   "regions": {
     "root": "metaball",
     "base": "deformable"
@@ -66,7 +166,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

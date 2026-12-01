@@ -1,6 +1,27 @@
 {
   "id": "rotating_ocular_turret",
   "purpose": "A rounded skin dome with a small eye aperture that swings sideways and up or down. Pick it over eye_camera or eye_stalked when the eye should sit in a skin shield and look around.",
+  "spec_card": {
+    "reference_anatomy": "skin-shielded ocular dome with steerable inset aperture",
+    "measurement_basis": "The catalog identifies Veiled chameleon (Chamaeleo calyptratus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front has a distinct small inset aperture in a rounded dome; side/top show the dome thickness and aperture offset from center, preserving a turret silhouette."
+    },
+    "control_invariants": [
+      "Sweep yaw -32/+32 and pitch -24/+24; aperture should stay inside dome and move at least 0.15 dome radii in each axis."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/30.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.5,
+        "max": 1.0,
+        "basis": "Functional design band. A chameleon turret contains a rotating eye and retains significant diameter in two transverse directions even when the aperture is offset. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Rotating ocular skin turret with an inset eye aperture.",
   "search_terms": "orbital turret with a small aperture",
@@ -42,11 +63,18 @@
       "at_max": "Aperture sits high, near the upper edge of the dome."
     }
   },
+  "motion": {
+    "hinges": {
+      "turret": "eye"
+    }
+  },
   "hinges": [
     {
       "name": "turret",
       "axis": [0, 1, 0],
-      "angle": 22
+      "angle": 22,
+      "default_pivot": [0.0, 0.0, -0.009],
+      "range_deg": [0, 22]
     }
   ],
   "closest": [
@@ -68,7 +96,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:514 (rotating_ocular_turret)",
+  "source": "globberator/parts/regional/heads.py:525 (rotating_ocular_turret)",
   "limits": [
     "Yaw and pitch move only the aperture on the dome; the dome shape does not change.",
     "The aperture is a small, shallow opening with no interior detail visible."

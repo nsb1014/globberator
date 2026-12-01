@@ -1,6 +1,26 @@
 {
   "id": "staggered_ascidian_siphon_pair",
   "purpose": "Two short, four-lobed siphons at different heights on one flat oval tunic patch. Pick it for a pair of separate siphon-like openings on one patch. Use siphon, gill_slits or mouth_wide for other openings.",
+  "spec_card": {
+    "reference_anatomy": "Two staggered four-lobed ascidian siphons on a common tunic patch.",
+    "measurement_basis": "The catalog identifies Clubbed tunicate (Styela clava) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Two offset circular siphon openings are distinct and symmetric enough for a paired ascidian feature; bounds 0.0420 x 0.0256 x 0.0520."
+    },
+    "control_invariants": [
+      "Confirm stagger offset remains visible when mounted on a curved body."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check.",
+    "reference_views": "research/phase_e/views/34.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. The incurrent and excurrent openings are low rimmed protrusions on an elongated tunic patch. The patch length should exceed the whole standing profile of the two siphons. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Two staggered four-lobed ascidian siphons on a common tunic patch.",
   "search_terms": "two separate short four-lobed mouths on a single tunic patch",

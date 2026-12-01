@@ -1,7 +1,27 @@
 {
   "id": "frill",
   "purpose": "A flat, fan-shaped frill that stands out behind the head or neck for display. Use it for a broad shield-like plate on the body.",
-  "category": "detail",
+  "spec_card": {
+    "reference_anatomy": "A generic flat broad display fan with a shallow scalloped outer edge.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "front": "Front exposes the broad fan and scalloped outline. Side and top show the thin plate profile."
+    },
+    "control_invariants": [
+      "Place behind a neutral head and measure fan breadth-to-thickness and root clearance across the tilt range."
+    ],
+    "modeling_limits": "The frill is one solid sheet with a scalloped top edge; separate ribs or bony ridges are not visible. The frill has no thickness at its rim beyond a thin edge, so it reads as a plate, not a volume.",
+    "reference_views": "research/phase_e/views/14.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 1.5,
+        "max": 20.0,
+        "basis": "Functional design band. Display membrane and radial supports spread across a near-frontal sheet. Vertical extent should exceed fore–aft thickness even with a swept rim."
+      }
+    ]
+  },
+  "category": "aesthetics",
   "summary": "Fan-shaped neck frill or bony shield behind the head (triceratops, frilled lizard).",
   "search_terms": "frill",
   "function": "display",
@@ -33,6 +53,11 @@
       "at_max": "The plate lies more open and flatter, and is shorter in the front view."
     }
   },
+  "closest": [
+    "cervical_rib_hood",
+    "dragon_cheek_frill"
+  ],
+  "differs": "A broad fan or shield seats behind the head and frames the neck across its width. It can serve as a bony occipital outline.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

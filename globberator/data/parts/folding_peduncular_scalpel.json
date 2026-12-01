@@ -1,6 +1,26 @@
 {
   "id": "folding_peduncular_scalpel",
   "purpose": "A cylindrical body patch with a longitudinal groove and a hinged blade that folds out of it. Pick it over stinger or claws when the blade should lie in a recessed seat and swing out on a hinge.",
+  "spec_card": {
+    "reference_anatomy": "caudal peduncle",
+    "measurement_basis": "The catalog identifies Blue tang (Acanthurus coeruleus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Views show a narrow deployable blade projecting from a compact peduncular mount; bounds 0.0514 x 0.0460 x 0.1070."
+    },
+    "control_invariants": [
+      "Test folded versus extended clearance and hinge axis."
+    ],
+    "modeling_limits": "Opened above the default changes the blade angle only slightly.",
+    "reference_views": "research/phase_e/views/12.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Functional design band. The peduncular blade is longitudinal even when deployed outward from the tail. Its transverse envelope includes the seat. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Folding surgeonfish caudal scale with a recessed flank pocket.",
   "search_terms": "folding peduncular scalpel",
@@ -34,11 +54,18 @@
       "at_max": "The blade stands out from the groove and tilts slightly further than the default."
     }
   },
+  "motion": {
+    "hinges": {
+      "caudal_spine": "spine"
+    }
+  },
   "hinges": [
     {
       "name": "caudal_spine",
       "axis": [0.0, 1.0, 0.0],
-      "angle": 51.0
+      "angle": 51.0,
+      "default_pivot": [0.005, 0.0, -0.027],
+      "range_deg": [0, 51.0]
     }
   ],
   "closest": [
@@ -60,7 +87,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/aquatic.py:1714 (folding_peduncular_scalpel)",
+  "source": "globberator/parts/regional/aquatic.py:1718 (folding_peduncular_scalpel)",
   "limits": [
     "Opened above the default changes the blade angle only slightly."
   ]

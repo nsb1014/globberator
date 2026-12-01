@@ -1,6 +1,26 @@
 {
   "id": "segmented_caudad_clasper",
   "purpose": "A flat pelvic seat with a long grooved shaft running back from it and a small terminal fold at the tip. Pick it for an elongate male pelvic clasper on a fin seat. Use fin_paired, tail_segmented or hand_pincer for other appendages.",
+  "spec_card": {
+    "reference_anatomy": "pelvic seat with long grooved shaft and terminal fold",
+    "measurement_basis": "The catalog identifies Small-spotted catshark (Scyliorhinus canicula) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Side shows elongated shaft from a distinct seat; front/top show terminal fold separated at its tip. Bounds 0.0551 x 0.0160 x 0.1466."
+    },
+    "control_invariants": [
+      "Fit as paired surface parts at u=0.46 theta=-68; verify shaft and terminal-fold hinges clear through release 0..1."
+    ],
+    "modeling_limits": "Release changes the terminal fold only slightly; the shaft and seat stay the same.",
+    "reference_views": "research/phase_e/views/32.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.075,
+        "max": 0.75,
+        "basis": "Functional design band. A catshark clasper extends as a slender grooved shaft from a broad pelvic seat. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Catshark pelvic fin seat with longitudinally grooved clasper and terminal fold.",
   "search_terms": "segmented caudad clasper",
@@ -34,16 +54,26 @@
       "at_max": "Terminal fold is turned further out, showing as a separate flap at the tip in the three-quarter view."
     }
   },
+  "motion": {
+    "hinges": {
+      "shaft": "grip",
+      "terminal_fold": "grip"
+    }
+  },
   "hinges": [
     {
       "name": "shaft",
       "axis": [0, 1, 0],
-      "angle": -25.0
+      "angle": -25.0,
+      "default_pivot": [0.0035, -0.001, -0.018],
+      "range_deg": [-25.0, 0]
     },
     {
       "name": "terminal_fold",
       "axis": [0, 0, 1],
-      "angle": 38.0
+      "angle": 38.0,
+      "default_pivot": [0.004, -0.004, -0.102],
+      "range_deg": [0, 38.0]
     }
   ],
   "closest": [

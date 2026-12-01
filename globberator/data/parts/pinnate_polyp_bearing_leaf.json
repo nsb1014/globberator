@@ -1,6 +1,26 @@
 {
   "id": "pinnate_polyp_bearing_leaf",
   "purpose": "A soft, triangular leaf along one side of a rod, with a row of separate upright polyp seats along its margin. Use it for a feeding fan of soft, polyp-bearing lobes along a rachis. Use fin_paired or plate for solid fins or plates.",
+  "spec_card": {
+    "reference_anatomy": "lateral leaf with separate upright polyp seats",
+    "measurement_basis": "The catalog identifies Phosphorescent sea pen (Pennatula phosphorea) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front/side show a continuous low leaf carrying 7 distinct upright seats; top shows the leaf edge and seat row (248x168 px)."
+    },
+    "control_invariants": [
+      "Check seat count and separation after scaling; no function claim from static form."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check.",
+    "reference_views": "research/phase_e/views/27.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 2,
+        "max": 16,
+        "basis": "Functional design target. A sea-pen leaf projects sideways from the axial stalk. The lateral projection of the leaf must exceed twice its total standing height including the polyps. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "One long, low sea pen leaf with a row of polyp cups along its edge.",
   "search_terms": "soft lateral leaf with a row of independent scalloped polyp seats",

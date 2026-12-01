@@ -1,6 +1,27 @@
 {
   "id": "overlapping_acoustic_tegmina",
   "purpose": "Two overlapping forewing plates, raised over the back with a file and scraper on their edges. Pick it over elytron, wing_membrane_insect or tympanum when the wings overlap over the back and are raised or swept.",
+  "spec_card": {
+    "reference_anatomy": "two raised overlapping cricket forewing plates with file/scraper edges and acoustic panels",
+    "measurement_basis": "The catalog identifies Field cricket (Gryllus campestris) as an anatomical exemplar.",
+    "rest_pose": {
+      "underside": "At minimum sweep the raised scraper reaches the underside file while the two covers clear one another. The default sweep leaves a small gap. Both edges separate visibly at maximum sweep."
+    },
+    "control_invariants": [
+      "Use a close oblique underside view at default and sweep limits. Locate the file and scraper, then measure their relative edge clearance."
+    ],
+    "modeling_limits": "File teeth and scraper form a coarse static contact model. Tooth pitch, wing flex and acoustic output are uncalibrated.",
+    "reference_views": "research/phase_e/views/24.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.02,
+        "max": 0.5,
+        "basis": "Functional design band. Cricket forewings carry a thin file and scraper over shallow radiating panels. Inclination of the tegmina adds to the edge-on envelope. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Two raised cricket forewings seat a file and an opposing scraper beside acoustic panels.",
   "search_terms": "overlapping acoustic tegmina",
@@ -30,8 +51,8 @@
       "max": 1.0,
       "default": 0.25,
       "changes": "Turns the two wings about the vertical axis, reducing their overlap.",
-      "at_min": "Wings overlap heavily and the pair lies close together.",
-      "at_max": "One wing swings back and separates from the other; the overlap is largely gone."
+      "at_min": "The covers overlap and the scraper contacts the opposing file.",
+      "at_max": "The wings fan apart and the scraper clears the file."
     },
     "raise": {
       "min": 0.0,
@@ -61,7 +82,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1704 (overlapping_acoustic_tegmina)",
+  "source": "globberator/parts/regional/arthropods.py:1707 (overlapping_acoustic_tegmina)",
   "limits": [
     "raise and sweep change the wings' angles only; the wing outlines stay the same.",
     "The surface markings are fine lines and are hard to read at the smallest size."

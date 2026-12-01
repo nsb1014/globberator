@@ -1,6 +1,32 @@
 {
   "id": "segmented_spinelet_dorsal",
   "purpose": "A short row of three separate dorsal spines, each with its own trailing membrane. Pick it for a short dorsal run of distinct spines. Use fin_median or crest_dorsal for a continuous fin or crest.",
+  "spec_card": {
+    "reference_anatomy": "short dorsal run of three separately rooted spines, each with its own trailing membrane",
+    "measurement_basis": "The catalog identifies Senegal bichir (Polypterus senegalus) as an anatomical exemplar.",
+    "rest_pose": {
+      "side": "Side resolves three separate spine-and-web modules. Top shows the row is narrow along its bases."
+    },
+    "control_invariants": [
+      "Mount on the dorsal midline and measure the gap between successive modules across the fold range. Confirm each leading spine remains attached to its own web."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/32.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.015,
+        "max": 0.6,
+        "basis": "Functional design band for Senegal bichir (Polypterus senegalus). A median blade or bank of blades works in the sagittal plane. Its root and any included axial core can thicken that plane but must leave the transverse envelope substantially narrower than the vertical one."
+      },
+      {
+        "metric": "separate fin elements",
+        "min": 3,
+        "max": 3,
+        "basis": "Design scope: a three-module bichir dorsal sample. Each spine-web element has its own root and finished surface."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Short bichir dorsal run with three leading spines, trailing membranes and separate hinges.",
   "search_terms": "segmented spinelet dorsal",
@@ -34,26 +60,40 @@
       "at_max": "Spines lean back and the membranes bunch into irregular folds."
     }
   },
+  "motion": {
+    "hinges": {
+      "spinelet_1": "spine",
+      "spinelet_2": "spine",
+      "spinelet_3": "spine"
+    }
+  },
   "hinges": [
     {
       "name": "spinelet_1",
       "axis": [1, 0, 0],
-      "angle": -46
+      "angle": -46,
+      "default_pivot": [0.0, -0.002, 0.04],
+      "range_deg": [-46, 0]
     },
     {
       "name": "spinelet_2",
       "axis": [1, 0, 0],
-      "angle": -46
+      "angle": -46,
+      "default_pivot": [0.0, 0.0, 0.005],
+      "range_deg": [-46, 0]
     },
     {
       "name": "spinelet_3",
       "axis": [1, 0, 0],
-      "angle": -46
+      "angle": -46,
+      "default_pivot": [0.0, -0.002, -0.03],
+      "range_deg": [-46, 0]
     }
   ],
   "closest": [
-    "fin_median",
-    "crest_dorsal"
+    "serial_caudal_finlets",
+    "crest_dorsal",
+    "interlocking_dorsal_spines"
   ],
   "differs": "Each serial module carries its own leading spine and trailing membrane. A folding row must preserve the individual spine-to-web boundary and seat each base independently.",
   "fit": {

@@ -1,6 +1,26 @@
 {
   "id": "radially_folding_hindwing",
   "purpose": "A paired, ribbed fan-shaped hindwing that can be folded into a short package. Pick it for a flying wing that folds up behind its root; use wing_membrane_insect for a plain membrane wing.",
+  "spec_card": {
+    "reference_anatomy": "earwig-like paired hindwing fan with radial ribs and transverse fold",
+    "measurement_basis": "The catalog names European earwig (Forficula auricularia) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "top": "Bounds span roughly 0.54 x 0.032 x 0.49 at fold 0, consistent with a broad fan. The control explicitly folds across radial ribs and a transverse crease to a narrow upright package at 0.93."
+    },
+    "control_invariants": [
+      "Static fixture: measure tip-to-root span at fold 0 and package height/width at fold 0.93; verify both paired fans remain rooted and do not intersect the body. Folding is a static control, not a linkage claim."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/29.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.002,
+        "max": 0.22,
+        "basis": "Functional design band for European earwig (Forficula auricularia). The thin dimension of the supported swimming or flight surface should occupy at most about one fifth of its greatest span; root reinforcement, sweep and camber contribute to the whole-part envelope."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "An earwig hindwing fan folds across its radial ribs and a transverse crease.",
   "search_terms": "radially folding hindwing",
@@ -52,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1333 (radially_folding_hindwing)",
+  "source": "globberator/parts/regional/arthropods.py:1336 (radially_folding_hindwing)",
   "limits": [
     "At fold 0.93 the fan collapses into a narrow upright package, so the wing no longer spreads."
   ]

@@ -1,6 +1,26 @@
 {
   "id": "flattened_leaf_tail",
   "purpose": "A broad, flattened tail leaf with an irregular margin and a narrow stem. Pick it over tail_flexible or salamander_axial_fin when the tail should be a flat leaf shape rather than a rod or a fin membrane.",
+  "spec_card": {
+    "reference_anatomy": "caudal peduncle/tail",
+    "measurement_basis": "The catalog identifies Satanic leaf-tailed gecko (Uroplatus phantasticus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Top view is a broad pointed leaf/diamond, while side view is very thin; bounds 0.1257 x 0.0088 x 0.1006 establish flattened planform."
+    },
+    "control_invariants": [
+      "Check tail-axis alignment and transition into the peduncle."
+    ],
+    "modeling_limits": "Width above the default changes the outline only slightly.",
+    "reference_views": "research/phase_e/views/12.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.015,
+        "max": 0.35,
+        "basis": "Functional design band. A leaf-tailed gecko's caudal blade is dorsoventrally depressed, with shallow relief relative to blade length. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Thin caudal leaf with irregular margins and a narrow stem.",
   "search_terms": "flattened leaf tail",

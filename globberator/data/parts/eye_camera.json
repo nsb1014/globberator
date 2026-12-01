@@ -1,6 +1,26 @@
 {
   "id": "eye_camera",
   "purpose": "A camera-type eye: a white globe in an almond lid opening, with a round or slit pupil. Pick it for an eye with a visible iris; set facing_deg to aim it forward or to the side.",
+  "spec_card": {
+    "reference_anatomy": "camera-type eye",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "The almond lid opening, rounded globe and circular pupil are visible in front and side. Top distinguishes the projecting globe from the surrounding lids."
+    },
+    "control_invariants": [
+      "Seat globe into orbital wall (avoid floating) and check paired gaze; model bounds 0.188 x 0.163 x 0.188, nearly equal height/width (model ratio, not sourced eye anatomy)."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/11.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.8,
+        "max": 1.7,
+        "basis": "Functional design band. The frontal aperture and lids enclose a nearly round globe. The catalog median ocular length and twice the root radius are 0.023 and 0.024. Eyelids may elongate the full external silhouette. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Camera eye with a round or vertical slit pupil; set forward (ape, hawk, cat) or to the side (frog, shark, octopus).",
   "search_terms": "eye eyeball iris pupil eyelids slit round pupil",
@@ -67,6 +87,11 @@
       "at_max": "1.0: a round pupil, as in the default."
     }
   },
+  "closest": [
+    "eye_simple",
+    "eye_compound"
+  ],
+  "differs": "One image-forming eye exposes an iris and a round or slit pupil. Choose it when the direction and shape of the pupil should read.",
   "regions": {
     "base": "deformable",
     "white": "rigid",

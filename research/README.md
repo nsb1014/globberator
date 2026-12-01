@@ -20,13 +20,19 @@ Parts and motion code serve many creatures, not one. Every part must:
 
 Never tune a part, motion rule or test threshold to one creature or rig. Derive it from the part's or rig's own geometry. The rigs in `tests/rigs.py` are generic hosts for checking this, not targets.
 
+### Documenting a default proportion
+
+Record the landmarks, part frame, range and basis in `spec_card.default_proportions`. A reference measurement needs identified anatomical landmarks and units. When only the anatomical function is known, label the range as a design tolerance and explain the shape it protects. Keep specimen calibration limitations in the card. Measure the finished mesh, or the joint centers when the target names a bone span. Keep all whole-part dimensions in the authored +X lateral, +Y up, +Z forward frame. Document the fixture for any measurement that depends on its host.
+
+Keep the rest view sheet, thumbnail, compatible mounts, movement roles and audit measurements with the part. The [verification commands and evidence](phase_e/README.md) cover default proportions, seated limb roots, mirrored rest poses and supported tip pairings. Use them after changing a builder, a joint, a seat or an anatomical target.
+
 ## Where parts live
 
 | Location | What it holds | How it changes |
 | --- | --- | --- |
 | `globberator/parts/regional/<region>.py` | Most families. Each is a builder function plus a `Part(...)` entry and optional `TRAITS`. | Add or edit the code. |
 | `globberator/data/part_library.json` and `globberator/parts/research_*.py` | The 54 original measured families: their attachment, symmetry and control ranges, with a builder per ID | Edit the JSON entry and its builder together, only when changing one of these families. |
-| `globberator/data/parts/<id>.json` | One file per part: purpose, attachment, what each control changes and looks like at each end, fit settings, limits. Read by agents and `pf.py describe`. | Run `tools/part_json.py --write` for a new or changed part, write `purpose`, `limits` and each control's `changes`, `at_min` and `at_max` from `tools/sweep_controls.py` renders, then `tools/part_json.py --check`. |
+| `globberator/data/parts/<id>.json` | One file per part: purpose, attachment, what each control changes and looks like at each end, fit settings, limits. Read by agents and `pf.py describe`. | Run `tools/part_json.py --write` for a new or changed part, write `purpose`, `limits` and each control's `changes`, `at_min` and `at_max` from `tools/sweep_controls.py` renders; for a limb, write `motion` (role, root, joint names, types, `bend_deg` and states) and render the chain at each range end and stowed with `tools/pose_limbs.py`; then `tools/part_json.py --check`. |
 | `globberator/data/part_comparisons.json` | For each expanded family, its closest other families and how it differs. Shown by `pf.py search` and `pf.py describe`. | Add or update an entry with each new or changed part. |
 | `library/thumbs/` | Palette thumbnail for each family | `pf.py thumbs --part PART_ID` |
 | `research/part_records.json` | Development notes the tool never reads: per-part workstream, reference animal, model scope, fit test, the gates passed at promotion, plus the 17 animal-group coverage notes | Add an entry for each new part. Record gate results as checks are run. |

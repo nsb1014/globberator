@@ -14,7 +14,7 @@ SPEC = {
     "insert_vertebra": {"index": "int (insert before; -1 = append at head)", "y?": "float", "z?": "float", "w?": "float", "h?": "float"},
     "remove_vertebra": {"index": "int"},
     "scale_body": {"w?": "float factor", "h?": "float factor", "length?": "float factor"},
-    "add_limb": {"uid?": "string", "u": "float", "theta": "deg", "segments?": "[[x,y,z],...]", "radii?": "[...]", "family?": "research limb id, supplies the joint chain", "params?": "{}", "tip?": "part id", "tip_params?": "{}", "root_blend?": "0..1, blend a limb with its own segments into its host", "glute_shape?": "0..1, rear upper-thigh fullness for paired humanoid legs", "ball_hip?": "bool, use a separate rotating ball for paired humanoid legs", "ball_hip_inset?": "0..0.75, fraction toward the body centerline", "snap?": "bool (snap to the nearest named socket)"},
+    "add_limb": {"uid?": "string", "u": "float", "theta": "deg", "segments?": "[[x,y,z],...]", "radii?": "[...]", "family?": "research limb id, supplies the joint chain", "params?": "{}", "socket?": "{kind,normal,forward} for custom chains", "tip?": "part id", "tip_params?": "{}", "root_blend?": "0..1, blend a limb with its own segments into its host", "glute_shape?": "0..1, rear upper-thigh fullness for paired humanoid legs", "ball_hip?": "bool, use a separate rotating ball for paired humanoid legs", "ball_hip_inset?": "0..0.75, fraction toward the body centerline", "snap?": "bool (snap to the nearest named socket)"},
     "set_limb": {"uid": "string", "keep_ground?": "bool (keep the frozen floor; default re-grounds)", "...": "any limb field to replace (tip_params merge)"},
     "remove_limb": {"uid": "string"},
     "add_part": {"uid?": "string", "part": "part id", "on?": "body | limb uid | muzzle uid for nose_pad", "u?": "float", "theta?": "deg", "offset?": "float", "rot?": "[x,y,z] deg", "scale?": "float", "params?": "{}", "snap?": "bool (snap to the nearest named socket)"},
@@ -42,7 +42,7 @@ def _find(lst, uid):
 def _snap_part(p, op):
     part = catalog.get(p.get("part", ""))
     if op.get("snap") and part is not None and p.get("on", "body") == "body":
-        hit = placement.snap_part(part.category, float(p.get("u", 0.5)), float(p.get("theta", 90.0)))
+        hit = placement.snap_part(part.placement_group, float(p.get("u", 0.5)), float(p.get("theta", 90.0)))
         if hit:
             p["u"], p["theta"] = hit[1], hit[2]
     p.pop("snap", None)
@@ -209,7 +209,7 @@ def apply(r, op):
         p = {"part": part.id, "u": part.hint["u"], "theta": part.hint["theta"]}
         p.update({k: v for k, v in op.items() if k != "op"})
         if "uid" not in p or _find(r["parts"], str(p["uid"])) >= 0:
-            p["uid"] = _new_uid(r, part.category)
+            p["uid"] = _new_uid(r, part.placement_group)
         _snap_part(p, op)
         r["parts"].append(p)
     elif name == "set_part":
@@ -238,9 +238,9 @@ def apply(r, op):
         if i < 0:
             return "no part %s" % op.get("uid", "")
         removed = r["parts"].pop(i)
-        if removed.get("part") == "muzzle":
-            r["parts"] = [p for p in r["parts"] if p.get("on") != removed["uid"]]
         part = catalog.get(removed.get("part"))
+        if part and part.surface_mount.get("seat"):
+            r["parts"] = [p for p in r["parts"] if p.get("on") != removed["uid"]]
         if part and part.attach == "core":
             r.pop("ground_y", None)
     else:
@@ -249,7 +249,7 @@ def apply(r, op):
 
 
 def apply_all(src, ops):
-    r = R.normalize(src)[0] if src.get("shapes") or src.get("version", 1) == 1 else copy.deepcopy(src)
+    r = R.normalize(src)[0] if src.get("shapes") or src.get("version", 1) < R.VERSION else copy.deepcopy(src)
     r.pop("paint", None)  # Version 2 recipes may carry obsolete styling data.
     errors = []
     for i, op in enumerate(ops):

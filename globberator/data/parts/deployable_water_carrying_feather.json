@@ -1,6 +1,26 @@
 {
   "id": "deployable_water_carrying_feather",
   "purpose": "A feather vane built as an open lattice of barbs and barbules that changes between dry and wet forms. Pick it over wing_feathered or tail_feather_fan when the feather must change shape when wet.",
+  "spec_card": {
+    "reference_anatomy": "open lattice feather with wet-state barbule change",
+    "measurement_basis": "The catalog identifies Namaqua sandgrouse (Pterocles namaqua) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Top/front views show distinct open rods/barbs rather than a solid vane; side shows raised fringe at wet 0.72. Bounds x ±0.0128, y -0.0011..0.0035, z -0.0027..0.0197."
+    },
+    "control_invariants": [
+      "Compare wet 0 versus 1 for visible loop-to-upright barbule change."
+    ],
+    "modeling_limits": "The default render is an open lattice of rods, not a solid vane. At wet 0 the barbules lie as small loops and are hard to read from the side.",
+    "reference_views": "research/phase_e/views/08.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.03,
+        "max": 0.6,
+        "basis": "Functional design band. The water-holding barb lattice occupies a patch of the vane. Lifting the barbules adds depth without turning the wet feather into a solid block. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Enlarged water-holding feather section built as an open lattice of barbs, with dry and wet arrangements.",
   "search_terms": "deployable water carrying feather",
@@ -52,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:419 (deployable_water_carrying_feather)",
+  "source": "globberator/parts/regional/vertebrates.py:424 (deployable_water_carrying_feather)",
   "limits": [
     "The default render is an open lattice of rods, not a solid vane.",
     "At wet 0 the barbules lie as small loops and are hard to read from the side."

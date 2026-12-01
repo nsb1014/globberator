@@ -1,6 +1,26 @@
 {
   "id": "immersed_lower_bill_blade",
   "purpose": "A narrow, flattened lower bill that runs well ahead of the upper bill, like a long blade for skimming at the surface. Pick it when the lower bill should be the long, cutting part of the mouth.",
+  "spec_card": {
+    "reference_anatomy": "narrow lower bill projects ahead of upper bill for surface skimming",
+    "measurement_basis": "The catalog identifies Black skimmer (Rynchops niger) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Side view clearly shows two long, laterally compressed bills with the lower blade extending beyond the upper; top view confirms a thin centered blade and front confirms paired bill silhouette. Bounds z=0.31447 and x width=0.052, so projection is about 6x its width."
+    },
+    "control_invariants": [
+      "At reach=1.25 verify lower tip remains ahead of upper by at least 20% of total bill length without leaving host head."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "lower_bill_length/upper_bill_length",
+        "min": 1.1,
+        "max": 1.35,
+        "basis": "Adult Black Skimmer. Lower bill length divided by culmen length ranges from 1.11 to 1.31 across four sex-by-subspecies means in Vieira et al., table 1. Use a 1.10–1.35 modeling interval for the sagittal tip-to-seat proxy. The pooled means do not quantify individual variation. https://eprints.gla.ac.uk/168651/1/168651.pdf"
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Narrow lower bill projects ahead of the upper bill during skimming.",
   "search_terms": "thin extended lower jaw blade",
@@ -42,11 +62,18 @@
       "at_max": "The lower bill hangs well below the upper bill, leaving a wide opening."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 12
+      "angle": 12,
+      "default_pivot": [0.0, -0.018, -0.024],
+      "range_deg": [0, 12]
     }
   ],
   "closest": [
@@ -67,7 +94,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:615 (immersed_lower_bill_blade)",
+  "source": "globberator/parts/regional/heads.py:626 (immersed_lower_bill_blade)",
   "limits": [
     "Reach changes the lower bill mainly in the three-quarter view; the front view shows little change.",
     "At gape 0.3 the lower bill drops far below the upper bill."

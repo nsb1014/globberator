@@ -1,6 +1,26 @@
 {
   "id": "shell_seated_foreflipper",
   "purpose": "A long, tapered flat blade on a broad shoulder cuff set into the body's front edge. Use it for a paired swimming limb that must seat on the body and extend as one flat blade.",
+  "spec_card": {
+    "reference_anatomy": "Cheloniid sea-turtle foreflipper: broad shoulder cuff seated in the anterior shell notch, continuing as one long flattened digit-supported blade.",
+    "measurement_basis": "The catalog names Green sea turtle (Chelonia mydas) as a reference exemplar. Phase D measurements use finished mesh surfaces in part-local library units. The fixture dimensions describe a neutral fit study. Species-specific landmark tolerances remain unmeasured.",
+    "rest_pose": {
+      "top": "A broad shoulder cuff nests between anterior shell lips. The tapered blade projects laterally beyond the notch and swings above or below the shoulder."
+    },
+    "control_invariants": [
+      "The cuff stays embedded in the soft shoulder and the blade clears the hard shell at both stroke limits and across five flex settings."
+    ],
+    "modeling_limits": "The measured fit uses a rigid three-sided shell notch and a compliant shoulder proxy. A different notch needs its own position and scale.",
+    "reference_views": "research/phase_e/views/33.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.002,
+        "max": 0.22,
+        "basis": "Functional design band for Green sea turtle (Chelonia mydas). The thin dimension of the supported swimming or flight surface should occupy at most about one fifth of its greatest span; root reinforcement, sweep and camber contribute to the whole-part envelope."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Cheloniid shoulder cuff and tapered digit-supported blade with elbow flex.",
   "search_terms": "shell seated foreflipper",
@@ -63,7 +83,6 @@
   },
   "source": "globberator/parts/regional/aquatic.py:1059 (shell_seated_foreflipper)",
   "limits": [
-    "No shell is in the sweep, so the fit of the shoulder cuff against a shell notch is not checked here.",
-    "The shoulder cuff is a large rounded mass that dominates the front view."
+    "The measured fit uses a rigid three-sided shell notch and a compliant shoulder proxy. A different notch needs its own position and scale."
   ]
 }

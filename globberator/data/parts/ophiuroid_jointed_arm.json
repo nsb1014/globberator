@@ -1,6 +1,26 @@
 {
   "id": "ophiuroid_jointed_arm",
   "purpose": "Use for a slender, jointed side-bending arm with repeating plates and separate lateral spine rows. Pick it over arm_hydrostatic or tail_segmented when the arm should be plated and articulated. Sea_star_rayed_core is the other close match.",
+  "spec_card": {
+    "reference_anatomy": "Slender brittle-star arm attached to the body surface, with repeated rigid plates and separate lateral spine rows for side-bending support.",
+    "measurement_basis": "The catalog identifies Common brittle star (Ophiothrix fragilis) as an anatomical exemplar.",
+    "rest_pose": {
+      "side": "A long, thin arm is clearly visible in profile; repeating segment/plate blocks run along its length and a continuous comb of short lateral spines is readable along the upper edge. The arm remains straight enough at the default bend to expose articulation."
+    },
+    "control_invariants": [
+      "At bend=-98 and +98, verify the arm remains one connected chain with no self-intersection and that the lateral spine row stays attached; compare connected-component count and minimum inter-mesh clearance."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/23.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle/greatest span",
+        "min": 0.015,
+        "max": 0.5,
+        "basis": "Functional design band for Common brittle star (Ophiothrix fragilis). An elongated axial lever, appendage or blade extends several shaft widths from its insertion. This whole-part reach check includes the gentle resting curve."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "A brittle star arm with repeating plates and lateral spine combs.",
   "search_terms": "lateral spine combs on short skeletal sections",

@@ -1,6 +1,26 @@
 {
   "id": "posterior_burrow_plug",
   "purpose": "Use for a rounded, broad shield over the rump with a tucked underside that sits against the hindquarters. Pick it over plate when the shield must cover the rear end rather than lie flat on the back. Carapace and leg_plantigrade are the other close matches.",
+  "spec_card": {
+    "reference_anatomy": "rounded broad rump shield with tucked underside",
+    "measurement_basis": "The catalog identifies Common wombat (Vombatus ursinus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "All views show a continuous rounded shield; side/bottom silhouette has a tucked rear underside rather than a flat plate. Bounds 0.3361 x 0.2934 x 0.2314."
+    },
+    "control_invariants": [
+      "Fit at u=0.08 theta=90 on hindquarters; check lower edge does not intersect flexed hindlimbs at tuck 0 and 1."
+    ],
+    "modeling_limits": "Tuck changes the underside only subtly; the outline from the front barely changes.",
+    "reference_views": "research/phase_e/views/28.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.65,
+        "max": 1.8,
+        "basis": "Functional design band. A wombat rump shield plugs a burrow and covers a transverse area of comparable height and width. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Rounded wombat rump shield with a tucked underside.",
   "search_terms": "posterior burrow plug",
@@ -53,7 +73,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1135 (posterior_burrow_plug)",
+  "source": "globberator/parts/regional/vertebrates.py:1144 (posterior_burrow_plug)",
   "limits": [
     "Tuck changes the underside only subtly; the outline from the front barely changes."
   ]

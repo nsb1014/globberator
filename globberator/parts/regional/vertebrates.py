@@ -34,8 +34,8 @@ def burrowing_forefoot(g, p):
     size = p["size"]
     g.setup(voxel=.00040 * size, smooth=.30, detail=3.2)
     g.slot("skin")
-    # Turn the plantar-facing profile toward the +X-side wall.
-    palm_frame = rot((0, 0, 1), math.radians(90. + p["roll"]))
+    # Roll the palm about its socket-forward axis.
+    palm_frame = rot((0, 0, 1), math.radians(p["roll"]))
 
     def in_palm(point):
         return (palm_frame @ V(*point)) * size
@@ -354,14 +354,19 @@ def multianchor_glide_membrane(g, p):
     rings = []
     size, spread = p["size"], p["spread"]
     for station, width, height in _COLUGO_MARGIN:
-        lateral_reach = lerp(.52, 1., spread)
+        # Gather the unsupported margin between the fixed wrist, ankle and tail seats.
+        seat_distance = min(abs(station - seat) for seat in (.071, -.180, -.427))
+        free_margin = min(1., max(0., (seat_distance - .020) / .070))
+        free_margin *= free_margin * (3. - 2. * free_margin)
+        slack = (1. - spread) * free_margin
+        lateral_reach = 1. - .48 * slack
         ring = []
         for i in range(36):
             angle = math.tau * i / 36
             q = math.cos(angle)
             edge = abs(q)
             camber = .054 * math.sin(math.pi * edge) * min(1, width / .24)
-            fold = .13 * (1. - spread) * edge ** 1.4 * min(1, width / .25)
+            fold = .13 * slack * edge ** 1.4 * min(1, width / .25)
             half_depth = min(.0040, width * .18)
             ring.append(V(q * width * lateral_reach,
                           height + camber - fold + half_depth * math.sin(angle),
@@ -916,9 +921,13 @@ def inward_claw_bearing_forefoot(g, p):
     size, flex = p["size"], p["flex"]
     g.setup(voxel=.0011 * size, smooth=.26, detail=3.9, slot_finish={"keratin": "subsurf_low"})
     g.slot("skin")
-    g.loft([V(*point) * size for point in ((0., .043, -.022), (0., .013, -.009),
+    # Tuck the upper wrist under the shank on a mounted specimen.
+    cuff = (0., .021, -.004) if g.seated else (0., .043, -.022)
+    wrist = (0., .010, -.004) if g.seated else (0., .013, -.009)
+    upper_sections = ((.016, .015), (.031, .024)) if g.seated else ((.025, .023), (.033, .026))
+    g.loft([V(*point) * size for point in (cuff, wrist,
              (0., -.023, .007), (0., -.040, .032), (0., -.049, .050))],
-           [(w * size, h * size) for w, h in ((.025, .023), (.033, .026),
+           [(w * size, h * size) for w, h in (*upper_sections,
              (.046, .029), (.053, .026), (.038, .021))],
            sides=20, density=3, exponent=.75)
     for x, length, width in ((-.032, .044, .014), (0., .075, .020), (.033, .060, .017)):
@@ -1002,7 +1011,7 @@ def stridulating_wing_feather_pair(g, p):
     g.slot("pick_rachis")
     strike_z = .039 + .010 * phase
     points = (pick_root, V(-.018, -.002, .017), V(-.016, .001, .036),
-              V(-.011, .004, .057), V(-.002, .006, .056), V(.004, .0056, strike_z))
+              V(-.011, .004, .057), V(-.002, .006, .056), V(.0072 + .0012 * phase, .0046 + .003 * phase**2, strike_z))
     g.loft([v * size for v in points], [r * size for r in (.001, .0015, .0020,
             .0014, .0010, .00050)], sides=12, density=3)
 

@@ -1,6 +1,26 @@
 {
   "id": "rigid_eyestalk_antenna_crown",
   "purpose": "A stiff, curved lateral head projection that ends in a rounded knob. Pick it over eye_stalked when the stalk must stay rigid and carry a terminal knob.",
+  "spec_card": {
+    "reference_anatomy": "rigid curved lateral eyestalk with terminal knob and adjacent antenna socket",
+    "measurement_basis": "The catalog identifies Stalk-eyed fly (Teleopsis dalmanni) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "The mirrored stalks rise from opposite sides of the capsule. Each rounded terminal eye sits lateral to a smaller forward antenna collar."
+    },
+    "control_invariants": [
+      "Both roots must overlap the capsule. Each collar should accept a short antenna without hiding the terminal eye."
+    ],
+    "modeling_limits": "The terminal knob represents the eye surface. The antenna itself must be mounted separately. Eye facets and optical axes are unmodeled.",
+    "reference_views": "research/phase_e/views/30.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1.8,
+        "max": 8.0,
+        "basis": "Functional design band. A lateral stalk displaces each lens beyond its head capsule. Measure the horizontal reach of one side against its vertical rise; paired eyespan and body size are separate measurements. https://pmc.ncbi.nlm.nih.gov/articles/PMC2660984/ A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "A rigid side stalk on the head, ending in a knob for an eye with a small socket beside it for an antenna.",
   "search_terms": "rigid eyestalk antenna crown",
@@ -47,8 +67,6 @@
   },
   "source": "globberator/parts/regional/arthropods.py:766 (rigid_eyestalk_antenna_crown)",
   "limits": [
-    "The renders show a small socket beside the knob, not a visible antenna.",
-    "The terminal knob is a plain rounded bulb with no eye detail visible.",
-    "Only size is available; the curve of the projection cannot be changed."
+    "The terminal knob represents the eye surface. The antenna itself must be mounted separately. Eye facets and optical axes are unmodeled."
   ]
 }

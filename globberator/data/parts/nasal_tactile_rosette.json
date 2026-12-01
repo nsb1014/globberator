@@ -1,6 +1,33 @@
 {
   "id": "nasal_tactile_rosette",
   "purpose": "A star-shaped rosette of fleshy touch rays around a central disc with two nostrils, worn on the snout. Pick it over nose_pad when the nose should be a sensing rosette. whiskers are stiff vibrissae; tentacle_fringe is a bell-margin ring.",
+  "spec_card": {
+    "reference_anatomy": "star-shaped tactile nasal rosette around central paired nares",
+    "measurement_basis": "The catalog identifies Star-nosed mole (Condylura cristata) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front clearly shows a dense annulus of individually rooted fleshy rays around a central disc and two openings; side/top show ray projection and bending."
+    },
+    "control_invariants": [
+      "Host fit should center the disc at u~0.96 and keep the ray ring outside the muzzle, with ring diameter about 2x disc diameter."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/22.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.8,
+        "max": 2.3,
+        "basis": "Functional design band. A star of rays spreads around both nostrils in a frontal plane. The bilateral span and height should be comparable enough to retain a rosette, allowing shorter ventral rays. A species-specific interval for this ratio remains uncalibrated."
+      },
+      {
+        "metric": "shortest_ray/longest_ray",
+        "min": 0.15,
+        "max": 0.45,
+        "basis": "Reference-informed default band. The 22 nasal appendages range from roughly 1 to 4 mm on the star-nosed mole. The 0.25 ratio motivates a band allowing for projected flesh and tapered, curved ends. https://animaldiversity.org/accounts/Condylura_cristata/ https://pubmed.ncbi.nlm.nih.gov/7721983/",
+        "definition": "Minimum divided by maximum 3D root-to-tip span among the 22 separate lateral ray meshes. Each span is the largest distance between two points on its convex hull."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Twenty-two fleshy facial rays surrounding paired nares.",
   "search_terms": "twenty-two circumoral nasal rays",
@@ -61,7 +88,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:659 (nasal_tactile_rosette)",
+  "source": "globberator/parts/regional/heads.py:670 (nasal_tactile_rosette)",
   "limits": [
     "contact changes the ray bend only modestly; in the front view the ray shapes barely change."
   ]

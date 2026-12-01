@@ -1,6 +1,26 @@
 {
   "id": "paired_cervical_display_sacs",
   "purpose": "Use for two membranes on the front of the neck that bulge out through separate openings to change the display silhouette. Pick it over vocal_sac when there are two sacs side by side. Dewlap and frill are the other close matches.",
+  "spec_card": {
+    "reference_anatomy": "Paired cervical membranes inflate through separate openings.",
+    "measurement_basis": "The catalog identifies Greater sage-grouse (Centrocercus urophasianus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Two matching domed sacs with center divider/opening are visible front; side/top verify paired volume. Measured mesh extents (x,y,z)=[0.2378, 0.1368, 0.0766]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "Inflate changes little between the default and its maximum; the outline is nearly the same.",
+    "reference_views": "research/phase_e/views/24.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1.1,
+        "max": 3.5,
+        "basis": "Functional design band. The paired gular sacs expand side by side. Allow room for two inflated sacs across the common cervical margin. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Paired cervical membranes inflate through separate openings.",
   "search_terms": "paired volume-changing throat membranes",
@@ -61,7 +81,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:822 (paired_cervical_display_sacs)",
+  "source": "globberator/parts/regional/heads.py:840 (paired_cervical_display_sacs)",
   "limits": [
     "Inflate changes little between the default and its maximum; the outline is nearly the same."
   ]

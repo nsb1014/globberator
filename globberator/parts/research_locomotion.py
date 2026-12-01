@@ -233,7 +233,7 @@ def paw_padded(g, p):
     surface = BVHTree.FromPolygons(form.vertices, form.faces)
     _plantar_pad(g, surface, V(0, -.098, .067), .061, .045, .014, size, metacarpal=True)
     for center, angle in pads:
-        _plantar_pad(g, surface, center, .85 * width, .028, .013, size, angle)
+        _plantar_pad(g, surface, center, .85 * width, .028, .023, size, angle)
 
 
 def foot_webbed_long(g, p):
@@ -387,8 +387,11 @@ def _feather(g, start, end, width, thickness, size, rounded=False):
 
 def _wing_frame(p):
     fold = p["fold"]
-    return [V(0, 0, 0), V(.16, .025, -.095), V(.38 - .07 * fold, .055, .014 - .120 * fold),
-            V(.55 - .09 * fold, .059, -.055 - .13 * fold)]
+    elbow = V(.16, .025, -.095)
+    forearm = V(.22 - .07 * fold, .030, .109 - .120 * fold).normalized() * .226
+    hand = V(.17 - .02 * fold, .004, -.069 - .010 * fold).normalized() * .139
+    wrist = elbow + forearm
+    return [V(0, 0, 0), elbow, wrist, wrist + hand]
 
 
 # Span station, anterior depth, posterior depth, dorsal and ventral thickness.
@@ -434,7 +437,7 @@ def wing_feathered(g, p):
 
     size, fold, count, slots = p["size"], p["fold"], round(p["primaries"]), p["slots"]
     joints = _wing_frame(p)
-    g.setup(finish="subsurf", slot_finish={"base": "sculpt"})
+    g.setup(finish="subsurf_low", slot_finish={"base": "sculpt"})
     g.slot("base")
     _wing_mantle(g, joints, size)
     dimensions = PchipInterpolator([row[0] for row in _MANTLE_STATIONS],

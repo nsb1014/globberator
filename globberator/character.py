@@ -52,7 +52,7 @@ def _compile_humanoid(brief):
     # Instance scale transforms the complete limb and its mounted tip together.
     barefoot = brief["feet"] == "bare"
     leg = {"uid": "leg", **seat(hips * .88, pelvis, hips * .30),
-           "family": "leg_plantigrade", "params": {"incline_deg": 3, "ankle_outset": .08, "bare_foot": int(barefoot)},
+           "family": "leg_plantigrade", "params": {"incline_deg": 3, "ankle_outset": .08},
            "scale": pelvis / .78}
     if not barefoot:
         leg.update(tip="foot_hoof", tip_params={"size": 1.46 if brief["feet"] == "boots" else 1.17, "split": 0})
@@ -60,7 +60,7 @@ def _compile_humanoid(brief):
     # Author the upper arm, forearm and hand once in the same local scale.
     arm = {"uid": "arm", **seat(shoulders, .85 * neck, 0),
            "segments": [[.19, -.33, -.04], [.07, -.32, .07]],
-           "radii": [.136, .105, .077], "tip": "hand_basic",
+           "radii": [.136, .105, .035], "tip": "hand_basic",
            "tip_params": {"size": 1.30, "curl": .42}, "scale": .62 * neck}
 
     eye_size = max(.4, width * (2.6 if brief["eyes"] == "small" else 3.2))

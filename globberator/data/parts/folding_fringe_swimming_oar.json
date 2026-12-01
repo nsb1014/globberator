@@ -1,6 +1,26 @@
 {
   "id": "folding_fringe_swimming_oar",
   "purpose": "A flattened lower leg and tarsus with a bristle fringe that spreads into a swimming paddle. Pick it over the closest parts leg_arthropod, crustacean_swimmerets and foot_webbed_long when the limb must work as a paddle.",
+  "spec_card": {
+    "reference_anatomy": "Corixid-like flattened hind leg/tarsus with a directional bristle fringe that opens as a swimming paddle.",
+    "measurement_basis": "The catalog names Lesser water boatman (Sigara striata) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Top shows a long flattened leg with a dense one-sided fringe; side shows the leg-to-tarsus taper and fringe projection; front shows the paddle width. The folded-versus-spread distinction is represented by the broad default fringe."
+    },
+    "control_invariants": [
+      "Compare spread=0 and default in top view; measure fringe reach relative to tarsus length and confirm no self-intersection."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/12.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.65,
+        "basis": "Functional design band for Lesser water boatman (Sigara striata). A projecting plate, contact pad or fringe needs a broad working face. Its short dimension includes the arch, return or proximal seat and should remain narrower than the working span."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "A flattened corixid hind tarsus spreads a directional fringe into a swimming paddle.",
   "search_terms": "folding fringe swimming oar",
@@ -61,7 +81,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1931 (folding_fringe_swimming_oar)",
+  "source": "globberator/parts/regional/arthropods.py:1949 (folding_fringe_swimming_oar)",
   "limits": [
     "Spread above the default changes the blade only slightly.",
     "At spread 0 the fringe lies folded against the leg and the blade is a thin sliver."

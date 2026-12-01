@@ -1,6 +1,26 @@
 {
   "id": "pedal_swimming_wings",
   "purpose": "A soft, shell-less paddle with a short fleshy root and a broad flat blade, paired at the front of the body. Use it for a soft swimming wing or paddle. Use fin_paired for a fin with a supporting ray skeleton.",
+  "spec_card": {
+    "reference_anatomy": "Sea-angel-like paired soft pedal wings: short fleshy roots with broad shell-less paddles.",
+    "measurement_basis": "The catalog names Sea angel (Clione limacina) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Top shows a broad, smooth, rayless blade; side shows its short root and angled distal blade; front shows the paddle's flat area. No supporting ray skeleton is visible, consistent with the stated soft wing target."
+    },
+    "control_invariants": [
+      "Measure root length and blade area in top view; inspect stroke extrema for tip clearance and verify twist does not invert the root."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/26.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.42,
+        "basis": "Functional design band for Sea angel (Clione limacina). The flattened distal fan, rays or feathers create a broad working surface. A thick root, pitched blade or folded digit can occupy part of the short envelope."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "A sea-angel pedal wing with a fleshy root and twistable paddle.",
   "search_terms": "soft distal paddle with a short fleshy root",

@@ -57,6 +57,10 @@ def pincer_limb(g, p):
         g.slot("detail")
         _oval(g, s, joint, radii, segs=22, rings=12)
 
+    # Rotate the complete chela about the carpus-to-palm axis. Both fingers,
+    # the moving pivot and its hinge share this oblique grasping plane.
+    roll = CHELA_ROLL
+    start = len(g.current.prims)
     spread = .65 + .35 * bulk
     g.slot("accent")
     _loft(g, s, [
@@ -64,7 +68,7 @@ def pincer_limb(g, p):
         end + V(.063, .010, .005),
     ], [(w * bulk, h * spread) for w, h in ((.040, .049), (.074, .097), (.073, .104), (.052, .073))],
         sides=30, density=6)
-    _loft(g, s, [end + V(x, y * spread, z) for x, y, z in (
+    _loft(g, s, [end + V(x + .20 * max(0, x - .040), y * spread, z) for x, y, z in (
         (.005, .046, .002), (.087, .063, -.001), (.151, .057, -.004),
         (.205, .034, -.006), (.236, -.008, -.004),
     )], [(w * bulk, h * spread) for w, h in ((.062, .057), (.057, .049), (.038, .032), (.021, .017), (.003, .003))],
@@ -77,113 +81,50 @@ def pincer_limb(g, p):
     g.use("jaw")
     g.setup(voxel=.0017 * s, detail=1.1, smooth=.35)
     g.slot("claw")
-    _loft(g, s, [joint + V(x, y * spread, z) for x, y, z in (
+    _loft(g, s, [joint + V(1.20 * x, y * spread, z) for x, y, z in (
         (-.023, .006, 0), (.024, -.026, 0), (.080, -.043, -.013),
         (.136, -.032, -.018), (.176, -.005, -.020), (.195, .021, -.020),
     )], [(w * bulk, h * spread) for w, h in ((.049, .045), (.051, .048), (.040, .036), (.027, .024), (.015, .013), (.0024, .0024))],
         sides=24)
     g.use("self")
+    anchor = palm * s
+    for prim in [*g.current.prims[start:], *g.pieces["jaw"].prims]:
+        prim.v = [anchor + roll @ (v - anchor) for v in prim.v]
+    g.pivots["jaw"] = anchor + roll @ (joint * s - anchor)
+
+
+_palm, _end = _pincer_joints()[-2:]
+CHELA_ROLL = rot((_end - _palm).normalized(), math.radians(40))
+JAW_PIVOT = _palm + CHELA_ROLL @ (_end + V(.040, -.050, .019) - _palm)
 
 
 def _pincer_preset(p):
     return _preset(p, _pincer_joints(), (.045, .037, .034, .044, .071))
 
 
-def _grasping_joints(knuckle):
-    return [V(0, 0, 0), V(.057, -.285, .058), V(.291, -.359, .141),
-            V(.375, -.364 - .038 * knuckle, .163)]
-
-
-def _grasping_hand(g, scale, wrist, axis, digits, knuckle):
-    """Pronated left hand, with a broad metacarpal arch and palmar thumb opposition."""
-    radial = axis.cross(UP).normalized()
-    dorsal = radial.cross(axis)
-    basis = Matrix((axis, dorsal, radial)).transposed()
-
-    def hand(point):
-        return wrist + basis @ V(point)
-
-    # Omit the pinky in the four-digit form and bring in the ulnar palm edge.
-    ulnar = .013 * (5 - digits)
-    profile = (
-        (-.020, .000, .000, .027, .024),
-        (.008, .000, .000, .032, .024),
-        (.034, .001, .001, .044, .025),
-        (.065, .003, .001, .053, .023),
-        (.087, .004, -.001, .057, .021),
-        (.105, .003, .003, .052, .018),
-        (.117, .002, .008, .036, .013),
-    )
-    _loft(g, scale,
-          [hand((x, y, z + ulnar * .5 * max(x, 0) / .117)) for x, y, z, _, _ in profile],
-          [(width - ulnar * .5 * max(x, 0) / .117, depth) for x, _, _, width, depth in profile],
-          sides=30, up=dorsal, exponent=.81, density=5)
-
-    # Thenar and hypothenar pads leave the center of the palm shallower.
-    _oval(g, scale, hand((.047, -.014, .030)), (.034, .018, .023), basis=basis)
-    _oval(g, scale, hand((.050, -.012, -.033 + ulnar)), (.034, .015, .018), basis=basis)
-
-    # Lengths, splay and resting flexion progress from index to pinky.
-    fingers = (
-        (.104, .046, .088, .0130, .125, .13),
-        (.111, .011, .101, .0135, .045, .19),
-        (.103, -.021, .091, .0120, -.060, .25),
-        (.088, -.050, .074, .0105, -.165, .31),
-    )
-    for x, z, length, radius, splay, relaxed in fingers[:digits - 1]:
-        root = V(x, .003, z)
-        joints = [root]
-        for proportion, angle in (
-            (.44, relaxed + .61 * knuckle),
-            (.33, .34 + relaxed + .87 * knuckle),
-            (.23, .72 + relaxed + 1.43 * knuckle),
-        ):
-            ray = V(math.cos(angle), -math.sin(angle), splay).normalized()
-            joints.append(joints[-1] + ray * (proportion * length))
-        root, proximal, middle, tip = joints
-        points = [root + V(-.019, -.001, -.10 * z), root, root.lerp(proximal, .52), proximal,
-                  proximal.lerp(middle, .53), middle, middle.lerp(tip, .67), tip]
-        sections = ((.81, .86), (.97, 1.09), (.89, .96), (.96, 1.02),
-                    (.81, .87), (.83, .87), (.72, .77), (.36, .47))
-        _loft(g, scale, [hand(point) for point in points],
-              [(depth * radius, width * radius) for depth, width in sections], sides=20, up=radial, density=4)
-
-    # The distal thumb turns toward the index side of the palmar surface.
-    thumb = (
-        (.025, -.011, .025),
-        (.044, -.019, .046),
-        (.065, -.030, .066),
-        (.084, -.039 - .005 * knuckle, .067),
-        (.102, -.046 - .009 * knuckle, .056 - .008 * knuckle),
-        (.111, -.049 - .010 * knuckle, .045 - .012 * knuckle),
-    )
-    _loft(g, scale, [hand(point) for point in thumb],
-          [(.021, .019), (.019, .017), (.016, .015), (.014, .013), (.012, .010), (.005, .006)],
-          sides=22, up=dorsal, density=5)
+def _grasping_joints():
+    return [V(0, 0, 0), V(.052, -.294, -.010), V(.094, -.522, .032)]
 
 
 def arm_grasping(g, p):
     s = p.get("size", 1.0)
-    knuckle = p["knuckle_walk"]
-    shoulder, elbow, wrist, pad = _grasping_joints(knuckle)
-    axis = (pad - wrist).normalized()
+    shoulder, elbow, wrist = _grasping_joints()
     g.setup(voxel=.0018 * s, detail=3.2, smooth=.38)
     g.slot("skin")
     _loft(g, s, [
-        shoulder + V(.012, .084, -.003), shoulder + V(.015, .065, 0),
-        shoulder + V(.017, .030, .005), shoulder + V(.013, -.029, .012),
+        shoulder + V(-.056, .050, -.003), shoulder + V(-.031, .041, 0),
+        shoulder + V(-.010, .024, .005), shoulder + V(.013, -.029, .012),
         shoulder.lerp(elbow, .37) + V(.006, 0, .013), shoulder.lerp(elbow, .66), elbow,
-        elbow.lerp(wrist, .27), elbow.lerp(wrist, .61), wrist, wrist + axis * .010,
+        elbow.lerp(wrist, .27), elbow.lerp(wrist, .61), wrist, wrist - UP * .014,
     ], [
-        (.012, .012), (.048, .051), (.074, .081), (.082, .082),
-        (.072, .073), (.061, .055), (.054, .053),
-        (.061, .060), (.047, .043), (.034, .031), (.029, .030),
+        (.012, .012), (.048, .051), (.057, .061), (.063, .066),
+        (.052, .056), (.041, .041), (.036, .038),
+        (.045, .044), (.038, .036), (.029, .025), (.014, .014),
     ], sides=32, up=FORWARD, density=6)
-    _grasping_hand(g, s, wrist, axis, round(p["fingers"]), knuckle)
 
 
 def _grasping_preset(p):
-    return _preset(p, _grasping_joints(p["knuckle_walk"]), (.082, .052, .035, .046))
+    return _preset(p, _grasping_joints(), (.064, .037, .035))
 
 
 def _hydrostatic_path(curl, taper):
@@ -192,8 +133,11 @@ def _hydrostatic_path(curl, taper):
     for i, step in enumerate((.095, .079, .064, .049, .035, .023)):
         angle = .42 + 3.10 * curl * (i / 5) ** 1.14
         points.append(points[-1] + V(math.cos(angle), math.sin(angle), .15) * step)
-    radii = [.091, .083, .067, .055, .044, .035, .029, .023,
-             .046 * taper + .010, .037 * taper + .004, .023 * taper]
+    lengths = [(b - a).length for a, b in zip(points, points[1:])]
+    length = sum(lengths)
+    tip = .044 * taper
+    root = tip + length * math.tan(math.radians(9.93 / 2))
+    radii = [lerp(root, tip, sum(lengths[:i]) / length) for i in range(len(points))]
     return points, radii
 
 
@@ -211,10 +155,10 @@ def _hydrostatic_preset(p):
 
 
 def _cup(g, base, normal, r, sides):
-    """Seven rings create a convex foot, a rounded lip, and a recessed bowl."""
+    """Build a convex foot, a raised lip, and a recessed bowl."""
     across = normal.cross(FORWARD).normalized()
     along = across.cross(normal).normalized()
-    profile = ((.47, 0), (.72, .15), (.99, .49), (1, .71), (.73, .74), (.54, .42), (.23, .27))
+    profile = ((.47, 0), (.99, .49), (1, .71), (.73, .74), (.23, .27))
     verts = [
         base + normal * (r * height) + (across * math.cos(a) + along * math.sin(a)) * (r * radius)
         for radius, height in profile
@@ -255,16 +199,19 @@ def suckers(g, p):
     _loft(g, s, [c for c, _, _, _, _ in sections], [(w, h) for _, _, _, w, h in sections],
           sides=24, density=3)
     g.slot("accent")
+    # Five rings cost ten triangles per side. Reserve 18k triangles for cups
+    # across the count range, leaving the remaining budget for the supporting arm.
+    cup_sides = min(12, 1800 // count)
     for i in range(count):
         t = (i + 1) / (count + 1)
         # Large proximal cups occupy longer intervals; distal rows converge at the tip.
         u = 1.0 - (1 - t) ** 1.34
         center, across, normal, width, depth = _sucker_section(u, width_scale)
         fraction = 0 if rows == 1 else (.51 if i % 2 else -.51)
-        radius = min(width * (.92 if rows == 1 else .53), .54 * rows / count * .72 * (1 - .64 * t))
+        radius = min(width * (.87 if rows == 1 else .50), .54 * rows / count * .65 * (1 - .64 * t))
         lift = depth * math.sqrt(1.0 - fraction ** 2) - radius * .12
         base = center + across * (fraction * width) + normal * lift
-        _cup(g, base * s, normal, radius * s, 12)
+        _cup(g, base * s, normal, radius * s, cup_sides)
 
 
 def _hook(g, s, start, direction, length, radius, curve, drop=0):
@@ -316,6 +263,11 @@ def claws(g, p):
     g.setup(voxel=.0012 * s, detail=2.8, smooth=.37)
     roots = [V((i - 1.5) * .070, -.020, .015 - abs(i - 1.5) * .013) for i in range(4)]
     g.slot("base")
+    if g.seated:
+        # Join the four individual sheaths to the single wrist or ankle seat.
+        # A four-digit host supplies this tissue when the claws are used alone.
+        g.oval(V(0, -.013, -.006) * s, V(.113, .022, .025) * s)
+
     for i, b in enumerate(roots):
         k = 1 - .10 * abs(i - 1.5)
         _loft(g, s, [b - V(0, -.008, .024), b, b + V(0, -.004, .022), b + V(0, -.006, .034)],
@@ -330,12 +282,20 @@ def claws(g, p):
 
 def _tail_joints(segments, arch):
     points = [V(0, 0, 0)]
+    # Relative boundaries of the five metasomal articles in E. italicus.
+    # Interpolate cumulative length to preserve total length at other counts.
+    boundaries = (0, 2.20, 4.90, 7.85, 11.30, 16.95)
+    def station(i):
+        u = 5 * i / segments
+        j = min(int(u), 4)
+        return .835 * lerp(boundaries[j], boundaries[j + 1], u - j) / boundaries[-1]
+
     for i in range(segments):
         t = (i + .5) / segments
         angle = lerp(-.66, .27 + 2.45 * arch, t)
-        distance = (.98 - .29 * t) / segments
+        distance = station(i + 1) - station(i)
         points.append(points[-1] + V(0, math.cos(angle), math.sin(angle)) * distance)
-    radii = [lerp(.068, .027, i / segments) for i in range(segments + 1)]
+    radii = [lerp(.058, .048, i / segments) for i in range(segments + 1)]
     return points, radii
 
 
@@ -382,7 +342,10 @@ def tail_segmented(g, p):
 
 
 def _tail_preset(p):
-    return _preset(p, *_tail_joints(round(p["segments"]), p["arch"]), motion="tail")
+    joints, radii = _tail_joints(round(p["segments"]), p["arch"])
+    # The tip seats on the exposed joint inside the final armored shell.
+    radii[-1] *= .63
+    return _preset(p, joints, radii, motion="tail")
 
 
 def stinger(g, p):
@@ -415,8 +378,10 @@ BUILDERS = {
     "stinger": stinger,
 }
 OVERRIDES = {
-    "pincer_limb": {"cap": "grasp", "bones": [{"name": "jaw", "pivot": (.558, -.042, .092), "axis": (0, 0, 1), "angle": -26.0}]},
-    "arm_grasping": {"cap": "hand"},
+    "pincer_limb": {"cap": "grasp", "bones": [
+        {"name": "jaw", "pivot": tuple(JAW_PIVOT), "axis": tuple(CHELA_ROLL @ FORWARD), "angle": -26.0}
+    ]},
+    "arm_grasping": {"cap": "hand", "root_inset": -.25, "hint": {"u": .73, "theta": 0}},
     "arm_hydrostatic": {"cap": "hand"},
     "suckers": {"orient": "surface"},
     "talons": {"cap": "foot"},

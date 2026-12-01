@@ -1,6 +1,31 @@
 {
   "id": "individually_lobate_swim_toes",
   "purpose": "A swimming foot whose toes each carry their own lobes, with open gaps between the toes. Pick it over foot_webbed_long when the toes should stay separate rather than joined by a web.",
+  "spec_card": {
+    "reference_anatomy": "A grebe-like foot with independently lobed toes separated by open water gaps.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7229147/"
+      }
+    ],
+    "measurement_basis": "Verify gaps and lobe shape from above at both ends of the deployment range.",
+    "rest_pose": {
+      "default_shape": "A grebe-like foot with independently lobed toes separated by open water gaps."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.52,
+        "basis": "Functional design band for Great crested grebe (Podiceps cristatus). The paddling or steering surface spreads along its planform. Include the proximal seat and raised rays when limiting depth to roughly half of fore-aft reach."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Foot with independently lobate digits and narrow joint breaks.",
   "search_terms": "individually lobate swim toes",
@@ -9,12 +34,24 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.018,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {
@@ -35,10 +72,19 @@
       "at_max": "The lobes are broad, spread fans on each toe, close to the default."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.024, -0.0087, -0.0483],
+      "sole": [0.0002, -0.0111, 0.052],
+      "toe": [0.0028, -0.0101, 0.1293]
+    }
+  },
   "closest": [
     "foot_webbed_long",
-    "leg_bird",
-    "anuran_terminal_adhesive_pads"
+    "totipalmate_hallux_swim_web",
+    "rotating_hindflipper_foot"
   ],
   "differs": "Each toe carries its own elongate lobes with free lateral borders. Interdigital gaps remain open as the lobes turn edge-on on recovery and flare on the power stroke.",
   "fit": {

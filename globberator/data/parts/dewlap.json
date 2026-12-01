@@ -1,6 +1,26 @@
 {
   "id": "dewlap",
   "purpose": "A hanging throat fold that can be shallow or deep and can extend downward. Use it for a loose throat flap hanging under the neck.",
+  "spec_card": {
+    "reference_anatomy": "single hanging throat fold",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Front/side views show one broad continuous throat flap with a low hanging edge; top confirms a centered neck seat, distinct from paired wattles. Bounds x -0.0242..0.0241, y -0.2209..-0.0027, z -0.3367..-0.0018."
+    },
+    "control_invariants": [
+      "Check depth 2 for blade-like overextension and host intersection."
+    ],
+    "modeling_limits": "At depth 2 the fold becomes a long, narrow blade hanging far below the throat.",
+    "reference_views": "research/phase_e/views/08.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.03,
+        "max": 0.65,
+        "basis": "Functional design band. An extended anole gular membrane hangs as a thin sagittal sheet. Its lateral span is small relative to its vertical drop. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Hanging throat fold that extends for display.",
   "search_terms": "dewlap",
@@ -49,6 +69,11 @@
       "at_max": "The lower edge hangs lower, with the wrinkles smoothed out."
     }
   },
+  "closest": [
+    "vocal_sac",
+    "ventral_brooding_drape"
+  ],
+  "differs": "A thin display fold hangs below the throat. It extends as a flap with a free lower edge.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

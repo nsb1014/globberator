@@ -1,6 +1,26 @@
 {
   "id": "barbed_caudal_sting",
   "purpose": "A flat, serrated spine that lies along the top of a tail, with a smooth root set into the body. Pick it over stinger when the blade runs along the tail surface rather than tapering to a point. tail_flexible is the tail itself.",
+  "spec_card": {
+    "reference_anatomy": "flat serrated dorsal tail spine with smooth root",
+    "measurement_basis": "The catalog identifies Southern stingray (Hypanus americanus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Side view shows a thin longitudinal blade and rounded seat; top shows the blade aligned on the tail. Bounds x ±0.0102, y -0.0089..0.0078, z -0.1090..0.0229."
+    },
+    "control_invariants": [
+      "Verify root remains seated when u is moved along a tapered tail."
+    ],
+    "modeling_limits": "Seen from the front it is only a small round seat, so check the side view for the blade. Only one control, so its shape cannot be changed beyond overall size.",
+    "reference_views": "research/phase_e/views/02.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.04,
+        "max": 0.35,
+        "basis": "Functional design band. A stingray's caudal spine is a long narrow blade. Basal seat and marginal barbs can widen it without making its transverse span comparable to its length. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Dorsal stingray tail seat and flat spine with rounded recurved edge relief.",
   "search_terms": "barbed caudal sting",
@@ -44,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/aquatic.py:1765 (barbed_caudal_sting)",
+  "source": "globberator/parts/regional/aquatic.py:1769 (barbed_caudal_sting)",
   "limits": [
     "Seen from the front it is only a small round seat, so check the side view for the blade.",
     "Only one control, so its shape cannot be changed beyond overall size."

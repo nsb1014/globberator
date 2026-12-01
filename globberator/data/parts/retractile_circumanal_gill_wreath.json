@@ -1,6 +1,26 @@
 {
   "id": "retractile_circumanal_gill_wreath",
   "purpose": "A ring of nine branched gill plumes around one central opening, seated in a shared pocket. Pick it when the gills form a single radial crown. Use gill_slits or paired_branchial_plumes when gills are separate openings or pairs.",
+  "spec_card": {
+    "reference_anatomy": "nine branched gill plumes arranged radially around one central opening in shared pocket",
+    "measurement_basis": "The catalog identifies Willan’s dorid (Chromodoris willani) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front render shows a common oval pocket and radial crown of pinnate branches with a central opening; repeated plume count and shared seating are legible."
+    },
+    "control_invariants": [
+      "At extension=1, count nine primary plume stems around the pocket and ensure all stay within x width 0.04883 and y span 0.03872; repeat at extension=0.12 for stub withdrawal."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/30.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.5,
+        "max": 2.2,
+        "basis": "Functional design band for Willan’s dorid (Chromodoris willani). The radially rooted or bilateral field occupies a broad footprint in both host-surface directions. Allow the ray tips and an oval or diamond-like margin."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Gill plume wreath opening from a common posterior mantle pocket.",
   "search_terms": "radial pinnate gill plumes seated within one retractile pocket",

@@ -1,6 +1,25 @@
 {
   "id": "crustacean_tail_fan",
   "purpose": "A rigid keeled tail fan for a limb tip, used for swimming. Pick it over tail_feather_fan when the fan should be rigid, without discrete feather shafts.",
+  "spec_card": {
+    "reference_anatomy": "A decapod tail fan based on a central telson and paired lateral uropod plates.",
+    "measurement_basis": "Mark the telson and each uropod panel on the underside, then fit the fan behind the final abdominal segment.",
+    "rest_pose": {
+      "default_shape": "A decapod tail fan based on a central telson and paired lateral uropod plates."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/07.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.52,
+        "basis": "Functional design band for A decapod tail fan based on a central telson and paired lateral uropod plates. The paddling or steering surface spreads along its planform. Include the proximal seat and raised rays when limiting depth to roughly half of fore-aft reach."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Keeled telson and paired biramous uropods.",
   "search_terms": "crustacean tail fan",
@@ -9,12 +28,23 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "socket_kinds": [
+      "hand"
+    ],
+    "reference_radius": 0.09,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "controls": {
     "size": {

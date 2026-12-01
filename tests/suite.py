@@ -148,7 +148,21 @@ def test_research_library(t):
             "camera-eye variants share one research family")
     t.check(catalog.get("eye_round") not in catalog.PARTS, "old eye IDs load outside the active palette")
     active_ids = {part.id for part in catalog.PARTS}
-    palette_ids = {identifier for ids in catalog.by_category().values() for identifier in ids}
+    palette = catalog.by_category()
+    palette_ids = {identifier for ids in palette.values() for identifier in ids}
+    t.check(set(palette) == {"aesthetics", "feeding", "locomotion", "manipulation", "sensory"}
+            and palette_ids == active_ids and sum(map(len, palette.values())) == len(active_ids),
+            "five functional palette groups list every active family exactly once")
+    for category, ids in palette.items():
+        t.check(all(catalog.get(pid).category == category and
+                    catalog.search(pid, category=category) == [catalog.get(pid)] for pid in ids),
+                f"{category} filter, part description and palette agree")
+    horn = catalog.get("horn_sweep")
+    t.check(not catalog.search(horn.id, category="feeding")
+            and catalog.search(horn.id, category="aesthetics", function="protect") == [horn]
+            and placement.symmetry(horn) == "pair"
+            and placement.snap_part(horn.placement_group, .926, 54)[0] == "horns",
+            "recategorized horns retain protective function and paired brow sockets")
     t.check(len(catalog.PARTS) == len(active_ids) > 300, f"active library has over 300 families ({len(active_ids)})")
     for identifier, part in catalog.REGIONAL.items():
         t.check(catalog.get(identifier) is part and identifier in active_ids and identifier in palette_ids
@@ -158,7 +172,11 @@ def test_research_library(t):
         t.check(bool(data.get("differs")) and data.get("closest")
                 and all(c in active_ids and c != identifier for c in data["closest"]),
                 f"{identifier} names its closest active families and how it differs")
-    t.check(set(catalog.COMPARISONS) == set(catalog.REGIONAL), "every comparison entry belongs to an expanded family")
+    t.check(set(catalog.COMPARISONS) == active_ids, "every active family has a comparison")
+    t.check(all(entry["differs"].strip() and entry["closest"] and
+                all(other in active_ids and other != pid for other in entry["closest"])
+                for pid, entry in catalog.COMPARISONS.items()),
+            "every comparison names a distinct active alternative and describes the difference")
     for query, expected in (("human hands", "hand_basic"), ("round pupil", "eye_camera"),
                             ("bird foot", "talons"), ("dorsal crest", "crest_dorsal")):
         t.check([part.id for part in catalog.search(query, limit=1)] == [expected],
@@ -250,7 +268,7 @@ def test_isolated_edits(t):
         bends = any(abs(sg[0]) > 1e-6 for sg in instance["segments"])
         # Off the midline: a reflected pair. On it: single only if the shape is itself
         # symmetric; a sideways-bending shape is mirrored so the creature stays symmetric.
-        t.check(sum(l["uid"] == "fore" for l in b.limbs) == (2 if theta != 90 or bends else 1), "surface and shape determine copy count")
+        t.check(sum(l["uid"] == "fore" for l in b.limbs) == (2 if abs(instance["theta"]) != 90 or bends else 1), "surface and shape determine copy count")
     expanded, _ = ops.apply_all(base, [{"op": "scale_body", "w": 1.15}])
     t.check(landmarks(expanded)["fore"][0].x > landmarks(base)["fore"][0].x, "chest width carries the root outward")
     reset()
@@ -270,7 +288,7 @@ def leg_recipe(n):
         u = 0.3 + 0.4 * i / max(pairs - 1, 1) if pairs > 1 else 0.45
         o.append({"op": "add_limb", "uid": "p%d" % i, "u": u, "theta": -50, "segments": [[0.15, -0.3, 0], [0.03, -0.32, 0.04]], "radii": [0.1, 0.07, 0.05], "tip": "foot_paw", "tip_params": {"size": 0.8}})
     if n % 2:
-        o.append({"op": "add_limb", "uid": "c", "u": 0.5 if pairs else 0.45, "theta": -90, "segments": [[0, -0.232, -0.05], [0, -0.242, 0.05]], "radii": [0.12, 0.08, 0.06], "tip": "foot_pad", "tip_params": {"size": 0.8}})
+        o.append({"op": "add_limb", "uid": "c", "u": 0.5 if pairs else 0.45, "theta": -90, "segments": [[0, -0.232, -0.05], [0, -0.242, 0.05]], "radii": [0.12, 0.08, 0.06], "tip": "foot_pad", "tip_params": {"size": 1.33}})
     return ops.apply_all(r, o)[0]
 
 
@@ -330,6 +348,73 @@ def test_animation(t):
                 an.step(1 / 30)
             ok = ok and finite(an)
         t.check(ok, "%s plays all actions" % key)
+
+
+def test_single_leg_hop(t):
+    """Find toe-off and touchdown on the baked sole before measuring the posed knee."""
+    from globberator import baker
+    from tests.phase_e_fit import evaluated_positions
+    from tests.phase_f_bipeds import owner_indices
+
+    reset()
+    result = builder.build(test_rigs.hopper(), "preview")
+    arm, rig = result["armature"], result["rig"]
+    leg = rig["limbs"][0]
+    hoof = owner_indices(result, leg, -1)
+    bones = [arm.pose.bones[rig["names"][i]] for i in leg["bones"]]
+    baker.bake_all(arm, ["hop"])
+    track = arm.animation_data.nla_tracks["hop"]
+    track.mute = False
+    strip = track.strips[0]
+    samples = []
+    for k in range(2 * round(strip.frame_end - strip.frame_start) + 1):
+        frame = strip.frame_start + .5 * k
+        bpy.context.scene.frame_set(int(frame), subframe=frame % 1)
+        hip, knee, ankle = [b.head.copy() for b in bones]
+        low = evaluated_positions(result["parts"])[hoof, 1].min() / leg["length"]
+        flex = math.degrees((knee - hip).angle(ankle - knee))
+        samples.append((low, flex, (ankle - hip).length / leg["length"]))
+    airborne = [i for i, (low, _, _) in enumerate(samples) if low > .01]
+    t.check(bool(airborne), "hopper's baked sole lifts clear of the ground")
+    if not airborne:
+        return
+    launch, landing = airborne[0] - 1, airborne[-1] + 1
+    t.check(launch >= 0 and landing < len(samples), "hopper starts and ends on the ground")
+    if launch < 0 or landing == len(samples):
+        return
+    apex = max(airborne, key=lambda i: samples[i][0])
+    t.check(samples[launch][2] > .95 and samples[launch][1] < 35,
+            "hopper extends its knee before the sole leaves the ground")
+    t.check(samples[apex][1] > samples[launch][1] + 25 and samples[apex][0] > .25,
+            "hopper folds the airborne knee clear of the ground at the apex")
+    t.check(samples[landing][1] < 40 and max(s[1] for s in samples[landing:]) > samples[landing][1] + 25,
+            "hopper reaches for contact and then absorbs the landing through the planted knee")
+    t.check(max(s[1] for s in samples[:launch]) > samples[0][1] + 15,
+            "hopper compresses its planted support leg before pushing off")
+    t.check(min(s[0] for s in samples) > -.005 and abs(samples[-1][1] - samples[0][1]) < 1,
+            "hopper stays above the floor and recovers its original standing posture")
+
+    # Hop is also a live action over a walking cycle. Enter and exit at the
+    # underlying gait pose, retaining travel and gait phase while the action plays.
+    walking, overlay = Animator(rig), Animator(rig)
+    for runner in (walking, overlay):
+        runner.play("walk")
+        runner.advance_to(.37)
+    overlay.play("hop")
+    overlay.pose()
+    entry = max((a.o - b.o).length for a, b in zip(walking.G, overlay.G))
+    for _ in range(90):
+        walking.step(1 / 60)
+        overlay.step(1 / 60)
+    # The action can provoke an early step. Compare the terminal overlay to
+    # the same adapted footprints with the action removed.
+    last = [bone.o.copy() for bone in overlay.G]
+    overlay.action = ""
+    overlay.pose()
+    exit_delta = max((position - bone.o).length for position, bone in zip(last, overlay.G))
+    t.check(entry < 1e-5 and exit_delta < 1e-5 and abs(overlay.gait_clock - walking.gait_clock) < 1e-5
+            and (overlay.world.o - walking.world.o).length < 1e-5,
+            "hopper hop overlay enters and rejoins the walking pose without resetting travel")
 
 
 def islands(ob):
@@ -570,6 +655,18 @@ def test_humanoid_gait(t):
 
 
 def _check_humanoid_gait(t, label, rig):
+    # play() can enter a gait partway through a swing, including on the first frame.
+    # A stale foot target produces a visible jump on the very next pose.
+    anim = Animator(rig)
+    for clip in ("run", "walk", "run"):
+        anim.play(clip)
+        start = [anim.posed_tip(leg) for leg in anim.legs]
+        anim.step(anim.cycle_length() / 600)
+        jump = max((anim.posed_tip(leg) - before).length / leg["length"]
+                   for leg, before in zip(anim.legs, start))
+        t.check(jump < .015, f"{label} enters {clip} continuously ({jump:.4f} leg lengths)")
+        for _ in range(65):
+            anim.step(anim.cycle_length() / 120)
     # Readable cadence, in leg lengths: a human stride cycle lasts about 1.1 sqrt(L) s
     # walking and 0.77 sqrt(L) running; allow 8% quicker.
     for clip, minimum in (("walk", 1.0), ("run", .7)):
@@ -579,6 +676,7 @@ def _check_humanoid_gait(t, label, rig):
         worst_plant, least_forward, lateral = 0.0, float("inf"), 0.0
         least_hock = float("inf")
         swing_samples = []
+        elbow_bends = {arm["l"]["name"]: [] for arm in anim.arms}
         for frame in range(120):
             anim.step(dt)
             if frame < 60:
@@ -602,6 +700,9 @@ def _check_humanoid_gait(t, label, rig):
                     hock = next_joint - knee - axis * (next_joint - knee).dot(axis)
                     least_hock = min(least_hock, -hock.z)
             for arm in anim.arms:
+                if clip == "run":
+                    shoulder, elbow, wrist = (anim.G[bone].o for bone in arm["bones"])
+                    elbow_bends[arm["l"]["name"]].append(math.degrees((elbow - shoulder).angle(wrist - elbow)))
                 phase = arm["gait_leg"]["phase"]
                 expected = -1 if phase < .07 or phase > .93 else 1 if abs(phase - anim.duty) < .07 else 0
                 if expected:
@@ -614,6 +715,10 @@ def _check_humanoid_gait(t, label, rig):
         t.check(worst_plant < .004 * anim.leg_len, f"{label} {clip} keeps stance feet planted ({worst_plant:.5f})")
         t.check(len(swing_samples) >= 10 and min(swing_samples) > 0,
                 f"{label} {clip} arms counter-swing with the stepping legs")
+        if clip == "run":
+            for arm_name, bends in elbow_bends.items():
+                t.check(max(bends) > 45 and max(bends) - min(bends) > 12,
+                        f"{label} {arm_name} flexes through the run ({min(bends):.1f}–{max(bends):.1f} degrees)")
         if least_hock != float("inf"):
             t.check(least_hock > .02 * anim.leg_len, f"{label} {clip} hocks fold rearward ({least_hock:.4f})")
 
@@ -758,9 +863,10 @@ def test_humanoid_joins(t):
     _check_humanoid_gait(t, "humanoid", fitted["rig"])
     part = catalog.get("hand_basic")
     _, regions = finish.part_regions(part, part.defaults(), assembly=True)
-    palm = [v for _, vertices, _ in regions["self"] for v in vertices if .064 < v.y < .077]
+    palm = [v for _, vertices, _ in regions["self"] for v in vertices if .058 < v.z < .070 and v.x > -.04]
     width = max(v.x for v in palm) - min(v.x for v in palm)
-    thickness = max(v.z for v in palm) - min(v.z for v in palm)
+    central = [v for v in palm if abs(v.x) < .02]  # exclude the opposed thumb
+    thickness = max(v.y for v in central) - min(v.y for v in central)
     t.check(width > 1.45 * thickness, "hand palm is broad across the knuckles and thin through its depth")
 
     def positions(mesh):
@@ -1168,7 +1274,7 @@ def test_terrain_and_reach(t):
                   if track.name == "walk_terrain")
     root = rig["names"][0]
     spans = [max(k.co.y for k in c.keyframe_points) - min(k.co.y for k in c.keyframe_points)
-             for c in (action.layers[0].strips[0].channelbags[0].fcurves if action.layers else action.fcurves)
+             for c in (action.layers[0].strips[0].channelbags[0].fcurves if getattr(action, "layers", None) else action.fcurves)
              if c.data_path == f'pose.bones["{root}"].location']
     t.check(spans and max(spans) > .5 * travelled, "terrain clip carries root motion on the root bone")
     vertical = Terrain([_terrain_mesh(.15, vertical=True)])
@@ -1293,6 +1399,106 @@ def test_leg_outline(t):
                 f"{label} outline catches a knee bulging outward ({bulge.report()})")
 
 
+def test_tip_sockets(t):
+    from mathutils import Matrix
+    from globberator import sockets
+
+    for part in catalog.BY_ID.values():
+        if part.attach == "tip":
+            t.check(part.orient == "socket" and part.mount["radius"] > 0
+                    and set(part.mount["kinds"]) <= {"foot", "hand"},
+                    f"{part.id} declares a socket seat")
+        if part.socket:
+            host = part.socket
+            frame = sockets.basis(host["normal"], host["forward"])
+            default = catalog.get(host["default_tip"])
+            t.check(abs(frame.determinant() - 1) < 1e-6 and
+                    (not host["default_tip"] or host["kind"] in default.mount["kinds"]),
+                    f"{part.id} declares a right-handed socket and compatible default")
+    try:
+        sockets.basis((0, -1, 0), (0, 2, 0))
+    except ValueError:
+        t.check(True, "parallel socket vectors are rejected")
+    else:
+        t.check(False, "parallel socket vectors are rejected")
+
+    source = R.default_recipe()
+    source.update(version=2, limbs=[
+        {"family": "leg_digitigrade", "params": {"dewclaw": 1}, "tip": ""},
+        {"family": "arm_grasping", "params": {"fingers": 4, "knuckle_walk": 1}},
+        {"family": "leg_plantigrade", "params": {"bare_foot": 0}},
+        {"family": "leg_sprawling", "params": {"digits": 3}, "tip": "foot_hoof"},
+    ])
+    migrated, warnings = R.normalize(source)
+    paw, hand, bare, override = migrated["limbs"]
+    t.check(not warnings and paw["tip_params"]["dewclaw"] == 1
+            and hand["tip_params"]["digits"] == 4 and hand["tip_params"]["knuckle_walk"] == 1
+            and not bare["tip"] and override["tip"] == "foot_hoof"
+            and R.normalize(migrated) == (migrated, []), "legacy effectors migrate once and explicit tips win")
+    source.update(version=R.VERSION, limbs=[{"family": "leg_sprawling", "tip": "hand_pincer"}])
+    rejected, warnings = R.normalize(source)
+    t.check(not rejected["limbs"][0]["tip"] and any("incompatible" in w for w in warnings),
+            "hand-only tips cannot replace feet")
+    source["limbs"] = [{"family": "arm_grasping", "tip": "hand_pincer",
+                        "scale": 1.6, "rot": [20, 35, 15], "theta": 0}]
+    reset()
+    rig = builder.build(source, "preview")["rig"]
+    left, right = rig["limbs"]
+    mirror = Matrix.Diagonal((-1., 1., 1.))
+    for limb in (left, right):
+        socket = limb["socket"]
+        t.check(socket["bone"] == limb["bones"][-1]
+                and (Vector(rig["rest"][socket["bone"]]) - Vector(limb["joints"][-1])).length < 1e-5
+                and abs(limb["tip_scale"] * catalog.get("hand_pincer").mount["radius"] - socket["radius"]) < 1e-6,
+                f"{limb['name']} seats the scaled pincer on its terminal bone")
+    a, b = (Matrix(l["tip_frame"]) for l in (left, right))
+    t.check(all((mirror @ a.col[i] - b.col[i]).length < 1e-6 for i in range(3)),
+            "the rotated socket and its mounted geometry reflect once")
+    ja, jb = left["jaws"][0], right["jaws"][0]
+    hinge = Matrix.Rotation(math.radians(ja["angle"]), 3, Vector(ja["axis"]))
+    pivot = Vector(rig["rest"][ja["bone"]])
+    point = Vector((0, 0, .09))
+    t.check((mirror @ (pivot + a @ hinge @ point)
+             - (Vector(rig["rest"][jb["bone"]]) + b @ hinge @ point)).length < 1e-5,
+            "left and right jaws carry the same partly opened point about mirrored pivots")
+
+    hand = catalog.get("hand_basic")
+    palm = builder.part_points(hand, {**hand.defaults(), "curl": 0})
+    length = max(p.z for p in palm)
+    metacarpals = [p.x for p in palm if .058 < p.z < .073 and p.y > -.012]
+    upper_arm = Vector(catalog.get("arm_grasping").preset({"size": 1})["segments"][0]).length
+    t.check(.54 <= length / upper_arm <= .62 and .40 <= (max(metacarpals) - min(metacarpals)) / length <= .48,
+            "extended hand length and metacarpal breadth fit the grasping-arm spec")
+    # Compare the actually emitted cage at both size limits. The wrist seat
+    # stays fixed while the free digit moves farther from or closer to it.
+    reference = hand.build(hand.defaults()).pieces["self"].cage()[0]
+    seat = [i for i, v in enumerate(reference) if v.length < hand.mount["radius"] * .95]
+    distal = max(range(len(reference)), key=lambda i: reference[i].z)
+    for size in hand.params["size"][:2]:
+        vertices = hand.build({**hand.defaults(), "size": size}, seated=True).pieces["self"].cage()[0]
+        t.check(bool(seat) and max((vertices[i] - reference[i]).length for i in seat) < 1e-5
+                and (size - 1) * (vertices[distal].length - reference[distal].length) > 0,
+                f"size {size} changes the distal reach while keeping the wrist seat")
+
+    folded = builder.part_points(hand, {**hand.defaults(), "knuckle_walk": 1})
+    ground = max(v.z for v in folded)
+    for low, high in [(-.041, -.021), (-.020, 0), (0, .019)]:
+        digit = [v for v in folded if low < v.x < high]
+        t.check(ground - max(v.z for v in digit if -.044 < v.y < -.013) < .002,
+                "supporting middle phalanx meets the knuckle plane")
+    t.check(max(v.z for v in folded if v.x < -.046) < ground - .01
+            and max(v.z for v in folded if v.y < -.048) < ground - .002,
+            "opposed thumb and tucked fingertips clear the knuckle plane")
+    for pid in ("paw_padded", "paw_digitigrade"):
+        paw = catalog.get(pid)
+        pts = builder.part_points(paw, paw.defaults())
+        center = min(v.y for v in pts if -.02 < v.z < .072)
+        for side in (-1, 1):
+            middle = min(v.y for v in pts if .10 < v.z and 0 < side * v.x < .047)
+            t.check(abs(middle - center) < .02 * (max(v.z for v in pts) - min(v.z for v in pts)),
+                    f"{pid} central and middle digital pads share support on side {side}")
+
+
 def test_part_files(t):
     from globberator import part_info
     problems = part_info.check()
@@ -1300,7 +1506,11 @@ def test_part_files(t):
                           f"({len(problems)} problems: {problems[:5]})")
     aliased = sorted(p.id for p in catalog.PARTS if catalog.metadata(p)["function"] in catalog.FUNCTION_ALIASES)
     t.check(not aliased, f"part functions use the canonical names that search filters match {aliased}")
+    limbs = [p for p in catalog.PARTS if p.attach == "limb"]
+    unmoved = [p.id for p in limbs if not (part_info.load(p.id) or {}).get("motion", {}).get("states")]
+    t.check(limbs and not unmoved, f"every limb part has motion data: role, joint ranges, rest states {unmoved}")
     info = catalog.describe_part(catalog.get("leg_plantigrade"))
+    t.check(info.get("motion", {}).get("joints", [{}])[0].get("bend_deg"), "pf.py describe shows a limb's motion data")
     t.check(info.get("purpose") and info["params"]["knee_bend_deg"].get("changes"),
             "pf.py describe shows a part's purpose and what each control changes")
 
@@ -1424,6 +1634,109 @@ def test_wings(t):
                         f"{track.reach:.2f} wing lengths from the shoulder, {track.side:.2f} beyond the body side)")
 
 
+def test_motion_data(t):
+    """The animator follows each part's motion data: joints stay within their ranges in
+    every clip, rigid wings stow on the ground and spread to flap, feet roll through a
+    step, and hinged pieces move by their role."""
+    import globberator.animator as A
+    for key, recipe, _ in rigs():
+        reset()
+        rig = builder.build(recipe, "preview")["rig"]
+        worst = (0.0, "")
+        for clip in Animator(rig).clips:
+            an = Animator(rig)
+            an.play(clip)
+            for _ in range(90):
+                an.step(1 / 30)
+                for st in (*an.legs, *an.arms, *an.apps):
+                    limits = st["l"].get("joint_limits") or ()
+                    J = [an.G[b].o for b in st["bones"]]
+                    gp = an.G[st["l"]["parent_bone"]]
+                    for k in range(1, min(len(J) - 1, len(limits) + 1)):
+                        found = an._joint_limits(st, k, J[k] - J[k - 1], gp)
+                        if found is None:
+                            continue
+                        low, high, reference = found
+                        a, b = J[k] - J[k - 1], J[k + 1] - J[k]
+                        if a.length_squared < 1e-12 or b.length_squared < 1e-12:
+                            continue
+                        bend = a.angle(b)
+                        if reference is not None and a.cross(b).dot(reference) < 0:
+                            bend = -bend
+                        over = max(low - bend, bend - high, 0.0)
+                        if over > worst[0]:
+                            worst = (over, f"{clip} {st['l']['name']} joint {k}")
+        t.check(math.degrees(worst[0]) < 3, f"{key} joints stay within their parts' bend ranges "
+                                             f"(worst {math.degrees(worst[0]):.1f} degrees over, {worst[1]})")
+    reset()
+    rig = builder.build(test_rigs.winged_quadruped(), "preview")["rig"]
+    wings = [p for p in rig["parts"] if "span" in p]
+    t.check(wings, "a rigid wing part records its span for stowing")
+    an = Animator(rig)
+    an.play("idle")
+    an.step(1 / 30)
+    for p in wings:
+        mount = an.G[p["bone"]]
+        tip = mount.b @ Vector(p["span"])
+        t.check(tip.z < -.7 * tip.length, f"{p['uid']} lies back along the body when standing (tip direction {tip.normalized()})")
+    an.play("roar")
+    for _ in range(36):
+        an.step(1 / 30)
+    tip = an.G[wings[0]["bone"]].b @ Vector(wings[0]["span"])
+    t.check(tip.z > -.7 * tip.length, "a stowed rigid wing spreads to flap")
+    reset()
+    rig = builder.build(test_rigs.humanoid(), "preview")["rig"]
+    an = Animator(rig)
+    an.play("walk")
+    pitches = []
+    for _ in range(120):
+        an.step(1 / 60)
+        st = an.legs[0]
+        if not st["swinging"]:
+            pitches.append(an._foot_roll(st)[0])
+    hub = rig["spine"][rig["hub"]]
+    an = Animator(rig)
+    an.play("walk")
+    heights = []
+    for _ in range(240):
+        an.step(1 / 60)
+        heights.append(an.G[hub].o.y)
+    t.check(an.rest[hub].y - sum(heights[60:]) / len(heights[60:]) < .06 * an.leg_len,
+            "a walk carries the body near its standing height, the stride centred under the hips")
+    an = Animator(rig)
+    an.play("run")
+    flight, stance = [], []
+    for _ in range(240):
+        an.step(1 / 60)
+        (flight if all(st["swinging"] for st in an.legs) else stance).append(an.G[hub].o.y)
+    t.check(flight and max(flight) > max(stance), "a run has a flight phase with no foot down, the body rising through it")
+    an = Animator(rig)
+    an.play("walk")
+    pitches = []
+    for _ in range(120):
+        an.step(1 / 60)
+        st = an.legs[0]
+        if not st["swinging"]:
+            pitches.append(an._foot_roll(st)[0])
+    t.check(an.legs[0]["l"].get("stance") == "plantigrade" and min(pitches) < -.05 and max(pitches) > .1,
+            f"a plantigrade foot lands on its heel and leaves from its toe (pitch {min(pitches):.2f}..{max(pitches):.2f})")
+    reset()
+    recipe, errors = ops.apply_all(test_rigs.quadruped(), [
+        {"op": "add_part", "uid": "gill", "part": "hinged_gill_cover", "u": .85, "theta": 0}])
+    t.check(not errors, f"a gill cover attaches {errors}")
+    rig = builder.build(recipe, "preview")["rig"]
+    gills = [jw for p in rig["parts"] for jw in p["jaws"] if jw.get("role") == "gill"]
+    t.check(gills, "a hinged piece carries its role into the rig")
+    if gills:
+        an = Animator(rig)
+        an.play("idle")
+        seen = set()
+        for _ in range(90):
+            an.step(1 / 30)
+            seen.add(round(an._hinge_open("gill", 0.0, 1.0, 0.0), 2))
+        t.check(max(seen) - min(seen) > .5, "a gill cover breathes while idle")
+
+
 def test_all_clips(t):
     """Every clip every test rig offers: no single-frame joint pops, nothing below the
     ground, and the clip visibly moves the creature."""
@@ -1487,6 +1800,7 @@ def run(fast=False):
     test_solid_assembly(t)
     test_parts(t, fast)
     test_animation(t)
+    test_single_leg_hop(t)
     test_build_and_export(t)
     test_library_catalog_original(t)
     test_library_motion(t)
@@ -1497,7 +1811,25 @@ def run(fast=False):
     test_leg_outline(t)
     test_wings(t)
     test_all_clips(t)
+    test_motion_data(t)
     test_part_files(t)
+    test_tip_sockets(t)
+    from tests import phase_e_pose, phase_e_proportions, phase_e_surface
+    phase_e_surface.check(t)
+    phase_e_proportions.check_all(t.check, catalog.PARTS)
+    phase_e_pose.check(t)
+    from tests import bat_membrane, limb_anatomy
+    limb_anatomy.check(t)
+    bat_membrane.check(t)
+    from tests import phase_f_bipeds, phase_f_knuckle, phase_f_many_legs, phase_f_parts
+    from tests import phase_f_paw_contact, phase_f_transitions, phase_f_walk
+    phase_f_parts.check(t)
+    phase_f_bipeds.check(t)
+    phase_f_many_legs.check(t)
+    phase_f_walk.check(t)
+    phase_f_transitions.check(t)
+    phase_f_knuckle.check(t)
+    phase_f_paw_contact.check(t)
     test_slither(t)
     print("tests: %d passed, %d failed (%.0fs)" % (t.passed, len(t.failed), time.time() - t0))
     for f in t.failed:

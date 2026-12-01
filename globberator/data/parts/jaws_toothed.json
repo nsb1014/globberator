@@ -1,6 +1,26 @@
 {
   "id": "jaws_toothed",
   "purpose": "An upper jaw and a hinged lower jaw with a set of teeth along each jaw. Pick it for a biting mouth with a visible, adjustable tooth set. Its teeth, rows and jaw drop are adjustable.",
+  "spec_card": {
+    "reference_anatomy": "upper and hinged lower jaws with visible adjustable tooth rows",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Side view clearly shows separate upper/lower jaw bodies and a continuous row of pointed teeth; front shows opposing toothed gape and top confirms centered jaw footprint. Bounds z=0.3158 and x span=0.2043 give a substantial host-fitting mouth."
+    },
+    "control_invariants": [
+      "At teeth=0 confirm exposed tooth geometry disappears; at underslung=1 require lower jaw front to drop measurably below default."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/18.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.25,
+        "max": 1,
+        "basis": "Functional design target. The paired tooth-bearing arcades flank a central mouth. Keep the full dental arch narrower than its length and broad enough to leave a central opening. The catalog pools several vertebrate exemplars with markedly different jaw forms. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Upper jaw and hinged lower jaw with teeth: carnassials (fox, cat), serrated rows (shark, iguana), large canines (ape).",
   "search_terms": "jaws toothed",
@@ -60,13 +80,25 @@
       "at_max": "The front of the jaws separates more, so the lower jaw hangs lower and the mouth opens wider."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 32.0
+      "angle": 32.0,
+      "default_pivot": [0.0, -0.022, -0.074],
+      "range_deg": [0, 32.0]
     }
   ],
+  "closest": [
+    "beak_hooked",
+    "mandibles"
+  ],
+  "differs": "An upper arcade and a hinged lower arcade face each other vertically across a tooth-lined gape. Tooth variants support slicing or large canines.",
   "regions": {
     "base": "deformable",
     "teeth": "rigid"
@@ -84,7 +116,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_feeding.py:213 (jaws_toothed)",
+  "source": "globberator/parts/research_feeding.py:202 (jaws_toothed)",
   "limits": [
     "At tooth_rows 5 the extra teeth crowd into a dense band, mostly on the lower jaw.",
     "At teeth 0 the jaws have smooth gums and no visible teeth."

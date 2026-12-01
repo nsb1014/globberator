@@ -1,6 +1,31 @@
 {
   "id": "foot_grasping",
   "purpose": "A plantigrade foot with four toes and a big toe (hallux) that splays to grip. Pick it for a grasping, ape-like foot.",
+  "spec_card": {
+    "reference_anatomy": "An ape-like foot with four long toes and an opposing hallux beside a defined heel.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8793834/"
+      }
+    ],
+    "measurement_basis": "Fit to a neutral ankle and compare heel, midfoot, and hallux landmarks at the splay and curl extremes.",
+    "rest_pose": {
+      "default_shape": "An ape-like foot with four long toes and an opposing hallux beside a defined heel."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for An ape-like foot with four long toes and an opposing hallux beside a defined heel. A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Plantigrade ape foot with an opposable big toe.",
   "search_terms": "ape foot grasping toes opposable big toe",
@@ -9,7 +34,7 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.344,
       "theta": -35.0
@@ -20,7 +45,19 @@
       "overlap": [
         "Distal shank and the ankle, where it meets the leg mesh."
       ]
-    }
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.05,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {
@@ -50,6 +87,20 @@
       "at_max": "Toes bend down at the joints, so the tips angle toward the ground."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "plantigrade",
+    "contacts": {
+      "heel": [-0.0016, -0.0737, -0.0969],
+      "sole": [-0.012, -0.0913, 0.1157],
+      "toe": [-0.0192, -0.075, 0.2047]
+    }
+  },
+  "closest": [
+    "hand_basic",
+    "foot_plantigrade"
+  ],
+  "differs": "An opposable hallux reaches across the other toes for a pedal grip. The foot retains a long plantar surface and a distinct heel.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

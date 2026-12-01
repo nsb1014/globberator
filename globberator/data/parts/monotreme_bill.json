@@ -1,6 +1,26 @@
 {
   "id": "monotreme_bill",
   "purpose": "A broad, flat, blunt bill with a bill shield and two nostrils on its top. Pick it over beak_hooked when the bill should be soft, blunt and wide rather than a cutting hook.",
+  "spec_card": {
+    "reference_anatomy": "broad blunt sensory bill with dorsal paired nares",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Front/top show a wide flattened plate with two small dorsal nostril marks; side is blunt and non-hooked."
+    },
+    "control_invariants": [
+      "On a body host, confirm bill width is >=1.8x its side thickness and both nares remain on the top surface."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/21.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.08,
+        "max": 0.65,
+        "basis": "Functional design band. A platypus-type bill needs a broad, flattened dorsal sensory surface; the full bill and shield should be appreciably shallower than their fore–aft length. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Flattened sensory bill with a bill shield and paired dorsal nostrils.",
   "search_terms": "broad oval bill with dorsal nares",
@@ -42,11 +62,18 @@
       "at_max": "Top shield is slightly thicker."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 16
+      "angle": 16,
+      "default_pivot": [0.0, -0.02, -0.03],
+      "range_deg": [0, 16]
     }
   ],
   "closest": [
@@ -66,7 +93,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:75 (monotreme_bill)",
+  "source": "globberator/parts/regional/heads.py:86 (monotreme_bill)",
   "limits": [
     "crown has little visible effect; the top shield changes only slightly at render size.",
     "width changes the bill's outline from side to side; its height stays about the same."

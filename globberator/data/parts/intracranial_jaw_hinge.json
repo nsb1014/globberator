@@ -1,6 +1,26 @@
 {
   "id": "intracranial_jaw_hinge",
   "purpose": "A two-part skull where the front skull segment can lift on its own hinge above the rear braincase. Pick it when the front of the head should move independently of the back.",
+  "spec_card": {
+    "reference_anatomy": "anterior skull segment lifts independently above posterior braincase",
+    "measurement_basis": "The catalog identifies West Indian Ocean coelacanth (Latimeria chalumnae) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Side view shows a clear seam/step and separate anterior and posterior skull masses; top shows two longitudinal sectors and front shows the joined skull silhouette. Longitudinal bounds span z=0.316 with a visible articulated break."
+    },
+    "control_invariants": [
+      "At elevate_deg=16 measure roof step in side view and require it to increase over default while posterior mass stays fixed."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/18.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. The cranial section extends along the midline across a transverse joint. The front-to-back span of its roof must exceed its transverse breadth. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Anterior cranial sector articulates independently of the posterior braincase.",
   "search_terms": "anterior and posterior cranial sectors with a hinge",
@@ -42,11 +62,18 @@
       "at_max": "The front segment sits slightly higher, leaving a small step on the roof."
     }
   },
+  "motion": {
+    "hinges": {
+      "ethmosphenoid": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "ethmosphenoid",
       "axis": [1, 0, 0],
-      "angle": -7
+      "angle": -7,
+      "default_pivot": [0.0, 0.012, -0.006],
+      "range_deg": [-7, 0]
     }
   ],
   "closest": [
@@ -67,7 +94,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:1379 (intracranial_jaw_hinge)",
+  "source": "globberator/parts/regional/heads.py:1397 (intracranial_jaw_hinge)",
   "limits": [
     "breadth changes the skull width only slightly, mostly in the front view.",
     "elevate_deg changes the front segment only slightly; the step is small at every setting."

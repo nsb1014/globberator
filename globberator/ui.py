@@ -316,15 +316,16 @@ def _hit_to_recipe(context, event):
     return Vector((loc.x, loc.z, -loc.y))
 
 
-def _attach_point(scene, p, body_only=False, snap_nose=False):
+def _attach_point(scene, p, body_only=False, seat=None):
     """Nearest attachment for a recipe-space point: body (u, theta) or a limb."""
     arm = creature_armature(scene)
     r = get_recipe(scene)
     rig = json.loads(arm[file_format.ARMATURE_RIG]) if arm else None
-    if rig and snap_nose:
-        mounts = [item for item in rig["parts"] if "nose_socket" in item]
-        closest = min(mounts, key=lambda item: (p - Vector(item["nose_socket"])).length, default=None)
-        if closest and (p - Vector(closest["nose_socket"])).length <= closest["nose_snap_radius"]:
+    if rig and seat:
+        socket_key, radius_key = seat + "_socket", seat + "_snap_radius"
+        mounts = [item for item in rig["parts"] if socket_key in item]
+        closest = min(mounts, key=lambda item: (p - Vector(item[socket_key])).length, default=None)
+        if closest and (p - Vector(closest[socket_key])).length <= closest[radius_key]:
             return {"on": closest["uid"], "u": closest["u"], "theta": 90.0}
     sp = Spine(r["spine"], Vector((0, rig.get("shift_y", 0.0), 0)) if rig else Vector())
     body = sp.project(p)
@@ -391,9 +392,10 @@ class PF_OT_place(bpy.types.Operator):
         w = self.what
         part = catalog.get(w)
         moving = selected_part(scene) if w == "move_part" else None
-        snap_nose = w == "nose_pad" or bool(moving and moving["part"] == "nose_pad")
+        selected = catalog.get(moving["part"]) if moving else part
+        seat = selected.surface_mount.get("accepts_seat") if selected else None
         at = _attach_point(scene, p, body_only=w.startswith("limb:") or w == "move_limb" or bool(part and part.preset),
-                           snap_nose=snap_nose)
+                           seat=seat)
         if w in ("move_limb", "move_part"):
             op = {"op": "set_limb" if w == "move_limb" else "set_part", "uid": scene.pf_selected,
                   "u": at["u"], "theta": at["theta"]}
@@ -684,7 +686,7 @@ class PF_PT_edit(PF_PT_base, bpy.types.Panel):
             fields = ("u", "theta", "offset", "scale", "rot")
             if part.attach == "core":
                 fields = ("offset", "scale")
-            elif part.id == "nose_pad" and any(other["uid"] == p["on"] and other["part"] == "muzzle" for other in r["parts"]):
+            elif part.surface_mount.get("accepts_seat") and any(other["uid"] == p["on"] for other in r["parts"]):
                 box.label(text="Mounted on " + p["on"])
                 fields = ("offset", "scale", "rot")
             for k in fields:

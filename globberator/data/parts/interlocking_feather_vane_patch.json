@@ -1,6 +1,26 @@
 {
   "id": "interlocking_feather_vane_patch",
   "purpose": "A small vane patch in which adjacent barbs hook together across a seam. Pick it over wing_feathered or tail_feather_fan when only a seam patch is needed, not a full feather outline.",
+  "spec_card": {
+    "reference_anatomy": "Vane patch with complementary hooks and rails between adjacent barbs.",
+    "measurement_basis": "The catalog identifies Rock pigeon (Columba livia) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Tiny opposed barb rows form a closed hooked seam/loop in front; side and top retain thin paired rails. Measured mesh extents (x,y,z)=[0.0129, 0.0026, 0.0407]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "The patch is two thin rows of barbs; from the front it reads as a thin loop, not a full feather. Feather outline and overlap are not shown; only the hooked seam is modelled.",
+    "reference_views": "research/phase_e/views/18.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.01,
+        "max": 0.35,
+        "basis": "Functional design band. Hooks join vanes in a low feather sheet. Their rise and substrate thickness occupy only a fraction of the patch length. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Vane patch with complementary hooks and rails between adjacent barbs.",
   "search_terms": "interlocking feather vane patch",
@@ -52,7 +72,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1041 (interlocking_feather_vane_patch)",
+  "source": "globberator/parts/regional/vertebrates.py:1050 (interlocking_feather_vane_patch)",
   "limits": [
     "The patch is two thin rows of barbs; from the front it reads as a thin loop, not a full feather.",
     "Feather outline and overlap are not shown; only the hooked seam is modelled."

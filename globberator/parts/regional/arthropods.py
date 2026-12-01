@@ -1184,6 +1184,10 @@ def paired_labellar_sponge(g, p):
           up=RIGHT)
     tilt = rot(BACK, -math.radians(61 * (1 - p["spread"])))
     seat = V(.008, -.079, .017)
+    # Sample uniformly across the contact face. Equal angular spacing
+    # undersamples its broad middle and turns parallel grooves into moiré.
+    dorsal = [a * math.pi / 20 for a in range(20)]
+    ventral = [math.tau - math.acos(-1 + 2 * a / 150) for a in range(150)]
     for side in (-1, 1):
         rings = []
         for j in range(26):
@@ -1192,13 +1196,12 @@ def paired_labellar_sponge(g, p):
             height = .004 + .015 * math.sin(math.pi * (.94 * t + .03))**.76
             z_center = -.020 * t + .012 * math.sin(math.pi * t)
             ring = []
-            for a in range(56):
-                phi = a * math.tau / 56
+            for phi in dorsal + ventral:
                 surface = math.sin(phi)
                 z = z_center + width * math.cos(phi)
                 # Grooves following the mouthward arc of the ventral contact face.
                 rib_wave = math.sin((z - .016 * t**1.3) * 427)
-                groove = max(0., -surface)**1.7 * .0033 * math.exp(-(rib_wave / .50)**2)
+                groove = max(0., -surface)**1.7 * .0033 * math.exp(-(rib_wave / .64)**2)
                 y = height * surface + groove - .003 * t
                 pos = seat + tilt @ V(.004 + .092 * t, y, z)
                 ring.append(V(side * pos.x, pos.y, pos.z) * size)
@@ -1744,7 +1747,7 @@ def overlapping_acoustic_tegmina(g, p):
                       (.0030, .0036, .0027, .001), up=UP, sides=8, density=2)
         else:
             _loft(g, size, [place(*v) for v in [
-                (-.072, .000, -.064), (-.080, .005, -.081), (-.089, .008, -.097),
+                (-.072, .000, -.064), (-.080, .010, -.081), (-.089, .013, -.097),
                 (-.086, .008, -.117), (-.083, .003, -.122),
             ]], ((.008, .004), (.009, .005), (.009, .007), (.006, .005),
                   (.002, .002)), up=UP, sides=14)
@@ -1887,13 +1890,28 @@ def asymmetric_shell_holdfast(g, p):
             )], [(r * scale, d) for r, d in
                   ((.010, .009), (.016, .010), (.026, .014), (.032, .013),
                    (.031, .010), (.018, .008), (.005, .004))], up=UP, sides=20)
-            for row in range(4 if outer else 3):
-                for i in range(6 if outer else 4):
-                    progress = .29 + .105 * i
-                    x = .020 + .027 * progress + .007 * row
-                    _loft(g, size, [place((x, -.012, -progress)), place((x, -.017, -progress - .026)),
-                                    place((x - .003, -.018, -progress - .053))],
-                          (.0045, .0033, .001), up=UP, sides=8, density=2)
+            # Seat each rasp on the underside of its own curved lobe. Fixed
+            # heights bury the inner rows as the thickness and width change.
+            vertices = g.current.prims[-1].v
+            rows = 4 if outer else 3
+            columns = 6 if outer else 4
+            for column in range(columns):
+                station = round(10 + 13 * column / (columns - 1))
+                ring = vertices[20 * station:20 * (station + 1)]
+                bottom = min(range(20), key=lambda j: ring[j].y)
+                for row in range(rows):
+                    j = (bottom + row - rows // 2) % 20
+                    point = ring[j]
+                    along = (vertices[20 * (station + 1) + j] - point).normalized()
+                    across = ring[(j + 1) % 20] - ring[(j - 1) % 20]
+                    normal = across.cross(along).normalized()
+                    if normal.dot(point - ring[(j + 10) % 20]) < 0:
+                        normal.negate()
+                    unit = size * scale
+                    g.loft([point - normal * (.002 * unit),
+                            point + (normal * .0025 + along * .0016) * unit,
+                            point + (normal * .0044 + along * .0048) * unit],
+                           [r * unit for r in (.0032, .0023, .0007)], sides=8, density=2)
 
 
 _PARTS_8 = [

@@ -1,7 +1,26 @@
 {
   "id": "foot_hoof",
   "purpose": "A rounded hoof tip for a limb end, with a tall curved wall. Pick it for a hoofed foot; set split to 0 for a closed, boot-shaped toe.",
-  "category": "foot",
+  "spec_card": {
+    "reference_anatomy": "A compact generic hoof with a tall external wall and two rounded, split toe lobes at the default setting.",
+    "measurement_basis": "Check both default lobes on a marked plane. Qualify the closed control setting separately before treating it as an equine hoof.",
+    "rest_pose": {
+      "default_shape": "A compact generic hoof with a tall external wall and two rounded, split toe lobes at the default setting."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/13.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.45,
+        "max": 1.6,
+        "basis": "Functional design band for A compact generic hoof with a tall external wall and two rounded, split toe lobes at the default setting. A hoof capsule or shared load-bearing sole needs substantial transverse breadth while allowing a longer toe or a broad heel. A narrow rod fails this class-level support requirement."
+      }
+    ]
+  },
+  "category": "locomotion",
   "summary": "Rounded hoof with adjustable groove width. Set split to 0 for a closed, boot-shaped toe.",
   "search_terms": "cloven hoof hooves split hoof boot shoe unsplit boot",
   "function": "support",
@@ -9,11 +28,23 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "surface",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
-    }
+    },
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.057,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {
@@ -34,6 +65,20 @@
       "at_max": "1.0: two rounded lobes with a cleft at the front, much like the default."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "unguligrade",
+    "contacts": {
+      "heel": [-0.0564, -0.124, -0.077],
+      "sole": [0.0, -0.138, 0.0271],
+      "toe": [-0.0551, -0.124, 0.133]
+    }
+  },
+  "closest": [
+    "hoof_frog_heel_assembly",
+    "splayed_two_toe_sole"
+  ],
+  "differs": "Split opens a cleft between two hard, flat bearing lobes. At zero the generic hoof becomes one closed boot with a continuous flat sole.",
   "fit": {
     "op": "tip=ID and tip_params on an add_limb or set_limb",
     "settings": {

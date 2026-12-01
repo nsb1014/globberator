@@ -1,6 +1,27 @@
 {
   "id": "bill_supported_hollow_casque",
   "purpose": "A hollow, roofed shell spanning the forehead and upper bill, with an open underside. The closest parts are supraorbital_ridge, seahorse_coronet and beak_hooked.",
+  "spec_card": {
+    "reference_anatomy": "roofed hollow shell spanning forehead and upper bill",
+    "measurement_basis": "The catalog identifies Great hornbill (Buceros bicornis) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front and side show a raised roof with an underside arch. The builder has separate inner and outer roof surfaces, supporting an open underside."
+    },
+    "control_invariants": [
+      "Seat on a neutral bill. Measure rim overlap and minimum clearance inside the cavity across the height and length limits."
+    ],
+    "modeling_limits": "The base is open, so the cavity shows as a dark opening from below.",
+    "reference_views": "research/phase_e/views/04.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 0.95,
+        "basis": "Functional design band. A hornbill casque sits longitudinally on its bill. The whole roof should have a broader fore–aft span than its side-to-side span. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ],
+    "detail_view": "research/phase_e/views/detail-1.jpg"
+  },
   "category": "aesthetics",
   "summary": "Hollow casque shell spanning the forehead and upper bill.",
   "search_terms": "arched shell across the upper bill",
@@ -61,7 +82,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:779 (bill_supported_hollow_casque)",
+  "source": "globberator/parts/regional/heads.py:797 (bill_supported_hollow_casque)",
   "limits": [
     "The base is open, so the cavity shows as a dark opening from below."
   ]

@@ -1,6 +1,26 @@
 {
   "id": "septate_coral_polyp_cup",
   "purpose": "A deep, flared, rigid cup with a narrow foot, a ribbed wall and radial plates inside its rim. Pick it for a cup-shaped skeleton that encloses a soft polyp. Use shell, urchin_test or plate for other rigid coverings.",
+  "spec_card": {
+    "reference_anatomy": "deep flared cup with ribbed wall, narrow foot, radial septa",
+    "measurement_basis": "The catalog identifies Devonshire cup coral (Caryophyllia smithii) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front/side show flared ribbed cup and narrow basal foot; top clearly resolves many inward radial septa. Bounds 0.0478 x 0.0284 x 0.0434."
+    },
+    "control_invariants": [
+      "Fit on surface at u=0.5 theta=90; measure septal tip radius at controls 0.68 and 1.18 (control is subtle in side views)."
+    ],
+    "modeling_limits": "septa barely shows in renders (moves the surface at most 5.9% of the part's size).",
+    "reference_views": "research/phase_e/views/32.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1.0,
+        "max": 3.0,
+        "basis": "Reference-informed default band. The shallow-water C. smithii corallum height is at most its greater calicular diameter (Gosse, Actinologia Britannica). The upper ratio is a design guard against a saucer without a substantial cup. https://www.vliz.be/imisdocs/publications/233331.pdf#page=388"
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Cup coral skeleton with a thick wall and inward radial septa.",
   "search_terms": "deep cup with inward radial septa on an attachment base",

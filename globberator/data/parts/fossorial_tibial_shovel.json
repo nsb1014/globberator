@@ -1,6 +1,26 @@
 {
   "id": "fossorial_tibial_shovel",
   "purpose": "A broad toothed tibial shovel on a small articulated tarsus. Pick it over the closest parts leg_arthropod or claws for a digging leg with a rigid, toothed soil-contact edge.",
+  "spec_card": {
+    "reference_anatomy": "fossorial arthropod tibial shovel: broad toothed blade beside a small articulated tarsus",
+    "measurement_basis": "The catalog identifies European mole cricket (Gryllotalpa gryllotalpa) as an anatomical exemplar.",
+    "rest_pose": {
+      "side": "Side shows a broad toothed digging edge and a small inset lateral tarsus. Front clarifies that the broad teeth sit on one blade."
+    },
+    "control_invariants": [
+      "Measure tooth count and tarsus-to-blade clearance at the pitch and tarsus limits on a neutral leg."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/14.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.65,
+        "basis": "Functional design band for European mole cricket (Gryllotalpa gryllotalpa). A projecting plate, contact pad or fringe needs a broad working face. Its short dimension includes the arch, return or proximal seat and should remain narrower than the working span."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "A four-tooth tibial shovel articulates beside an inset tarsus.",
   "search_terms": "fossorial tibial shovel",

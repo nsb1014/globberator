@@ -1,6 +1,26 @@
 {
   "id": "tympanum",
   "purpose": "A round eardrum set into the skin behind the eye on the side of the head. Use it for a simple sound-receiving disc. Set rim and recess to change how far it stands out from the skin.",
+  "spec_card": {
+    "reference_anatomy": "round lateral eardrum disc with rim and recessed center",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Front shows a nearly round dish with a raised continuous rim and inset center; side confirms disc-like thickness and top confirms lateral oval profile."
+    },
+    "control_invariants": [
+      "Place behind the eye and sink into the head; exposed disc diameter should be 0.5-1.5 head radii and center must not protrude beyond rim."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/39.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.75,
+        "max": 1.33,
+        "basis": "Functional design band. The frog/lizard catalog gives median diameter and length 0.052/0.052. Use a near-circular frontal drum allowing a raised rim and modest ovality. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Rounded eardrum behind the eye, set in a raised rim (frogs, iguanas).",
   "search_terms": "tympanum",
@@ -49,6 +69,11 @@
       "at_max": "A deeper inner dish, with a dark inner wall along one side."
     }
   },
+  "closest": [
+    "ear_pinna",
+    "eye_simple"
+  ],
+  "differs": "A circular membrane sits in a raised rim behind the eye. Its face remains close to the head surface.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

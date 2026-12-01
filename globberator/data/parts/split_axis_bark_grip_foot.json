@@ -1,6 +1,43 @@
 {
   "id": "split_axis_bark_grip_foot",
   "purpose": "A foot with gripping toes in fore and aft pairs around one tarsal tip, with a long reversible outer toe. Pick it over talons or foot_grasping when the toes should grip in fixed pairs. Use it as a limb tip through tip_params.",
+  "spec_card": {
+    "reference_anatomy": "A woodpecker grip with opposing toes and a laterally deployable outer toe.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://www.nature.com/articles/s41467-024-54297-9"
+      }
+    ],
+    "measurement_basis": "Verify directional toe membership and plausible closure on a bark cylinder at both outer-toe settings.",
+    "rest_pose": {
+      "default_shape": "A woodpecker grip with opposing toes and a laterally deployable outer toe."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/34.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.2,
+        "max": 2.0,
+        "basis": "Functional design band for Great spotted woodpecker (Dendrocopos major). A grasping or splayed footprint must have a meaningful transverse spread as well as reach along the toe axes. The design range allows angled rays, a rear hallux and opposed pairs."
+      },
+      {
+        "metric": "separate terminal nails",
+        "min": 4,
+        "max": 4,
+        "basis": "The woodpecker grip has four claw seats across the opposing rays. Count disconnected terminal keratin surfaces in their dedicated region."
+      },
+      {
+        "metric": "terminal fore-aft spread/foot length",
+        "min": 0.45,
+        "max": 1.0,
+        "basis": "Functional opposition band: distal claws must reach across both anterior and posterior portions of the default foot, even where some toes share a base."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Woodpecker foot with two toes in front and a reversible outer toe.",
   "search_terms": "split axis bark grip foot",
@@ -9,12 +46,24 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "native",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
     },
-    "symmetry": "pair"
+    "symmetry": "pair",
+    "socket_kinds": [
+      "foot"
+    ],
+    "reference_radius": 0.015,
+    "compatible_families": [
+      "leg_arthropod",
+      "leg_bird",
+      "leg_digitigrade",
+      "leg_jumping",
+      "leg_plantigrade",
+      "leg_sprawling"
+    ]
   },
   "capability": "foot",
   "controls": {
@@ -35,6 +84,15 @@
       "at_max": "Outer toe is long and curved and reaches far out to the side."
     }
   },
+  "motion": {
+    "role": "foot",
+    "stance": "digitigrade",
+    "contacts": {
+      "heel": [-0.0078, -0.0244, -0.0405],
+      "sole": [0.0101, -0.03, 0.0164],
+      "toe": [0.0156, -0.0243, 0.0722]
+    }
+  },
   "closest": [
     "leg_bird",
     "foot_grasping",
@@ -49,7 +107,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:946 (split_axis_bark_grip_foot)",
+  "source": "globberator/parts/regional/vertebrates.py:955 (split_axis_bark_grip_foot)",
   "limits": [
     "Bark changes mainly the outer toe; the other toes change little.",
     "This is a limb tip, not a body part; it attaches through tip_params on a limb."

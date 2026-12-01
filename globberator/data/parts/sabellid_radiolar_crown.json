@@ -1,6 +1,32 @@
 {
   "id": "sabellid_radiolar_crown",
   "purpose": "A feeding crown of two unequal fan-shaped lobes of curved, pinnulated filaments on a worm body. Use it when the crown should be two separate fans, not a ring around the mouth as in tentacle_fringe.",
+  "spec_card": {
+    "reference_anatomy": "two unequal fan-shaped lobes of pinnulated radioles",
+    "measurement_basis": "Finished central root positions place 17 radioles across 163.8 degrees at radius 0.035, and 29 across 464.4 degrees from radius 0.048 to 0.024.",
+    "rest_pose": {
+      "axial": "The long insertion row curls past a complete turn beside a short open row. Pinnules obscure the roots when viewed through the complete crown."
+    },
+    "control_invariants": [
+      "Spread changes distal reach while both insertion rows preserve their radii and angular coverage."
+    ],
+    "modeling_limits": "Thin pinnules overlap in axial projection. Tube retraction and species-level likeness are unverified.",
+    "reference_views": "research/phase_e/views/31.jpg",
+    "default_proportions": [
+      {
+        "metric": "long_lobe_turns",
+        "min": 1.0,
+        "max": 6.0,
+        "basis": "Sabella spallanzanii has two unequal branchial lobes; the large lobe coils through one or more revolutions. Count winding of the long insertion row around the axis, independently of the curvature of free pinnules. The upper bound is a practical model allowance. https://nimpis.marinepests.gov.au/species/species/70"
+      },
+      {
+        "metric": "short_lobe_turns",
+        "min": 0.4,
+        "max": 1.0,
+        "basis": "The shorter Sabella spallanzanii lobe describes a semicircle or circle. Allow two fifths of a turn at the lower end for the discrete terminal insertion rows. https://nimpis.marinepests.gov.au/species/species/70"
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Paired fan-worm lobes with pinnulated and spirally arranged radioles.",
   "search_terms": "two unequal lobes of curved, pinnulated radioles",
@@ -37,7 +63,7 @@
   "closest": [
     "tentacle_fringe"
   ],
-  "differs": "Feather-like filaments form a branching ring around the anterior end of a worm and retract into a cylindrical tube.",
+  "differs": "A short insertion arc and a longer spiral support two unequal fans of pinnulated radioles.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -53,7 +79,6 @@
   },
   "source": "globberator/parts/regional/invertebrates.py:497 (sabellid_radiolar_crown)",
   "limits": [
-    "In the default renders the two unequal lobes read as one splayed fan.",
-    "The filaments are very thin; at the smallest size they are hard to make out."
+    "Thin pinnules overlap in axial projection. Tube retraction and species-level likeness are unverified."
   ]
 }

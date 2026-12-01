@@ -1,6 +1,27 @@
 {
   "id": "nested_antennal_shovels",
   "purpose": "Two overlapping, flattened antenna segments that form one broad shovel plate. Pick it over antenna_segmented, carapace or plate when the antenna must end in a wide, flattened shovel.",
+  "spec_card": {
+    "reference_anatomy": "paired overlapping flattened antennal shovel plates",
+    "measurement_basis": "The catalog identifies European slipper lobster (Scyllarides latus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Top/front show overlapping broad plates with a stepped free edge; side shows a flattened articulated stack rather than a round segmented antenna."
+    },
+    "control_invariants": [
+      "On the body, verify pair symmetry and shovel plate width is at least 2x plate thickness at the free edge."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/22.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.015,
+        "max": 0.45,
+        "basis": "Functional design band. Overlapping distal antennal articles form a broad flattened paddle with a narrow edge-on profile. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Overlapping, flattened antenna articles form one broad shovel.",
   "search_terms": "nested antennal shovels",

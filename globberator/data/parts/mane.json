@@ -1,7 +1,28 @@
 {
   "id": "mane",
   "purpose": "A row of tufted clumps along the neck or top of the head, for a shaggy crest. Use when the crest should read as a dense line of tufts.",
-  "category": "detail",
+  "spec_card": {
+    "reference_anatomy": "A generic shaggy crest made of overlapping tapered clumps.",
+    "measurement_basis": "A stylized or general-purpose target uses a neutral fixture and the stated form and control checks.",
+    "rest_pose": {
+      "top": "Top distinguishes tapered separated tips and overlapping roots. Side shows the clumps layering in one direction."
+    },
+    "control_invariants": [
+      "Attach along a neutral neck and count readable tips at both spread extremes. Check root overlap and lateral clearance."
+    ],
+    "modeling_limits": "The clumps read as solid lobes with pointed tips, not as soft hair. At minimum spread the clumps press together into one compact block.",
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.2,
+        "max": 1.0,
+        "basis": "Functional design band. Overlapping groups of hair clumps form a neck crest. Even when swept, the cluster occupies a broader field than a single pencil-like lock.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
+  "category": "aesthetics",
   "summary": "Shaggy mane of soft clumps over the neck or head (lions, minotaurs, horses).",
   "search_terms": "neck mane neck fur",
   "function": "display",
@@ -41,6 +62,11 @@
       "at_max": "The clumps splay apart, with the outer ones turned outward."
     }
   },
+  "closest": [
+    "tail_tuft",
+    "frill"
+  ],
+  "differs": "A field of soft overlapping locks covers the neck or head over a broad seat. Its strands form a shaggy perimeter.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

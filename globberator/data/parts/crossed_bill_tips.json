@@ -1,6 +1,32 @@
 {
   "id": "crossed_bill_tips",
   "purpose": "Two curved bill tips that cross past each other at the front. Use it over beak_hooked or hand_pincer when the tips should cross sideways.",
+  "spec_card": {
+    "reference_anatomy": "opposing laterally crossed hooked bill tips",
+    "measurement_basis": "The catalog identifies Red crossbill (Loxia curvirostra) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front visibly shows one hooked tip crossing past the other; side shows opposing upper/lower bill pieces and gape; top confirms lateral offset/crossing. Bill span 0.073 is about 1.6x axial depth 0.045, enough to read as two crossing tips."
+    },
+    "control_invariants": [
+      "Host-fit check: at u=0.91, theta=-90, verify crossed tips project clear of the host and do not merge at the root; raise gape_deg to 19 to confirm jaw separation."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/07.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0,
+        "max": 1,
+        "basis": "Functional design target. The tips cross sideways ahead of the bill seat. Their full lateral sweep must remain smaller than the length of the bill section. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      },
+      {
+        "metric": "lower_bill_length/upper_bill_length",
+        "min": 0.83,
+        "max": 1.0,
+        "basis": "Adult Iberian Red Crossbills in Alonso et al., Table 1, have mean lower-bill lengths around 17 mm and upper bills around 18–19 mm. Use a slightly broader engineering interval for projected seat-to-tip lengths on a hooked, partly open pair. https://www.aranzadi.eus/wp-content/files_mf/1297872781Ardea_9499107.pdf"
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Hooked opposing bill tips that cross sideways past each other.",
   "search_terms": "opposed bills with a lateral overcross",
@@ -42,11 +68,18 @@
       "at_max": "The lower bill swings down and away, opening a clear gap between the tips."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "jaw"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",
       "axis": [1, 0, 0],
-      "angle": 14
+      "angle": 14,
+      "default_pivot": [0.0, -0.015, -0.016],
+      "range_deg": [0, 14]
     }
   ],
   "closest": [
@@ -67,7 +100,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:473 (crossed_bill_tips)",
+  "source": "globberator/parts/regional/heads.py:484 (crossed_bill_tips)",
   "limits": [
     "Crossing changes the tip position only slightly across its range.",
     "Gape at 0 and 3 degrees looks nearly the same."

@@ -146,7 +146,7 @@ def cmd_search(a):
     if a.limit < 1:
         raise ValueError("--limit must be positive")
     results = []
-    for part in catalog.search(a.query, min(a.limit, 5), host=a.host, function=a.function, shape=a.shape):
+    for part in catalog.search(a.query, min(a.limit, 5), host=a.host, function=a.function, shape=a.shape, category=a.category):
         metadata = catalog.metadata(part)
         metadata["shape_terms"] = metadata.pop("shape")
         result = {"id": part.id, "description": part.desc, "category": part.category,
@@ -686,6 +686,7 @@ def _part_commands(sub):
     s = sub.add_parser("search", help="find active part families using plain language")
     s.add_argument("query", nargs="?", default="")
     s.add_argument("--limit", type=int, default=5)
+    s.add_argument("--category", choices=sorted(catalog.by_category()), help="library category")
     s.add_argument("--host", help="eligible attachment host")
     s.add_argument("--function", help="required biological function")
     s.add_argument("--shape", help="silhouette keywords")

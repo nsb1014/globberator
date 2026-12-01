@@ -1,6 +1,26 @@
 {
   "id": "suid_rostral_disc",
   "purpose": "Sensory part: a flat oval terminal pad with a thick rim and two recessed nostrils. Pick it over nose_pad when the tip should be a broad oval disc with open nostril recesses.",
+  "spec_card": {
+    "reference_anatomy": "broad terminal suid rostral disc with thick rim and paired recessed nostrils",
+    "measurement_basis": "The catalog identifies Sus scrofa domesticus as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front clearly shows a wide oval pad, raised perimeter, and two dark recessed nostrils; side confirms shallow disc depth and top confirms breadth."
+    },
+    "control_invariants": [
+      "At muzzle tip, disc width should exceed depth and nostril centers should be symmetric about the midline; check width/depth >= 2.0."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/36.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1.2,
+        "max": 3.0,
+        "basis": "Functional design band. A pig's rooting pad supports two horizontally spaced nares in one blunt frontal disc. The whole pad should be wider than high. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "Terminal rooting pad with a turned oval rim and two recessed nostrils.",
   "search_terms": "suid rostral disc",

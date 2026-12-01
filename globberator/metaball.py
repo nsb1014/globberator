@@ -214,14 +214,13 @@ class MetaballBuilder(SolidBuilder):
                 self.soft_chains.append((limb, (joints[0], midpoint), root_radii))
             return
         if part and (limb["role"] not in ("leg", "tail") or metadata["construction"] == "rigid"
-                     or metadata.get("chain_skinning") == "smooth"):
+                     or metadata.get("chain_skinning") in ("smooth", "rings")):
             self.research_limb_prim(limb)
             return
         radii[0] = limb.get("root_radius", radii[0])
         paired_support = limb["role"] == "leg" and limb["side"] != 0 and not limb.get("single")
         self.fields.extend(limb_field(joints, radii, paired=paired_support))
         self.soft_chains.append((limb, joints, radii))
-        self.family_foot(limb, radii[-1])
 
     def place_region(self, part, piece, slot, vertices, faces, bone):
         metadata = catalog.metadata(part)

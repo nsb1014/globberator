@@ -1,6 +1,26 @@
 {
   "id": "supraorbital_ridge",
   "purpose": "Bony brow ridge over the eyes, either one continuous arch or two shelves with a divided middle. Use it for a heavy brow or a sharper shelf over the eyes.",
+  "spec_card": {
+    "reference_anatomy": "Overhanging bony relief spanning both eyes with optional medial division.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Front and top show two raised arches joined at the center. Side shows the curved overhang and depth."
+    },
+    "control_invariants": [
+      "On a neutral head with two camera eyes, measure the overlap above each upper lid and check aperture clearance at both split limits."
+    ],
+    "modeling_limits": "The isolated views establish external form and leave any host-dependent behavior to the fixture check.",
+    "reference_views": "research/phase_e/views/36.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 1.5,
+        "max": 8.0,
+        "basis": "Functional design band. One brow spans two orbits. The catalog median ridge length/root diameter is 0.097/0.048; allow for the arch and the central notch. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Bony ridge over the eyes: heavy ape brow torus, hawk supraorbital shelf.",
   "search_terms": "brow ridge eyebrow bone eye ridge",
@@ -50,6 +70,11 @@
       "at_max": "Two separate shelves with rounded inner ends and a gap at the centre."
     }
   },
+  "closest": [
+    "bulge",
+    "head_bovine"
+  ],
+  "differs": "A brow torus or projecting orbital shelf frames the eye from above. It can be positioned independently over an existing orbit.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

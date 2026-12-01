@@ -1,6 +1,26 @@
 {
   "id": "reptile_rib_patagium",
   "purpose": "A paired thoracic membrane held out by six elongated rib ridges, for a gliding surface on the trunk. Pick it over bat_flight_wing when the membrane spans the ribs instead of a wing.",
+  "spec_card": {
+    "reference_anatomy": "Draco-like paired thoracic patagium carried by elongated ribs",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "side": "Bounds are broad (about 0.432 x 0.060 x 0.701), and the part specifies six elongated thoracic rib ridges with a membrane spanning them. Default spread is already maximum; narrowing only is intentional."
+    },
+    "control_invariants": [
+      "Static fixture: at spread 1.0 and 0.16, measure membrane width and count six visible rib ridges per side; verify the leading edge can meet a forelimb as a geometric fit, without adding a dynamic linkage."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/29.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.002,
+        "max": 0.22,
+        "basis": "Functional design band for Draco-like paired thoracic patagium carried by elongated ribs. The thin dimension of the supported swimming or flight surface should occupy at most about one fifth of its greatest span; root reinforcement, sweep and camber contribute to the whole-part envelope."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Thoracic membrane carried by six elongated rib ridges.",
   "search_terms": "lateral thoracic rib fan gliding membrane",
@@ -51,7 +71,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/motion.py:119 (reptile_rib_patagium)",
+  "source": "globberator/parts/regional/motion.py:131 (reptile_rib_patagium)",
   "limits": [
     "Spread at its maximum equals the default, so spread can only narrow the membrane.",
     "At minimum spread the membrane narrows to a thin, nearly flat strip."

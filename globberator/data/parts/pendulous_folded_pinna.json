@@ -1,6 +1,26 @@
 {
   "id": "pendulous_folded_pinna",
   "purpose": "Use for a low ear that rolls outward at its root and hangs close to the head as a thin, rounded flap. Pick it over ear_pinna when the ear should hang down rather than stand up as an upright cup.",
+  "spec_card": {
+    "reference_anatomy": "low rolled ear root with close-hanging thin rounded flap",
+    "measurement_basis": "The catalog identifies Canis lupus familiaris as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Side shows a continuous basal rollover into a long hanging flap; front shows thin rounded silhouette and top shows the asymmetric rolled root."
+    },
+    "control_invariants": [
+      "At u~0.87 theta~0, confirm flap hangs alongside the head with tip-to-root length about 3x flap thickness and no upright cup."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/27.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.1,
+        "max": 0.7,
+        "basis": "Functional design band. The low-rooted canine pinna hangs close to the cheek. Its lateral displacement including the rolled root should be smaller than its vertical drop. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "sensory",
   "summary": "A low ear root rolls outward into a close-hanging, rounded cartilage flap.",
   "search_terms": "rolled ear root and thin rounded hanging pinna",

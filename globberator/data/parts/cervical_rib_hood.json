@@ -1,6 +1,26 @@
 {
   "id": "cervical_rib_hood",
   "purpose": "A single tapered collar, open at the top, that widens into a hood when spread. Pick it for a hooded neck collar; use the closest parts for frills or rib membranes.",
+  "spec_card": {
+    "reference_anatomy": "single tapered cervical collar expanding to a hood",
+    "measurement_basis": "The catalog identifies Spectacled cobra (Naja naja) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Front view shows one continuous symmetric hood; side confirms tapered collar height rather than separate frill blades. Bounds x ±0.0777, y -0.1250..0.1650, z -0.0264..0.0267."
+    },
+    "control_invariants": [
+      "Check spread minimum remains open at the top and does not collapse into neck."
+    ],
+    "modeling_limits": "The hood is one closed shell; no separate ribs are visible. Between spread 0.84 and 1.0 the change is small.",
+    "reference_views": "research/phase_e/views/05.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 2.0,
+        "max": 15.0,
+        "basis": "Functional design band. A cobra's spread cervical ribs form an upright collar compressed fore–aft. Include thickness for the supporting neck. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "One tapered cervical collar with a continuous spread hood.",
   "search_terms": "cervical rib hood",

@@ -1,6 +1,26 @@
 {
   "id": "five_row_bossed_scutes",
   "purpose": "Fifteen separate projecting bony scutes in five rows along the back and flanks. Pick it over the listed alternatives when the armour should be separate bumps with skin between the rows.",
+  "spec_card": {
+    "reference_anatomy": "trunk dorsal/side surface",
+    "measurement_basis": "The catalog identifies Atlantic sturgeon (Acipenser oxyrinchus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Top view visibly contains five longitudinal rows (4x3-ish repeated bosses); bounds 0.1066 x 0.0897 x 0.1077 show a compact armor patch."
+    },
+    "control_invariants": [
+      "Count exactly five rows after deformation and test dorsal curvature."
+    ],
+    "modeling_limits": "Boss changes the height of each scute, not its footprint, in the renders.",
+    "reference_views": "research/phase_e/views/12.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.45,
+        "max": 2.0,
+        "basis": "Functional design band. Several longitudinal rows of osteoderms share one trunk patch. Include both flanks and enough longitudinal extent to repeat the bosses. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Fifteen projecting osteoderms in one dorsal, two lateral and two ventrolateral rows.",
   "search_terms": "five row bossed scutes",

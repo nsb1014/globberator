@@ -26,6 +26,8 @@ Check that `python3 pf.py --help` runs, then render one small image and open it 
 4. **Proportions first.** Fit the spine and limbs with `set_spine` operations through `python3 pf.py apply RECIPE OPS.json --out NEXT.json`. Locate landmarks with `python3 pf.py surface RECIPE X Y Z`.
 5. **Attach.** `python3 pf.py attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`, adding `--on LIMB_UID` for a limb tip. Check front and side renders, and read the normalize and build warnings.
 
+For library work, read the family's `spec_card.default_proportions` and compare the finished mesh at default controls to its landmarks. The card links the front, side and top reference views. For a limb, use `motion.states` for its reference poses and `attach.compatible_tips` for the supported tip IDs. A limb with no terminal socket keeps its integrated end. The [Phase E checks](research/phase_e/README.md) exercise the shipped cards through the builder.
+
 ## Review
 
 1. Render views matched to the target, plus front, side and three-quarter, and labeled close-ups of defining features: `python3 pf.py render RECIPE --out DIR --views front,side,threequarter [--focus head]`.

@@ -1,0 +1,348 @@
+[
+  {
+    "variant": "armless",
+    "samples": 48,
+    "cycle_seconds": 0.6414382313157266,
+    "leg_length": 0.6939500836455518,
+    "planted_samples": {
+      "1.0": 19,
+      "-1.0": 19
+    },
+    "consecutive_clear_flight_samples": 5,
+    "double_support_samples": 0,
+    "max_planted_drift": 0.0063958351397653415,
+    "max_stance_height": 0.006845157692547318,
+    "flight_samples": 10,
+    "max_flight_clearance": 0.039928233155147895,
+    "pelvis_vertical_span": 0.06435196509908103,
+    "torso_roll_span_deg": 3.016027180448491,
+    "shoulder_seat_fraction": {},
+    "collision_samples": {
+      "arm_body": 0,
+      "arm_leg": 0
+    },
+    "min_foot_gap": 0.2264945736854236,
+    "registered_footprint_drift": 0.0081176521236497,
+    "torso_relative_fore_aft": {
+      "1.0": {
+        "hip": [
+          -0.04221894334848891,
+          -0.041268882878155055
+        ],
+        "knee": [
+          -0.2725509234055469,
+          0.33552493656242544
+        ],
+        "ankle": [
+          -0.6019364405745828,
+          0.2206212284021893
+        ],
+        "contact_at_strike": 0.08274172866361328,
+        "contact_at_midstance": -0.02947388453034315,
+        "contact_at_toe_off": -0.30180358278322034
+      },
+      "-1.0": {
+        "hip": [
+          -0.04221894334848891,
+          -0.041268882878155055
+        ],
+        "knee": [
+          -0.2725509234055469,
+          0.33552510834609167
+        ],
+        "ankle": [
+          -0.6019364405745828,
+          0.2206212284021893
+        ],
+        "contact_at_strike": 0.08274177160952984,
+        "contact_at_midstance": -0.02947385232090573,
+        "contact_at_toe_off": -0.3018035398373038
+      }
+    },
+    "knees": {
+      "1.0": {
+        "bend_deg": [
+          12.138479004257846,
+          87.60054338867435
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      },
+      "-1.0": {
+        "bend_deg": [
+          12.138479004257846,
+          87.60054338867435
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      }
+    },
+    "flight_pelvis_gain": 0.03919405188846925,
+    "arms": {},
+    "max_shared_gait_difference": 0.0
+  },
+  {
+    "variant": "conventional",
+    "samples": 48,
+    "cycle_seconds": 0.6414382313157266,
+    "leg_length": 0.6939500836455518,
+    "planted_samples": {
+      "1.0": 19,
+      "-1.0": 19
+    },
+    "consecutive_clear_flight_samples": 5,
+    "double_support_samples": 0,
+    "max_planted_drift": 0.0063958351397653415,
+    "max_stance_height": 0.006845157692547318,
+    "flight_samples": 10,
+    "max_flight_clearance": 0.039928233155147895,
+    "pelvis_vertical_span": 0.06435196509908103,
+    "torso_roll_span_deg": 3.016027180448491,
+    "shoulder_seat_fraction": {
+      "1.0": 0.5049723101995024,
+      "-1.0": 0.5049719018744971
+    },
+    "collision_samples": {
+      "arm_body": 0,
+      "arm_leg": 0
+    },
+    "min_foot_gap": 0.2264945736854236,
+    "registered_footprint_drift": 0.0081176521236497,
+    "torso_relative_fore_aft": {
+      "1.0": {
+        "hip": [
+          -0.04221894334848891,
+          -0.041268882878155055
+        ],
+        "knee": [
+          -0.2725509234055469,
+          0.33552493656242544
+        ],
+        "ankle": [
+          -0.6019364405745828,
+          0.2206212284021893
+        ],
+        "contact_at_strike": 0.08274172866361328,
+        "contact_at_midstance": -0.02947388453034315,
+        "contact_at_toe_off": -0.30180358278322034
+      },
+      "-1.0": {
+        "hip": [
+          -0.04221894334848891,
+          -0.041268882878155055
+        ],
+        "knee": [
+          -0.2725509234055469,
+          0.33552510834609167
+        ],
+        "ankle": [
+          -0.6019364405745828,
+          0.2206212284021893
+        ],
+        "contact_at_strike": 0.08274177160952984,
+        "contact_at_midstance": -0.02947385232090573,
+        "contact_at_toe_off": -0.3018035398373038
+      }
+    },
+    "knees": {
+      "1.0": {
+        "bend_deg": [
+          12.138479004257846,
+          87.60054338867435
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      },
+      "-1.0": {
+        "bend_deg": [
+          12.138479004257846,
+          87.60054338867435
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      }
+    },
+    "flight_pelvis_gain": 0.03919405188846925,
+    "arms": {
+      "1.0": {
+        "wrist_ankle_correlation": -0.9520669934787974,
+        "wrist_travel": 1.0038739223724418,
+        "wrist_fore_aft": [
+          -0.31391627343819106,
+          0.6899576489342507
+        ],
+        "elbow_fore_aft": [
+          -0.7091746997946282,
+          0.6297904254000505
+        ],
+        "elbow_bend_deg": [
+          55.99995260865292,
+          87.98633296356418
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      },
+      "-1.0": {
+        "wrist_ankle_correlation": -0.9520669353898698,
+        "wrist_travel": 1.0038739223724418,
+        "wrist_fore_aft": [
+          -0.31391627343819106,
+          0.6899576489342507
+        ],
+        "elbow_fore_aft": [
+          -0.7091746997946282,
+          0.6297904254000505
+        ],
+        "elbow_bend_deg": [
+          55.99995260865292,
+          87.98633296356418
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      }
+    },
+    "max_shared_gait_difference": 0.0
+  },
+  {
+    "variant": "remounted",
+    "samples": 48,
+    "cycle_seconds": 0.6414382313157266,
+    "leg_length": 0.6939500836455518,
+    "planted_samples": {
+      "1.0": 19,
+      "-1.0": 19
+    },
+    "consecutive_clear_flight_samples": 5,
+    "double_support_samples": 0,
+    "max_planted_drift": 0.0063958351397653415,
+    "max_stance_height": 0.006845157692547318,
+    "flight_samples": 10,
+    "max_flight_clearance": 0.039928233155147895,
+    "pelvis_vertical_span": 0.06435196509908103,
+    "torso_roll_span_deg": 3.016027180448491,
+    "shoulder_seat_fraction": {
+      "1.0": 0.43629777651538754,
+      "-1.0": 0.43629739803675816
+    },
+    "collision_samples": {
+      "arm_body": 0,
+      "arm_leg": 0
+    },
+    "min_foot_gap": 0.2264945736854236,
+    "registered_footprint_drift": 0.0081176521236497,
+    "torso_relative_fore_aft": {
+      "1.0": {
+        "hip": [
+          -0.04221894334848891,
+          -0.041268882878155055
+        ],
+        "knee": [
+          -0.2725509234055469,
+          0.33552493656242544
+        ],
+        "ankle": [
+          -0.6019364405745828,
+          0.2206212284021893
+        ],
+        "contact_at_strike": 0.08274172866361328,
+        "contact_at_midstance": -0.02947388453034315,
+        "contact_at_toe_off": -0.30180358278322034
+      },
+      "-1.0": {
+        "hip": [
+          -0.04221894334848891,
+          -0.041268882878155055
+        ],
+        "knee": [
+          -0.2725509234055469,
+          0.33552510834609167
+        ],
+        "ankle": [
+          -0.6019364405745828,
+          0.2206212284021893
+        ],
+        "contact_at_strike": 0.08274177160952984,
+        "contact_at_midstance": -0.02947385232090573,
+        "contact_at_toe_off": -0.3018035398373038
+      }
+    },
+    "knees": {
+      "1.0": {
+        "bend_deg": [
+          12.138479004257846,
+          87.60054338867435
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      },
+      "-1.0": {
+        "bend_deg": [
+          12.138479004257846,
+          87.60054338867435
+        ],
+        "limits": [
+          0,
+          150
+        ]
+      }
+    },
+    "flight_pelvis_gain": 0.03919405188846925,
+    "arms": {
+      "1.0": {
+        "wrist_ankle_correlation": -0.9668769986655052,
+        "wrist_travel": 1.2325202075513257,
+        "wrist_fore_aft": [
+          -0.5231054446170489,
+          0.7094147629342769
+        ],
+        "elbow_fore_aft": [
+          -0.6845146089572324,
+          0.5495160853693579
+        ],
+        "elbow_bend_deg": [
+          24.79934795171119,
+          35.99525743541269
+        ],
+        "limits": [
+          22,
+          36
+        ]
+      },
+      "-1.0": {
+        "wrist_ankle_correlation": -0.966876929959109,
+        "wrist_travel": 1.2325202075513257,
+        "wrist_fore_aft": [
+          -0.5231054446170489,
+          0.7094147629342769
+        ],
+        "elbow_fore_aft": [
+          -0.6845146089572324,
+          0.5495160853693579
+        ],
+        "elbow_bend_deg": [
+          24.79934795171119,
+          35.99525743541269
+        ],
+        "limits": [
+          22,
+          36
+        ]
+      }
+    },
+    "max_shared_gait_difference": 0.0
+  }
+]

@@ -1,6 +1,27 @@
 {
   "id": "nautilus_protective_hood",
   "purpose": "A muscular cover for a shell aperture. Pick it over carapace when a cover must change position relative to a shell rim. Deployment sets its pose.",
+  "spec_card": {
+    "reference_anatomy": "Nautilus living-chamber aperture and muscular hood.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "The retracted hood fills the aperture inside the shell lip. Deployment tips the free edge forward and exposes the lower opening."
+    },
+    "control_invariants": [
+      "At size-matched shell and hood origins, withdrawal covers the projected chamber mouth. Deployment exposes part of the mouth while retaining a shallow midline crease."
+    ],
+    "modeling_limits": "Shell contact and aperture coverage use a static shell. Emerged head-to-hood tissue continuity and living deformation remain unverified.",
+    "reference_views": "research/phase_e/views/22.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle_principal_span/major_principal_span",
+        "min": 0.45,
+        "max": 1.0,
+        "basis": "Functional design band. The muscular hood must span its broad shell aperture. It requires two substantial surface dimensions as it tips during emergence. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Two-lobed muscular cover above the nautilus aperture.",
   "search_terms": "muscular aperture hood",
@@ -29,9 +50,9 @@
       "min": 0.0,
       "max": 1.0,
       "default": 0.85,
-      "changes": "Changes the cover from tall and notched to flat and low.",
-      "at_min": "Tall, with a notch at the top: a two-lobed cover standing up.",
-      "at_max": "A flat, low oval lying close to the shell, nearly the same as the default."
+      "changes": "Rotates the hood out of the shell opening and flattens its central crease.",
+      "at_min": "The hood closes across the shell mouth.",
+      "at_max": "The free margin tips forward and the lower shell opening becomes visible."
     }
   },
   "closest": [
@@ -53,7 +74,6 @@
   },
   "source": "globberator/parts/regional/aquatic.py:78 (nautilus_protective_hood)",
   "limits": [
-    "In the default pose the render shows one flat oval with a central crease, not two clear lobes.",
-    "The two-lobed outline appears only at low deployment."
+    "Shell contact and aperture coverage use a static shell. Emerged head-to-hood tissue continuity and living deformation remain unverified."
   ]
 }

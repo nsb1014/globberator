@@ -1,6 +1,27 @@
 {
   "id": "hollow_quill_rattle",
   "purpose": "A tail patch of eight hollow quills with bell-shaped tips on separate stalks. Pick it over tail_tuft or urchin_radial_spines when the quills should be hollow, cup-ended and splay out on their own stalks.",
+  "spec_card": {
+    "reference_anatomy": "caudal/tail tip",
+    "measurement_basis": "The catalog identifies Crested porcupine (Hystrix cristata) as an anatomical exemplar.",
+    "rest_pose": {
+      "side": "Side and top show separate flared quills on a shared tail patch. The mesh profile in globberator/parts/regional/vertebrates.py turns inward at each lip and continues as a narrower inner wall, confirming recessed bell tips despite their poor visibility from these angles."
+    },
+    "control_invariants": [
+      "Render an end-on oblique close-up at default and maximum spread. Count visible cups and measure inner depth and rim diameter."
+    ],
+    "modeling_limits": "At spread minimum the quills are almost hidden against the body in the front view.",
+    "reference_views": "research/phase_e/views/16.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.025,
+        "max": 0.65,
+        "basis": "Functional design band. The porcupine rattles are elongate quills, while their side-by-side arrangement and divergent stalks occupy more space than a single quill. A species-specific interval for this ratio remains uncalibrated.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Tail patch with hollow quill bells on independent stalks.",
   "search_terms": "hollow quill rattle",
@@ -52,7 +73,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/vertebrates.py:1164 (hollow_quill_rattle)",
+  "source": "globberator/parts/regional/vertebrates.py:1173 (hollow_quill_rattle)",
   "limits": [
     "At spread minimum the quills are almost hidden against the body in the front view."
   ]

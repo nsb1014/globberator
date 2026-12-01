@@ -1,0 +1,2186 @@
+{
+  "ambulacral_tube_feet": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.439851
+    }
+  },
+  "anglerfish_esca_on_illicium": {
+    "width/length": {
+      "passed": true,
+      "value": 0.2229856
+    }
+  },
+  "annelid_terminal_holdfast_discs": {
+    "width/length": {
+      "passed": true,
+      "value": 1.1235954
+    }
+  },
+  "annular_suction_mouth": {
+    "width/height": {
+      "passed": true,
+      "value": 0.9433962
+    }
+  },
+  "antenna_segmented": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1597934
+    }
+  },
+  "antenniform_feeling_leg": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.0309504
+    }
+  },
+  "anuran_terminal_adhesive_pads": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3092487
+    }
+  },
+  "arm_grasping": {
+    "extended hand length/upper arm": {
+      "passed": true,
+      "value": 0.5913093
+    },
+    "extended palm breadth/hand length": {
+      "passed": true,
+      "value": 0.4499645
+    },
+    "span 2/span 1": {
+      "passed": true,
+      "value": 0.7887033
+    }
+  },
+  "arm_hydrostatic": {
+    "shaft taper degrees": {
+      "passed": true,
+      "value": 9.4243343
+    }
+  },
+  "asteroid_pedicellaria": {
+    "width/length": {
+      "passed": true,
+      "value": 0.9842119
+    }
+  },
+  "asymmetric_shell_holdfast": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2653734
+    }
+  },
+  "avian_swim_flipper": {
+    "blade thickness/chord": {
+      "passed": true,
+      "value": 0.189168
+    }
+  },
+  "barbed_caudal_sting": {
+    "width/length": {
+      "passed": true,
+      "value": 0.1547169
+    }
+  },
+  "bark_bracing_rectrix_pair": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.07243
+    }
+  },
+  "barrel_osculum_funnel": {
+    "width/length": {
+      "passed": true,
+      "value": 1.0779226
+    }
+  },
+  "basal_pedal_attachment_disc": {
+    "height/length": {
+      "passed": true,
+      "value": 0.4316645
+    }
+  },
+  "bat_flight_wing": {
+    "digit III/forearm": {
+      "passed": true,
+      "value": 2.1555189
+    },
+    "digit V/forearm": {
+      "passed": true,
+      "value": 1.6538137
+    }
+  },
+  "bat_hindfoot": {
+    "width/length": {
+      "passed": true,
+      "value": 0.7564122
+    }
+  },
+  "bat_noseleaf": {
+    "width/height": {
+      "passed": true,
+      "value": 0.7910156
+    }
+  },
+  "bat_tail_membrane": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.0640364
+    }
+  },
+  "beak_hooked": {
+    "width/length": {
+      "passed": true,
+      "value": 0.5505944
+    }
+  },
+  "bell_radial": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2581401
+    }
+  },
+  "bifid_proboscis_gutter": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1282051
+    }
+  },
+  "bilateral_mystacial_pads": {
+    "width/height": {
+      "passed": true,
+      "value": 1.734375
+    }
+  },
+  "bill_edge_filter": {
+    "width/length": {
+      "passed": true,
+      "value": 0.7387915
+    }
+  },
+  "bill_supported_hollow_casque": {
+    "width/length": {
+      "passed": true,
+      "value": 0.5134995
+    }
+  },
+  "bipectinate_sensory_antenna": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.2920303
+    }
+  },
+  "biramous_chaetal_parapodium": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.321213
+    }
+  },
+  "bovine_four_quarter_udder": {
+    "width/length": {
+      "passed": true,
+      "value": 0.7935782
+    }
+  },
+  "bulge": {
+    "height/length": {
+      "passed": true,
+      "value": 0.7608494
+    }
+  },
+  "burrowing_forefoot": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 5.0
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.5786828
+    }
+  },
+  "byssal_tether_fan": {
+    "largest plaque breadth/longest tether": {
+      "passed": true,
+      "value": 0.0827448
+    },
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2343355
+    },
+    "plaques per tether": {
+      "passed": true,
+      "value": 1.0
+    }
+  },
+  "carapace": {
+    "width/length": {
+      "passed": true,
+      "value": 1.4828051
+    }
+  },
+  "centipede_forcipules": {
+    "width/height": {
+      "passed": true,
+      "value": 3.6588802
+    }
+  },
+  "ceratal_field": {
+    "width/length": {
+      "passed": true,
+      "value": 0.5918367
+    }
+  },
+  "cervical_rib_hood": {
+    "height/length": {
+      "passed": true,
+      "value": 5.4572084
+    }
+  },
+  "chicken_paired_wattles": {
+    "width/height": {
+      "passed": true,
+      "value": 0.5361453
+    }
+  },
+  "chicken_single_comb": {
+    "width/length": {
+      "passed": true,
+      "value": 0.0953496
+    }
+  },
+  "chiton_pedal_sole": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1303875
+    }
+  },
+  "chiton_valved_dorsum": {
+    "width/length": {
+      "passed": true,
+      "value": 0.5321665
+    }
+  },
+  "claws": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2120191
+    },
+    "separate terminal nails": {
+      "passed": true,
+      "value": 4.0
+    }
+  },
+  "closing_ventral_brood_folds": {
+    "width/length": {
+      "passed": true,
+      "value": 0.2440476
+    }
+  },
+  "clubbed_halter_balance_organ": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1924763
+    }
+  },
+  "clustered_articulated_spinnerets": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.5688847
+    }
+  },
+  "coiling_siphoning_proboscis": {
+    "width/height": {
+      "passed": true,
+      "value": 0.1488686
+    }
+  },
+  "compound_ventral_suction_disc": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2971154
+    }
+  },
+  "contractile_defense_skirt": {
+    "height/length": {
+      "passed": true,
+      "value": 0.3815794
+    }
+  },
+  "covert_train_elevation": {
+    "width/height": {
+      "passed": true,
+      "value": 1.6853703
+    }
+  },
+  "crest_dorsal": {
+    "width/length": {
+      "passed": true,
+      "value": 0.0485548
+    }
+  },
+  "crinoid_pinnulate_arm": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2014603
+    }
+  },
+  "crossed_bill_tips": {
+    "lower_bill_length/upper_bill_length": {
+      "passed": true,
+      "value": 0.9463316
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.515349
+    }
+  },
+  "crustacean_swimmerets": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.8776552
+    }
+  },
+  "crustacean_tail_fan": {
+    "height/length": {
+      "passed": true,
+      "value": 0.231159
+    }
+  },
+  "ctenophore_comb_tracks": {
+    "width/length": {
+      "passed": true,
+      "value": 1.3547607
+    }
+  },
+  "ctenophore_oral_lobes": {
+    "width/height": {
+      "passed": true,
+      "value": 0.4353988
+    }
+  },
+  "cubomedusan_tentacle_pedalium": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2326184
+    }
+  },
+  "dendritic_oral_collecting_tentacle": {
+    "width/height": {
+      "passed": true,
+      "value": 0.6947285
+    }
+  },
+  "deployable_feather_crown": {
+    "width/height": {
+      "passed": true,
+      "value": 0.479444
+    }
+  },
+  "deployable_ray_fan_wing": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.029697
+    }
+  },
+  "deployable_water_carrying_feather": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2053833
+    }
+  },
+  "detached_pectoral_walking_rays": {
+    "thickest walking ray/reach": {
+      "passed": true,
+      "value": 0.0697737
+    },
+    "walking ray count": {
+      "passed": true,
+      "value": 3.0
+    }
+  },
+  "dewlap": {
+    "width/height": {
+      "passed": true,
+      "value": 0.2216073
+    }
+  },
+  "distal_bill_flexure": {
+    "width/length": {
+      "passed": true,
+      "value": 0.1171069
+    }
+  },
+  "distal_tentacle_club": {
+    "width/length": {
+      "passed": true,
+      "value": 0.1031229
+    }
+  },
+  "dolphin_dorsal": {
+    "width/height": {
+      "passed": true,
+      "value": 0.192458
+    }
+  },
+  "dolphin_gape": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1478757
+    }
+  },
+  "dorsal_brood_cell_patch": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2030369
+    }
+  },
+  "dragon_cheek_frill": {
+    "height/length": {
+      "passed": true,
+      "value": 6.2670142
+    }
+  },
+  "ear_pinna": {
+    "width/height": {
+      "passed": true,
+      "value": 0.6845319
+    }
+  },
+  "echinoid_oral_teeth": {
+    "largest_pitch/turn": {
+      "passed": true,
+      "value": 0.2
+    },
+    "radial_element_count": {
+      "passed": true,
+      "value": 5.0
+    },
+    "smallest_pitch/turn": {
+      "passed": true,
+      "value": 0.2
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.9602156
+    }
+  },
+  "elongate_lagomorph_hindfoot": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3148456
+    }
+  },
+  "elytron": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1794464
+    }
+  },
+  "erectile_nectar_brush_tongue": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3431152
+    }
+  },
+  "eversible_forked_osmeterium": {
+    "width/height": {
+      "passed": true,
+      "value": 0.6242216
+    }
+  },
+  "eversible_palpal_adhesive_pad": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3203199
+    }
+  },
+  "eversible_scalid_introvert": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.5836596
+    }
+  },
+  "eversible_ventral_tube_pair": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1727611
+    }
+  },
+  "everting_jaw_crown": {
+    "largest_pitch/turn": {
+      "passed": true,
+      "value": 0.2739137
+    },
+    "radial_element_count": {
+      "passed": true,
+      "value": 4.0
+    },
+    "smallest_pitch/turn": {
+      "passed": true,
+      "value": 0.2260863
+    },
+    "width/height": {
+      "passed": true,
+      "value": 1.1614165
+    }
+  },
+  "expandable_burrowing_foot_wedge": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1599144
+    }
+  },
+  "expandable_trunk_envelope": {
+    "height/length": {
+      "passed": true,
+      "value": 0.471127
+    }
+  },
+  "external_egg_suspension_stalks": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.6725693
+    }
+  },
+  "externally_opening_cheek_pouch": {
+    "width/height": {
+      "passed": true,
+      "value": 1.6166294
+    }
+  },
+  "eye_camera": {
+    "width/height": {
+      "passed": true,
+      "value": 1.1540114
+    }
+  },
+  "eye_compound": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.7513854
+    }
+  },
+  "eye_simple": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.5485228
+    }
+  },
+  "eye_stalked": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.3444117
+    }
+  },
+  "fin_median": {
+    "width/height": {
+      "passed": true,
+      "value": 0.1730113
+    }
+  },
+  "fin_paired": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.125556
+    }
+  },
+  "five_row_bossed_scutes": {
+    "width/length": {
+      "passed": true,
+      "value": 0.9900709
+    }
+  },
+  "flank_spike_fringe": {
+    "width/length": {
+      "passed": true,
+      "value": 0.1427379
+    }
+  },
+  "flattened_leaf_tail": {
+    "height/length": {
+      "passed": true,
+      "value": 0.0871876
+    }
+  },
+  "flukes_cetacean": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.0849249
+    }
+  },
+  "folded_anterior_pseudotentacles": {
+    "width/height": {
+      "passed": true,
+      "value": 3.1050172
+    }
+  },
+  "folding_fringe_swimming_oar": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.0828585
+    }
+  },
+  "folding_peduncular_scalpel": {
+    "width/length": {
+      "passed": true,
+      "value": 0.48081
+    }
+  },
+  "folding_pleonal_apron": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1706082
+    }
+  },
+  "folding_rostral_sheath": {
+    "width/length": {
+      "passed": true,
+      "value": 0.130386
+    }
+  },
+  "foot_anuran": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1047275
+    }
+  },
+  "foot_avian": {
+    "width/length": {
+      "passed": true,
+      "value": 0.6629067
+    }
+  },
+  "foot_carried_shell_operculum": {
+    "width/length": {
+      "passed": true,
+      "value": 0.8096129
+    }
+  },
+  "foot_grasping": {
+    "width/length": {
+      "passed": true,
+      "value": 0.6879587
+    }
+  },
+  "foot_hoof": {
+    "width/length": {
+      "passed": true,
+      "value": 0.9868915
+    }
+  },
+  "foot_plantigrade": {
+    "forefoot breadth/foot length": {
+      "passed": true,
+      "value": 0.3848732
+    }
+  },
+  "foot_sprawling": {
+    "width/length": {
+      "passed": true,
+      "value": 0.9852237
+    }
+  },
+  "foot_webbed_long": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2265246
+    }
+  },
+  "fossorial_tibial_shovel": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2451786
+    }
+  },
+  "free_climbing_wing_digits": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2122586
+    },
+    "separate terminal nails": {
+      "passed": true,
+      "value": 2.0
+    }
+  },
+  "frill": {
+    "height/length": {
+      "passed": true,
+      "value": 2.2025015
+    }
+  },
+  "fused_double_siphon": {
+    "width/length": {
+      "passed": true,
+      "value": 0.2614258
+    }
+  },
+  "fused_polygonal_trunk_armor": {
+    "width/length": {
+      "passed": true,
+      "value": 0.6336529
+    }
+  },
+  "gape_interlocking_mandibular_tusks": {
+    "width/height": {
+      "passed": true,
+      "value": 1.0100466
+    }
+  },
+  "gill_slits": {
+    "midheight_slit_count": {
+      "passed": true,
+      "value": 5.0
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.3196234
+    }
+  },
+  "goby_pelvic_disc": {
+    "height/length": {
+      "passed": true,
+      "value": 0.4022176
+    },
+    "recess depth/disc diameter": {
+      "passed": true,
+      "value": 0.2012283
+    }
+  },
+  "ground_braced_tail": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.1994211
+    }
+  },
+  "ground_contact_pectoral_crutch": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2251601
+    }
+  },
+  "gular_palatal_seal": {
+    "width/length": {
+      "passed": true,
+      "value": 3.8977741
+    }
+  },
+  "hand_basic": {
+    "extended palm breadth/hand length": {
+      "passed": true,
+      "value": 0.4499645
+    }
+  },
+  "hand_pincer": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3627675
+    }
+  },
+  "head_bovine": {
+    "temple_width/poll_to_muzzle": {
+      "passed": true,
+      "value": 0.4508645
+    }
+  },
+  "hindfoot_excavation_spade": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3433539
+    }
+  },
+  "hinged_bivalve_valves": {
+    "height/length": {
+      "passed": true,
+      "value": 0.4565002
+    }
+  },
+  "hinged_book_gill_stack": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.539263
+    }
+  },
+  "hinged_gill_cover": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1614479
+    }
+  },
+  "hinged_plastral_lobe": {
+    "height/length": {
+      "passed": true,
+      "value": 0.260919
+    }
+  },
+  "hollow_quill_rattle": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.4460055
+    }
+  },
+  "hoof_frog_heel_assembly": {
+    "width/length": {
+      "passed": true,
+      "value": 0.8103486
+    }
+  },
+  "hooked_soft_abdominal_proleg": {
+    "longest crochet/proleg width": {
+      "passed": true,
+      "value": 0.1109063
+    }
+  },
+  "horn_antler": {
+    "width/height": {
+      "passed": true,
+      "value": 0.4067704
+    }
+  },
+  "horn_curl": {
+    "height/length": {
+      "passed": true,
+      "value": 0.7933875
+    }
+  },
+  "horn_sweep": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.3117598
+    }
+  },
+  "horn_tusk": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.2310202
+    }
+  },
+  "horseshoe_crab_telson_spike": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.1060427
+    }
+  },
+  "imbricated_scale_armor": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2377942
+    }
+  },
+  "immersed_lower_bill_blade": {
+    "lower_bill_length/upper_bill_length": {
+      "passed": true,
+      "value": 1.2542541
+    }
+  },
+  "individually_lobate_swim_toes": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2737046
+    }
+  },
+  "interdigitating_sieve_teeth": {
+    "width/length": {
+      "passed": true,
+      "value": 0.1905603
+    }
+  },
+  "interlocking_caudal_rattle": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3190933
+    }
+  },
+  "interlocking_dorsal_spines": {
+    "width/height": {
+      "passed": true,
+      "value": 0.5607239
+    }
+  },
+  "interlocking_feather_vane_patch": {
+    "height/length": {
+      "passed": true,
+      "value": 0.0639513
+    }
+  },
+  "intracranial_jaw_hinge": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3923617
+    }
+  },
+  "inward_claw_bearing_forefoot": {
+    "width/length": {
+      "passed": true,
+      "value": 0.933619
+    }
+  },
+  "jaws_toothed": {
+    "width/length": {
+      "passed": true,
+      "value": 0.6468897
+    }
+  },
+  "joined_terminal_median_fin_rim": {
+    "distal blade thickness/depth": {
+      "passed": true,
+      "value": 0.3749515
+    }
+  },
+  "kneecap": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.9105689
+    }
+  },
+  "lamellar_climbing_digit": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3229373
+    }
+  },
+  "latched_ventral_springfork": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3233539
+    }
+  },
+  "lateral_abdominal_display_flaps": {
+    "width/height": {
+      "passed": true,
+      "value": 1.5760259
+    }
+  },
+  "lateral_headfoil_sensor_seats": {
+    "width/length": {
+      "passed": true,
+      "value": 2.5082543
+    }
+  },
+  "leading_edge_alula_hinge": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1448017
+    }
+  },
+  "leg_arthropod": {
+    "span 1/span 2": {
+      "passed": true,
+      "value": 0.1168119
+    },
+    "span 3/span 2": {
+      "passed": true,
+      "value": 0.9728606
+    }
+  },
+  "leg_bird": {
+    "span 2/span 1": {
+      "passed": true,
+      "value": 1.5036185
+    },
+    "span 3/span 2": {
+      "passed": true,
+      "value": 0.543673
+    }
+  },
+  "leg_digitigrade": {
+    "span 2/span 1": {
+      "passed": true,
+      "value": 0.9445081
+    }
+  },
+  "leg_jumping": {
+    "span 2/span 1": {
+      "passed": true,
+      "value": 1.1472337
+    },
+    "span 3/span 1": {
+      "passed": true,
+      "value": 0.5736693
+    }
+  },
+  "leg_plantigrade": {
+    "ankle equivalent radius/leg length": {
+      "passed": true,
+      "value": 0.0458555
+    },
+    "calf equivalent radius/leg length": {
+      "passed": true,
+      "value": 0.0767567
+    },
+    "forefoot breadth/foot length": {
+      "passed": true,
+      "value": 0.3846266
+    },
+    "mounted foot length/leg length": {
+      "passed": true,
+      "value": 0.338631
+    },
+    "span 2/span 1": {
+      "passed": true,
+      "value": 1.0411764
+    },
+    "thigh equivalent radius/leg length": {
+      "passed": true,
+      "value": 0.1183922
+    }
+  },
+  "leg_sprawling": {
+    "span 2/span 1": {
+      "passed": true,
+      "value": 0.9536092
+    }
+  },
+  "limb_girdle_skin_fold": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1757214
+    }
+  },
+  "lobed_fin_with_distal_ray_fan": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1366068
+    }
+  },
+  "mandibles": {
+    "width/length": {
+      "passed": true,
+      "value": 0.5810992
+    }
+  },
+  "mane": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.8611205
+    }
+  },
+  "mantle_ribbon_fin": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1253673
+    }
+  },
+  "modified_anal_ray_gonopodium": {
+    "width/length": {
+      "passed": true,
+      "value": 0.0662272
+    }
+  },
+  "monotreme_bill": {
+    "height/length": {
+      "passed": true,
+      "value": 0.3439464
+    }
+  },
+  "mouth_palps": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3964383
+    }
+  },
+  "mouth_trunk": {
+    "width/length": {
+      "passed": true,
+      "value": 0.2598075
+    }
+  },
+  "mouth_wide": {
+    "width/height": {
+      "passed": true,
+      "value": 2.6727733
+    }
+  },
+  "multianchor_glide_membrane": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1019722
+    }
+  },
+  "multicirral_filter_fan": {
+    "width/height": {
+      "passed": true,
+      "value": 0.9873728
+    }
+  },
+  "mussel_mantle_lure": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.2622363
+    }
+  },
+  "muzzle": {
+    "width/height": {
+      "passed": true,
+      "value": 0.9603054
+    }
+  },
+  "nail_rim_cushion_foot": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 3.0
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.9139352
+    }
+  },
+  "nasal_tactile_rosette": {
+    "shortest_ray/longest_ray": {
+      "passed": true,
+      "value": 0.4074667
+    },
+    "width/height": {
+      "passed": true,
+      "value": 1.6840607
+    }
+  },
+  "nautilus_coiled_shell": {
+    "aperture_width/coil_diameter": {
+      "passed": true,
+      "value": 0.5335326
+    }
+  },
+  "nautilus_digital_tentacles": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.6296918
+    }
+  },
+  "nautilus_protective_hood": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.8370722
+    }
+  },
+  "nested_antennal_shovels": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.2333739
+    }
+  },
+  "nose_pad": {
+    "width/height": {
+      "passed": true,
+      "value": 1.5138648
+    }
+  },
+  "nostril_slit": {
+    "width/height": {
+      "passed": true,
+      "value": 2.4603418
+    }
+  },
+  "odonate_prehensile_labium": {
+    "height/length": {
+      "passed": true,
+      "value": 0.3629837
+    }
+  },
+  "offset_two_toe_running_foot": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3878378
+    }
+  },
+  "open_ended_tusk_shell": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1556411
+    }
+  },
+  "ophiuroid_jointed_arm": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.2240265
+    }
+  },
+  "opposed_spined_foreleg": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2037126
+    }
+  },
+  "opposed_terminal_forceps": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1700768
+    }
+  },
+  "opposed_toe_bundles": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 5.0
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.9052212
+    }
+  },
+  "oral_arms": {
+    "largest_pitch/turn": {
+      "passed": true,
+      "value": 0.2627805
+    },
+    "radial_element_count": {
+      "passed": true,
+      "value": 4.0
+    },
+    "smallest_pitch/turn": {
+      "passed": true,
+      "value": 0.2438751
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.9955549
+    }
+  },
+  "oral_jet_nozzle": {
+    "width/length": {
+      "passed": true,
+      "value": 0.5590074
+    }
+  },
+  "overhanging_pronotal_crown": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.582427
+    }
+  },
+  "overlapping_acoustic_tegmina": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1429274
+    }
+  },
+  "paired_antennal_breathing_tube": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1332852
+    }
+  },
+  "paired_branchial_plumes": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.8240831
+    }
+  },
+  "paired_caudal_peduncle_keels": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1576517
+    }
+  },
+  "paired_cervical_display_sacs": {
+    "width/height": {
+      "passed": true,
+      "value": 1.7388547
+    }
+  },
+  "paired_dorsal_nasal_tubes": {
+    "width/length": {
+      "passed": true,
+      "value": 0.5142325
+    }
+  },
+  "paired_labellar_sponge": {
+    "width/height": {
+      "passed": true,
+      "value": 1.545683
+    }
+  },
+  "paired_mobile_mandibular_rami": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1809163
+    }
+  },
+  "paired_nectar_trapping_tongue": {
+    "height/length": {
+      "passed": true,
+      "value": 0.0886736
+    }
+  },
+  "paired_shaft_contour_feather": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1211863
+    }
+  },
+  "paired_shell_aperture_valves": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2781748
+    }
+  },
+  "paired_to_single_caudal_scute_crest": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3750243
+    }
+  },
+  "partially_fused_perching_foot": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 4.0
+    },
+    "terminal fore-aft spread/foot length": {
+      "passed": true,
+      "value": 0.8969429
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.410159
+    }
+  },
+  "passive_lateral_glide_fringe": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.0664804
+    }
+  },
+  "paw_digitigrade": {
+    "pad height spread/paw length": {
+      "passed": true,
+      "value": 0.0003784
+    }
+  },
+  "paw_padded": {
+    "pad height spread/paw length": {
+      "passed": true,
+      "value": 0.0001131
+    }
+  },
+  "pectines": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1987019
+    }
+  },
+  "pedal_swimming_wings": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1508211
+    }
+  },
+  "pedicled_ribbed_denticle_field": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1530262
+    }
+  },
+  "pelican_expandable_buccal_pouch": {
+    "width/length": {
+      "passed": true,
+      "value": 0.4077232
+    }
+  },
+  "pelvic_shield_spine_pair": {
+    "width/length": {
+      "passed": true,
+      "value": 0.6593304
+    }
+  },
+  "pendulous_folded_pinna": {
+    "width/height": {
+      "passed": true,
+      "value": 0.3781575
+    }
+  },
+  "pendulous_nasal_vestibule": {
+    "width/height": {
+      "passed": true,
+      "value": 0.8150665
+    }
+  },
+  "perforated_shell_vent_row": {
+    "width/length": {
+      "passed": true,
+      "value": 0.2686567
+    }
+  },
+  "perianal_tooth_ring": {
+    "width/height": {
+      "passed": true,
+      "value": 1.0963685
+    }
+  },
+  "petalled_pusher_foot": {
+    "least pusher petal breadth/thickness": {
+      "passed": true,
+      "value": 1.723544
+    }
+  },
+  "pincer_crescent": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3147863
+    }
+  },
+  "pincer_limb": {
+    "dactylus/palm": {
+      "passed": true,
+      "value": 1.2368333
+    }
+  },
+  "pinnate_polyp_bearing_leaf": {
+    "width/height": {
+      "passed": true,
+      "value": 3.1489866
+    }
+  },
+  "plate": {
+    "width/height": {
+      "passed": true,
+      "value": 0.2879661
+    }
+  },
+  "posterior_burrow_plug": {
+    "width/height": {
+      "passed": true,
+      "value": 1.1456822
+    }
+  },
+  "postincisor_oral_seal": {
+    "width/length": {
+      "passed": true,
+      "value": 1.2786055
+    }
+  },
+  "pressure_erectile_dermal_spine_field": {
+    "height/length": {
+      "passed": true,
+      "value": 0.3116812
+    }
+  },
+  "projectile_tongue_skeleton": {
+    "width/length": {
+      "passed": true,
+      "value": 0.1590078
+    }
+  },
+  "racked_baleen_plates": {
+    "width/length": {
+      "passed": true,
+      "value": 0.548202
+    }
+  },
+  "radial_acoustic_face_disc": {
+    "height/length": {
+      "passed": true,
+      "value": 3.6524846
+    }
+  },
+  "radial_crushing_tooth_plates": {
+    "width/length": {
+      "passed": true,
+      "value": 1.1731188
+    }
+  },
+  "radially_folding_hindwing": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.0534907
+    }
+  },
+  "raised_trunk_annuli": {
+    "width/length": {
+      "passed": true,
+      "value": 0.2185577
+    }
+  },
+  "ray_cephalic_lobes": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3348541
+    }
+  },
+  "ray_continuous_pectoral_disc": {
+    "width/length": {
+      "passed": true,
+      "value": 2.0146679
+    }
+  },
+  "ray_fan_with_ventral_sword": {
+    "width/length": {
+      "passed": true,
+      "value": 0.0280893
+    }
+  },
+  "recursive_basket_arm_fork": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1438135
+    }
+  },
+  "reptile_rib_patagium": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.0806803
+    }
+  },
+  "retractile_chemosensory_tentacle": {
+    "width/length": {
+      "passed": true,
+      "value": 0.6649749
+    }
+  },
+  "retractile_circumanal_gill_wreath": {
+    "width/length": {
+      "passed": true,
+      "value": 0.9940872
+    }
+  },
+  "retractile_lamellate_rhinophore": {
+    "width/height": {
+      "passed": true,
+      "value": 0.4944444
+    }
+  },
+  "rhinoceros_beetle_opposed_horns": {
+    "width/length": {
+      "passed": true,
+      "value": 0.2147387
+    }
+  },
+  "rigid_eyestalk_antenna_crown": {
+    "width/height": {
+      "passed": true,
+      "value": 2.778485
+    }
+  },
+  "rolling_overlap_tergite_row": {
+    "height/length": {
+      "passed": true,
+      "value": 0.7947727
+    }
+  },
+  "rolling_trunk_band_armor": {
+    "height/length": {
+      "passed": true,
+      "value": 0.3552764
+    }
+  },
+  "rotating_hindflipper_foot": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1638766
+    }
+  },
+  "rotating_ocular_turret": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.96397
+    }
+  },
+  "sabellid_radiolar_crown": {
+    "long_lobe_turns": {
+      "passed": true,
+      "value": 1.29
+    },
+    "short_lobe_turns": {
+      "passed": true,
+      "value": 0.455
+    }
+  },
+  "salamander_axial_fin": {
+    "width/height": {
+      "passed": true,
+      "value": 0.4974904
+    }
+  },
+  "sand_fringe_digit": {
+    "width/length": {
+      "passed": true,
+      "value": 0.1914137
+    }
+  },
+  "sawfish_toothed_rostrum": {
+    "basal_blade_width/exposed_rostrum_length": {
+      "passed": true,
+      "value": 0.1421489
+    }
+  },
+  "sea_spider_ovigers": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1115867
+    }
+  },
+  "sea_star_rayed_core": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1230061
+    }
+  },
+  "seahorse_coronet": {
+    "exposed_height/head_length": {
+      "passed": true,
+      "value": 0.1737353
+    },
+    "roof_seat_chord/head_length": {
+      "passed": true,
+      "value": 0.2166511
+    }
+  },
+  "seahorse_grasping_tail": {
+    "armor crest count": {
+      "passed": true,
+      "value": 32.0
+    },
+    "midtail depth/breadth": {
+      "passed": true,
+      "value": 0.8847263
+    }
+  },
+  "seahorse_suction_snout": {
+    "width/height": {
+      "passed": true,
+      "value": 1.0017947
+    }
+  },
+  "sediment_lunule_test_sector": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1312304
+    }
+  },
+  "segmented_caudad_clasper": {
+    "width/length": {
+      "passed": true,
+      "value": 0.3758374
+    }
+  },
+  "segmented_grasping_cirrus": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1008124
+    }
+  },
+  "segmented_spinelet_dorsal": {
+    "separate fin elements": {
+      "passed": true,
+      "value": 3.0
+    },
+    "width/height": {
+      "passed": true,
+      "value": 0.1495487
+    }
+  },
+  "septate_coral_polyp_cup": {
+    "width/height": {
+      "passed": true,
+      "value": 1.6793324
+    }
+  },
+  "serial_caudal_finlets": {
+    "separate fin elements": {
+      "passed": true,
+      "value": 16.0
+    },
+    "shortest/tallest fin element": {
+      "passed": true,
+      "value": 0.4249999
+    },
+    "width/height": {
+      "passed": true,
+      "value": 0.0478964
+    }
+  },
+  "serrated_primary_leading_edge": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1872978
+    }
+  },
+  "setal_antennal_capture_scoop": {
+    "width/height": {
+      "passed": true,
+      "value": 0.1882559
+    }
+  },
+  "shared_colonial_cloacal_rim": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1964541
+    }
+  },
+  "sheathed_tentacle_with_tentilla": {
+    "width/length": {
+      "passed": true,
+      "value": 0.379456
+    }
+  },
+  "shell": {
+    "height/length": {
+      "passed": true,
+      "value": 0.493544
+    }
+  },
+  "shell_seated_foreflipper": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1902561
+    }
+  },
+  "siphon": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.5430942
+    }
+  },
+  "sliding_sabre_ovipositor": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.1835954
+    }
+  },
+  "solid_axial_swim_paddle": {
+    "distal blade thickness/depth": {
+      "passed": true,
+      "value": 0.351883
+    }
+  },
+  "spiny_tail_whorls": {
+    "width/length": {
+      "passed": true,
+      "value": 0.4241461
+    }
+  },
+  "splayed_two_toe_sole": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 2.0
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.7095258
+    }
+  },
+  "split_axis_bark_grip_foot": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 4.0
+    },
+    "terminal fore-aft spread/foot length": {
+      "passed": true,
+      "value": 0.8617497
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.7655154
+    }
+  },
+  "split_waterline_compound_eye": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.8911976
+    }
+  },
+  "square_stop_canine_muzzle": {
+    "width/height": {
+      "passed": true,
+      "value": 0.9013287
+    }
+  },
+  "staggered_ascidian_siphon_pair": {
+    "height/length": {
+      "passed": true,
+      "value": 0.4929871
+    }
+  },
+  "stalked_camouflage_blades": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.679708
+    }
+  },
+  "stalked_dorsal_elytral_scale": {
+    "height/length": {
+      "passed": true,
+      "value": 0.3896274
+    }
+  },
+  "stalked_jet_nectophore": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.6746822
+    }
+  },
+  "stalked_tube_operculum": {
+    "width/height": {
+      "passed": true,
+      "value": 0.5202708
+    }
+  },
+  "stiff_to_membranous_forewing": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.066028
+    }
+  },
+  "stinger": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.4214301
+    }
+  },
+  "stomatopod_hammer_limb": {
+    "width/height": {
+      "passed": true,
+      "value": 0.4013147
+    }
+  },
+  "stridulating_wing_feather_pair": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.0997564
+    }
+  },
+  "subchelate_palm_fold": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.4733964
+    }
+  },
+  "subumbrella_velarial_shelf": {
+    "clear aperture/bell width": {
+      "passed": true,
+      "value": 0.489527
+    },
+    "height/length": {
+      "passed": true,
+      "value": 0.1552778
+    }
+  },
+  "suckers": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.1983137
+    }
+  },
+  "suction_disc_tarsal_palette": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2168535
+    }
+  },
+  "suid_rostral_disc": {
+    "width/height": {
+      "passed": true,
+      "value": 1.6613461
+    }
+  },
+  "supraorbital_ridge": {
+    "width/height": {
+      "passed": true,
+      "value": 3.6587219
+    }
+  },
+  "surface_float_sail": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2701155
+    }
+  },
+  "suspended_thermal_pit": {
+    "width/height": {
+      "passed": true,
+      "value": 1.5345169
+    }
+  },
+  "suspensory_hook_manus": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3701628
+    },
+    "separate terminal nails": {
+      "passed": true,
+      "value": 3.0
+    }
+  },
+  "swallowing_orbit_plunger": {
+    "width/height": {
+      "passed": true,
+      "value": 1.1543645
+    }
+  },
+  "syndactyl_grooming_toes": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 2.0
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.1939072
+    }
+  },
+  "tadpole_scraping_oral_disc": {
+    "width/height": {
+      "passed": true,
+      "value": 1.5632755
+    }
+  },
+  "tail_club": {
+    "width/height": {
+      "passed": true,
+      "value": 2.0032494
+    }
+  },
+  "tail_feather_fan": {
+    "height/length": {
+      "passed": true,
+      "value": 0.0908679
+    }
+  },
+  "tail_fin_heterocercal": {
+    "width/height": {
+      "passed": true,
+      "value": 0.1280117
+    }
+  },
+  "tail_flexible": {
+    "middle/greatest span": {
+      "passed": true,
+      "value": 0.2697705
+    },
+    "mounted tail/head-body length": {
+      "passed": true,
+      "value": 0.6418602
+    }
+  },
+  "tail_segmented": {
+    "first article/chain": {
+      "passed": true,
+      "value": 0.1297935
+    },
+    "last article/chain": {
+      "passed": true,
+      "value": 0.3333333
+    }
+  },
+  "tail_tuft": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.7820227
+    }
+  },
+  "talons": {
+    "separate terminal nails": {
+      "passed": true,
+      "value": 4.0
+    },
+    "terminal fore-aft spread/foot length": {
+      "passed": true,
+      "value": 0.7815026
+    },
+    "width/length": {
+      "passed": true,
+      "value": 0.5211613
+    }
+  },
+  "tarsal_hook": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.3813595
+    }
+  },
+  "tarsal_spur_socket": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.248379
+    }
+  },
+  "tentacle_fringe": {
+    "exposed_strand_count": {
+      "passed": true,
+      "value": 80.0
+    },
+    "strand_root_radius/free_length": {
+      "passed": true,
+      "value": 0.0213766
+    },
+    "width/length": {
+      "passed": true,
+      "value": 1.0056389
+    }
+  },
+  "terminal_clavus": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1298069
+    }
+  },
+  "tibial_basket_pollen_press": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.2667713
+    }
+  },
+  "toad_stellate_digit_organs": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.9016302
+    }
+  },
+  "tongue": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2626031
+    }
+  },
+  "totipalmate_hallux_swim_web": {
+    "height/length": {
+      "passed": true,
+      "value": 0.3478414
+    },
+    "separate terminal nails": {
+      "passed": true,
+      "value": 4.0
+    }
+  },
+  "traveling_wave_anal_ribbon": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1478075
+    }
+  },
+  "tympanum": {
+    "width/height": {
+      "passed": true,
+      "value": 1.0492575
+    }
+  },
+  "unicorn_spiral_horn": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.253048
+    }
+  },
+  "urchin_radial_spines": {
+    "width/length": {
+      "passed": true,
+      "value": 0.9937869
+    }
+  },
+  "urchin_test": {
+    "height/length": {
+      "passed": true,
+      "value": 0.5284101
+    }
+  },
+  "valve_foramen_pedicle": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.6529098
+    }
+  },
+  "valved_dorsal_spiracle": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.6463231
+    }
+  },
+  "vascular_flank_filaments": {
+    "height/length": {
+      "passed": true,
+      "value": 0.1966425
+    }
+  },
+  "ventral_brooding_drape": {
+    "width/length": {
+      "passed": true,
+      "value": 1.6566438
+    }
+  },
+  "ventral_pouch_opening": {
+    "height/length": {
+      "passed": true,
+      "value": 0.2961712
+    }
+  },
+  "ventral_protrusible_suction_mouth": {
+    "width/length": {
+      "passed": true,
+      "value": 1.6000451
+    }
+  },
+  "ventral_tail_contact_strip": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1404735
+    }
+  },
+  "ventral_traction_scute_row": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.1088478
+    }
+  },
+  "vertical_fang_chelicera": {
+    "width/height": {
+      "passed": true,
+      "value": 0.6118098
+    }
+  },
+  "vocal_sac": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.7244249
+    }
+  },
+  "waterline_split_eye": {
+    "middle_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.9439713
+    }
+  },
+  "web_interbrachial": {
+    "width/length": {
+      "passed": true,
+      "value": 0.9999839
+    }
+  },
+  "whiskers": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1940729
+    }
+  },
+  "wing_bat": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.0878789
+    }
+  },
+  "wing_feathered": {
+    "span 2/span 1": {
+      "passed": true,
+      "value": 1.2037294
+    },
+    "span 3/span 2": {
+      "passed": true,
+      "value": 0.6150443
+    }
+  },
+  "wing_membrane_insect": {
+    "least/greatest span": {
+      "passed": true,
+      "value": 0.033095
+    }
+  },
+  "wyvern_tail_spade": {
+    "minor_principal_span/major_principal_span": {
+      "passed": true,
+      "value": 0.1550689
+    }
+  },
+  "zooid_lophophore_crown": {
+    "width/length": {
+      "passed": true,
+      "value": 1.0001672
+    }
+  }
+}

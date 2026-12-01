@@ -1,6 +1,28 @@
 {
   "id": "basal_pedal_attachment_disc",
   "purpose": "A broad, uneven flange that runs continuously under the base of a short, thick column, as on a sea anemone. Pick it when the whole base is one flange, not separate suckers or discs.",
+  "spec_card": {
+    "reference_anatomy": "Sea-anemone-like broad uneven pedal flange continuous under a short thick column; whole base conforms to substrate.",
+    "measurement_basis": "The catalog names Frilled anemone (Metridium senile) as a reference exemplar. Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Short column widens into a low flange with clearly broader footprint.",
+      "side": "Low continuous flange; slight asymmetric edge lift/unevenness visible.",
+      "top": "Irregular rounded flange surrounds centered column."
+    },
+    "control_invariants": [
+      "Place on a mildly uneven plane with offset=0 and peel default/max; verify flange perimeter contacts while column remains centered."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/02.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.02,
+        "max": 0.65,
+        "basis": "Functional design band for Frilled anemone (Metridium senile). A horizontal seat or radial contact field has substantially less vertical relief than fore-aft diameter. Allow the raised central mass and the thickness of the surrounding rim."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "A sea anemone's uneven broad pedal flange continuous with the base of its column.",
   "search_terms": "wide low soft flange continuous with a column base",

@@ -1,6 +1,45 @@
 {
   "id": "pincer_limb",
   "purpose": "A full jointed arm that ends in a claw with a fixed finger and a hinged finger. Use it for a whole claw-bearing arm; the arm has a shoulder, a wrist and a pincer joint.",
+  "spec_card": {
+    "reference_anatomy": "A crab cheliped with proximal arm segments, a carpus, and a chela with opposing fixed and movable fingers.",
+    "reference_sources": [
+      {
+        "title": "Anatomy of the post-larval blue crab",
+        "url": "https://repository.library.noaa.gov/view/noaa/46687/noaa_46687_DS1.pdf#page=86"
+      },
+      {
+        "title": "First record of Austruca albimana and Tirmilyra concinnus from India",
+        "url": "https://doi.org/10.1007/s44289-024-00013-w"
+      }
+    ],
+    "measurement_basis": "Austruca albimana provides a large-chela finger-to-palm reference. Measure in the oblique grasp plane. Bulk and left–right asymmetry change section breadth while the moving and fixed finger continue to meet around the same hinge.",
+    "rest_pose": {
+      "front": "The arm leaves its lateral host with distinct cuticular sections.",
+      "side": "The carpus separates the proximal arm from the widening chela.",
+      "top": "The opposing fingers and their junction read clearly, including from a slightly open reference pose."
+    },
+    "control_invariants": [
+      "Claw bulk and asymmetry preserve the opening plane and the carpus seat. Each claw retains a fixed and a movable finger."
+    ],
+    "proportions": [
+      {
+        "measure": "Dactylus over palm length",
+        "landmarks": "Moving pivot to terminal dactyl tip divided by carpus-to-pivot distance.",
+        "target": 1.35,
+        "tolerance": 0.15
+      }
+    ],
+    "reference_views": "research/phase_e/views/27.jpg",
+    "default_proportions": [
+      {
+        "metric": "dactylus/palm",
+        "min": 1.2,
+        "max": 1.5,
+        "basis": "First record of Austruca albimana and Tirmilyra concinnus from India. Greatest distance to moving finger skin from the jaw pivot, divided by carpus-to-pivot distance."
+      }
+    ]
+  },
   "category": "manipulation",
   "summary": "Jointed arm ending in a chela: a fixed finger and a hinged finger.",
   "search_terms": "pincer limb",
@@ -21,7 +60,8 @@
         "Anterolateral margin of the carapace, the first pereiopod socket (coxa and ischium region), overlapping about 6 mm into the core.",
         "Lateral-anterior corner of the prosoma, at the coxal articulation of leg pair 1 region; extend into the prosomal shell about 4.5 mm so the coxa is seated inside the rigid carapace."
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "grasp",
   "controls": {
@@ -77,13 +117,67 @@
       }
     ]
   },
+  "motion": {
+    "role": "claw",
+    "root": {
+      "name": "shoulder",
+      "type": "ball",
+      "range_deg": [-30, 30]
+    },
+    "hinges": {
+      "jaw": "grip"
+    },
+    "paired_asymmetry": true,
+    "joints": [
+      {
+        "name": "merus-carpus",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 65.2,
+        "bend_axis": [0.0695, -0.0171, -0.9974],
+        "bend_deg": [20, 120]
+      },
+      {
+        "name": "carpus-propodus",
+        "type": "hinge",
+        "at": 2,
+        "rest_bend_deg": 51.7,
+        "bend_axis": [-0.1672, -0.1183, 0.9788],
+        "bend_deg": [0, 110]
+      },
+      {
+        "name": "propodus",
+        "type": "hinge",
+        "at": 3,
+        "rest_bend_deg": 9.7,
+        "bend_axis": [0.2401, -0.1627, -0.957],
+        "bend_deg": [-30, 50]
+      }
+    ],
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": {
+        "bend": [110, 100, 30]
+      },
+      "air": "rest",
+      "water": "rest"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",
-      "axis": [0, 0, 1],
-      "angle": -26.0
+      "axis": [0.1133, -0.6179, 0.7781],
+      "angle": -26.0,
+      "default_pivot": [0.5658, -0.0354, 0.056],
+      "range_deg": [-26.0, 0]
     }
   ],
+  "closest": [
+    "hand_pincer",
+    "pincer_crescent"
+  ],
+  "differs": "The full jointed arm reaches from a body root to a chela. Its proximal walking-limb segments position the claw away from the trunk.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {
@@ -93,7 +187,7 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",

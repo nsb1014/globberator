@@ -1,6 +1,26 @@
 {
   "id": "paired_shell_aperture_valves",
   "purpose": "Two mirrored sets of plates close a shell aperture along a central seam. Pick it for a closable shell opening; use carapace for a continuous shell and plate for a single upright plate.",
+  "spec_card": {
+    "reference_anatomy": "Two scuta and two terga close along a shared opercular seam.",
+    "measurement_basis": "The catalog identifies Acorn barnacle (Semibalanus balanoides) as an anatomical exemplar.",
+    "rest_pose": {
+      "top": "Top distinguishes two mirrored sets of thin plates meeting at a central seam. Front resolves separate plate edges."
+    },
+    "control_invariants": [
+      "Mount around a neutral aperture. Measure uncovered opening area at open limits and the closest approach between mirrored plate edges."
+    ],
+    "modeling_limits": "The open control changes little between 0 and the default 0.06.",
+    "reference_views": "research/phase_e/views/25.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.08,
+        "max": 0.95,
+        "basis": "Functional design band. Barnacle opercular plates form a low hinged cover over the aperture, including their inward tips. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Two scuta and two terga close along a shared opercular seam.",
   "search_terms": "paired shell aperture valves",

@@ -1,7 +1,27 @@
 {
   "id": "horn_curl",
   "purpose": "A single curled horn that spirals back and down, for a ram-like horn beside the head. Use it for a coiled horn; turns, drift and thickness shape the coil.",
-  "category": "horn",
+  "spec_card": {
+    "reference_anatomy": "Ram horn spiraling back, down and forward around the ear.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Continuous tapered horn curls into a near-loop with visibly decreasing tip thickness; bounds 0.1646 x 0.2340 x 0.2950."
+    },
+    "control_invariants": [
+      "Check curl orientation and root penetration on skull socket."
+    ],
+    "modeling_limits": "At high thickness the inner opening of the coil closes up and the tip knob is hidden. At high turns the tip passes over the horn body, so the coil overlaps itself.",
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.4,
+        "max": 1.8,
+        "basis": "Functional design band. A ram's horn wraps around the ear: its vertical and fore–aft loop diameters are comparable in profile. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
+  "category": "aesthetics",
   "summary": "Ram horn spiraling back, down and forward around the ear.",
   "search_terms": "horn curl",
   "function": "protect",
@@ -49,6 +69,11 @@
       "at_max": "The tip sweeps out to the side, well away from the base."
     }
   },
+  "closest": [
+    "horn_sweep",
+    "horn_antler"
+  ],
+  "differs": "A continuous ram horn coils around the side of the head and returns forward towards the ear. The large loop defines its silhouette.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

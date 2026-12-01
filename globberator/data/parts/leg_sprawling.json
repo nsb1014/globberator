@@ -1,6 +1,45 @@
 {
   "id": "leg_sprawling",
-  "purpose": "A reptile-style limb with a long upper segment, an elbow or knee that sits out to the side, and a clawed hand or foot. Pick it when the limb should spread out from the body rather than hang under it. The sprawl angle and number of digits are adjustable.",
+  "purpose": "A laterally projecting leg with a level socket for the splayed reptile foot.",
+  "spec_card": {
+    "reference_anatomy": "A green-iguana-like sprawling hindlimb with an outward proximal span and a separate clawed foot.",
+    "reference_sources": [
+      {
+        "title": "The skeleton of the green iguana and its intraspecific morphological variation",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13645038/"
+      },
+      {
+        "title": "The skeleton of the green iguana, pelvic limb",
+        "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13645038/"
+      }
+    ],
+    "measurement_basis": "In Iguana iguana the femur and fibula each account for about a third of the hindlimb. Use the knee-to-ankle line as the crus proxy. The shared forelimb use is a generalized construction.",
+    "rest_pose": {
+      "front": "The upper limb projects from the lateral body. The lower limb turns toward a support point outboard of the trunk.",
+      "side": "The raised joint remains recognizable without lifting the seated digits from their intended support pose.",
+      "top": "The clawed digits fan forward and out from a distinct foot."
+    },
+    "control_invariants": [
+      "Sprawl preserves femur and shank length and allows the foot to sit in its support frame. Digit count changes belong to the separate foot."
+    ],
+    "proportions": [
+      {
+        "measure": "Crus over femur",
+        "landmarks": "Knee to ankle divided by hip to knee.",
+        "target": 1,
+        "tolerance": 0.1
+      }
+    ],
+    "reference_views": "research/phase_e/views/20.jpg",
+    "default_proportions": [
+      {
+        "metric": "span 2/span 1",
+        "min": 0.9,
+        "max": 1.1,
+        "basis": "The skeleton of the green iguana, pelvic limb. Knee to ankle divided by hip to knee. Default rig joint centers approximate reference bone lengths."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Reptile leg: upper segment nearly horizontal, elbow/knee out to the side, five clawed digits.",
   "search_terms": "leg sprawling",
@@ -14,6 +53,40 @@
       "u": 0.695,
       "theta": -35.0
     },
+    "compatible_tips": [
+      "annelid_terminal_holdfast_discs",
+      "anuran_terminal_adhesive_pads",
+      "bat_hindfoot",
+      "burrowing_forefoot",
+      "claws",
+      "elongate_lagomorph_hindfoot",
+      "foot_anuran",
+      "foot_avian",
+      "foot_grasping",
+      "foot_hoof",
+      "foot_plantigrade",
+      "foot_sprawling",
+      "foot_webbed_long",
+      "hoof_frog_heel_assembly",
+      "individually_lobate_swim_toes",
+      "inward_claw_bearing_forefoot",
+      "lamellar_climbing_digit",
+      "nail_rim_cushion_foot",
+      "offset_two_toe_running_foot",
+      "opposed_toe_bundles",
+      "partially_fused_perching_foot",
+      "paw_digitigrade",
+      "paw_padded",
+      "sand_fringe_digit",
+      "splayed_two_toe_sole",
+      "split_axis_bark_grip_foot",
+      "suspensory_hook_manus",
+      "syndactyl_grooming_toes",
+      "talons",
+      "tarsal_hook",
+      "toad_stellate_digit_organs",
+      "totipalmate_hallux_swim_web"
+    ],
     "symmetry": "pair",
     "sinks_in": {
       "fraction_of_root_radius": 1.53,
@@ -21,7 +94,8 @@
         "shoulder girdle (scapula/coracoid) and trunk wall at z ~ +0.32, x ~ +0.05 to +0.08 m from midline",
         "pelvic girdle (ilium/ischium) and pelvic segment of core at z ~ +0.07, x ~ +0.05 to +0.08 m"
       ]
-    }
+    },
+    "pivot_inset_in_root_radii": 0.5
   },
   "capability": "foot",
   "controls": {
@@ -41,21 +115,12 @@
       "changes": "Angle of the upper segment in whole degrees. Low values hang the segment steeply down; high values lay it nearly horizontal, sprawling out to the side.",
       "at_min": "The upper segment hangs steeply downward, with the foot under the body.",
       "at_max": "The upper segment lies nearly horizontal, with the elbow pushed out to the side."
-    },
-    "digits": {
-      "min": 3,
-      "max": 5,
-      "default": 5,
-      "whole_numbers": true,
-      "changes": "Whole number count of digits on the hand or foot, from 3 to 5.",
-      "at_min": "Three clawed digits on the foot.",
-      "at_max": "No visible change from the default; five clawed digits."
     }
   },
   "chain": {
     "segments": [
       [0.3853, -0.1402, -0.17],
-      [0.1, -0.19, 0.2]
+      [0.12, -0.285, 0.289]
     ],
     "radii": [0.081, 0.064, 0.037],
     "motion": "auto",
@@ -77,6 +142,46 @@
       }
     ]
   },
+  "motion": {
+    "role": "leg",
+    "stance": "plantigrade",
+    "root": {
+      "name": "shoulder or hip",
+      "type": "ball",
+      "range_deg": [-40, 50]
+    },
+    "joints": [
+      {
+        "name": "elbow or knee",
+        "type": "hinge",
+        "at": 1,
+        "rest_bend_deg": 78.6,
+        "bend_axis": [-0.4831, -0.7153, -0.5048],
+        "bend_deg": [20, 130]
+      }
+    ],
+    "socket": {
+      "kind": "foot",
+      "joint": "wrist",
+      "forward": [0, 0, 1],
+      "normal": [0, -1, 0],
+      "default_tip": "foot_sprawling"
+    },
+    "states": {
+      "stand": "rest",
+      "move": "rest",
+      "stowed": {
+        "bend": [120]
+      },
+      "air": "rest",
+      "water": "rest"
+    }
+  },
+  "closest": [
+    "leg_jumping",
+    "leg_arthropod"
+  ],
+  "differs": "A reptilian upper segment projects out to the side, placing the bent elbow or knee laterally before the lower segment descends to the foot.",
   "fit": {
     "op": "add_limb with family=ID (set_limb to change)",
     "settings": {
@@ -86,14 +191,14 @@
       "params": "this part's controls (below)",
       "tip, tip_params": "a tip part mounted at the end of the chain, with its own controls",
       "mirror": "false keeps a single limb instead of a left and right pair",
-      "bend_limits": "one [min, max] degree range (or null) per inner joint"
+      "bend_limits": "one [min, max] degree range (or null) per inner joint; overrides motion.joints[].bend_deg for this asset"
     },
     "not_applied": {
       "segments, radii": "come from the family; to author your own chain, omit family",
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:247 (_sprawling)",
+  "source": "globberator/parts/research_legs.py:265 (_sprawling)",
   "limits": [
     "digits 5 is the default and the maximum; the front view changes little between them."
   ]

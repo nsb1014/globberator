@@ -1,7 +1,27 @@
 {
   "id": "wing_bat",
-  "purpose": "A bat-style membrane wing on a single arm, with finger struts running out to a thin membrane. Use it for a membrane wing with visible spars; the scallop option gives a raised, scalloped profile.",
-  "category": "wing",
+  "purpose": "Use this surface-mounted bat-style wing for a fixed silhouette or whole-wing flap. Its spar-supported membrane has adjustable span, chord, fold and scallop. Use bat_flight_wing for a skinned forelimb and articulated fingers.",
+  "spec_card": {
+    "reference_anatomy": "bat-style arm-and-finger-strut membrane wing",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "oblique": "The single surface-mounted wing exits the flank as a spar-supported membrane. On the same lateral thorax seat the articulated bat_flight_wing has an elbow, wrist and free thumb."
+    },
+    "control_invariants": [
+      "Compare fit on the same neutral thorax and document whether the surface part has a distinct static role alongside bat_flight_wing."
+    ],
+    "modeling_limits": "The surface family uses its own span, chord, fold and scallop controls. Select bat_flight_wing when jointed shoulder, elbow, wrist or finger posing is required.",
+    "reference_views": "research/phase_e/views/41.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.015,
+        "max": 0.65,
+        "basis": "Class-level design band. Membrane wing with finger struts and an optional raised, scalloped profile. The proximal struts and distal membrane must present a recognizable thin face even with the default surface-wing fold."
+      }
+    ]
+  },
+  "category": "locomotion",
   "summary": "Membrane wing with finger struts and an optional raised, scalloped profile.",
   "search_terms": "wing bat",
   "function": "fly",
@@ -50,6 +70,23 @@
       "at_max": "A raised, scalloped membrane with rounded lobes between the spars, and a thicker arm."
     }
   },
+  "motion": {
+    "role": "wing",
+    "states": {
+      "stand": "stowed",
+      "move": "stowed",
+      "stowed": {
+        "fold": "back"
+      },
+      "air": "rest",
+      "water": "stowed"
+    }
+  },
+  "closest": [
+    "bat_flight_wing",
+    "wing_membrane_insect"
+  ],
+  "differs": "A surface-mounted membrane and struts provide a wing outline at a chosen skin site. Span, chord, fold and scalloping can be set without a shoulder-to-wrist limb chain.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

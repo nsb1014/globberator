@@ -459,7 +459,10 @@ def elongate_lagomorph_hindfoot(g, p):
         (.235, .058, .055, -.048, -.091, -.014, 0., .004),
     )
     form = _FootForm(sections, 4, ankle=(2, 5))
-    form.cuff(-.011, .034, .035, .025, .002)
+    if g.seated:
+        form.cuff(-.004, .020, .021, .021, .001)
+    else:
+        form.cuff(-.011, .034, .035, .025, .002)
     # Native +X limb has medial digit II toward -X, with open spacing at tips.
     for i, (x, z) in enumerate(zip((-.048, -.016, .017, .046), (.276, .295, .290, .263))):
         root = form.toe(i)

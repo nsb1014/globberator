@@ -1,6 +1,26 @@
 {
   "id": "web_interbrachial",
   "purpose": "A low, umbrella-shaped skin web that joins the bases of eight arms around a central mount, with a spoke along each arm. Use it when one web must span all arms around a single centre.",
+  "spec_card": {
+    "reference_anatomy": "Low umbrella-shaped interbrachial web joining the bases of eight arms around one centre.",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Top clearly shows eight radial spokes and a continuous scalloped web between them; front/side show the web is low and shallow rather than a tall membrane, matching the stated depth limitation."
+    },
+    "control_invariants": [
+      "Count eight spokes and measure web radial reach/edge height in top/side at depth and scallop extrema; check overlap at all arm bases."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/41.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.5,
+        "max": 2.2,
+        "basis": "Functional design band for Low umbrella-shaped interbrachial web joining the bases of eight arms around one centre. The radially rooted or bilateral field occupies a broad footprint in both host-surface directions. Allow the ray tips and an oval or diamond-like margin."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Skin web spanning the bases of the arms; spreads like an umbrella.",
   "search_terms": "web interbrachial",
@@ -48,6 +68,11 @@
       "at_max": "Deep notches between the spokes, giving a star-shaped edge."
     }
   },
+  "closest": [
+    "bat_tail_membrane",
+    "foot_webbed_long"
+  ],
+  "differs": "A sheet connects the proximal portions of several arms in an umbrella around the body, leaving their distal lengths free.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -61,7 +86,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:711 (web_interbrachial)",
+  "source": "globberator/parts/research_locomotion.py:714 (web_interbrachial)",
   "limits": [
     "Depth changes the width of the web more than its height; the web stays low at every setting.",
     "At scallop 1 the notches between spokes are deep, so the outline reads as spiky."

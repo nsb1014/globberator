@@ -1,7 +1,32 @@
 {
   "id": "pincer_crescent",
   "purpose": "A broad crab-style claw with a curved fixed finger and a hinged opposing finger, used as a limb tip for grasping. Use it when a broad, curved pinching claw is wanted.",
-  "category": "hand",
+  "spec_card": {
+    "reference_anatomy": "A broad recurved chela with opposed fixed and movable fingers and a curved contact arc.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://research.nhm.org/glossary/define.html?termID=159"
+      }
+    ],
+    "measurement_basis": "Compare the two tips side by side with their jaws partly open and check collision at maximum hook and serration.",
+    "rest_pose": {
+      "default_shape": "A broad recurved chela with opposed fixed and movable fingers and a curved contact arc."
+    },
+    "control_invariants": [
+      "Retain the target anatomy and a usable proximal seat across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/27.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.06,
+        "max": 0.8,
+        "basis": "Class-level design band. Broad crab claw with recurved tips and a hinged opposing finger. The curved fingers enclose an opening in the grasp plane. The out-of-plane thickness of the palm must remain smaller than reach across the chela."
+      }
+    ]
+  },
+  "category": "manipulation",
   "summary": "Broad crab claw with recurved tips and a hinged opposing finger.",
   "search_terms": "crab claw pincer crescent grasping hinged claw",
   "function": "grasp",
@@ -9,11 +34,22 @@
   "attach": {
     "kind": "tip",
     "host": "limb_end",
-    "orient": "surface",
+    "orient": "socket",
     "default_position": {
       "u": 0.5,
       "theta": 90.0
-    }
+    },
+    "socket_kinds": [
+      "hand"
+    ],
+    "reference_radius": 0.055,
+    "compatible_families": [
+      "arm_grasping",
+      "arm_hydrostatic",
+      "seahorse_grasping_tail",
+      "tail_flexible",
+      "tail_segmented"
+    ]
   },
   "capability": "grasp",
   "controls": {
@@ -50,13 +86,25 @@
       "at_max": "More and larger knobs on the inner edges."
     }
   },
+  "motion": {
+    "hinges": {
+      "jaw": "grip"
+    }
+  },
   "hinges": [
     {
       "name": "jaw",
-      "axis": [0, 0, 1],
-      "angle": -28.0
+      "axis": [0.0, -1.0, 0.0],
+      "angle": -28.0,
+      "default_pivot": [0.066, 0.0, 0.127],
+      "range_deg": [-28.0, 0]
     }
   ],
+  "closest": [
+    "hand_pincer",
+    "pincer_limb"
+  ],
+  "differs": "A broad palm carries strongly recurved fingers with adjustable hook and serration. The inward tips enclose a rounded opening.",
   "regions": {
     "accent": "rigid"
   },
@@ -68,7 +116,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/anatomy.py:75 (pincer_crescent)",
+  "source": "globberator/parts/anatomy.py:82 (pincer_crescent)",
   "limits": [
     "hook changes only the finger tips; the claw body stays the same."
   ]

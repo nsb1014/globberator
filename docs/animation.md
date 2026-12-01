@@ -5,17 +5,24 @@ Every creature animates procedurally from its rig, and the motion is baked into 
 ## Procedural motion
 
 `globberator/animator.py` plans footprints for 0 to 8 or more legs:
-- **Legs:** FABRIK IK, with standing clearance chosen from leg reach and stride. The torso is posed first, then the limbs.
-- **Body:** spine, neck and tail motion, plus part behaviors: eyes look and blink, jaws open, ears flop, wings flap. The legless gait keeps spine undulation.
+- **Legs:** FABRIK IK, with standing clearance chosen from leg reach and stride. Upright walks use the fitted ground-facing sole surface to center the footprint beneath the pelvis. Runs center the loaded rolling contact at midstance. Heel strike and toe-off contribute different ankle offsets when the solver checks reach. Crowded point-footed limbs spread their footprints fore and aft within reach so each recovering claw can clear its neighbor. The torso is posed first, then the limbs.
+- **Body:** spine, neck and tail motion, plus part behaviors: eyes look and blink, jaws open, ears flop, wings flap. The legless gait keeps spine undulation. During a moving walk/run change, the animator carries the current footprint and stride phase forward and blends the pelvis and arm motion. Selecting a gait from rest still starts its own clip.
 - **Wings:** on the ground, wing chains rest folded flat against the flank, and only a flap action (`roar`, `hop`) spreads and beats them, with the downstroke eased so the wing stays above the ground.
-- **Arms:** arm swing follows the nearest leg on the same side.
+- **Arms:** an optional arm swings opposite the nearest support limb on its side. The stride sets its timing. Its fitted shoulder, resting arm direction and bend limits govern the sweep. For an upright runner with a two-span arm, the elbow flexes through the stride and the shoulder swings the arm across its neutral position in the torso frame. The solver checks clearance along the chain as well as at the wrist.
 - **Chains:** one segment is a rigid span, two segments use a single bend, and longer chains follow their authored bend directions.
+
+The animator reads each part's `motion` data (see [recipes-and-parts.md](recipes-and-parts.md)):
+- **Joint ranges.** Every inner joint stays within its part's `bend_deg`, or the limb's `bend_limits` in the recipe. A limited joint that would move the end of the limb is made up for by another joint and a swing at the root. The stride and body height are planned from the reach the limits allow.
+- **Rest states.** A limb takes its part's pose for the state: wings `stowed` on the ground and in water, bird legs tucked in the `air`. Rigid wing parts whose stand state is stowed turn as one piece to lie back along the body, and spread for a flap action.
+- **Foot roll.** Feet roll by their `stance` and `contacts`. A plantigrade foot lands on its heel with the toe raised, rolls flat, then lifts the heel and turns on its toe. Digitigrade and unguligrade feet stay flat until they turn on the toe. Fitted digitigrade pads use their lowest surface through toe-off. A stationary one-legged hop extends against its plant and flexes the knee again in flight and on landing.
+- **Hinged pieces.** Each hinge moves by its role. Jaws open for mouth actions, grips for grasping, and fins stroke while moving. Spines fold down at speed, gills breathe and lures twitch.
 
 Which clips a creature gets depends on its rig and its recipe's `locomotion` profile:
 
 | Rig or profile | Clips |
 | --- | --- |
-| Any creature | `idle`, `walk`, `run`, `roar`, `wave`, `hop` (with metaball construction, only the ones the anatomy supports) |
+| Solid or skin rigs | `idle`, `walk`, `run`, `roar`; `wave` requires an arm and `hop` requires support limbs. Legless rigs slither. |
+| Metaball rigs | `idle`; support limbs enable `walk`, `run` and `hop`, arms enable `wave`, and a moving mouth enables `roar`. |
 | Metaball arms, graspers, jaws | `reach`, `grasp`, `bite` |
 | `crawl` | `crawl` |
 | `axial_vertical`, `axial_lateral`, and `paddling` with paddles | `swim` (with metaball construction, also `swim_turn`) |
@@ -29,6 +36,10 @@ The air clips (`fly`, `glide` and their transitions) are airborne: they are bake
 python3 pf.py animate RECIPE --review REVIEW.json --clip walk --out walk.mp4    # also --view, --seconds, --inplace
 python3 pf.py turntable RECIPE --review REVIEW.json --out turntable.mp4
 ```
+
+### Review part motion and the shared gait
+
+Use the isolated elbow, foot, pincer and wing fixtures to inspect the skinned part through a single motion. Use the three matched bipeds to compare the same run with different arms. For a forelimb that supports body weight, the knuckle-walk fixture tracks the actual fingers through stance and lift. The review report includes the fixture commands, tolerances and side and oblique views. [Phase F motion review](../research/phase_f/README.md)
 
 ### Verify an exported walk
 

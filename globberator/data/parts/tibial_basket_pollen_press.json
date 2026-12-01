@@ -1,6 +1,26 @@
 {
   "id": "tibial_basket_pollen_press",
   "purpose": "Pick for a hinged basitarsal press set against a smooth tibial basin with a fringe of fine hairs. Compare leg_arthropod and mouth_palps.",
+  "spec_card": {
+    "reference_anatomy": "smooth tibial pollen basket with hair fringe and hinged basitarsal press",
+    "measurement_basis": "The catalog identifies Western honey bee (Apis mellifera) as an anatomical exemplar.",
+    "rest_pose": {
+      "side": "Top shows a broad fringe-edged narrow-ended basket and side shows a separate loading lever at its end."
+    },
+    "control_invariants": [
+      "Across the press range, measure lever-to-basin clearance and confirm pivot alignment on a neutral hindleg."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/38.jpg",
+    "default_proportions": [
+      {
+        "metric": "least/greatest span",
+        "min": 0.025,
+        "max": 0.7,
+        "basis": "Class-level design band. A worker bee pollen basket meets a hinged basitarsal press. The press and its basket must retain an extended working axis along the hind leg. Their narrow dimension includes the stiff marginal hairs."
+      }
+    ]
+  },
   "category": "manipulation",
   "summary": "A worker bee pollen basket meets a hinged basitarsal press.",
   "search_terms": "tibial basket pollen press",
@@ -52,6 +72,6 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/arthropods.py:1381 (tibial_basket_pollen_press)",
+  "source": "globberator/parts/regional/arthropods.py:1384 (tibial_basket_pollen_press)",
   "limits": []
 }

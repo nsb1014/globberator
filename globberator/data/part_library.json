@@ -273,12 +273,6 @@
             "max": 1.0,
             "default": 0.6,
             "meaning": "how high the wrist/hock sits off the ground"
-          },
-          "dewclaw": {
-            "min": 0,
-            "max": 1,
-            "default": 0,
-            "meaning": "raised inner digit on the foreleg"
           }
         }
       },
@@ -395,7 +389,7 @@
           "knee_bend_deg": {
             "min": 0,
             "max": 60,
-            "default": 20,
+            "default": 6,
             "meaning": "resting knee flexion"
           }
         }
@@ -513,12 +507,6 @@
             "max": 90,
             "default": 70,
             "meaning": "upper segment angle out from vertical"
-          },
-          "digits": {
-            "min": 3,
-            "max": 5,
-            "default": 5,
-            "meaning": "clawed digits"
           }
         }
       },
@@ -4611,20 +4599,7 @@
             }
           }
         },
-        "shape": {
-          "fingers": {
-            "min": 4,
-            "max": 5,
-            "default": 5,
-            "meaning": "digits"
-          },
-          "knuckle_walk": {
-            "min": 0.0,
-            "max": 1.0,
-            "default": 0.0,
-            "meaning": "weight on the backs of the flexed fingers"
-          }
-        }
+        "shape": {}
       },
       "size_m": {
         "length": {
@@ -5205,7 +5180,7 @@
           "arch": {
             "min": 0.0,
             "max": 1.0,
-            "default": 0.8,
+            "default": 0.65,
             "meaning": "curl over the back"
           }
         }

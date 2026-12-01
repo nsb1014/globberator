@@ -1,6 +1,26 @@
 {
   "id": "cubomedusan_tentacle_pedalium",
   "purpose": "A flat palm with seven distal fingers, each a tentacle seat, at a corner of a box jellyfish bell. Pick it over the listed parts when one flat palm must carry several distal seats.",
+  "spec_card": {
+    "reference_anatomy": "flattened corner palm carrying seven distal tentacle seats",
+    "measurement_basis": "The catalog identifies Four-handed box jellyfish (Chiropsalmus quadrumanus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Top clearly shows a flattened palm branching into seven distal finger/seat projections; front shows the palm as a blade; side confirms low flattened profile. Palm-plus-finger span is about 0.029 with thickness under 0.010 (thickness/span <0.35), matching a flat corner appendage."
+    },
+    "control_invariants": [
+      "Host-fit check: at u=0.5, theta=90, seat palm root flush to the bell corner and count seven distal seats after spread changes; ensure fingers remain outside bell margin."
+    ],
+    "modeling_limits": "The isolated renders show static default form. Socket seating and contact require a neutral fixture.",
+    "reference_views": "research/phase_e/views/07.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0,
+        "max": 0.5,
+        "basis": "Functional design target. The pedaliar blade carries several tentacles on its margin. Its dorsoventral envelope must be less than half its projected blade length. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Box jellyfish corner appendage, with a flattened palm supporting several distal seats.",
   "search_terms": "flattened branching corner fitting for seven distal tentacle seats",

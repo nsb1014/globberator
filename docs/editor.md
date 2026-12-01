@@ -5,7 +5,7 @@ Install the add-on and open Blender with `blender --app-template Globberator` (s
 ## Panels
 
 1. **Creature.** Start a new creature, or open or save a recipe. **Preview** rebuilds quickly. **Sculpt** fuses the skin into one remeshed surface, which is what exports use. Spine edits keep the floor fixed so the legs don't jump. Leg edits re-find the floor automatically, and **Reground** re-finds it on demand. **Rebuild on edit** rebuilds after each change.
-2. **Parts.** The palette lists every active family, grouped by category and body region. Pick a shape and click a host surface.
+2. **Parts.** The palette lists every active family, grouped into locomotion, manipulation, feeding, sensory and aesthetics. Pick a shape and click a host surface.
    - Research limbs place an articulated joint chain with its sculpt.
    - Limb tips attach at the end of the host limb. Sucker rows attach to a limb surface.
    - Select the radial bell to change the body plan.

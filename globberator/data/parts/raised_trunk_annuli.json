@@ -1,6 +1,26 @@
 {
   "id": "raised_trunk_annuli",
   "purpose": "Use for a continuous tube of skin with shallow ring furrows and no exposed hard plates. Pick it over tail_segmented or imbricated_scale_armor when the ringed part should be soft skin. Its ends are open, so it reads as a hollow tube.",
+  "spec_card": {
+    "reference_anatomy": "continuous soft tube with shallow annular furrows",
+    "measurement_basis": "The catalog identifies Iberian worm lizard (Blanus cinereus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Side/top show a continuous hollow tube with repeated shallow ring valleys and no separate plates; bounds 0.0339 x 0.0238 x 0.1550."
+    },
+    "control_invariants": [
+      "Fit to body and bend from -1 to 1; verify open end and ring spacing remain continuous."
+    ],
+    "modeling_limits": "The trunk is open at both ends, so the hollow bore shows at each tip.",
+    "reference_views": "research/phase_e/views/29.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.06,
+        "max": 0.65,
+        "basis": "Functional design band. A series of annuli follows a cylindrical worm-lizard trunk. The trunk section must extend over several ring widths. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Continuous folded skin sleeve with shallow annular valleys.",
   "search_terms": "raised trunk annuli",

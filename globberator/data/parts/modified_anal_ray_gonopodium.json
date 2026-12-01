@@ -1,6 +1,26 @@
 {
   "id": "modified_anal_ray_gonopodium",
   "purpose": "A narrow bundle of three rods on a shared hinged base, with a short fleshy pad at the root. Pick it over fin_median or fin_paired when a small hinged bundle must swing separately from the surrounding fin.",
+  "spec_card": {
+    "reference_anatomy": "A narrow bundle of three modified anal rays with a basal pivot and small terminal features.",
+    "measurement_basis": "The catalog identifies Eastern mosquitofish (Gambusia holbrooki) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Narrow three-ray bundle with basal hinge and terminal detail; side exposes swing angle, top separates rods. Measured mesh extents (x,y,z)=[0.0062, 0.0488, 0.0929]; nonzero span on all axes confirms rendered geometry and view-dependent fit."
+    },
+    "control_invariants": [
+      "Recheck at control extrema and on intended host; verify no intersection or scale drift."
+    ],
+    "modeling_limits": "The small terminal hooks are hard to see at default size; they show mainly in close views. At rotate maximum the bundle becomes a nearly straight rod, and the three rays are hard to tell apart.",
+    "reference_views": "research/phase_e/views/21.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.02,
+        "max": 0.5,
+        "basis": "Functional design band. Three elongated anal-fin rays bundle to form the shaft. The pivot and distal relief should remain narrow relative to its reach. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "A narrow bundle of three modified anal rays with a basal pivot and small terminal features.",
   "search_terms": "modified anal ray gonopodium",
@@ -34,11 +54,18 @@
       "at_max": "Bundle swings to a near-vertical rod hanging below the base."
     }
   },
+  "motion": {
+    "hinges": {
+      "anal_ray_bundle": "fin"
+    }
+  },
   "hinges": [
     {
       "name": "anal_ray_bundle",
       "axis": [1, 0, 0],
-      "angle": -91.0
+      "angle": -91.0,
+      "default_pivot": [0.0, -0.001, 0.001],
+      "range_deg": [-91.0, 0]
     }
   ],
   "closest": [

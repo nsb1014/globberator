@@ -1,6 +1,26 @@
 {
   "id": "sawfish_toothed_rostrum",
   "purpose": "A long, flat blade-like rostrum with a row of small teeth along each edge, carried in front of the mouth. Pick it for a toothed snout blade that sits ahead of the mouth. Use jaws_toothed for teeth set inside the jaws.",
+  "spec_card": {
+    "reference_anatomy": "flat blade-like rostrum with bilateral edge teeth",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Side shows a long flat blade with continuous small teeth on both edges (302x34 px); top shows the tapered toothed planform (58x302 px), while front is the thin blade edge (58x34 px)."
+    },
+    "control_invariants": [
+      "Verify left/right tooth counts at close range; full-body view cannot count reliably."
+    ],
+    "modeling_limits": "Tooth-count changes (left_teeth, right_teeth) show only at close range; each tooth is small at full-body scale. The taper change is mild; the blade tip narrows only slightly from min to max.",
+    "reference_views": "research/phase_e/views/31.jpg",
+    "default_proportions": [
+      {
+        "metric": "basal_blade_width/exposed_rostrum_length",
+        "min": 0.12,
+        "max": 0.17,
+        "basis": "Smalltooth sawfish. Measure the tooth-free blade at the beginning of the toothed region, excluding the embedded preorbital continuation and lateral teeth. The FAO key gives basal width over length of 1/8 to 1/6. A 24-rostrum series reports mean proximal width/total rostrum length of 0.1434 with SD 0.0127. Rounded model bounds allow differing definitions of the base. https://www.fao.org/4/x2401e/x2401e03.pdf ; https://academic.oup.com/view-large/555498785"
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "Flat anterior rostrum with independently counted lateral tooth rows.",
   "search_terms": "flat rostral blade with lateral teeth",
@@ -69,7 +89,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/regional/heads.py:137 (sawfish_toothed_rostrum)",
+  "source": "globberator/parts/regional/heads.py:148 (sawfish_toothed_rostrum)",
   "limits": [
     "Tooth-count changes (left_teeth, right_teeth) show only at close range; each tooth is small at full-body scale.",
     "The taper change is mild; the blade tip narrows only slightly from min to max."

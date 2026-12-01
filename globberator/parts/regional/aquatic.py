@@ -1640,7 +1640,7 @@ _PARTS_8 = [
 
 _TRIGGER_BONES = [
     {"name": "primary_spine", "pivot": (0, -.006, .027), "axis": (1, 0, 0), "angle": -75.},
-    {"name": "locking_spine", "pivot": (0, -.005, .008), "axis": (1, 0, 0), "angle": -63.},
+    {"name": "locking_spine", "pivot": (.009, -.005, .008), "axis": (1, 0, 0), "angle": -63.},
 ]
 
 
@@ -1652,25 +1652,26 @@ def interlocking_dorsal_spines(g, p):
     for i in range(42):
         t = i / 41
         z = lerp(.045, -.087, t)
-        width = .010 + .013 * sin(pi * t)**.65
-        depth = .005 + .006 * sin(pi * t)**.72
+        width = .013 + .020 * sin(pi * t)**.65
+        depth = .012 + .013 * sin(pi * t)**.72
         ring = []
         for j in range(42):
             a = tau * j / 42
             x, top = cos(a), max(0., sin(a))
-            recessed = .010 * top * exp(-(x / .43)**4) * sin(pi * t)**.58
+            recessed = .032 * top * exp(-(x / .77)**6) * sin(pi * t)**.46
             ring.append(V(width * x, -depth + depth * sin(a) - recessed, z) * size)
         rings.append(ring)
     _closed_rings(g, rings)
     for bone in _TRIGGER_BONES:
-        seat = V(bone["pivot"]) - UP * .004
-        g.oval(seat * size, V(.0084, .0059, .0082) * size, segs=22, rings=14)
+        seat = V(bone["pivot"]) - UP * .014
+        g.oval(seat * size, V(.0084, .017, .0082) * size, segs=22, rings=14)
 
     mount = V(_TRIGGER_BONES[0]["pivot"])
     g.pivots["primary_spine"] = mount * size
     g.use("primary_spine")
     g.setup(finish="direct")
-    rotation = Matrix.Rotation(radians(-68 * (1 - raised)), 3, "X")
+    rotation = (Matrix.Rotation(radians(20 * (1 - raised * raised)), 3, "Y")
+                @ Matrix.Rotation(radians(-76 * (1 - raised)), 3, "X"))
     primary = (
         (-.007, .0059, .0079, -.0007, 0.), (.004, .0071, .0098, -.0012, .34),
         (.013, .0067, .0099, -.0014, 1.), (.023, .0051, .0083, -.0029, .85),
@@ -1696,8 +1697,11 @@ def interlocking_dorsal_spines(g, p):
     g.pivots["locking_spine"] = mount * size
     g.use("locking_spine")
     g.setup(finish="direct")
-    rotation = Matrix.Rotation(radians(-92 * (1 - raised) - 25 * raised * release), 3, "X")
-    g.loft([(mount + rotation @ V(x, y, z)) * size for x, y, z in (
+    rotation = (Matrix.Rotation(radians(-15 * (1 - raised * raised)), 3, "Y")
+                @ Matrix.Rotation(radians(-92 * (1 - raised) - (25 * raised + 15 * sin(pi * raised)) * release), 3, "X"))
+    # The staggered hinge carries a medial hook into the upright recess.
+    g.loft([(mount + rotation @ V(x - .009 * min(1., max(0., y / .014)), y, z)) * size
+            for x, y, z in (
         (0., -.004, -.0015), (0., .003, .0010), (0., .014, .0063),
         (0., .024, .0032), (0., .034, -.0032), (0., .042, -.0101),
         (0., .047, -.0132),

@@ -1,0 +1,454 @@
+{
+  "head_bovine": {
+    "control_cases": {
+      "all_max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "303b8f0300f8dbc701abd96ddba9ea1ffd1dd6ed47784fd7d619af6f5a724b08",
+        "triangles": 12312,
+        "vertices": 6162
+      },
+      "all_min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "96ea9467eebba0e71cd9e9e72b8ba43d6a1e8da4a042778715741197ff89e7f0",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "brow:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "ae323f743c92867742f3c34f59a199574376dc146b5017be5e7b4ae856d90acf",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "brow:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "07ef70146f3bb5c29056ddba6f0f0984304b3397b83844043e8920373322a747",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "default": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "dd4063616770c7b9947371e2cd579b8bf5a3a0442719b951ae772d72f69c8693",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "muzzle:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "4fd7b1664aebff78cb0dc11e02f5e23e1dd75f11f0cfc11a0108d6f1019deed6",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "muzzle:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "d49dc3e8bf70be480e7dc847c66378b0ad7195ecc24d066f173719c3a7e30e49",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "size:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "12d328960383dcb7d9733d46fba3bba354db385ea43ff962c04667904c95998d",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "size:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "05842dcc3781abed57f5ad850fa7de43f4c6167c37a65f60cb0432631a8e5235",
+        "triangles": 12312,
+        "vertices": 6164
+      },
+      "snout:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "1f899551555b2beb0200e35e9d27a78de93177b4fd989647150259ab16b498b0",
+        "triangles": 12312,
+        "vertices": 6162
+      },
+      "snout:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 2,
+        "signature": "8391a4baa0c88903fe1c136a5f6f03bb45afad672869b8fa0389d0839230cf2c",
+        "triangles": 12312,
+        "vertices": 6164
+      }
+    },
+    "deterministic": true,
+    "failures": [],
+    "reimport": {
+      "degenerate_triangles": 0,
+      "invalid_edges": 0,
+      "nonfinite_vertices": 0,
+      "nonpositive_volume_components": 0,
+      "objects": 2,
+      "signature": "1a06f236521472c80bb5e02990792e0983ab2b93a7ebc183d72f2cac29a881e6",
+      "triangles": 12312,
+      "vertices": 6164
+    },
+    "status": "passed",
+    "triangle_budget": 20000,
+    "views": [
+      "front",
+      "right",
+      "left",
+      "back",
+      "top",
+      "bottom",
+      "threequarter",
+      "rear_threequarter"
+    ]
+  },
+  "sand_fringe_digit": {
+    "control_cases": {
+      "all_max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "2e84ffcb7a7d634d00b40d75174252d2dfc10d0d4e6d5bf213377866023f5ccb",
+        "triangles": 8352,
+        "vertices": 4226
+      },
+      "all_min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "8b980b372ef0aed0fad6c25824a31cd835cce29f710a4de758e1f108c599b8c8",
+        "triangles": 8352,
+        "vertices": 4226
+      },
+      "default": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "dae5d1e88695338525393ca55cc3eff2942d671c3e82e02b653592a5f3609146",
+        "triangles": 8352,
+        "vertices": 4226
+      },
+      "fringe:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "9eee0cdb7b54b7f74765511677791f8e65d80521b11f47efadaf58ef930237e3",
+        "triangles": 8352,
+        "vertices": 4226
+      },
+      "fringe:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "49c665c72e784e9f7ad35662b3d066bc8148d01e823f6f15ee6f0eb2973c2f86",
+        "triangles": 8352,
+        "vertices": 4226
+      },
+      "size:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "ec1cbc72da33f95983ad39209bf14fad4e56e52b6e1f210e883bc0bb104be133",
+        "triangles": 8352,
+        "vertices": 4226
+      },
+      "size:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "404815b12a0015aa6e4f4546c18c88881f49d30bbf8f42e16bc566919115ec91",
+        "triangles": 8352,
+        "vertices": 4226
+      }
+    },
+    "deterministic": true,
+    "failures": [],
+    "reimport": {
+      "degenerate_triangles": 0,
+      "invalid_edges": 0,
+      "nonfinite_vertices": 0,
+      "nonpositive_volume_components": 0,
+      "objects": 1,
+      "signature": "a4be9fdf9c88fbd163900dcb60bab4c9b0563ac7c2788bcc085017b32e16457b",
+      "triangles": 8352,
+      "vertices": 4226
+    },
+    "status": "passed",
+    "triangle_budget": 20000,
+    "views": [
+      "front",
+      "right",
+      "left",
+      "back",
+      "top",
+      "bottom",
+      "threequarter",
+      "rear_threequarter"
+    ]
+  },
+  "seahorse_grasping_tail": {
+    "control_cases": {
+      "all_max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "160678dc56a254367c4e7cf9c3a601b3b9c364d2b2fdcd0a93bdd2a79374917c",
+        "triangles": 12352,
+        "vertices": 6178
+      },
+      "all_min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "4399551222f118a920854471cd8039702918b3d920f19f6a059e22577442052a",
+        "triangles": 12352,
+        "vertices": 6178
+      },
+      "curl:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "b914fbddd2f59371eb5bc8c8c469cb52241478ab4fc4bcfac42c9af533d77b80",
+        "triangles": 12352,
+        "vertices": 6178
+      },
+      "curl:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "45a3a3798441883ac893ae49c8bdc5ab35b085d09d68c77902a73c1bc261693c",
+        "triangles": 12352,
+        "vertices": 6178
+      },
+      "default": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "b1f60092d13c36a00d34cc939b31c7dd7cacb48869f1566f7cb7ad30109b0e89",
+        "triangles": 12352,
+        "vertices": 6178
+      },
+      "size:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "da647500bd77e28e735bc981becbf5df2ab0d4843a941f6b34b2e108f92574b1",
+        "triangles": 12352,
+        "vertices": 6178
+      },
+      "size:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "6af4ec54f7bc189daa656424e52ef6fcd321bc94d8ca0140e0dda236acda4cc3",
+        "triangles": 12352,
+        "vertices": 6178
+      }
+    },
+    "deterministic": true,
+    "failures": [],
+    "reimport": {
+      "degenerate_triangles": 0,
+      "invalid_edges": 0,
+      "nonfinite_vertices": 0,
+      "nonpositive_volume_components": 0,
+      "objects": 1,
+      "signature": "fbfc45f0dcdf167cf327514f36b062309274dcf6337f30f19c4f60287c9272c1",
+      "triangles": 12352,
+      "vertices": 6178
+    },
+    "status": "passed",
+    "triangle_budget": 20000,
+    "views": [
+      "front",
+      "right",
+      "left",
+      "back",
+      "top",
+      "bottom",
+      "threequarter",
+      "rear_threequarter"
+    ]
+  },
+  "tentacle_fringe": {
+    "control_cases": {
+      "all_max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "c1c293bcc510ac62f8bd8c060c91af106b5c90f9453553e27a639c6c58922750",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "all_min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "1112f065e6db6b3797935b5a799377d9ee961c2671fdf54247ea089148cdb977",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "count:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "eab86aaf3e104115e923baa2286a2978b3f58dbc6c5d331780ce81ab9031865c",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "count:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "dd04a2c04a38aac56171ee58a64e12fd266af0b25a19bf06b9ceeb11b47cd152",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "default": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "99d9403f32e234c9762f9fe77f4ed71dea6ae02ff3118e8b3f43a117d97ab09a",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "size:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "fda00903fbb84c03688c75cd339fd3d4e997d4a5c1dcde565a4038a24fe2fae5",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "size:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "75e68d9332ddbf70053d192bc6f72c0bc2c299ccfa5753c9063ad143ece9a7f2",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "sway:max": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "aca9ad643ca7d3057be4e0b1f5bd347a6a055385c9ed046bad48df90611bc4f6",
+        "triangles": 17792,
+        "vertices": 9104
+      },
+      "sway:min": {
+        "degenerate_triangles": 0,
+        "invalid_edges": 0,
+        "nonfinite_vertices": 0,
+        "nonpositive_volume_components": 0,
+        "objects": 1,
+        "signature": "896a46320089855af58cc2e15318d803fce2d5531862e4d48c272836c0095960",
+        "triangles": 17792,
+        "vertices": 9104
+      }
+    },
+    "deterministic": true,
+    "failures": [],
+    "reimport": {
+      "degenerate_triangles": 0,
+      "invalid_edges": 0,
+      "nonfinite_vertices": 0,
+      "nonpositive_volume_components": 0,
+      "objects": 1,
+      "signature": "ed02a25b4a3e27a98b1d3bc04f41bd6cebaf5608a3ff54a3452472383ef94808",
+      "triangles": 17792,
+      "vertices": 9104
+    },
+    "status": "passed",
+    "triangle_budget": 20000,
+    "views": [
+      "front",
+      "right",
+      "left",
+      "back",
+      "top",
+      "bottom",
+      "threequarter",
+      "rear_threequarter"
+    ]
+  }
+}

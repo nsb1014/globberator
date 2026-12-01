@@ -1,6 +1,26 @@
 {
   "id": "recursive_basket_arm_fork",
   "purpose": "One arm that forks repeatedly into thin branches with separately curling free ends. Pick it over the closest parts when the arm should split again and again with curling tips.",
+  "spec_card": {
+    "reference_anatomy": "repeatedly bifurcating arm with curling free ends",
+    "measurement_basis": "The catalog identifies Northern basket star (Gorgonocephalus arcticus) as an anatomical exemplar.",
+    "rest_pose": {
+      "front": "Top exposes a trunk splitting into multiple Y branches with four free ends (226x210 px); front/side are thin profiles (226x32 and 210x32 px)."
+    },
+    "control_invariants": [
+      "Check curl extremes for branch self-intersection."
+    ],
+    "modeling_limits": "At curl 0 the branches lie straight and flat, so the arm reads as one line. Spread changes the branch angles only slightly in the renders. Curl above the default folds the branch ends back over the arm.",
+    "reference_views": "research/phase_e/views/29.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0,
+        "max": 0.33,
+        "basis": "Functional design target. A branching basket-star arm spreads over a broad collecting surface. Limit its out-of-plane depth to one third of its fore-aft reach for this fork module. The bounds are modeling tolerances for this use. Species-specific landmark measurements remain open."
+      }
+    ]
+  },
   "category": "feeding",
   "summary": "One basket-star arm with shared skeletal bifurcations and four curling ends.",
   "search_terms": "repeated Y-shaped arm bifurcations with independent free ends",

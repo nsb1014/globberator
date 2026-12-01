@@ -1,6 +1,31 @@
 {
   "id": "bell_radial",
   "purpose": "A radially symmetric bell with a scalloped rim, used as the core body of a jellyfish-style swimmer.",
+  "spec_card": {
+    "reference_anatomy": "A medusa body core with a shallow radial umbrella and a scalloped bell margin.",
+    "reference_sources": [
+      {
+        "title": "Anatomical comparison",
+        "url": "https://invasions.si.edu/nemesis/species_summary/-265"
+      }
+    ],
+    "measurement_basis": "Count lobes at default and check rim continuity and bell depth at both ends of the lobe control.",
+    "rest_pose": {
+      "default_shape": "A medusa body core with a shallow radial umbrella and a scalloped bell margin."
+    },
+    "control_invariants": [
+      "Retain the continuous body surface and its defining radial or bilateral layout across the part controls."
+    ],
+    "reference_views": "research/phase_e/views/03.jpg",
+    "default_proportions": [
+      {
+        "metric": "height/length",
+        "min": 0.1,
+        "max": 0.8,
+        "basis": "Functional design band for A medusa body core with a shallow radial umbrella and a scalloped bell margin. A shallow medusa canopy must rise above the rim while remaining less deep than its diameter."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Radially symmetric swimming bell (shallow dome, scalloped rim) that pulses to swim.",
   "search_terms": "bell radial",
@@ -13,6 +38,9 @@
     "default_position": {
       "u": 0.5,
       "theta": -90.0
+    },
+    "surface_mount": {
+      "rim": "radial"
     },
     "symmetry": "radial",
     "sinks_in": {
@@ -58,6 +86,11 @@
       "at_max": "No visible change from the default."
     }
   },
+  "closest": [
+    "sea_star_rayed_core",
+    "stalked_jet_nectophore"
+  ],
+  "differs": "A radial canopy forms the central swimming body. Its continuous bell margin surrounds the opening and contracts for propulsion.",
   "fit": {
     "op": "add_part with part=ID; a core part shapes the body itself",
     "settings": {
@@ -71,7 +104,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_locomotion.py:743 (bell_radial)",
+  "source": "globberator/parts/research_locomotion.py:746 (bell_radial)",
   "limits": [
     "translucent barely shows in renders (moves the surface at most 4.5% of the part's size).",
     "At lobes 4 the scallops are broad and the bell looks lopsided in the three-quarter view."

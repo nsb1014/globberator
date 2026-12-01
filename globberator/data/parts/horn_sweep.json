@@ -1,7 +1,28 @@
 {
   "id": "horn_sweep",
   "purpose": "A single tapered horn on the body surface. Pick it when the horn needs an adjustable angle, curl and tip hook. It has no branches and no ridges.",
-  "category": "horn",
+  "spec_card": {
+    "reference_anatomy": "Tapered shaft with adjustable sweep, lift, splay and tip hook.",
+    "measurement_basis": "The default proportion entries identify the measured landmarks and their basis.",
+    "rest_pose": {
+      "front": "Front shows a tapered curve. Side shows the narrow rising tip, and top resolves the rounded root."
+    },
+    "control_invariants": [
+      "Measure horn base area and tip offset across its curl and hook controls and check clearance on a neutral dorsal or cranial seat."
+    ],
+    "modeling_limits": "At length 0.07 the horn is only a small rounded nub. At width 0.38 the base becomes a broad, faceted block that reads as a blade. At taper 2.0 the tip thins to a hairline that barely renders.",
+    "reference_views": "research/phase_e/views/17.jpg",
+    "default_proportions": [
+      {
+        "metric": "minor_principal_span/major_principal_span",
+        "min": 0.03,
+        "max": 0.65,
+        "basis": "Functional design band. A swept horn is a tapered shaft with a strong principal axis. Curvature of the tip should still leave a slender lateral silhouette.",
+        "definition": "Ratio of full surface spans after projection onto the covariance principal axes. Sort the three projected spans by length, then divide the indicated span by the major span."
+      }
+    ]
+  },
+  "category": "aesthetics",
   "summary": "Tapered shaft with adjustable sweep, lift, splay and tip hook.",
   "search_terms": "horn sweep",
   "function": "protect",
@@ -73,6 +94,11 @@
       "at_max": "The tip curls back into a hook that turns up and back over the shaft."
     }
   },
+  "closest": [
+    "horn_curl",
+    "unicorn_spiral_horn"
+  ],
+  "differs": "One unbranched shaft offers separate controls for lift, sweep, splay and a terminal hook, allowing placement across a range of skull shapes.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {

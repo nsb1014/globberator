@@ -53,7 +53,7 @@ def find_archetypes(rig, recipe):
     elif len(legs) == 4:
         if all(limb.get("tip") == "foot_hoof" for limb in legs):
             decks.add("hoofed_quadruped")
-        elif all(limb.get("tip") in {"foot_paw", "paw_padded"} for limb in legs):
+        elif all(limb.get("tip") in {"foot_paw", "paw_padded", "paw_digitigrade"} for limb in legs):
             decks.add("pawed_quadruped")
     elif len(legs) == 6:
         decks.add("hexapod")
@@ -74,7 +74,7 @@ def find_archetypes(rig, recipe):
     fins = any(limb["role"] == "fin" for limb in limbs) or any("fin" in name for name in names)
     if (profile == "axial_lateral" and fins) or any("fish_" in item for item in names):
         decks.add("fish")
-    if profile == "paddling" or tips & {"foot_webbed", "foot_webbed_long"}:
+    if profile == "paddling" or any(limb.get("motion_cap") == "paddle" for limb in limbs):
         decks.add("paddler")
     if "bell_radial" in names:
         decks.add("radial")
@@ -181,12 +181,13 @@ def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False):
     arm.data.pose_position = "POSE"
     travel = {}
     durations = baker.bake_all(arm, clips=native_clips, travel=travel)
+    rig = baker.fitted_rig_of(arm)
     metrics = deformation.inspect_clips(arm, list(arm.animation_data.nla_tracks))
     flagged = set(deformation.flagged_clips(metrics))
     checks = {}
     for clip in native_clips:
         checks[clip] = {
-            "contacts": _contact_check(result["rig"], clip, durations[clip]),
+            "contacts": _contact_check(rig, clip, durations[clip]),
             "deformation": {"status": "unavailable" if clip not in metrics else
                             "review" if clip in flagged else "pass",
                             **metrics.get(clip, {})},

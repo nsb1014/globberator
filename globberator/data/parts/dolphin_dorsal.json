@@ -1,6 +1,26 @@
 {
   "id": "dolphin_dorsal",
   "purpose": "Tall, hooked dorsal fin for the back of a dolphin-like swimmer. Use it for one fin with a wide base and a curved, pointed tip.",
+  "spec_card": {
+    "reference_anatomy": "Dolphin/cetacean falcate dorsal fin: one tall hooked fin with a wide body-root base.",
+    "measurement_basis": "Phase D measurements use finished mesh surfaces in part-local library units. The fixture dimensions describe a neutral fit study. Species-specific landmark tolerances remain unmeasured.",
+    "rest_pose": {
+      "side": "The default dorsal fin has a broad chord and a deeply seated base beneath a pointed, rearward-curved tip."
+    },
+    "control_invariants": [
+      "Size changes chord, root depth, thickness and exposed height proportionally. The central root remains embedded at both size limits on the comparison body."
+    ],
+    "modeling_limits": "The falcate outline is fixed. Its broad, deeply seated base needs a host with enough depth.",
+    "reference_views": "research/phase_e/views/09.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/height",
+        "min": 0.015,
+        "max": 0.6,
+        "basis": "Functional design band for Dolphin/cetacean falcate dorsal fin: one tall hooked fin with a wide body-root base. A median blade or bank of blades works in the sagittal plane. Its root and any included axial core can thicken that plane but must leave the transverse envelope substantially narrower than the vertical one."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Falcate bottlenose dorsal fin with a wide base.",
   "search_terms": "dolphin cetacean swept falcate dorsal fin",
@@ -26,6 +46,10 @@
       "at_max": "A large fin, well above the default size, with a long hooked tip."
     }
   },
+  "closest": [
+    "fin_median"
+  ],
+  "differs": "A broad, deeply seated base leads to a falcate tip above a concave trailing edge. Its long root chord remains broad relative to fin height.",
   "fit": {
     "op": "add_part with part=ID (set_part to change)",
     "settings": {
@@ -40,5 +64,7 @@
     "not_applied": {}
   },
   "source": "globberator/parts/pilots.py:45 (dolphin_dorsal)",
-  "limits": []
+  "limits": [
+    "The falcate outline is fixed. Its broad, deeply seated base needs a host with enough depth."
+  ]
 }

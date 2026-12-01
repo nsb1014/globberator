@@ -1,6 +1,26 @@
 {
   "id": "closing_ventral_brood_folds",
   "purpose": "Paired ventral folds that meet along a longitudinal seam, forming a recessed belly pouch. Pick it over bulge or vocal_sac when a closed ventral seam is needed.",
+  "spec_card": {
+    "reference_anatomy": "paired ventral folds meeting at a longitudinal seam",
+    "measurement_basis": "The catalog identifies Broadnosed pipefish (Syngnathus typhle) as an anatomical exemplar.",
+    "rest_pose": {
+      "top": "Top shows two long opposed lips separated by a nearly closed seam. Side shows a shallow profile."
+    },
+    "control_invariants": [
+      "Open across the available control range and measure seam continuity, opening width and pocket depth on a neutral abdomen."
+    ],
+    "modeling_limits": "fill barely shows in renders (moves the surface at most 2.6% of the part's size). The folds read as one flattened lens unless opening is raised.",
+    "reference_views": "research/phase_e/views/06.jpg",
+    "default_proportions": [
+      {
+        "metric": "width/length",
+        "min": 0.1,
+        "max": 0.8,
+        "basis": "Functional design band. The two ventral folds meet along an extended longitudinal seam. Their combined transverse reach should be less than the pouch length. A species-specific interval for this ratio remains uncalibrated."
+      }
+    ]
+  },
   "category": "aesthetics",
   "summary": "Paired ventral pipefish tissue folds forming an inward-lipped longitudinal closure.",
   "search_terms": "closing ventral brood folds",

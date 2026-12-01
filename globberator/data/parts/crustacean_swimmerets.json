@@ -1,6 +1,26 @@
 {
   "id": "crustacean_swimmerets",
   "purpose": "Five pairs of abdominal paddles on ventral roots, each with two flat branches. Pick it over fin_paired when the body needs a row of paired paddles along the underside.",
+  "spec_card": {
+    "reference_anatomy": "Five paired biramous abdominal swimmerets on serial ventral roots (crustacean).",
+    "measurement_basis": "Default mesh bounds describe the build. Species proportions and mounted fit require the landmark check in the audit record.",
+    "rest_pose": {
+      "front": "Front shows paired two-branch paddles; side shows a repeated row with roots and the top view separates the paired branches. This matches the metadata's five-pair, ventral, two-branch construction."
+    },
+    "control_invariants": [
+      "Measure root-to-root spacing and branch width in side/top views; verify five pairs remain distinct at minimum size."
+    ],
+    "modeling_limits": "The isolated mesh shows default static form. Host seating, contact and articulation require separate fixture evidence.",
+    "reference_views": "research/phase_e/views/07.jpg",
+    "default_proportions": [
+      {
+        "metric": "middle/greatest span",
+        "min": 0.07,
+        "max": 0.9,
+        "basis": "Functional design band for Five paired biramous abdominal swimmerets on serial ventral roots (crustacean). A repeated locomotor or grasping array follows a main axis. Its transverse spread must leave a longer direction along which successive roots can be distinguished."
+      }
+    ]
+  },
   "category": "locomotion",
   "summary": "Five paired biramous abdominal paddles on a series of ventral roots.",
   "search_terms": "crustacean swimmerets",

@@ -83,3 +83,7 @@ The repository has no example creatures. Build each one from the part library an
 | `research/` | The process for adding parts, with a worked example |
 | `app_template/` | Starts Blender as Globberator |
 | `pf.py` | Command-line entry point |
+
+## License
+
+Globberator is distributed under the [MIT License](LICENSE).

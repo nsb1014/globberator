@@ -76,3 +76,14 @@ The project holds no media licenses.
 | Likeness scoring | `globberator/asset_validation.py` (`compare_held_out`) |
 | Thumbnail | `pf.py thumbs --part PART_ID` |
 | Regression | `pf.py test --fast`, which also sweeps every active family's controls |
+
+## Part library audit and verification records
+
+| Phase | Where to look |
+| --- | --- |
+| A · Part audit | [Per-part findings and promotion decisions](part_records.json) |
+| B · Socket pilots | [Wrist and ankle socket pilot results](socket_pilots/README.md) |
+| C · Limb review | [Anatomy and fit across 15 limb families](limb_review/README.md) |
+| D · Family review | [Part comparisons and retention decisions](phase_d/README.md) |
+| E · Proportions and fit | [Default proportions, mounted rest poses and compatible pairings](phase_e/README.md) |
+| F · Motion and export | [Planted contacts, flight, arm swing, wing clearance and animated GLB verification](phase_f/README.md) |

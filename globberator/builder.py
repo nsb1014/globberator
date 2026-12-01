@@ -699,10 +699,28 @@ class Builder:
             if (all(span.dot(v) > 1e-5 for v in spans) and len(limits) == 3
                     and all(lim and math.radians(lim[1]) > a.angle(b) + .01 and a.cross(b).length > 1e-7
                             for lim, a, b in zip(limits, spans, spans[1:]))):
-                guides = [self.add_bone(f"{limb['name']}_web_{k}", bone, point, point + chord * .05 * limb["scale"])
-                          for k, (point, bone) in enumerate(zip(joints, bones))]
+                from .parts.pilots import BAT_BODY_EDGE, bat_finger_paths
+                spars = [[matrix @ Vector((p.x * params["size"], p.y * params["size"],
+                                           p.z * params["size"] * params["chord"])) for p in path]
+                         for path, _ in bat_finger_paths()]
+                paths = [spars[0]]
+                for left, right in zip(spars, spars[1:]):
+                    paths.extend(([a.lerp(b, .5) for a, b in zip(left, right)], right))
+                fingers = [self.add_bone(f"{limb['name']}_{'bay' if k % 2 else 'finger'}_{k // 2}",
+                                         bones[2], path[0], path[-1])
+                           for k, path in enumerate(paths)]
+                anchors, medial = [], []
+                edge = [matrix @ (Vector((x, y, z * params["chord"])) * params["size"]) for x, y, z in BAT_BODY_EDGE]
+                seats = [a.lerp(b, i / 6) for a, b in zip(edge, edge[1:]) for i in range(6)] + [edge[-1]]
+                for k, point in enumerate(seats):
+                    anchors.append(self.add_bone(f"{limb['name']}_flank_{k}", limb["parent_bone"], point,
+                                                 point - chord * .05 * limb["scale"]))
+                    medial.append(self.add_bone(f"{limb['name']}_inner_web_{k}", bones[2], joints[2], point))
+                    paths.append([joints[2], joints[2].lerp(point, .5), point])
+                guides = [*fingers, *medial]
                 limb["membrane_guides"] = guides
-                self.wing_guides.append((limb, guides, kit.to_blender(chord), kit.to_blender(dorsal)))
+                limb["finger_guides"] = fingers
+                self.wing_guides.append((limb, medial, anchors, kit.to_blender(chord), kit.to_blender(dorsal)))
         jaws = []
         hinged = {}
         for bone in part.bones:
@@ -724,8 +742,14 @@ class Builder:
                 bind = hinged.get(name)
                 if bind is None:
                     region = metadata.get("regions", {}).get(slot)
-                    if guides:
-                        bind = wing_fold.surface_weights(verts, joints, span, guides)
+                    if guides and slot == "forelimb":
+                        bind = joint_weights(verts, joints[:3], bones[:2])
+                    elif guides and slot == "thumb":
+                        bind = bones[2]
+                    elif guides and slot.startswith("finger_"):
+                        bind = fingers[2 * int(slot.removeprefix("finger_"))]
+                    elif guides:
+                        bind = wing_fold.surface_weights(verts, paths, span, chord, guides)
                     elif limb["role"] == "wing" and region == "rigid":
                         bind = shell_weights(verts, faces, joints, bones, rooted=True)
                     elif limb["role"] == "wing" and region == "deformable":
@@ -1035,8 +1059,8 @@ class Builder:
         skin = self.fuse(col)
         parts_ob = self.details_object(col, name)
         arm = self.armature(col, name)
-        for limb, guides, chord, dorsal in self.wing_guides:
-            wing_fold.install(arm, limb, self.names, guides, chord, dorsal)
+        for limb, medial, anchors, chord, dorsal in self.wing_guides:
+            wing_fold.install(arm, limb, self.names, medial, anchors, chord, dorsal)
         self.skin_weights(skin)
         for ob in (skin, parts_ob):
             if ob is None:

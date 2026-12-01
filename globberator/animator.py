@@ -1192,6 +1192,14 @@ class Animator:
             folded = self._state_rotations(st, "stowed")
             if folded:
                 rotations = [r if r is not None else Matrix.Identity(3) for r in folded]
+                if st["l"].get("finger_guides"):
+                    # Lay the humerus aft along the flank, bringing the folded hand
+                    # back toward the body without crossing the opposite wing.
+                    upper = st["rest_j"][1] - st["rest_j"][0]
+                    side = st["side"] or 1.0
+                    heading = math.atan2(side * upper.x, -upper.z)
+                    sweep = rot(UPV, side * (heading - math.radians(30)))
+                    rotations[0] = rot(BACKV, -side * math.radians(16)) @ sweep
                 st["fold"] = rotations
                 return rotations
         J, lengths = st["rest_j"], st["lengths"]

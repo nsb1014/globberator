@@ -21,7 +21,7 @@
     },
     "control_invariants": [
       "Chord and thickness retain the free thumb and the connection of each spar to a membrane bay. Scale preserves the wrist and root geometry.",
-      "The mirrored webs stay continuous from extension through compound flexion. The grounded stow gathers the web around the articulated supports."
+      "The mirrored webs stay continuous from extension through compound flexion. Each finger pivots from the wrist. Shared mesh rows follow its spar from wrist to tip, and the intervening panels gather along those seams while the inner edge stays on the flank."
     ],
     "proportions": [
       {
@@ -104,7 +104,7 @@
         "at": 1,
         "rest_bend_deg": 67.4,
         "bend_axis": [0.0378, -0.9992, 0.0156],
-        "bend_deg": [24, 140]
+        "bend_deg": [24, 150]
       },
       {
         "name": "wrist",
@@ -112,7 +112,7 @@
         "at": 2,
         "rest_bend_deg": 34.9,
         "bend_axis": [0.0364, 0.9932, -0.1102],
-        "bend_deg": [12, 130]
+        "bend_deg": [12, 128]
       },
       {
         "name": "digits",
@@ -120,14 +120,14 @@
         "at": 3,
         "rest_bend_deg": 22.2,
         "bend_axis": [0.0389, 0.987, -0.156],
-        "bend_deg": [10, 132]
+        "bend_deg": [10, 69]
       }
     ],
     "states": {
       "stand": "stowed",
       "move": "stowed",
       "stowed": {
-        "bend": [129, 116, 116]
+        "bend": [148, 125, 68]
       },
       "air": "rest",
       "water": "stowed"

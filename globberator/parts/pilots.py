@@ -77,19 +77,19 @@ def bat_wing_chain(p):
     }
 
 
-def _curve_value(edge, x):
-    """Evaluate a smooth clipped curve through monotone edge stations."""
-    span = next(i for i in range(len(edge) - 1) if x <= edge[i + 1][0])
-    x0, y0 = edge[span]
-    x1, y1 = edge[span + 1]
-    prev_x, prev_y = edge[max(span - 1, 0)]
-    next_x, next_y = edge[min(span + 2, len(edge) - 1)]
-    width = x1 - x0
-    m0 = (y1 - prev_y) / (x1 - prev_x)
-    m1 = (next_y - y0) / (next_x - x0)
-    t = (x - x0) / width
-    return (y0 * (1 + 2 * t) * (1 - t) ** 2 + y1 * t ** 2 * (3 - 2 * t)
-            + width * t * (1 - t) * (m0 * (1 - t) - m1 * t))
+BAT_BODY_EDGE = ((-.05, 0, -.57), (-.13, 0, -.36), (-.10, 0, .018))
+
+
+def bat_finger_paths():
+    """Wrist, joint and tip of each support in order across the hand."""
+    wrist, knuckle, tip = [V(*point) for point in BAT_JOINTS[2:]]
+    paths = [((wrist, knuckle, tip), .028)]
+    for x, z, radius in ((1.30, -.398, .023), (1.005, -.549, .022), (.70, -.586, .019)):
+        end = V(x, .021 * math.sin(x * math.pi / 1.5) - .019 * x * x, z + .006)
+        delta = end - wrist
+        middle = wrist.lerp(end, .5) + V(-delta.z * .10, .008, delta.x * .10)
+        paths.append(((wrist, middle, end), radius))
+    return paths
 
 
 def bat_flight_wing(g, p):
@@ -99,47 +99,61 @@ def bat_flight_wing(g, p):
     def place(v):
         return V(v.x * size, v.y * size, v.z * size * chord)
 
-    leading = (
-        (-.13, -.01), (0, .047), (.15, -.01), (.30, -.121), (.47, -.032),
-        (.63, .100), (.83, .140), (1.06, .124), (1.24, .079),
-        (1.41, .007), (1.478, -.043),
-    )
-    # Distal digit tips alternate with the shallower curved interdigit bays.
-    trailing = (
-        (-.13, -.230), (-.048, -.529), (.08, -.605), (.25, -.585),
-        (.45, -.495), (.58, -.481), (.70, -.586), (.84, -.540),
-        (.92, -.459), (1.005, -.549), (1.12, -.449), (1.20, -.343),
-        (1.30, -.398), (1.39, -.161), (1.478, -.046),
-    )
-    stations = sorted({x for x, _ in leading + trailing}
-                      | {lerp(-.13, 1.478, i / 58) for i in range(1, 58)})
-    rings = []
-    for x in stations:
-        front = _curve_value(leading, x)
-        rear = _curve_value(trailing, x)
-        center_y = .021 * math.sin(max(0, x) * math.pi / 1.5) - .019 * x * x
-        depth = min(.017 * p["thickness"], (front - rear) * .22)
-        rings.append([place(v) for v in _foil_ring(x, center_y, front, rear, depth)])
+    # Rows radiate from the wrist along each finger and end at the scalloped
+    # perimeter. The same edge loops remain on those seams in the closed hand.
+    paths = [path for path, _ in bat_finger_paths()]
+    wrist = paths[0][0]
+    for point in BAT_BODY_EDGE:
+        end = V(*point)
+        paths.append((wrist, wrist.lerp(end, .5), end))
+    across, along = 8, 10
+    width = across * (len(paths) - 1) + 1
+    vertices, faces = [], []
+    for side in (1, -1):
+        center = len(vertices)
+        vertices.append(place(wrist + UP * (side * .009 * p["thickness"])))
+        for row in range(1, along + 1):
+            r = row / along
+            for col in range(width):
+                bay = min(col // across, len(paths) - 2)
+                t = col / across - bay
+                bow = math.sin(math.pi * t)
+                cut = (.15, .17, .20, .19, .0, .0)[bay]
+                u = r * (1 - cut * r**3 * bow)
+                arm = [a.lerp(b, t) for a, b in zip(paths[bay], paths[bay + 1])]
+                half = min(int(2 * u), 1)
+                v = arm[half].lerp(arm[half + 1], 2 * u - half)
+                v.y += .014 * bow * math.sin(math.pi * r)
+                thickness = .009 * p["thickness"] * (1 - .83 * r**6)
+                vertices.append(place(v + UP * (side * thickness)))
+            start = center + 1 + (row - 1) * width
+            for k in range(start, start + width - 1):
+                face = (center, k, k + 1) if row == 1 else (k - width, k, k + 1, k + 1 - width)
+                faces.append(face if side == 1 else tuple(reversed(face)))
+    layer = 1 + along * width
+    rim = ([0] + [1 + j * width for j in range(along)] +
+           list(range(2 + (along - 1) * width, layer)) +
+           [j * width for j in reversed(range(1, along))])
+    for a, b in zip(rim, rim[1:] + rim[:1]):
+        faces.append((a, a + layer, b + layer, b))
     g.setup(finish="subsurf_low")
-    _closed_rings(g, rings)
+    # The fan runs from digit III around the trailing edge to the shoulder.
+    g.current._add(vertices, faces)
 
-    shoulder, elbow, wrist, knuckle, tip = [V(*point) for point in BAT_JOINTS]
+    shoulder, elbow, wrist = [V(*point) for point in BAT_JOINTS[:3]]
     spar_points = (
         V(-.128, 0, -.027), shoulder, shoulder.lerp(elbow, .5),
         elbow, elbow.lerp(wrist, .5), wrist,
-        wrist.lerp(knuckle, .5), knuckle, knuckle.lerp(tip, .54), tip,
     )
+    g.slot("forelimb")
     g.loft([place(v) for v in spar_points],
-           [size * r for r in (.047, .069, .049, .044, .032, .043, .028, .020, .012, .002)],
+           [size * r for r in (.047, .069, .049, .044, .032, .043)],
            sides=16, density=4, up=UP)
-    for x, z, bend, radius in ((1.30, -.398, .095, .023),
-                                (1.005, -.549, .095, .022),
-                                (.70, -.586, -.065, .019)):
-        end = V(x, .021 * math.sin(x * math.pi / 1.5) - .019 * x * x, z + .006)
-        midpoint = wrist.lerp(end, .52) + V(bend, .010, -.025)
-        g.loft([place(v) for v in (wrist, midpoint, end)],
-               [size * r for r in (radius, radius * .76, .003)],
-               sides=12, density=4, up=UP)
+    for i, (path, radius) in enumerate(bat_finger_paths()):
+        g.slot(f"finger_{i}")
+        g.loft([place(v) for v in path],
+               [size * r for r in (radius, radius * .76, .003)], sides=12, density=4, up=UP)
+    g.slot("thumb")
     g.loft([place(v) for v in (wrist, V(.582, .052, .153), V(.575, .061, .187),
                              V(.604, .060, .187))],
            [size * r for r in (.028, .021, .012, .003)], sides=12, density=4, up=UP)

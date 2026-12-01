@@ -2,7 +2,7 @@
 
 ## The recipe
 
-A recipe is a small JSON file holding a creature's spine, limbs, parts and shape controls. It is the product: the same recipe always builds the same creature. The editor and the AI loop change it through the same operations (`globberator/ops.py`), and `globberator/recipe.py` clamps every value into the library's style ranges and enforces placement rules. `pf.py normalize` reports anything it clamped or removed.
+A recipe is a small JSON file holding a creature's spine, limbs, parts and shape controls. Keep the recipe with the framework revision used to build it. If a build uses private part or animation code, keep that source alongside the recipe. The editor and the AI loop change it through the same operations (`globberator/ops.py`), and `globberator/recipe.py` clamps every value into the library's style ranges and enforces placement rules. `pf.py normalize` reports anything it clamped or removed.
 
 - **Spine:** rings `{y, z, w, h}` from rear to front. `w` and `h` are the ring's half-width and half-depth. The authored frame is +Y up and +Z forward, before grounding.
 - **Limbs:** a joint chain (`segments`, `radii`) attached at `u` along the spine and angle `theta` around it, with an optional `tip` part (foot, hand, claw, fin) that sets the limb's animation role. Set `motion: "tail"` for a flexible chain, or `family` to use a research limb's joint chain.
@@ -32,6 +32,8 @@ Placement details:
 
 ## Shapes
 
+Use the catalog ID (such as `eye_camera`) to select a family. Use the instance UID (such as `eye`) to edit or extract a particular attachment. To change an existing fit, apply `set_part` or `set_limb` to its UID. To add a separate instance, use `attach` with a local shape file and a new UID. For custom geometry or motion code, follow the [build-local workflow](../AGENTS.md#when-a-part-or-motion-is-missing).
+
 A shape file holds one part's or limb's local geometry. A surface part uses `part` and `params`. A limb uses `segments`, `radii`, `tip` and `tip_params`. Fit belongs to the instance, not the shape. Recipes can define local templates under `shapes` and instantiate them by name. Normalization expands them into independently editable instances.
 
 ```sh
@@ -53,7 +55,7 @@ To inspect any part on its own, pass a small shape such as `{"part": "eye_camera
 
 ## The part library
 
-The library has 322 active families:
+Run `python3 pf.py describe` for the active family IDs, categories and attachment types in this checkout. The library includes:
 - 54 measured families, specified in [part_library.json](../globberator/data/part_library.json)
 - 16 complementary shapes, covering cloven hooves, horns, bat wings, turtle shells, trunks and more
 - the expanded families, grouped by body region in [globberator/parts/regional](../globberator/parts/regional)

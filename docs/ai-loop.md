@@ -2,11 +2,15 @@
 
 The scripts in `ai/` turn a reference image into a recipe. They drive the same CLI and operations as the editor, so the AI never writes mesh data, only recipes. No model is built in: you connect one through an adapter command (see [Connecting a model](#connecting-a-model)). Set `PF_BLENDER` to a Blender executable to run the CLI through Blender instead of the `bpy` module.
 
-Several paths need no model at all:
-- numeric fitting from a starting recipe (`--init RECIPE --no-llm`)
-- one-shot characters from an existing brief (`--one-shot --brief`)
-- the `pf.py` CLI
-- an agent following [AGENTS.md](../AGENTS.md), where the agent harness is the model
+## Choose an entry point
+
+| Starting material | Command or guide | Model adapter |
+| --- | --- | --- |
+| Agent with a target or existing asset | [Agent workflow](../AGENTS.md) | The agent drives the CLI directly |
+| Reference image needing a draft and iterative fitting | `python3 ai/globber.py IMAGE --out DIR` | Required for drafting and critique |
+| Reference image and starting recipe for numeric fitting | `python3 ai/globber.py IMAGE --init RECIPE --no-llm --out DIR` | None |
+| Reference image for one-shot classification | `python3 ai/globber.py IMAGE --one-shot --out DIR` | Required for classification |
+| Validated brief ready to compile | `python3 pf.py character BRIEF.json --out DIR` | None |
 
 ## Image to creature
 
@@ -39,12 +43,12 @@ For an upright humanoid, one classification request produces a rigged clay chara
 PF_BLENDER=blender python3 ai/globber.py reference.png --one-shot --out out/character
 ```
 
-A pipeline that has already classified the image can pass `--brief brief.json` and skip the model call. The format is defined in [character_brief.py](../globberator/character_brief.py). `pf.py character BRIEF.json --out DIR` runs the same compiler directly.
+With an existing brief and an image, add `--brief brief.json` to the one-shot command to skip classification. The wrapper still opens the image. With the brief alone, run `python3 pf.py character BRIEF.json --out DIR`. The [brief schema](../globberator/character_brief.py) defines the accepted fields.
 
 The compiler handles proportions, paired limbs, face, hair, footwear and rigging. It writes:
 - `character.glb`: neutral clay with skin weights and baked clips
 - `character.blend`: the editable Blender file
-- `recipe.json`, `preview.png`, the classification and `report.json`, which lists the clips and root travel
+- `recipe.json`, `preview.png`, and `report.json`, which lists the clips and root travel. The one-shot wrapper also saves `character-brief.json` and adds classification metadata to the report
 
 Changing the head fraction recomputes the body proportions and attachment positions. The recipe's `scale` controls resize joint chains together with their hands or footwear.
 

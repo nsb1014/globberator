@@ -383,8 +383,8 @@ def mounted_profile_checks():
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--limb", action="append")
-    cli.add_argument("--tip", action="append")
+    cli.add_argument("--limb", action="append", choices=sorted(p.id for p in catalog.BY_ID.values() if p.socket))
+    cli.add_argument("--tip", action="append", choices=sorted(p.id for p in catalog.BY_ID.values() if p.mount))
     cli.add_argument("--out", type=Path, required=True)
     args = cli.parse_args(sys.argv[sys.argv.index("--") + 1:])
     args.out.mkdir(parents=True, exist_ok=True)
@@ -399,6 +399,7 @@ def main():
     if any(count != 1 for count in islands.values()):
         raise AssertionError(f"Disconnected mounted tip surfaces: {islands}")
     failed = 0
+    tested = 0
     for host in catalog.BY_ID.values():
         if not host.socket or (args.limb and host.id not in args.limb):
             continue
@@ -406,6 +407,7 @@ def main():
         for tip in catalog.BY_ID.values():
             if not tip.mount or host.socket["kind"] not in tip.mount["kinds"] or (args.tip and tip.id not in args.tip):
                 continue
+            tested += 1
             reset()
             rows = measure(host, tip)
             seats = [r[3] for r in rows if r[3] is not None]
@@ -424,6 +426,8 @@ def main():
             result[tip.id] = summary
             print(host.id, tip.id, summary, flush=True)
         (args.out / (host.id + ".json")).write_text(json.dumps(result, indent=2) + "\n")
+    if not tested:
+        cli.error("no declared compatible pairs match the selected limb and tip")
     if failed:
         raise AssertionError(f"{failed} pairing(s) failed")
 

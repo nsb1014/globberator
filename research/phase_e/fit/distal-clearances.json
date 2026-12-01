@@ -2,29 +2,41 @@
   "seahorse_grasping_tail": {
     "rest": {
       "clearance": 0.0107035,
-      "socket_radii": 3.5678
+      "socket_radii": 3.5678,
+      "earlier_shaft_clearance": 0.0763203,
+      "earlier_shaft_socket_radii": 25.4401
     },
     "flex": {
       "clearance": 0.0104551,
-      "socket_radii": 3.485
+      "socket_radii": 3.485,
+      "earlier_shaft_clearance": 0.0785711,
+      "earlier_shaft_socket_radii": 26.1904
     },
     "extend": {
       "clearance": 0.0105393,
-      "socket_radii": 3.5131
+      "socket_radii": 3.5131,
+      "earlier_shaft_clearance": 0.0714166,
+      "earlier_shaft_socket_radii": 23.8055
     }
   },
   "arm_hydrostatic": {
     "rest": {
       "clearance": 0.0202746,
-      "socket_radii": 3.0719
+      "socket_radii": 3.0719,
+      "earlier_shaft_clearance": 0.0418549,
+      "earlier_shaft_socket_radii": 6.3416
     },
     "flex": {
       "clearance": 0.0202735,
-      "socket_radii": 3.0717
+      "socket_radii": 3.0717,
+      "earlier_shaft_clearance": 0.0420895,
+      "earlier_shaft_socket_radii": 6.3772
     },
     "extend": {
       "clearance": 0.0202759,
-      "socket_radii": 3.0721
+      "socket_radii": 3.0721,
+      "earlier_shaft_clearance": 0.0405277,
+      "earlier_shaft_socket_radii": 6.1406
     }
   }
 }

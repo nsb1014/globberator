@@ -6,12 +6,12 @@ Use the user's reference and intent to build a neutral-clay asset. Keep the reci
 
 ## Start with the input you have
 
-| Input | First action |
-| --- | --- |
-| New creature | Record the pose, reference view, defining proportions and requested actions. Mark hidden anatomy as inferred. If a referenced image is missing, flag it. Start a recipe with `pf new --out RECIPE`. |
-| Existing recipe or part | Keep the instance UID so children retain their host. Inspect the mounted part or isolate it with `pf part RECIPE --uid UID --out DIR`. Change only the fit, shape or motion the task calls for. |
-| Motion for a completed rig | Run `pf animations list CREATURE.blend`. Use its embedded recipe and matching accepted review to bake selected actions. Return to fitting if the rig lacks the required articulation. |
-| One-shot character from a brief | Use `pf character BRIEF.json --out DIR`. Inspect the preview and check unresolved features and clips. Continue from the emitted recipe for revisions. See the [one-shot workflow](docs/ai-loop.md#one-shot-characters). |
+| Task | Start here | Done when |
+| --- | --- | --- |
+| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Start with `pf new --out RECIPE`. | The blockout reads from two views and the exported asset matches the brief. For animation, inspect deformation and play the expected clips after reimport. |
+| Edit a fitted part | Find the instance UID. Use `pf part RECIPE --uid UID --out DIR` to inspect it in isolation if needed. Preserve the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
+| Add or revise motion | Run `pf animations list CREATURE.blend` on the completed rig and use its matching accepted review to bake the action. | The affected action plays after reimport with the intended movement, contacts and transition or loop. |
+| One-shot character from a brief | Run `pf character BRIEF.json --out DIR`. See the [one-shot workflow](docs/ai-loop.md#one-shot-characters). | The preview and export satisfy the brief. Use the emitted recipe to resolve missing features or clips, and flag anything still pending. |
 
 For a standard animated creature GLB, list the expected clips before building. Include idle, characteristic locomotion at supported speeds, feeding where applicable, and actions suited to the brief and anatomy. A feeding sequence follows how food reaches the mouth, including transfer from a grasping appendage when needed. Static assets and single-action studies can have a narrower scope.
 
@@ -33,7 +33,7 @@ For independent motion, preview one mounted joint at rest and at its extremes be
 
 ## Review the fitted asset
 
-Run `pf review RECIPE --out REVIEW_DIR` on the final recipe. It renders front, side, three-quarter and head views. Add the reference-matched angle and close-ups needed to judge defining features. Give a fresh vision reviewer only the intent, references and current renders. Ask for the part, view, evidence and severity of each finding. The reviewer inspects without editing.
+Run `pf review RECIPE --out REVIEW_DIR` on the final recipe. It renders front, side, three-quarter and head views. Add the reference-matched angle and close-ups needed to judge defining features. For substantial shape or motion work, use an independent vision reviewer when available. Supply the intent, references and current views or playback, and ask which feature, view or frame supports each finding. Otherwise inspect the renders directly.
 
 Check findings against the reference, fix significant mismatches and rerender affected views. Regenerate the review set after a recipe or private-source change. The review hash covers the recipe only. After inspecting the current set, run `pf review RECIPE --out REVIEW_DIR --accept "what you inspected"`. Record unresolved findings.
 
@@ -51,7 +51,9 @@ Compare the native clip list with the expected behaviors. Use the build-local mo
 
 ## Check the delivered output
 
+Use the completion condition for the current task. For a local edit, inspect the changed feature on its host in the export. For an animated delivery, apply the relevant checks below.
+
 1. Open the exact deliverables in a clean session. Verify the requested parts, attachments and clay material. For an animated GLB, compare the imported clip names with the expected list and play each expected clip. For video, decode the final edit and inspect its frames.
 2. Compare the rest pose and extreme poses at the same scale from side and oblique views. Inspect the silhouette, defining proportions, joint thickness and both sides of continuous joins. Check for gaps, pinching or detached details on the deformed mesh, accounting for intended openings and articulated plates.
 3. Sample contact changes, maximum bends, clip endpoints and poses between keys. Check bend direction, body height, recovery clearance and planted surface drift in world space. For independent motion, track a weighted point relative to its parent. Watch loops and transitions at normal speed, accounting for intended root travel.
-4. Give the visual reviewer the paired rest and extreme views plus playback or frame strips. Record the artifact, action, frame, view and evidence for each failure. Fix and repeat affected checks, then report any unresolved behavior or missing evidence with the deliverables.
+4. Identify each failure by artifact, action, frame and view. Fix and repeat affected checks, then report any unresolved behavior or missing evidence with the deliverables.

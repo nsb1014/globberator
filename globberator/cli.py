@@ -3,7 +3,8 @@
     python3 pf.py <command> [args]          # pip install bpy numpy scipy pillow
     blender -b -P pf.py -- <command> [args]
 
-Run `pf.py <command> --help` for a command's options. See README.md and docs/.
+See AGENTS.md for the current Globberator build, review and export workflow.
+Run `python3 pf.py <command> --help` for a command's options.
 """
 import argparse
 import json
@@ -542,6 +543,7 @@ def cmd_thumbs(a):
     os.makedirs(a.out, exist_ok=True)
     reset()
     cam = render.setup("workbench", a.size)
+    bpy.context.scene.render.image_settings.compression = 100
     for p in library_selection(a.part):
         models = library_objects(p)
         render.clay_camera(cam, models, *PREVIEW_ANGLES.get(p.id, (38, 18)))
@@ -664,7 +666,9 @@ def _motion_options(s, terrain_clips=False):
 
 
 def _recipe_commands(sub):
-    s = sub.add_parser("new", help="start a blank recipe")
+    s = sub.add_parser("new", help="start a blank recipe",
+                       description="Create a Globberator recipe for the Blender workflow in AGENTS.md. "
+                                   "The format field identifies the on-disk recipe schema.")
     s.add_argument("--out", required=True)
     s.add_argument("--name", default="Creature")
 

@@ -13,6 +13,10 @@ Use the user's reference and intent to build a neutral-clay asset. Keep the reci
 | Motion for a completed rig | Run `pf animations list CREATURE.blend`. Use its embedded recipe and matching accepted review to bake selected actions. Return to fitting if the rig lacks the required articulation. |
 | One-shot character from a brief | Use `pf character BRIEF.json --out DIR`. Inspect the preview and check unresolved features and clips. Continue from the emitted recipe for revisions. See the [one-shot workflow](docs/ai-loop.md#one-shot-characters). |
 
+For a standard animated creature GLB, list the expected clips before building. Include idle, characteristic locomotion at supported speeds, feeding where applicable, and actions suited to the brief and anatomy. A feeding sequence follows how food reaches the mouth, including transfer from a grasping appendage when needed. Static assets and single-action studies can have a narrower scope.
+
+Choose [output tests](tests/README.md#checking-a-finished-asset) for defining landmarks, contacts, moving surfaces and deliberate shape changes. Use motion references to establish joint direction, timing and range under load and during recovery. Keep adapted tests and tolerances with the build.
+
 ## Fit shape and motion together
 
 1. Block out the spine and limb lengths against the reference landmarks. Apply recipe operations with `pf apply RECIPE OPS.json --out NEXT.json`. Open one small render to check the view and renderer before generating a full set.
@@ -40,8 +44,15 @@ Check findings against the reference, fix significant mismatches and rerender af
 | --- | --- |
 | Static model or editable rig | `pf build RECIPE --no-anim --out DIR --formats glb,blend` |
 | GLB with selected library actions | `pf animations list RECIPE` to see compatible studies. Use `pf animations bake RECIPE --entry ID --review REVIEW_DIR/review.json --out DIR`, repeating `--entry` for each selection. A completed Globberator `.blend` can replace the recipe in both commands. |
-| Editable rig and full native motion set | `pf build RECIPE --review REVIEW_DIR/review.json --out DIR --formats glb,blend`. Add directional loops, turns, paths, terrain or reach targets when requested. See [motion options](docs/animation.md). |
+| Standard animated GLB and editable rig | `pf build RECIPE --review REVIEW_DIR/review.json --out DIR --formats glb,blend`. Add directional loops, turns, paths, terrain or reach targets when requested. See [motion options](docs/animation.md). |
 
 Select studies marked `ready`. A `reference_only` study supplies poses for authoring. Check the rig's `native_clips` for playable motions even when no deck matches. If a selected bake flags contact or deformation, inspect the finding before using `--accept-review`.
 
-Reimport the delivered file. Check silhouette, attachments and clay material. For animation, watch the requested action from the side and an oblique angle, including its first and last frames. Check a weighted point relative to its parent for independent movement, and planted contacts in world space for drift. Deliver the requested files and identify any fit or motion that still needs review.
+Compare the native clip list with the expected behaviors. Use the build-local motion workflow for missing actions and preserve the baseline clips when adding custom motion.
+
+## Check the delivered output
+
+1. Open the exact deliverables in a clean session. Verify the requested parts, attachments and clay material. For an animated GLB, compare the imported clip names with the expected list and play each expected clip. For video, decode the final edit and inspect its frames.
+2. Compare the rest pose and extreme poses at the same scale from side and oblique views. Inspect the silhouette, defining proportions, joint thickness and both sides of continuous joins. Check for gaps, pinching or detached details on the deformed mesh, accounting for intended openings and articulated plates.
+3. Sample contact changes, maximum bends, clip endpoints and poses between keys. Check bend direction, body height, recovery clearance and planted surface drift in world space. For independent motion, track a weighted point relative to its parent. Watch loops and transitions at normal speed, accounting for intended root travel.
+4. Give the visual reviewer the paired rest and extreme views plus playback or frame strips. Record the artifact, action, frame, view and evidence for each failure. Fix and repeat affected checks, then report any unresolved behavior or missing evidence with the deliverables.

@@ -48,7 +48,3 @@ The skeleton is built during assembly from the spine, the limb joints and any bo
 | `library/thumbs/*.png` | `ui.py`, `pf.py search` | `pf.py thumbs` |
 
 Nothing in normal use writes to these files.
-
-## History
-
-Globberator began as a Godot application with bespoke Blender generators for each creature. It moved into Blender as a single add-on so that one implementation builds, rigs and animates, the editor can rebuild live, and the output is standard assets for any engine. A Godot-only runtime motion controller was later removed for the same reason. The earlier versions are in git history.

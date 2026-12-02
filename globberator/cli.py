@@ -543,6 +543,7 @@ def cmd_thumbs(a):
     os.makedirs(a.out, exist_ok=True)
     reset()
     cam = render.setup("workbench", a.size)
+    bpy.context.scene.render.image_settings.compression = 100
     for p in library_selection(a.part):
         models = library_objects(p)
         render.clay_camera(cam, models, *PREVIEW_ANGLES.get(p.id, (38, 18)))

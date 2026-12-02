@@ -72,8 +72,9 @@ def probe(path, clip, rig, joint=None):
     arm, = (o for o in bpy.context.scene.objects if o.type == "ARMATURE")
     track, = arm.animation_data.nla_tracks
     assert track.name == clip, (track.name, clip)
-    arm.animation_data.action = track.strips[0].action
-    arm.animation_data.use_nla = False
+    arm.animation_data.action = None
+    arm.animation_data.use_nla = True
+    track.mute = False
     meshes = baker.skinned_meshes(arm)
     indices = {}
     parent = None
@@ -94,7 +95,7 @@ def probe(path, clip, rig, joint=None):
     names = rig["names"]
     legs = [l for l in rig["limbs"] if l["role"] == "leg"]
     arms = [l for l in rig["limbs"] if l["role"] == "arm"]
-    first, last = arm.animation_data.action.frame_range
+    first, last = (track.strips[0].frame_start, track.strips[-1].frame_end)
     frames = np.arange(first, last + 1) if clip == "regrip" else np.linspace(first, last, 13)
     for frame in frames:
         bpy.context.scene.frame_set(int(frame), subframe=frame % 1)

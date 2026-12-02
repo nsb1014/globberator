@@ -7,6 +7,9 @@ from pathlib import Path
 import bpy
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from globberator import pose_probes
+
 
 def coordinates(obj):
     evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -27,6 +30,7 @@ def main():
     parser.add_argument("--mesh", required=True, help="exact imported skinned mesh object name")
     parser.add_argument("--max-factor", required=True, type=float,
                         help="maximum permitted stretched/rest or rest/compressed edge ratio")
+    parser.add_argument("--static", action="store_true", help="expect a bound, constant pose")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     if not math.isfinite(args.max_factor) or args.max_factor < 1:
         parser.error("--max-factor must be finite and at least 1")
@@ -41,6 +45,10 @@ def main():
     target = tracks.get(args.clip)
     if target is None or not target.strips:
         raise ValueError(f"Missing {args.clip!r}. Available tracks: {list(tracks.keys())}")
+    problem = pose_probes.binding_problem(arm, target)
+    if problem:
+        raise ValueError(f"{target.name}: {problem}")
+    arm.animation_data.use_nla = True
     for track in tracks:
         track.mute = track != target
     scene = bpy.context.scene
@@ -62,10 +70,17 @@ def main():
     if not len(edges):
         raise ValueError(f"No measurable edges on {obj.name}")
     arm.data.pose_position = "POSE"
+    pose_probes.activate_track(arm, target)
+    initial = None
+    moving = False
     worst = (0., start, (), 1.)
     for frame in np.unique(np.append(np.arange(start, end, .5), end)):
         scene.frame_set(math.floor(frame), subframe=float(frame % 1))
-        ratio = lengths(coordinates(obj), edges) / reference
+        points = coordinates(obj)
+        if initial is None:
+            initial = points
+        moving |= bool(np.max(np.abs(points - initial)) > 1e-7)
+        ratio = lengths(points, edges) / reference
         if not np.isfinite(ratio).all():
             raise ValueError(f"Nonfinite surface on {obj.name} at frame {frame}")
         with np.errstate(divide="ignore"):
@@ -73,6 +88,8 @@ def main():
         i = int(np.argmax(factor))
         if factor[i] > worst[0]:
             worst = (factor[i], frame, tuple(map(int, edges[i])), ratio[i])
+    if not moving and not (args.static and pose_probes.constant_pose(arm, target)):
+        raise ValueError(f"{args.mesh} did not move during {args.clip}; verify playback with a moving witness")
     factor, frame, pair, ratio = worst
     print(f"{args.clip} | {obj.name} | frame {frame:g} | vertices {pair} | "
           f"posed/rest length {ratio:.4g} | worst factor {factor:.4g}", flush=True)

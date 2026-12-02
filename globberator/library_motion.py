@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import bpy
 
-from . import baker, deformation, export, file_format
+from . import asset_audit, baker, deformation, export, file_format
 from .animator import GROUND_CLIPS, IDLE_LOOP, MOTION_CAPABILITIES, Animator, _paddles
 from .character import _verify_glb
 
@@ -158,19 +158,44 @@ def _contact_check(rig, clip, length):
             an.step(dt)
     stance = 0
     drift = 0.0
-    for _ in range(samples):
+    frames = []
+    for sample in range(samples):
+        if clip in ("walk", "run"):
+            frames.append({"time": sample / baker.FPS, "travel": list(an.world.o),
+                           "stance": [rig["names"][leg["bones"][-1]] for leg in an.legs if not leg["swinging"]]})
         for leg in an.legs:
             if not leg["swinging"]:
                 stance += 1
                 error = (an.posed_sole(leg) - leg["plant"]).length
                 drift = max(drift, error / max(leg["length"], .01))
         an.step(dt)
-    return {"status": "review" if not stance or drift > .05 else "pass",
+    schedule = {"legs": {rig["names"][leg["bones"][-1]]: leg["length"] for leg in an.legs}, "frames": frames}
+    return {**({"schedule": schedule} if frames else {}), "status": "review" if not stance or drift > .05 else "pass",
             "method": "sampled native stance-foot targets in world space",
             "samples": samples, "stance_samples": stance, "max_drift_leg_lengths": round(drift, 5)}
 
 
-def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False):
+def check_baked(arm, durations, options=None):
+    """Shared by normal builds, selected native studies and build-local drivers."""
+    rig = baker.fitted_rig_of(arm)
+    tracks = [t for t in arm.animation_data.nla_tracks if t.name in durations]
+    metrics = asset_audit.inspect_tracks(arm, tracks, options if options is not None else
+                                        asset_audit.clip_options(rig, durations))
+    flagged = set(deformation.flagged_clips(metrics))
+    checks = {}
+    for clip in durations:
+        checks[clip] = {
+            "contacts": _contact_check(rig, clip, durations[clip]),
+            "deformation": {"status": "unavailable" if "sample_frames" not in metrics.get(clip, {}) else
+                            "inconclusive" if metrics[clip].get("checks") == "inconclusive" else
+                            "review" if clip in flagged else "pass",
+                            **metrics.get(clip, {})},
+        }
+
+    return checks
+
+
+def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False, expectations=None):
     """Bake only the explicitly selected native bindings and write checked outputs."""
     if not entry_ids:
         raise ValueError("Select at least one animation entry")
@@ -199,17 +224,10 @@ def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False):
     arm.data.pose_position = "POSE"
     travel = {}
     durations = baker.bake_all(arm, clips=native_clips, travel=travel)
-    rig = baker.fitted_rig_of(arm)
-    metrics = deformation.inspect_clips(arm, list(arm.animation_data.nla_tracks))
-    flagged = set(deformation.flagged_clips(metrics))
-    checks = {}
-    for clip in native_clips:
-        checks[clip] = {
-            "contacts": _contact_check(rig, clip, durations[clip]),
-            "deformation": {"status": "unavailable" if clip not in metrics else
-                            "review" if clip in flagged else "pass",
-                            **metrics.get(clip, {})},
-        }
+    options = asset_audit.clip_options(result["rig"], durations)
+    for clip, spec in (expectations or {}).items():
+        options.setdefault(clip, {}).update(spec)
+    checks = check_baked(arm, durations, options)
 
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -228,6 +246,7 @@ def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False):
         "review_checks": blockers, "review_accepted": bool(blockers) and accept_review,
         "entries": selections, "motion_source": "native Animator bindings",
         "clips": durations, "root_travel": travel, "checks": checks,
+        "bind": asset_audit.bindings(arm), "tip_fits": result["report"].get("tip_fits", {}),
         "build_warnings": result["report"].get("warnings", []),
     }
     with TemporaryDirectory(dir=out) as stage:
@@ -236,6 +255,7 @@ def apply(result, catalog, entry_ids, out, source_path, *, accept_review=False):
             staged_glb = scratch / glb.name
             export.export(result, str(staged_glb), "glb")
             _verify_glb(staged_glb, clips=native_clips)
+            report["export_checks"] = asset_audit.check_export(staged_glb, checks, options)
             report["glb_verification"] = "pass"
             report["files"].insert(0, str(glb))
         staged_report = scratch / report_path.name

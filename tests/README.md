@@ -49,6 +49,8 @@ These report or preview rather than pass or fail. They live in `tools/`.
 
 ## Checking a finished asset
 
+Use the [stage checkpoint map](../docs/asset-checkpoints.md) for inputs, build-local expectations and evidence to retain. Run the moving, static, invalid-binding and grouped-failure fixtures with `python3 tests/blender/staged_audit.py` or `blender -b --python-exit-code 1 -P tests/blender/staged_audit.py`.
+
 Choose probes that match the asset and run them against the delivered files. Adapt fixture-based scripts in the build directory, using the actual mesh names, moving regions, clip names, contact schedule and root-motion convention. Write down the expected range and its basis before measuring. Keep the frame with the worst result so a reviewer can reproduce it.
 
 | Output question | Starting point | What to adapt or inspect |

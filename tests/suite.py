@@ -1361,6 +1361,8 @@ def test_library_motion(t):
         t.check(report["glb_verification"] == "pass" and set(report["clips"]) == {"walk"}
                 and report["entries"][0]["id"] == walk["id"]
                 and report["checks"]["walk"]["contacts"]["stance_samples"] > 0
+                and report["export_checks"]["clips"]["walk"]["source_comparison"]["status"] == "measured"
+                and report["export_checks"]["clips"]["walk"]["stance_contacts"]["status"] == "measured"
                 and report["checks"]["walk"]["deformation"]["sample_frames"]
                 and "rig_fit" not in report["checks"]["walk"],
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")

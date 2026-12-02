@@ -32,7 +32,7 @@ Placement details:
 
 ## Shapes
 
-Use the catalog ID (such as `eye_camera`) to select a family. Use the instance UID (such as `eye`) to edit or extract a particular attachment. To change an existing fit, apply `set_part` or `set_limb` to its UID. To add a separate instance, use `attach` with a local shape file and a new UID. For custom geometry or motion code, follow the [build-local workflow](../AGENTS.md#when-a-part-or-motion-is-missing).
+Use the catalog ID (such as `eye_camera`) to select a family. Use the instance UID (such as `eye`) to edit or extract a particular attachment. To change an existing fit, apply `set_part` or `set_limb` to its UID. To add a separate instance, use `attach` with a local shape file and a new UID. For custom geometry or motion code, follow the [build-local workflow](#build-local-parts-and-motion).
 
 A shape file holds one part's or limb's local geometry. A surface part uses `part` and `params`. A limb uses `segments`, `radii`, `tip` and `tip_params`. Fit belongs to the instance, not the shape. Recipes can define local templates under `shapes` and instantiate them by name. Normalization expands them into independently editable instances.
 
@@ -44,6 +44,20 @@ python3 pf.py attach out/asset/recipe.json out/limb-review/shape.json --uid extr
 ```
 
 To inspect any part on its own, pass a small shape such as `{"part": "eye_camera", "params": {"slit": 0.3}}` to `pf.py part`. Research limbs also accept a family payload, such as `{"family": "leg_jumping", "params": {"fold": 0.8}}`. `pf.py library --part PART_ID --out DIR` exports a part's default GLB.
+
+## Build-local parts and motion
+
+Start with the feature's mount, silhouette and required movement in the reference. For a change in joint layout, define a local limb shape with segment offsets and radii. Attach it to the recipe with `pf.py attach` as above. The normal builder supplies its bones and weights. Preview the mounted shape and exercise its intended motion.
+
+If the feature needs a new sculpt or animation driver, put a private runtime beside the recipe in the current build directory. From the shared checkout, set `BUILD_RUNTIME` to a new directory outside that checkout and run:
+
+```sh
+mkdir -p "$BUILD_RUNTIME"
+git archive HEAD | tar -x -C "$BUILD_RUNTIME"
+git rev-parse HEAD > "$BUILD_RUNTIME/framework-revision.txt"
+```
+
+Follow the closest family's geometry, finish and mount conventions. Register a build-specific ID in the private `globberator/catalog.py` before it constructs `BY_ID`. For a new socket-mounted tip or host, register the mount in the private `globberator/data/sockets.json`. Bind moving pieces to driven joints on the creature's rig. From the private runtime, use `pf.py describe --part ID` to check lookup, then assemble the part on the intended host. Use that runtime for review, baking and export so each stage sees the same definitions. Keep the custom source with this build. Changes intended for the shared library follow the [research guide](../research/README.md).
 
 ## Construction modes
 

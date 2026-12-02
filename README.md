@@ -29,6 +29,10 @@ Every command also runs through a regular Blender: `blender -b --python-exit-cod
 
 ## Quick start
 
+Start with the reference. Identify the landmarks and movements that make the subject recognizable. Block out the major forms and check them from two views. As you fit each feature, look up a stock part, adjust its controls, or build the missing shape locally. Review the assembled creature and check the exported file. The [agent guide](AGENTS.md) walks through those decisions.
+
+This example fits a stock eye to a blank body and prepares it for review.
+
 ```sh
 mkdir -p out/asset
 python3 pf.py new --name "My creature" --out out/asset/recipe.json
@@ -41,7 +45,7 @@ python3 pf.py review out/asset/fitted.json --out out/asset/review
 
 Open the images in `out/asset/review` and inspect the fit. To export animated GLB and Blender files, record your inspection with `python3 pf.py review out/asset/fitted.json --out out/asset/review --accept "YOUR INSPECTION NOTE"`, then run `python3 pf.py build out/asset/fitted.json --review out/asset/review/review.json --out out/asset/export --formats glb,blend`. For a specific action, start with `python3 pf.py animations list out/asset/fitted.json` and follow the [selected-clip workflow](docs/animation.md#animation-library).
 
-The repository has no example creatures. Build each one from the part library and match its motion with the animation library.
+For a feature that needs a different shape or joint chain, follow the [build-local part guide](docs/recipes-and-parts.md#build-local-parts-and-motion).
 
 ## Commands
 

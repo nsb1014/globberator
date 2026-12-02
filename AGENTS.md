@@ -19,7 +19,7 @@ Choose [output tests](tests/README.md#checking-a-finished-asset) for defining la
 
 ## Check the blockout
 
-Pick a few relationships you can compare in the reference: where a feature attaches, how it tapers, where its tip ends, or how wide a supporting foot is relative to its limb. Block out the body and limbs against those landmarks with `pf apply RECIPE OPS.json --out NEXT.json`. Before detailing the rig, render the reference angle and a complementary view. For a side reference, for example, use `pf render RECIPE --views side,front --out BLOCKOUT_DIR`. Check the silhouette in the matched view and the spacing and orientation in the other. Correct the major forms here. When revising an existing asset, focus this check on the changed feature and its host.
+Before building, measure a few visible spans that define the target’s proportions. Use identifiable endpoints and express each span as a ratio to a stable dimension visible in the same view. Treat hidden dimensions as estimates. Block out the body and limbs against those landmarks with `pf apply RECIPE OPS.json --out NEXT.json`. Before detailing the rig, render the reference angle and a complementary view. For a side reference, for example, use `pf render RECIPE --views side,front --out BLOCKOUT_DIR`. Check the silhouette in the matched view and the spacing and orientation in the other. Correct the major forms here. When revising an existing asset, focus this check on the changed feature and its host.
 
 ## Fit each feature
 
@@ -28,6 +28,8 @@ Search by shape, function or host with `pf search TERM` when you need a part. In
 - **Use a stock part** when its form and articulation match the target. Locate the mount with `pf surface RECIPE X Y Z` and attach the shape with `pf attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`. For a limb tip, add `--on LIMB_UID`.
 - **Adapt an instance** when placement, scale or shape controls can reach the target. Preserve its UID when revising it so attached features follow. Inspect normalization warnings and the mounted silhouette.
 - **Build locally** when the available shapes or motion fall short. Use a local shape or authored limb chain on the creature's rig. For a new sculpt or driver, follow the [build-local part guide](docs/recipes-and-parts.md#build-local-parts-and-motion). Use the same review and export steps for all three paths.
+
+After fitting, render the assembled asset in the reference pose and view. Remeasure the same ratios using the same endpoints and correct visible proportion errors. Inspect the joins from the complementary view for the intended continuity or separation.
 
 For independent motion, preview one mounted joint at rest and at its extremes before mirroring or baking. Check that the intended surface moves relative to its parent and stays attached.
 

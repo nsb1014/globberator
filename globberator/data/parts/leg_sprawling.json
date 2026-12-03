@@ -198,7 +198,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:281 (_sprawling)",
+  "source": "globberator/parts/research_legs.py:287 (_sprawling)",
   "limits": [
     "digits 5 is the default and the maximum; the front view changes little between them."
   ]

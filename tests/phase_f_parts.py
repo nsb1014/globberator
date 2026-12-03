@@ -143,6 +143,9 @@ def run_case(case):
         for b in (end, jaw):
             group = group_indices(obj, b.name)
             tips.append(group[np.argmax(reach[group])])
+            if b == end:
+                palm = set(group)
+                palm_faces = [tuple(face.vertices) for face in obj.data.polygons if all(i in palm for i in face.vertices)]
             distal = {i for i in group if reach[i] >= .75 * reach[group].max()}
             faces = [tuple(face.vertices) for face in obj.data.polygons if all(i in distal for i in face.vertices)]
             gripping_surfaces.append((distal, faces))
@@ -171,6 +174,10 @@ def run_case(case):
             index = contact["heel" if phase < .15 else "toe"]
             sample["pivot_drift"] = round(float(np.linalg.norm(verts[index] - baseline[index])), 6)
         elif case == "claw_grip":
+            palm_tree = BVHTree.FromPolygons(verts, palm_faces)
+            nearest, normal, _, _ = palm_tree.find_nearest(jaw.head)
+            if (jaw.head - nearest).dot(normal) >= 0:
+                raise ValueError(f"{case} at {phase}: jaw pivot outside the palm socket")
             trees = [BVHTree.FromPolygons(verts, faces) for _, faces in gripping_surfaces]
             sample["gripping_surface_gap"] = round(min(tree.find_nearest(verts[i])[3]
                 for tree, (indices, _) in zip(trees, reversed(gripping_surfaces)) for i in indices), 6)

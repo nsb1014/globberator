@@ -61,11 +61,22 @@ def foot_hoof(g, p):
         faces.append(tuple(reversed(range(len(verts) - sides, len(verts)))))
         g._add(verts, faces if side >= 0 else [tuple(reversed(face)) for face in faces])
     g.slot("skin")
-    stations = [(0, .052, -.024), (0, .014, -.010), (0, -.017, -.002),
-                (0, -.045, .004), (0, -.060, .012), (0, -.070, .014)]
-    radii = [(.055, .063), (.059, .067), (.064, .073), (.080, .074), (.080, .072), (.067, .063)]
-    g.loft([V(station) * s for station in stations],
-           [(depth * s, width * s) for width, depth in radii], sides=32, up=RIGHT)
+    # Level rings keep the coronet from turning back through itself where
+    # the pastern curves forward. Bury the narrow upper end in the limb.
+    rings = ((.049, -.007, .018, .019), (.030, -.005, .041, .039),
+             (.008, -.003, .052, .050), (-.016, 0., .060, .058),
+             (-.040, .003, .068, .064), (-.057, .008, .075, .068),
+             (-.069, .011, .060, .056))
+    crown = [V(width * math.cos(2 * math.pi * i / 32), y,
+               z + depth * math.sin(2 * math.pi * i / 32)) * s
+             for y, z, width, depth in rings for i in range(32)]
+    faces = [tuple(reversed(range(32)))]
+    for base in range(0, len(crown) - 32, 32):
+        for i in range(32):
+            j = (i + 1) % 32
+            faces.append((base + i, base + j, base + 32 + j, base + 32 + i))
+    faces.append(tuple(range(len(crown) - 32, len(crown))))
+    g._add(crown, faces)
 
 
 def foot_claw(g, p):
@@ -204,14 +215,23 @@ def hand_claw(g, p):
 
 def hand_pincer(g, p):
     s, bk = p["size"], p["bulk"]
-    g.pivots["jaw"] = V(0.03 * s, 0.15 * s, 0)
+    pivot = V(.03 * s, .145 * s, 0)
+    g.pivots["jaw"] = pivot
     g.setup(voxel=0.003 * s)
     g.slot("accent")
-    g.loft([V(0, 0.0, 0), V(0, 0.06 * s, 0), V(0, 0.13 * s, 0)], [(0.05 * bk * s, 0.04 * bk * s), (0.075 * bk * s, 0.055 * bk * s), (0.06 * bk * s, 0.045 * bk * s)], sides=24, up=BACK)
+    # Narrow the chela into its carpal socket before the palm flares. The
+    # convex base remains seated when the wrist changes direction.
+    g.loft([V(0, y * s, 0) for y in (-.025, .004, .033, .075, .115, .139)],
+           [(w * bk * s, h * bk * s) for w, h in (
+               (.019, .017), (.032, .030), (.053, .042),
+               (.074, .055), (.067, .049), (.045, .036))], sides=24, up=BACK)
+    # Build the fixed socket and the moving condyle around the hinge axis.
+    g.oval(pivot - V(0, .013 * s, 0), (.030 * bk * s, .025 * s, .032 * bk * s))
     g.loft(curve_points(V(-0.02 * s, 0.13 * s, 0), UP, V(0.16, 0, 0), 0.15 * s, 5), [0.032 * s * bk, 0.03 * s * bk, 0.022 * s * bk, 0.012 * s * bk, 0.003 * s], sides=18, up=BACK)
     g.use("jaw")
     g.setup(voxel=0.003 * s)
     g.slot("accent")
+    g.oval(pivot, (.023 * bk * s, .021 * s, .029 * bk * s))
     g.loft(curve_points(V(0.035 * s, 0.14 * s, 0), UP, V(-0.16, 0, 0), 0.13 * s, 5), [0.026 * s * bk, 0.024 * s * bk, 0.018 * s * bk, 0.01 * s * bk, 0.003 * s], sides=18, up=BACK)
 
 
@@ -257,7 +277,7 @@ PARTS = [
          {"size": (0.4, 3.0, 1.0), "claw": (0.4, 2.5, 1.0)}, hand_claw, cap="hand", **T),
     Part("hand_pincer", "hand", "Crab / scorpion pincer with a hinged finger.", ["crab", "scorpion", "lobster", "arthropod"],
          {"size": (0.4, 3.0, 1.0), "bulk": (0.5, 2.0, 1.0)}, hand_pincer, cap="grasp",
-         bones=[{"name": "jaw", "pivot": (0.03, 0.15, 0), "axis": (0, 0, 1), "angle": -30.0}], **T),
+         bones=[{"name": "jaw", "pivot": (0.03, 0.145, 0), "axis": (0, 0, 1), "angle": -30.0}], **T),
     Part("hand_tentacle", "hand", "Curling tentacle tip in place of a hand (octopus, aliens).", ["octopus", "alien", "aquatic", "creepy"],
          {"size": (0.4, 3.0, 1.0), "curl": (0.05, 1.5, 0.8)}, hand_tentacle, cap="hand", **T),
     Part("hand_mitt", "hand", "Simple rounded mitten hand with a thumb (cartoon, toy-like).", ["cartoon", "toy", "cute"],

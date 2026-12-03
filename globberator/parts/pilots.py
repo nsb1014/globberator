@@ -77,6 +77,7 @@ def bat_wing_chain(p):
     }
 
 
+BAT_THUMB = ((.63, .025, .075), (.582, .052, .153), (.575, .061, .187), (.604, .060, .187))
 BAT_BODY_EDGE = ((-.05, 0, -.57), (-.13, 0, -.36), (-.10, 0, .018))
 
 
@@ -145,17 +146,19 @@ def bat_flight_wing(g, p):
         V(-.128, 0, -.027), shoulder, shoulder.lerp(elbow, .5),
         elbow, elbow.lerp(wrist, .5), wrist,
     )
-    g.slot("forelimb")
+    joined = p.get("_joined_spars")
+    if joined:
+        g.setup(slot_finish={"spars": "remesh"}, voxel=.0030 * size, detail=3.)
+    g.slot("spars" if joined else "forelimb")
     g.loft([place(v) for v in spar_points],
            [size * r for r in (.047, .069, .049, .044, .032, .043)],
            sides=16, density=4, up=UP)
     for i, (path, radius) in enumerate(bat_finger_paths()):
-        g.slot(f"finger_{i}")
+        g.slot("spars" if joined else f"finger_{i}")
         g.loft([place(v) for v in path],
                [size * r for r in (radius, radius * .76, .003)], sides=12, density=4, up=UP)
-    g.slot("thumb")
-    g.loft([place(v) for v in (wrist, V(.582, .052, .153), V(.575, .061, .187),
-                             V(.604, .060, .187))],
+    g.slot("spars" if joined else "thumb")
+    g.loft([place(V(*point)) for point in BAT_THUMB],
            [size * r for r in (.028, .021, .012, .003)], sides=12, density=4, up=UP)
 
 

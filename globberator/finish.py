@@ -146,12 +146,28 @@ def _discard_collapsed_shells(vertices, faces):
     return [vertices[i] for i in indices], [tuple(index[i] for i in face) for face in kept]
 
 
-def part_regions(part, params, skip_slots=(), *, assembly=False, seated=False):
+def part_regions(part, params, skip_slots=(), *, assembly=False, seated=False, sculpted_tip=None):
     """Cached regions in the part frame, including the skin input to fusion."""
-    key = hashlib.sha1(json.dumps([part.id, params, sorted(skip_slots), assembly, seated], sort_keys=True).encode()).hexdigest()
+    tip_key = None
+    if sculpted_tip:
+        tip, tip_params, frame = sculpted_tip
+        tip_key = [tip.id, tip_params, [list(row) for row in frame]]
+    key = hashlib.sha1(json.dumps([part.id, params, sorted(skip_slots), assembly, seated, tip_key],
+                                  sort_keys=True).encode()).hexdigest()
     if key in _cache:
         return _cache[key]
     ctx = part.build(params, seated=seated)
+    if sculpted_tip:
+        # Finish the continuous shank and its toe pad in one voxel field.
+        # The standalone tip keeps its controls and socket-space fit.
+        foot = tip.build(tip_params, seated=True).pieces["self"]
+        vertices, faces = foot.cage("base")
+        if frame.to_3x3().determinant() < 0:
+            faces = [tuple(reversed(face)) for face in faces]
+        piece = ctx.pieces["self"]
+        piece._add([frame @ point for point in vertices], faces)
+        piece.voxel = min(piece.voxel, foot.voxel * frame.to_3x3().col[0].length)
+        piece.detail += foot.detail
     out = {}
     for pn, piece in ctx.pieces.items():
         cut = piece.cage(None, True)

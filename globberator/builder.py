@@ -17,10 +17,11 @@ import bpy
 import numpy as np
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
+from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from . import catalog, file_format, finish, glide_membrane, kit, part_info, sockets, wing_fold
+from . import catalog, file_format, finish, glide_membrane, kit, part_info, sockets, wing_fold, wrist
 from . import recipe as R
 from .spine import Spine, up_of, RIGHT, BACK
 
@@ -362,6 +363,24 @@ def joint_weights(vertices, joints, bones, zone=.12, ground=False, radii=None, s
             for i in range(len(points))]
 
 
+def toe_ownership(vertices, foot_points, limb):
+    """Keep the distal toe rays on the foot as the ankle flexes.
+
+    The authored foot envelope separates a long or backward-facing ray from a
+    nearby shaft. Inside that envelope the shank fades into the ankle pad.
+    """
+    radius = limb["radii"][-1]
+    ankle = limb["joints"][-1]
+    axis = (ankle - limb["joints"][-2]).normalized()
+    offset = np.asarray(vertices) - ankle
+    along = offset @ axis
+    across = np.linalg.norm(offset - along[:, None] * axis, axis=1)
+    distance, _ = cKDTree(np.asarray(foot_points)).query(vertices)
+    near = np.clip(1.5 - distance / radius, 0., 1.)
+    reach = np.clip(.5 + (along + across) / (2 * radius), 0., 1.)
+    return near * near * (3 - 2 * near) * reach * reach * (3 - 2 * reach)
+
+
 def _segment_distances_squared(vertices, joints):
     """Squared distance from each vertex to each finite chain segment."""
     vertices = np.asarray(vertices, dtype=float)
@@ -394,6 +413,10 @@ class Builder:
             _, regions = finish.part_regions(part, self.core["params"])
             self.core_geometry = next((v, f) for slot, v, f in regions["self"] if slot == "skin")
             self.core_bvh = BVHTree.FromPolygons(*self.core_geometry)
+            if self.core["part"] == "bell_radial":
+                points = np.asarray(self.core_geometry[0])
+                self.bell_midpoint = Vector((points.max(axis=0) + points.min(axis=0)) * .5)
+                self.bell_extents = Vector(np.ptp(points, axis=0) * .5)
 
     def core_origin(self, sp):
         return sp.at(0.5)["p"] + Vector((0, self.core["offset"], 0))
@@ -402,7 +425,17 @@ class Builder:
         surface = sp.surface(u, theta, offset if not self.core else 0.0)
         if self.core:
             origin, scale = self.core_origin(sp), self.core["scale"]
-            point, normal, _, _ = self.core_bvh.find_nearest((surface["p"] - origin) / scale)
+            query = (surface["p"] - origin) / scale
+            if self.core["part"] == "bell_radial":
+                # Interpret the longitudinal station and cross-section angle
+                # on the bell itself. A long proxy spine projects both front
+                # flanks onto the same scallop when used as a nearest query.
+                forward = 2 * u - 1
+                section = math.sqrt(max(0., 1 - forward * forward))
+                angle = math.radians(theta)
+                direction = Vector((section * math.cos(angle), section * math.sin(angle), forward))
+                query = self.bell_midpoint + Vector([a * b for a, b in zip(direction, self.bell_extents)])
+            point, normal, _, _ = self.core_bvh.find_nearest(query)
             surface.update(p=origin + point * scale + normal * offset, n=normal)
         return surface
 
@@ -788,13 +821,21 @@ class Builder:
             basis = MIRROR.to_3x3() @ basis
         matrix = xform(basis, limb["joints"][0])
         params = limb["params"]
+        if part.id == "leg_digitigrade" and limb["tip"] == "foot_hoof":
+            params = {**params, "_hoof_seat": True}
         if part.id == "leg_arthropod":
             params = {**params, "_rigid_articles": True}
         if limb["tip"] and part.socket and part.socket.get("mounted_profile"):
             params = {**params, "_mounted_tip": True}
         if limb["mirrored"] and part_info.motion(part.id).get("paired_asymmetry"):
             params = {**params, "_mirrored": True}
-        ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)
+        sculpted_tip = None
+        if (part.id in ("leg_digitigrade", "leg_sprawling", "leg_jumping")
+                and limb["tip"] == part.socket["default_tip"]):
+            tip_frame = xform(Matrix(limb["socket"]["frame"]), limb["joints"][-1])
+            tip_frame = matrix.inverted() @ tip_frame @ Matrix.Scale(limb["tip_scale"], 4)
+            sculpted_tip = (catalog.get(limb["tip"]), limb["tip_params"], tip_frame)
+            limb["_sculpted_tip"] = True
         flip = limb["mirrored"]
         joints, bones = limb["joints"], limb["bones"]
         guides = []
@@ -829,6 +870,9 @@ class Builder:
                 limb["membrane_guides"] = guides
                 limb["finger_guides"] = fingers
                 self.wing_guides.append((limb, medial, anchors, kit.to_blender(chord), kit.to_blender(dorsal)))
+        if guides:
+            params = {**params, "_joined_spars": True}
+        ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces, sculpted_tip=sculpted_tip)
         jaws = []
         hinged = {}
         for bone in part.bones:
@@ -852,6 +896,12 @@ class Builder:
                     region = metadata.get("regions", {}).get(slot)
                     if part.id == "leg_arthropod" and slot.startswith("article_"):
                         bind = bones[int(slot.removeprefix("article_"))]
+                    elif guides and slot == "spars":
+                        from .parts.pilots import BAT_THUMB
+                        unit = params["size"]
+                        thumb = [matrix @ Vector((x * unit, y * unit, z * unit * params["chord"]))
+                                 for x, y, z in BAT_THUMB]
+                        bind = wing_fold.spar_weights(verts, joints, bones, limb["radii"], spars, fingers, thumb)
                     elif guides and slot == "forelimb":
                         bind = joint_weights(verts, joints[:3], bones[:2])
                     elif guides and slot == "thumb":
@@ -891,7 +941,31 @@ class Builder:
                                              radii=limb["radii"])
                     else:
                         bind = limb_weights(verts, joints, bones)
-                self.details.append((verts, faces, bind))
+                if part.id == "leg_bird" and limb["tip"] == "foot_avian":
+                    # Taper the finished distal shaft into the plantar pad while
+                    # retaining the feathered knee's existing topology and bind.
+                    ankle = joints[-1]
+                    axis = (ankle - joints[-2]).normalized()
+                    length = 2.5 * limb["radii"][-1]
+                    for vertex in verts:
+                        offset = vertex - ankle
+                        t = max(0., min(1., 1. + offset.dot(axis) / length))
+                        radial = offset - axis * offset.dot(axis)
+                        vertex -= radial * (.72 * t * t * (3 - 2 * t))
+                if sculpted_tip:
+                    tip, tip_params, foot_frame = sculpted_tip
+                    _, original = finish.part_regions(tip, tip_params, seated=True)
+                    foot_points = [matrix @ foot_frame @ v for _, points, _ in original["self"] for v in points]
+                    rows = []
+                    for row, share in zip(bind, toe_ownership(verts, foot_points, limb)):
+                        weights = {bone: weight * (1 - share) for bone, weight in row}
+                        weights[bones[-1]] = weights.get(bones[-1], 0.) + share
+                        rows.append(tuple((bone, w) for bone, w in weights.items() if w > 1e-7))
+                    bind = rows
+                if part.id == "arm_grasping" and limb["tip"] == "hand_basic" and slot == "skin":
+                    limb["_wrist_mesh"] = (verts, faces, bind)
+                else:
+                    self.details.append((verts, faces, bind))
         limb["jaws"] = jaws
         limb["tip_frame"] = [list(row) for row in basis.normalized()]
 
@@ -961,6 +1035,14 @@ class Builder:
             if piece != "self":
                 self.warnings.append("%s: skin on a hinged piece is fused rigidly" % part.id)
         else:
+            if (self.rim_bone is not None and part.surface_mount.get("fits_rim")
+                    and self.parents[bone] == self.spine_bones[self.hub]):
+                # The support ring and hanging strands share the host's local
+                # retraction. Keep the opposite side on its original mount.
+                shares = self.bell_rim_share(np.asarray(vertices)[:, 0])
+                bone = [tuple((owner, weight) for owner, weight in
+                              ((bone, 1 - share), (self.rim_bone, share)) if weight)
+                        for share in np.round(shares, 3)]
             self.details.append((vertices, faces, bone))
 
     def place_parts(self):
@@ -1047,7 +1129,7 @@ class Builder:
 
     def place_tips(self):
         for l in self.limbs:
-            if not l["tip"]:
+            if not l["tip"] or l.pop("_sculpted_tip", False):
                 l.setdefault("jaws", [])
                 if "socket" in l:
                     l["tip_frame"] = l["socket"]["frame"]
@@ -1087,6 +1169,27 @@ class Builder:
                             l["ball_meshes"].append((verts, faces))
                         else:
                             self.skin_prims.append((verts, faces))
+                    elif part.id == "foot_plantigrade" and l["family"] == "leg_plantigrade":
+                        # Keep the upper ankle with the shin through toe-off. The
+                        # sole and forefoot stay on the terminal bone.
+                        # The fitted seat retains its radius at all distal sizes.
+                        points = np.asarray(rv) / part.mount["radius"]
+                        height = np.clip((points[:, 1] + .43) / 1.22, 0., 1.)
+                        cuff = np.clip((1.75 - np.abs(points[:, 2])) / .75, 0., 1.)
+                        # The ankle shares rotation. Pulling it fully onto the
+                        # shin would overstretch the instep in a running stride.
+                        weights = blend_chain_positions(.45 * height * cuff, (end_bone, l["bones"][-2]))
+                        self.details.append((verts, faces, weights))
+                    elif slot == "skin" and "_wrist_mesh" in l:
+                        distal = M.to_3x3().col[2].normalized()
+                        forearm = l.pop("_wrist_mesh")
+                        hand = (verts, faces, end_bone)
+                        joined = wrist.join(forearm, hand, l["joints"][-1], distal, l["radii"][-1])
+                        if joined is None:
+                            self.details.extend((forearm, hand))
+                            self.warnings.append(f"Could not bridge the wrist on {l['name']}: incompatible cross-sections")
+                        else:
+                            self.details.append(joined)
                     else:
                         self.details.append((verts, faces, bone_of.get(pn, end_bone)))
             l.setdefault("jaws", []).extend(jaws)
@@ -1394,10 +1497,17 @@ class Builder:
                 out["t"] = np.where(better, t, out["t"])
         return out
 
-    def skin_weights(self, skin):
+    def bell_rim_share(self, x):
+        # Spread the bend over the near half of the dome and its fitted fringe.
+        offset = (x - self.core_origin(self.spine).x) / self.bell_radius
+        return self.weight_transition((offset - .10) / .85)
+
+    def skin_weights(self, skin, *, rigid_core=False):
         me = skin.data
         P = np.array([[v.co.x, v.co.z, -v.co.y] for v in me.vertices])
-        if self.recipe.get("gait") == "humanoid":
+        if rigid_core:
+            weights = {self.spine_bones[self.hub]: np.ones(len(P))}
+        elif self.recipe.get("gait") == "humanoid":
             edges = np.empty((len(me.edges), 2), dtype=np.int32)
             me.edges.foreach_get("vertices", edges.ravel())
             weights = self.humanoid_weights(P, edges)
@@ -1405,10 +1515,7 @@ class Builder:
             weights = self.projected_weights(P)
         if self.rim_bone is not None:
             # Restrict the response to trunk-weighted bell tissue on one side.
-            offset = (P - np.asarray(self.core_origin(self.spine))) / self.bell_radius
-            # Spread the curl over the near half of the dome so the tissue around
-            # the hinge can follow the rim without folding into a short crease.
-            sector = self.weight_transition((offset[:, 0] - .10) / .85)
+            sector = self.bell_rim_share(P[:, 0])
             rim = np.zeros(len(P))
             for bone in self.spine_bones:
                 if bone in weights:

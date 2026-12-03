@@ -2,6 +2,7 @@
 import math
 
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 from globberator import builder, catalog, finish, sockets
 from globberator.spine import Spine
@@ -70,6 +71,15 @@ def check(t):
     t.check(.29 <= foot_length / length <= .35 and .35 <= breadth / foot_length <= .41,
             "mounted bare foot length and forefoot breadth fit the adult landmark bands")
 
+    # Leave room inside the shin for the cuff at full dorsiflexion. Distal
+    # foot sizing preserves the mounting radius, including at both limits.
+    for size in (.4, 1., 3.):
+        fitted = [basis @ v for v in builder.part_points(foot, {"size": size}, seated=True)]
+        upper = .8 * max(p.y for p in fitted)
+        cuff_radius = max(math.hypot(p.x, p.z) for p in fitted if p.y > upper)
+        t.check(cuff_radius < .35 * foot.mount["radius"],
+                f"upper ankle cuff tapers inside the shin at foot size {size}")
+
     # Seat on two pelvis widths and measure the medial skin at the knee.
     knee = [v for _, vertices, _ in regions["self"] for v in vertices
             if abs(v.y - thigh.y) < .03 * length]
@@ -83,6 +93,15 @@ def check(t):
         medial = min(v.x for v in knee)
         gap = left["joints"][0].x - right["joints"][0].x + 2 * medial
         t.check(gap > 0, f"mirrored knee meshes clear at pelvis width scale {width}")
+
+    hook = catalog.get("tarsal_hook")
+    for size in (.4, 1., 3.):
+        _, pieces = finish.part_regions(hook, {"size": size}, assembly=True)
+        _, vertices, faces = pieces["self"][0]
+        surface = BVHTree.FromPolygons(vertices, faces)
+        nearest, normal, _, _ = surface.find_nearest(Vector())
+        t.check(nearest.dot(normal) > .6 * size * hook.mount["radius"],
+                f"tarsal hook encloses its pivot in a rounded seat at size {size}")
 
     dog = catalog.get("leg_digitigrade")
     femur, crus, metatarsus = spans(dog)

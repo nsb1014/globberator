@@ -64,7 +64,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/pilots.py:162 (bat_tail_membrane)",
+  "source": "globberator/parts/pilots.py:165 (bat_tail_membrane)",
   "limits": [
     "The outline reads as a leaf-like wedge, wider on one side, rather than a clean triangle.",
     "The sheet is very thin, so from the front it reads as a flat lens."

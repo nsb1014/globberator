@@ -564,6 +564,11 @@ def test_hoof_groove(t):
         t.check((hit is not None) == (split == 0), f"hoof split {split} has the expected center toe opening")
         gaps.append(0.0 if split == 0 else min(abs(v.x) for v in verts))
     t.check(all(a < b for a, b in zip(gaps, gaps[1:])), "hoof groove widens as split increases")
+    _, regions = finish.part_regions(part, part.defaults(), seated=True)
+    _, verts, faces = next(region for region in regions["self"] if region[0] == "skin")
+    crown = BVHTree.FromPolygons(verts, faces)
+    crossing = any(set(faces[i]).isdisjoint(faces[j]) for i, j in crown.overlap(crown) if i < j)
+    t.check(not crossing, "the soft hoof crown has no self-intersecting folds at the leg seat")
 
 
 def test_character_compile(t):

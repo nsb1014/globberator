@@ -21,6 +21,8 @@ Each one exits non-zero on failure.
 
 | Command | Checks |
 | --- | --- |
+| `python3 tests/blender/baked_skinning.py` | Rebaked GLB edge strain, wrist continuity and ankle cuff clearance |
+| `python3 tests/blender/radial_mount.py` | Eye clearance and fringe attachment throughout bell retraction on both constructions |
 | `python3 tests/blender/anatomy_parts.py` | Anatomy part geometry, fit, articulation and GLB reimport |
 | `python3 tests/blender/blender_locomotion.py` | Swim, flight and glide gates, transitions, root travel and GLB export |
 | `python3 tests/blender/metaball_builder.py` | Metaball body, triangle budget, weights, asymmetric mounts, deterministic rebuild |

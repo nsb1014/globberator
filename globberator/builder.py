@@ -236,7 +236,7 @@ def blend_chain_positions(positions, bones):
     return result
 
 
-def shell_weights(vertices, faces, joints, bones, ground=False, rooted=False):
+def shell_weights(vertices, faces, joints, bones, ground=False, rooted=False, radii=None):
     """Each hard tail segment follows one hinge instead of bending across it.
 
     A separate piece (a shell plate) follows the one segment nearest its centre. A
@@ -271,7 +271,7 @@ def shell_weights(vertices, faces, joints, bones, ground=False, rooted=False):
         nearest = distances.argmin(axis=1)
         counts = np.bincount(nearest, minlength=len(centers))
         if len(centers) > 1 and np.sort(counts)[-2] > .15 * len(members):
-            for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones, ground=ground)):
+            for i, row in zip(members, joint_weights([vertices[i] for i in members], joints, bones, ground=ground, radii=radii)):
                 weights[i] = row
             continue
         center = sum((vertices[i] for i in component), Vector((0, 0, 0))) / len(component)
@@ -288,12 +288,12 @@ def shell_weights(vertices, faces, joints, bones, ground=False, rooted=False):
     return weights
 
 
-def joint_weights(vertices, joints, bones, zone=.12, ground=False):
+def joint_weights(vertices, joints, bones, zone=.12, ground=False, radii=None):
     """Each segment follows its own bone, blending only near the joints.
 
-    The blend at each inner joint spans `zone` of the shorter neighbouring segment
-    on either side, across the plane bisecting the two segments, so a lofted limb
-    bends at its elbow and stays straight along its upper arm and forearm.
+    Blend across the bisector of consecutive segments. The base half-width is
+    `zone` times the shorter segment. Measured radii widen transitions on thick
+    lofts while leaving the center of each shaft rigid.
 
     With `ground` (legs), the end bone takes what lies below the final joint at rest:
     the foot, toes or claw, whichever way the toes point.
@@ -308,7 +308,12 @@ def joint_weights(vertices, joints, bones, zone=.12, ground=False):
     for i in range(len(spans) - 1):
         axis = directions[i] + directions[i + 1]
         axis = axis / np.linalg.norm(axis) if np.linalg.norm(axis) > 1e-6 else directions[i]
-        half = zone * min(lengths[i], lengths[i + 1])
+        span = min(lengths[i], lengths[i + 1])
+        half = zone * span
+        if radii is not None:
+            # A thick continuous loft needs room on both sides of the pivot.
+            # Keep the centers of the two shafts under their own bone.
+            half = max(half, min(2 * radii[i + 1], .48 * span))
         t = np.clip(.5 + (points - joints[i + 1]) @ axis / (2 * half), 0, 1)
         fraction = t * t * (3 - 2 * t)
         columns.append(remaining * (1 - fraction))
@@ -320,6 +325,8 @@ def joint_weights(vertices, joints, bones, zone=.12, ground=False):
         # (toes run out sideways from it, not on down the last segment). The blend plane
         # bisects the last segment and the direction the tip extends.
         half = zone * lengths[-1]
+        if radii is not None:
+            half = max(half, min(2 * radii[-1], .48 * lengths[-1]))
         offset = points[:, None] - joints[:-1]
         progress = np.einsum("nsc,sc->ns", offset, spans) / np.maximum(lengths ** 2, 1e-12)
         clipped = np.clip(progress, 0, 1)
@@ -770,6 +777,8 @@ class Builder:
             basis = MIRROR.to_3x3() @ basis
         matrix = xform(basis, limb["joints"][0])
         params = limb["params"]
+        if part.id == "leg_arthropod":
+            params = {**params, "_rigid_articles": True}
         if limb["tip"] and part.socket and part.socket.get("mounted_profile"):
             params = {**params, "_mounted_tip": True}
         if limb["mirrored"] and part_info.motion(part.id).get("paired_asymmetry"):
@@ -830,7 +839,9 @@ class Builder:
                 bind = hinged.get(name)
                 if bind is None:
                     region = metadata.get("regions", {}).get(slot)
-                    if guides and slot == "forelimb":
+                    if part.id == "leg_arthropod" and slot.startswith("article_"):
+                        bind = bones[int(slot.removeprefix("article_"))]
+                    elif guides and slot == "forelimb":
                         bind = joint_weights(verts, joints[:3], bones[:2])
                     elif guides and slot == "thumb":
                         bind = bones[2]
@@ -856,7 +867,8 @@ class Builder:
                     elif ((self.rigid_surfaces and chain_skinning != "smooth"
                          and not (self.deform_surface_chains and limb["role"] in ("wing", "fin")))
                             or region == "rigid"):
-                        bind = shell_weights(verts, faces, joints, bones, ground=limb["role"] == "leg")
+                        bind = shell_weights(verts, faces, joints, bones, ground=limb["role"] == "leg",
+                                             radii=limb["radii"])
                     else:
                         bind = limb_weights(verts, joints, bones)
                 self.details.append((verts, faces, bind))
@@ -1221,21 +1233,34 @@ class Builder:
             weight = next((w.weight for w in vertex.groups if w.group == owner.index), 0.)
             if not weight:
                 continue
-            nearest = None
+            candidates = []
             for bone, start, span in axes:
                 delta = vertex.co - start
                 t = delta.dot(span) / span.length_squared
-                distance = (delta - span * min(1., max(0., t))).length_squared
-                if nearest is None or distance < nearest[0]:
-                    nearest = distance, bone, t
-            _, bone, t = nearest
-            share = min(1., max(0., t / .32))
-            if share:
-                if bone not in groups:
-                    name = self.names[bone]
-                    groups[bone] = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
-                groups[bone].add([vertex.index], weight * share, "REPLACE")
-                owner.add([vertex.index], weight * (1 - share), "REPLACE")
+                distance = (delta - span * min(1., max(0., t))).length
+                candidates.append((distance, bone, t, span.length))
+            nearest, _, _, length = min(candidates)
+            # Across a finger web the nearest segment can switch between the
+            # thumb shaft and a knuckle. Blend that ownership continuously.
+            weights = []
+            for distance, bone, t, span_length in candidates:
+                across = max(0., 1. - (distance - nearest) / (.28 * min(length, span_length)))
+                if across:
+                    affinity = across * across * (3. - 2. * across)
+                    share = min(1., max(0., t / .45))
+                    weights.append((bone, affinity, share * share * (3. - 2. * share)))
+            total = sum(affinity for _, affinity, _ in weights)
+            transferred = 0.
+            for bone, affinity, share in weights:
+                influence = weight * share * affinity / total
+                if influence:
+                    if bone not in groups:
+                        name = self.names[bone]
+                        groups[bone] = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
+                    groups[bone].add([vertex.index], influence, "REPLACE")
+                    transferred += influence
+            if transferred:
+                owner.add([vertex.index], max(0., weight - transferred), "REPLACE")
 
     def details_object(self, col, name):
         if not self.details:

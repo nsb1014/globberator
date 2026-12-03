@@ -92,13 +92,20 @@ def _hook(g, root, direction, length, radius, drop, point=.0015):
 
 def _arthropod(g, p, joints):
     root, coxa, knee, ankle = joints[:4]
-    tip = joints[-1]
+    # Keep each hard article and its surface detail together on the mounted leg.
+    def article(index):
+        if p.get("_rigid_articles"):
+            g.slot(f"article_{index}")
+
+    article(0)
     g.oval(root, (.065, .067, .069))
     _spindle(g, root, coxa, [(.26, .038, .038), (.62, .052, .054),
                               (.84, .051, .05), (1, .035, .035)])
+    article(1)
     _spindle(g, coxa, knee, [(-.025, .026, .026), (.13, .051, .05), (.43, .061, .057),
                               (.77, .049, .044), (1, .028, .027)])
     g.oval(knee, (.036, .038, .034))
+    article(2)
     _spindle(g, knee, ankle, [(.04, .022, .024), (.11, .035, .033),
                                 (.67, .026, .024), (.95, .026, .023), (1, .016, .016)])
     if p.get("tibia_teeth", 0) >= .5:
@@ -108,7 +115,10 @@ def _arthropod(g, p, joints):
     # With the femur and tibia, the subdivision of the tarsus gives 3–5 articles.
     tarsus = joints[3:]
     for i, (start, end) in enumerate(zip(tarsus, tarsus[1:])):
+        article(i + 3)
         r = lerp(.023, .014, i / (len(tarsus) - 1))
+        if p.get("_rigid_articles"):
+            g.oval(start, (.68 * r,) * 3)
         _spindle(g, start, end, [(0, .55 * r, .55 * r), (.14, 1.12 * r, 1.12 * r),
                                   (.76, .92 * r, .92 * r), (.91, .98 * r, .98 * r), (1, .48 * r, .48 * r)])
 

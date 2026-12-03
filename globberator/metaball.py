@@ -7,6 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from scipy.sparse import csr_matrix
 
 from . import catalog, file_format, finish, kit
 from .builder import Builder, frame
@@ -385,6 +386,20 @@ class MetaballBuilder(SolidBuilder):
     def bind_weights(self, skin, weights):
         owners = list(weights)
         values = np.stack(list(weights.values()), axis=1)
+        if self.soft_chains:
+            # The field union has no seam at a limb root. Sharing weights along
+            # short surface edges avoids a step where the nearest field changes.
+            edges = np.empty((len(skin.data.edges), 2), dtype=np.int32)
+            skin.data.edges.foreach_get("vertices", edges.ravel())
+            points = np.asarray([v.co for v in skin.data.vertices])
+            lengths = np.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1)
+            influence = 1 / np.maximum(lengths, 1e-8)
+            a, b = edges.T
+            neighbors = csr_matrix((np.tile(influence, 2), (np.r_[a, b], np.r_[b, a])),
+                                   shape=(len(points), len(points)))
+            total = np.asarray(neighbors.sum(axis=1))
+            for _ in range(18):
+                values = (values + neighbors @ values / np.maximum(total, 1e-8)) * .5
         best = np.argsort(values, axis=1)[:, -4:]
         keep = np.zeros_like(values)
         rows = np.arange(len(values))[:, None]

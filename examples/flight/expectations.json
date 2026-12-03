@@ -1,0 +1,78 @@
+{
+  "wingbeat": {
+    "ground": null,
+    "loop": true,
+    "witnesses": [
+      {
+        "mesh": "Samara Moth_parts",
+        "rest_position": [
+          2.15,
+          -0.89,
+          0.63
+        ],
+        "start": 1,
+        "end": 8,
+        "min_travel": 1
+      },
+      {
+        "mesh": "Samara Moth_parts",
+        "rest_position": [
+          -2.15,
+          -0.89,
+          0.63
+        ],
+        "start": 1,
+        "end": 8,
+        "min_travel": 1
+      },
+      {
+        "mesh": "Samara Moth_parts",
+        "rest_position": [
+          2.15,
+          -0.89,
+          0.63
+        ],
+        "carrier": "P_sail",
+        "start": 1,
+        "end": 15,
+        "min_travel": 0.14
+      },
+      {
+        "mesh": "Samara Moth_parts",
+        "rest_position": [
+          0.98,
+          1.53,
+          0.44
+        ],
+        "carrier": "P_sail",
+        "start": 1,
+        "end": 15,
+        "min_travel": 0.14
+      },
+      {
+        "mesh": "Samara Moth_parts",
+        "rest_position": [
+          -2.15,
+          -0.89,
+          0.63
+        ],
+        "carrier": "P_sail_m",
+        "start": 1,
+        "end": 15,
+        "min_travel": 0.14
+      },
+      {
+        "mesh": "Samara Moth_parts",
+        "rest_position": [
+          -0.98,
+          1.53,
+          0.44
+        ],
+        "carrier": "P_sail_m",
+        "start": 1,
+        "end": 15,
+        "min_travel": 0.14
+      }
+    ]
+  }
+}

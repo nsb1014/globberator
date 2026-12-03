@@ -88,6 +88,6 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/research_legs.py:139 (digitigrade_paw)",
+  "source": "globberator/parts/research_legs.py:155 (digitigrade_paw)",
   "limits": []
 }

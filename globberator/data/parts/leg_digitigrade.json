@@ -229,6 +229,6 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:120 (_digitigrade)",
+  "source": "globberator/parts/research_legs.py:130 (_digitigrade)",
   "limits": []
 }

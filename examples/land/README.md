@@ -44,7 +44,7 @@ blender -b -t 2 --python-exit-code 1 -P "$S/motion/fused_join.py" -- "$A" "$S/mo
 blender -b -t 2 --python-exit-code 1 -P "$S/motion/ear_checks.py" -- "$A" "$D/ears.json" --require-clear
 ```
 
-The first check samples the medial elbow through each clip at eighth-frame intervals and in held bends. It compares triangle intersections and cross-section diameters to the fixture. The second measures ear attachment and free-blade contacts at half frames. Open the GLB and play idle, walk, run and sniff. Look at both elbows under load and the ear margins at peak head turn. The probes leave other regions and motion between samples open to visual review.
+The first check samples the medial elbow through each clip at eighth-frame intervals and in held bends. It compares triangle intersections and cross-section diameters to the fixture. The second measures ear attachment and free-blade contacts at half frames. Open the GLB and play idle, walk, run and sniff. Look at both elbows under load and the ear margins at peak head turn. The clean export passed both join checks. Across 656 half-frame poses, the dense audit still found 37 compressed and 20 stretched edges in walk, and 87 compressed and 159 stretched edges in run. Idle and sniff crossed neither strain limit. Inspect these regions under load and play the clips at normal speed.
 
 ## Reproduction boundary
 

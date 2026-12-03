@@ -262,7 +262,10 @@ def clay_tint(slot):
 
 def apply_facial_materials(builder, obj):
     for start, stop, slot in getattr(builder, "beagle_material_spans", []):
-        obj.data.materials.append(clay_tint(slot))
-        index = len(obj.data.materials) - 1
+        material = clay_tint(slot)
+        index = obj.data.materials.find(material.name)
+        if index == -1:
+            obj.data.materials.append(material)
+            index = len(obj.data.materials) - 1
         for i in range(start, stop):
             obj.data.polygons[i].material_index = index

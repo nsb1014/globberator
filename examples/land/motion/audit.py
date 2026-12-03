@@ -51,9 +51,10 @@ for clip in clips:
     metrics = measured["clips"][clip]
     episodes = [episode for rows in metrics["strain_episodes"].values() for episode in rows]
     extremes = sorted(episodes,key=lambda e:e["ratio"])
+    frames = metrics["sample_frames"]
     summary["clips"][clip] = {
-        "playback":metrics["playback"], "samples":len(metrics["sample_frames"]),
-        "first_last":metrics["sample_frames"][::len(metrics["sample_frames"])-1],
+        "playback":metrics["playback"], "samples":len(frames),
+        "first_last":[frames[0], frames[-1]] if frames else [],
         "unexpected_clips":measured["unexpected_clips"], "missing_clips":measured["missing_clips"],
         "unweighted":{name:len(row["unweighted"]) for name,row in measured["bind"]["meshes"].items()},
         "compressed_edges":metrics["compressed_edges"], "stretched_edges":metrics["stretched_edges"],
@@ -68,4 +69,4 @@ for clip in clips:
         "thresholds":metrics["thresholds"]
     }
     (out/"dense-summary.json").write_text(json.dumps(summary,indent=2))
-    print(clip,metrics["playback"],len(metrics["sample_frames"]),"sample frames",flush=True)
+    print(clip,metrics["playback"],len(frames),"sample frames",flush=True)

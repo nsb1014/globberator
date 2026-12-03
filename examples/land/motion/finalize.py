@@ -92,7 +92,9 @@ for track in arm.animation_data.nla_tracks:
         axis = pb.bone.matrix_local.to_3x3().inverted() @ Vector((1, 0, 0))
         path = pb.path_from_id("rotation_quaternion")
         channels = [curves.find(path, index=index) for index in range(4)]
-        for frame in range(first, last + 1):
+        substeps = bounding_run.SUBSTEPS if track.name == "run" else 1
+        for sample in range((last - first) * substeps + 1):
+            frame = first + sample / substeps
             phase = (frame - first) / (last - first)
             if track.name == "sniff":
                 pitch, _ = sniff_angles(frame - first)

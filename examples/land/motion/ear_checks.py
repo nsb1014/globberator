@@ -224,6 +224,8 @@ def summarize(report):
          "rest":report["rest"],"clips":{}}
     for name,clip in report["clips"].items():
         rows=clip["rows"]
+        if not rows:
+            raise ValueError(f"No ear samples for clip {name!r}")
         frames=np.array([r["frame"] for r in rows])
         info={"samples":len(rows),"span":[frames[0],frames[-1]],
               "ear_to_ear_peak_pairs":max(r["ear_to_ear"]["intersection_pairs"] for r in rows),
@@ -236,14 +238,15 @@ def summarize(report):
                 i=fn(range(len(rows)),key=lambda i:sequence[i][key])
                 return {"frame":frames[i],"value":sequence[i][key]}
             dt=report["step_frames"]/report["fps"]
+            seam = float(np.linalg.norm((tip[1]-tip[0])-(tip[-1]-tip[-2]))) if len(tip) >= 2 else None
             other_inc=np.linalg.norm(np.diff(tip,n=2,axis=0),axis=1)
             d={"tip_axis_min":tip.min(0).tolist(),"tip_axis_max":tip.max(0).tolist(),
                "tip_first_last_distance":float(np.linalg.norm(tip[0]-tip[-1])),
                "max_station_first_last_distance":float(np.linalg.norm(trajectory[0]-trajectory[-1],axis=1).max()),
-               "tip_seam_increment_difference":float(np.linalg.norm((tip[1]-tip[0])-(tip[-1]-tip[-2]))),
-               "tip_seam_velocity_difference_per_second":float(np.linalg.norm((tip[1]-tip[0])-(tip[-1]-tip[-2]))/dt),
-               "tip_interior_increment_difference_p95":float(np.quantile(other_inc,.95)),
-               "tip_interior_increment_difference_max":float(other_inc.max()),
+               "tip_seam_increment_difference":seam,
+               "tip_seam_velocity_difference_per_second":seam / dt if seam is not None else None,
+               "tip_interior_increment_difference_p95":float(np.quantile(other_inc,.95)) if other_inc.size else None,
+               "tip_interior_increment_difference_max":float(other_inc.max()) if other_inc.size else None,
                "peak_root_shift":peak("root_center_shift"),"nonrigid_tip":peak("tip_from_basal_rigid"),
                "bend_change_range_deg":[peak("shaft_bend_change_deg",min),peak("shaft_bend_change_deg")],
                "outward_bend_range_deg":[peak("distal_minus_proximal_outward_bend_deg",min),peak("distal_minus_proximal_outward_bend_deg")],

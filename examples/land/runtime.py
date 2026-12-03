@@ -26,27 +26,34 @@ shutil.copy2(here/"head.py",module/"parts/beagle_head.py")
 shutil.copy2(here/"beagle_body.py",module/"beagle_body.py")
 for name in ("weights.py", "nape.py", "fore_shape.py", "hind_shape.py"):
     shutil.copy2(here/name,module/name)
+
+
+def patch_once(path, anchor, replacement):
+    source = path.read_text()
+    matches = source.count(anchor)
+    if matches != 1:
+        raise ValueError(f"{path}: expected one {anchor!r} anchor, found {matches}")
+    path.write_text(source.replace(anchor, replacement, 1))
+
+
 catalog = module/"catalog.py"
-catalog.write_text(catalog.read_text().replace("BY_ID = ", "from .parts.beagle_head import PARTS as beagle_heads\nPARTS += beagle_heads\nBY_ID = ",1))
+patch_once(catalog, "\nBY_ID = ", "\nfrom .parts.beagle_head import PARTS as beagle_heads\nPARTS += beagle_heads\nBY_ID = ")
 builder = module/"builder.py"
-source = builder.read_text().replace(
+patch_once(builder,
     '    if src.get("construction") == "metaball":',
     '    if any(part.get("part") == "beagle_head" for part in src.get("parts", [])):\n'
     '        from .beagle_body import BeagleBuilder\n'
     '        return BeagleBuilder(src, quality).build(collection)\n'
     '    if src.get("construction") == "metaball":')
-builder.write_text(source)
 # The shoulder's torso carrier spans several spine bones. Match the curated
 # four-action export and retain every supported source influence at the join.
 exporter = module/"export.py"
-source = exporter.read_text().replace("export_skins=True,", "export_skins=True, export_all_influences=True,")
-exporter.write_text(source)
+patch_once(exporter, "export_skins=True,", "export_skins=True, export_all_influences=True,")
 
 subprocess.run([sys.executable, str(here/"motion/prepare.py"), str(dest)], check=True)
 shutil.copy2(here/"paw.py",module/"beagle_paw.py")
 feet = module/"parts/research_legs.py"
-source = feet.read_text().replace(
+patch_once(feet,
     "    sculpt(g, p, V(0, 0, 0))",
     "    sculpt(g, p, V(0, 0, 0))\n    if sculpt is digitigrade_paw:\n"
     "        from ..beagle_paw import fit\n        fit(g, p)")
-feet.write_text(source)

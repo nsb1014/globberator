@@ -13,9 +13,17 @@ out.mkdir(exist_ok=True,parents=True)
 scene=bpy.context.scene
 scene.render.fps=30
 arm=next(o for o in scene.objects if o.type=="ARMATURE")
+meshes = [obj for obj in scene.objects if obj.type == "MESH"]
+skin_meshes = [obj for obj in meshes if obj.name.endswith("_skin")]
+parts_meshes = [obj for obj in meshes if obj.name.endswith("_parts")]
+if len(meshes) != 2 or len(skin_meshes) != 1 or len(parts_meshes) != 1:
+    raise ValueError(f"Expected one _skin and one _parts mesh, found {[obj.name for obj in meshes]}")
+skin, = skin_meshes
+parts, = parts_meshes
+
+
 def install_flex_controls():
     """Blend the outer thirds of sails and spoon ribbons onto child controls."""
-    parts=next(o for o in scene.objects if o.type=="MESH" and o.name.endswith("_parts"))
     bpy.context.view_layer.objects.active=arm
     arm.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
@@ -106,8 +114,7 @@ track.name="wingbeat"
 strip=track.strips.new("wingbeat",1,action)
 strip.name="wingbeat"
 scene.frame_set(4)
-meshes=[o for o in scene.objects if o.type=="MESH"]
-result={"armature":arm,"skin":meshes[0],"parts":meshes[1]}
+result={"armature":arm,"skin":skin,"parts":parts}
 bpy.context.preferences.filepaths.save_version=0
 export.export(result,str(out/"samara_moth.glb"))
 export.export(result,str(out/"samara_moth.blend"))

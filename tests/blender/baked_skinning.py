@@ -40,7 +40,7 @@ def check_flight_connectors(rig):
             ankle = arm.matrix_world @ arm.data.bones[foot].head_local
             axis = (ankle - arm.matrix_world @ arm.data.bones[shin].head_local).normalized()
             depths = [(obj.matrix_world @ obj.data.vertices[int(i)].co - ankle).dot(axis) for i in shaft]
-            cap = shaft[np.asarray(depths) >= max(depths) - .12 * limb["radii"][-1]]
+            cap = shaft[np.asarray(depths) >= max(depths) - .60 * limb["radii"][-1]]
             assert len(cap) >= 3, (foot, len(cap))
             track = arm.animation_data.nla_tracks["walk"]
             pose_probes.activate_track(arm, track)
@@ -52,7 +52,9 @@ def check_flight_connectors(rig):
                 tree = BVHTree.FromPolygons(pad_points[pad], faces, all_triangles=True)
                 for i in cap:
                     near, normal, _, _ = tree.find_nearest(points[i])
-                    assert normal.dot(points[i] - np.asarray(near)) <= 1e-5, (foot, frame, i)
+                    # The entire rim needs clearance inside the plantar pad throughout toe-off.
+                    depth = -normal.dot(points[i] - np.asarray(near))
+                    assert depth > .10 * limb["radii"][-1], (foot, frame, i, depth)
             continue
         if limb["tip"] == "bat_hindfoot":
             required = limb["bones"][-2:]

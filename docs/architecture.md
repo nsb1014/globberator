@@ -29,7 +29,7 @@ CLI (cli.py) ───────────┘                               
 | Motion | `animator.py` (gaits, IK, behaviors, clips), `baker.py` (NLA actions), `deformation.py` (strain and contact checks) |
 | Animation library | `animation_catalog.py` (deck loader), `animation_studies.py` and `animation_transitions.py` (sheet poses), `library_motion.py` (match and bake for a completed creature) |
 | Output | `export.py`, `render.py` |
-| Characters | `character.py` (brief compiler), `character_brief.py` (classification schema) |
+| Characters | `character.py` (humanoid brief compiler), `character_brief.py` (humanoid classification schema) |
 | Validation | `asset_validation.py` (likeness and section gates) |
 | Interfaces | `ui.py` (Blender editor), `cli.py` (`pf.py`), `ai/` (image loop) |
 

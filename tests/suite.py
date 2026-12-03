@@ -594,9 +594,7 @@ def test_character_compile(t):
             "full-size boots clear the midline on long-legged proportions")
 
 
-def test_creature_brief(t):
-    from globberator.character import _compile_creature, _creature_clips, compile_recipe
-
+def test_catalog_search(t):
     flukes = catalog.search(host="body", function="swimming", shape="horizontal fluke")
     hinged = catalog.search("toothed jaws", host="body", function="feeding")
     t.check([part.id for part in flukes] == ["flukes_cetacean"] and bool(hinged)
@@ -605,46 +603,12 @@ def test_creature_brief(t):
     t.check(len(catalog.search(host="body", limit=50)) == 5
             and not catalog.search("wing_feathered", host="limb_end", function="fly"),
             "search caps results at five and applies filters to exact IDs")
-    dolphin = {
-        "version": 2, "subject": "Dolphin", "body_plan": "swimmer", "locomotion": "axial_vertical",
-        "proportions": {"width": .34, "depth": .29, "head": .22, "taper": .22},
-        "features": [
-            {"id": "fluke", "host": "body", "function": "swim", "shape": "horizontal fluke"},
-            {"id": "flippers", "host": "body", "function": "swim", "shape": "pectoral flipper", "u": .70},
-            {"id": "unavailable", "host": "body", "function": "protect", "shape": "crystalline lattice"},
-        ],
-        "uncertainties": ["Ventral contour is hidden."],
-    }
-    swimmer, choices = _compile_creature(dolphin)
-    t.check(compile_recipe(dolphin) == swimmer and swimmer["construction"] == "metaball"
-            and swimmer["locomotion"] == "axial_vertical"
-            and [p["part"] for p in swimmer["parts"]] == ["flukes_cetacean", "fin_paired"]
-            and choices[-1].get("unresolved"),
-            "creature compiler resolves swimmer features and reports missing geometry")
-    bat = {**dolphin, "subject": "Bat", "body_plan": "winged", "locomotion": "flight", "features": [
-        {"id": "toes", "host": "limb_end", "host_feature": "hindlegs", "function": "support", "shape": "bat hind foot"},
-        {"id": "wings", "host": "body", "function": "fly", "shape": "bat wing membrane"},
-        {"id": "hindlegs", "host": "body", "function": "support", "shape": "leg_sprawling", "u": .24, "theta": -35},
-    ]}
-    flyer = compile_recipe(bat)
-    t.check(flyer["locomotion"] == "flight" and flyer["limbs"][0]["family"] == "bat_flight_wing"
-            and flyer["limbs"][1]["tip"] == "bat_hindfoot",
-            "flight brief resolves wing chains and orders tips after their hosts")
-
-    ground = {"walk", "run", "hop"}
-    for source, legged in ((flyer, True), (swimmer, False)):
-        reset()
-        rig = builder.build(source, "preview")["rig"]
-        for profile in ("flight", "axial_vertical", "axial_lateral", "paddling", "crawl"):
-            names, _ = _creature_clips(dict(rig, locomotion=profile), profile)
-            t.check(ground.intersection(names) == (ground if legged else set()),
-                    f"{profile} brief selects ground clips by support legs (legged={legged})")
-
-    reset()
-    solid = builder.build(test_rigs.legless(), "preview")["rig"]
-    clips, missing = _creature_clips(dict(solid, locomotion="crawl"), "crawl")
-    t.check(not ground.intersection(clips) and "crawl" in clips and not missing,
-            "legless solid crawler exports crawl without the legacy walk and run aliases")
+    from globberator.character_brief import validate
+    try:
+        validate({"version": 2, "subject": "Dolphin"})
+        t.check(False, "version 2 creature briefs are rejected")
+    except ValueError as exc:
+        t.check("no longer supported" in str(exc), "version 2 creature briefs are rejected")
 
 
 def test_humanoid_gait(t):
@@ -1810,7 +1774,7 @@ def run(fast=False):
     test_review_fixes(t)
     test_hoof_groove(t)
     test_character_compile(t)
-    test_creature_brief(t)
+    test_catalog_search(t)
     test_humanoid_gait(t)
     test_arm_motion(t)
     test_gait_scale(t)

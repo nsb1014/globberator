@@ -75,7 +75,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/pilots.py:176 (bat_hindfoot)",
+  "source": "globberator/parts/pilots.py:179 (bat_hindfoot)",
   "limits": [
     "The toes are single curved shapes with no separate joints.",
     "The foot is small relative to the limb; it reads as a claw cluster rather than a full foot."

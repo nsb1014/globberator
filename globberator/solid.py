@@ -83,5 +83,7 @@ class SolidBuilder(Builder):
         return ob
 
     def skin_weights(self, skin):
+        if self.rim_bone is not None:
+            return super().skin_weights(skin, rigid_core=True)
         owner = skin.vertex_groups.new(name=self.names[self.spine_bones[self.hub]])
         owner.add(list(range(len(skin.data.vertices))), 1, "REPLACE")

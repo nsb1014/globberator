@@ -95,12 +95,32 @@ def probe(path, clip, rig, joint=None):
     names = rig["names"]
     legs = [l for l in rig["limbs"] if l["role"] == "leg"]
     arms = [l for l in rig["limbs"] if l["role"] == "arm"]
+    if clip == "suction_feed":
+        jaw = next(h for p in rig["parts"] for h in p["jaws"] if h["role"] == "jaw")
+        cover = next(h for p in rig["parts"] for h in p["jaws"] if h["role"] == "gill")
+        feed_bones = [jaw["bone"], cover["bone"]] + [p["bone"] for p in rig["parts"] if p["cap"] == "paddle"]
+        feed_angles = []
     first, last = (track.strips[0].frame_start, track.strips[-1].frame_end)
     frames = np.arange(first, last + 1) if clip == "regrip" else np.linspace(first, last, 13)
+    membrane = next((p for p in rig["parts"] if p["part"] == "multianchor_glide_membrane"), None)
+    seats = []
+    if clip == "glide" and membrane:
+        assert len(membrane["membrane_guides"]) == 4
+        for guide, seat in membrane["membrane_guides"]:
+            obj = next(obj for obj in meshes if obj.vertex_groups.get(names[guide]))
+            group = obj.vertex_groups[names[guide]]
+            vertices = [v.index for v in obj.data.vertices
+                        if any(w.group == group.index and w.weight > .9 for w in v.groups)]
+            seats.append((obj, vertices, names[seat]))
     for frame in frames:
         bpy.context.scene.frame_set(int(frame), subframe=frame % 1)
         dg = bpy.context.evaluated_depsgraph_get()
         points = []
+        for obj, vertices, seat in seats:
+            evaluated = obj.evaluated_get(dg)
+            pivot = arm.matrix_world @ arm.pose.bones[seat].head
+            gap = min((evaluated.matrix_world @ evaluated.data.vertices[i].co - pivot).length for i in vertices)
+            assert gap < .03 * rig["leg_len"], (clip, seat, frame, gap)
         for obj, ids in indices.items():
             mesh = obj.evaluated_get(dg)
             matrix = mesh.matrix_world
@@ -110,6 +130,8 @@ def probe(path, clip, rig, joint=None):
         if clip == "regrip":
             hinges = [arm.pose.bones[names[l["jaws"][0]["bone"]]] for l in sorted(arms, key=lambda l: l["side"])]
             hinge_keys.append([tuple((bone.parent.matrix.inverted() @ bone.matrix).to_quaternion()) for bone in hinges])
+        if clip == "suction_feed":
+            feed_angles.append([arm.pose.bones[names[b]].matrix_basis.to_quaternion().angle for b in feed_bones])
         samples.append(points)
         tracks.append([tuple(arm.matrix_world @ arm.pose.bones[n].head) for n in names])
     data = np.asarray(samples)
@@ -136,6 +158,13 @@ def probe(path, clip, rig, joint=None):
         assert angles(q[0, 0], mid[0]) > .002, "support hinge must engage"
         assert angles(q[len(q) // 3: 2 * len(q) // 3, 0], mid[0]).max() < .002
         assert angles(q[len(q) // 6, 1], mid[1]) > .15, "free hinge must release"
+    elif clip == "suction_feed":
+        angles = np.asarray(feed_angles)
+        assert angles.shape[1] >= 4, "Expected mouth, gill cover and bilateral fins"
+        gape, outflow = angles[:, 0], angles[:, 1]
+        brace = angles[:, 2:]
+        assert np.argmax(gape) < np.argmax(outflow) and outflow.max() > .15
+        assert brace[np.argmax(gape)].min() > .25 and brace[-1].max() < .01
     elif clip == "hand_feed":
         jaw = next(p for p in rig["parts"] if p["cap"] == "mouth")
         distance = np.linalg.norm(trajectory[:, arms[0]["bones"][-1]] - trajectory[:, jaw["bone"]], axis=1)
@@ -232,6 +261,15 @@ def run(directory):
         path = directory / (clip + ".glb")
         export.export(result, str(path), "glb")
         travel = probe(path, clip, rig, joint)
+        if name == "digit curl":
+            # Track distal skin in the proximal phalanx's frame. Curling the
+            # whole finger rigidly at the knuckle has zero excursion here.
+            finger = next(l for l in rig["limbs"] if l["tip"] == "hand_basic")
+            proximal = rig["names"].index(finger["name"] + "_middle")
+            distal = rig["names"].index(finger["name"] + "_middle_distal")
+            length = np.linalg.norm(np.asarray(rig["rest"][proximal]) - rig["rest"][distal])
+            curl = probe(path, clip, rig, rig["names"][distal])
+            assert curl > .35 * length, ("middle finger curl", curl, length)
         print(json.dumps(dict(application=name, study=entry_id, status=status, decks=decks,
                               exported=clip, joint=joint, sampled_excursion=round(travel, 6))), flush=True)
 

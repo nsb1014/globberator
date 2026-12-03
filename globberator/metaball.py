@@ -7,9 +7,10 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from scipy.sparse import csr_matrix
 
 from . import catalog, file_format, finish, kit
-from .builder import Builder, frame
+from .builder import Builder, frame, toe_ownership
 from .solid import SolidBuilder
 from .spine import up_of
 
@@ -152,6 +153,7 @@ class MetaballBuilder(SolidBuilder):
         self.fields = []
         self.soft_chains = []
         self.body_bvh = None
+        self.heel_surfaces = []
 
     def spine_bone_at(self, v):
         return Builder.spine_bone_at(self, v)
@@ -254,6 +256,37 @@ class MetaballBuilder(SolidBuilder):
         self.triangle_budget = COMPLEX_BUDGET if len(self.limbs) > 4 or details > 10000 else PILOT_BUDGET
         budget = self.triangle_budget - min(details, self.triangle_budget // 2)
         simplify(skin, budget)
+        foot_bones = {limb["bones"][-1]: limb for limb, _, _ in self.soft_chains if limb["tip"] == "bat_hindfoot"}
+        for detail in list(self.details):
+            vertices, faces, bone = detail
+            if not isinstance(bone, int) or bone not in foot_bones:
+                continue
+            # Keep the original high-resolution toes when uniting the thin heel
+            # with the field. A second field pass would erase the hooked tips.
+            # Shape only the polygonized heel. Changing the input field would
+            # retriangulate the animated hip when the body is simplified.
+            limb = foot_bones[bone]
+            ankle = kit.to_blender(limb["joints"][-1])
+            axis = kit.to_blender((limb["joints"][-1] - limb["joints"][-2]).normalized())
+            radius = limb["radii"][-1]
+            for vertex in skin.data.vertices:
+                offset = vertex.co - ankle
+                if offset.length > 2.7 * radius:
+                    continue
+                along = offset.dot(axis)
+                t = min(1., max(0., (along / radius + 1.8) / 1.8))
+                t = t * t * (3 - 2 * t)
+                radial = offset - along * axis
+                vertex.co -= t * (.47 * radial + .36 * radius * axis)
+            foot = finish.new_object("Heel", vertices, faces, collection)
+            union = skin.modifiers.new("Heel and lower leg", "BOOLEAN")
+            union.operation = "UNION"
+            union.solver = "EXACT"
+            union.object = foot
+            finish.bake(skin)
+            finish.remove(foot)
+            self.details.remove(detail)
+            self.heel_surfaces.append((vertices, foot_bones[bone]))
         self.detail_budget = self.triangle_budget - triangle_count(p.vertices for p in skin.data.polygons)
         skin.data.name = skin.name
         skin.data.shade_smooth()
@@ -342,6 +375,20 @@ class MetaballBuilder(SolidBuilder):
             away_from_root = self.weight_transition(distance / min(.42 * length, .90 * radius))
             on_limb = 1 - self.weight_transition((depth - .12 * radius) / (.40 * radius))
             strength = np.maximum(strength, away_from_root * on_limb)
+            if len(joints) != len(limb["joints"]):
+                # The shoulder cap sits around the pivot. Weight it by progress
+                # along the humerus so folding the wing does not pull the ribs.
+                progress = self.weight_transition(distance / length)
+                strength = np.minimum(strength, progress)
+            elif limb["role"] == "leg":
+                # Along a seated leg, bring in the hip rotation on the exposed
+                # side of the socket. Keep distal joints free of this root mask.
+                offset = points[select] - np.asarray(joints[0])
+                reach = np.linalg.norm(offset, axis=1)
+                width = min(length, 2.5 * radius)
+                progress = self.weight_transition(distance / width)
+                distal = self.weight_transition((reach - length) / width)
+                strength = np.minimum(strength, np.maximum(progress, distal))
             for values in weights.values():
                 values[select] *= 1 - strength
             if len(joints) != len(limb["joints"]):
@@ -385,6 +432,25 @@ class MetaballBuilder(SolidBuilder):
     def bind_weights(self, skin, weights):
         owners = list(weights)
         values = np.stack(list(weights.values()), axis=1)
+        if self.soft_chains:
+            # The field union has no seam at a limb root. Sharing weights along
+            # short surface edges avoids a step where the nearest field changes.
+            edges = np.empty((len(skin.data.edges), 2), dtype=np.int32)
+            skin.data.edges.foreach_get("vertices", edges.ravel())
+            points = np.asarray([v.co for v in skin.data.vertices])
+            lengths = np.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1)
+            influence = 1 / np.maximum(lengths, 1e-8)
+            a, b = edges.T
+            neighbors = csr_matrix((np.tile(influence, 2), (np.r_[a, b], np.r_[b, a])),
+                                   shape=(len(points), len(points)))
+            total = np.asarray(neighbors.sum(axis=1))
+            for _ in range(18):
+                values = (values + neighbors @ values / np.maximum(total, 1e-8)) * .5
+        for surface, limb in self.heel_surfaces:
+            points = np.array([(v.co.x, v.co.z, -v.co.y) for v in skin.data.vertices])
+            share = toe_ownership(points, surface, limb)
+            values *= 1 - share[:, None]
+            values[:, owners.index(limb["bones"][-1])] += share
         best = np.argsort(values, axis=1)[:, -4:]
         keep = np.zeros_like(values)
         rows = np.arange(len(values))[:, None]

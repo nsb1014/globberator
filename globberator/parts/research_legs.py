@@ -92,13 +92,20 @@ def _hook(g, root, direction, length, radius, drop, point=.0015):
 
 def _arthropod(g, p, joints):
     root, coxa, knee, ankle = joints[:4]
-    tip = joints[-1]
+    # Keep each hard article and its surface detail together on the mounted leg.
+    def article(index):
+        if p.get("_rigid_articles"):
+            g.slot(f"article_{index}")
+
+    article(0)
     g.oval(root, (.065, .067, .069))
     _spindle(g, root, coxa, [(.26, .038, .038), (.62, .052, .054),
                               (.84, .051, .05), (1, .035, .035)])
+    article(1)
     _spindle(g, coxa, knee, [(-.025, .026, .026), (.13, .051, .05), (.43, .061, .057),
                               (.77, .049, .044), (1, .028, .027)])
     g.oval(knee, (.036, .038, .034))
+    article(2)
     _spindle(g, knee, ankle, [(.04, .022, .024), (.11, .035, .033),
                                 (.67, .026, .024), (.95, .026, .023), (1, .016, .016)])
     if p.get("tibia_teeth", 0) >= .5:
@@ -108,24 +115,37 @@ def _arthropod(g, p, joints):
     # With the femur and tibia, the subdivision of the tarsus gives 3–5 articles.
     tarsus = joints[3:]
     for i, (start, end) in enumerate(zip(tarsus, tarsus[1:])):
+        article(i + 3)
         r = lerp(.023, .014, i / (len(tarsus) - 1))
+        if p.get("_rigid_articles"):
+            g.oval(start, (.68 * r,) * 3)
         _spindle(g, start, end, [(0, .55 * r, .55 * r), (.14, 1.12 * r, 1.12 * r),
                                   (.76, .92 * r, .92 * r), (.91, .98 * r, .98 * r), (1, .48 * r, .48 * r)])
 
 
 def tarsal_hook(g, p, tip):
+    # A rounded pretarsal base seats the hook into the final article without
+    # exposing the planar cutoff of the first loft ring during foot roll.
+    g.oval(tip, (.015, .016, .015))
     _hook(g, tip, V(-.44, .04, .70), .055, .014, .035)
 
 
 def _digitigrade(g, p, joints):
     hip, knee, hock, ankle = joints
     thigh = (knee - hip).normalized()
-    g.loft([hip - thigh * .089, hip - thigh * .055, hip + thigh * .023, hip.lerp(knee, .38),
-            hip.lerp(knee, .71), knee, knee.lerp(hock, .27), knee.lerp(hock, .62),
-            hock, hock.lerp(ankle, .20), hock.lerp(ankle, .73), ankle],
-           [(.012, .013), (.070, .073), (.125, .108), (.14, .122), (.122, .10), (.079, .078),
-            (.087, .066), (.057, .045), (.044, .039), (.043, .034), (.035, .033), (.04, .04)],
-           up=RIGHT, sides=26, density=4)
+    end_radius = .025 if p.get("_hoof_seat") else .040
+    # Carry the thigh's bulk proximally. The back of the stifle needs room
+    # for the shin in flexion, while the patellar ridge stays forward.
+    g.loft([hip - thigh * .089, hip - thigh * .055, hip + thigh * .023,
+            hip.lerp(knee, .38), hip.lerp(knee, .66) + V(0, 0, .009),
+            hip.lerp(knee, .84) + V(0, 0, .018), knee + V(0, 0, .015),
+            knee.lerp(hock, .17) + V(0, 0, .008), knee.lerp(hock, .36),
+            knee.lerp(hock, .64), hock, hock.lerp(ankle, .20),
+            hock.lerp(ankle, .73), ankle],
+           [(.012, .013), (.070, .073), (.125, .108), (.14, .122),
+            (.110, .099), (.080, .083), (.071, .078), (.069, .067),
+            (.076, .064), (.055, .045), (.044, .039), (.043, .034),
+            (.035, .033), (end_radius, end_radius)], up=RIGHT, sides=26, density=4)
     # The lateral quadriceps and tibialis run obliquely into the joint.
     g.loft([hip.lerp(knee, .10) + V(.04, 0, .011), hip.lerp(knee, .39) + V(.079, 0, .017),
             hip.lerp(knee, .71) + V(.060, 0, .030), knee + V(.031, .012, .042)],
@@ -244,11 +264,13 @@ def _plantigrade(g, p, joints):
 def plantigrade_foot(g, ankle):
     _plantar_surface(g, ankle)
     # The lateral malleolus lies lower and farther back than the medial one.
-    g.loft([ankle + V(.030, .040, -.002), ankle + V(.046, .015, -.008),
-            ankle + V(.046, -.006, -.013), ankle + V(.039, -.027, -.010)],
+    # Seat the ridges deeper where the shin supplies the rest of their volume.
+    inset = .009 if g.seated else 0.
+    g.loft([ankle + V(.030 - inset, .040, -.002), ankle + V(.046 - inset, .015, -.008),
+            ankle + V(.046 - inset, -.006, -.013), ankle + V(.039, -.027, -.010)],
            [(.013, .009), (.016, .012), (.016, .012), (.010, .007)], up=RIGHT, sides=18)
-    g.loft([ankle + V(-.028, .041, .006), ankle + V(-.043, .019, .012),
-            ankle + V(-.045, .004, .010), ankle + V(-.035, -.013, .008)],
+    g.loft([ankle + V(-.028 + inset, .041, .006), ankle + V(-.043 + inset, .019, .012),
+            ankle + V(-.045 + inset, .004, .010), ankle + V(-.035, -.013, .008)],
            [(.010, .009), (.016, .010), (.014, .010), (.009, .007)], up=RIGHT, sides=18)
     g.loft([ankle + V(.002, .050, -.013), ankle + V(.002, .032, -.024),
             ankle + V(.002, .005, -.062), ankle + V(0, -.038, -.073)],
@@ -460,9 +482,17 @@ def _build_foot(sculpt, g, p):
 
 def human_foot(g, p, origin):
     plantigrade_foot(g, origin)
-    # Narrow the metatarsal fan independently of the ankle and malleoli.
     for primitive in g.current.prims:
         for vertex in primitive.v:
+            # Taper the malleoli and Achilles into the shin. Their upper caps
+            # otherwise project as freestanding pegs behind the ankle.
+            height = vertex.y - origin.y
+            if g.seated and height > -.004:
+                t = min(1., (height + .004) / .044)
+                inset = 1. - .58 * t * t * (3. - 2. * t)
+                vertex.x = origin.x + (vertex.x - origin.x) * inset
+                vertex.z = origin.z + (vertex.z - origin.z) * inset
+            # Narrow the metatarsal fan independently of the ankle and malleoli.
             t = min(1, max(0, (vertex.z - origin.z) / .125))
             vertex.x = origin.x + (vertex.x - origin.x) * (1 - .20 * t * t * (3 - 2 * t))
 

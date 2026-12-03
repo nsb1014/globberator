@@ -173,7 +173,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/pilots.py:95 (bat_flight_wing)",
+  "source": "globberator/parts/pilots.py:96 (bat_flight_wing)",
   "limits": [
     "From the front the wing is a thin line, so it reads well only from the side or top.",
     "thickness barely shows in renders (moves the surface at most 0.5% of the part's size)."

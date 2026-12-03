@@ -102,6 +102,9 @@ def assess(entry, animator, archetypes):
     elif clip == "crawl" and animator.rig.get("locomotion") != "crawl":
         status = "incompatible"
         reason = "Set the recipe locomotion profile to crawl and rebuild to enable this clip"
+    elif entry["id"] == "cetacean.fluke_cruise" and animator.rig.get("locomotion") != "axial_vertical":
+        status = "incompatible"
+        reason = "Fluke-powered cruising requires the axial_vertical locomotion profile"
     elif entry["id"] == "cetacean.flipper_bank_left" and not (
             any(p["cap"] == "paddle" for p in animator.rig["parts"])
             or any(_paddles(limb) for limb in animator.rig["limbs"])):

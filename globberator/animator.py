@@ -78,7 +78,9 @@ ACTIONS = {
         "head_pitch": [[0, 0], [.24, 48], [.40, 22], [.75, 0]],
         "mouth": [[0, 0], [.21, .52], [.29, 0], [.52, .15], [.75, 0]]}},
     "suction_feed": {"length": .65, "tracks": {
-        "mouth": [[0, 0], [.12, 1], [.25, .87], [.38, 0], [.65, 0]]}},
+        "mouth": [[0, 0], [.12, 1], [.25, .87], [.38, 0], [.65, 0]],
+        "fin_brace": [[0, 0], [.11, 1], [.32, 1], [.58, 0], [.65, 0]],
+        "operculum": [[0, 0], [.10, 0], [.27, .90], [.38, .72], [.58, 0], [.65, 0]]}},
     "display": {"length": 1.5, "tracks": {
         "spread": [[0, 0], [.43, 1], [1.04, 1], [1.5, 0]]}},
     "regrip": {"length": 1.5, "tracks": {
@@ -324,6 +326,7 @@ class Animator:
     def __init__(self, rig, ground=None):
         """`ground(x, z)` gives the ground height under a recipe-space point; flat at 0 by default."""
         self.rig = rig
+        self.membrane_guides = [pair for part in rig["parts"] for pair in part.get("membrane_guides", ())]
         self.ground = ground
         self.ground_pitch = self.ground_roll = 0.0
         self.reach_target = self.reach_arm = None
@@ -359,6 +362,10 @@ class Animator:
                   "u": l["u"], "sole_local": Vector(l["sole_local"]), "plant": Vector(), "swinging": False, "swing_t": 0.0,
                   "swing_dur": 0.3, "lift": Vector(), "phase": 0.0, "prev_phase": 0.0, "offset": 0.0, "foot": Vector(), "lift_h": 0.1,
                   "tip_frame": Matrix(l.get("tip_frame", [[1, 0, 0], [0, 1, 0], [0, 0, 1]])), "jaws": l.get("jaws", [])}
+            # A splayed leg sweeps about its fitted hip-to-foot azimuth.
+            # Keep that fore/aft offset at midstance, including reach planning.
+            if l["role"] == "leg" and st["side"] and len(J) > 3 and leg_pose.sprawls(J, st["side"], st["length"]):
+                st["sprawl_z"] = J[-1].z - J[0].z
             if l.get("pad_roll_surface"):
                 st["pad_roll_surface"] = [Vector(p) for p in l["pad_roll_surface"]]
             if "knuckle_local" in l:
@@ -566,6 +573,13 @@ class Animator:
                      * math.sin(math.radians(30)) for st in self.legs
                      if leg_pose.sprawls(st["rest_j"], st["side"], st["length"], SPRAWL_LIMIT)), default=math.inf)
         for leg in self.legs:
+            if "sprawl_z" in leg:
+                root, toe = leg["rest_j"][0], leg["rest_j"][-1]
+                # Limit the fore/aft sweep using its transverse lever arm.
+                # An oblique foot reaches the flank sooner than a broadside one.
+                span = abs(toe.x - root.x)
+                if span > .05 * leg["length"]:
+                    sweep = min(sweep, 2 * span * math.tan(math.radians(22.5)))
             if "knuckle_level" in leg and len(leg["lengths"]) == 2:
                 root = leg["rest_j"][0]
                 height = root.y - .1 * L   # same planning height as _stride_cap
@@ -610,7 +624,7 @@ class Animator:
         root, end = leg["rest_j"][0], leg["rest_j"][-1]
         sole = leg["sole_local"]
         center = leg["l"].get("walk_sole_z", sole.z) if profile == "walk" else sole.z
-        contact = Vector((end.x + sole.x - root.x, -root.y, sole.z - center))
+        contact = Vector((end.x + sole.x - root.x, -root.y, leg.get("sprawl_z", 0.) + sole.z - center))
         for k in range(17):
             t = k / 16
             pitch, pivot = self._foot_roll(leg, stance_phase=t, profile=profile)
@@ -628,9 +642,9 @@ class Animator:
             points = [joints[-2], ankle, ankle + leg["sole_local"]]
             points.extend(ankle + offset for offset in leg.get("contacts", {}).values())
             radius = max((leg["l"].get("radii") or ())[-2:], default=0.)
-            # The walking ankle centers under its mount fore and aft. Keep the
+            # Center the footprint at its planned stance offset. Keep the
             # whole terminal link and claw clear when both strides approach.
-            shift = joints[0].z - ankle.z
+            shift = joints[0].z + leg.get("sprawl_z", 0.) - ankle.z
             bounds = (min(p.x for p in points) - radius, max(p.x for p in points) + radius,
                       min(p.z for p in points) + shift - radius, max(p.z for p in points) + shift + radius)
             tracks.setdefault(leg["side"], []).append((joints[0].z, bounds, leg))
@@ -667,7 +681,7 @@ class Animator:
             rj = st["rest_j"]
             hip = rj[0] - Vector((0, 0.1 * self.leg_len, 0))
             v = rj[-1] - hip
-            v.z = 0.0   # the stride centres under the hip (see _home)
+            v.z = st.get("sprawl_z", 0.)
             R = (.985 if self.humanoid else .94) * st["reach"]   # the same reach _standing_clearance plans for
             disc = v.z * v.z - (v.length_squared - R * R)
             if disc <= 0:
@@ -683,7 +697,7 @@ class Animator:
         half_stride = speed * self._duty(profile) / self._freq(profile) * .5
         for leg in self.legs:
             hip, sole = leg["rest_j"][0], leg["rest_j"][-1]
-            horizontal = math.hypot(sole.x - hip.x, half_stride)   # centred under the hip (see _home)
+            horizontal = math.hypot(sole.x - hip.x, abs(leg.get("sprawl_z", 0.)) + half_stride)
             reach = (.985 if self.humanoid else .94) * leg["reach"]
             vertical = math.sqrt(max(0.0, reach * reach - horizontal * horizontal))
             drop = max(drop, hip.y + leg["sole_local"].y - vertical)
@@ -990,10 +1004,12 @@ class Animator:
             lift = self.leg_len * (.11 if self.profile == "walk" else .15)
         else:
             lift = self.leg_len * (.16 if self.profile == "walk" else .18)
-        # A low-slung body (a sprawling or short-legged one) can't lift its feet higher
-        # than about a third of its hip height without folding the leg up under it.
-        hips = [st["rest_j"][0].y - (st["rest_j"][-1] + st["sole_local"]).y for st in self.legs]
-        return min(lift, .35 * min(hips)) if hips else lift
+        # Cap recovery by hip clearance. An arched leg folds its distal
+        # article toward the flank sooner than a leg hanging below the body.
+        for leg in self.legs:
+            height = leg["rest_j"][0].y - (leg["rest_j"][-1] + leg["sole_local"]).y
+            lift = min(lift, height * (.22 if "sprawl_z" in leg else .35))
+        return lift
 
     def _gait_reference(self):
         """Nominal cadence and speed for the current walk/run mixture."""
@@ -1366,9 +1382,8 @@ class Animator:
         return fore.z + math.copysign(sweep, bend.z)
 
     def _home(self, st):
-        """A foot's footprint in the body frame. Standing, it is under the rest foot; in
-        motion the stride centres under the hip (where the body's weight is carried), so a
-        leg that rests angled forward or back walks with its feet under it."""
+        """A foot's footprint in the body frame. The moving stance centers under
+        the hip, except that a sprawling leg retains its authored fore/aft offset."""
         rj = st["rest_j"]
         home = rj[-1] + st["sole_local"]
         speed = self.walk_speed if hasattr(self, "walk_speed") else 0.0
@@ -1392,7 +1407,12 @@ class Animator:
             run_center = st["sole_local"].z
             walk_center = st["l"].get("walk_sole_z", 0.)
             centered += walk_center + self.run_weight * (run_center - walk_center)
-        home.z -= weight * centered
+        # Carry the torso between the walking tripods. Retain half the
+        # splayed ankle's offset at a walk and its full recovery arc at a run.
+        sprawl = st.get("sprawl_z", 0.)
+        if len(self.legs) >= 6:
+            sprawl *= .5 + .5 * self.run_weight
+        home.z -= weight * (centered - sprawl)
         home.z += weight * st.get("footprint_shift", 0.)
         return home
 
@@ -1915,6 +1935,11 @@ class Animator:
             if not self.flag[i]:
                 self._set(i, self._carry(i))
 
+        # Carry the sheet's rim with the limb landmarks, preserving trunk
+        # orientation so the edge between limbs does not twist like a wrist.
+        for guide, seat in self.membrane_guides:
+            self._set(guide, X(self.G[self.parents[guide]].b.copy(), self.G[seat].o.copy()))
+
     def _pose_regrip(self):
         """Hold the supporting contacts in their captured stance, including the wrist."""
         hold = self.track("hold")
@@ -2149,6 +2174,9 @@ class Animator:
                     phase = TAU * self.tail_clock - k * 0.65
                     wag = math.sin(phase) * (0.11 + 0.09 * moving)
                     self._set(bone, self._carry(bone, euler(0.035 * math.cos(phase), wag, 0)))
+                continue
+            if self.action == "suction_feed" and st["l"]["role"] == "fin":
+                self._pose_chain(st, [self._feeding_fin(st["side"])] + [None] * (len(st["bones"]) - 1))
                 continue
             if st["l"]["role"] == "wing":
                 self._pose_ground_wing(st, moving, idle_w)
@@ -2906,6 +2934,11 @@ class Animator:
         angle = min((base + spread, base - spread), key=lambda t: abs(math.atan2(math.sin(t), math.cos(t))))
         return center + (pole * math.cos(angle) + other * math.sin(angle)) * radius
 
+    def _feeding_fin(self, side):
+        # Fan the pectorals out and pitch the blades to brake through the strike.
+        brace = self.track("fin_brace")
+        return euler(.18 * brace, side * .32 * brace, side * .18 * brace)
+
     def _pose_part(self, p, moving, idle_w):
         b, F, Fi = p["bone"], p["_F"], p["_Fi"]
         rloc = Matrix.Identity(3)
@@ -2926,6 +2959,8 @@ class Animator:
         elif p.get("part") == "cervical_rib_hood" and self.action == "display":
             # Stretch in the local rib plane about the cervical mount.
             rloc = Matrix.Diagonal((1 + .30 * self.track("spread"), 1, 1))
+        elif cap == "paddle" and self.action == "suction_feed":
+            rloc = Fi @ self._feeding_fin(-1. if p["mirrored"] else 1.) @ F
         elif cap == "flop":
             a = 0.12 * self.osc(2.0, ph) * (0.5 + idle_w * 0.5) + clamp(self.bob_vel * 25.0, -0.4, 0.4) + 0.15 * moving * math.sin(TAU * self.gait_clock * 2.0)
             rloc = rot(RIGHTV, a)
@@ -2981,7 +3016,11 @@ class Animator:
             top = max(getattr(self, "run_speed", 0.0), 1e-6)
             return .7 * clamp(abs(self.speed) / top, 0.0, 1.0) * (1.0 - self.track("arms_up"))
         if role == "gill":
-            return .5 + .5 * math.sin(TAU * self.otime / (1.4 if swimming or moving > .5 else 2.6) + phase)
+            ventilation = .5 + .5 * math.sin(TAU * self.otime / (1.4 if swimming or moving > .5 else 2.6) + phase)
+            if self.action == "suction_feed":
+                brace = self.track("fin_brace")
+                return (1 - brace) * ventilation + brace * self.track("operculum")
+            return ventilation
         if role == "lure":
             return .5 + .5 * self.osc(3.0, phase)
         if role == "eye":

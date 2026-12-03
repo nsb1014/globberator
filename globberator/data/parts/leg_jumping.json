@@ -217,7 +217,7 @@
       "root_blend, glute_shape, ball_hip, ball_hip_inset": "apply only to limbs with their own segments"
     }
   },
-  "source": "globberator/parts/research_legs.py:289 (_jumping)",
+  "source": "globberator/parts/research_legs.py:311 (_jumping)",
   "limits": [
     "At fold 0 the leg is nearly straight and reads as a long stilt-like leg, not a folded one.",
     "The foot has five webbed toes at every fold setting."

@@ -1,4 +1,4 @@
-"""Pose-space skinning for a bat's continuous membrane and embedded finger spars."""
+"""Skinning of articulated wing surfaces and embedded finger spars."""
 import math
 
 import bpy
@@ -6,6 +6,66 @@ import numpy as np
 from mathutils import Matrix
 
 from . import kit
+
+
+def mantle_weights(span, stations, bones, hinges):
+    """Carry the broad feather mantle through the elbow and wrist half-angles.
+
+    A quadratic B-spline shares each cross-section among neighboring shafts and
+    hinge guides. The weight gradient stays continuous on both sides of a pivot.
+    """
+    centers = (stations[:-1] + stations[1:]) * .5
+    controls = np.sort(np.r_[centers, stations[1:-1]])
+    owners = [b for pair in zip(bones, hinges) for b in pair] + [bones[-2]]
+    positions = np.interp(span, controls, np.arange(len(controls)))
+    result = []
+    for position in positions:
+        center = int(position + .5)
+        d = position - center
+        weights = (.5 * (.5 - d)**2, .75 - d*d, .5 * (.5 + d)**2)
+        row = {}
+        for index, weight in zip(range(center - 1, center + 2), weights):
+            bone = owners[min(len(owners) - 1, max(0, index))]
+            row[bone] = row.get(bone, 0.) + weight
+        result.append(tuple(row.items()))
+    return result
+
+
+def spar_weights(vertices, joints, bones, radii, spars, fingers, thumb):
+    """Blend the continuous carpus into each finger along its own centerline."""
+    from .builder import joint_weights
+
+    positions = np.asarray(vertices)
+    paths = [joints[:3], thumb, *spars]
+    distances = []
+    for path in paths:
+        a, b = np.asarray(path[:-1]), np.asarray(path[1:])
+        span = b - a
+        offsets = positions[:, None] - a
+        t = np.einsum("nsc,sc->ns", offsets, span) / np.sum(span * span, axis=1)
+        nearest = offsets - np.clip(t, 0., 1.)[:, :, None] * span
+        distances.append(np.min(np.sum(nearest * nearest, axis=2), axis=1))
+    squared = np.array(distances).T
+    # A wrist-radius neighborhood spreads ownership across adjacent metacarpals.
+    # The separated shafts carry a single bone farther out along the fingers.
+    width = .8 * radii[2]
+    shares = np.exp(-(squared - squared.min(axis=1)[:, None]) / width**2)
+    shares /= shares.sum(axis=1)[:, None]
+    distal = np.clip(np.linalg.norm(positions - joints[2], axis=1) / (5.75 * radii[2]), 0., 1.)
+    distal *= distal * (3 - 2 * distal)
+    shares *= distal[:, None]
+    # The carpal center moves with the hand. Individual spars take over as
+    # they emerge from that shared volume into the membrane.
+    shares[:, 1] += 1. - distal
+    arm = joint_weights(vertices, joints[:3], bones[:2], radii=radii[:3])
+    rows = []
+    for weights, forearm in zip(shares, arm):
+        row = {bone: weight * weights[0] for bone, weight in forearm}
+        row.update(zip([bones[2], *fingers[::2]], weights[1:]))
+        largest = sorted(row.items(), key=lambda pair: pair[1], reverse=True)[:4]
+        total = sum(w for _, w in largest)
+        rows.append(tuple((b, w / total) for b, w in largest if w > 1e-8))
+    return rows
 
 
 def surface_weights(vertices, paths, span, chord, guides):

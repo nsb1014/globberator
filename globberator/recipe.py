@@ -7,6 +7,7 @@ Blender's Z-up happens only when objects are created (kit.to_blender).
 and reports each change as a warning, so the AI loop can learn from it.
 """
 import json
+import math
 
 from . import catalog, file_format, placement, sockets
 from .spine import Spine
@@ -246,6 +247,14 @@ def normalize(src):
             "scale": _clamp(_num(l.get("scale"), 1.0), LIMITS["scale"], uid + ".scale", w),
             "rot": limb_rot,
         })
+        if "tip_fit_ranges" in l:
+            ranges = l["tip_fit_ranges"]
+            if (isinstance(ranges, dict) and all(isinstance(v, list) and len(v) == 2 and
+                    all(type(x) in (float, int) and math.isfinite(x) for x in v) and v[0] <= v[1]
+                    for v in ranges.values())):
+                limbs[-1]["tip_fit_ranges"] = ranges
+            else:
+                w.append(f"limb {uid}: expected finite [min, max] pairs for tip_fit_ranges")
         if family and "socket_forward" in shape:
             limbs[-1]["socket_forward"] = list(shape["socket_forward"])
         if socket and not family:

@@ -275,7 +275,11 @@ def build(brief, out):
     else:
         names, missing = _creature_clips(result["rig"], brief["locomotion"])
     travel = {}
+    from . import asset_audit, library_motion
     clips = baker.bake_all(result["armature"], clips=names, travel=travel)
+    options = asset_audit.clip_options(result["rig"], clips)
+    checks = library_motion.check_baked(result["armature"], clips, options)
+    report["bind"] = asset_audit.bindings(result["armature"])
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as temp:
@@ -283,12 +287,15 @@ def build(brief, out):
         glb = stage / "character.glb"
         export.export(result, str(glb), "glb", animated=True)
         _verify_glb(glb, clips)
+        with (stage / "animation-audit.json").open("w") as stream:
+            json.dump({"checks": checks, "export_checks": asset_audit.check_export(glb, checks, options)}, stream)
         recipe.save(source, stage / "recipe.json")
         camera = render.setup("workbench", 512)
         render.clay_camera(camera, objects, 30, 11)
         render.render(str(stage / "preview.png"))
         export.export(result, str(stage / "character.blend"), "blend")
-        files = ["character.glb", "character.blend", "recipe.json", "preview.png"]
+        files = ["character.glb", "character.blend", "recipe.json", "preview.png", "animation-audit.json"]
+        report["animation_audit"] = "animation-audit.json"
         for name in files:
             (stage / name).replace(out / name)
     result = {"files": files, "validation": report, "visual_review": "not_performed",

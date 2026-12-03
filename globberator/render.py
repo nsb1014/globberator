@@ -11,7 +11,7 @@ from mathutils import Vector
 
 from . import kit
 
-VIEWS = {"front": (0.0, 8.0), "side": (90.0, 8.0), "threequarter": (38.0, 16.0), "back": (180.0, 10.0),
+VIEWS = {"front": (0.0, 8.0), "side": (90.0, 8.0), "threequarter": (38.0, 16.0), "back": (180.0, 10.0), "rear_threequarter": (142.0, 16.0),
          "top": (0.0, 80.0), "otherside": (-90.0, 8.0), "threequarter_left": (-38.0, 16.0)}
 
 

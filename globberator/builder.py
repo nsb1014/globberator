@@ -68,6 +68,25 @@ def underside_contacts(pts):
     return {"heel": heel.copy(), "sole": Vector((sole.x, low, sole.z)), "toe": toe.copy()}
 
 
+def measure_tip(part, points, frame, scale, radius, length, targets):
+    """Measure installed extents in the socket frame and the load band in recipe space."""
+    fitted = np.asarray(points, dtype=float) * scale
+    width, height, depth = np.ptp(fitted, axis=0)
+    oriented = fitted @ np.asarray(frame).T
+    band = oriented[oriented[:, 1] <= oriented[:, 1].min() + .002 * length]
+    values = {"width": width, "height": height, "length": depth,
+              "width/socket diameter": width / (2 * radius), "length/limb length": depth / length,
+              "width/length": width / depth, "height/length": height / depth, "width/height": width / height}
+    card = (part_info.load(part.id) or {}).get("spec_card", {})
+    ranges = {row["metric"]: [row["min"], row["max"]] for row in card.get("default_proportions", [])}
+    ranges.update(targets)
+    return {"part": part.id, "socket_radius": radius, "auto_scale": scale,
+            "dimensions": values, "contact_extent": np.ptp(band[:, [0, 2]], axis=0).tolist(),
+            "ranges": ranges, "unmeasured": sorted(ranges.keys() - values.keys()),
+            "warnings": [f"{key} {values[key]:.4g} outside [{lo}, {hi}]"
+                         for key, (lo, hi) in ranges.items() if key in values and not lo <= values[key] <= hi]}
+
+
 def walking_sole_z(points, frame, scale, leg_length):
     """Fore-aft center of the fitted foot material within 0.2% of leg length of the floor."""
     fitted = np.asarray(points) @ np.asarray(frame).T * scale
@@ -464,15 +483,17 @@ class Builder:
                 base["socket"] = {"kind": kind, "joint": host["joint"] if host else "terminal",
                                   "radius": radii[-1], "frame": [list(row) for row in socket_frame]}
                 base["tip_scale"] = tip_scale
-            if part and role == "arm":
+            if part:
                 points = part_points(part, l["tip_params"], seated=True)
+                base["tip_fit"] = measure_tip(part, points, socket_frame, tip_scale, radii[-1], length,
+                                              l.get("tip_fit_ranges", {}))
+            if part and role == "arm":
                 base["hand_reach"] = max(v.length for v in points) * tip_scale
                 base["hand_width"] = max(math.hypot(v.x, v.y) for v in points) * tip_scale
             if part and part.mount.get("motion_cap"):
                 base["motion_cap"] = part.mount["motion_cap"]
             foot = None
             if part is not None and kind == "foot":
-                points = part_points(part, l["tip_params"], seated=True)
                 contacts = underside_contacts(points)
                 # The sole's lowest material band can sit ahead of the generic
                 # IK contact point, especially on short legs with wide boots.
@@ -1179,6 +1200,7 @@ class Builder:
                   "bones": len(self.names), "legs": len(legs), "arms": sum(1 for l in self.limbs if l["role"] == "arm"),
                   "parts": len(self.parts_rig) + int(self.core is not None), "clearance": round(self.body_bottom(self.spine), 3),
                   "height": round(max(v.z for v in sv), 3), "length": round(max(v.y for v in sv) - min(v.y for v in sv), 3)}
+        report["tip_fits"] = {l["name"]: l["tip_fit"] for l in self.limbs if "tip_fit" in l}
         arm[file_format.ARMATURE_RECIPE] = json.dumps(rc)
         arm[file_format.ARMATURE_RIG] = json.dumps(rig)
         arm[file_format.ARMATURE_REPORT] = json.dumps(report)

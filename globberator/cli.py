@@ -229,26 +229,37 @@ def cmd_review(a):
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, "review.json")
     views = (("front", "front"), ("side", "side"), ("threequarter", "threequarter"), ("head", "side"))
+    if getattr(a, "reference_view", None):
+        render.view_angles(a.reference_view)
+        views += (("reference", a.reference_view),)
+    if getattr(a, "rear_join", False):
+        views += (("rear_threequarter", "rear_threequarter"),)
     if a.accept:
         previous = R.load(path)
         if previous["recipe_hash"] != review.signature(source):
             raise ValueError("Recipe changed; regenerate review images")
-        images = [os.path.join(a.out, name + ".png") for name, _ in views]
+        images = [os.path.join(a.out, name + ".png") for name in previous.get("views", [n for n, _ in views])]
         if not previous.get("renders_complete", True) or any(
             not os.path.isfile(image) or os.path.getsize(image) == 0 for image in images
         ):
             raise ValueError("Review images are missing or empty; regenerate them before accepting")
-        R.save(review.record(source, True, a.accept), path)
+        R.save({**previous, **review.record(source, True, a.accept)}, path)
         return
-    pending = review.record(source, False, "")
+    framing = R.load(a.framing_from)["framing"] if getattr(a, "framing_from", None) else {}
+    pending = {**review.record(source, False, ""), "views": [n for n, _ in views]}
     R.save({**pending, "renders_complete": False}, path)
     reset()
     res = build(source, "final")
     pose_at(res, None)
+    pending["framing"] = {}
+    pending["view_angles"] = {name: render.view_angles(view) for name, view in views}
     cam = render.setup("workbench", 640)
     render.floor(True)
     for name, view in views:
         bounds = head_bounds(res) if name == "head" else render.bounds(objs(res))
+        if name in framing:
+            bounds = tuple(Vector(corner) for corner in framing[name])
+        pending["framing"][name] = [list(corner) for corner in bounds]
         render.frame(cam, *bounds, *render.view_angles(view))
         render.render(os.path.join(a.out, name + ".png"))
     R.save(pending, path)
@@ -267,8 +278,19 @@ def require_review(a, recipe=None):
         raise ValueError(f"{error} Run {command} and accept the matching recipe review.") from error
 
 
+def cmd_audit(a):
+    from pathlib import Path
+    from . import asset_audit
+    options = R.load(a.expectations) if a.expectations else {}
+    report = asset_audit.read_artifact(Path(a.artifact), a.expect_clip, options, a.frame_step,
+                                       a.fps, a.min_ratio, a.max_ratio, R.load(a.rig_checks) if a.rig_checks else {},
+                                       a.min_edge_fraction, a.clip)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    R.save(report, a.out)
+
+
 def cmd_build(a):
-    from . import baker
+    from . import asset_audit, baker, library_motion
     baked = not a.no_anim
     if baked:
         require_review(a)       # check the gate before the (slow) sculpted build
@@ -276,6 +298,14 @@ def cmd_build(a):
     t = time.time()
     res = build(a.recipe, "preview" if a.preview else "final")
     report = dict(res["report"])
+    report["bind"] = asset_audit.bindings(res["armature"])
+    review_path = a.review or os.path.join(os.path.dirname(a.recipe), "review.json")
+    report["neutral_review"] = {"status": "pending", "recipe": a.recipe}
+    if os.path.isfile(review_path):
+        from .review import signature
+        record = R.load(review_path)
+        if record.get("recipe_hash") == signature(res["recipe"]):
+            report["neutral_review"] = {"record": review_path, **record}
     if baked:
         contact_frames = [] if a.contacts else None
         travel = {} if res["recipe"].get("construction") == "metaball" else None
@@ -287,6 +317,15 @@ def cmd_build(a):
             report["contact"] = {"frames": contact_frames, "legs": {
                 rig["names"][l["bones"][-1]]: l["length"] for l in rig["limbs"] if l["role"] == "leg"}}
         _bake_extras(a, res, report)
+        options = asset_audit.clip_options(res["rig"], report["clips"])
+        for terrain in report.get("terrain_clips", []):
+            options[terrain["clip"]] = {"terrain": os.path.abspath(a.terrain)}
+        if a.terrain and "path" in report:
+            options[report["path"]["clip"]] = {"terrain": os.path.abspath(a.terrain)}
+        if getattr(a, "expectations", None):
+            for clip, spec in R.load(a.expectations).items():
+                options.setdefault(clip, {}).update(spec)
+        report["checks"] = library_motion.check_baked(res["armature"], report["clips"], options)
     elif a.terrain or a.reach_target or a.directions or a.turns or a.path:
         raise ValueError("--terrain, --reach-target, --directions, --turns and --path bake clips; drop --no-anim")
     os.makedirs(a.out, exist_ok=True)
@@ -296,6 +335,8 @@ def cmd_build(a):
         fmt = fmt.strip()
         if fmt:
             report["files"].append(export.export(res, os.path.join(a.out, "%s.%s" % (name, fmt)), fmt, animated=baked))
+            if baked and fmt == "glb":
+                report["export_checks"] = asset_audit.check_export(report["files"][-1], report["checks"], options)
     R.save(res["recipe"], os.path.join(a.out, name + ".recipe.json"))
     report["seconds"] = round(time.time() - t, 1)
     json.dump(report, open(os.path.join(a.out, name + ".report.json"), "w"), indent=2)
@@ -631,7 +672,8 @@ def cmd_animations(a):
         report = library_motion.list_entries(result, catalog, a.archetype)
     else:
         report = library_motion.apply(result, catalog, a.entry, a.out, a.recipe,
-                                      accept_review=a.accept_review)
+                                      accept_review=a.accept_review,
+                                      expectations=R.load(a.expectations) if a.expectations else None)
     print(json.dumps(report, indent=2))
     if report.get("export_status") == "blocked":
         print("Export held for review. Inspect the animation report, then rerun with --accept-review to export.",
@@ -729,15 +771,32 @@ def _part_commands(sub):
 
 
 def _build_commands(sub):
+    s = sub.add_parser("audit", help="sample a saved rig or reimport an exact GLB")
+    s.add_argument("artifact")
+    s.add_argument("--out", required=True)
+    s.add_argument("--clip", action="append", help="measure only these clips (default: all)")
+    s.add_argument("--min-edge-fraction", type=float, default=.0005, help="minimum rest edge / mesh diagonal")
+    s.add_argument("--expect-clip", action="append")
+    s.add_argument("--expectations", help="build-local JSON keyed by clip name")
+    s.add_argument("--rig-checks", help="JSON with expected bones and controlled section bends")
+    s.add_argument("--frame-step", type=float, help="e.g. 0.5 for a dense pass")
+    s.add_argument("--min-ratio", type=float, default=.35)
+    s.add_argument("--max-ratio", type=float, default=2.)
+    s.add_argument("--fps", type=int, default=30, help="timeline fps for GLB import")
+
     s = sub.add_parser("review", help="render assembly review views and record acceptance")
     s.add_argument("recipe")
     s.add_argument("--out", required=True)
+    s.add_argument("--reference-view", help="named view or camera yaw,pitch in degrees")
+    s.add_argument("--framing-from", help="reuse an earlier review.json camera bounds")
+    s.add_argument("--rear-join", action="store_true", help="include rear three-quarter evidence")
     s.add_argument("--accept", metavar="INSPECTION_NOTE")
 
     s = sub.add_parser("build", help="export a reviewed creature (glb, fbx, usdz, obj, blend)")
     s.add_argument("--review")
     s.add_argument("recipe")
     s.add_argument("--out", required=True)
+    s.add_argument("--expectations", help="build-local clip expectations JSON")
     s.add_argument("--contacts", action="store_true", help="include walk stance samples in the build report")
     _motion_options(s, terrain_clips=True)
     s.add_argument("--formats", default="glb,blend")
@@ -805,6 +864,7 @@ def _animation_commands(sub):
     s.add_argument("--entry", action="append", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--review")
+    s.add_argument("--expectations", help="build-local clip expectations JSON")
     s.add_argument("--accept-review", action="store_true", help="export after reviewing contact or deformation findings")
 
 

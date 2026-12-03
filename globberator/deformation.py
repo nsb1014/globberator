@@ -1,10 +1,15 @@
 """Check surface strain and unexpected shell contacts in evaluated baked clips."""
 
 from itertools import combinations
+import math
+
+from . import baker, file_format, pose_probes
+from .findings import discontinuities, penetration_episodes, strain_episodes
 
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
+from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -14,7 +19,7 @@ def _geometry(obj, depsgraph):
     mesh = evaluated.data
     coords = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
     mesh.vertices.foreach_get("co", coords)
-    matrix = np.asarray(evaluated.matrix_world)
+    matrix = np.asarray(evaluated.matrix_world, dtype=float)
     points = coords.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
     if not np.isfinite(points).all():
         raise ValueError(f"{obj.name} has non-finite evaluated geometry")
@@ -49,7 +54,7 @@ def _contacts(shells, coordinates):
     for _, index, vertices, _ in shells:
         points = coordinates[index][vertices]
         bounds.append((points.min(axis=0), points.max(axis=0)))
-    trees, touching = {}, set()
+    trees, touching = {}, {}
     for a, b in combinations(range(len(shells)), 2):
         lo_a, hi_a = bounds[a]
         lo_b, hi_b = bounds[b]
@@ -60,15 +65,233 @@ def _contacts(shells, coordinates):
                 _, index, vertices, faces = shells[key]
                 trees[key] = BVHTree.FromPolygons(coordinates[index][vertices].tolist(),
                                                   faces, all_triangles=True)
-        if trees[a].overlap(trees[b]):
-            touching.add((a, b))
+        overlaps = trees[a].overlap(trees[b])
+        if overlaps:
+            touching[a, b] = overlaps
     return touching
 
 
-def inspect_clips(arm, tracks):
+def _contact_episodes(contacts, shells, frames):
+    episodes = []
+    for (a, b), hits in sorted(contacts.items()):
+        previous = -2
+        for index, triangles in hits:
+            if index != previous + 1:
+                item = {"shells": [shells[a][0], shells[b][0]], "first_frame": frames[index],
+                        "frames": [], "triangle_pairs": []}
+                episodes.append(item)
+            item["frames"].append(frames[index])
+            item["triangle_pairs"].append(triangles)
+            previous = index
+    return episodes
+
+
+def _strain_findings(objects, hits, frames, rest):
+    strain = {}
+    for obj, series, points in zip(objects, hits, rest):
+        episodes = []
+        for check in ("compression", "stretch"):
+            separated = []
+            for links, ratios in series:
+                mask = ratios < 1 if check == "compression" else ratios > 1
+                separated.append((links[mask], ratios[mask]))
+            for episode in strain_episodes(separated, frames, points):
+                vertex = obj.data.vertices[episode["edge"][0]]
+                influence = max(vertex.groups, key=lambda g: g.weight, default=None)
+                hint = obj.vertex_groups[influence.group].name if influence else None
+                episodes.append(dict(episode, check=check, bone_hint=hint))
+        strain[obj.name] = episodes
+    return strain
+
+
+def _continuity(bones, translations, rotations, witnesses, witness_names, scale, frames, fps, loop, options):
+    continuity = []
+    for kind, data, names, floor in (
+            ("bone_translation", translations, [b.name for b in bones], .01 * scale),
+            ("bone_rotation", rotations, [b.name for b in bones], .1),
+            ("surface", witnesses, witness_names, .01 * scale)):
+        for hit in discontinuities(data, frames, fps, angular=kind == "bone_rotation", floor=floor, loop=loop):
+            name = names[hit.pop("index")]
+            expected = [r for r in options.get("impacts", []) if
+                        r["start"] <= hit["frames"][1] and r["end"] >= hit["frames"][0]]
+            continuity.append(dict(hit, check=kind, witness=name, expected_impacts=expected))
+    return continuity
+
+
+class _RestGeometry:
+    """World-space geometry and contact baselines shared by all clips on this rig."""
+
+    def __init__(self, objects, depsgraph, min_edge_fraction):
+        self.objects = objects
+        self.rest, self.edges, self.lengths = [], [], []
+        self.shells, self.topology = [], []
+        for index, obj in enumerate(objects):
+            mesh, points = _geometry(obj, depsgraph)
+            links = np.empty((len(mesh.edges), 2), dtype=np.int32)
+            mesh.edges.foreach_get("vertices", links.ravel())
+            base = np.linalg.norm(points[links[:, 0]] - points[links[:, 1]], axis=1)
+            # Tiny edges from triangulation/remeshing can inflate ratios.
+            measurable = base > max(1e-8, np.linalg.norm(np.ptp(points, axis=0)) * min_edge_fraction)
+            self.topology.append(links)
+            self.rest.append(points)
+            self.edges.append(links[measurable])
+            self.lengths.append(base[measurable])
+            self.shells.extend(_shells(obj, mesh, links, index))
+        self.rest_contacts = _contacts(self.shells, self.rest)
+        self.rest_intersections = None
+        self.trees = [cKDTree(points) for points in self.rest]
+
+
+def _inspect_track(arm, track, model, options, step, low_ratio, high_ratio, min_edge_fraction):
+    problem = pose_probes.binding_problem(arm, track)
+    if problem:
+        return {"playback": "invalid binding", "reason": problem}
+    pose_probes.activate_track(arm, track)
+    scene = bpy.context.scene
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    start, end = track.strips[0].frame_start, track.strips[-1].frame_end
+    frames = (sorted(set(min(end, max(start, round(value))) for value in np.linspace(start, end, 9)))
+              if step is None else np.unique(np.append(np.arange(start, end, step), end)).tolist())
+    fps = scene.render.fps / scene.render.fps_base
+    if "sample_seconds" in options:
+        frames = [start + seconds * fps for seconds in options["sample_seconds"]]
+        if not frames or frames[-1] > end + 1e-4:
+            return {"playback": "source samples exceed imported strip"}
+    objects, rest, shells = model.objects, model.rest, model.shells
+    hits = [[] for obj in objects]
+    landmarks = {obj.name: [] for obj in objects}
+    ground_samples = [[] for obj in objects]
+    translations, rotations, witnesses = [], [], []
+    bones = list(arm.pose.bones)
+    ground = options.get("ground")
+    loop = options.get("loop", track.strips[0].action.get(file_format.ACTION_LOOP, False))
+    scale = max(float(np.linalg.norm(np.ptp(points, axis=0))) for points in rest)
+    ground_tol = options.get("ground_tolerance", scale * .001)
+    if ground_tol < 0 or not math.isfinite(ground_tol):
+        raise ValueError("Ground tolerance must be finite and nonnegative")
+    reference = None
+    excursion = 0.
+    poses = []
+    if "source_start" in options:
+        # Frame windows are authored on the source timeline. glTF reimport
+        # may move the first key to zero while preserving elapsed time.
+        offset = start - options["source_start"]
+        options = dict(options)
+        for field in ("witnesses", "impacts"):
+            options[field] = [{k: v + offset if k in ("start", "end") else v for k, v in spec.items()}
+                              for spec in options.get(field, [])]
+    selected = pose_probes.prepare_witnesses(options.get("witnesses", []), arm, objects, rest)
+    intersections = []
+    if options.get("self_intersections") and model.rest_intersections is None:
+        model.rest_intersections = pose_probes.intersection_pairs(shells, rest)
+    controls = [np.linspace(0, len(p) - 1, min(8, len(p)), dtype=int) for p in rest]
+    witness_names = [f"{obj.name}:{i}" for obj, ids in zip(objects, controls) for i in ids]
+
+    minima = [np.ones_like(base) for base in model.lengths]
+    maxima = [np.ones_like(base) for base in model.lengths]
+    new_contacts, lost_contacts = {}, {}
+    for sample_index, sample in enumerate(frames):
+        scene.frame_set(math.floor(sample), subframe=sample % 1)
+        posed = [_geometry(obj, depsgraph)[1] for obj in objects]
+        pose_probes.sample_witnesses(selected, arm, posed, sample)
+        if options.get("self_intersections"):
+            pairs = pose_probes.intersection_pairs(shells, posed) - model.rest_intersections
+            if pairs:
+                intersections.append({"frame": sample, "new_triangle_pairs": sorted(pairs)})
+        if reference is None:
+            reference = posed
+        excursion = max(excursion, max(float(np.linalg.norm(p - q, axis=1).max())
+                                        for p, q in zip(posed, reference)))
+        matrices = [bone.parent.matrix.inverted_safe() @ bone.matrix if bone.parent else bone.matrix
+                    for bone in bones]
+        translations.append([list(m.translation) for m in matrices])
+        rotations.append([list(m.to_quaternion().normalized()) for m in matrices])
+        poses.append([list(arm.matrix_world @ b.head) for b in bones])
+        # Follow surface points relative to the rig to remove object-level root travel.
+        world_inverse = np.asarray(arm.matrix_world.inverted_safe())
+        subset = np.vstack([p[ids] for p, ids in zip(posed, controls)])
+        witnesses.append(subset @ world_inverse[:3, :3].T + world_inverse[:3, 3])
+        for i, (points, links, base) in enumerate(zip(posed, model.edges, model.lengths)):
+            if len(points) != len(rest[i]):
+                raise ValueError(f"{objects[i].name} changed vertex count during {track.name}")
+            ratio = np.linalg.norm(points[links[:, 0]] - points[links[:, 1]], axis=1) / base
+            mask = (ratio < low_ratio) | (ratio > high_ratio)
+            hits[i].append((links[mask], ratio[mask]))
+            requested = options.get("surface_landmarks", {}).get(objects[i].name)
+            landmarks[objects[i].name].append(pose_probes.surface_landmarks(
+                rest[i], points, links, mask,
+                requested[sample_index] if requested is not None else None, model.trees[i]))
+            if ground is not None:
+                heights = ([ground(x, -y) for x, y, z in points] if callable(ground) else ground)
+                depth = heights - points[:, 2]
+                indices = np.flatnonzero(depth > ground_tol)
+                ground_samples[i].append((indices, depth[indices], points[indices]))
+            minima[i] = np.minimum(minima[i], ratio)
+            maxima[i] = np.maximum(maxima[i], ratio)
+        contacts = _contacts(shells, posed)
+        for pair in contacts.keys() - model.rest_contacts.keys():
+            new_contacts.setdefault(pair, []).append((sample_index, contacts[pair]))
+        for pair in model.rest_contacts.keys() - contacts.keys():
+            lost_contacts.setdefault(pair, []).append((sample_index, model.rest_contacts[pair]))
+    low, high = np.concatenate(minima), np.concatenate(maxima)
+    playback = ("moving" if excursion > max(1e-8, scale * 1e-6) else
+                "static bound" if options.get("static") and pose_probes.constant_pose(arm, track)
+                else "no sampled motion; verify binding and trajectory")
+    supports = {"status": "no stance schedule"}
+    if playback == "moving" and options.get("stance"):
+        supports = pose_probes.stance_contacts(objects, start, options["stance"])
+    if playback.startswith("no sampled motion"):
+        if pose_probes.constant_pose(arm, track):
+            playback = "frozen: bound channels are constant"
+        return {"playback": playback, "sample_frames": frames, "fps": fps,
+                "surface_excursion": excursion, "checks": "inconclusive"}
+    ground_hits = []
+    if ground is not None:
+        for obj, series, points, links in zip(objects, ground_samples, rest, model.topology):
+            for episode in penetration_episodes(series, frames, points, links, fps):
+                ground_hits.append(dict(episode, mesh=obj.name))
+    return {
+        "strip_start": start, "surface_landmarks": landmarks, "stance_contacts": supports,
+        "bend_chains": pose_probes.bend_progression(arm, options.get("bend_chains", []),
+                                                    frames, rotations, poses),
+        "witnesses": pose_probes.finish_witnesses(selected),
+        "playback": playback, "surface_excursion": excursion,
+        "unexpected_motion": bool(options.get("static") and playback == "moving"),
+        "ground": {"status": "measured" if ground is not None else "no ground reference",
+                   "tolerance": ground_tol, "hits": ground_hits,
+                   "intentional_crossings": options.get("intentional_crossings", [])},
+        "continuity": _continuity(bones, translations, rotations, witnesses, witness_names,
+                                  scale, frames, fps, loop, options),
+        "loop": bool(loop), "fps": fps,
+        "bone_names": [b.name for b in bones], "world_bone_heads": poses,
+        "thresholds": {"compression": low_ratio, "stretch": high_ratio,
+                       "continuity_speed_factor": 4, "minimum_linear_step": .01 * scale,
+                       "minimum_angular_step_radians": .1, "minimum_edge_fraction": min_edge_fraction},
+        "strain_episodes": _strain_findings(objects, hits, frames, rest),
+        "same_shell_intersections": ({"new_contacts": intersections,
+            "rest_pairs": sorted(model.rest_intersections), "intended": options.get("intended_contacts", [])}
+            if options.get("self_intersections") else "not requested"),
+        "sample_frames": frames,
+        "min_edge_ratio": round(float(low.min(initial=1)), 4),
+        "max_edge_ratio": round(float(high.max(initial=1)), 4),
+        "compressed_edges": int(np.count_nonzero(low < low_ratio)),
+        "stretched_edges": int(np.count_nonzero(high > high_ratio)),
+        "new_shell_contacts": _contact_episodes(new_contacts, shells, frames),
+        "lost_shell_contacts": _contact_episodes(lost_contacts, shells, frames),
+    }
+
+
+def inspect_clips(arm, tracks, *, step=None, expectations=None, low_ratio=.35, high_ratio=2.,
+                  min_edge_fraction=.0005):
     """Sample the skinned Blender meshes with each NLA track active in isolation."""
-    objects = [obj for obj in arm.children if obj.type == "MESH" and len(obj.data.vertices)
-               and any(mod.type == "ARMATURE" and mod.object == arm for mod in obj.modifiers)]
+    if step is not None and (not math.isfinite(step) or step <= 0):
+        raise ValueError("Frame step must be positive and finite")
+    if not 0 < low_ratio <= 1 <= high_ratio or not math.isfinite(high_ratio):
+        raise ValueError("Edge ratio thresholds must be finite and bracket one")
+    if not math.isfinite(min_edge_fraction) or min_edge_fraction < 0:
+        raise ValueError("Minimum edge fraction must be nonnegative and finite")
+    expectations = expectations or {}
+    objects = [obj for obj in baker.skinned_meshes(arm) if len(obj.data.vertices)]
     if not objects or not tracks:
         return {}
     scene = bpy.context.scene
@@ -77,70 +300,41 @@ def inspect_clips(arm, tracks):
     pose_position = arm.data.pose_position
     animation = arm.animation_data
     track_states = [(track, track.mute) for track in animation.nla_tracks]
+    use_nla = animation.use_nla
+    solos = [track for track, _ in track_states if track.is_solo]
+    bases = {b.name: b.matrix_basis.copy() for b in arm.pose.bones}
     action = animation.action
     action_slot = getattr(animation, "action_slot", None)
     try:
+        animation.use_nla = True
+        for track in solos:
+            track.is_solo = False
         animation.action = None
         for track, _ in track_states:
             track.mute = True
         arm.data.pose_position = "REST"
         depsgraph.update()
-        rest, edges, lengths, shells = [], [], [], []
-        for index, obj in enumerate(objects):
-            mesh, points = _geometry(obj, depsgraph)
-            links = np.empty((len(mesh.edges), 2), dtype=np.int32)
-            mesh.edges.foreach_get("vertices", links.ravel())
-            base = np.linalg.norm(points[links[:, 0]] - points[links[:, 1]], axis=1)
-            # Tiny edges from triangulation/remeshing can inflate ratios.
-            measurable = base > max(1e-8, np.linalg.norm(np.ptp(points, axis=0)) * .0005)
-            rest.append(points)
-            edges.append(links[measurable])
-            lengths.append(base[measurable])
-            shells.extend(_shells(obj, mesh, links, index))
-        rest_contacts = _contacts(shells, rest)
+        model = _RestGeometry(objects, depsgraph, min_edge_fraction)
         arm.data.pose_position = "POSE"
         report = {}
         for track in tracks:
-            track.mute = False
-            start, end = track.strips[0].frame_start, track.strips[-1].frame_end
-            frames = sorted(set(round(value) for value in np.linspace(start, end, 9)))
-            minima = [np.ones_like(base) for base in lengths]
-            maxima = [np.ones_like(base) for base in lengths]
-            new_contacts, lost_contacts = {}, {}
-            for sample in frames:
-                scene.frame_set(sample)
-                posed = [_geometry(obj, depsgraph)[1] for obj in objects]
-                for i, (points, links, base) in enumerate(zip(posed, edges, lengths)):
-                    if len(points) != len(rest[i]):
-                        raise ValueError(f"{objects[i].name} changed vertex count during {track.name}")
-                    ratio = np.linalg.norm(points[links[:, 0]] - points[links[:, 1]], axis=1) / base
-                    minima[i] = np.minimum(minima[i], ratio)
-                    maxima[i] = np.maximum(maxima[i], ratio)
-                contacts = _contacts(shells, posed)
-                for pair in contacts - rest_contacts:
-                    new_contacts.setdefault(pair, sample)
-                for pair in rest_contacts - contacts:
-                    lost_contacts.setdefault(pair, sample)
-            track.mute = True
-            low, high = np.concatenate(minima), np.concatenate(maxima)
-            def describe(contacts):
-                return [{"shells": [shells[a][0], shells[b][0]], "first_frame": sample}
-                        for (a, b), sample in sorted(contacts.items())]
-
-            report[track.name] = {
-                "sample_frames": frames,
-                "min_edge_ratio": round(float(low.min(initial=1)), 4),
-                "max_edge_ratio": round(float(high.max(initial=1)), 4),
-                "compressed_edges": int(np.count_nonzero(low < .35)),
-                "stretched_edges": int(np.count_nonzero(high > 2)),
-                "new_shell_contacts": describe(new_contacts),
-                "lost_shell_contacts": describe(lost_contacts),
-            }
+            try:
+                report[track.name] = _inspect_track(arm, track, model, expectations.get(track.name, {}),
+                                                    step, low_ratio, high_ratio, min_edge_fraction)
+            except (ValueError, IndexError, RuntimeError) as error:
+                report[track.name] = {"playback": "probe unavailable", "reason": str(error)}
+            finally:
+                track.mute = True
         return report
     finally:
+        for bone in arm.pose.bones:
+            bone.matrix_basis = bases[bone.name]
         arm.data.pose_position = pose_position
         for track, mute in track_states:
             track.mute = mute
+        animation.use_nla = use_nla
+        for track in solos:
+            track.is_solo = True
         animation.action = action
         if action_slot is not None:
             animation.action_slot = action_slot
@@ -149,5 +343,5 @@ def inspect_clips(arm, tracks):
 
 def flagged_clips(report):
     return [clip for clip, metrics in report.items()
-            if any(metrics[key] for key in ("compressed_edges", "stretched_edges",
+            if any(metrics.get(key) for key in ("compressed_edges", "stretched_edges",
                                             "new_shell_contacts", "lost_shell_contacts"))]

@@ -1407,7 +1407,12 @@ class Animator:
             run_center = st["sole_local"].z
             walk_center = st["l"].get("walk_sole_z", 0.)
             centered += walk_center + self.run_weight * (run_center - walk_center)
-        home.z -= weight * (centered - st.get("sprawl_z", 0.))
+        # Carry the torso between the walking tripods. Retain half the
+        # splayed ankle's offset at a walk and its full recovery arc at a run.
+        sprawl = st.get("sprawl_z", 0.)
+        if len(self.legs) >= 6:
+            sprawl *= .5 + .5 * self.run_weight
+        home.z -= weight * (centered - sprawl)
         home.z += weight * st.get("footprint_shift", 0.)
         return home
 

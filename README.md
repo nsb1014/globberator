@@ -4,6 +4,8 @@ Globberator builds rigged, animated creatures in Blender from a reference and a 
 
 **Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig.
 
+Build and reimport a complete [Beagle, moth or ray from source](examples/README.md). Each guide includes the expected clips and checks for the exported GLB.
+
 ![Part library](preview/parts.png)
 
 ## Install
@@ -27,7 +29,7 @@ python3 pf.py --help
 
 Every command also runs through a regular Blender: `blender -b --python-exit-code 1 -P pf.py -- <command>`.
 
-## Quick start
+## Basic tutorial: fit a stock eye
 
 This example fits a stock eye to a blank body and prepares it for review.
 

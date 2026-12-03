@@ -20,7 +20,11 @@ def anchors(builder, instance):
             return None
         paired[side] = pair
     tail = next((l for l in builder.limbs if l["role"] == "tail" and not l["side"]), None)
-    neck = builder.spine.at(1.)
+    # Seat the leading edge at the base of the neck just ahead of the
+    # shoulders. A cranial endpoint sweeps the sheet across the moving face.
+    shoulder_u = max(pair[-1]["u"] for pair in paired.values())
+    neck = builder.spine.at(shoulder_u + .2 * (1. - shoulder_u))
+    neck_bone = builder.spine_bone_at(neck["v"])
     rear = builder.spine.at(0.)
     tail_seat = (rear["p"], builder.spine_bones[0])
     if tail:
@@ -40,7 +44,7 @@ def anchors(builder, instance):
             guides.append((guide, limb["bones"][k]))
             seats[side].append((point, guide))
             centers[side].append((builder.spine.at(limb["u"])["p"], limb["parent_bone"]))
-        seats[side].append((neck["p"], builder.spine_bones[-1]))
+        seats[side].append((neck["p"], neck_bone))
         centers[side].append(seats[side][-1])
     return seats, centers, guides
 

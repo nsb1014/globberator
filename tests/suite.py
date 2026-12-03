@@ -755,7 +755,8 @@ def test_arm_motion(t):
         rig, arm_ob = result["rig"], result["armature"]
         meshes = [ob for ob in (result["skin"], result["parts"]) if ob]
         probe = Animator(rig)
-        arm_bones = [set(st["bones"]) | {jaw["bone"] for jaw in st["jaws"]} for st in probe.arms]
+        arm_bones = [set(st["bones"]) | set(st["l"].get("joint_support", ())) |
+                     {jaw["bone"] for jaw in st["jaws"]} for st in probe.arms]
         rest_trunk = probe._trunk(False)
         # Per mesh: vertices led by an arm bone; per arm, sampled forearm and hand vertices with their rest depth.
         owned = []
@@ -972,7 +973,8 @@ def test_solid_assembly(t):
         result = builder.build(rig(), "preview")
         meshes = (result["skin"], result["parts"])
         names = result["rig"]["names"]
-        limb_bones = [{names[b] for b in limb["bones"]} | {names[j["bone"]] for j in limb["jaws"]}
+        limb_bones = [{names[b] for b in (*limb["bones"], *limb.get("joint_support", ()))}
+                      | {names[j["bone"]] for j in limb["jaws"]}
                       for limb in result["rig"]["limbs"] if limb.get("family")]
 
         def blended_in_one_limb(obj, v):
@@ -1366,6 +1368,14 @@ def test_library_motion(t):
                 and report["checks"]["walk"]["deformation"]["sample_frames"]
                 and "rig_fit" not in report["checks"]["walk"],
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")
+
+    cruise = next(e for e in animation_catalog.load_catalog() if e["id"] == "cetacean.fluke_cruise")
+    for profile, status in (("axial_vertical", "ready"), ("paddling", "incompatible")):
+        reset()
+        swimmer = builder.build(dict(test_rigs.metaball_swimmer(), locomotion=profile), "preview")
+        listing = library_motion.list_entries(swimmer, [cruise])
+        t.check("swim" in listing["native_clips"] and listing["entries"][0]["status"] == status,
+                f"fluke cruise checks propulsion on a {profile} rig carrying flukes")
 
 def test_leg_outline(t):
     """What the legs look like, not just where the joints are: slices of the skinned leg

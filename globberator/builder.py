@@ -20,7 +20,7 @@ from mathutils.bvhtree import BVHTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from . import catalog, file_format, finish, kit, part_info, sockets, wing_fold
+from . import catalog, file_format, finish, glide_membrane, kit, part_info, sockets, wing_fold
 from . import recipe as R
 from .spine import Spine, up_of, RIGHT, BACK
 
@@ -288,7 +288,7 @@ def shell_weights(vertices, faces, joints, bones, ground=False, rooted=False, ra
     return weights
 
 
-def joint_weights(vertices, joints, bones, zone=.12, ground=False, radii=None):
+def joint_weights(vertices, joints, bones, zone=.12, ground=False, radii=None, supports=()):
     """Each segment follows its own bone, blending only near the joints.
 
     Blend across the bisector of consecutive segments. The base half-width is
@@ -309,15 +309,23 @@ def joint_weights(vertices, joints, bones, zone=.12, ground=False, radii=None):
         axis = directions[i] + directions[i + 1]
         axis = axis / np.linalg.norm(axis) if np.linalg.norm(axis) > 1e-6 else directions[i]
         span = min(lengths[i], lengths[i + 1])
-        half = zone * span
+        half = (.46 if i < len(supports) else zone) * span
         if radii is not None:
             # A thick continuous loft needs room on both sides of the pivot.
             # Keep the centers of the two shafts under their own bone.
             half = max(half, min(2 * radii[i + 1], .48 * span))
         t = np.clip(.5 + (points - joints[i + 1]) @ axis / (2 * half), 0, 1)
         fraction = t * t * (3 - 2 * t)
-        columns.append(remaining * (1 - fraction))
-        remaining = remaining * fraction
+        if i < len(supports):
+            # The helper follows the bisector at full flexion; the elbow keeps
+            # thickness while the two surrounding shafts turn independently.
+            follow = 2 * fraction * (1 - fraction)
+            columns.append(remaining * ((1 - fraction) ** 2))
+            columns.append(remaining * follow)
+            remaining = remaining * fraction ** 2
+        else:
+            columns.append(remaining * (1 - fraction))
+            remaining = remaining * fraction
     if len(bones) > len(spans):
         # Bones are one per joint: the last one (a foot, hand or claw) carries everything
         # past the final joint, blended across a plane through it like the inner joints.
@@ -347,7 +355,10 @@ def joint_weights(vertices, joints, bones, zone=.12, ground=False, radii=None):
         columns.append(remaining * (1 - fraction))
         remaining = remaining * fraction
     columns.append(remaining)
-    return [tuple((bones[k], round(float(c[i]), 3)) for k, c in enumerate(columns) if c[i] > 1e-3)
+    owners = list(bones)
+    for index, support in reversed(list(enumerate(supports))):
+        owners.insert(index + 1, support)
+    return [tuple((owners[k], round(float(c[i]), 3)) for k, c in enumerate(columns) if c[i] > 1e-3)
             for i in range(len(points))]
 
 
@@ -636,7 +647,7 @@ class Builder:
             if "socket" in l:
                 l["socket"]["bone"] = bones[-1]
                 l["socket"]["position"] = list(J[-1])
-            if "ball_radius" in l:
+            if "ball_radius" in l or l.get("family") in ("wing_feathered", "arm_grasping"):
                 l["joint_support"] = [
                     self.add_bone(f"{l['name']}_bend_{k}", bones[k], J[k], J[k + 1])
                     for k in range(1, len(bones) - 1)
@@ -857,11 +868,20 @@ class Builder:
                         axis = (joints[-1] - joints[0]).normalized()
                         stations = np.array([axis.dot(j - joints[0]) for j in joints])
                         if np.all(np.diff(stations) > 0):
-                            stations = (stations[:-1] + stations[1:]) * .5
+                            centers = (stations[:-1] + stations[1:]) * .5
                             span = np.asarray(verts) @ axis - joints[0].dot(axis)
-                            bind = blend_chain_positions(np.interp(span, stations, np.arange(len(stations))), bones)
+                            if limb.get("family") == "wing_feathered":
+                                bind = wing_fold.mantle_weights(span, stations, bones, limb["joint_support"])
+                            else:
+                                bind = blend_chain_positions(np.interp(span, centers, np.arange(len(centers))), bones)
                         else:
                             bind = limb_weights(verts, joints, bones)
+                    elif part.id == "arm_grasping":
+                        # The continuous arm loft reaches deep elbow flexion in
+                        # feeding and display poses. Spread that bend toward
+                        # both shafts while preserving the short wrist blend.
+                        bind = joint_weights(verts, joints, bones, radii=limb["radii"],
+                                             supports=limb["joint_support"])
                     elif chain_skinning == "rings":
                         bind = ring_weights(verts, faces, joints, bones)
                     elif ((self.rigid_surfaces and chain_skinning != "smooth"
@@ -895,7 +915,7 @@ class Builder:
         r = rad[k] + (rad[k + 1] - rad[k]) * t
         return {"p": a.lerp(b, t) + n * (r + offset), "n": n, "t": d, "up": e90, "bone": l["bones"][k]}
 
-    def place(self, part, params, M, parent_bone, name, mirrored, uid, u, mount=None):
+    def place(self, part, params, M, parent_bone, name, mirrored, uid, u, mount=None, membrane=None):
         """Instance one part copy: skin regions -> fused skin, others -> details, bones -> rig."""
         ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)
         world = mount if mount is not None else M.__matmul__
@@ -917,10 +937,16 @@ class Builder:
                     if far is None or (tip - M.translation).length > (far - M.translation).length:
                         far = tip
                 faces = [tuple(reversed(f)) for f in rf] if flip else rf
-                self.place_region(part, pn, slot, verts, faces, bone_of.get(pn, pb))
+                if membrane is not None:
+                    points, bindings = glide_membrane.fit(rv, membrane)
+                    self.details.append((points, faces, bindings))
+                else:
+                    self.place_region(part, pn, slot, verts, faces, bone_of.get(pn, pb))
         F = M.to_3x3().normalized()
         self.parts_rig.append({"uid": uid, "part": part.id, "category": part.category, "cap": part.cap, "bone": pb,
                                "parent": parent_bone, "frame": [list(r) for r in F], "mirrored": mirrored, "jaws": jaws, "u": u})
+        if membrane is not None:
+            self.parts_rig[-1]["membrane_guides"] = membrane[2]
         states = part_info.motion(part.id).get("states") or {}
         if far is not None and any(isinstance(states.get(k), dict) or states.get(k) == "stowed"
                                    for k in ("stand", "move")):
@@ -990,7 +1016,9 @@ class Builder:
                 basis = frame(s["n"], s["t"])
             rot = Euler([math.radians(a) for a in p["rot"]], "ZXY").to_matrix()
             M = xform(basis @ rot @ Matrix.Diagonal((p["scale"],) * 3), s["p"])
-            bone, _ = self.place(part, p["params"], M, parent, p["uid"], False, p["uid"], p["u"])
+            membrane = glide_membrane.anchors(self, p) if part.id == "multianchor_glide_membrane" else None
+            bone, _ = self.place(part, p["params"], M, parent, p["uid"], False, p["uid"], p["u"],
+                                 membrane=membrane)
             if spec.get("seat"):
                 record_mount(p, spec, M, bone, False)
             twin = p.get("mirror") is not False and (
@@ -1042,9 +1070,14 @@ class Builder:
                     if digit not in ctx.pivots:
                         continue
                     pivot, tip = (M @ ctx.pivots[key] for key in (digit, digit + "_tip"))
-                    bone = self.add_bone(l["name"] + "_" + digit, end_bone, pivot, tip)
+                    middle = ctx.pivots.get(digit + "_middle")
+                    bend = M @ middle if middle is not None else tip
+                    bone = self.add_bone(l["name"] + "_" + digit, end_bone, pivot, bend)
                     axis = (0, 1, 0) if digit == "thumb" else (1, 0, 0)
                     jaws.append({"bone": bone, "axis": axis, "angle": 40., "role": "digit"})
+                    if middle is not None:
+                        distal = self.add_bone(self.names[bone] + "_distal", bone, bend, tip)
+                        jaws.append({"bone": distal, "axis": axis, "angle": 48., "role": "digit"})
             for pn, piece in regions.items():
                 for slot, rv, rf in piece:
                     verts = [M @ v for v in rv]
@@ -1224,31 +1257,48 @@ class Builder:
         if owner is None:
             return
         axes = []
+        children = {self.parents[bone]: bone for bone in digits if self.parents[bone] != palm}
         for bone in digits:
+            if self.parents[bone] != palm:
+                continue
             start = kit.to_blender(self.rest[bone])
-            span = kit.to_blender(self.tails[bone]) - start
-            axes.append((bone, start, span))
+            child = children.get(bone)
+            span = kit.to_blender(self.tails[child if child is not None else bone]) - start
+            bend = ((kit.to_blender(self.tails[bone]) - start).dot(span) / span.length_squared)
+            axes.append((bone, start, span, child, bend))
         groups = {}
         for vertex in obj.data.vertices:
             weight = next((w.weight for w in vertex.groups if w.group == owner.index), 0.)
             if not weight:
                 continue
             candidates = []
-            for bone, start, span in axes:
+            for bone, start, span, child, bend in axes:
                 delta = vertex.co - start
                 t = delta.dot(span) / span.length_squared
                 distance = (delta - span * min(1., max(0., t))).length
-                candidates.append((distance, bone, t, span.length))
-            nearest, _, _, length = min(candidates)
+                candidates.append((distance, bone, t, span.length, child, bend))
+            nearest, _, _, length, _, _ = min(candidates)
             # Across a finger web the nearest segment can switch between the
             # thumb shaft and a knuckle. Blend that ownership continuously.
             weights = []
-            for distance, bone, t, span_length in candidates:
-                across = max(0., 1. - (distance - nearest) / (.28 * min(length, span_length)))
+            for distance, bone, t, span_length, child, bend in candidates:
+                # The web shares tissue near a knuckle, whereas the separated
+                # shafts should predominantly follow their own two phalanges.
+                shaft = min(1., max(0., (t - .12) / .55))
+                width = .28 - .12 * shaft * shaft * (3. - 2. * shaft)
+                across = max(0., 1. - (distance - nearest) / (width * min(length, span_length)))
                 if across:
                     affinity = across * across * (3. - 2. * across)
                     share = min(1., max(0., t / .45))
-                    weights.append((bone, affinity, share * share * (3. - 2. * share)))
+                    share = share * share * (3. - 2. * share)
+                    if child is not None:
+                        # Across the interphalangeal joint, trade influence along
+                        # this finger without changing ownership at the web.
+                        distal = min(1., max(0., .5 + (t - bend) / .52))
+                        distal = distal * distal * (3. - 2. * distal)
+                        weights.append((child, affinity * distal, share))
+                        affinity *= 1. - distal
+                    weights.append((bone, affinity, share))
             total = sum(affinity for _, affinity, _ in weights)
             transferred = 0.
             for bone, affinity, share in weights:
@@ -1261,6 +1311,22 @@ class Builder:
                     transferred += influence
             if transferred:
                 owner.add([vertex.index], max(0., weight - transferred), "REPLACE")
+                # glTF keeps four influences. Fade to zero as candidates trade
+                # fourth place, avoiding a jump across adjacent web vertices.
+                influences = sorted(((g.weight, g.group) for g in vertex.groups), reverse=True)
+                if len(influences) > 4 and influences[4][0] > 0:
+                    floor = influences[4][0]
+                    kept = [(max(0., value - floor), group) for value, group in influences]
+                    total = sum(value for value, _ in kept)
+                    if not total:
+                        kept = [(value if i < 4 else 0., group)
+                                for i, (value, group) in enumerate(influences)]
+                        total = sum(value for value, _ in kept)
+                    for value, group in kept:
+                        if value:
+                            obj.vertex_groups[group].add([vertex.index], value / total, "REPLACE")
+                        else:
+                            obj.vertex_groups[group].remove([vertex.index])
 
     def details_object(self, col, name):
         if not self.details:
@@ -1340,7 +1406,9 @@ class Builder:
         if self.rim_bone is not None:
             # Restrict the response to trunk-weighted bell tissue on one side.
             offset = (P - np.asarray(self.core_origin(self.spine))) / self.bell_radius
-            sector = self.weight_transition((offset[:, 0] - .45) / .48)
+            # Spread the curl over the near half of the dome so the tissue around
+            # the hinge can follow the rim without folding into a short crease.
+            sector = self.weight_transition((offset[:, 0] - .10) / .85)
             rim = np.zeros(len(P))
             for bone in self.spine_bones:
                 if bone in weights:

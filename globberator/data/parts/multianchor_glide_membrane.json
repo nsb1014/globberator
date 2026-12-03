@@ -11,7 +11,7 @@
     "control_invariants": [
       "Mount to a neutral host with four static limb anchors and a tail seat. Inspect top and oblique views at default and minimum spread for gaps and penetrations along all five seats."
     ],
-    "modeling_limits": "The five seats describe a static fixture. Moving or independently repositioned host limbs require separate fitting and skinning.",
+    "modeling_limits": "At the default centered dorsal mount on a flying quadruped with two pairs of legs, the sheet fits the neck, wrist, ankle and rear seats and follows those joints. Other mounts use the stock static sheet.",
     "reference_views": "research/phase_e/views/21.jpg",
     "default_proportions": [
       {

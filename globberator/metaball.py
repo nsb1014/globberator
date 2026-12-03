@@ -343,6 +343,20 @@ class MetaballBuilder(SolidBuilder):
             away_from_root = self.weight_transition(distance / min(.42 * length, .90 * radius))
             on_limb = 1 - self.weight_transition((depth - .12 * radius) / (.40 * radius))
             strength = np.maximum(strength, away_from_root * on_limb)
+            if len(joints) != len(limb["joints"]):
+                # The shoulder cap sits around the pivot. Weight it by progress
+                # along the humerus so folding the wing does not pull the ribs.
+                progress = self.weight_transition(distance / length)
+                strength = np.minimum(strength, progress)
+            elif limb["role"] == "leg":
+                # Along a seated leg, bring in the hip rotation on the exposed
+                # side of the socket. Keep distal joints free of this root mask.
+                offset = points[select] - np.asarray(joints[0])
+                reach = np.linalg.norm(offset, axis=1)
+                width = min(length, 2.5 * radius)
+                progress = self.weight_transition(distance / width)
+                distal = self.weight_transition((reach - length) / width)
+                strength = np.minimum(strength, np.maximum(progress, distal))
             for values in weights.values():
                 values[select] *= 1 - strength
             if len(joints) != len(limb["joints"]):

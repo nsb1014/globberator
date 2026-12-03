@@ -1,4 +1,4 @@
-"""Pose-space skinning for a bat's continuous membrane and embedded finger spars."""
+"""Skinning of articulated wing surfaces and embedded finger spars."""
 import math
 
 import bpy
@@ -6,6 +6,29 @@ import numpy as np
 from mathutils import Matrix
 
 from . import kit
+
+
+def mantle_weights(span, stations, bones, hinges):
+    """Carry the broad feather mantle through the elbow and wrist half-angles.
+
+    A quadratic B-spline shares each cross-section among neighboring shafts and
+    hinge guides. The weight gradient stays continuous on both sides of a pivot.
+    """
+    centers = (stations[:-1] + stations[1:]) * .5
+    controls = np.sort(np.r_[centers, stations[1:-1]])
+    owners = [b for pair in zip(bones, hinges) for b in pair] + [bones[-2]]
+    positions = np.interp(span, controls, np.arange(len(controls)))
+    result = []
+    for position in positions:
+        center = int(position + .5)
+        d = position - center
+        weights = (.5 * (.5 - d)**2, .75 - d*d, .5 * (.5 + d)**2)
+        row = {}
+        for index, weight in zip(range(center - 1, center + 2), weights):
+            bone = owners[min(len(owners) - 1, max(0, index))]
+            row[bone] = row.get(bone, 0.) + weight
+        result.append(tuple(row.items()))
+    return result
 
 
 def surface_weights(vertices, paths, span, chord, guides):

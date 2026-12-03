@@ -159,6 +159,7 @@ def hand_basic(g, p):
                       (x + .5 * splay, level - .028, .051)]
             stations = [V(a).lerp(V(b), p["knuckle_walk"]) for a, b in zip(stations, folded)]
         g.pivots[digit] = V(stations[1]) * s
+        g.pivots[digit + "_middle"] = V(stations[3]) * s
         g.pivots[digit + "_tip"] = V(stations[-1]) * s
         loft(stations,
              [(r * radius, w * radius) for r, w in

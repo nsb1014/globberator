@@ -130,12 +130,18 @@ def tarsal_hook(g, p, tip):
 def _digitigrade(g, p, joints):
     hip, knee, hock, ankle = joints
     thigh = (knee - hip).normalized()
-    g.loft([hip - thigh * .089, hip - thigh * .055, hip + thigh * .023, hip.lerp(knee, .38),
-            hip.lerp(knee, .71), knee, knee.lerp(hock, .27), knee.lerp(hock, .62),
-            hock, hock.lerp(ankle, .20), hock.lerp(ankle, .73), ankle],
-           [(.012, .013), (.070, .073), (.125, .108), (.14, .122), (.122, .10), (.079, .078),
-            (.087, .066), (.057, .045), (.044, .039), (.043, .034), (.035, .033), (.04, .04)],
-           up=RIGHT, sides=26, density=4)
+    # Carry the thigh's bulk proximally. The back of the stifle needs room
+    # for the shin in flexion, while the patellar ridge stays forward.
+    g.loft([hip - thigh * .089, hip - thigh * .055, hip + thigh * .023,
+            hip.lerp(knee, .38), hip.lerp(knee, .66) + V(0, 0, .009),
+            hip.lerp(knee, .84) + V(0, 0, .018), knee + V(0, 0, .015),
+            knee.lerp(hock, .17) + V(0, 0, .008), knee.lerp(hock, .36),
+            knee.lerp(hock, .64), hock, hock.lerp(ankle, .20),
+            hock.lerp(ankle, .73), ankle],
+           [(.012, .013), (.070, .073), (.125, .108), (.14, .122),
+            (.110, .099), (.080, .083), (.071, .078), (.069, .067),
+            (.076, .064), (.055, .045), (.044, .039), (.043, .034),
+            (.035, .033), (.04, .04)], up=RIGHT, sides=26, density=4)
     # The lateral quadriceps and tibialis run obliquely into the joint.
     g.loft([hip.lerp(knee, .10) + V(.04, 0, .011), hip.lerp(knee, .39) + V(.079, 0, .017),
             hip.lerp(knee, .71) + V(.060, 0, .030), knee + V(.031, .012, .042)],

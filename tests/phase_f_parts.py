@@ -156,8 +156,9 @@ def run_case(case):
         # skin and the worst single edge, including short bevels near creases.
         p01, p99 = np.percentile(scale, (1, 99))
         rigid = case in ("claw_grip", "foot_roll")
+        minimum = .35 if case == "wing_fold" else .05
         outside = ((scale.min() < .995 or scale.max() > 1.005) if rigid else
-                   (scale.min() < .05 or scale.max() > 2.5 or p01 < .30 or p99 > 1.75))
+                   (scale.min() < minimum or scale.max() > 2.5 or p01 < .30 or p99 > 1.75))
         if not np.isfinite(verts).all() or outside:
             raise ValueError(f"{case} at {phase}: collapsed or overstretched mesh edge ({scale.min()}, {scale.max()})")
         sample = dict(phase=float(phase), min_edge_ratio=round(float(scale.min()), 5),

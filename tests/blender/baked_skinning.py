@@ -17,17 +17,21 @@ def run(directory):
     hand = attach(rigs.humanoid(), "mouth_jaws", u=.97, theta=-90)
     insect = attach(rigs.legged(3), "wing_bat", u=.65, theta=60)
     for name, recipe, clip, lower, upper in (
-        ("horse", rigs.quadruped(), "run", .35, 2.),
+        ("horse", rigs.quadruped(), "run", .50, 2.),
         ("hand", hand, "grasp", .35, 2.),
         ("insect", insect, "run", .99, 1.01),
         ("bat", rigs.metaball_flyer(), "glide", .35, 2.),
+        ("bell", attach(rigs.legless(), "bell_radial"), "rim_retract", .35, 2.),
     ):
         reset()
         result = build(recipe, "preview")
         baker.bake_all(result["armature"], clips=[clip])
         path = directory / f"{name}.glb"
         export.export(result, str(path), "glb")
-        measurement = asset_audit.read_artifact(path, selected=[clip])["clips"][clip]
+        step = .5 if name == "insect" else None
+        measurement = asset_audit.read_artifact(path, selected=[clip], step=step)["clips"][clip]
+        if name == "insect":
+            assert not measurement["new_shell_contacts"], (name, clip, measurement["new_shell_contacts"])
         assert measurement["playback"] == "moving", (name, clip)
         ratios = measurement["min_edge_ratio"], measurement["max_edge_ratio"]
         assert lower <= ratios[0] <= ratios[1] <= upper, (name, clip, ratios)

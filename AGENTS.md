@@ -1,6 +1,6 @@
 # Build and animate with Globberator
 
-Use the user's reference and intent to build a neutral-clay asset. Keep the recipe, fitted parts, review images and exports in the current build directory. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
+Use the user's reference and intent to build a neutral-clay asset. Use the selected [local workspace](docs/workspace.md) for ongoing work and handoffs. Keep editable inputs under the creature’s `work/`, previews and intermediate exports in `scratch/`, and explicitly saved handoffs in `saved/`. For an existing recipe-based build, keep its files in the build directory the user selected. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
 
 `pf` stands for `python3 pf.py` from the active checkout, or `blender -b --python-exit-code 1 -P pf.py --` when Python lacks `bpy`. Replace uppercase placeholders with paths or IDs for the current build.
 

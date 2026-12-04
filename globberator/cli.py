@@ -873,6 +873,8 @@ def build_parser():
     sub = ap.add_subparsers(dest="cmd", required=True)
     for group in (_recipe_commands, _part_commands, _build_commands, _media_commands, _animation_commands):
         group(sub)
+    from . import workspace
+    workspace.commands(sub)
     s = sub.add_parser("test", help="run the test suite (source checkout)")
     s.add_argument("--fast", action="store_true")
     return ap
@@ -880,5 +882,8 @@ def build_parser():
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
+    if a.cmd in ("workspace", "project"):
+        from . import workspace
+        return workspace.run(a)
     code = globals()["cmd_" + a.cmd](a)
     return code or 0

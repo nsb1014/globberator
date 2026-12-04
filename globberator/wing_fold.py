@@ -38,22 +38,6 @@ def surface_weights(vertices, paths, span, chord, guides):
     return rows
 
 
-def _quaternion_curves(action, arm, path):
-    """F-curves for one quaternion channel.
-
-    Blender 4.x keeps the legacy Action.fcurves API, so it builds the fold exactly as
-    before. Blender 5 removed it; there the curves live in a slot's channelbag.
-    """
-    if hasattr(action, "fcurves"):
-        return [action.fcurves.new(path, index=k) for k in range(4)]
-    if not action.slots:
-        action.slots.new("OBJECT", arm.name)
-    if not action.layers:
-        action.layers.new("Fold").strips.new(type="KEYFRAME")
-    bag = action.layers[0].strips[0].channelbag(action.slots[0], ensure=True)
-    return [bag.fcurves.new(path, index=k) for k in range(4)]
-
-
 def _fold_action(arm, limb, names, chord, dorsal):
     points = [kit.to_blender(p) for p in limb["joints"]]
     spans = [b - a for a, b in zip(points, points[1:])]
@@ -71,27 +55,36 @@ def _fold_action(arm, limb, names, chord, dorsal):
         bone = arm.data.bones[name]
         ray = (bone.tail_local - points[2]).normalized()
         separation = math.atan2(sign_axis.dot(direction.cross(ray)), direction.dot(ray))
-        path = arm.pose.bones[name].path_from_id("rotation_quaternion")
         local = bone.matrix_local.to_3x3().inverted()
         arch_axis = local @ ray.cross(dorsal).normalized()
-        fan.append((local @ sign_axis, separation, arch_axis, k % 2,
-                    _quaternion_curves(action, arm, path)))
+        fan.append((local @ sign_axis, separation, arch_axis, k % 2, arm.pose.bones[name]))
     # The control pose is an ordinary Blender action constraint. Its sampled local
     # transforms survive .blend saves and are sampled as joint TRS in glTF clips.
+    # Key through the pose bones, which every supported Blender stores in its own
+    # action format, then restore the rig's own action and pose.
     steps = 16
-    for step in range(2 * steps + 1):
-        excursion = (step - steps) / steps
-        u = max(0.0, excursion)
-        for axis, separation, arch_axis, is_bay, curves in fan:
-            angle = (-separation * .65 - math.radians(24)) * u
-            sweep = Matrix.Rotation(angle, 3, axis)
-            pleat = Matrix.Rotation(math.radians(4) * u * is_bay, 3, arch_axis)
-            quat = (sweep @ pleat).to_quaternion()
-            for curve, value in zip(curves, quat):
-                curve.keyframe_points.insert(step, value, options={'FAST'}).interpolation = 'LINEAR'
-    for *_, curves in fan:
-        for curve in curves:
-            curve.update()
+    animation = arm.animation_data_create()
+    previous = animation.action
+    rest = [bone.rotation_quaternion.copy() for *_, bone in fan]
+    preferences = bpy.context.preferences.edit
+    interpolation = preferences.keyframe_new_interpolation_type
+    try:
+        preferences.keyframe_new_interpolation_type = 'LINEAR'
+        animation.action = action
+        for step in range(2 * steps + 1):
+            excursion = (step - steps) / steps
+            u = max(0.0, excursion)
+            for axis, separation, arch_axis, is_bay, bone in fan:
+                angle = (-separation * .65 - math.radians(24)) * u
+                sweep = Matrix.Rotation(angle, 3, axis)
+                pleat = Matrix.Rotation(math.radians(4) * u * is_bay, 3, arch_axis)
+                bone.rotation_quaternion = (sweep @ pleat).to_quaternion()
+                bone.keyframe_insert("rotation_quaternion", frame=step)
+    finally:
+        animation.action = previous
+        preferences.keyframe_new_interpolation_type = interpolation
+        for (*_, bone), quaternion in zip(fan, rest):
+            bone.rotation_quaternion = quaternion
     return action, hinges, ranges, 2 * steps
 
 
@@ -141,8 +134,6 @@ def install(arm, limb, names, medial, anchors, chord, dorsal):
         constraint = arm.pose.bones[names[i]].constraints.new('ACTION')
         constraint.name = "Gather membrane along finger spars"
         constraint.action = action
-        if getattr(action, "slots", None):
-            constraint.action_slot = action.slots[0]
         constraint.use_eval_time = True
         constraint.frame_start = 0
         constraint.frame_end = steps

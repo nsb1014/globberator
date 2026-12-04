@@ -1,0 +1,40 @@
+{
+  "mesh_name_contains": "skin",
+  "join": "medial elbow",
+  "sides": {
+    "near": [
+      "fore_0",
+      "fore_1",
+      "fore_2"
+    ],
+    "far": [
+      "fore_m_0",
+      "fore_m_1",
+      "fore_m_2"
+    ]
+  },
+  "clips": [
+    "idle",
+    "walk",
+    "run",
+    "sniff"
+  ],
+  "patch_station_range": [
+    0.04,
+    0.42
+  ],
+  "patch_max_radius": 0.32,
+  "section_stations": [
+    0.18,
+    0.25,
+    0.375
+  ],
+  "section_max_radius": 0.32,
+  "ring_samples": 24,
+  "frame_step": 0.125,
+  "held_bend_degrees": 50,
+  "maximum_pairs": 0,
+  "minimum_minor_diameter_ratio": 0.7,
+  "matched_included_degrees": 110.0,
+  "historical_x_degrees": 50.0
+}

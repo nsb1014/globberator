@@ -1,0 +1,6 @@
+[
+ {"op":"set_spine","spine":[{"y":0.65,"z":-1.02,"w":0.08,"h":0.05},{"y":0.65,"z":-0.56,"w":0.26,"h":0.14},{"y":0.65,"z":0,"w":0.49,"h":0.17},{"y":0.65,"z":0.50,"w":0.45,"h":0.17},{"y":0.65,"z":0.92,"w":0.34,"h":0.10}]},
+ {"op":"add_part","uid":"disc","part":"ray_continuous_pectoral_disc","params":{"span":4.4,"tip_lift":0}},
+ {"op":"add_part","uid":"lobe","part":"ray_cephalic_lobes","u":0.996,"theta":0,"offset":-0.04,"params":{"length":0.58,"roll":0.82},"scale":1.12},
+ {"op":"add_part","uid":"eye","part":"eye_camera","u":0.925,"theta":14,"offset":-0.035,"scale":0.38}
+]

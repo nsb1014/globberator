@@ -39,8 +39,12 @@ def surface_weights(vertices, paths, span, chord, guides):
 
 
 def _quaternion_curves(action, arm, path):
-    """F-curves for one quaternion channel. Blender 4.4+ keeps them in a slot's channelbag."""
-    if not hasattr(action, "layers"):
+    """F-curves for one quaternion channel.
+
+    Blender 4.x keeps the legacy Action.fcurves API, so it builds the fold exactly as
+    before. Blender 5 removed it; there the curves live in a slot's channelbag.
+    """
+    if hasattr(action, "fcurves"):
         return [action.fcurves.new(path, index=k) for k in range(4)]
     if not action.slots:
         action.slots.new("OBJECT", arm.name)

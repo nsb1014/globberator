@@ -156,6 +156,34 @@ def _check_mounted_motion(t):
         t.check(peak == 0, f"mounted bat {clip} membrane: {peak} intersecting triangle pairs")
 
 
+def _check_fold_binding(t, arm, rig):
+    """Each finger's fold constraint reads keyed rotations, through a slot where Blender has them.
+
+    Blender 5 picks the constraint's slot automatically. If that ever stops happening
+    the wing silently stops folding, so name the binding before measuring the fold.
+    """
+    for limb in rig["limbs"]:
+        for index in limb["finger_guides"]:
+            name = rig["names"][index]
+            constraint = arm.pose.bones[name].constraints["Gather membrane along finger spars"]
+            action = constraint.action
+            slotted = hasattr(constraint, "action_slot")
+            slot = constraint.action_slot if slotted else None
+            if slotted:
+                bags = [bag for layer in action.layers for strip in layer.strips
+                        for bag in strip.channelbags if slot and bag.slot_handle == slot.handle]
+                curves = [curve for bag in bags for curve in bag.fcurves]
+            else:
+                curves = list(action.fcurves)
+            keyed = [c for c in curves if c.data_path == arm.pose.bones[name].path_from_id("rotation_quaternion")]
+            moving = any(max(k.co.y for k in c.keyframe_points) - min(k.co.y for k in c.keyframe_points) > 1e-4
+                         for c in keyed)
+            linear = all(k.interpolation == "LINEAR" for c in keyed for k in c.keyframe_points)
+            t.check((slot is not None or not slotted) and len(keyed) == 4 and moving and linear,
+                    f"{limb['name']} {name} fold constraint reads its linear keyed rotation"
+                    + (f" through slot {slot.identifier}" if slot else ""))
+
+
 def check(t):
     for params in ({}, {"size": .35, "chord": .65, "thickness": 1.6},
                    {"size": 2.4, "chord": 1.4, "thickness": .65}):
@@ -165,6 +193,7 @@ def check(t):
                                        "u": .6, "theta": 8, "rot": [8, -12, 6], "params": params}])
         result = builder.build(recipe, "preview")
         arm, obj, rig = result["armature"], result["parts"], result["rig"]
+        _check_fold_binding(t, arm, rig)
         faces = [membrane_faces(obj, [rig["names"][i] for i in limb["membrane_guides"]])
                  for limb in rig["limbs"]]
         peak = [0] * len(faces)

@@ -294,7 +294,7 @@ def one_shot(args):
 
         if not adapter.configured():
             sys.exit(adapter.NOT_CONFIGURED)
-        brief, usage = adapter.character_brief(image, general=getattr(args, "general", False))
+        brief, usage = adapter.character_brief(image)
         model = adapter.last_model or "configured adapter"
     validate(brief)
     out = Path(args.out).resolve()
@@ -319,8 +319,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("image")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--one-shot", action="store_true", help="classify an image once and compile a rigged clay model")
-    ap.add_argument("--general", action="store_true", help="use general creature classification and baked Blender motion with --one-shot")
+    ap.add_argument("--one-shot", action="store_true", help="classify a humanoid image once and compile a rigged clay character")
     ap.add_argument("--brief", help="use a previously classified image brief with --one-shot")
     ap.add_argument("--part-rounds", type=int, default=1, help="maximum isolated shape revisions; 0 disables")
     ap.add_argument("--iterations", type=int, default=4)
@@ -338,14 +337,12 @@ def main():
     if args.one_shot:
         if args.init or args.no_llm or args.accept or args.no_export:
             ap.error("--one-shot exports automatically and accepts --brief to run without an API call")
-        if args.general and args.brief:
-            ap.error("--general selects a classifier; --brief already specifies the output format")
         try:
             one_shot(args)
         except (OSError, RuntimeError, ValueError) as exc:
             ap.exit(1, f"{ap.prog}: {exc}\n")
-    elif args.brief or args.general:
-        ap.error("--brief and --general require --one-shot")
+    elif args.brief:
+        ap.error("--brief requires --one-shot")
     else:
         Run(args).go()
 

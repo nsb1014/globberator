@@ -49,9 +49,25 @@ def fitted_rig_of(arm):
 
 
 def skinned_meshes(arm):
-    """Mesh objects deformed by the armature."""
+    """Mesh objects actively deformed by the armature."""
     return [o for o in bpy.data.objects if o.type == "MESH" and any(
-        m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
+        m.type == "ARMATURE" and m.object == arm and m.show_viewport
+        and (m.use_vertex_groups or m.use_bone_envelopes)
+        for m in o.modifiers)]
+
+
+def unbound_meshes(arm):
+    """Meshes this armature owns, weighted to its deform bones, that no active modifier deforms.
+
+    A mesh is owned when it is an object child of the armature or carries an armature
+    modifier targeting it. Meshes parented to a single bone move rigidly and are excluded.
+    """
+    deform = {bone.name for bone in arm.data.bones if bone.use_deform}
+    bound = {o.name for o in skinned_meshes(arm)}
+    return [o for o in bpy.data.objects if o.type == "MESH" and o.name not in bound
+            and ((o.parent == arm and o.parent_type != "BONE")
+                 or any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers))
+            and any(g.name in deform for g in o.vertex_groups)]
 
 
 def skin_owners(meshes, names):

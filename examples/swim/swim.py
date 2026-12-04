@@ -172,7 +172,8 @@ for f in range(1,126,2):
     pb.location=pb.bone.matrix_local.to_quaternion().inverted()@Vector((0,0,-.032*math.cos(phase)))
     pb.keyframe_insert("rotation_quaternion",frame=f,group=pb.name)
     pb.keyframe_insert("location",frame=f,group=pb.name)
-for fc in action.fcurves:
+# The runtime helper finds the curves in Blender 4's and 5's action layouts.
+for fc in baker._action_curves(action, getattr(arm.animation_data, "action_slot", None)):
     for key in fc.keyframe_points: key.interpolation="LINEAR"
 track=arm.animation_data.nla_tracks.new()
 track.name=name

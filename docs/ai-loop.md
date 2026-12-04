@@ -52,7 +52,7 @@ The compiler handles proportions, paired limbs, face, hair, footwear and rigging
 
 Changing the head fraction recomputes the body proportions and attachment positions. The recipe's `scale` controls resize joint chains together with their hands or footwear.
 
-`--one-shot --general`, or a version 2 brief, is the experimental general path. The brief records the body plan, proportions, locomotion profile and desired features by host, function and silhouette. The compiler reports features it couldn't resolve, and produces Blender actions, a .blend and an animated GLB.
+The one-shot path covers upright humanoids only. Build other creatures with the recipe workflow in [AGENTS.md](../AGENTS.md): block out the body, then fit, adapt or build each part locally.
 
 ## Benchmarks
 

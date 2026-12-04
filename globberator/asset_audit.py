@@ -142,7 +142,8 @@ def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35,
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     verified = all(clips.get(t.name, {}).get("playback") in ("moving", "static bound")
-                   and not clips[t.name].get("unexpected_motion") for t in tracks)
+                   and not clips[t.name].get("unexpected_motion")
+                   and not clips[t.name].get("unbound_meshes") for t in tracks)
     complete = expected is None or names == set(expected)
     return {"artifact": path.name, "sha256": digest, "blender_version": bpy.app.version_string,
             "status": "measured" if verified and complete else "needs review",

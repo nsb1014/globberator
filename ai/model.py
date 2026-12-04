@@ -166,33 +166,17 @@ def _call(system, content, schema, max_tokens=8192, task="call"):
                              "output_tokens": int(usage.get("output_tokens") or 0)}
 
 
-def character_brief(image, *, general=False):
-    from globberator.character_brief import LEGACY_SCHEMA, SCHEMA
+def character_brief(image):
+    from globberator.character_brief import SCHEMA
 
     content = [image_block(image, 768), {"type": "text", "text": "Return only the character classification."}]
-    if not general:
-        return _call(
-            "Classify the main figure for a neutral-clay game character. An upright human-shaped "
-            "figure has two arms and two legs, regardless of stylization. Mark other body plans unsupported. "
-            "Judge the figure itself, excluding keychain hardware, stands, handheld objects and background. "
-            "Estimate its proportions in a neutral standing pose. Infer occluded anatomy conservatively. "
-            "Ignore paint, patterns and facial markings.",
-            content, LEGACY_SCHEMA, max_tokens=384, task="character_brief",
-        )
-
     return _call(
-        "Classify the main figure for a neutral-clay, rigged creature made in Blender. "
-        "Describe its body plan, relative proportions and silhouette-defining anatomy, excluding hardware, "
-        "stands, handheld objects, color, paint and background. Use concise visible form names for features "
-        "and optional anatomical synonyms in query. Name one feature for each left/right pair at the +X side. "
-        "Use distinct features for different pairs of legs. Add one landmark u and theta per body surface "
-        "feature based on the reference. For an upright figure, core length runs from hips to crown. "
-        "For a horizontal figure, core length runs from rear to nose, including a continuous trunk or tail. "
-        "For feet, claws and suckers, refer to their limb feature ID. Classify dolphins, whales and other "
-        "vertical-tail-stroke swimmers as axial_vertical, fish with side-to-side tail strokes as axial_lateral, "
-        "and swimming with fins or feet as paddling. Use flight for wing-driven flight. Describe occluded "
-        "or ambiguous anatomy in uncertainties, and use unsupported when the subject has no usable body plan.",
-        content, SCHEMA, max_tokens=2400, task="character_brief",
+        "Classify the main figure for a neutral-clay game character. An upright human-shaped "
+        "figure has two arms and two legs, regardless of stylization. Mark other body plans unsupported. "
+        "Judge the figure itself, excluding keychain hardware, stands, handheld objects and background. "
+        "Estimate its proportions in a neutral standing pose. Infer occluded anatomy conservatively. "
+        "Ignore paint, patterns and facial markings.",
+        content, SCHEMA, max_tokens=384, task="character_brief",
     )
 
 

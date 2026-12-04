@@ -55,26 +55,38 @@ def _fold_action(arm, limb, names, chord, dorsal):
         bone = arm.data.bones[name]
         ray = (bone.tail_local - points[2]).normalized()
         separation = math.atan2(sign_axis.dot(direction.cross(ray)), direction.dot(ray))
-        path = arm.pose.bones[name].path_from_id("rotation_quaternion")
         local = bone.matrix_local.to_3x3().inverted()
         arch_axis = local @ ray.cross(dorsal).normalized()
-        fan.append((local @ sign_axis, separation, arch_axis, k % 2,
-                    [action.fcurves.new(path, index=k) for k in range(4)]))
+        fan.append((local @ sign_axis, separation, arch_axis, k % 2, arm.pose.bones[name]))
     # The control pose is an ordinary Blender action constraint. Its sampled local
     # transforms survive .blend saves and are sampled as joint TRS in glTF clips.
+    # Key through the pose bones, which every supported Blender stores in its own
+    # action format, then restore the rig's own action and pose. Python keying
+    # ignores the interpolation preference, so set linear keys afterwards.
     steps = 16
-    for step in range(2 * steps + 1):
-        excursion = (step - steps) / steps
-        u = max(0.0, excursion)
-        for axis, separation, arch_axis, is_bay, curves in fan:
-            angle = (-separation * .65 - math.radians(24)) * u
-            sweep = Matrix.Rotation(angle, 3, axis)
-            pleat = Matrix.Rotation(math.radians(4) * u * is_bay, 3, arch_axis)
-            quat = (sweep @ pleat).to_quaternion()
-            for curve, value in zip(curves, quat):
-                curve.keyframe_points.insert(step, value, options={'FAST'}).interpolation = 'LINEAR'
-    for curve in action.fcurves:
-        curve.update()
+    animation = arm.animation_data_create()
+    previous = animation.action
+    rest = [bone.rotation_quaternion.copy() for *_, bone in fan]
+    try:
+        animation.action = action
+        for step in range(2 * steps + 1):
+            excursion = (step - steps) / steps
+            u = max(0.0, excursion)
+            for axis, separation, arch_axis, is_bay, bone in fan:
+                angle = (-separation * .65 - math.radians(24)) * u
+                sweep = Matrix.Rotation(angle, 3, axis)
+                pleat = Matrix.Rotation(math.radians(4) * u * is_bay, 3, arch_axis)
+                bone.rotation_quaternion = (sweep @ pleat).to_quaternion()
+                bone.keyframe_insert("rotation_quaternion", frame=step)
+        from .baker import _action_curves  # baker imports builder, which installs this fold
+        for curve in _action_curves(action, getattr(animation, "action_slot", None)):
+            for key in curve.keyframe_points:
+                key.interpolation = 'LINEAR'
+            curve.update()
+    finally:
+        animation.action = previous
+        for (*_, bone), quaternion in zip(fan, rest):
+            bone.rotation_quaternion = quaternion
     return action, hinges, ranges, 2 * steps
 
 

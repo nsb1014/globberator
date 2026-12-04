@@ -1,5 +1,6 @@
 """Check surface strain and unexpected shell contacts in evaluated baked clips."""
 
+from collections import defaultdict
 from itertools import combinations
 import math
 
@@ -26,13 +27,71 @@ def _geometry(obj, depsgraph):
     return mesh, points
 
 
-def _shells(obj, mesh, edges, object_index):
-    links = coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])),
-                       shape=(len(mesh.vertices),) * 2)
-    _, labels = connected_components(links, directed=False)
+def _vertex_weight_signatures(obj, mesh, weight_tol=1e-3):
+    if not obj.vertex_groups:
+        return [() for _ in range(len(mesh.vertices))]
+    inv_w = 1.0 / max(weight_tol, 1e-6)
+    sigs = []
+    for v in mesh.vertices:
+        pairs = sorted((int(g.group), int(round(g.weight * inv_w)))
+                       for g in v.groups if g.weight > weight_tol)
+        sigs.append(tuple(pairs))
+    return sigs
+
+
+def _shells(obj, mesh, edges, object_index, weld_tol=1e-5, weight_tol=1e-3):
     mesh.calc_loop_triangles()
-    triangles = np.empty((len(mesh.loop_triangles), 3), dtype=np.int32)
+    n_tris = len(mesh.loop_triangles)
+    if n_tris == 0:
+        return
+    triangles = np.empty((n_tris, 3), dtype=np.int32)
     mesh.loop_triangles.foreach_get("vertices", triangles.ravel())
+
+    nv = len(mesh.vertices)
+    coords = np.empty(nv * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", coords)
+    coords = coords.reshape(-1, 3).astype(np.float64)
+    q = np.round(coords * (1.0 / max(weld_tol, 1e-9))).astype(np.int64)
+    q_view = np.ascontiguousarray(q).view([("x", np.int64), ("y", np.int64), ("z", np.int64)]).ravel()
+    _, q_id = np.unique(q_view, return_inverse=True)
+    weight_sigs = _vertex_weight_signatures(obj, mesh, weight_tol=weight_tol)
+
+    edge_map = defaultdict(list)
+    q_tris = q_id[triangles]
+    for t_idx in range(n_tris):
+        v0, v1, v2 = int(triangles[t_idx, 0]), int(triangles[t_idx, 1]), int(triangles[t_idx, 2])
+        q0, q1, q2 = int(q_tris[t_idx, 0]), int(q_tris[t_idx, 1]), int(q_tris[t_idx, 2])
+        for a, b, qa, qb, qc in ((v0, v1, q0, q1, q2), (v1, v2, q1, q2, q0), (v2, v0, q2, q0, q1)):
+            if qa == qb:
+                continue
+            key = (qa, qb) if qa < qb else (qb, qa)
+            edge_map[key].append((a, b, qa, qb, qc))
+
+    weld_u, weld_v = [], []
+    for hes in edge_map.values():
+        if len(hes) != 2:
+            continue
+        a1, b1, qa1, qb1, qc1 = hes[0]
+        a2, b2, qa2, qb2, qc2 = hes[1]
+        if not (qa1 == qb2 and qb1 == qa2) or qc1 == qc2:
+            continue
+        if a1 == b2 and b1 == a2:
+            continue
+        if weight_sigs[a1] != weight_sigs[b2] or weight_sigs[b1] != weight_sigs[a2]:
+            continue
+        if a1 != b2:
+            weld_u.append(a1); weld_v.append(b2)
+        if b1 != a2:
+            weld_u.append(b1); weld_v.append(a2)
+
+    e_u = edges[:, 0].astype(np.int32) if len(edges) else np.empty(0, dtype=np.int32)
+    e_v = edges[:, 1].astype(np.int32) if len(edges) else np.empty(0, dtype=np.int32)
+    if weld_u:
+        e_u = np.concatenate([e_u, np.asarray(weld_u, dtype=np.int32)])
+        e_v = np.concatenate([e_v, np.asarray(weld_v, dtype=np.int32)])
+    links = coo_matrix((np.ones(len(e_u), dtype=np.int8), (e_u, e_v)), shape=(nv, nv))
+    _, labels = connected_components(links + links.T, directed=False)
+
     owners = labels[triangles[:, 0]]
     for component in np.unique(owners):
         faces = triangles[owners == component]
@@ -234,8 +293,9 @@ def _inspect_track(arm, track, model, options, step, low_ratio, high_ratio, min_
         for pair in model.rest_contacts.keys() - contacts.keys():
             lost_contacts.setdefault(pair, []).append((sample_index, model.rest_contacts[pair]))
     low, high = np.concatenate(minima), np.concatenate(maxima)
+    declared_static = bool(options.get("static"))
     playback = ("moving" if excursion > max(1e-8, scale * 1e-6) else
-                "static bound" if options.get("static") and pose_probes.constant_pose(arm, track)
+                "static bound" if declared_static and pose_probes.constant_pose(arm, track)
                 else "no sampled motion; verify binding and trajectory")
     supports = {"status": "no stance schedule"}
     if playback == "moving" and options.get("stance"):
@@ -255,8 +315,8 @@ def _inspect_track(arm, track, model, options, step, low_ratio, high_ratio, min_
         "bend_chains": pose_probes.bend_progression(arm, options.get("bend_chains", []),
                                                     frames, rotations, poses),
         "witnesses": pose_probes.finish_witnesses(selected),
-        "playback": playback, "surface_excursion": excursion,
-        "unexpected_motion": bool(options.get("static") and playback == "moving"),
+        "playback": playback, "static": declared_static, "surface_excursion": excursion,
+        "unexpected_motion": bool(declared_static and playback == "moving"),
         "ground": {"status": "measured" if ground is not None else "no ground reference",
                    "tolerance": ground_tol, "hits": ground_hits,
                    "intentional_crossings": options.get("intentional_crossings", [])},
@@ -292,8 +352,13 @@ def inspect_clips(arm, tracks, *, step=None, expectations=None, low_ratio=.35, h
         raise ValueError("Minimum edge fraction must be nonnegative and finite")
     expectations = expectations or {}
     objects = [obj for obj in baker.skinned_meshes(arm) if len(obj.data.vertices)]
-    if not objects or not tracks:
+    if not tracks:
         return {}
+    if not objects:
+        return {track.name: {"playback": "missing_armature_modifier",
+                             "reason": "No mesh with an active ARMATURE modifier targeting this armature"}
+                for track in tracks}
+    unbound = sorted(obj.name for obj in baker.unbound_meshes(arm))
     scene = bpy.context.scene
     depsgraph = bpy.context.evaluated_depsgraph_get()
     frame, subframe = scene.frame_current, scene.frame_subframe
@@ -325,6 +390,8 @@ def inspect_clips(arm, tracks, *, step=None, expectations=None, low_ratio=.35, h
                 report[track.name] = {"playback": "probe unavailable", "reason": str(error)}
             finally:
                 track.mute = True
+            if unbound:
+                report[track.name]["unbound_meshes"] = unbound
         return report
     finally:
         for bone in arm.pose.bones:
@@ -342,6 +409,14 @@ def inspect_clips(arm, tracks, *, step=None, expectations=None, low_ratio=.35, h
 
 
 def flagged_clips(report):
-    return [clip for clip, metrics in report.items()
-            if any(metrics.get(key) for key in ("compressed_edges", "stretched_edges",
-                                            "new_shell_contacts", "lost_shell_contacts"))]
+    flagged = []
+    for clip, metrics in report.items():
+        pb = metrics.get("playback")
+        if metrics.get("unbound_meshes") or (
+                pb is not None and pb != "moving" and not (pb == "static bound" and metrics.get("static"))):
+            flagged.append(clip)
+            continue
+        if any(metrics.get(key) for key in ("compressed_edges", "stretched_edges",
+                                            "new_shell_contacts", "lost_shell_contacts")):
+            flagged.append(clip)
+    return flagged

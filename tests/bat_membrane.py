@@ -178,8 +178,9 @@ def _check_fold_binding(t, arm, rig):
             keyed = [c for c in curves if c.data_path == arm.pose.bones[name].path_from_id("rotation_quaternion")]
             moving = any(max(k.co.y for k in c.keyframe_points) - min(k.co.y for k in c.keyframe_points) > 1e-4
                          for c in keyed)
-            t.check((slot is not None or not slotted) and len(keyed) == 4 and moving,
-                    f"{limb['name']} {name} fold constraint reads its keyed rotation"
+            linear = all(k.interpolation == "LINEAR" for c in keyed for k in c.keyframe_points)
+            t.check((slot is not None or not slotted) and len(keyed) == 4 and moving and linear,
+                    f"{limb['name']} {name} fold constraint reads its linear keyed rotation"
                     + (f" through slot {slot.identifier}" if slot else ""))
 
 

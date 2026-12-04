@@ -61,15 +61,13 @@ def _fold_action(arm, limb, names, chord, dorsal):
     # The control pose is an ordinary Blender action constraint. Its sampled local
     # transforms survive .blend saves and are sampled as joint TRS in glTF clips.
     # Key through the pose bones, which every supported Blender stores in its own
-    # action format, then restore the rig's own action and pose.
+    # action format, then restore the rig's own action and pose. Python keying
+    # ignores the interpolation preference, so set linear keys afterwards.
     steps = 16
     animation = arm.animation_data_create()
     previous = animation.action
     rest = [bone.rotation_quaternion.copy() for *_, bone in fan]
-    preferences = bpy.context.preferences.edit
-    interpolation = preferences.keyframe_new_interpolation_type
     try:
-        preferences.keyframe_new_interpolation_type = 'LINEAR'
         animation.action = action
         for step in range(2 * steps + 1):
             excursion = (step - steps) / steps
@@ -80,9 +78,13 @@ def _fold_action(arm, limb, names, chord, dorsal):
                 pleat = Matrix.Rotation(math.radians(4) * u * is_bay, 3, arch_axis)
                 bone.rotation_quaternion = (sweep @ pleat).to_quaternion()
                 bone.keyframe_insert("rotation_quaternion", frame=step)
+        from .baker import _action_curves  # baker imports builder, which installs this fold
+        for curve in _action_curves(action, getattr(animation, "action_slot", None)):
+            for key in curve.keyframe_points:
+                key.interpolation = 'LINEAR'
+            curve.update()
     finally:
         animation.action = previous
-        preferences.keyframe_new_interpolation_type = interpolation
         for (*_, bone), quaternion in zip(fan, rest):
             bone.rotation_quaternion = quaternion
     return action, hinges, ranges, 2 * steps

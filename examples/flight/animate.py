@@ -7,7 +7,7 @@ from mathutils import Matrix, Vector
 
 runtime,out,revision=sys.argv[sys.argv.index("--")+1:]
 sys.path.insert(0,runtime)
-from globberator import export
+from globberator import baker, export
 out=Path(out)
 out.mkdir(exist_ok=True,parents=True)
 scene=bpy.context.scene
@@ -103,7 +103,8 @@ for step in range(period+1):
     root.keyframe_insert("location",frame=f,group=root.name)
     rotate(root,rot("X",2.8*math.sin(timing-.5)),f)
 
-for curve in action.fcurves:
+# The runtime helper finds the curves in Blender 4's and 5's action layouts.
+for curve in baker._action_curves(action, getattr(ad, "action_slot", None)):
     for k in curve.keyframe_points:
         k.interpolation="LINEAR"
 action["polyforge_loop"]=True

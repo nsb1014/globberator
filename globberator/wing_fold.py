@@ -38,6 +38,18 @@ def surface_weights(vertices, paths, span, chord, guides):
     return rows
 
 
+def _quaternion_curves(action, arm, path):
+    """F-curves for one quaternion channel. Blender 4.4+ keeps them in a slot's channelbag."""
+    if not hasattr(action, "layers"):
+        return [action.fcurves.new(path, index=k) for k in range(4)]
+    if not action.slots:
+        action.slots.new("OBJECT", arm.name)
+    if not action.layers:
+        action.layers.new("Fold").strips.new(type="KEYFRAME")
+    bag = action.layers[0].strips[0].channelbag(action.slots[0], ensure=True)
+    return [bag.fcurves.new(path, index=k) for k in range(4)]
+
+
 def _fold_action(arm, limb, names, chord, dorsal):
     points = [kit.to_blender(p) for p in limb["joints"]]
     spans = [b - a for a, b in zip(points, points[1:])]
@@ -59,7 +71,7 @@ def _fold_action(arm, limb, names, chord, dorsal):
         local = bone.matrix_local.to_3x3().inverted()
         arch_axis = local @ ray.cross(dorsal).normalized()
         fan.append((local @ sign_axis, separation, arch_axis, k % 2,
-                    [action.fcurves.new(path, index=k) for k in range(4)]))
+                    _quaternion_curves(action, arm, path)))
     # The control pose is an ordinary Blender action constraint. Its sampled local
     # transforms survive .blend saves and are sampled as joint TRS in glTF clips.
     steps = 16
@@ -73,8 +85,9 @@ def _fold_action(arm, limb, names, chord, dorsal):
             quat = (sweep @ pleat).to_quaternion()
             for curve, value in zip(curves, quat):
                 curve.keyframe_points.insert(step, value, options={'FAST'}).interpolation = 'LINEAR'
-    for curve in action.fcurves:
-        curve.update()
+    for *_, curves in fan:
+        for curve in curves:
+            curve.update()
     return action, hinges, ranges, 2 * steps
 
 
@@ -124,6 +137,8 @@ def install(arm, limb, names, medial, anchors, chord, dorsal):
         constraint = arm.pose.bones[names[i]].constraints.new('ACTION')
         constraint.name = "Gather membrane along finger spars"
         constraint.action = action
+        if getattr(action, "slots", None):
+            constraint.action_slot = action.slots[0]
         constraint.use_eval_time = True
         constraint.frame_start = 0
         constraint.frame_end = steps

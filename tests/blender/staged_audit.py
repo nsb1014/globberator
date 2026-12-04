@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from globberator import asset_audit, builder, catalog, deformation, export, pose_probes
+from globberator import asset_audit, baker, builder, catalog, deformation, export, pose_probes
 from globberator.findings import discontinuities, strain_episodes
 
 
@@ -164,8 +164,9 @@ def seams(directory):
     export.export({"armature": arm, "skin": skin, "parts": None}, str(glb), "glb")
     before = {o.name for o in bpy.data.objects}
     bpy.ops.import_scene.gltf(filepath=str(glb))
-    imported = max((o for o in bpy.data.objects if o.name not in before and o.type == "MESH"),
-                   key=lambda o: len(o.data.vertices))
+    # The importer also adds an unskinned icosphere as the bones' display shape.
+    rig, = (o for o in bpy.data.objects if o.name not in before and o.type == "ARMATURE")
+    imported, = baker.skinned_meshes(rig)
     assert len(imported.data.vertices) > source_vertices
     assert shell_count(imported) == 1
 

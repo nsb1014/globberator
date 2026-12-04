@@ -366,6 +366,7 @@ class Builder:
         self.names, self.parents, self.rest, self.tails = [], [], [], []
         self.limbs, self.parts_rig = [], []
         self.skin_prims = []        # [(verts, faces)] recipe coords
+        self.detail_tip_hosts = set()
         self.wing_guides = []
         self.details = []           # [(verts, faces, bone)]
         self.core = next((p for p in self.recipe["parts"] if catalog.get(p["part"]).attach == "core"), None)
@@ -818,6 +819,7 @@ class Builder:
             hinged[bone["name"]] = index
             jaws.append({"bone": index, "axis": list(bone["axis"]), "angle": bone["angle"],
                          "role": hinge_role(part, bone["name"])})
+        skin_start = len(self.skin_prims)
         for name, piece in regions.items():
             for slot, verts, faces in piece:
                 verts = [matrix @ v for v in verts]
@@ -860,6 +862,9 @@ class Builder:
                     else:
                         bind = limb_weights(verts, joints, bones)
                 self.details.append((verts, faces, bind))
+        # A limb emitted entirely as details cannot receive a body-fused tip.
+        if not self.rigid_surfaces and len(self.skin_prims) == skin_start:
+            self.detail_tip_hosts.add(limb["name"])
         limb["jaws"] = jaws
         limb["tip_frame"] = [list(row) for row in basis.normalized()]
 
@@ -1017,7 +1022,10 @@ class Builder:
             part = catalog.get(l["tip"])
             M = xform(Matrix(l["socket"]["frame"]), l["joints"][-1]) @ Matrix.Scale(l["tip_scale"], 4)
             end_bone = l["bones"][-1]
-            ctx, regions = finish.part_regions(part, l["tip_params"], assembly=not self.rigid_surfaces, seated=True)
+            detail_host = l["name"] in self.detail_tip_hosts
+            ctx, regions = finish.part_regions(part, l["tip_params"],
+                                               assembly=not (self.rigid_surfaces or detail_host), seated=True,
+                                               detail_skin=detail_host)
             flip = M.to_3x3().determinant() < 0
             jaws, bone_of = [], {"self": end_bone}
             for b in part.bones:
@@ -1037,7 +1045,12 @@ class Builder:
                 for slot, rv, rf in piece:
                     verts = [M @ v for v in rv]
                     faces = [tuple(reversed(f)) for f in rf] if flip else rf
-                    if slot == "skin" and not self.rigid_surfaces:
+                    if slot == "skin" and detail_host:
+                        bind = bone_of.get(pn, end_bone)
+                        if pn == "self":
+                            bind = limb_weights(verts, l["joints"][-2:], l["bones"][-2:])
+                        self.details.append((verts, faces, bind))
+                    elif slot == "skin" and not self.rigid_surfaces:
                         if "ball_meshes" in l:
                             l["ball_meshes"].append((verts, faces))
                         else:

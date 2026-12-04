@@ -23,6 +23,7 @@ Each one exits non-zero on failure.
 | --- | --- |
 | `python3 tests/blender/anatomy_parts.py` | Anatomy part geometry, fit, articulation and GLB reimport |
 | `python3 tests/blender/blender_locomotion.py` | Swim, flight and glide gates, transitions, root travel and GLB export |
+| `python3 tests/blender/tip_cuffs.py` | Reimported skin and metaball hoof cuffs, body topology, ankle binding and bend contact |
 | `python3 tests/blender/metaball_builder.py` | Metaball body, triangle budget, weights, asymmetric mounts, deterministic rebuild |
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring (unittest) |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk. The main suite also calls it. |

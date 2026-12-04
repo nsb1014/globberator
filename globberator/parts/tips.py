@@ -64,6 +64,11 @@ def foot_hoof(g, p):
     stations = [(0, .052, -.024), (0, .014, -.010), (0, -.017, -.002),
                 (0, -.045, .004), (0, -.060, .012), (0, -.070, .014)]
     radii = [(.055, .063), (.059, .067), (.064, .073), (.080, .074), (.080, .072), (.067, .063)]
+    if g.detail_skin:
+        # Without body remeshing the broad rings cross at the tightest turn.
+        # Keep both seat centers and the radius profile on one straight axis.
+        start, end = V(stations[0]), V(stations[-1])
+        stations = [start.lerp(end, (y - start.y) / (end.y - start.y)) for _, y, _ in stations]
     g.loft([V(station) * s for station in stations],
            [(depth * s, width * s) for width, depth in radii], sides=32, up=RIGHT)
 

@@ -146,12 +146,13 @@ def _discard_collapsed_shells(vertices, faces):
     return [vertices[i] for i in indices], [tuple(index[i] for i in face) for face in kept]
 
 
-def part_regions(part, params, skip_slots=(), *, assembly=False, seated=False):
+def part_regions(part, params, skip_slots=(), *, assembly=False, seated=False, detail_skin=False):
     """Cached regions in the part frame, including the skin input to fusion."""
-    key = hashlib.sha1(json.dumps([part.id, params, sorted(skip_slots), assembly, seated], sort_keys=True).encode()).hexdigest()
+    inputs = [part.id, params, sorted(skip_slots), assembly, seated, detail_skin]
+    key = hashlib.sha1(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     if key in _cache:
         return _cache[key]
-    ctx = part.build(params, seated=seated)
+    ctx = part.build(params, seated=seated, detail_skin=detail_skin)
     out = {}
     for pn, piece in ctx.pieces.items():
         cut = piece.cage(None, True)

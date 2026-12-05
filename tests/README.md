@@ -7,8 +7,8 @@ Run from the checkout root. Use `python3` when it has `bpy`, NumPy, SciPy and Pi
 ## Main suite
 
 ```sh
-python3 pf.py test --fast     # every part's controls, rigs, builds, gaits, export (about a minute)
-python3 pf.py test            # also finishes every part into its sculpted mesh (a few minutes)
+python3 pf.py test --fast     # every part's controls, rigs, builds, gaits, review checks, export (about 7 minutes)
+python3 pf.py test            # also finishes every part into its sculpted mesh (longer)
 ```
 
 `suite.py` holds the checks. `rigs.py` builds the plain structural rigs the checks use. These rigs are test hosts, not creature templates.
@@ -25,6 +25,7 @@ python3 pf.py test            # also finishes every part into its sculpted mesh 
 | `python3 tests/blender/metaball_builder.py` | Metaball body, triangle budget, weights, asymmetric mounts, deterministic rebuild |
 | `python3 tests/blender/staged_audit.py` | Moving, static, invalid-binding and grouped-failure audit fixtures |
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring |
+| `python3 tests/blender/output_surface.py -- CREATURE.glb --clip CLIP --mesh MESH --max-factor F` | Edge strain of one exported clip with a custom factor |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk |
 | `python3 tests/docs_check.py` | Doc links and anchors, documented `pf` commands, expectations keys and API names (no Blender; also runs in the main suite) |
 | `python3 -m unittest tests/ai/test_model_protocol.py` | `globberator-model/1` adapter protocol (no Blender, no model) |
@@ -45,3 +46,4 @@ These report or preview rather than pass or fail.
 | `python3 tools/make_articulated_fixture.py -- RECIPE.json LIMB_UID DIR` | Rigid overlapping-joint variant of one limb pair |
 | `python3 tools/preview_swept_joint.py -- RECIPE.json LIMB_UID DIR` | Swept limb surfaces and torso depth through motion |
 | `python3 tools/render_animation_library.py [--check]` | Regenerate or verify the animation library sheets and manifest |
+| `python3 tests/review_sweep.py OUT_DIR [--parts ID …]` | Run the review checks over stock rigs and library parts for triage ([review sweep](../research/review_sweep/README.md)) |

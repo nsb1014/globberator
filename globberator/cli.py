@@ -565,8 +565,7 @@ def cmd_renderjobs(a):
                 render.floor(False)
                 imgs.append(render.render(os.path.join(job["out"], tag + "_rgba.png"), transparent=True))
         results.append({"recipe": job["recipe"], "images": imgs, "report": res["report"]})
-    print("RESULT " + json.dumps(results))
-    note_result(a, images=[image for item in results for image in item["images"]])
+    note_result(a, jobs=results, images=[image for item in results for image in item["images"]])
 
 
 def _video(a, kind):

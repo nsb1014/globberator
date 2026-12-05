@@ -63,9 +63,9 @@ def render_jobs(jobs, size=256):
         jf = os.path.join(d, "jobs.json")
         json.dump(jobs, open(jf, "w"))
         p = run(["renderjobs", jf, "--size", str(size)])
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[7:])
+    for line in reversed(p.stdout.splitlines()):
+        if line.startswith("GLOBBERATOR_RESULT "):
+            return json.loads(line[len("GLOBBERATOR_RESULT "):])["jobs"]
     raise RuntimeError("no render result:\n" + p.stdout[-2000:])
 
 

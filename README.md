@@ -29,6 +29,8 @@ python3 pf.py --help
 
 Every command also runs through a regular Blender: `blender -b --python-exit-code 1 -P pf.py -- <command>`.
 
+Keep ongoing creature work and selected exports outside the checkout with a [local workspace](docs/workspace.md). The recipe commands also work with paths you manage yourself.
+
 ## Basic tutorial: fit a stock eye
 
 This example fits a stock eye to a blank body and prepares it for review.

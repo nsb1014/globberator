@@ -1,6 +1,6 @@
 # Build and animate with Globberator
 
-Use the user's reference and intent to build a neutral-clay asset. Keep the recipe, fitted parts, review images and exports in the current build directory. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
+Use the user's reference and intent to build a neutral-clay asset. When a [local workspace](docs/workspace.md) is set, use its project for the build. Keep editable inputs in `work/`, review and export directories in `scratch/`, and named handoffs in `saved/`. Otherwise use the build directory the user selected. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
 
 `pf` stands for `python3 pf.py` from the active checkout, or `blender -b --python-exit-code 1 -P pf.py --` when Python lacks `bpy`. Replace uppercase placeholders with paths or IDs for the current build.
 
@@ -8,7 +8,7 @@ Use the user's reference and intent to build a neutral-clay asset. Keep the reci
 
 | Task | Start here | Done when |
 | --- | --- | --- |
-| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Start with `pf new --out RECIPE`. | The blockout reads from two views and the exported asset matches the brief. For animation, inspect deformation and play the expected clips after reimport. |
+| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. In a workspace, start with `pf project new ID`. For a standalone recipe, use `pf new --out RECIPE`. | The blockout reads from two views and the exported asset matches the brief. For animation, inspect deformation and play the expected clips after reimport. |
 | Edit a fitted part | Find the instance UID. Use `pf part RECIPE --uid UID --out DIR` to inspect it in isolation if needed. Preserve the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
 | Add or revise motion | Run `pf animations list CREATURE.blend` on the completed rig and use its matching accepted review to bake the action. | The affected action plays after reimport with the intended movement, contacts and transition or loop. |
 | One-shot humanoid from a brief | Run `pf character BRIEF.json --out DIR`. See the [one-shot workflow](docs/ai-loop.md#one-shot-characters). Use it only for upright humanoids; build other creatures from `pf new`. | The preview and export satisfy the brief. Use the emitted recipe to resolve missing features or clips, and flag anything still pending. |
@@ -39,7 +39,7 @@ For independent motion, preview one mounted joint at rest and at its extremes be
 
 Run `pf review RECIPE --out REVIEW_DIR` on the final recipe. It renders front, side, three-quarter and head views. Add the reference-matched angle and close-ups needed to judge defining features. For substantial shape or motion work, use an independent vision reviewer when available. Supply the intent, references and current views or playback, and ask which feature, view or frame supports each finding. Otherwise inspect the renders directly.
 
-Check findings against the reference, fix significant mismatches and rerender affected views. Regenerate the review set after a recipe or private-source change. The review hash covers the recipe only. After inspecting the current set, run `pf review RECIPE --out REVIEW_DIR --accept "what you inspected"`. Record unresolved findings.
+Check findings against the reference, fix significant mismatches and rerender affected views. Regenerate the review set after a recipe or private-source change. Workspace review fingerprints the recipe and `work/src/`. For standalone recipes, the review hash covers the normalized recipe only. After inspecting the current set, run `pf review RECIPE --out REVIEW_DIR --accept "what you inspected"`. Record unresolved findings.
 
 ## Export what was requested
 

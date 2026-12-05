@@ -68,3 +68,7 @@ For a skinned GLB, the following probe measures world-space edge lengths at half
 blender -b --python-exit-code 1 -P tests/blender/output_surface.py -- creature.glb \
   --clip "walk" --mesh "Body" --max-factor 2
 ```
+
+## External workspace
+
+Run `blender -b -t 2 --factory-startup --python-exit-code 1 -P tests/blender/workspace_safety.py` for filesystem and state checks. Run `python3 tests/blender/workspace_cli.py` with Blender on PATH for the external two-stage handoff. It renders review views, moves the workspace and samples playback of both saved GLBs after reimport.

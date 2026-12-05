@@ -1,6 +1,8 @@
 # Docs cleanup plan
 
-Goal: make the repo cheap and unambiguous for agents. Status: phases 1–6 done; the dry-run verification below is pending. Delete this file once it has run.
+Status: docs phases 1–7 done in PR #44. The code follow-ups below are next.
+
+Goal: make the repo cheap and unambiguous for agents.
 
 ## Writing rules
 
@@ -61,6 +63,8 @@ Goal: make the repo cheap and unambiguous for agents. Status: phases 1–6 done;
 - One structured stdout result for every `pf` command, replacing the mix of raw JSON, `RESULT` and `GLOBBERATOR_RESULT` lines.
 - Avoid the second `final` build between `pf review` and `pf build`. Decide whether agent builds need the free-text `--accept` or a machine-checked gate.
 - Create `work/references/motion/` in `pf project new`.
+- Add a `require_review=False` option to `asset_validation.compare_held_out`, so agent runs get a direct `passed` or `failed` status.
+- Have `cmd_part` share `cmd_render`'s view parsing, so `pf part --views` accepts YAW,PITCH.
 
 ## Verify
 

@@ -93,7 +93,7 @@ Some checks have a looser automatic flag. A clip under that flag reports `pass` 
 | Limb or wing vs torso intersection | None outside the seated root, at any sample | — |
 | Rigid attachment drift relative to carrier | ≤ 0.005 × body length | `max_drift` witness, if declared |
 | Continuity | No hits outside declared `impacts` | `pf audit` |
-| Reimported vs source surface at matched times | < 0.05 mm | `posture_exports.py` |
+| Reimported vs source surface at matched times | < 0.05 mm (5e-5 Blender units; reported as `maximum_m` by `posture_exports.py` and `max_pose_gap` by `pf audit`) | `posture_exports.py` |
 
 ## Playback
 

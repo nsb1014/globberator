@@ -70,8 +70,15 @@ def test_parts(t, fast):
 def test_recipes(t):
     from globberator import review
     rig = test_rigs.quadruped()
-    decision = review.record(rig, True, "Inspected assembly")
+    decision = {**review.record(rig, True), "checks": {"summary": {"status": "passed"}}}
     review.require(rig, decision)
+    for stale in (review.record(rig, True), {**decision, "checks": {"summary": {"status": "failed"}}}):
+        try:
+            review.require(rig, stale)
+        except ValueError:
+            t.check(True, "a review without passing coded checks is refused")
+        else:
+            t.check(False, "a review without passing coded checks is refused")
     rig["limbs"][0]["u"] -= 0.1          # family limbs rebuild their chain, so move the attachment
     try:
         review.require(rig, decision)
@@ -1331,6 +1338,63 @@ def test_library_motion(t):
                 and "rig_fit" not in report["checks"]["walk"],
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")
 
+def test_review_checks(t):
+    """pf review runs coded checks; --accept is refused unless they pass."""
+    import tempfile
+    from globberator import cli, review, review_checks
+    with tempfile.TemporaryDirectory() as tmp:
+        spec_path = os.path.join(tmp, "bad.json")
+        R.save({"allow": [{"warning": "limb"}]}, spec_path)
+        try:
+            review_checks.load_spec(spec_path)
+        except ValueError:
+            t.check(True, "an allowance without a reason is rejected")
+        else:
+            t.check(False, "an allowance without a reason is rejected")
+        report = {"warnings": ["limb fore cannot reach the ground (short by 0.10)"],
+                  "tip_fits": {"fore": {"warnings": ["width/length 3 outside [0.5, 2]"]}}}
+        found = review_checks.warning_checks(report, {})
+        t.check(found["warnings"]["status"] == "failed" and found["tip_fits"]["status"] == "failed",
+                "build and tip-fit warnings fail by default")
+        allowed = review_checks.warning_checks(report, {"allow": [{"warning": "cannot reach", "reason": "wading"},
+                                                                  {"warning": "fore: width", "reason": "paddle"}]})
+        t.check(all(c["status"] == "passed" for c in allowed.values()), "allowed warnings pass with a reason")
+
+        reset()
+        res = builder.build(test_rigs.quadruped(), "final")
+        seated = review_checks.seating(cli.objs(res), res["report"]["length"], {})
+        bpy.ops.mesh.primitive_cube_add(size=.05, location=(0, 0, 5))
+        loose = review_checks.seating([*cli.objs(res), bpy.context.active_object], res["report"]["length"], {})
+        t.check(seated["status"] == "passed" and loose["status"] == "failed",
+                f"seating passes a stock rig and fails a floating piece: {seated['failures']} {loose['status']}")
+
+        recipe_path = os.path.join(tmp, "quad.json")
+        R.save(test_rigs.quadruped(), recipe_path)
+        out = os.path.join(tmp, "review")
+        t.check(cli.main(["review", recipe_path, "--out", out]) == 0, "review without a reference passes its checks")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 0, "a passing review is accepted")
+        review.require(R.load(recipe_path), R.load(os.path.join(out, "review.json")))
+
+        anchors = R.load(os.path.join(out, "anchors.json"))["side"]
+        bones = sorted(k for k in anchors if k.startswith("spine"))
+        names = {"rear": bones[0], "front": bones[-1], "foot": "silhouette.bottom", "top": "silhouette.top"}
+        reference = {"view": "side", "anchors": names, "points": {n: anchors[a] for n, a in names.items()},
+                     "spans": [{"name": "body", "from": "rear", "to": "front"},
+                               {"name": "height", "from": "top", "to": "foot", "axis": "y"}], "base": "body"}
+        checks = os.path.join(tmp, "checks.json")
+        R.save({"reference": reference}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 0,
+                "matching reference proportions pass")
+        ratios = R.load(os.path.join(out, "review.json"))["checks"]["proportions"]["ratios"]
+        t.check(ratios["height"]["error"] < .05, f"own anchors measure their own ratios: {ratios}")
+        reference["points"]["top"] = [reference["points"]["top"][0], reference["points"]["top"][1] - 60]
+        R.save({"reference": reference}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 4,
+                "a proportion outside 5% fails the review")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks, "--accept"]) == 1,
+                "a failing review cannot be accepted")
+
+
 def test_save_clip(t):
     """Public custom-clip helper: poses or an action, loop and length, replacement, checks."""
     from globberator import baker, file_format, library_motion
@@ -1842,6 +1906,7 @@ def run(fast=False):
     test_library_catalog_original(t)
     test_library_motion(t)
     test_save_clip(t)
+    test_review_checks(t)
     test_terrain_and_reach(t)
     test_directional_motion(t)
     test_path_walk_pacing(t)

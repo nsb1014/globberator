@@ -31,10 +31,10 @@ For each identified feature, the loop reads that family's controls and critiques
 Numeric fitting only, with no model calls:
 
 ```sh
-python3 ai/globber.py photo.png --out runs/x --init RECIPE.json --no-llm --accept "checked the review views"
+python3 ai/globber.py photo.png --out runs/x --init RECIPE.json --no-llm --accept
 ```
 
-`--accept` records your visual review so the run can export. Without it, the run stops after writing the recipe and review views.
+`--accept` accepts the review, once its coded checks pass, so the run can export. Look at the review views first. Without it, the run stops after writing the recipe and review views.
 
 ## One-shot characters
 

@@ -33,12 +33,12 @@ cd "$GLOBBERATOR_WORKSPACE/projects/marsh-hopper"
 pf attach work/recipe.json work/src/leg.json --uid fore --u .69 --theta -50 --out scratch/fitted.json
 pf project promote marsh-hopper scratch/fitted.json       # scratch recipe -> work/recipe.json
 pf project status marsh-hopper                             # fix any unsafe-name finding before export
-pf review work/recipe.json --out scratch/review
-pf review work/recipe.json --out scratch/review --accept "INSPECTION_NOTE"
+pf review work/recipe.json --checks work/references/review-checks.json --out scratch/review
+pf review work/recipe.json --checks work/references/review-checks.json --out scratch/review --accept
 pf build work/recipe.json --review scratch/review/review.json --out scratch/export --formats glb,blend
 ```
 
-- The review fingerprints `work/recipe.json` and everything in `work/src/`. Changing any build input makes it stale. Edits to credits and references don't.
+- The review fingerprints `work/recipe.json` and everything in `work/src/`. Changing any build input makes it stale. Edits to credits and references don't, except the checks file: `--accept` refuses a review whose checks file has changed.
 - Build outputs are named after `recipe.name`. Fix an unsafe name before exporting.
 - To revise a fitted instance, apply an op to its UID, for example `[{"op":"set_limb","uid":"fore","radii":[0.11,0.075,0.05]}]` with `pf apply`, then promote.
 

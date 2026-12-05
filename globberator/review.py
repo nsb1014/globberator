@@ -9,10 +9,12 @@ def signature(src):
     return hashlib.sha256(recipe.to_json(normalized).encode()).hexdigest()
 
 
-def record(src, decision, note):
-    return {"recipe_hash": signature(src), "accepted": decision, "note": note}
+def record(src, decision):
+    return {"recipe_hash": signature(src), "accepted": decision}
 
 
 def require(src, review):
     if not review.get("accepted") or review.get("recipe_hash") != signature(src):
-        raise ValueError("Inspect front, side and head views of this recipe and accept its visual review first.")
+        raise ValueError("Run pf review on this recipe, fix any failed check, then accept it with --accept.")
+    if review.get("checks", {}).get("summary", {}).get("status") != "passed":
+        raise ValueError("The accepted review has no passing coded checks (it predates them or was edited).")

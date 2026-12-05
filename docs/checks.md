@@ -8,7 +8,7 @@ Keep each report with the build: `scratch/` in a workspace, otherwise the build 
 
 | Question | Probe | Inspect |
 | --- | --- | --- |
-| Does the static shape match the reference? | `pf review RECIPE --reference-view YAW,PITCH --out DIR`. Add `--rear-join` for rear attachments. For registered masks or landmarks, call `asset_validation.compare_held_out(reference, candidate, require_review=False, require_incumbent=False)`, which scores silhouette IoU (≥ .85) and mean landmark error (≤ .05) and returns `passed` or `failed`. For cross-sections, use `asset_validation.measure_evaluated_sections`. | Span ratios, silhouette, ridges, gaps and spacing, by feature and view |
+| Does the static shape match the reference? | `pf review RECIPE --checks CHECKS.json --out DIR` ([review checks](#review-checks)). Add `--rear-join` for rear attachments. For registered masks or landmarks, call `asset_validation.compare_held_out(reference, candidate, require_review=False, require_incumbent=False)`, which scores silhouette IoU (≥ .85) and mean landmark error (≤ .05) and returns `passed` or `failed`. For cross-sections, use `asset_validation.measure_evaluated_sections`. | Span ratios, silhouette, ridges, gaps and spacing, by feature and view |
 | Does a tip fit its socket? | `tip_fits` in the build report (socket-frame width, height and length; contact extent covers the lowest 0.2% of limb length). Set targets on the limb: `"tip_fit_ranges": {"length/limb length": [0.12, 0.19]}`. | Installed dimensions, automatic scale, out-of-range warnings. Metrics that need landmarks appear under `unmeasured`. |
 | Are the weights sound? | `bind` in the build report. `pf audit RIG.blend --rig-checks RIG.json --out bind.json` for expected bones and controlled bends. | Unweighted vertices, missing chain influences, abrupt weight jumps, disconnected regions sharing a dominant bone. A rigid seam can explain a jump. |
 | Does the skin hold together in motion? | `pf audit` strain episodes. For a GLB with a custom factor: `blender -b --python-exit-code 1 -P tests/blender/output_surface.py -- CREATURE.glb --clip walk --mesh Body --max-factor 2` | Worst frame and edge. At joins between separate pieces, check paired landmarks or overlap depth through the bend, from both sides. |
@@ -20,6 +20,40 @@ Keep each report with the build: `scratch/` in a workspace, otherwise the build 
 Builds and library bakes already run the shared checks, and reimport the GLB in a fresh process to verify clip names and playback. Run `pf audit` yourself for a custom clip, a dense final pass, or after any manual export.
 
 To adapt a fixture script, copy it into the build directory. Replace its mesh, bone and clip names, contact schedule and root-motion convention. Write down the expected range before measuring. Keep the worst frame so a reviewer can reproduce the result.
+
+## Review checks
+
+`pf review` builds the `final` scene, runs these checks, renders the views and writes `review.json`, `anchors.json` and the PNGs. It exits 4 when a check fails, and its result line carries `checks`, `failures` and `unmeasured`. `pf review … --accept` is refused unless every check passed and the recipe, `work/src/` and the checks file are unchanged.
+
+| Check | Fails when | Default |
+| --- | --- | --- |
+| `warnings` | Any build or normalization warning is not allowed | — |
+| `tip_fits` | A fitted tip dimension is outside its part's range or the limb's `tip_fit_ranges` (reported as `LIMB: METRIC …`) | — |
+| `seating` | A mesh island is farther than the tolerance from the body and is not enclosed by it. The failure names the island's dominant bone and center. | 0.005 × body length |
+| `proportions` | A span ratio in the reference view differs from the reference image by more than the tolerance. Without a reference it is `unmeasured`: acceptance still works and its result line warns you to flag the missing reference. | 5% |
+
+Write the checks file, in a workspace at `work/references/review-checks.json`:
+
+```json
+{
+  "reference": {
+    "view": "90,0",
+    "points": {"snout": [212, 140], "tail_root": [610, 165], "withers": [455, 120], "fore_toe": [470, 402]},
+    "anchors": {"snout": "spine_7.tail", "tail_root": "tail_0.head", "withers": "spine_5.head", "fore_toe": "silhouette.bottom"},
+    "spans": [{"name": "body", "from": "snout", "to": "tail_root"},
+              {"name": "height", "from": "withers", "to": "fore_toe", "axis": "y"}],
+    "base": "body"
+  },
+  "allow": [{"warning": "cannot reach the ground", "reason": "wading pose: forefeet sit in water"},
+            {"detached": "P_whiskers", "reason": "whiskers float off the muzzle by design"}],
+  "tolerances": {"proportion": {"value": 0.08, "reason": "reference photo has lens distortion"}}
+}
+```
+
+- `points` are pixel positions in the reference image, which must be taken from `view` (a view name or `YAW,PITCH`). The review renders that view as `reference.png`; `--reference-view`, if also given, must match.
+- `anchors` maps each point to a model feature: `BONE.head` or `BONE.tail` for any bone (`spine_N` rear to front, `LIMB_N` outward with `LIMB_m_N` for the mirror, `P_PART` for a part), or `silhouette.left`, `.right`, `.top` or `.bottom` for the render's extreme pixel. Run a first review without the reference to get `anchors.json`, which lists every anchor's pixel position in each view.
+- Each span is the distance between two points, or only its `x` or `y` part with `axis`. Ratios are taken to the `base` span, so image scale cancels. Mark hidden spans as estimates in the reason or leave them out.
+- Each `allow` entry matches a warning or a detached island's bone by substring. Allowances and tolerance overrides need a `reason`.
 
 ## Expectations
 

@@ -45,10 +45,10 @@ python3 pf.py attach out/asset/recipe.json out/asset/eye.json --uid eye --u .85 
 python3 pf.py review out/asset/fitted.json --out out/asset/review
 ```
 
-Inspect the images in `out/asset/review`. Builds require an accepted review of the current recipe ([rules](AGENTS.md#rules)). Once the eye placement looks right from the front and side, record what you checked:
+`pf review` renders views into `out/asset/review` and runs coded checks: build warnings, tip fits, seating, and proportions when a reference is given ([review checks](docs/checks.md#review-checks)). Animated builds require an accepted review of the current recipe ([rules](AGENTS.md#rules)). Look at the images, then accept; acceptance is refused unless every check passed:
 
 ```sh
-python3 pf.py review out/asset/fitted.json --out out/asset/review --accept "YOUR INSPECTION NOTE"
+python3 pf.py review out/asset/fitted.json --out out/asset/review --accept
 python3 pf.py build out/asset/fitted.json --review out/asset/review/review.json --out out/asset/export --formats glb,blend
 ```
 

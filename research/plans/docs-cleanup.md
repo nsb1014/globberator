@@ -71,9 +71,8 @@ Dropped:
 
 - Reusing the review scene in `pf build`. A `final` build takes 0.3 to 0.6 s on the test rigs and the swimmer example, so a second build costs almost nothing. Reusing a saved scene would add a stale-scene risk.
 
-Open (owner decision):
-
-- Whether agent builds keep the free-text `--accept` note or move to a machine-checked gate.
+- Coded review gate (owner decision: replace the free-text note). `pf review` runs `review_checks`: build warnings, tip fits, seating (every mesh island touches or sits inside the body, within 0.005 × body length) and reference proportions (span ratios within 5%, from `--checks FILE`). `--accept` takes no note and is refused unless every check passed. Allowances and tolerance overrides need a reason. Reviews accepted before this have no checks and must be rerun.
+- Example results are not ground truth. On the current runtime the examples lose their local parts, and the seating check flags 25 floating specks near the Beagle's neck.
 
 ## Verify
 

@@ -137,13 +137,16 @@ def _module_names(module):
     return names
 
 
+FILE_TYPES = {"json", "png", "blend", "glb", "md", "py"}   # review.json is a file, not review.json
+
+
 def undefined_symbols():
     modules = {p.stem for p in PKG.glob("*.py")}
     problems = []
     for name in API_DOCS:
         text = (ROOT / name).read_text(encoding="utf-8")
         for module, attr in set(re.findall(r"(?<![\w/])(?:globberator\.)?(\w+)\.(\w+)(?=[(\s`\]),])", text)):
-            if module in modules and attr not in _module_names(module):
+            if module in modules and attr not in FILE_TYPES and attr not in _module_names(module):
                 problems.append(f"{name}: {module}.{attr}")
     return problems
 

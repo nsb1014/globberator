@@ -258,7 +258,7 @@ def cmd_apply(a):
 
 
 def cmd_review(a):
-    from . import provenance, review
+    from . import provenance, review, review_checks
     from .workspace_fs import Problem
     work = provenance.work_dir(a.recipe)
     try:
@@ -267,49 +267,78 @@ def cmd_review(a):
         print(exc, file=sys.stderr)
         return 1
     source = R.load(a.recipe)
+    spec, spec_hash = review_checks.load_spec(a.checks)
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, "review.json")
+    reference_view = a.reference_view or (spec.get("reference") or {}).get("view")
+    if a.reference_view and spec.get("reference") and spec["reference"]["view"] != a.reference_view:
+        raise ValueError("--reference-view differs from the checks file's reference view")
     views = (("front", "front"), ("side", "side"), ("threequarter", "threequarter"), ("head", "side"))
-    if getattr(a, "reference_view", None):
-        render.view_angles(a.reference_view)
-        views += (("reference", a.reference_view),)
-    if getattr(a, "rear_join", False):
+    if reference_view:
+        render.view_angles(reference_view)
+        views += (("reference", reference_view),)
+    if a.rear_join:
         views += (("rear_threequarter", "rear_threequarter"),)
     if a.accept:
         previous = R.load(path)
         if previous["recipe_hash"] != review.signature(source) or previous.get("work_hash") != work_hash:
             raise ValueError("Review inputs changed; regenerate review images")
+        if previous.get("checks_sha256") != spec_hash:
+            raise ValueError("The checks file changed or differs from the one reviewed; regenerate review images")
         images = [os.path.join(a.out, name + ".png") for name in previous.get("views", [n for n, _ in views])]
         if not previous.get("renders_complete", True) or any(
             not os.path.isfile(image) or os.path.getsize(image) == 0 for image in images
         ):
             raise ValueError("Review images are missing or empty; regenerate them before accepting")
-        R.save({**previous, **review.record(source, True, a.accept), "accept_command": a.argv}, path)
-        note_result(a, review=path, accepted=True)
+        summary = previous.get("checks", {}).get("summary", {})
+        if summary.get("status") != "passed":
+            note_result(a, review=path, accepted=False, failures=summary.get("failures", ["checks missing"]))
+            print("Review checks failed; fix the build and rerun pf review:", *summary.get("failures", []),
+                  sep="\n  ", file=sys.stderr)
+            return 1
+        R.save({**previous, **review.record(source, True), "accept_command": a.argv}, path)
+        note_result(a, review=path, accepted=True,
+                    warnings=[f"{name} unmeasured: flag the missing reference to the user"
+                              for name in summary.get("unmeasured", [])])
         return
-    framing = R.load(a.framing_from)["framing"] if getattr(a, "framing_from", None) else {}
-    pending = {**review.record(source, False, ""), "views": [n for n, _ in views]}
+    framing = R.load(a.framing_from)["framing"] if a.framing_from else {}
+    pending = {**review.record(source, False), "views": [n for n, _ in views],
+               "checks_file": os.path.abspath(a.checks) if a.checks else None, "checks_sha256": spec_hash}
     if work:
         pending["work_hash"] = work_hash
     R.save({**pending, "renders_complete": False}, path)
     reset()
     res = build(source, "final")
+    checks = review_checks.warning_checks(res["report"], spec)
+    checks["seating"] = review_checks.seating(objs(res), res["report"]["length"], spec)
     pose_at(res, None)
     pending["framing"] = {}
     pending["view_angles"] = {name: render.view_angles(view) for name, view in views}
     cam = render.setup("workbench", 640)
     render.floor(True)
+    anchors = {}
     for name, view in views:
         bounds = head_bounds(res) if name == "head" else render.bounds(objs(res))
         if name in framing:
             bounds = tuple(Vector(corner) for corner in framing[name])
         pending["framing"][name] = [list(corner) for corner in bounds]
         render.frame(cam, *bounds, *render.view_angles(view))
-        render.render(os.path.join(a.out, name + ".png"))
-    provenance.write(a, "review", [path] + [name + ".png" for name, _ in views], pending["recipe_hash"])
+        image = os.path.join(a.out, name + ".png")
+        render.render(image)
+        anchors[name] = review_checks.anchor_points(res["armature"], bpy.context.scene, cam,
+                                                    review_checks.image_mask(image))
+    checks["proportions"] = review_checks.proportions(spec, anchors.get("reference", {}))
+    checks["summary"] = review_checks.summarize(checks)
+    pending["checks"] = checks
+    R.save(anchors, os.path.join(a.out, "anchors.json"))
+    provenance.write(a, "review", [path, "anchors.json"] + [name + ".png" for name, _ in views],
+                     pending["recipe_hash"])
     R.save(pending, path)
     note_result(a, review=path, accepted=False, images=[os.path.join(a.out, name + ".png") for name, _ in views],
-           warnings=res["report"]["warnings"])
+                anchors=os.path.join(a.out, "anchors.json"), checks=checks["summary"]["status"],
+                failures=checks["summary"]["failures"], unmeasured=checks["summary"]["unmeasured"],
+                warnings=res["report"]["warnings"])
+    return 0 if checks["summary"]["status"] == "passed" else 4
 
 
 def require_review(a, recipe=None):
@@ -318,7 +347,7 @@ def require_review(a, recipe=None):
     command = "pf.py review RECIPE.json --out REVIEW_DIR"
     if not os.path.isfile(path):
         raise ValueError(f"Review record missing at {path}. Run {command}, inspect the views, "
-                         "then run it with --accept NOTE and pass --review REVIEW_DIR/review.json.")
+                         "then run it with --accept and pass --review REVIEW_DIR/review.json.")
     try:
         record = R.load(path)
         review.require(recipe if recipe is not None else R.load(a.recipe), record)
@@ -884,7 +913,9 @@ def _build_commands(sub):
 
     s = sub.add_parser("review", help="render assembly review views and record acceptance",
                        description="Without --accept: render front, side, threequarter and head views to --out and "
-                                   "write a pending review.json. With --accept: record acceptance of those images. "
+                                   "write a pending review.json with coded checks (build warnings, tip fits, seating, "
+                                   "reference proportions) and anchors.json. Exits 4 if a check fails. With --accept: "
+                                   "record acceptance; refused unless every check passed. "
                                    "Any recipe edit (or, in a workspace, any change under work/src/) makes the "
                                    "review stale. build, animate, turntable and animations bake require an "
                                    "accepted, current review.")
@@ -893,8 +924,10 @@ def _build_commands(sub):
     s.add_argument("--reference-view", help="also render this view: a view name or YAW,PITCH in degrees")
     s.add_argument("--framing-from", metavar="REVIEW_JSON", help="reuse camera bounds from an earlier review.json")
     s.add_argument("--rear-join", action="store_true", help="also render a rear three-quarter view")
-    s.add_argument("--accept", metavar="INSPECTION_NOTE",
-                   help="accept the current images; the note states what you inspected")
+    s.add_argument("--checks", metavar="CHECKS_JSON",
+                   help="reference proportions, allowances and tolerance overrides (see docs/checks.md#review-checks)")
+    s.add_argument("--accept", action="store_true",
+                   help="accept the review; refused unless every coded check in review.json passed")
 
     s = sub.add_parser("build", help="export a reviewed creature (glb, fbx, usdz, obj, blend)",
                        description="Build, bake every supported clip, run motion checks and export. Writes "

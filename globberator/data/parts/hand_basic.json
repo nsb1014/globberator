@@ -116,7 +116,7 @@
     },
     "not_applied": {}
   },
-  "source": "globberator/parts/tips.py:121 (hand_basic)",
+  "source": "globberator/parts/tips.py:126 (hand_basic)",
   "limits": [
     "The thumb retains its opposed position in the knuckle-support pose."
   ]

@@ -2,9 +2,8 @@
 
     python3 tests/review_sweep.py OUT_DIR [--parts ID ...]
 
-Each body or surface part is mounted at its default placement on a stock quadruped with its own
-parts removed; limb-hosted parts go on the fore limb; tips replace the fore limb's tip; limb families
-are added as a flank limb. Core body plans are skipped. Writes OUT_DIR/findings.json and
+Each part is mounted on a stock quadruped with its own parts removed, on a host it suits (see
+`mounted`). Core body plans are skipped. Writes OUT_DIR/findings.json and
 OUT_DIR/findings.md.
 
 A finding is not proof of a defect, and a clean result is not proof of correctness: the library is
@@ -29,21 +28,48 @@ STOCK = ("quadruped", "humanoid", "hopper", "winged_quadruped", "winged_biped", 
          "pawed_quadruped", "knuckle_walker", "metaball_swimmer", "metaball_flyer")
 
 
+def _family_for(kinds):
+    """First limb family whose socket kind a tip accepts."""
+    return next((p.id for p in sorted(catalog.BY_ID.values(), key=lambda p: p.id)
+                 if p.attach == "limb" and p.socket and p.socket.get("kind") in kinds), None)
+
+
 def mounted(part):
-    """A quadruped carrying one library part, or None for kinds the sweep skips."""
+    """A quadruped carrying one library part on a host it suits, or None for kinds the sweep skips.
+
+    Foot tips replace the tip on all four legs. Other tips go on an added limb of a family with a
+    matching socket. Leg families (foot sockets) replace both leg pairs; other families are added
+    as a flank limb. Body parts use their default placement; limb-hosted parts go on the fore limb.
+    """
     base = rigs.quadruped()
     base["parts"] = []
     if part.attach == "core":
         return None
     if part.attach == "tip":
-        operation = {"op": "set_limb", "uid": "fore", "tip": part.id}
+        kinds = part.mount["kinds"]
+        if "foot" in kinds:
+            operations = [{"op": "set_limb", "uid": uid, "tip": part.id} for uid in ("fore", "hind")]
+        else:
+            family = _family_for(kinds)
+            if family is None:
+                raise ValueError(f"no limb family has a socket of kind {kinds}")
+            operations = [{"op": "add_limb", "uid": "x", "family": family, "u": .8, "theta": rigs.FLANK,
+                           "tip": part.id}]
     elif part.attach == "limb":
-        operation = {"op": "add_limb", "uid": "x", "family": part.id, "u": .5, "theta": rigs.FLANK}
+        if (part.socket or {}).get("kind") == "foot":
+            for limb in base["limbs"]:
+                if limb["uid"] in ("fore", "hind"):    # the family's default tip: omit tip
+                    limb["family"] = part.id
+                    for key in ("tip", "tip_params", "segments", "radii"):
+                        limb.pop(key, None)
+            operations = [{"op": "reground"}]
+        else:
+            operations = [{"op": "add_limb", "uid": "x", "family": part.id, "u": .5, "theta": rigs.FLANK}]
     elif part.host == "limb":
-        operation = {"op": "add_part", "uid": "x", "part": part.id, "on": "fore"}
+        operations = [{"op": "add_part", "uid": "x", "part": part.id, "on": "fore"}]
     else:
-        operation = {"op": "add_part", "uid": "x", "part": part.id}
-    recipe, errors = ops.apply_all(base, [operation])
+        operations = [{"op": "add_part", "uid": "x", "part": part.id}]
+    recipe, errors = ops.apply_all(base, operations)
     if errors:
         raise ValueError("; ".join(errors))
     return recipe

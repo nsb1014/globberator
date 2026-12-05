@@ -58,13 +58,22 @@ Goal: make the repo cheap and unambiguous for agents.
 
 ## Follow-ups (code, not docs)
 
-- A public helper for custom clips (record poses or take an action, set loop, length and root travel, add the track), so the guides stop naming `baker._snapshot`, `_keyframe`, `_action_curves` and `_add_track`.
-- Accept inline JSON as well as file paths for `pf apply` and `pf attach`.
-- One structured stdout result for every `pf` command, replacing the mix of raw JSON, `RESULT` and `GLOBBERATOR_RESULT` lines.
-- Avoid the second `final` build between `pf review` and `pf build`. Decide whether agent builds need the free-text `--accept` or a machine-checked gate.
-- Create `work/references/motion/` in `pf project new`.
-- Add a `require_review=False` option to `asset_validation.compare_held_out`, so agent runs get a direct `passed` or `failed` status.
-- Have `cmd_part` share `cmd_render`'s view parsing, so `pf part --views` accepts YAW,PITCH.
+Done:
+
+- `baker.snapshot`, `baker.save_clip` and `baker.action_curves`: a public helper for custom clips. The guides no longer name private baker functions; the examples keep them because they run on a pinned runtime.
+- `pf apply` and `pf attach` accept inline JSON as well as file paths.
+- Every `pf` command ends with one `GLOBBERATOR_RESULT` line (`operation`, `status`, `exit_code`, outputs).
+- `pf project new` creates `work/references/motion/`.
+- `asset_validation.compare_held_out(require_review=False)` gives agent runs a direct `passed` or `failed` status.
+- `pf part --views` shares `pf render`'s view parsing (names or YAW,PITCH).
+
+Dropped:
+
+- Reusing the review scene in `pf build`. A `final` build takes 0.3 to 0.6 s on the test rigs and the swimmer example, so a second build costs almost nothing. Reusing a saved scene would add a stale-scene risk.
+
+Open (owner decision):
+
+- Whether agent builds keep the free-text `--accept` note or move to a machine-checked gate.
 
 ## Verify
 

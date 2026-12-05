@@ -1331,6 +1331,55 @@ def test_library_motion(t):
                 and "rig_fit" not in report["checks"]["walk"],
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")
 
+def test_save_clip(t):
+    """Public custom-clip helper: poses or an action, loop and length, replacement, checks."""
+    from globberator import baker, file_format, library_motion
+
+    reset()
+    result = builder.build(test_rigs.quadruped(), "preview")
+    arm = result["armature"]
+    durations = baker.bake_all(arm, ("idle",))
+    bone = arm.pose.bones[0]
+    poses = []
+    for frame in range(31):
+        bone.rotation_quaternion = (1, 0, .02 * math.sin(2 * math.pi * frame / 30), 0)
+        poses.append(baker.snapshot(arm))
+    seconds = baker.save_clip(arm, "nod", poses, loop=True)
+    ad = arm.animation_data
+    action = ad.nla_tracks["nod"].strips[0].action
+    curves = list(baker.action_curves(action))
+    t.check(abs(seconds - 1.0) < 1e-6 and action[file_format.ACTION_LOOP]
+            and abs(action[file_format.ACTION_LENGTH] - 1.0) < 1e-6
+            and ad.action is None and ad.nla_tracks["nod"].mute and "idle" in ad.nla_tracks
+            and curves and all(k.interpolation == "LINEAR" for c in curves for k in c.keyframe_points),
+            "save_clip stores recorded poses as a linear, looping track beside the baked clips")
+    seconds = baker.save_clip(arm, "nod", poses[:16], loop=False, root_travel=[[0, 0, 0, 0]] * 16)
+    tracks = [track.name for track in ad.nla_tracks]
+    replaced = ad.nla_tracks["nod"].strips[0].action
+    t.check(tracks.count("nod") == 1 and abs(seconds - .5) < 1e-6 and not replaced[file_format.ACTION_LOOP]
+            and json.loads(replaced[file_format.ACTION_ROOT_TRAVEL])["fps"] == baker.FPS,
+            "save_clip replaces a track of the same name and records root travel")
+    keyed = bpy.data.actions.new("wag")
+    ad.action = keyed
+    for frame in (1, 16):
+        bone.rotation_quaternion = (1, 0, 0, .05 * (frame > 1))
+        bone.keyframe_insert("rotation_quaternion", frame=frame)
+    seconds = baker.save_clip(arm, "wag", action=keyed, loop=False, interpolation="KEEP")
+    t.check(abs(seconds - .5) < 1e-6 and ad.nla_tracks["wag"].strips[0].action == keyed,
+            "save_clip takes a hand-keyed action and measures its length")
+    durations.update(nod=.5, wag=seconds)
+    checks = library_motion.check_baked(arm, durations)
+    t.check(set(checks) == {"idle", "nod", "wag"} and all("deformation" in row for row in checks.values()),
+            "custom clips saved with save_clip run through the shared checks")
+    for bad in ({}, {"poses": poses, "action": keyed}):
+        try:
+            baker.save_clip(arm, "bad", loop=False, **bad)
+            rejected = False
+        except ValueError:
+            rejected = True
+        t.check(rejected, "save_clip rejects missing or conflicting sources")
+
+
 def test_leg_outline(t):
     """What the legs look like, not just where the joints are: slices of the skinned leg
     surface, by height along each leg, must stay inside their rest outline."""
@@ -1792,6 +1841,7 @@ def run(fast=False):
     test_build_and_export(t)
     test_library_catalog_original(t)
     test_library_motion(t)
+    test_save_clip(t)
     test_terrain_and_reach(t)
     test_directional_motion(t)
     test_path_walk_pacing(t)

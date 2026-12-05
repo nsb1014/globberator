@@ -71,15 +71,14 @@ Work one clip at a time:
 2. Key the rest pose and both extremes of each new joint. Render them from side and oblique views. Check bend direction, range and attachment before filling in the cycle. Mirror only after one side passes.
 3. Fill in the cycle, then bake and export.
 
-API conventions the examples follow:
+API (in `globberator`; scene rate is `baker.FPS`, 30):
 
-- Scene rate is `baker.FPS` (30).
-- **Animator route:** subclass `globberator.animator.Animator` and override `track(name)` to return your channel values. Each frame, call `pose()`, then `write_pose(arm, animator)`, and append `baker._snapshot(arm)` to a list. Turn the list into an action with `baker._keyframe(arm, CLIP, poses)`.
-- **Direct route:** add bones in edit mode, parented to the bone that carries the surface. Move the surface's weights from the carrier to the new bones with a smooth falloff. Key `rotation_quaternion` in each bone's local basis: `basis.inverted() @ rotation @ basis`, where `basis` comes from `pose_bone.bone.matrix_local`.
-- Set key interpolation to `LINEAR`, using `baker._action_curves(action, getattr(arm.animation_data, "action_slot", None))`. That works for both the Blender 4 and Blender 5 action layouts.
-- Set `action[file_format.ACTION_LOOP]` (bool) and `action[file_format.ACTION_LENGTH]` (seconds). For in-place travel, also set `action[file_format.ACTION_ROOT_TRAVEL]` (JSON).
-- Give each clip its own NLA track named after the clip: `baker._add_track(arm, CLIP, action)`. Clear the active action afterwards.
+- **Animator route:** subclass `animator.Animator` and override `track(name)` to return your channel values. For each frame, call `pose()`, then `write_pose(arm, animator)`, and append `baker.snapshot(arm)` to a list. Then `baker.save_clip(arm, CLIP, poses, loop=True)`.
+- **Direct route:** add bones in edit mode, parented to the bone that carries the surface. Move the surface's weights from the carrier to the new bones with a smooth falloff. Key `rotation_quaternion` in each bone's local basis (`basis.inverted() @ rotation @ basis`, where `basis` comes from `pose_bone.bone.matrix_local`) into an action. Then `baker.save_clip(arm, CLIP, action=action, loop=True)`.
+- `save_clip` sets linear keys (`interpolation="SMOOTH"` or `"KEEP"` to change that), the loop flag and the length (default: the keyed span). It also records root travel when you pass `root_travel=[[x, y, z, yaw_degrees], ...]` at `FPS`, and replaces any existing track with that name. To edit keys on existing clips, use `baker.action_curves(action, arm)`.
 - Export with `export.export({"armature": arm, "skin": skin, "parts": parts}, PATH)`. The format comes from the extension (`.glb`, `.blend`).
+
+The example scripts run on a pinned older runtime without `save_clip`, so they call the equivalent private helpers.
 
 ## Expectations and evaluation
 

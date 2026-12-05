@@ -1,5 +1,7 @@
 # Phase D comparison review
 
+Historical family comparison. Read when adding or revising a family in this group.
+
 **Decision.** Retain all 328 active families. Each entry in [part_comparisons.json](../../../globberator/data/part_comparisons.json) now names at least one active alternative and explains the selection. The five separately mounted feet introduced after the initial Phase A audit and the tarsal hook are included in the active population.
 
 **Catalog screen.** Blender 4.3.2 built all 328 default parts with the same finished regions used for standalone library meshes. For each part we pooled the emitted vertices across pieces, centered their bounds, divided by the extent along each axis, ordered axes by mean squared coordinate, rounded to 0.00001 of normalized extent, then sorted and hashed the coordinate triples. All 328 hashes differed. This screens for copied vertex clouds across translation and resizing. Remeshing or a change of pose can produce a different hash for comparable anatomy, so the selection decisions also use the source builders, controls, attachment data, Phase A audit and focused clay comparisons.

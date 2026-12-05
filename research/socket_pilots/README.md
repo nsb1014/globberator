@@ -1,5 +1,7 @@
 # Phase B socket pilots
 
+Historical socket pilot results. Read when changing the wrist or ankle socket system.
+
 The fixtures use meters, +Y up and +Z forward. Each pair is authored on anatomical left (+X). The two neutral hosts are the suite's upright tube and its four-legged raised-hock rig. The views below come from exported and reimported GLBs. Reference measurements and tolerances are in the Phase A spec cards.
 
 | Pilot | Measurement on the default mesh | Result |

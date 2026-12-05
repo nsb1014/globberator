@@ -1,5 +1,7 @@
 # Wing and spring contact fixtures
 
+Historical family comparison. Read when adding or revising a family in this group.
+
 The sheets show static finished meshes at their default size in the part frame. Measurements use recipe units. Run the fixture from the checkout root to regenerate individual clay views, the lock section masks and the measurement file.
 
 ```sh

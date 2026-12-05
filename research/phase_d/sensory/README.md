@@ -1,5 +1,7 @@
 # Sensory, cranial and ventral fixtures
 
+Historical family comparison. Read when adding or revising a family in this group.
+
 Run from the checkout root with Blender and Pillow available.
 
 ```sh

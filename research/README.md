@@ -1,5 +1,7 @@
 # Research process for new parts
 
+Read when adding or changing a library part, or when you need the verified tolerances and fixtures for shipped motion ([motion verification index](#motion-verification-index)). Using the tool never requires this process.
+
 This is a development process. The part library ships read-only with the
 add-on: using the tool (editor, CLI, AI loop) never changes it. A new or revised
 part enters the library only through a development change that follows these
@@ -59,7 +61,7 @@ All expanded families were promoted to active before most of them had fit, motio
 
 The project holds no media licenses.
 
-- Use only references you may use without a license: your own photographs or scans, or material that is public domain or CC0.
+- You may view and measure any source you are allowed to view. For the likeness gate's held-out views, use material you may use without a license: your own photographs or scans, public domain or CC0.
 - Never commit reference images, frames, traced outlines or quotations. Commit only your own measurements and descriptions.
 - In the record, describe what each reference showed and its role (anatomy, authoring, holdout). Don't paste third-party text.
 - Generated clay studies are design aids, not evidence of anatomy.
@@ -87,3 +89,22 @@ The project holds no media licenses.
 | D · Family review | [Part comparisons and retention decisions](phase_d/README.md) |
 | E · Proportions and fit | [Default proportions, mounted rest poses and compatible pairings](phase_e/README.md) |
 | F · Motion and export | [Planted contacts, flight, arm swing, wing clearance and animated GLB verification](phase_f/README.md) |
+
+## Motion verification index
+
+These fixtures check the shipped animator. Their limits are the defaults in [custom motion](../docs/custom-motion.md#evaluate). Run each one with `blender -b -t 2 --python-exit-code 1 -P SCRIPT -- ARGS` from the checkout root.
+
+| Motion | Fixture | Checks | Record |
+| --- | --- | --- | --- |
+| Upright walk | `tests/phase_f_walk.py -- OUT.json` | Sole centering, heel-to-toe roll, support height < 0.015 *L*, registered drift < 0.025 *L*, swing clearance > 0.06 *L*, opposite wrist swing | [phase F](phase_f/README.md#whole-body-posture-follow-up) |
+| Biped run with arm variants | `tests/phase_f_bipeds.py -- OUT.json` | Drift ≤ 0.025 *L*, stance height ≤ 0.025 *L*, flight height ≥ 0.003 *L*, arm–torso clearance | [phase F](phase_f/README.md#matched-biped-runs) |
+| Digitigrade pads | `tests/phase_f_paw_contact.py` | Pad drift ≤ 0.025 *L* within a 0.0025 *L* ground band | [phase F](phase_f/README.md#whole-body-posture-follow-up) |
+| Knuckle walk | `tests/phase_f_knuckle.py` | Planted phalanx drift, lift, wrist alignment within 15° | [phase F](phase_f/README.md#weight-bearing-hands) |
+| Walk ↔ run changes | `tests/phase_f_transitions.py` | Loaded sole preserved at the switch, first-stride drift | [phase F](phase_f/README.md#whole-body-posture-follow-up) |
+| Six and eight legs | `tests/phase_f_many_legs.py` | Neighbor-leg clearance through the walk | [phase F](phase_f/README.md#whole-body-posture-follow-up) |
+| Single-part articulation | `tests/phase_f_parts.py` | Elbow range, foot roll, pincer closure, wing fold clearance | [phase F](phase_f/README.md#single-part-motion) |
+| Bat membrane | `tests/bat_membrane.py` | Web collisions excluding digit spars | — |
+| Mounted limb poses | `tests/phase_e_pose.py -- OUT_DIR` | Bend directions and ranges vs armature, midline skin, torso attachment | [phase E poses](phase_e/pose/README.md) |
+| Tip fit | `tests/phase_e_fit.py -- --out OUT_DIR` | Seat intersections, shaft clearance, cuff widening, orientation within 10° | [phase E fit](phase_e/fit/README.md) |
+| Default proportions | `tests/phase_e_proportions.py -- --out OUT.json` | Finished mesh vs each part card's limits | [phase E](phase_e/README.md) |
+| Animated export | `tools/review_phase_f.py -- --out OUT_DIR --check-glb` | Source vs reimported skin positions | [phase F](phase_f/README.md#animated-export) |

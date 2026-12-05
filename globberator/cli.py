@@ -729,7 +729,7 @@ VIEW_HELP = ("comma-separated views: front, side, threequarter, back, rear_three
 ENGINE_HELP = "workbench (fast, default) or cycles"
 PREVIEW_HELP = "build at preview quality: fast, skips the remesh and smoothing that final builds use"
 REVIEW_HELP = "accepted review.json for this recipe (default: review.json beside the recipe)"
-EXPECT_HELP = "clip expectations JSON keyed by clip name (see docs/asset-checkpoints.md#build-local-inputs)"
+EXPECT_HELP = "clip expectations JSON keyed by clip name (see docs/custom-motion.md#expectations)"
 
 
 def _recipe_commands(sub):
@@ -821,7 +821,7 @@ def _build_commands(sub):
                    help="clip that must be present and play; repeat for the full delivery list")
     s.add_argument("--expectations", help=EXPECT_HELP)
     s.add_argument("--rig-checks", help="JSON with expected bones, weight jump and controlled section bends "
-                                        "(see docs/asset-checkpoints.md#build-local-inputs)")
+                                        "(see docs/custom-motion.md#expectations)")
     s.add_argument("--frame-step", type=float, help="sampling step in frames; 0.5 for a dense final pass")
     s.add_argument("--min-ratio", type=float, default=.35,
                    help="flag edges compressed below this posed/rest length ratio (default: %(default)s)")

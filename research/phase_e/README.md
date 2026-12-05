@@ -1,5 +1,7 @@
 # Phase E part verification
 
+Verification record for part proportions, mounted poses and tip fits. Read when changing a part, joint, seat or anatomical target.
+
 The library retains 328 active families. Each [part card](../../globberator/data/parts) gives its default proportion limits, the anatomical or functional basis for each limit, the reference views, and its mounting information. The [measurement record](proportions.json) reports the value checked for every target. Coordinates are part-local, with +X lateral on the authored side, +Y up and +Z forward.
 
 | Check | Coverage and evidence |

@@ -1,5 +1,7 @@
 # Phase C limb review
 
+Historical review of limb families. Read when changing one of these families.
+
 Each sheet shows the default family on a neutral host from the front, side, three-quarter and top. The middle row shows an isolated, skinned limb with its fixture tip where fitted at the simultaneous minimum, maximum and named stowed pose. The bottom row shows the same joint chain at rest and in those three poses, looking along the first bend axis. The host and surface panels are framed independently.
 
 | Family and review sheet | Reviewed change | Control cases | Peak triangles |

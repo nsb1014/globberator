@@ -1,5 +1,7 @@
 # Appendage and median-fin fixtures
 
+Historical family comparison. Read when adding or revising a family in this group.
+
 The images use neutral clay and the finished library meshes. Distances are in part-local library units, with +Y up and +Z forward. Areas use squared library units. These fixtures test the remaining Phase A questions. Biological force, motion under load and species-level likeness require other evidence.
 
 ## Shell holdfast

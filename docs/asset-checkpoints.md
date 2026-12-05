@@ -60,7 +60,6 @@ A rig-check file can specify an expected deform chain, a neighboring weight jump
 1. Inspect each distinct strain episode and its surrounding frames. Hits are grouped by shared mesh vertices at adjacent sample times, separately for stretch and compression. The peak has a rest position and an optional bone hint. Vertex, edge and triangle IDs apply to the measured artifact.
 2. Locate the first stage that reproduces the defect. A ridge at rest leads back to the sculpt. A collapse on an isolated bend leads to joint placement or weights. A failure confined to the authored trajectory leads to motion authoring. A sound source pose that changes on reimport leads to bake or export.
 3. Save the before report. After a bounded correction, rerun the affected stage and all dependent stages over every affected mesh and clip. Compare each episode by clip, check, time and rest position across revisions. Record cleared, remaining and new findings, including those away from the edited region. Regenerate neutral evidence after changing private geometry or rig code.
-4. For the elephant audit, first match the original file hashes and hide mesh in the [build record](asset-review-plan.md). Run both nine-frame and half-frame passes. Use `--min-ratio .5 --max-ratio 2` for factor-of-two results and match the original minimum edge cutoff. Use `--clip` to restrict sampling to a particular action. Retain sample count, raw crossings, grouped episodes, report size and elapsed time. Inspect gait strain even when stance checks pass.
 
 ## Sampling calibration
 

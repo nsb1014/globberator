@@ -80,6 +80,14 @@ def parse_path(value):
     return [(float(x), float(z)) for x, z in points]
 
 
+def parse_views(spec):
+    """'front,side', 'front;30,15' or a single '30,15' -> view names or YAW,PITCH strings."""
+    if ";" in spec:
+        return [view.strip() for view in spec.split(";") if view.strip()]
+    names = [view.strip() for view in spec.split(",")]
+    return names if all(name in render.VIEWS for name in names) else [spec.strip()]
+
+
 def head_bounds(res):
     lo, hi = render.bounds(objs(res))
     rig = res["rig"]
@@ -115,9 +123,9 @@ def cmd_part(a):
     R.save(shapes.extract(shape), os.path.join(a.out, "shape.json"))
     cam = render.setup("workbench", a.size)
     lo, hi = render.bounds(objects)
-    for view in a.views.split(","):
+    for view in parse_views(a.views):
         render.frame(cam, lo, hi, *render.view_angles(view))
-        render.render(os.path.join(a.out, view + ".png"), transparent=True)
+        render.render(os.path.join(a.out, view.replace(",", "_") + ".png"), transparent=True)
     print(json.dumps({"warnings": warnings, "out": a.out}))
 
 
@@ -447,7 +455,7 @@ def cmd_render(a):
     reset()
     res = build(a.recipe, "preview" if a.preview else "final")
     an = pose_at(res, a.pose)
-    views = a.views.split(";") if ";" in a.views else a.views.split(",") if all(v in render.VIEWS for v in a.views.split(",")) else [a.views]
+    views = parse_views(a.views)
     cam = render.setup(a.engine, a.size)
     lo, hi = head_bounds(res) if a.focus == "head" else render.bounds(objs(res))
     os.makedirs(a.out, exist_ok=True)
@@ -781,8 +789,7 @@ def _part_commands(sub):
     s.add_argument("--out", required=True, help="directory for shape.json and one PNG per view")
     s.add_argument("--size", type=int, default=384, help="image size in pixels (default: %(default)s)")
     s.add_argument("--views", default="front,side,threequarter",
-                   help="comma-separated view names: front, side, threequarter, back, rear_threequarter, top, "
-                        "otherside, threequarter_left (default: %(default)s)")
+                   help=VIEW_HELP.replace("comma-separated views", "comma-separated views (use ; to separate YAW,PITCH pairs)"))
 
     s = sub.add_parser("attach", help="attach a local shape to a creature",
                        description="Add a shape (part or limb) as a new instance. The recipe embeds a normalized "

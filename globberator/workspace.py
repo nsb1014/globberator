@@ -37,6 +37,9 @@ def new(project):
     project.mkdir()
     for name in DIRS:
         (project / name).mkdir()
+    # Conventional home for per-action motion notes (docs/custom-motion.md). Not required
+    # by status, so projects created before it existed stay valid.
+    (project / "work/references/motion").mkdir()
     model = recipe.default_recipe()
     model["name"] = project.name
     recipe.save(recipe.normalize(model)[0], str(project / "work/recipe.json"))

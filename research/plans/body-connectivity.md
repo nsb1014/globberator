@@ -1,5 +1,7 @@
 # Body connectivity plan
 
+Status: proposed, not implemented. `separate`, `connectivity` and `--drop-degenerate` do not exist yet.
+
 Make the fused body mesh one connected piece unless the recipe declares otherwise. Report every exception with enough detail to trace it to a part, limb or fusion step. Keep removal of geometry opt-in.
 
 ## Evidence

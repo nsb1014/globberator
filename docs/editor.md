@@ -1,5 +1,7 @@
 # Editor
 
+Human-only: the Blender GUI. Agents use the `pf` CLI instead.
+
 Install the add-on and open Blender with `blender --app-template Globberator` (see the [README](../README.md#install)). The editor is in the 3D viewport sidebar, under the **Globberator** tab. Every edit goes through the recipe, so Blender's undo covers it.
 
 ## Panels

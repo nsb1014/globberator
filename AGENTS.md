@@ -15,7 +15,7 @@ Use the user's reference and intent to build a neutral-clay asset. When a [local
 
 For a standard animated creature GLB, list the expected clips before building. Include idle, characteristic locomotion at supported speeds, feeding where applicable, and actions suited to the brief and anatomy. A feeding sequence follows how food reaches the mouth, including transfer from a grasping appendage when needed. Static assets and single-action studies can have a narrower scope.
 
-Use the [stage checkpoint map](docs/asset-checkpoints.md) for the requested output and changed region. Before authoring each action, save the motion sources, supported expectations and unknowns with the build.
+Use the [stage checkpoint map](docs/asset-checkpoints.md) for the requested output and changed region. Before authoring each custom action, source references and save a note per [custom motion](docs/custom-motion.md#source-references).
 
 Choose [output tests](tests/README.md#checking-a-finished-asset) for defining landmarks, contacts, moving surfaces and deliberate shape changes. Use motion references to establish joint direction, timing and range under load and during recovery. Keep adapted tests and tolerances with the build.
 

@@ -44,6 +44,8 @@ def selections(project, args):
                     archive = data["runtime_archive"]
                     if not isinstance(archive, str) or not re.fullmatch(r"runtimes/[0-9a-f]{64}\.zip", archive):
                         raise fs.Problem("invalid_runtime_archive", rel)
+                    if not fs.checked(project.parent.parent, archive).is_file():
+                        raise fs.Problem("missing_runtime", archive)
                     selected[archive] = "evidence"
     return selected
 
@@ -67,8 +69,6 @@ def save(project, args):
         target.parent.mkdir(parents=True, exist_ok=True)
         if path.startswith("runtimes/"):
             source = fs.checked(project.parent.parent, path)
-            if not source.is_file():
-                raise fs.Problem("missing_runtime", path)
             try:
                 os.link(source, target)
             except OSError:

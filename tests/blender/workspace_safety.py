@@ -133,6 +133,13 @@ class WorkspaceSafety(unittest.TestCase):
             module.write_bytes(b"# changed driver")
             self.assertNotEqual(provenance.archive_runtime(self.root), original)
         module.unlink()
+        cached = self.root / original
+        moved = cached.rename(cached.with_suffix(".away"))
+        result = self.save("custom", "--deliverable", "scratch/export/custom.glb", bad=True)
+        finding, = result["findings"]
+        self.assertEqual((finding["code"], finding["path"]), ("missing_runtime", original))
+        self.assertFalse((self.saved / "custom").exists())
+        moved.rename(cached)
         self.save("custom", "--deliverable", "scratch/export/custom.glb", "--evidence",
                   "scratch/export/review.provenance.json")
         snapshot = self.saved / "custom/scratch/export"
@@ -141,7 +148,6 @@ class WorkspaceSafety(unittest.TestCase):
         self.assertEqual(len(list((self.saved / "custom/runtimes").iterdir())), 1)
         with ZipFile(self.saved / "custom" / record["runtime_archive"]) as archive:
             self.assertIn(b"fixture must never execute", archive.read("globberator/custom_sculpt.py"))
-        cached = self.root / original
         self.assertTrue(cached.samefile(self.saved / "custom" / original))
         with patch.object(os, "link", side_effect=OSError(errno.EXDEV, "different volumes")):
             self.save("copied", "--deliverable", "scratch/export/custom.glb")

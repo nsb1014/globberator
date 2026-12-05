@@ -58,7 +58,7 @@ pf project status marsh-hopper --verify first-fit
 
 ## Read status
 
-`pf project status` prints one line starting with `GLOBBERATOR_RESULT `. Parse the rest of that line as JSON (`format: globberator.result`, `version: 1`) and ignore other output.
+Like every `pf` command, `pf project status` ends with one `GLOBBERATOR_RESULT` JSON line (`format: globberator.result`, `version: 1`). Its workspace fields:
 
 | Field | Meaning |
 | --- | --- |

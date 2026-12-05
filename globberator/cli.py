@@ -80,6 +80,11 @@ def parse_path(value):
     return [(float(x), float(z)) for x, z in points]
 
 
+def note_result(a, **fields):
+    """Record fields for the command's GLOBBERATOR_RESULT line."""
+    a.result.update(fields)
+
+
 def json_arg(value):
     """Inline JSON (starting with [ or {) or a path to a JSON file."""
     text = value.lstrip()
@@ -138,6 +143,8 @@ def cmd_part(a):
         render.frame(cam, lo, hi, *render.view_angles(view))
         render.render(os.path.join(a.out, view.replace(",", "_") + ".png"), transparent=True)
     print(json.dumps({"warnings": warnings, "out": a.out}))
+    note_result(a, out=a.out, shape=os.path.join(a.out, "shape.json"), warnings=warnings,
+           images=[os.path.join(a.out, view.replace(",", "_") + ".png") for view in parse_views(a.views)])
 
 
 def cmd_attach(a):
@@ -154,12 +161,14 @@ def cmd_attach(a):
     for warning in warnings + changes:
         print("warning:", warning, file=sys.stderr)
     R.save(r, a.out)
+    note_result(a, recipe=a.out, warnings=warnings + changes)
 
 
 def cmd_new(a):
     recipe = R.default_recipe()
     recipe["name"] = a.name
     R.save(R.normalize(recipe)[0], a.out)
+    note_result(a, recipe=a.out)
 
 
 def cmd_search(a):
@@ -178,6 +187,7 @@ def cmd_search(a):
                 result[key] = path
         results.append(result)
     print(json.dumps(results, indent=2))
+    note_result(a, ids=[item["id"] for item in results])
 
 
 def cmd_describe(a):
@@ -198,6 +208,7 @@ def cmd_describe(a):
     text = json.dumps(d, indent=2, sort_keys=True)
     if a.out:
         open(a.out, "w").write(text)
+        note_result(a, out=a.out)
     else:
         print(text)
 
@@ -215,10 +226,12 @@ def cmd_surface(a):
     projected = spine.project(point)
     u, theta = projected["u"], projected["theta"]
     surface = spine.surface(u, theta)
-    print(json.dumps({"u": round(u, 5), "theta": round(theta, 3),
-                      "surface": [round(value, 5) for value in surface["p"]],
-                      "normal": [round(value, 5) for value in surface["n"]],
-                      "distance": round((point - surface["p"]).length, 5)}))
+    found = {"u": round(u, 5), "theta": round(theta, 3),
+             "surface": [round(value, 5) for value in surface["p"]],
+             "normal": [round(value, 5) for value in surface["n"]],
+             "distance": round((point - surface["p"]).length, 5)}
+    print(json.dumps(found))
+    note_result(a, warnings=warnings, **found)
 
 
 def cmd_normalize(a):
@@ -229,6 +242,7 @@ def cmd_normalize(a):
         R.save(r, a.out)
     else:
         print(R.to_json(r))
+    note_result(a, recipe=a.out, warnings=w)
 
 
 def cmd_apply(a):
@@ -239,6 +253,7 @@ def cmd_apply(a):
     for x in w:
         print("warning:", x, file=sys.stderr)
     R.save(r, a.out)
+    note_result(a, recipe=a.out, op_errors=errs, warnings=w)
     return 3 if errs else 0
 
 
@@ -270,6 +285,7 @@ def cmd_review(a):
         ):
             raise ValueError("Review images are missing or empty; regenerate them before accepting")
         R.save({**previous, **review.record(source, True, a.accept), "accept_command": a.argv}, path)
+        note_result(a, review=path, accepted=True)
         return
     framing = R.load(a.framing_from)["framing"] if getattr(a, "framing_from", None) else {}
     pending = {**review.record(source, False, ""), "views": [n for n, _ in views]}
@@ -292,6 +308,8 @@ def cmd_review(a):
         render.render(os.path.join(a.out, name + ".png"))
     provenance.write(a, "review", [path] + [name + ".png" for name, _ in views], pending["recipe_hash"])
     R.save(pending, path)
+    note_result(a, review=path, accepted=False, images=[os.path.join(a.out, name + ".png") for name, _ in views],
+           warnings=res["report"]["warnings"])
 
 
 def require_review(a, recipe=None):
@@ -320,6 +338,7 @@ def cmd_audit(a):
                                        a.min_edge_fraction, a.clip)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     R.save(report, a.out)
+    note_result(a, report=a.out)
 
 
 def cmd_build(a):
@@ -377,6 +396,8 @@ def cmd_build(a):
     provenance.write(a, name, [*report["files"], name + ".report.json", name + ".recipe.json"],
                      review.signature(R.load(a.recipe)))
     print(json.dumps({"files": report["files"], "warnings": report["warnings"], "clips": report.get("clips")}))
+    note_result(a, files=report["files"], warnings=report["warnings"], clips=report.get("clips"),
+                        report=os.path.join(a.out, name + ".report.json"))
 
 
 def _bake_extras(a, res, report):
@@ -481,6 +502,7 @@ def cmd_render(a):
             render.floor(False)
             out.append(render.render(os.path.join(a.out, tag + "_rgba.png"), transparent=True))
     print(json.dumps({"images": out, "warnings": res["report"]["warnings"]}))
+    note_result(a, images=out, warnings=res["report"]["warnings"])
 
 
 def cmd_renderjobs(a):
@@ -506,6 +528,7 @@ def cmd_renderjobs(a):
                 imgs.append(render.render(os.path.join(job["out"], tag + "_rgba.png"), transparent=True))
         results.append({"recipe": job["recipe"], "images": imgs, "report": res["report"]})
     print("RESULT " + json.dumps(results))
+    note_result(a, images=[image for item in results for image in item["images"]])
 
 
 def _video(a, kind):
@@ -577,6 +600,7 @@ def _video(a, kind):
     frames_to_video(frames, a.out, fps)
     shutil.rmtree(frames, ignore_errors=True)
     print(json.dumps({"video": a.out, "frames": n}))
+    note_result(a, video=a.out, frames=n)
 
 
 def cmd_animate(a):
@@ -612,6 +636,7 @@ def cmd_gallery(a):
     sheet.save(a.out)
     shutil.rmtree(tmp, ignore_errors=True)
     print(json.dumps({"sheet": a.out, "tiles": len(tiles)}))
+    note_result(a, sheet=a.out, tiles=len(tiles))
 
 
 def cmd_thumbs(a):
@@ -629,6 +654,7 @@ def cmd_thumbs(a):
             finish.remove(model)
         finish.clear_cache()
     print(json.dumps({"thumbs": a.out}))
+    note_result(a, out=a.out)
 
 
 def library_selection(part_id):
@@ -677,6 +703,7 @@ def cmd_library(a):
             finish.remove(ob)
         finish.clear_cache()
     print(json.dumps({"library": a.out, "parts": len(parts)}))
+    note_result(a, out=a.out, parts=len(parts))
 
 
 def cmd_test(a):
@@ -711,6 +738,11 @@ def cmd_animations(a):
                                       accept_review=a.accept_review,
                                       expectations=R.load(a.expectations) if a.expectations else None)
     print(json.dumps(report, indent=2))
+    if a.animation_command == "list":
+        note_result(a, native_clips=report.get("native_clips"),
+                            ready=[e["id"] for e in report.get("entries", []) if e.get("status") == "ready"])
+    else:
+        note_result(a, export_status=report.get("export_status"), out=a.out)
     if report.get("export_status") == "blocked":
         print("Export held for review. Inspect the animation report, then rerun with --accept-review to export.",
               file=sys.stderr)
@@ -725,6 +757,7 @@ def cmd_character(a):
     with open(os.path.join(a.out, "report.json"), "w") as file:
         json.dump(report, file, indent=2)
     print(json.dumps(report))
+    note_result(a, out=a.out, report=os.path.join(a.out, "report.json"))
 
 
 def _motion_options(s, terrain_clips=False):
@@ -970,5 +1003,19 @@ def main(argv=None):
     if a.cmd in ("workspace", "project"):
         from . import workspace
         return workspace.run(a)
-    code = globals()["cmd_" + a.cmd](a)
-    return code or 0
+    operation = a.cmd + (" " + a.animation_command if a.cmd == "animations" else "")
+    a.result = {}
+    try:
+        code = globals()["cmd_" + a.cmd](a) or 0
+    except Exception as error:
+        _print_result(operation, "error", 1, {"error": str(error), "error_type": type(error).__name__})
+        raise
+    _print_result(operation, "ok" if code == 0 else "failed", code, a.result)
+    return code
+
+
+def _print_result(operation, status, code, fields):
+    """One machine-readable line per command, after any other output."""
+    line = dict(format="globberator.result", version=1, operation=operation, status=status, exit_code=code)
+    line.update(fields)
+    print("GLOBBERATOR_RESULT " + json.dumps(line, sort_keys=True, default=str), flush=True)

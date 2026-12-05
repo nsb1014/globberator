@@ -200,6 +200,7 @@ def run(args):
                                    path=getattr(exc, "path", getattr(exc, "filename", "") or "."),
                                    detail=str(exc))]
         code = 1
+    result.update(status="ok" if code == 0 else "failed", exit_code=code)
     print("GLOBBERATOR_RESULT " + json.dumps(result, sort_keys=True))
     return code
 

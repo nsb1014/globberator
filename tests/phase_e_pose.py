@@ -289,7 +289,7 @@ if __name__ == "__main__":
         if part.attach != "limb" or (selected and part.id not in selected):
             continue
         report = check_family(part, output)
-        (output / f"{part.id}.json").write_text(json.dumps(report, indent=2) + "\n")
+        (output / f"{part.id}.json").write_text(json.dumps(report, indent=2, default=lambda v: v.tolist()) + "\n")
         issue = validate(report)
         print(part.id, issue or "passed", flush=True)
         if issue:

@@ -189,4 +189,4 @@ def check(t=None):
 
 
 if __name__ == "__main__":
-    print(json.dumps(check(), indent=2))
+    print(json.dumps(check(), indent=2, default=lambda v: v.tolist()))  # numpy scalars and arrays

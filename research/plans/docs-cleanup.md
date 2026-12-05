@@ -1,6 +1,6 @@
 # Docs cleanup plan
 
-Status: docs phases 1–7 done in PR #44. The code follow-ups below are next.
+Status: docs phases 1–7 and the code follow-ups are done in PR #44. Open: triage of the review sweep findings and the fresh-agent dry runs under Verify.
 
 Goal: make the repo cheap and unambiguous for agents.
 
@@ -62,19 +62,26 @@ Done:
 
 - `baker.snapshot`, `baker.save_clip` and `baker.action_curves`: a public helper for custom clips. The guides no longer name private baker functions; the examples keep them because they run on a pinned runtime.
 - `pf apply` and `pf attach` accept inline JSON as well as file paths.
-- Every `pf` command ends with one `GLOBBERATOR_RESULT` line (`operation`, `status`, `exit_code`, outputs).
+- Every `pf` command ends with one `GLOBBERATOR_RESULT` line (`operation`, `status`, `exit_code`, outputs). `ai/runner.py` reads it; no command prints the legacy `RESULT` line.
 - `pf project new` creates `work/references/motion/`.
 - `asset_validation.compare_held_out(require_review=False)` gives agent runs a direct `passed` or `failed` status.
 - `pf part --views` shares `pf render`'s view parsing (names or YAW,PITCH).
+- Coded review gate (owner decision: replace the free-text note). `pf review --checks FILE` runs `review_checks` on the final scene and writes `anchors.json`; `--accept` takes no note. Reviews accepted before this have no checks and must be rerun.
+- Answerable warnings (owner decision: warnings are fine if the agent cannot ignore them):
+  - Failures block and cannot be answered: proportions outside 5%, reference points copied from the model's anchors (at least half, and two, within 2 px).
+  - Warnings have stable IDs and block `--accept` until fixed or answered by exact ID with a reason of at least 12 characters: build warnings, tip fits, `detached` (gap over 0.005 × body length), `hidden` (sealed inside a closed surface), `buried` (a mounted part or limb tip under 25% visible) and `duplicate`.
+  - Stale answers, and one reason on more than three answers, block. Tolerance overrides are capped: proportion 0.15, seating 0.02. Past five answers the result asks the agent to check with the user.
+  - Answers are recorded with the review, the build report and the result lines; AGENTS.md rule 5 requires reporting them.
+- Calibration. Neither the library nor the stock rigs are ground truth: they are generated too. `test_review_checks` plants each defect and checks it is caught. `tests/review_sweep.py` runs the checks over every stock rig and library part for triage (`research/review_sweep/`): 117 of 376 flagged in the first run.
+- Example results are not ground truth. On the current runtime the examples lose their local parts, and the seating check flags floating specks near the Beagle's neck.
 
 Dropped:
 
 - Reusing the review scene in `pf build`. A `final` build takes 0.3 to 0.6 s on the test rigs and the swimmer example, so a second build costs almost nothing. Reusing a saved scene would add a stale-scene risk.
 
-- Coded review gate (owner decision: replace the free-text note). `pf review` runs `review_checks`: build warnings, tip fits, seating (every mesh island touches or sits inside the body, within 0.005 × body length) and reference proportions (span ratios within 5%, from `--checks FILE`). `--accept` takes no note and is refused unless every check passed. Allowances and tolerance overrides need a reason. Reviews accepted before this have no checks and must be rerun.
-- Review warnings with answers (owner decision: warnings are fine if the agent cannot ignore them). Failures (proportions, a reference copied from the model's anchors) block. Warnings (build, tip fit, detached, hidden, buried, duplicate) have stable IDs and block `--accept` until fixed or answered by exact ID with a reason in the checks file. Stale answers, and one reason on more than three answers, block. Tolerance overrides are capped. Answers are recorded with the review, the build report and the result lines; AGENTS.md rule 5 requires reporting them.
-- Neither the library nor the stock rigs are ground truth: they are generated too. Checks are tested with planted defects (`test_review_checks`), and `tests/review_sweep.py` runs them over every part for triage (`research/review_sweep/`).
-- Example results are not ground truth. On the current runtime the examples lose their local parts, and the seating check flags 25 floating specks near the Beagle's neck.
+Open:
+
+- Triage the sweep findings in `research/review_sweep/README.md`: defect, setup or misfire.
 
 ## Verify
 

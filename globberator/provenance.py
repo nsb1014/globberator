@@ -43,6 +43,7 @@ def input_hash(work):
 
 
 def archive_runtime(target):
+    target = target.resolve()
     # Include the running launcher, modules and their data, including untracked parts.
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
         pending = Path(tmp.name)
@@ -51,6 +52,8 @@ def archive_runtime(target):
             for name in ("pf.py", "globberator", "library", "animation_library", "framework-revision.txt"):
                 path = ROOT / name
                 for file in path.rglob("*") if path.is_dir() else [path]:
+                    if file in (pending, target):
+                        continue
                     if file.is_file() and "__pycache__" not in file.parts and file.suffix != ".pyc":
                         archive.write(file, file.relative_to(ROOT))
         os.replace(pending, target)

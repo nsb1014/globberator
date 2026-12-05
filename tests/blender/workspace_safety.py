@@ -123,6 +123,12 @@ class WorkspaceSafety(unittest.TestCase):
         args.argv = ["build", "work/recipe.json", "--out", "scratch/export"]
         with patch.object(provenance, "ROOT", private):
             provenance.write(args, "custom", ["custom.glb"], "recipe-digest")
+            nested = module.parent / "old.runtime.zip"
+            nested.write_bytes(b"old archive")
+            provenance.archive_runtime(nested)
+            with ZipFile(nested) as archive:
+                self.assertEqual(set(archive.namelist()),
+                                 {"pf.py", "globberator/custom_sculpt.py", "framework-revision.txt"})
         module.unlink()
         self.save("custom", "--deliverable", "scratch/export/custom.glb")
         snapshot = self.saved / "custom/scratch/export"

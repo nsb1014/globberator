@@ -80,6 +80,17 @@ def parse_path(value):
     return [(float(x), float(z)) for x, z in points]
 
 
+def json_arg(value):
+    """Inline JSON (starting with [ or {) or a path to a JSON file."""
+    text = value.lstrip()
+    if text.startswith(("[", "{")):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Invalid inline JSON: {error}") from error
+    return R.load(value)
+
+
 def parse_views(spec):
     """'front,side', 'front;30,15' or a single '30,15' -> view names or YAW,PITCH strings."""
     if ";" in spec:
@@ -131,7 +142,7 @@ def cmd_part(a):
 
 def cmd_attach(a):
     from .shapes import normalize_shape
-    shape, warnings = normalize_shape(R.load(a.shape))
+    shape, warnings = normalize_shape(json_arg(a.shape))
     op = {"op": "attach_shape", "shape": shape, "on": a.on, "u": a.u, "theta": a.theta,
           "scale": a.scale, "rot": a.rot}
     if a.uid:
@@ -221,7 +232,7 @@ def cmd_normalize(a):
 
 
 def cmd_apply(a):
-    r, errs = ops.apply_all(R.load(a.recipe), json.load(open(a.ops)))
+    r, errs = ops.apply_all(R.load(a.recipe), json_arg(a.ops))
     for e in errs:
         print("op error:", e, file=sys.stderr)
     r, w = R.normalize(r)
@@ -755,7 +766,7 @@ def _recipe_commands(sub):
                        description="Apply operations in order, normalize and save. Op errors go to stderr and "
                                    "exit 3; the remaining ops still apply. `pf describe` lists every op and its fields.")
     s.add_argument("recipe", help="recipe JSON")
-    s.add_argument("ops", help='path to a JSON file holding an array of ops, e.g. [{"op": "set_limb", "uid": "fore", "radii": [0.1, 0.07]}]')
+    s.add_argument("ops", help='JSON array of ops, inline or as a file path, e.g. \'[{"op": "reground"}]\'')
     s.add_argument("--out", required=True, help="recipe JSON to write (may equal the input)")
 
     s = sub.add_parser("surface", help="estimate body attachment coordinates from a recipe-space landmark",
@@ -796,7 +807,7 @@ def _part_commands(sub):
                                    "copy; later edits to the shape file have no effect. Revise the instance with "
                                    "set_part or set_limb on its UID.")
     s.add_argument("recipe", help="recipe JSON")
-    s.add_argument("shape", help='path to a shape JSON file: {"part", "params"} or {"segments", "radii", "tip", "tip_params"}')
+    s.add_argument("shape", help='shape JSON, inline or as a file path: {"part", "params"} or {"segments", "radii", "tip", "tip_params"}')
     s.add_argument("--out", required=True, help="recipe JSON to write (may equal the input)")
     s.add_argument("--on", default="body", help="host: body, a limb UID (for tips), or a muzzle UID (for nose pads)")
     s.add_argument("--u", required=True, type=float, help="position along the spine, 0 = first ring, 1 = last ring")

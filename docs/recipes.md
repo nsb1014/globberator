@@ -44,7 +44,7 @@ pf attach RECIPE DIR2/shape.json --uid NEW_UID --u U --theta THETA --out NEXT.js
 pf library --part PART_ID --out DIR                # a part's default GLB
 ```
 
-`attach` embeds a normalized copy of the shape, so later edits to the file have no effect. To revise a fitted instance, apply `set_limb` or `set_part` to its UID.
+`pf apply` ops and `pf attach` shapes can be given inline (`pf apply RECIPE '[{"op":"reground"}]' --out NEXT.json`) or as file paths. `attach` embeds a normalized copy of the shape, so later edits to the file have no effect. To revise a fitted instance, apply `set_limb` or `set_part` to its UID.
 
 ## Wrist and ankle sockets
 

@@ -32,7 +32,7 @@ Goal: make the repo cheap and unambiguous for agents. Delete this file when the 
    - `docs/checks.md`: asset-checkpoints + "Checking a finished asset" from tests/README, keyed symptom → probe → command.
    - `docs/workspace.md`, `docs/ai-loop.md`, `tests/README.md`: trimmed to commands, layout, status fields, protocol.
    - `research/`: "read when" headers on phase READMEs; an index mapping motion type → fixture command → tolerance; licensing rule aligned with custom-motion.
-5. **Downstream.** `globberator/data/project-AGENTS.md` to ~8 lines. Example READMEs to commands, expected clips, known findings; hashes in a Reproduction section. Beagle reference notes into the note template. Animation library README/CHECKLIST to coverage tables. README tutorial links to AGENTS for the review flow.
+5. **[done] Downstream.** `globberator/data/project-AGENTS.md` to ~8 lines. Example READMEs to commands, expected clips, known findings; hashes in a Reproduction section. Beagle reference notes into the note template. Animation library README/CHECKLIST to coverage tables. README tutorial links to AGENTS for the review flow.
 6. **Drift guards** in `pf test --fast`: relative links and anchors resolve; every documented `pf` subcommand exists; every expectations key in `custom-motion.md` is read by code; every symbol it names imports.
 
 ## Verify

@@ -45,7 +45,7 @@ python3 pf.py attach out/asset/recipe.json out/asset/eye.json --uid eye --u .85 
 python3 pf.py review out/asset/fitted.json --out out/asset/review
 ```
 
-Inspect the images in `out/asset/review` and check the eye placement from the front and side. Once the fit is acceptable, replace the inspection note with your observation and run:
+Inspect the images in `out/asset/review`. Builds require an accepted review of the current recipe ([rules](AGENTS.md#rules)). Once the eye placement looks right from the front and side, record what you checked:
 
 ```sh
 python3 pf.py review out/asset/fitted.json --out out/asset/review --accept "YOUR INSPECTION NOTE"
@@ -56,8 +56,9 @@ Open the GLB from `out/asset/export` in a fresh scene to check the attachment an
 
 ## Documentation
 
-- [Recipes, parts and custom geometry](docs/recipes.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md)
-- [Image-to-creature AI loop](docs/ai-loop.md) · [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Library research](research/README.md)
+- Agents: [AGENTS.md](AGENTS.md) routes every task and links the references.
+- [Recipes and parts](docs/recipes.md) · [Animation](docs/animation.md) · [Custom motion](docs/custom-motion.md) · [Checks](docs/checks.md) · [Workspaces](docs/workspace.md)
+- [Blender editor](docs/editor.md) · [AI loop](docs/ai-loop.md) · [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Library research](research/README.md)
 
 ## License
 

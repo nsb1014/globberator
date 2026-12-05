@@ -14,7 +14,7 @@ Goal: make the repo cheap and unambiguous for agents. Delete this file when the 
 
 1. **[done] Remove non-usage docs.** Delete `docs/asset-review-plan.md` after moving its motion-reference method into `docs/custom-motion.md`. Move `docs/body-connectivity-plan.md` to `research/plans/`. Drop elephant, calibration and Muybridge sections from `asset-checkpoints.md`. Mark `editor.md` human-only and unlink it from agent paths.
 2. **[done] Self-describing CLI.** Add `help=` to every argument in `globberator/cli.py`, with frames, units and defaults.
-3. **Rewrite `AGENTS.md`** (~500 words): invocation rule (`python3 pf.py` if `import bpy` works, else `blender -b …`); hard invariants stated once (review → accept → build, edits stale the review, preserve UIDs, never edit library part files); task router with exact command sequences and objective done-checks; steps by deliverable; reference index with "read when" triggers. No independent reviewer. One evaluation loop, defined once and run at fixed points, each with commands and numeric pass conditions where available:
+3. **[done] Rewrite `AGENTS.md`** (~1,000 words; absorbs the evaluation loop and delivery check): invocation rule (`python3 pf.py` if `import bpy` works, else `blender -b …`); hard invariants stated once (review → accept → build, edits stale the review, preserve UIDs, never edit library part files); task router with exact command sequences and objective done-checks; steps by deliverable; reference index with "read when" triggers. No independent reviewer. One evaluation loop, defined once and run at fixed points, each with commands and numeric pass conditions where available:
 
    | Point | Inspect | Pass when |
    | --- | --- | --- |
@@ -25,7 +25,7 @@ Goal: make the repo cheap and unambiguous for agents. Delete this file when the 
    | Export | reimported GLB | clip names, contact and deformation checks |
 
    Motion references stay core for custom actions: user-supplied → target species footage → anatomical analogue → library sheet.
-4. **Consolidate references.**
+4. **[done] Consolidate references.**
    - `docs/custom-motion.md` (new): source references (order, what to extract, note template, licensing: view and measure anything you may watch, commit only your own measurements); private runtime and loading the reviewed `.blend`; authoring API from the examples (`Animator`, `write_pose`, `baker`, `export`); expectations schema; evaluation with `check_baked` / `pf audit` and **default tolerances** from research phases E/F, loosened only with a recorded reason; worked examples.
    - `docs/recipes.md`: recipes-and-parts trimmed, one Conventions section (frames, `u`/`theta`, UID vs part ID, `bend_deg`).
    - `docs/animation.md`: clip, flag, status and leg-pose tables; solver internals cut to a short section.

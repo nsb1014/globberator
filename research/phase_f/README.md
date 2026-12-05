@@ -1,6 +1,6 @@
 # Phase F motion review
 
-Verification record for shipped motion and export. Read for measured baselines and fixture commands when authoring or debugging motion; limits are summarized in [custom motion](../../docs/custom-motion.md#evaluate).
+Verification record for shipped motion and export. Read for measured baselines and fixture commands when authoring or debugging motion; limits are summarized in [checks](../../docs/checks.md#default-tolerances).
 
 ## Matched biped runs
 

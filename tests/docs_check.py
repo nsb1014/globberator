@@ -2,7 +2,7 @@
 
 - Relative Markdown links and #anchors resolve.
 - Every `pf SUBCOMMAND` named in the agent docs exists in the CLI parser.
-- Every expectations key documented in docs/custom-motion.md is read by the runtime.
+- Every expectations or rig-check key documented in docs/checks.md is read (get, [] or in) by a checking module.
 - Every module attribute the guides name (baker.FPS, export.export, ...) is defined.
 """
 import ast
@@ -60,9 +60,17 @@ def cli_commands():
                     commands.setdefault(arg.value, set())
                 elif node.func.value.id == "animation":
                     commands.setdefault("animations", set()).add(arg.value)
-    for name in ("animate", "turntable"):    # registered in a loop over names
-        commands.setdefault(name, set())
-    commands["test"] = set()
+        # Parsers registered in a loop: for name, ... in (("animate", ...), ("turntable", ...)):
+        if isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple):
+            target = node.target.elts[0] if isinstance(node.target, ast.Tuple) else node.target
+            registers = any(isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "add_parser"
+                            and n.args and isinstance(n.args[0], ast.Name) and n.args[0].id == getattr(target, "id", None)
+                            for n in ast.walk(node))
+            if registers:
+                for item in node.iter.elts:
+                    first = item.elts[0] if isinstance(item, ast.Tuple) else item
+                    if isinstance(first, ast.Constant):
+                        commands.setdefault(first.value, set())
     workspace = (PKG / "workspace.py").read_text(encoding="utf-8")
     for group, actions in re.findall(r'\("(workspace|project)", \(([^)]*)\)\)', workspace):
         commands[group] = set(re.findall(r'"(\w+)"', actions))
@@ -82,8 +90,9 @@ def unknown_commands():
     return problems
 
 
-def _runtime_source():
-    return "\n".join(p.read_text(encoding="utf-8") for p in PKG.rglob("*.py"))
+# Modules that read expectations and rig checks, and keys that are labels only.
+READERS = ("deformation.py", "asset_audit.py", "pose_probes.py", "library_motion.py", "asset_validation.py")
+ANNOTATIONS = {"reason"}
 
 
 def _schema_keys(value, depth=0, parent=""):
@@ -103,15 +112,16 @@ def _schema_keys(value, depth=0, parent=""):
 
 def unread_expectation_keys():
     import json
-    text = (ROOT / "docs/custom-motion.md").read_text(encoding="utf-8")
-    section = text[text.index("## Expectations"):text.index("## Evaluate")]
+    text = (ROOT / "docs/checks.md").read_text(encoding="utf-8")
+    section = text[text.index("## Expectations"):text.index("## Default tolerances")]
     keys = set()
     for block in re.findall(r"```json\n(.*?)```", section, re.S):
         keys |= _schema_keys(json.loads(block))
     for row in re.findall(r"^\| (.+?) \|", section, re.M):
         keys.update(re.findall(r"`(\w+)`", row))
-    source = _runtime_source()
-    return sorted(k for k in keys if f'"{k}"' not in source and f"'{k}'" not in source)
+    source = "\n".join((PKG / name).read_text(encoding="utf-8") for name in READERS)
+    return sorted(k for k in keys - ANNOTATIONS
+                  if not re.search(rf'(get\("{k}"|\["{k}"\]|"{k}" in )', source))
 
 
 def _module_names(module):

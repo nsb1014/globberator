@@ -729,7 +729,7 @@ VIEW_HELP = ("comma-separated views: front, side, threequarter, back, rear_three
 ENGINE_HELP = "workbench (fast, default) or cycles"
 PREVIEW_HELP = "build at preview quality: fast, skips the remesh and smoothing that final builds use"
 REVIEW_HELP = "accepted review.json for this recipe (default: review.json beside the recipe)"
-EXPECT_HELP = "clip expectations JSON keyed by clip name (see docs/custom-motion.md#expectations)"
+EXPECT_HELP = "clip expectations JSON keyed by clip name (see docs/checks.md#expectations)"
 
 
 def _recipe_commands(sub):
@@ -747,7 +747,7 @@ def _recipe_commands(sub):
                        description="Apply operations in order, normalize and save. Op errors go to stderr and "
                                    "exit 3; the remaining ops still apply. `pf describe` lists every op and its fields.")
     s.add_argument("recipe", help="recipe JSON")
-    s.add_argument("ops", help='JSON array of ops, e.g. [{"op": "set_limb", "uid": "fore", "radii": [0.1, 0.07]}]')
+    s.add_argument("ops", help='path to a JSON file holding an array of ops, e.g. [{"op": "set_limb", "uid": "fore", "radii": [0.1, 0.07]}]')
     s.add_argument("--out", required=True, help="recipe JSON to write (may equal the input)")
 
     s = sub.add_parser("surface", help="estimate body attachment coordinates from a recipe-space landmark",
@@ -776,18 +776,20 @@ def _part_commands(sub):
     s = sub.add_parser("part", help="preview a local shape or extract one instance",
                        description="Render one shape in isolation and write its normalized shape.json to --out. "
                                    "With --uid, INPUT is a recipe and the named instance is extracted first.")
-    s.add_argument("input", help="shape JSON, or a recipe JSON with --uid")
+    s.add_argument("input", help="path to a shape JSON file, or a recipe JSON file with --uid")
     s.add_argument("--uid", help="instance UID to extract from the recipe")
     s.add_argument("--out", required=True, help="directory for shape.json and one PNG per view")
     s.add_argument("--size", type=int, default=384, help="image size in pixels (default: %(default)s)")
-    s.add_argument("--views", default="front,side,threequarter", help=VIEW_HELP)
+    s.add_argument("--views", default="front,side,threequarter",
+                   help="comma-separated view names: front, side, threequarter, back, rear_threequarter, top, "
+                        "otherside, threequarter_left (default: %(default)s)")
 
     s = sub.add_parser("attach", help="attach a local shape to a creature",
                        description="Add a shape (part or limb) as a new instance. The recipe embeds a normalized "
                                    "copy; later edits to the shape file have no effect. Revise the instance with "
                                    "set_part or set_limb on its UID.")
     s.add_argument("recipe", help="recipe JSON")
-    s.add_argument("shape", help='shape JSON: {"part", "params"} or {"segments", "radii", "tip", "tip_params"}')
+    s.add_argument("shape", help='path to a shape JSON file: {"part", "params"} or {"segments", "radii", "tip", "tip_params"}')
     s.add_argument("--out", required=True, help="recipe JSON to write (may equal the input)")
     s.add_argument("--on", default="body", help="host: body, a limb UID (for tips), or a muzzle UID (for nose pads)")
     s.add_argument("--u", required=True, type=float, help="position along the spine, 0 = first ring, 1 = last ring")
@@ -821,7 +823,7 @@ def _build_commands(sub):
                    help="clip that must be present and play; repeat for the full delivery list")
     s.add_argument("--expectations", help=EXPECT_HELP)
     s.add_argument("--rig-checks", help="JSON with expected bones, weight jump and controlled section bends "
-                                        "(see docs/custom-motion.md#expectations)")
+                                        "(see docs/checks.md#expectations)")
     s.add_argument("--frame-step", type=float, help="sampling step in frames; 0.5 for a dense final pass")
     s.add_argument("--min-ratio", type=float, default=.35,
                    help="flag edges compressed below this posed/rest length ratio (default: %(default)s)")

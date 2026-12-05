@@ -67,7 +67,7 @@ Keep the baseline clips when adding custom ones.
 
 Work one clip at a time:
 
-1. Write the clip's expectations JSON (below) from its reference note.
+1. Write the clip's expectations JSON from its reference note (see below).
 2. Key the rest pose and both extremes of each new joint. Render them from side and oblique views. Check bend direction, range and attachment before filling in the cycle. Mirror only after one side passes.
 3. Fill in the cycle, then bake and export.
 
@@ -81,89 +81,12 @@ API conventions the examples follow:
 - Give each clip its own NLA track named after the clip: `baker._add_track(arm, CLIP, action)`. Clear the active action afterwards.
 - Export with `export.export({"armature": arm, "skin": skin, "parts": parts}, PATH)`. The format comes from the extension (`.glb`, `.blend`).
 
-## Expectations
+## Expectations and evaluation
 
-Expectations configure the checks for each clip. Pass them to `pf build --expectations`, `pf audit --expectations`, `pf animations bake --expectations`, or `library_motion.check_baked(arm, durations, options)`. Start from `asset_audit.clip_options(rig, durations)`, which sets `ground: 0` on grounded rigs, and add to it.
-
-- Coordinates are world space, in Blender units, with Z up.
-- Frame windows use the evaluated strip's timeline.
-- A bone witness follows the bone's tail. A mesh witness uses the vertex nearest `rest_position`.
-
-```json
-{
-  "feeding": {
-    "ground": 0,
-    "ground_tolerance": 0.002,
-    "loop": false,
-    "witnesses": [
-      {"bone": "trunk_tip", "start": 1, "end": 18, "min_travel": 0.1},
-      {"mesh": "hide", "rest_position": [0.2, -0.4, 0.8], "carrier": "head", "max_drift": 0.005},
-      {"bone": "foot", "start": 4, "end": 12, "max_drift": 0.01}
-    ],
-    "impacts": [{"start": 10, "end": 11, "reason": "food contact"}],
-    "bend_chains": [["trunk_base", "trunk_mid", "trunk_tip"]]
-  },
-  "still_pose": {"static": true, "ground": null}
-}
-```
-
-| Key | Meaning |
-| --- | --- |
-| `ground`, `ground_tolerance` | World Z of the ground plane, or `null` for none. Default tolerance is 0.001 × mesh diagonal. The whole mesh is checked at every sample. |
-| `terrain` | Path to a ground mesh, replacing the plane |
-| `intentional_crossings` | Declared ground crossings |
-| `loop` | Check the loop seam for continuity. Defaults to the action's `ACTION_LOOP` property. |
-| `static` | Clip must not move. Movement is reported as `unexpected_motion`. |
-| `witnesses` | `min_travel` proves a bone or surface moves. `max_drift` proves it stays put, relative to `carrier` if one is given. |
-| `impacts` | Frame windows where an abrupt change is intended. Continuity hits inside them are expected. |
-| `bend_chains` | Record each joint's angle change from rest, in chain order, plus the end joint's path |
-| `stance` | Contact manifest `{frames, legs}`, in the format of the build report's `contact` entry. Measures planted-surface height and drift for a custom gait. |
-| `self_intersections`, `intended_contacts` | Experimental same-shell triangle probe, and the folds it should ignore |
-
-Rig checks (`pf audit RIG.blend --rig-checks RIG.json`) list the bones expected to deform, a threshold for weight jumps between neighbors, and diagnostic bends. Section origins, normals and directions are world space. The bend axis is in the bone's local frame.
-
-```json
-{
-  "expected_bones": ["trunk_mid", "trunk_tip"],
-  "weight_jump": 0.6,
-  "bends": [{
-    "bone": "trunk_mid", "axis": [1, 0, 0], "degrees": 25,
-    "sections": {"mid": {"origin": [0, -0.6, 0.7], "normal": [0, 1, 0], "direction": [1, 0, 0]}}
-  }]
-}
-```
-
-## Evaluate
-
-Run after every bake. Run again after any change to the rig, weights or motion.
-
-```sh
-pf audit DIR/CREATURE.glb --expect-clip CLIP --expectations clips.json --frame-step .5 --out audit.json
-```
-
-Repeat `--expect-clip` once for each delivered clip. Inside a bake script, `library_motion.check_baked(arm, durations, options)` runs the same checks before export.
-
-Default tolerances come from the shipped animator's verification ([phase F](../research/phase_f/README.md), [phase E](../research/phase_e/README.md)). Loosen one only when the reference shows the motion needs it, and record the reason in the action's note. *L* is the fitted leg length.
-
-| Check | Default |
-| --- | --- |
-| Planted surface drift (registered contact point, travel-corrected world space) | ≤ 0.025 *L* |
-| Planted surface height above ground | ≤ 0.025 *L* |
-| Swing clearance for each foot | ≥ 0.025 *L* |
-| Foot splay out or in beyond rest offset | ≤ 0.25 *L* |
-| Foot distance to midline; left-right foot gap | ≥ 0.5 × rest |
-| Sideways sway of knee, hock or foot (straight gaits) | ≤ 0.12 *L* |
-| Skinned leg outline vs rest outline | ≤ 0.03 *L* |
-| Edge strain (posed/rest length) | 0.35 to 2 |
-| Ground penetration | ≤ 0.001 × mesh diagonal |
-| Joint bend | Within the part's `bend_deg` or the limb's `bend_limits`, in the reference's direction |
-| Socket tip forward and sole directions | Within 10° of target |
-| Limb or wing vs torso intersection | None outside the seated root, at any sample |
-| Rigid attachment drift relative to carrier | ≤ 0.005 × body length |
-| Continuity | No hits outside declared `impacts` |
-| Reimported vs source surface at matched times | ≤ 0.01 mm |
-
-Then open the exact GLB in a clean scene. Confirm the clip names match the expected list, and watch each clip at normal speed against its reference: phase order, contact order, joint direction, and the loop seam or end pose.
+1. Before authoring, write the clip's expectations JSON ([format](checks.md#expectations)) from its reference note. Use `witnesses` for what must move or stay put, `bend_chains` for the joints the reference shows bending, `impacts` for intended abrupt changes and `loop` or `static` as appropriate.
+2. After every bake, and again after any change to the rig, weights or motion, run `pf audit DIR/CREATURE.glb --expect-clip CLIP --expectations clips.json --frame-step .5 --out audit.json`. Inside a bake script, `library_motion.check_baked(arm, durations, options)` runs the same checks before export.
+3. Compare the results with the [default tolerances](checks.md#default-tolerances). Loosen a tolerance only when the reference shows the motion needs it, and record the reason in the action's note.
+4. Watch each clip at normal speed against its note: phase order, contact order, joint direction, loop seam or end pose.
 
 ## Worked examples
 

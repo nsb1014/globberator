@@ -11,7 +11,7 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 
 ## Rules
 
-1. `build`, `animate`, `turntable` and `animations bake` need an accepted review of the current recipe. Get one with `pf review RECIPE --out REVIEW_DIR`, inspect the images, then run `pf review RECIPE --out REVIEW_DIR --accept "WHAT YOU INSPECTED"`.
+1. Animated `build` (without `--no-anim`), `animate`, `turntable` and `animations bake` need an accepted review of the current recipe. Get one with `pf review RECIPE --out REVIEW_DIR`, inspect the images, then run `pf review RECIPE --out REVIEW_DIR --accept "WHAT YOU INSPECTED"`.
 2. Any recipe edit makes the review stale. In a workspace, so does any change under `work/src/`. Rerender, re-inspect and re-accept.
 3. Revise a fitted instance with `set_part` or `set_limb` on its existing UID, so its children stay attached. `attach` embeds a copy; editing the shape file afterwards changes nothing.
 4. Never edit library part files. Fit through recipe controls and `bend_limits`.
@@ -31,7 +31,7 @@ For an animated creature, write the expected clip list first: idle, characterist
 
 ## Evaluation loop
 
-Run each check when you reach its point, and again whenever the build changes after it has passed. Measure 3 to 5 spans that define the target's proportions, using identifiable endpoints, as ratios to a stable dimension in the same view. Mark hidden dimensions as estimates.
+Run each check when you reach its point, and again whenever the build changes after it has passed. Measure 3 to 5 spans that define the target's proportions, using identifiable endpoints, as ratios to a stable dimension in the same view. Measure pixel spans in the reference image and in a render from the same view; render at the same angle so the ratios compare. Mark hidden dimensions as estimates.
 
 | Point | Command | Pass when |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ If a bake holds the export for review, inspect each finding before rerunning wit
 ## Delivery check
 
 1. Open the exact output files in a clean Blender session. Confirm the requested parts, attachments and clay material are present. Compare the imported clip names with the expected list.
-2. Run `pf audit CREATURE.glb --expect-clip CLIP … --frame-step .5 --out audit.json`. Every clip must report `playback: moving` (or `static bound` if it is meant to be static) and pass the [default tolerances](docs/custom-motion.md#evaluate).
+2. Run `pf audit CREATURE.glb --expect-clip CLIP … --frame-step .5 --out audit.json`. Every clip must report `playback: moving` (or `static bound` if it is meant to be static) and meet the [default tolerances](docs/checks.md#default-tolerances).
 3. Compare rest and extreme poses at the same scale from side and oblique views: silhouette, proportions, joint thickness, both sides of joins. Look for gaps, pinching and detached details.
 4. Watch every clip at normal speed: contact order, bend direction, body height, loop seam or end pose, root travel.
 5. Report each failure by file, clip, frame and view. Fix it, then rerun the affected checks. Report anything unresolved with the deliverables.

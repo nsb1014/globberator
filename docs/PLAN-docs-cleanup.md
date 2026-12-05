@@ -26,14 +26,41 @@ Goal: make the repo cheap and unambiguous for agents. Status: phases 1–6 done;
 
    Motion references stay core for custom actions: user-supplied → target species footage → anatomical analogue → library sheet.
 4. **[done] Consolidate references.**
-   - `docs/custom-motion.md` (new): source references (order, what to extract, note template, licensing: view and measure anything you may watch, commit only your own measurements); private runtime and loading the reviewed `.blend`; authoring API from the examples (`Animator`, `write_pose`, `baker`, `export`); expectations schema; evaluation with `check_baked` / `pf audit` and **default tolerances** from research phases E/F, loosened only with a recorded reason; worked examples.
+   - `docs/custom-motion.md` (new): source references (order, what to extract, note template, licensing: view and measure anything you may watch, commit only your own measurements); private runtime and loading the reviewed `.blend`; authoring API from the examples (`Animator`, `write_pose`, `baker`, `export`); expectations and evaluation steps; worked examples. The expectations schema and **default tolerances** (from research phases E/F, loosened only with a recorded reason) live in `docs/checks.md`, because they apply to every delivered clip.
    - `docs/recipes.md`: recipes-and-parts trimmed, one Conventions section (frames, `u`/`theta`, UID vs part ID, `bend_deg`).
    - `docs/animation.md`: clip, flag, status and leg-pose tables; solver internals cut to a short section.
    - `docs/checks.md`: asset-checkpoints + "Checking a finished asset" from tests/README, keyed symptom → probe → command.
    - `docs/workspace.md`, `docs/ai-loop.md`, `tests/README.md`: trimmed to commands, layout, status fields, protocol.
    - `research/`: "read when" headers on phase READMEs; an index mapping motion type → fixture command → tolerance; licensing rule aligned with custom-motion.
 5. **[done] Downstream.** `globberator/data/project-AGENTS.md` to ~8 lines. Example READMEs to commands, expected clips, known findings; hashes in a Reproduction section. Beagle reference notes into the note template. Animation library README/CHECKLIST to coverage tables. README tutorial links to AGENTS for the review flow.
-6. **[done] Drift guards** in `pf test --fast`: relative links and anchors resolve; every documented `pf` subcommand exists; every expectations key in `custom-motion.md` is read by code; every symbol it names imports.
+6. **[done] Drift guards** in `pf test --fast`: relative links and anchors resolve; every documented `pf` subcommand exists; every expectations key in `checks.md` is read by a checking module; every module attribute the guides name is defined.
+
+7. **[done] PR #44 review response.**
+   Fixed:
+   - `apply`, `attach` and `part` help now say they take file paths.
+   - `part --views` help lists view names only, since `cmd_part` doesn't parse YAW,PITCH.
+   - Expectations and tolerances moved into `checks.md`. Leg-pose limits now live only in `animation.md`.
+   - Tolerances now state the looser automatic flags (0.05 *L* contact). The reimport limit is aligned to `posture_exports.py` (< 0.05 mm).
+   - Rule 1 is scoped to animated builds.
+   - Says how to measure the 5% ratios.
+   - `compare_held_out`'s pending independent-review status is explained.
+   - `docs_check.py` now finds loop-registered commands and requires expectations keys to be read, not merely mentioned.
+
+   Declined, because they conflict with decisions made for this plan:
+   - Cutting reference sourcing and the per-action note: motion references are core.
+   - Removing the review gate: parts and the whole must be evaluated throughout.
+   - Removing the research "read when" headers: research is a guide for custom motion.
+   - Reordering the README: it is human-facing.
+   - Removing workspace handoff docs: workspaces are a supported feature.
+   - Restoring CI: the reviewer withdrew this request.
+
+## Follow-ups (code, not docs)
+
+- A public helper for custom clips (record poses or take an action, set loop, length and root travel, add the track), so the guides stop naming `baker._snapshot`, `_keyframe`, `_action_curves` and `_add_track`.
+- Accept inline JSON as well as file paths for `pf apply` and `pf attach`.
+- One structured stdout result for every `pf` command, replacing the mix of raw JSON, `RESULT` and `GLOBBERATOR_RESULT` lines.
+- Avoid the second `final` build between `pf review` and `pf build`. Decide whether agent builds need the free-text `--accept` or a machine-checked gate.
+- Create `work/references/motion/` in `pf project new`.
 
 ## Verify
 

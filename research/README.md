@@ -92,7 +92,7 @@ The project holds no media licenses.
 
 ## Motion verification index
 
-These fixtures check the shipped animator. Their limits are the defaults in [custom motion](../docs/custom-motion.md#evaluate). Run each one with `blender -b -t 2 --python-exit-code 1 -P SCRIPT -- ARGS` from the checkout root.
+These fixtures check the shipped animator. Their limits are the defaults in [checks](../docs/checks.md#default-tolerances). Run each one with `blender -b -t 2 --python-exit-code 1 -P SCRIPT -- ARGS` from the checkout root.
 
 | Motion | Fixture | Checks | Record |
 | --- | --- | --- | --- |

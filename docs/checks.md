@@ -1,6 +1,6 @@
 # Checks
 
-Read when choosing a probe for an asset, or when a check fails. Expectations and rig-check JSON are documented in [custom motion](custom-motion.md#expectations). Default tolerances are in [custom motion](custom-motion.md#evaluate).
+Read when choosing a probe for an asset, writing expectations, judging a result against the default tolerances, or diagnosing a failed check.
 
 Keep each report with the build: `scratch/` in a workspace, otherwise the build directory. Use the same clay, lighting and camera bounds (`pf review --framing-from PREVIOUS/review.json`) when comparing revisions.
 
@@ -8,7 +8,7 @@ Keep each report with the build: `scratch/` in a workspace, otherwise the build 
 
 | Question | Probe | Inspect |
 | --- | --- | --- |
-| Does the static shape match the reference? | `pf review RECIPE --reference-view YAW,PITCH --out DIR`. Add `--rear-join` for rear attachments. For registered masks or landmarks, use `asset_validation.compare_held_out`. For cross-sections, use `asset_validation.measure_evaluated_sections`. | Span ratios, silhouette, ridges, gaps and spacing, by feature and view |
+| Does the static shape match the reference? | `pf review RECIPE --reference-view YAW,PITCH --out DIR`. Add `--rear-join` for rear attachments. For registered masks or landmarks, read `silhouette_iou` and the landmark errors from `asset_validation.compare_held_out`. Its overall `status` stays `pending` without an independent review record, which is a research gate, not part of the agent workflow. For cross-sections, use `asset_validation.measure_evaluated_sections`. | Span ratios, silhouette, ridges, gaps and spacing, by feature and view |
 | Does a tip fit its socket? | `tip_fits` in the build report (socket-frame width, height and length; contact extent covers the lowest 0.2% of limb length). Set targets on the limb: `"tip_fit_ranges": {"length/limb length": [0.12, 0.19]}`. | Installed dimensions, automatic scale, out-of-range warnings. Metrics that need landmarks appear under `unmeasured`. |
 | Are the weights sound? | `bind` in the build report. `pf audit RIG.blend --rig-checks RIG.json --out bind.json` for expected bones and controlled bends. | Unweighted vertices, missing chain influences, abrupt weight jumps, disconnected regions sharing a dominant bone. A rigid seam can explain a jump. |
 | Does the skin hold together in motion? | `pf audit` strain episodes. For a GLB with a custom factor: `blender -b --python-exit-code 1 -P tests/blender/output_surface.py -- CREATURE.glb --clip walk --mesh Body --max-factor 2` | Worst frame and edge. At joins between separate pieces, check paired landmarks or overlap depth through the bend, from both sides. |
@@ -20,6 +20,80 @@ Keep each report with the build: `scratch/` in a workspace, otherwise the build 
 Builds and library bakes already run the shared checks, and reimport the GLB in a fresh process to verify clip names and playback. Run `pf audit` yourself for a custom clip, a dense final pass, or after any manual export.
 
 To adapt a fixture script, copy it into the build directory. Replace its mesh, bone and clip names, contact schedule and root-motion convention. Write down the expected range before measuring. Keep the worst frame so a reviewer can reproduce the result.
+
+## Expectations
+
+Expectations configure the per-clip checks for any build, bake or audit. Pass them to `pf build --expectations`, `pf audit --expectations`, `pf animations bake --expectations`, or `library_motion.check_baked(arm, durations, options)`. Start from `asset_audit.clip_options(rig, durations)`, which sets `ground: 0` on grounded rigs, and add to it.
+
+- Coordinates are world space, in Blender units, with Z up.
+- Frame windows use the evaluated strip's timeline.
+- A bone witness follows the bone's tail. A mesh witness uses the vertex nearest `rest_position`.
+
+```json
+{
+  "feeding": {
+    "ground": 0,
+    "ground_tolerance": 0.002,
+    "loop": false,
+    "witnesses": [
+      {"bone": "trunk_tip", "start": 1, "end": 18, "min_travel": 0.1},
+      {"mesh": "hide", "rest_position": [0.2, -0.4, 0.8], "carrier": "head", "max_drift": 0.005},
+      {"bone": "foot", "start": 4, "end": 12, "max_drift": 0.01}
+    ],
+    "impacts": [{"start": 10, "end": 11, "reason": "food contact"}],
+    "bend_chains": [["trunk_base", "trunk_mid", "trunk_tip"]]
+  },
+  "still_pose": {"static": true, "ground": null}
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `ground`, `ground_tolerance` | World Z of the ground plane, or `null` for none. Default tolerance is 0.001 × mesh diagonal. The whole mesh is checked at every sample. |
+| `terrain` | Path to a ground mesh, replacing the plane |
+| `intentional_crossings` | Declared ground crossings |
+| `loop` | Check the loop seam for continuity. Defaults to the action's `ACTION_LOOP` property. |
+| `static` | Clip must not move. Movement is reported as `unexpected_motion`. |
+| `witnesses` | `min_travel` proves a bone or surface moves. `max_drift` proves it stays put, relative to `carrier` if one is given. |
+| `impacts` | Frame windows where an abrupt change is intended. Continuity hits inside them are expected. |
+| `bend_chains` | Record each joint's angle change from rest, in chain order, plus the end joint's path |
+| `stance` | Contact manifest `{frames, legs}`, in the format of the build report's `contact` entry. Measures planted-surface height and drift for a custom gait. |
+| `self_intersections`, `intended_contacts` | Experimental same-shell triangle probe, and the folds it should ignore |
+
+Rig checks (`pf audit RIG.blend --rig-checks RIG.json`) list the bones expected to deform, a threshold for weight jumps between neighbors, and diagnostic bends. Section origins, normals and directions are world space. The bend axis is in the bone's local frame.
+
+```json
+{
+  "expected_bones": ["trunk_mid", "trunk_tip"],
+  "weight_jump": 0.6,
+  "bends": [{
+    "bone": "trunk_mid", "axis": [1, 0, 0], "degrees": 25,
+    "sections": {"mid": {"origin": [0, -0.6, 0.7], "normal": [0, 1, 0], "direction": [1, 0, 0]}}
+  }]
+}
+```
+
+## Default tolerances
+
+These defaults come from the fixtures that verify the shipped animator ([research index](../research/README.md#motion-verification-index)). They apply to every delivered clip. Loosen one only when the reference shows the motion needs it, and record the reason. *L* is the fitted leg length.
+
+Some checks have a looser automatic flag. A clip under that flag reports `pass` even when it misses the default here, so compare the measured numbers, not just the status.
+
+| Check | Default | Automatic flag |
+| --- | --- | --- |
+| Planted surface drift (registered contact point, travel-corrected world space) | ≤ 0.025 *L* | `review` above 0.05 *L* (`contacts`, `export_contact.py`) |
+| Planted surface height above ground | ≤ 0.025 *L* | above 0.05 *L* |
+| Swing clearance for each foot | ≥ 0.025 *L* | `export_contact.py` fails at ≤ 0.025 *L* |
+| Leg pose figures | Within the [leg pose limits](animation.md#leg-pose-limits) | `leg pose:` build warning |
+| Skinned leg outline vs rest outline | ≤ 0.03 *L* | test suite |
+| Edge strain (posed/rest length) | 0.35 to 2 | `pf audit` defaults |
+| Ground penetration | ≤ 0.001 × mesh diagonal | `pf audit` default |
+| Joint bend | Within the part's `bend_deg` or the limb's `bend_limits`, in the reference's direction | — |
+| Socket tip forward and sole directions | Within 10° of target | phase E fit fixture |
+| Limb or wing vs torso intersection | None outside the seated root, at any sample | — |
+| Rigid attachment drift relative to carrier | ≤ 0.005 × body length | `max_drift` witness, if declared |
+| Continuity | No hits outside declared `impacts` | `pf audit` |
+| Reimported vs source surface at matched times | < 0.05 mm | `posture_exports.py` |
 
 ## Playback
 

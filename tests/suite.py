@@ -1339,60 +1339,116 @@ def test_library_motion(t):
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")
 
 def test_review_checks(t):
-    """pf review runs coded checks; --accept is refused unless they pass."""
+    """Planted defects: each check catches its flaw, answers clear warnings, gaming is blocked."""
     import tempfile
-    from globberator import cli, review, review_checks
-    with tempfile.TemporaryDirectory() as tmp:
-        spec_path = os.path.join(tmp, "bad.json")
-        R.save({"allow": [{"warning": "limb"}]}, spec_path)
+    from globberator import cli, review, review_checks as rc
+
+    def refused(label, call):
         try:
-            review_checks.load_spec(spec_path)
+            call()
         except ValueError:
-            t.check(True, "an allowance without a reason is rejected")
+            t.check(True, label)
         else:
-            t.check(False, "an allowance without a reason is rejected")
-        report = {"warnings": ["limb fore cannot reach the ground (short by 0.10)"],
-                  "tip_fits": {"fore": {"warnings": ["width/length 3 outside [0.5, 2]"]}}}
-        found = review_checks.warning_checks(report, {})
-        t.check(found["warnings"]["status"] == "failed" and found["tip_fits"]["status"] == "failed",
-                "build and tip-fit warnings fail by default")
-        allowed = review_checks.warning_checks(report, {"allow": [{"warning": "cannot reach", "reason": "wading"},
-                                                                  {"warning": "fore: width", "reason": "paddle"}]})
-        t.check(all(c["status"] == "passed" for c in allowed.values()), "allowed warnings pass with a reason")
+            t.check(False, label)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        spec_path = os.path.join(tmp, "spec.json")
+
+        def spec(data):
+            R.save(data, spec_path)
+            return lambda: rc.load_spec(spec_path)
+        refused("an answer with a short reason is rejected", spec({"answers": [{"id": "x", "reason": "ok"}]}))
+        refused("the old allow key is rejected", spec({"allow": [{"warning": "x", "reason": "long enough reason"}]}))
+        refused("a tolerance above its cap is rejected",
+                spec({"tolerances": {"proportion": {"value": .3, "reason": "the photo is distorted"}}}))
+
+        found = rc.warning_findings({"warnings": ["limb fore cannot reach the ground (short by 0.10)"],
+                                     "tip_fits": {"fore": {"warnings": ["width/length 3 outside [0.5, 2]"]}}})
+        same = rc.warning_findings({"warnings": ["limb fore cannot reach the ground (short by 0.12)"]})
+        t.check([f["id"] for f in found] == ["warning:limb-fore-cannot-reach-the-ground-short-by",
+                                             "tip_fit:fore:width-length"] and same[0]["id"] == found[0]["id"],
+                f"warning IDs are stable across small numeric changes: {[f['id'] for f in found]}")
+
+        def summary(findings, answers=()):
+            return rc.summarize({"x": {"failures": [], "findings": [dict(f) for f in findings]}},
+                                {"answers": list(answers)})
+        t.check(summary(found)["status"] == "failed" and len(summary(found)["open"]) == 2,
+                "unanswered warnings block acceptance")
+        answers = [{"id": f["id"], "reason": f"wading pose, checked {i}"} for i, f in enumerate(found)]
+        done = summary(found, answers)
+        t.check(done["status"] == "passed" and len(done["answered"]) == 2, "answered warnings pass and are listed")
+        t.check(summary(found[:1], answers)["status"] == "failed", "a stale answer blocks acceptance")
+        many = [{"id": f"w:{i}", "message": "m"} for i in range(4)]
+        t.check(summary(many, [{"id": f"w:{i}", "reason": "fine as authored here"} for i in range(4)])["status"]
+                == "failed", "one reason pasted on four answers blocks acceptance")
 
         reset()
         res = builder.build(test_rigs.quadruped(), "final")
-        seated = review_checks.seating(cli.objs(res), res["report"]["length"], {})
+        seat, islands = rc.seating(cli.objs(res), res["report"]["length"], {})
+        clean = rc.buried(islands, res["parts"])
+        t.check(not seat["findings"] and not clean["findings"], f"stock quadruped is seated: {seat['findings']}")
         bpy.ops.mesh.primitive_cube_add(size=.05, location=(0, 0, 5))
-        loose = review_checks.seating([*cli.objs(res), bpy.context.active_object], res["report"]["length"], {})
-        t.check(seated["status"] == "passed" and loose["status"] == "failed",
-                f"seating passes a stock rig and fails a floating piece: {seated['failures']} {loose['status']}")
+        seat, _ = rc.seating([*cli.objs(res), bpy.context.active_object], res["report"]["length"], {})
+        t.check([f["id"].split(":")[0] for f in seat["findings"]] == ["detached"], "a floating piece is detached")
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=.02, location=tuple(res["armature"].matrix_world @
+                                                                         res["armature"].pose.bones["spine_4"].head))
+        seat, _ = rc.seating([*cli.objs(res), bpy.context.active_object], res["report"]["length"], {})
+        t.check(any(f["id"].startswith("hidden:") for f in seat["findings"]), "a piece sealed inside is hidden")
+
+        sunk, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "set_part", "uid": "horns", "offset": -.2}])
+        reset()
+        res = builder.build(sunk, "final")
+        _, islands = rc.seating(cli.objs(res), res["report"]["length"], {})
+        t.check({f["id"] for f in rc.buried(islands, res["parts"])["findings"]} == {"buried:P_horns",
+                                                                                   "buried:P_horns_m"},
+                "horns sunk into the body are buried")
+        twice, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "add_part", "uid": "horns2", "part": "horn_sweep",
+                                                          "u": .93, "theta": 65}])
+        t.check([f["id"] for f in rc.duplicates(R.normalize(twice)[0])["findings"]] == ["duplicate:horns+horns2"],
+                "a repeated attach is a duplicate")
 
         recipe_path = os.path.join(tmp, "quad.json")
         R.save(test_rigs.quadruped(), recipe_path)
         out = os.path.join(tmp, "review")
-        t.check(cli.main(["review", recipe_path, "--out", out]) == 0, "review without a reference passes its checks")
+        t.check(cli.main(["review", recipe_path, "--out", out]) == 0, "stock review passes its checks")
         t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 0, "a passing review is accepted")
         review.require(R.load(recipe_path), R.load(os.path.join(out, "review.json")))
 
         anchors = R.load(os.path.join(out, "anchors.json"))["side"]
         bones = sorted(k for k in anchors if k.startswith("spine"))
         names = {"rear": bones[0], "front": bones[-1], "foot": "silhouette.bottom", "top": "silhouette.top"}
-        reference = {"view": "side", "anchors": names, "points": {n: anchors[a] for n, a in names.items()},
+        copied = {n: anchors[a] for n, a in names.items()}
+        reference = {"view": "side", "anchors": names, "points": copied, "base": "body",
                      "spans": [{"name": "body", "from": "rear", "to": "front"},
-                               {"name": "height", "from": "top", "to": "foot", "axis": "y"}], "base": "body"}
+                               {"name": "height", "from": "top", "to": "foot", "axis": "y"}]}
         checks = os.path.join(tmp, "checks.json")
         R.save({"reference": reference}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 4,
+                "reference points copied from the model's anchors block the review")
+        # Measured points: offsets of a few pixels, ratios still within 5%.
+        reference["points"] = {n: [x + 4 * (i % 2) - 2, y + 3] for i, (n, (x, y)) in enumerate(copied.items())}
+        R.save({"reference": reference}, checks)
         t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 0,
-                "matching reference proportions pass")
-        ratios = R.load(os.path.join(out, "review.json"))["checks"]["proportions"]["ratios"]
-        t.check(ratios["height"]["error"] < .05, f"own anchors measure their own ratios: {ratios}")
+                "measured reference proportions within 5% pass")
         reference["points"]["top"] = [reference["points"]["top"][0], reference["points"]["top"][1] - 60]
         R.save({"reference": reference}, checks)
         t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 4,
                 "a proportion outside 5% fails the review")
         t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks, "--accept"]) == 1,
                 "a failing review cannot be accepted")
+
+        R.save(twice, recipe_path)
+        t.check(cli.main(["review", recipe_path, "--out", out]) == 4, "an open warning fails the review")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 1, "an open warning blocks --accept")
+        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"},
+                            {"id": "buried:P_horns", "reason": "inner pair, covered by the outer pair"},
+                            {"id": "buried:P_horns2", "reason": "outer pair overlaps the inner pair"}]}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 0
+                and cli.main(["review", recipe_path, "--out", out, "--checks", checks, "--accept"]) == 0,
+                "an answered warning can be accepted")
+        record = R.load(os.path.join(out, "review.json"))
+        t.check({i["id"]: i["reason"] for i in record["checks"]["summary"]["answered"]}.get("duplicate:horns+horns2")
+                == "second horn pair, stacked by design", "the answer is recorded with the review")
 
 
 def test_save_clip(t):

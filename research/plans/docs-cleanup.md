@@ -72,6 +72,8 @@ Dropped:
 - Reusing the review scene in `pf build`. A `final` build takes 0.3 to 0.6 s on the test rigs and the swimmer example, so a second build costs almost nothing. Reusing a saved scene would add a stale-scene risk.
 
 - Coded review gate (owner decision: replace the free-text note). `pf review` runs `review_checks`: build warnings, tip fits, seating (every mesh island touches or sits inside the body, within 0.005 × body length) and reference proportions (span ratios within 5%, from `--checks FILE`). `--accept` takes no note and is refused unless every check passed. Allowances and tolerance overrides need a reason. Reviews accepted before this have no checks and must be rerun.
+- Review warnings with answers (owner decision: warnings are fine if the agent cannot ignore them). Failures (proportions, a reference copied from the model's anchors) block. Warnings (build, tip fit, detached, hidden, buried, duplicate) have stable IDs and block `--accept` until fixed or answered by exact ID with a reason in the checks file. Stale answers, and one reason on more than three answers, block. Tolerance overrides are capped. Answers are recorded with the review, the build report and the result lines; AGENTS.md rule 5 requires reporting them.
+- Neither the library nor the stock rigs are ground truth: they are generated too. Checks are tested with planted defects (`test_review_checks`), and `tests/review_sweep.py` runs them over every part for triage (`research/review_sweep/`).
 - Example results are not ground truth. On the current runtime the examples lose their local parts, and the seating check flags 25 floating specks near the Beagle's neck.
 
 ## Verify

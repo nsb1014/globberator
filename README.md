@@ -45,7 +45,7 @@ python3 pf.py attach out/asset/recipe.json out/asset/eye.json --uid eye --u .85 
 python3 pf.py review out/asset/fitted.json --out out/asset/review
 ```
 
-`pf review` renders views into `out/asset/review` and runs coded checks: build warnings, tip fits, seating, and proportions when a reference is given ([review checks](docs/checks.md#review-checks)). Animated builds require an accepted review of the current recipe ([rules](AGENTS.md#rules)). Look at the images, then accept; acceptance is refused unless every check passed:
+`pf review` renders views into `out/asset/review` and runs coded checks: build warnings, tip fits, seating, buried, hidden and duplicate parts, and proportions when a reference is given ([review checks](docs/checks.md#review-checks)). Animated builds require an accepted review of the current recipe ([rules](AGENTS.md#rules)). Look at the images, fix or answer each warning, then accept. Acceptance is refused while any failure or warning is open:
 
 ```sh
 python3 pf.py review out/asset/fitted.json --out out/asset/review --accept

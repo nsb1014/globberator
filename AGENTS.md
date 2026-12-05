@@ -12,11 +12,11 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 
 ## Rules
 
-1. Animated `build` (without `--no-anim`), `animate`, `turntable` and `animations bake` need an accepted review of the current recipe. Run `pf review RECIPE --checks CHECKS.json --out REVIEW_DIR`, which renders views and runs the [review checks](docs/checks.md#review-checks). Inspect the images, fix every failure, then run the same command with `--accept`. Acceptance is refused unless every check passed.
+1. Animated `build` (without `--no-anim`), `animate`, `turntable` and `animations bake` need an accepted review of the current recipe. Run `pf review RECIPE --checks CHECKS.json --out REVIEW_DIR`, which renders views and runs the [review checks](docs/checks.md#review-checks). Inspect the images. Fix every failure. Fix each warning or answer it by ID with a specific reason in the checks file. Then run the same command with `--accept`, which is refused while anything is open.
 2. Any recipe edit makes the review stale. In a workspace, so does any change under `work/src/`, and so does a changed checks file. Rerun the review and accept again.
 3. Revise a fitted instance with `set_part` or `set_limb` on its existing UID, so its children stay attached. `attach` embeds a copy; editing the shape file afterwards changes nothing.
 4. Never edit library part files. Fit through recipe controls and `bend_limits`.
-5. Flag a missing reference, unmeasured proportions or inferred anatomy to the user.
+5. Flag a missing reference, unmeasured proportions, inferred anatomy and every answered review warning (ID and reason) to the user.
 
 ## Tasks
 
@@ -39,7 +39,7 @@ Run each check when you reach its point, and again whenever the build changes af
 | Blockout | `pf apply RECIPE OPS.json --out NEXT.json`, then `pf render NEXT.json --views REF_VIEW,COMPLEMENTARY --out DIR` | Ratios within 5% of the reference; silhouette matches in the reference view; spacing and orientation correct in the other |
 | Each part fit | `pf search TERM` → `pf describe --part ID` → `pf surface RECIPE X Y Z` → `pf attach … --out NEXT.json` (`--on LIMB_UID` for tips). Inspect with `pf part`, then `pf render` mounted. | Seated with no gap or unintended overlap, scale matches the reference, no normalization warnings left unexplained |
 | Each new joint | Pose rest and both extremes, render side and oblique | Bends the way the reference does, stays within range, the surface stays attached to its parent. Mirror only after this passes. |
-| Whole asset | `pf review RECIPE --checks CHECKS.json --out REVIEW_DIR` (add `--rear-join` for rear attachments). The checks file holds the reference view, points and spans. | Every coded check passes (`checks: passed` in the result line). Joins look continuous or separated as intended from both sides. Then `--accept`. |
+| Whole asset | `pf review RECIPE --checks CHECKS.json --out REVIEW_DIR` (add `--rear-join` for rear attachments). The checks file holds the reference view, points and spans. | `checks: passed` in the result line: no failures, every warning fixed or answered. Joins look continuous or separated as intended from both sides. Then `--accept`. |
 | Export | See the delivery check | All of the delivery check passes |
 
 Choose probes for each question from [checks](docs/checks.md).

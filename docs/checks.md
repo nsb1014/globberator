@@ -23,14 +23,31 @@ To adapt a fixture script, copy it into the build directory. Replace its mesh, b
 
 ## Review checks
 
-`pf review` builds the `final` scene, runs these checks, renders the views and writes `review.json`, `anchors.json` and the PNGs. It exits 4 when a check fails, and its result line carries `checks`, `failures` and `unmeasured`. `pf review … --accept` is refused unless every check passed and the recipe, `work/src/` and the checks file are unchanged.
+`pf review` builds the `final` scene, runs these checks, renders the views and writes `review.json`, `anchors.json` and the PNGs. Its result line carries `checks`, `failures`, `open`, `answered`, `unmeasured` and sometimes `notice`. It exits 4 when anything blocks acceptance.
 
-| Check | Fails when | Default |
-| --- | --- | --- |
-| `warnings` | Any build or normalization warning is not allowed | — |
-| `tip_fits` | A fitted tip dimension is outside its part's range or the limb's `tip_fit_ranges` (reported as `LIMB: METRIC …`) | — |
-| `seating` | A mesh island is farther than the tolerance from the body and is not enclosed by it. The failure names the island's dominant bone and center. | 0.005 × body length |
-| `proportions` | A span ratio in the reference view differs from the reference image by more than the tolerance. Without a reference it is `unmeasured`: acceptance still works and its result line warns you to flag the missing reference. | 5% |
+Failures block and cannot be answered. Warnings each have a stable `id` and block until you fix them or answer them.
+
+| Check | Kind | Fires when | Default |
+| --- | --- | --- | --- |
+| `proportions` | failure | A span ratio in the reference view is off the reference image by more than the tolerance | 5% |
+| `proportions` | failure | At least half the reference points (and at least two) sit within 2 px of the model's own anchors: they were copied, not measured | — |
+| `warning:…` | warning | Any build or normalization warning. The ID is the text without numbers, so small value changes keep it. | — |
+| `tip_fit:LIMB:METRIC` | warning | A fitted tip dimension is outside its part's range or the limb's `tip_fit_ranges` | — |
+| `detached:BONE` | warning | Islands on that bone are farther than the seating tolerance from the body | 0.005 × body length |
+| `hidden:BONE` | warning | Islands on that bone are entirely inside another closed surface, so they never show | — |
+| `buried:BONE` | warning | Less than 25% of a mounted part's (`P_*`) or a limb tip's surface is visible, outside the body and other parts. Limb segments are not measured: a root segment is meant to sit in the body. | 25% |
+| `duplicate:UID+UID` | warning | Two instances of the same part or limb family on the same host sit within 0.02 `u`, 5° and 0.02 offset. Usually a repeated `attach`; edit the existing UID instead. | — |
+
+Without a reference, `proportions` is `unmeasured`. Acceptance still works, but the result line tells you to flag the missing reference to the user.
+
+`pf review … --accept` is refused while anything blocks:
+
+- a failure or an open warning
+- an answer whose ID matches no current warning (stale: remove it)
+- the same reason on more than three answers (write a specific reason for each)
+- a recipe, `work/src/` or checks file changed since the review
+
+Accepted reviews keep each answer with its warning. Report every answered warning, with its reason, to the user with the deliverables. Past five answers the result line adds a `notice`: check with the user before delivering.
 
 Write the checks file, in a workspace at `work/references/review-checks.json`:
 
@@ -44,16 +61,18 @@ Write the checks file, in a workspace at `work/references/review-checks.json`:
               {"name": "height", "from": "withers", "to": "fore_toe", "axis": "y"}],
     "base": "body"
   },
-  "allow": [{"warning": "cannot reach the ground", "reason": "wading pose: forefeet sit in water"},
-            {"detached": "P_whiskers", "reason": "whiskers float off the muzzle by design"}],
+  "answers": [{"id": "warning:limb-fore-cannot-reach-the-ground-short-by", "reason": "wading pose: forefeet stand in water"},
+              {"id": "detached:P_whiskers", "reason": "whiskers float off the muzzle by design"}],
   "tolerances": {"proportion": {"value": 0.08, "reason": "reference photo has lens distortion"}}
 }
 ```
 
 - `points` are pixel positions in the reference image, which must be taken from `view` (a view name or `YAW,PITCH`). The review renders that view as `reference.png`; `--reference-view`, if also given, must match.
-- `anchors` maps each point to a model feature: `BONE.head` or `BONE.tail` for any bone (`spine_N` rear to front, `LIMB_N` outward with `LIMB_m_N` for the mirror, `P_PART` for a part), or `silhouette.left`, `.right`, `.top` or `.bottom` for the render's extreme pixel. Run a first review without the reference to get `anchors.json`, which lists every anchor's pixel position in each view.
+- `anchors` maps each point to a model feature: `BONE.head` or `BONE.tail` for any bone (`spine_N` rear to front, `LIMB_N` outward with `LIMB_m_N` for the mirror, `P_PART` for a part), or `silhouette.left`, `.right`, `.top` or `.bottom` for the render's extreme pixel. Run a first review without the reference to get `anchors.json`, which lists every anchor's pixel position in each view. Never copy those positions into `points`.
 - Each span is the distance between two points, or only its `x` or `y` part with `axis`. Ratios are taken to the `base` span, so image scale cancels. Mark hidden spans as estimates in the reason or leave them out.
-- Each `allow` entry matches a warning or a detached island's bone by substring. Allowances and tolerance overrides need a `reason`.
+- Each answer names one warning ID exactly and gives a reason of at least 12 characters.
+- Tolerance overrides need a reason and are capped: proportion 0.15, seating 0.02.
+- To check the checks themselves, `python3 tests/review_sweep.py OUT_DIR` runs them over the stock rigs and every library part and writes a findings table for triage ([sweep](../research/review_sweep/README.md)).
 
 ## Expectations
 

@@ -76,6 +76,7 @@ The project holds no media licenses.
 | What each control does | `blender -b --python-exit-code 1 -P tools/sweep_controls.py -- PART_ID [--extra-views top,bottom] --out out/part-sweeps` |
 | Fit hosts | `tests/rigs.py` |
 | Likeness scoring | `globberator/asset_validation.py` (`compare_held_out`) |
+| Review checks over every part | `python3 tests/review_sweep.py OUT_DIR`; triage in [review sweep](review_sweep/README.md) |
 | Thumbnail | `pf.py thumbs --part PART_ID` |
 | Regression | `pf.py test --fast`, which also sweeps every active family's controls |
 

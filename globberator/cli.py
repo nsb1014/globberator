@@ -292,12 +292,16 @@ def cmd_review(a):
             raise ValueError("Review images are missing or empty; regenerate them before accepting")
         summary = previous.get("checks", {}).get("summary", {})
         if summary.get("status") != "passed":
-            note_result(a, review=path, accepted=False, failures=summary.get("failures", ["checks missing"]))
-            print("Review checks failed; fix the build and rerun pf review:", *summary.get("failures", []),
-                  sep="\n  ", file=sys.stderr)
+            blocking = summary.get("failures", ["checks missing"]) + [
+                f"open warning {item['id']}: {item['message']}" for item in summary.get("open", [])]
+            note_result(a, review=path, accepted=False, failures=summary.get("failures", ["checks missing"]),
+                        open=summary.get("open", []))
+            print("Review not accepted. Fix each item or answer the warning in the checks file, then rerun pf review:",
+                  *blocking, sep="\n  ", file=sys.stderr)
             return 1
         R.save({**previous, **review.record(source, True), "accept_command": a.argv}, path)
-        note_result(a, review=path, accepted=True,
+        note_result(a, review=path, accepted=True, answered=summary.get("answered", []),
+                    notice=summary.get("notice"),
                     warnings=[f"{name} unmeasured: flag the missing reference to the user"
                               for name in summary.get("unmeasured", [])])
         return
@@ -309,8 +313,10 @@ def cmd_review(a):
     R.save({**pending, "renders_complete": False}, path)
     reset()
     res = build(source, "final")
-    checks = review_checks.warning_checks(res["report"], spec)
-    checks["seating"] = review_checks.seating(objs(res), res["report"]["length"], spec)
+    checks = {"warnings": {"failures": [], "findings": review_checks.warning_findings(res["report"])}}
+    checks["seating"], islands = review_checks.seating(objs(res), res["report"]["length"], spec)
+    checks["buried"] = review_checks.buried(islands, res["parts"], review_checks.subjects(res["rig"]))
+    checks["duplicates"] = review_checks.duplicates(R.normalize(source)[0])
     pose_at(res, None)
     pending["framing"] = {}
     pending["view_angles"] = {name: render.view_angles(view) for name, view in views}
@@ -328,7 +334,7 @@ def cmd_review(a):
         anchors[name] = review_checks.anchor_points(res["armature"], bpy.context.scene, cam,
                                                     review_checks.image_mask(image))
     checks["proportions"] = review_checks.proportions(spec, anchors.get("reference", {}))
-    checks["summary"] = review_checks.summarize(checks)
+    checks["summary"] = review_checks.summarize(checks, spec)
     pending["checks"] = checks
     R.save(anchors, os.path.join(a.out, "anchors.json"))
     provenance.write(a, "review", [path, "anchors.json"] + [name + ".png" for name, _ in views],
@@ -336,7 +342,9 @@ def cmd_review(a):
     R.save(pending, path)
     note_result(a, review=path, accepted=False, images=[os.path.join(a.out, name + ".png") for name, _ in views],
                 anchors=os.path.join(a.out, "anchors.json"), checks=checks["summary"]["status"],
-                failures=checks["summary"]["failures"], unmeasured=checks["summary"]["unmeasured"],
+                failures=checks["summary"]["failures"], open=checks["summary"]["open"],
+                answered=checks["summary"]["answered"], notice=checks["summary"].get("notice"),
+                unmeasured=checks["summary"]["unmeasured"],
                 warnings=res["report"]["warnings"])
     return 0 if checks["summary"]["status"] == "passed" else 4
 
@@ -387,6 +395,7 @@ def cmd_build(a):
         record = R.load(review_path)
         if record.get("recipe_hash") == signature(res["recipe"]):
             report["neutral_review"] = {"record": review_path, **record}
+            report["review_answers"] = record.get("checks", {}).get("summary", {}).get("answered", [])
     if baked:
         contact_frames = [] if a.contacts else None
         travel = {} if res["recipe"].get("construction") == "metaball" else None
@@ -426,7 +435,7 @@ def cmd_build(a):
                      review.signature(R.load(a.recipe)))
     print(json.dumps({"files": report["files"], "warnings": report["warnings"], "clips": report.get("clips")}))
     note_result(a, files=report["files"], warnings=report["warnings"], clips=report.get("clips"),
-                        report=os.path.join(a.out, name + ".report.json"))
+                report=os.path.join(a.out, name + ".report.json"), review_answers=report.get("review_answers", []))
 
 
 def _bake_extras(a, res, report):
@@ -914,8 +923,9 @@ def _build_commands(sub):
     s = sub.add_parser("review", help="render assembly review views and record acceptance",
                        description="Without --accept: render front, side, threequarter and head views to --out and "
                                    "write a pending review.json with coded checks (build warnings, tip fits, seating, "
-                                   "reference proportions) and anchors.json. Exits 4 if a check fails. With --accept: "
-                                   "record acceptance; refused unless every check passed. "
+                                   "reference proportions, buried, hidden and duplicate parts) and anchors.json. Exits 4 if a check "
+                                   "fails or a warning is open. With --accept: record acceptance; refused unless every check "
+                                   "passed and every warning is fixed or answered in the checks file. "
                                    "Any recipe edit (or, in a workspace, any change under work/src/) makes the "
                                    "review stale. build, animate, turntable and animations bake require an "
                                    "accepted, current review.")
@@ -925,9 +935,9 @@ def _build_commands(sub):
     s.add_argument("--framing-from", metavar="REVIEW_JSON", help="reuse camera bounds from an earlier review.json")
     s.add_argument("--rear-join", action="store_true", help="also render a rear three-quarter view")
     s.add_argument("--checks", metavar="CHECKS_JSON",
-                   help="reference proportions, allowances and tolerance overrides (see docs/checks.md#review-checks)")
+                   help="reference proportions, warning answers and tolerance overrides (see docs/checks.md#review-checks)")
     s.add_argument("--accept", action="store_true",
-                   help="accept the review; refused unless every coded check in review.json passed")
+                   help="accept the review; refused while a check fails or a warning is unanswered")
 
     s = sub.add_parser("build", help="export a reviewed creature (glb, fbx, usdz, obj, blend)",
                        description="Build, bake every supported clip, run motion checks and export. Writes "

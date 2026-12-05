@@ -26,6 +26,7 @@ python3 pf.py test            # also finishes every part into its sculpted mesh 
 | `python3 tests/blender/staged_audit.py` | Moving, static, invalid-binding and grouped-failure audit fixtures |
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk |
+| `python3 tests/docs_check.py` | Doc links and anchors, documented `pf` commands, expectations keys and API names (no Blender; also runs in the main suite) |
 | `python3 -m unittest tests/ai/test_model_protocol.py` | `globberator-model/1` adapter protocol (no Blender, no model) |
 | `blender -b -t 2 --factory-startup --python-exit-code 1 -P tests/blender/workspace_safety.py` | Workspace filesystem and state |
 | `python3 tests/blender/workspace_cli.py` | Two-stage workspace handoff with review, move and GLB playback (Blender on PATH) |

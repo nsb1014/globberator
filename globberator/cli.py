@@ -225,8 +225,13 @@ def cmd_apply(a):
 
 def cmd_review(a):
     from . import provenance, review
+    from .workspace_fs import Problem
     work = provenance.work_dir(a.recipe)
-    work_hash = provenance.input_hash(work) if work else None
+    try:
+        work_hash = provenance.input_hash(work) if work else None
+    except Problem as exc:
+        print(exc, file=sys.stderr)
+        return 1
     source = R.load(a.recipe)
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, "review.json")

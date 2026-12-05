@@ -4,6 +4,7 @@ from itertools import chain
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -15,16 +16,27 @@ ROOT = Path(__file__).resolve().parents[1]
 def runtime():
     import bpy
     commit = dirty = None
+    warning = None
     if (ROOT / ".git").exists():
         try:
             commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
             dirty = bool(subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=all"]))
+            if not dirty:
+                branches = subprocess.check_output(
+                    ["git", "-C", str(ROOT), "for-each-ref", "--count=1", "--format=%(refname)",
+                     "--contains", commit, "refs/remotes/"], text=True)
+                if not branches.strip():
+                    warning = (f"No local remote-tracking branch contains framework commit {commit}. "
+                               "Make the commit available to the recipient before handoff.")
         except (OSError, subprocess.CalledProcessError):
             pass  # Git metadata is optional for standalone recipe commands.
     elif (ROOT / "framework-revision.txt").is_file():
         commit = (ROOT / "framework-revision.txt").read_text().strip()
-    return dict(framework=".".join(map(str, bl_info["version"])), commit=commit, dirty=dirty,
+    info = dict(framework=".".join(map(str, bl_info["version"])), commit=commit, dirty=dirty,
                 blender=bpy.app.version_string)
+    if warning:
+        info["warning"] = warning
+    return info
 
 
 def work_dir(recipe):
@@ -37,6 +49,8 @@ def work_dir(recipe):
 
 
 def input_hash(work):
+    if not fs.checked(work, "src").is_dir():
+        raise fs.Problem("missing_directory", "work/src", f"Restore the directory at {work / 'src'} before reviewing")
     names = chain(["recipe.json"], fs.files(work, "src"))
     return tree_hash(work, names)
 
@@ -81,6 +95,8 @@ def write(args, stem, outputs, recipe_hash):
         return
     folder = Path(args.out)
     info = runtime()
+    if info.get("warning"):
+        print("warning:", info["warning"], file=sys.stderr)
     record = dict(command=args.argv, runtime=info, recipe_hash=recipe_hash,
                   outputs=[Path(path).name for path in outputs])
     if info["dirty"] is not False:

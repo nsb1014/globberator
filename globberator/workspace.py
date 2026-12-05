@@ -134,6 +134,8 @@ def status(project, manifest, args):
         signature = review.signature(model)
     except (ValueError, TypeError, OSError, KeyError, OverflowError, AttributeError, IndexError):
         flag("invalid_recipe", path)
+    if any(f["path"] == "work/src" for f in findings):
+        signature = None
     accepted, images = review_state(project, signature)
     if accepted not in ("accepted", "absent"):
         flag("review_" + accepted, "scratch/review/review.json", "warning")

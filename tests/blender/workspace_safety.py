@@ -1,13 +1,15 @@
 """Filesystem and state regressions. Run with Blender's -P option."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -139,6 +141,13 @@ class WorkspaceSafety(unittest.TestCase):
         self.assertEqual(len(list((self.saved / "custom/runtimes").iterdir())), 1)
         with ZipFile(self.saved / "custom" / record["runtime_archive"]) as archive:
             self.assertIn(b"fixture must never execute", archive.read("globberator/custom_sculpt.py"))
+        cached = self.root / original
+        self.assertTrue(cached.samefile(self.saved / "custom" / original))
+        with patch.object(os, "link", side_effect=OSError(errno.EXDEV, "different volumes")):
+            self.save("copied", "--deliverable", "scratch/export/custom.glb")
+        self.assertFalse(cached.samefile(self.saved / "copied" / original))
+        cached.unlink()
+        self.status("copied")
         self.assertFalse((self.project / ".git").exists())
         self.assertFalse((self.project / ".gitignore").exists())
         self.status("custom")
@@ -169,6 +178,37 @@ class WorkspaceSafety(unittest.TestCase):
         args.recipe = str(self.parent / "standalone.json")
         provenance.write(args, "standalone", ["standalone.glb"], "recipe-digest")
         self.assertFalse((self.project / "scratch/standalone.provenance.json").exists())
+
+    @unittest.skipUnless(shutil.which("git"), "requires a framework Git checkout")
+    def test_clean_commit_warning(self):
+        checkout = self.parent / "framework"
+        checkout.mkdir()
+        def git(*args):
+            subprocess.run(["git", "-C", str(checkout), *args], capture_output=True, check=True)
+        git("init")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+            "commit", "--allow-empty", "-m", "local framework")
+        with patch.object(provenance, "ROOT", checkout):
+            self.assertIn("remote-tracking branch", provenance.runtime()["warning"])
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.assertNotIn("warning", provenance.runtime())
+
+    def test_missing_review_source_directory(self):
+        work = self.project / "work"
+        (work / "src").rmdir()
+        out = self.project / "scratch/review"
+        error = StringIO()
+        with redirect_stderr(error):
+            self.assertEqual(cli.main(["review", str(work / "recipe.json"), "--out", str(out)]), 1)
+        self.assertIn("Restore the directory", error.getvalue())
+        self.assertIn(str(work / "src"), error.getvalue())
+        self.assertFalse(out.exists())
+        out.mkdir()
+        record = dict(accepted=True, recipe_hash="0" * 64, views=[])
+        (out / "review.json").write_text(json.dumps(record))
+        result = self.status(bad=True)
+        self.assertEqual(result["recipe_review"], "uncheckable")
+        self.assertIn("work/src", [f["path"] for f in result["findings"]])
 
     def test_original_revision(self):
         dest = self.saved / "old"

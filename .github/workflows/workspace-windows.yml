@@ -3,7 +3,9 @@ name: Windows workspace tests
 on:
   pull_request:
     paths:
-      - 'globberator/**'
+      - 'globberator/workspace*.py'
+      - 'globberator/revisions.py'
+      - 'globberator/provenance.py'
       - 'tests/blender/workspace_safety.py'
       - '.github/workflows/workspace-windows.yml'
 

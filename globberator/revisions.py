@@ -45,13 +45,6 @@ def selections(project, args):
                     if not isinstance(archive, str) or not re.fullmatch(r"runtimes/[0-9a-f]{64}\.zip", archive):
                         raise fs.Problem("invalid_runtime_archive", rel)
                     selected[archive] = "evidence"
-                if data.get("archive"):  # Output records from earlier builds use adjacent archives.
-                    if not fs.portable(data["archive"]):
-                        raise fs.Problem("invalid_provenance", rel)
-                    archive = (folder / data["archive"]).as_posix()
-                    if not fs.checked(project, archive).is_file():
-                        raise fs.Problem("missing_runtime", archive)
-                    selected.setdefault(archive, "evidence")
     return selected
 
 
@@ -70,10 +63,18 @@ def save(project, args):
     shutil.copytree(project / "work", dest / "work")
     roles = {path: work_role(path) for path in work}
     for path, role in selected.items():
-        root = project.parent.parent if path.startswith("runtimes/") else project
         target = dest / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(fs.checked(root, path), target)
+        if path.startswith("runtimes/"):
+            source = fs.checked(project.parent.parent, path)
+            if not source.is_file():
+                raise fs.Problem("missing_runtime", path)
+            try:
+                os.link(source, target)
+            except OSError:
+                shutil.copy2(source, target)
+        else:
+            shutil.copy2(fs.checked(project, path), target)
         roles[path] = role
     inventory = []
     for path, role in sorted(roles.items()):

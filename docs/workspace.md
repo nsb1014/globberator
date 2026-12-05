@@ -55,7 +55,7 @@ pf build work/recipe.json --review scratch/review/review.json \
 
 ## Save and hand off
 
-For live workspace recipes, build and review write a provenance JSON file beside their outputs with the arguments, Blender version, normalized recipe hash and available framework revision. A clean checkout records its commit. For a modified or unversioned runtime, the workspace keeps one ZIP per unique set of launcher, module and library files in `runtimes/`. This captures private sculpts and drivers even when Git is unavailable. Keep additional inputs and external dependency notes in `work/src/`.
+For live workspace recipes, build and review write a provenance JSON file beside their outputs with the arguments, Blender version, normalized recipe hash and available framework revision. A clean checkout records its commit. If no local remote-tracking branch contains it, the command and record warn that the recipient may need a copy. This check uses the last fetched refs and works offline. For a modified or unversioned runtime, the workspace keeps one ZIP per unique set of launcher, module and library files in `runtimes/`. This captures private sculpts and drivers even when Git is unavailable. Keep additional inputs and external dependency notes in `work/src/`.
 
 ```sh
 pf project save marsh-hopper first-fit \
@@ -64,9 +64,9 @@ pf project save marsh-hopper first-fit \
 pf project status marsh-hopper --verify first-fit
 ```
 
-Save copies the editable inputs and selected files into `saved/LABEL/`. Selecting a folder includes its contents. Selecting an output includes its provenance. When the records refer to a runtime archive, save includes one copy at the recorded `runtimes/` path inside the handoff. To replay, use the recorded framework commit or extract the included archive outside the workspace. Run its `pf.py` with the recorded Blender version and arguments from a working copy of the snapshot.
+Save copies the editable inputs and selected files into `saved/LABEL/`. Selecting a folder includes its contents. Selecting an output includes its provenance. When the records refer to a runtime archive, save hard-links the cached ZIP at the recorded `runtimes/` path when the filesystem allows it, and copies it otherwise. Treat these ZIPs as immutable because linked saves share their bytes. A detached handoff still verifies independently. To replay, use the recorded framework commit or extract the included archive outside the workspace. Run its `pf.py` with the recorded Blender version and arguments from a working copy of the snapshot.
 
-The final `revision.json` records the relative path, role, size and SHA-256 digest of every copied file. Copy the saved folder on its own and run `pf project verify /path/to/copied-folder` to check it. Labels are reserved once. An interrupted save stays incomplete. Retry with a fresh label. If you used the earlier draft with version 2 Git-tag saves, use that checkout to verify those labels. Create a fresh label with the current checkout for a self-contained inventory.
+The final `revision.json` records the relative path, role, size and SHA-256 digest of every copied file. Copy the saved folder on its own and run `pf project verify /path/to/copied-folder` to check it. Labels are reserved once. An interrupted save stays incomplete. Retry with a fresh label.
 
 A handoff needs the framework path, the workspace path, the project ID, the label and a brief. After moving the workspace, set the new absolute path and run `pf project status marsh-hopper --verify first-fit`. Open `saved/first-fit/revision.json` and locate the selected export at `saved/first-fit/scratch/export/marsh-hopper.glb`. Continue in `work/`. Since `attach` embeds normalized geometry, revise the mounted `fore` instance through its UID while retaining the source shape and edit notes.
 

@@ -15,6 +15,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "workspace"
 LAUNCHER = ["blender", "-b", "-t", "2", "--python-exit-code", "1", "-P", str(ROOT / "pf.py"), "--"]
+if os.environ.get("GLOBBERATOR_BPY_PYTHON"):
+    LAUNCHER = [os.environ["GLOBBERATOR_BPY_PYTHON"], str(ROOT / "pf.py")]
 ENV = {
     key: value for key, value in os.environ.items()
     if key != "GLOBBERATOR_WORKSPACE" and not key.endswith("_API_KEY")
@@ -27,7 +29,7 @@ VIEWS = ("front", "side", "threequarter", "head")
 PATH_INPUT = "work/src/walk-path.json"
 EXPORT = f"scratch/export/{PROJECT}.glb"
 REPORT = f"scratch/export/{PROJECT}.report.json"
-PROVENANCE = "work/src/build.json"
+PROVENANCE = f"scratch/export/{PROJECT}.provenance.json"
 RESULT = "GLOBBERATOR_RESULT "
 
 
@@ -90,25 +92,13 @@ def accepted_export(project_dir):
     assert report["path"]["clip"] == "walk_path", report["path"]
     assert report["path"]["finished"], report["path"]
 
-    blender = subprocess.check_output(["blender", "--version"], env=ENV, text=True).splitlines()[0]
-    head = git("rev-parse", "HEAD").decode().strip()
-    dirty = bool(git("status", "--porcelain", "--", "pf.py", "globberator"))
-    write(project_dir / PROVENANCE, {
-        "commands": [
-            f"pf review {RECIPE} --out {REVIEW}",
-            f"pf review {RECIPE} --out {REVIEW} --accept 'Fixture PNG smoke checks'",
-            f"pf {shlex.join(args)}",
-        ],
-        "runtime": f"{blender}. Globberator {head}",
-        "limitations": ["Framework runtime has local changes"] if dirty else [],
-    })
+    record = load(project_dir / PROVENANCE)
+    assert record["command"] == list(args) and record["runtime"]["blender"]
 
 
 def save(project_dir, workspace, project, label):
-    evidence = (REVIEW_RECORD, REPORT, *(f"{REVIEW}/{view}.png" for view in VIEWS))
-    args = [arg for path in evidence for arg in ("--evidence", path)]
-    pf(project_dir, "project", "save", project, label,
-       "--deliverable", EXPORT, *args, "--provenance", PROVENANCE, workspace=workspace)
+    pf(project_dir, "project", "save", project, label, "--deliverable", EXPORT,
+       "--evidence", REVIEW, "--evidence", REPORT, workspace=workspace)
 
 
 def revision_inventory(path):
@@ -125,8 +115,6 @@ def verified_deliverable(cwd, workspace, project, label):
     manifest = load(manifest_path)
     deliverable, = (file for file in manifest["files"] if file["role"] == "deliverable")
     export = snapshot / deliverable["path"]
-    assert digest(export) == deliverable["sha256"]
-    assert export.stat().st_size == deliverable["size"]
     return snapshot, manifest, export
 
 
@@ -149,7 +137,7 @@ def prepare_first_fit(cwd, workspace):
     for uid, position, angle, scale in fits:
         pf(project_dir, "attach", RECIPE, "work/src/leg-shape.json", "--uid", uid,
            "--u", position, "--theta", angle, "--scale", scale, "--out", "scratch/fitted.json")
-        (project_dir / "scratch/fitted.json").replace(project_dir / RECIPE)
+        pf(project_dir, "project", "promote", PROJECT, "scratch/fitted.json", workspace=workspace)
     first = load(project_dir / RECIPE)
     front, = (limb for limb in first["limbs"] if limb["uid"] == "local-front")
     assert front["segments"] == load(FIXTURES / "leg-shape.json")["segments"]
@@ -166,8 +154,11 @@ def revise_from_handoff(cwd, workspace, project, brief):
     assert saved["integrity"] == "unverified", saved
     first_save, manifest, export = verified_deliverable(cwd, workspace, project, saved["label"])
     assert export.suffix == ".glb"
-    assert manifest["provenance"]["commands"][-1].startswith("pf build ")
-    assert f"--path {PATH_INPUT}" in manifest["provenance"]["commands"][-1]
+    provenance = load(first_save / PROVENANCE)
+    assert PATH_INPUT in provenance["command"] and provenance["runtime"]["commit"]
+    from zipfile import ZipFile
+    with ZipFile((first_save / PROVENANCE).parent / provenance["archive"]) as archive:
+        assert archive.read("pf.py") == (ROOT / "pf.py").read_bytes()
     assert any(row["path"] == REVIEW_RECORD and row["role"] == "evidence" for row in manifest["files"])
     assert (first_save / "work/credits.md").is_file()
     project_dir = workspace / "projects" / project
@@ -186,12 +177,12 @@ def revise_from_handoff(cwd, workspace, project, brief):
     updated_shape["radii"] = brief["radii"]
     write(shape, updated_shape)
     source_only = status(cwd, workspace, project)
-    assert source_only["recipe_review"] == "accepted" and source_only["review_images"] == "complete", source_only
+    assert source_only["recipe_review"] == "stale" and source_only["review_images"] == "complete", source_only
 
     ops_path = "work/src/revise-fit.json"
     write(project_dir / ops_path, [{"op": "set_limb", "uid": brief["uid"], "radii": brief["radii"]}])
     pf(project_dir, "apply", RECIPE, ops_path, "--out", "scratch/revised.json")
-    (project_dir / "scratch/revised.json").replace(project_dir / RECIPE)
+    pf(project_dir, "project", "promote", project, "scratch/revised.json", workspace=workspace)
     changed = status(cwd, workspace, project)
     assert changed["recipe_review"] == "stale", changed
     old, = (limb for limb in load(first_save / RECIPE)["limbs"] if limb["uid"] == brief["uid"])

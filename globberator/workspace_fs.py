@@ -1,12 +1,7 @@
-"""Create-only POSIX operations for a local, user-controlled workspace."""
-from contextlib import contextmanager
-import hashlib
+"""Ordinary path checks for a trusted, single-user workspace."""
 import json
-import os
 from pathlib import Path
 import re
-import stat
-from uuid import uuid4
 
 
 class Problem(ValueError):
@@ -16,7 +11,7 @@ class Problem(ValueError):
 
 
 def portable(name):
-    return (isinstance(name, str) and name not in {"", ".", ".."}
+    return (isinstance(name, str) and name not in {"", ".", "..", ".git"}
             and not re.search(r'[<>:"/\\|?*\x00-\x1f\x7f]', name)
             and not name.endswith((" ", "."))
             and not re.fullmatch(r"(?i:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])",
@@ -29,123 +24,44 @@ def identifier(name):
     return name
 
 
-def parts(path):
-    if not isinstance(path, str) or not all(portable(s) for s in path.split("/")):
-        raise Problem("unsafe_path", path)
-    return path.split("/")
+def checked(root, relative):
+    path = root
+    for name in str(relative).split("/"):
+        if not portable(name) or name.casefold() == ".git":
+            raise Problem("unsafe_path", relative)
+        path = path / name
+        if path.is_symlink() or path.resolve() != root.resolve() / path.relative_to(root):
+            raise Problem("linked_path", relative)
+    return path
 
 
-def spelling(fd, name):
-    matches = [n for n in os.listdir(fd) if n.casefold() == name.casefold()]
-    if matches and matches != [name]:
-        raise Problem("case_collision", name)
-
-
-@contextmanager
-def directory(fd, names, *, managed=True):
-    current = os.dup(fd)
-    try:
-        for name in names:
-            if managed:
-                spelling(current, name)
-            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=current)
-            os.close(current)
-            current = child
-        yield current
-    finally:
-        os.close(current)
-
-
-@contextmanager
 def workspace(value, framework, init):
-    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
-        raise Problem("unsupported_filesystem", ".")
     path = Path(value or "")
     if not path.is_absolute() or ".." in path.parts:
         raise Problem("absolute_workspace_required", value or "")
-    path = Path("/", *path.parts[1:])
-    if path == Path("/") or path.is_relative_to(framework) or framework.is_relative_to(path):
-        raise Problem("overlapping_workspace", path)
-    root = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        with directory(root, path.parts[1:-1], managed=False) as parent:
-            spelling(parent, path.name)
-            if init:
-                try:
-                    os.mkdir(path.name, 0o700, dir_fd=parent)
-                except FileExistsError:
-                    pass
-            with directory(parent, [path.name]) as fd:
-                yield fd
-    finally:
-        os.close(root)
+    if path.resolve() != path or path.is_relative_to(framework) or framework.is_relative_to(path):
+        raise Problem("overlapping_or_linked_workspace", path)
+    if init:
+        path.mkdir(exist_ok=True)
+    return path
 
 
-def reserve(fd, name):
-    spelling(fd, name)
-    os.mkdir(name, 0o700, dir_fd=fd)
+def files(root, relative):
+    path = checked(root, relative)
+    if path.is_dir():
+        for child in sorted(path.iterdir()):
+            yield from files(root, child.relative_to(root).as_posix())
+    elif path.is_file():
+        yield relative
+    else:
+        raise Problem("regular_file_required", relative)
 
 
-@contextmanager
-def regular(fd, path):
-    *parents, name = parts(path)
-    with directory(fd, parents) as parent:
-        spelling(parent, name)
-        if not stat.S_ISREG(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
-            raise Problem("regular_file_required", path)
-        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        with os.fdopen(os.open(name, flags, dir_fd=parent), "rb") as file:
-            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
-                raise Problem("regular_file_required", path)
-            yield file
+def read_json(root, relative):
+    return json.loads(checked(root, relative).read_text(encoding="utf-8"))
 
 
-def create(fd, name):
-    spelling(fd, name)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    return os.fdopen(os.open(name, flags, 0o600, dir_fd=fd), "wb")
-
-
-def read_json(fd, path):
-    with regular(fd, path) as file:
-        return json.load(file)
-
-
-def publish(fd, name, value):
-    # Only a fully written manifest can become visible at the final name.
-    tmp = ".pending-" + uuid4().hex
-    with create(fd, tmp) as file:
-        file.write((json.dumps(value, indent=2) + "\n").encode())
-    spelling(fd, name)
-    os.link(tmp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
-    os.unlink(tmp, dir_fd=fd)
-
-
-def walk(fd, prefix=""):
-    names = sorted(os.listdir(fd))
-    if len({n.casefold() for n in names}) != len(names):
-        raise Problem("case_collision", prefix)
-    for name in names:
-        path = f"{prefix}/{name}" if prefix else name
-        if not portable(name):
-            raise Problem("unsafe_path", path)
-        mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
-        if stat.S_ISDIR(mode):
-            yield path, True
-            with directory(fd, [name]) as child:
-                yield from walk(child, path)
-        elif stat.S_ISREG(mode):
-            yield path, False
-        else:
-            raise Problem("regular_file_required", path)
-
-
-def digest(source, dest=None):
-    sha = hashlib.sha256()
-    size = 0
-    while block := source.read(1024 * 1024):
-        sha.update(block)
-        size += len(block)
-        if dest is not None:
-            dest.write(block)
-    return size, sha.hexdigest()
+def publish(path, value):
+    with path.open("x", encoding="utf-8") as file:
+        json.dump(value, file, indent=2)
+        file.write("\n")

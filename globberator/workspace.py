@@ -3,9 +3,9 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
+import tempfile
 
-from . import bl_info, recipe, review, revisions
+from . import provenance, recipe, review, revisions
 from . import workspace_fs as fs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,61 +14,53 @@ DIRS = ("work", "work/references", "work/src", "saved", "scratch")
 VIEWS = {"front", "side", "threequarter", "head"}
 
 
-def runtime():
-    import bpy
-    def git(*args):
-        return subprocess.check_output(["git", "-C", str(ROOT), *args], stderr=subprocess.DEVNULL,
-                                       timeout=5, text=True).strip()
-    commit = dirty = None
-    if (ROOT / ".git").exists():
-        try:
-            commit = git("rev-parse", "HEAD")
-            dirty = bool(git("status", "--porcelain"))
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return dict(framework=".".join(map(str, bl_info["version"])), commit=commit, dirty=dirty,
-                blender=bpy.app.version_string)
-
-
-def marker(fd, name, kind):
-    record = fs.read_json(fd, name)
+def marker(root, name, kind):
+    record = fs.read_json(root, name)
     if (not isinstance(record, dict) or record.get("format") != "globberator." + kind
             or type(record.get("version")) is not int or record["version"] != 1):
         raise fs.Problem("unsupported_manifest", name)
     return record
 
 
-def init(fd):
-    if os.listdir(fd):
-        marker(fd, MARKER, "workspace")
-        with fs.directory(fd, ["projects"]):
-            return {}
-    fs.reserve(fd, "projects")
-    fs.publish(fd, MARKER, dict(format="globberator.workspace", version=1))
+def init(root):
+    if any(root.iterdir()):
+        marker(root, MARKER, "workspace")
+        if not fs.checked(root, "projects").is_dir():
+            raise fs.Problem("missing_directory", "projects")
+    else:
+        (root / "projects").mkdir()
+        fs.publish(root / MARKER, dict(format="globberator.workspace", version=1))
     return {}
 
 
-def new(parent, name):
+def new(project):
+    project.mkdir()
+    revisions.init_git(project)
+    (project / ".gitignore").write_text("/saved/\n/scratch/\n", encoding="utf-8")
+    for name in DIRS:
+        (project / name).mkdir()
     model = recipe.default_recipe()
-    model["name"] = name
-    guide = (ROOT / "globberator/data/project-AGENTS.md").read_bytes()
-    created = runtime()
-    fs.reserve(parent, name)
-    with fs.directory(parent, [name]) as project:
-        for path in DIRS:
-            *parts, child = path.split("/")
-            with fs.directory(project, parts) as fd:
-                fs.reserve(fd, child)
-        with fs.directory(project, ["work"]) as work:
-            with fs.create(work, "recipe.json") as file:
-                file.write(recipe.to_json(recipe.normalize(model)[0]).encode())
-            with fs.create(work, "credits.md") as file:
-                file.write(b"# References and credits\n")
-        with fs.create(project, "AGENTS.md") as file:
-            file.write(guide)
-        fs.publish(project, "project.json", dict(format="globberator.project", version=1,
-                                                id=name, created_with=created))
-    return dict(project=f"projects/{name}", recipe="work/recipe.json")
+    model["name"] = project.name
+    recipe.save(recipe.normalize(model)[0], str(project / "work/recipe.json"))
+    (project / "work/credits.md").write_text("# References and credits\n", encoding="utf-8")
+    (project / "AGENTS.md").write_bytes((ROOT / "globberator/data/project-AGENTS.md").read_bytes())
+    fs.publish(project / "project.json", dict(format="globberator.project", version=1,
+                                              id=project.name, created_with=provenance.runtime()))
+    return dict(project=f"projects/{project.name}", recipe="work/recipe.json")
+
+
+def promote(project, path):
+    if not path.startswith("scratch/"):
+        raise fs.Problem("invalid_selection", path)
+    model = fs.read_json(project, path)
+    if not isinstance(model, dict) or model.get("format") != recipe.FORMAT:
+        raise fs.Problem("invalid_recipe", path)
+    recipe.normalize(model)
+    target = fs.checked(project, "work/recipe.json")
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        tmp.write(fs.checked(project, path).read_bytes())
+    os.replace(tmp.name, target)
+    return dict(recipe="work/recipe.json")
 
 
 def review_state(project, signature):
@@ -87,7 +79,7 @@ def review_state(project, signature):
         accepted = "malformed"
     elif signature is None:
         accepted = "uncheckable"
-    elif digest != signature:
+    elif digest != signature or record.get("work_hash") != provenance.input_hash(project / "work"):
         accepted = "stale"
     else:
         accepted = "accepted" if record["accepted"] else "pending"
@@ -101,9 +93,9 @@ def review_state(project, signature):
     images = "complete"
     for view in views:
         try:
-            with fs.regular(project, base + view + ".png") as image:
-                if not image.read(1):
-                    images = "incomplete"
+            image = fs.checked(project, base + view + ".png")
+            if not image.is_file() or not image.stat().st_size:
+                images = "incomplete"
         except FileNotFoundError:
             images = "incomplete"
         except (ValueError, OSError):
@@ -117,16 +109,16 @@ def status(project, manifest, args):
         findings.append(dict(code=code, path=path, severity=severity))
     for path in DIRS:
         try:
-            with fs.directory(project, path.split("/")):
-                pass
+            if not fs.checked(project, path).is_dir():
+                raise FileNotFoundError(path)
         except FileNotFoundError:
             flag("missing_directory", path, "warning" if path == "scratch" else "error")
         except (OSError, ValueError):
             flag("unsafe_directory", path)
     for path in ("AGENTS.md", "work/credits.md"):
         try:
-            with fs.regular(project, path):
-                pass
+            if not fs.checked(project, path).is_file():
+                raise FileNotFoundError(path)
         except (OSError, ValueError):
             flag("missing_or_invalid_file", path)
     path = "work/recipe.json"
@@ -152,48 +144,47 @@ def status(project, manifest, args):
     requested = {fs.identifier(label) for label in args.verify}
     rows = []
     try:
-        with fs.directory(project, ["saved"]) as saved:
-            labels = sorted(os.listdir(saved))
-            for label in labels:
-                row = revisions.inspect(saved, label, args.id, label in requested)
-                rows.append(row)
-                if row["integrity"] in ("incomplete", "mismatch"):
-                    flag("revision_" + row["integrity"], "saved/" + label,
-                         "error" if label in requested else "warning")
-            for missing in sorted(requested.difference(labels)):
-                flag("missing_revision", "saved/" + missing)
+        labels = sorted(p.name for p in fs.checked(project, "saved").iterdir())
+        for label in labels:
+            row = revisions.inspect(project, label, label in requested)
+            rows.append(row)
+            if row["integrity"] in ("incomplete", "mismatch"):
+                flag("revision_" + row["integrity"], "saved/" + label,
+                     "error" if label in requested else "warning")
+        for missing in sorted(requested.difference(labels)):
+            flag("missing_revision", "saved/" + missing)
     except (OSError, ValueError):
         flag("unreadable_saved", "saved")
     health = "invalid" if any(f["severity"] == "error" for f in findings) else "ok"
     return dict(project_health=health, recipe=path, normalization_warnings=warnings,
                 recipe_review=accepted, review_images=images, revisions=rows, findings=findings,
-                created_with=manifest["created_with"], current_runtime=runtime())
+                created_with=manifest["created_with"], current_runtime=provenance.runtime())
 
 
-def operation(fd, args):
+def operation(root, args):
     if args.cmd == "workspace":
-        return init(fd)
+        return init(root)
     fs.identifier(args.id)
-    marker(fd, MARKER, "workspace")
-    with fs.directory(fd, ["projects"]) as projects:
-        if args.action == "new":
-            return new(projects, args.id)
-        with fs.directory(projects, [args.id]) as project:
-            manifest = marker(project, "project.json", "project")
-            if manifest.get("id") != args.id or not isinstance(manifest.get("created_with"), dict):
-                raise fs.Problem("invalid_project_manifest", "project.json")
-            if args.action == "status":
-                return status(project, manifest, args)
-            with fs.directory(project, ["saved"]) as saved:
-                return revisions.save(project, saved, args, runtime())
+    marker(root, MARKER, "workspace")
+    project = fs.checked(root, "projects/" + args.id)
+    if args.action == "new":
+        return new(project)
+    manifest = marker(project, "project.json", "project")
+    if manifest.get("id") != args.id or not isinstance(manifest.get("created_with"), dict):
+        raise fs.Problem("invalid_project_manifest", "project.json")
+    if args.action == "status":
+        return status(project, manifest, args)
+    if args.action == "promote":
+        return promote(project, args.path)
+    return revisions.save(project, args)
 
 
 def run(args):
     result = dict(format="globberator.result", version=1, operation=f"{args.cmd} {args.action}")
     selected = args.workspace if args.workspace is not None else os.environ.get("GLOBBERATOR_WORKSPACE")
     try:
-        with fs.workspace(selected, ROOT, args.cmd == "workspace") as fd:
-            result.update(operation(fd, args))
+        root = fs.workspace(selected, ROOT, args.cmd == "workspace")
+        result.update(operation(root, args))
         code = int(result.get("project_health") == "invalid")
     except (OSError, ValueError) as exc:
         result["findings"] = [dict(code=getattr(exc, "code", "filesystem_or_input_error"),
@@ -205,7 +196,7 @@ def run(args):
 
 
 def commands(sub):
-    for group, actions in (("workspace", ("init",)), ("project", ("new", "status", "save"))):
+    for group, actions in (("workspace", ("init",)), ("project", ("new", "status", "promote", "save"))):
         parser = sub.add_parser(group, help="manage an external creature " + group)
         leaves = parser.add_subparsers(dest="action", required=True)
         for action in actions:
@@ -215,8 +206,9 @@ def commands(sub):
                 leaf.add_argument("id")
             if action == "status":
                 leaf.add_argument("--verify", action="append", default=[], metavar="LABEL")
+            if action == "promote":
+                leaf.add_argument("path", metavar="scratch/RECIPE.json")
             if action == "save":
                 leaf.add_argument("label")
                 for flag in ("deliverable", "evidence"):
-                    leaf.add_argument("--" + flag, action="append", default=[], metavar="scratch/FILE")
-                leaf.add_argument("--provenance", metavar="work/src/FILE")
+                    leaf.add_argument("--" + flag, action="append", default=[], metavar="scratch/PATH")

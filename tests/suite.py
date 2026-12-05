@@ -1766,6 +1766,10 @@ def test_all_clips(t):
 def run(fast=False):
     t = T()
     t0 = time.time()
+    import unittest
+    from tests.blender.workspace_safety import WorkspaceSafety
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(WorkspaceSafety)
+    t.check(unittest.TextTestRunner().run(suite).wasSuccessful(), "workspace saves and status")
     test_recipes(t)
     test_placement(t)
     test_ops(t)

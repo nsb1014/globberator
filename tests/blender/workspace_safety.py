@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from io import StringIO
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,10 +10,11 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from globberator import cli, revisions, workspace_fs as fs
+from globberator import cli, provenance, revisions
 
 
 class WorkspaceSafety(unittest.TestCase):
@@ -68,12 +70,8 @@ class WorkspaceSafety(unittest.TestCase):
         for bad in ("../test", "Cat", "con", "a/b", "x.", "aux.log"):
             self.call("project", "new", bad, bad=True)
             self.save(bad, bad=True)
-        (self.saved / "UPPER").mkdir()
-        self.save("upper", bad=True)
         (self.saved / "broken").symlink_to("absent")
         self.save("broken", bad=True)
-        self.project.with_name("CREATURE").mkdir()
-        self.status(bad=True)
 
     def test_links(self):
         private = self.parent / "private"
@@ -104,21 +102,63 @@ class WorkspaceSafety(unittest.TestCase):
         self.assertEqual(self.status("wip", bad=True)["revisions"][0]["integrity"], "mismatch")
         credits.unlink()
         self.status("wip", bad=True)
-        with patch.object(fs, "digest", side_effect=OSError("simulated interruption")):
+        with patch.object(revisions, "tag", side_effect=OSError("simulated interruption")):
             self.save("interrupted", bad=True)
-        self.assertFalse((self.saved / "interrupted/revision.json").exists())
+        self.assertTrue((self.saved / "interrupted").is_dir())
         self.save("interrupted", bad=True)
         rows = self.status("interrupted", bad=True)["revisions"]
         self.assertEqual(next(r for r in rows if r["label"] == "interrupted")["integrity"], "incomplete")
 
+    def test_private_runtime_and_git_handoff(self):
+        private = self.parent / "private checkout"
+        module = private / "globberator/custom_sculpt.py"
+        module.parent.mkdir(parents=True)
+        module.write_bytes(b"raise RuntimeError('fixture must never execute')")
+        (private / "pf.py").write_bytes(b"# private launcher")
+        (private / "framework-revision.txt").write_text("base-revision")
+        out = self.project / "scratch/export"
+        out.mkdir()
+        (out / "custom.glb").write_bytes(b"export")
+        args = cli.build_parser().parse_args(["build", str(self.project / "work/recipe.json"), "--out", str(out)])
+        args.argv = ["build", "work/recipe.json", "--out", "scratch/export"]
+        with patch.object(provenance, "ROOT", private):
+            provenance.write(args, "custom", ["custom.glb"], "recipe-digest")
+        module.unlink()
+        self.save("custom", "--deliverable", "scratch/export/custom.glb")
+        snapshot = self.saved / "custom/scratch/export"
+        record = json.loads((snapshot / "custom.provenance.json").read_text())
+        self.assertEqual(record["runtime"]["commit"], "base-revision")
+        with ZipFile(snapshot / record["archive"]) as archive:
+            self.assertIn(b"fixture must never execute", archive.read("globberator/custom_sculpt.py"))
+        tree = revisions.git(self.project, "ls-tree", "-r", "--name-only", "refs/tags/custom")
+        self.assertIn(b"work/recipe.json", tree)
+        self.assertNotIn(b"custom.glb", tree)
+        self.status("custom")
+        (snapshot / "custom.glb").write_bytes(b"changed")
+        self.status("custom", bad=True)
+
+    def test_original_revision(self):
+        dest = self.saved / "old"
+        (dest / "work").mkdir(parents=True)
+        files = []
+        for name in ("work/credits.md", "work/recipe.json"):
+            content = (self.project / name).read_bytes()
+            (dest / name).write_bytes(content)
+            files.append(dict(path=name, role="source", size=len(content), sha256=hashlib.sha256(content).hexdigest()))
+        record = dict(format="globberator.revision", version=1, project="creature", label="old",
+                      provenance=None, files=files)
+        (dest / "revision.json").write_text(json.dumps(record))
+        self.assertEqual(self.status("old")["revisions"][0]["integrity"], "verified")
+        (dest / "work/credits.md").unlink()
+        self.status("old", bad=True)
+
     def test_concurrent(self):
         args = cli.build_parser().parse_args(["project", "save", "creature", "race"])
         def attempt(_):
-            with fs.workspace(str(self.project), ROOT, False) as project, fs.directory(project, ["saved"]) as saved:
-                try:
-                    revisions.save(project, saved, args, {})
-                except FileExistsError:
-                    return False
+            try:
+                revisions.save(self.project, args)
+            except FileExistsError:
+                return False
             return True
         with ThreadPoolExecutor(max_workers=4) as pool:
             self.assertEqual(sum(pool.map(attempt, range(4))), 1)

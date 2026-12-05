@@ -224,7 +224,9 @@ def cmd_apply(a):
 
 
 def cmd_review(a):
-    from . import review
+    from . import provenance, review
+    work = provenance.work_dir(a.recipe)
+    work_hash = provenance.input_hash(work) if work else None
     source = R.load(a.recipe)
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, "review.json")
@@ -236,17 +238,19 @@ def cmd_review(a):
         views += (("rear_threequarter", "rear_threequarter"),)
     if a.accept:
         previous = R.load(path)
-        if previous["recipe_hash"] != review.signature(source):
-            raise ValueError("Recipe changed; regenerate review images")
+        if previous["recipe_hash"] != review.signature(source) or previous.get("work_hash") != work_hash:
+            raise ValueError("Review inputs changed; regenerate review images")
         images = [os.path.join(a.out, name + ".png") for name in previous.get("views", [n for n, _ in views])]
         if not previous.get("renders_complete", True) or any(
             not os.path.isfile(image) or os.path.getsize(image) == 0 for image in images
         ):
             raise ValueError("Review images are missing or empty; regenerate them before accepting")
-        R.save({**previous, **review.record(source, True, a.accept)}, path)
+        R.save({**previous, **review.record(source, True, a.accept), "accept_command": a.argv}, path)
         return
     framing = R.load(a.framing_from)["framing"] if getattr(a, "framing_from", None) else {}
     pending = {**review.record(source, False, ""), "views": [n for n, _ in views]}
+    if work:
+        pending["work_hash"] = work_hash
     R.save({**pending, "renders_complete": False}, path)
     reset()
     res = build(source, "final")
@@ -262,18 +266,23 @@ def cmd_review(a):
         pending["framing"][name] = [list(corner) for corner in bounds]
         render.frame(cam, *bounds, *render.view_angles(view))
         render.render(os.path.join(a.out, name + ".png"))
+    provenance.write(a, "review", [path] + [name + ".png" for name, _ in views], pending["recipe_hash"])
     R.save(pending, path)
 
 
 def require_review(a, recipe=None):
-    from . import review
+    from . import provenance, review
     path = a.review or os.path.join(os.path.dirname(a.recipe), "review.json")
     command = "pf.py review RECIPE.json --out REVIEW_DIR"
     if not os.path.isfile(path):
         raise ValueError(f"Review record missing at {path}. Run {command}, inspect the views, "
                          "then run it with --accept NOTE and pass --review REVIEW_DIR/review.json.")
     try:
-        review.require(recipe if recipe is not None else R.load(a.recipe), R.load(path))
+        record = R.load(path)
+        review.require(recipe if recipe is not None else R.load(a.recipe), record)
+        work = provenance.work_dir(a.recipe)
+        if work and record.get("work_hash") != provenance.input_hash(work):
+            raise ValueError("Workspace inputs changed since review.")
     except ValueError as error:
         raise ValueError(f"{error} Run {command} and accept the matching recipe review.") from error
 
@@ -340,6 +349,9 @@ def cmd_build(a):
     R.save(res["recipe"], os.path.join(a.out, name + ".recipe.json"))
     report["seconds"] = round(time.time() - t, 1)
     json.dump(report, open(os.path.join(a.out, name + ".report.json"), "w"), indent=2)
+    from . import provenance, review
+    provenance.write(a, name, [*report["files"], name + ".report.json", name + ".recipe.json"],
+                     review.signature(R.load(a.recipe)))
     print(json.dumps({"files": report["files"], "warnings": report["warnings"], "clips": report.get("clips")}))
 
 
@@ -881,7 +893,9 @@ def build_parser():
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
     a = build_parser().parse_args(argv)
+    a.argv = argv
     if a.cmd in ("workspace", "project"):
         from . import workspace
         return workspace.run(a)

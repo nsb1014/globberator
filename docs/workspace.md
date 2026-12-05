@@ -1,6 +1,6 @@
 # Local creature workspaces
 
-A workspace holds editable creature projects, generated previews, and named saves outside the framework checkout. Choose an absolute path on a local filesystem with POSIX no-follow support. Each workspace command accepts `--workspace ABSOLUTE_PATH`, which takes precedence over `GLOBBERATOR_WORKSPACE` even when the flag value is invalid. The current directory never selects a workspace. Use a real directory path with no symlink components and no overlap with the checkout. Existing recipes and pinned examples can keep using their current commands and paths.
+A workspace holds editable creature projects, generated previews, and named saves outside the framework checkout. Use a trusted, single-user local folder and install Git on PATH. The commands below use Blender and a POSIX shell. The workspace implementation uses standard Python paths and Git. Windows has not been tested. Each workspace command accepts `--workspace ABSOLUTE_PATH`, which takes precedence over `GLOBBERATOR_WORKSPACE` even when the flag value is invalid. The current directory never selects a workspace. Use a real directory path with no symlink components and no overlap with the checkout. Existing recipes and pinned examples can keep using their current commands and paths.
 
 ## Create a project and fit a local chain
 
@@ -38,7 +38,7 @@ cat > work/src/leg.json <<'JSON'
 JSON
 pf attach work/recipe.json work/src/leg.json --uid fore --u .69 --theta -50 --scale 1.2 --out scratch/front.json
 pf attach scratch/front.json work/src/leg.json --uid hind --u .24 --theta -50 --out scratch/fitted.json
-cp scratch/fitted.json work/recipe.json
+pf project promote marsh-hopper scratch/fitted.json
 pf project status marsh-hopper
 pf review work/recipe.json --out scratch/review
 ```
@@ -55,31 +55,18 @@ pf build work/recipe.json --review scratch/review/review.json \
 
 ## Save and hand off
 
-Record the actual commands and build runtime in a project-relative provenance file. Replace the sample runtime string with the Blender version and framework revision used for the build and add any dirty changes or missing dependencies to `limitations`.
+Build and review write a provenance JSON file beside their outputs with the command arguments, Blender version, framework revision and dirty state when available, and normalized recipe hash. For a live workspace recipe, each also archives the running launcher, Globberator modules, part and animation libraries. This captures local sculpts and drivers from the private runtime that performed the build. Keep additional inputs and external dependency notes in `work/src/`.
 
 ```sh
-cat > work/src/build.json <<'JSON'
-{
-  "commands": [
-    "pf review work/recipe.json --out scratch/review --accept \"Inspected the mounted fore and hind pairs in all four views\"",
-    "pf build work/recipe.json --review scratch/review/review.json --out scratch/export --formats glb --path \"0,1.5 1.5,3 3,3\""
-  ],
-  "runtime": "REPLACE WITH ACTUAL BLENDER VERSION AND FRAMEWORK REVISION",
-  "limitations": []
-}
-JSON
 pf project save marsh-hopper first-fit \
   --deliverable scratch/export/marsh-hopper.glb \
-  --evidence scratch/review/review.json \
-  --evidence scratch/review/front.png \
-  --evidence scratch/review/side.png \
-  --evidence scratch/review/threequarter.png \
-  --evidence scratch/review/head.png \
-  --provenance work/src/build.json
+  --evidence scratch/review
 pf project status marsh-hopper --verify first-fit
 ```
 
-Save copies `work/` and only the individually selected scratch files, with their project-relative paths under the label. The repeated `--evidence` options keep the inspected views alongside their review record for the next author. Save without a deliverable to checkpoint work in progress. A label is reserved once. Interrupted saves remain in place as incomplete. Use a fresh label when retrying. Workspace operations preserve existing user files and leave cleanup to the user.
+Save copies the editable inputs and selected files into `saved/LABEL/`. Selecting a folder includes its contents. Selecting an output also includes its matching provenance record and runtime archive. To replay, extract the archive outside the workspace and run its `pf.py` with the recorded Blender version and arguments from a working copy of the snapshot.
+
+Each project has a Git repository. Save creates a tag named `LABEL` containing `work/` and `revision.json`. The manifest identifies selected outputs by path, role and Git blob ID. Large generated outputs stay in the saved folder outside Git. Copy the entire project, including its hidden `.git` directory, when moving it. Labels are reserved once, and an interrupted save stays visible as incomplete. Retry with a fresh label.
 
 A handoff needs the framework path, the workspace path, the project ID, the label and a brief. After moving the workspace, set the new absolute path and run `pf project status marsh-hopper --verify first-fit`. Open `saved/first-fit/revision.json` and locate the selected export at `saved/first-fit/scratch/export/marsh-hopper.glb`. Continue in `work/`. Since `attach` embeds normalized geometry, revise the mounted `fore` instance through its UID while retaining the source shape and edit notes.
 
@@ -88,18 +75,18 @@ cat > work/src/refit.json <<'JSON'
 [{"op":"set_limb","uid":"fore","radii":[0.11,0.075,0.05]}]
 JSON
 pf apply work/recipe.json work/src/refit.json --out scratch/refitted.json
-cp scratch/refitted.json work/recipe.json
+pf project promote marsh-hopper scratch/refitted.json
 pf review work/recipe.json --out scratch/review
 ```
 
-Inspect and accept the new review, rebuild and reimport the export, and update the provenance before saving `second-fit`. Verify both labels with repeatable `--verify` options. Save stores copied sizes and SHA-256 hashes. A verified revision establishes byte integrity against its inventory. The declared commands, runtime and limitations describe how to attempt replay.
+Inspect and accept the new review, rebuild and reimport the export before saving `second-fit`. Verify both labels with repeatable `--verify` options. Verification checks each handoff copy against the tagged inputs and output IDs.
 
 ## Read status
 
 Read the one line starting with `GLOBBERATOR_RESULT ` as JSON with `format: globberator.result` and `version: 1`. Blender can print diagnostics on other lines. Use `project_health`, `recipe`, and `findings` (stable codes and relative paths) to check the current layout. Check `recipe_review`, `review_images`, and `revisions` independently.
 
-- Recipe acceptance is the legacy acceptance flag and normalized recipe hash. Source code, motion input, reference and expectation changes can leave that hash unchanged, so regenerate review after relevant changes.
+- Workspace review records fingerprint the relative paths and bytes in `work/`. Editing, adding or removing an input makes the review stale. Regenerate legacy workspace reviews once to establish this fingerprint.
 - Review images are checked independently of acceptance. Regenerate missing evidence before using it for a review decision.
-- A revision reports `unverified` until checked, `verified` when its inventory matches, `incomplete` when publication did not finish, or `mismatch` when saved contents disagree with the inventory. Check each revision’s declared build provenance and replay limitations separately.
+- A revision reports `unverified` until checked, `verified` when its inventory matches, `incomplete` when publication did not finish, or `mismatch` when saved contents disagree with the inventory. Read the provenance beside each saved export for its build command and runtime.
 
 Status exits 0 for an inspectable project, including pending review. It exits 1 for an invalid workspace or project, or when an explicitly requested revision is missing, incomplete or mismatched.

@@ -12,8 +12,8 @@ Goal: make the repo cheap and unambiguous for agents. Delete this file when the 
 
 ## Phases
 
-1. **Remove non-usage docs.** Delete `docs/asset-review-plan.md` after moving its motion-reference method into `docs/custom-motion.md`. Move `docs/body-connectivity-plan.md` to `research/plans/`. Drop elephant, calibration and Muybridge sections from `asset-checkpoints.md`. Mark `editor.md` human-only and unlink it from agent paths.
-2. **Self-describing CLI.** Add `help=` to every argument in `globberator/cli.py`, with frames, units and defaults.
+1. **[done] Remove non-usage docs.** Delete `docs/asset-review-plan.md` after moving its motion-reference method into `docs/custom-motion.md`. Move `docs/body-connectivity-plan.md` to `research/plans/`. Drop elephant, calibration and Muybridge sections from `asset-checkpoints.md`. Mark `editor.md` human-only and unlink it from agent paths.
+2. **[done] Self-describing CLI.** Add `help=` to every argument in `globberator/cli.py`, with frames, units and defaults.
 3. **Rewrite `AGENTS.md`** (~500 words): invocation rule (`python3 pf.py` if `import bpy` works, else `blender -b …`); hard invariants stated once (review → accept → build, edits stale the review, preserve UIDs, never edit library part files); task router with exact command sequences and objective done-checks; steps by deliverable; reference index with "read when" triggers. No independent reviewer. One evaluation loop, defined once and run at fixed points, each with commands and numeric pass conditions where available:
 
    | Point | Inspect | Pass when |

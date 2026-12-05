@@ -39,7 +39,7 @@ For independent motion, preview one mounted joint at rest and at its extremes be
 
 Run `pf review RECIPE --out REVIEW_DIR` on the final recipe. It renders front, side, three-quarter and head views. Add the reference-matched angle and close-ups needed to judge defining features. For substantial shape or motion work, use an independent vision reviewer when available. Supply the intent, references and current views or playback, and ask which feature, view or frame supports each finding. Otherwise inspect the renders directly.
 
-Check findings against the reference, fix significant mismatches and rerender affected views. Regenerate the review set after a recipe or private-source change. After inspecting the current set, run `pf review RECIPE --out REVIEW_DIR --accept "what you inspected"`. Record unresolved findings.
+Check findings against the reference, fix significant mismatches and rerender affected views. Regenerate the review set after a recipe or private-source change. Workspace review fingerprints the recipe and `work/src/`. For standalone recipes, the review hash covers the normalized recipe only. After inspecting the current set, run `pf review RECIPE --out REVIEW_DIR --accept "what you inspected"`. Record unresolved findings.
 
 ## Export what was requested
 

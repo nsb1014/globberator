@@ -1,5 +1,6 @@
 """Record the invocation and runtime alongside its generated outputs."""
 import hashlib
+from itertools import chain
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +18,7 @@ def runtime():
     if (ROOT / ".git").exists():
         try:
             commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-            dirty = bool(subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"]))
+            dirty = bool(subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=all"]))
         except (OSError, subprocess.CalledProcessError):
             pass  # Git metadata is optional for standalone recipe commands.
     elif (ROOT / "framework-revision.txt").is_file():
@@ -29,45 +30,60 @@ def runtime():
 def work_dir(recipe):
     path = Path(recipe).resolve()
     if (path.name == "recipe.json" and path.parent.name == "work"
-            and (path.parent.parent / "project.json").is_file()):
+            and (path.parent.parent / "project.json").is_file()
+            and path.parents[2].name == "projects"
+            and (path.parents[3] / ".globberator-workspace.json").is_file()):
         return path.parent
 
 
 def input_hash(work):
+    names = chain(["recipe.json"], fs.files(work, "src"))
+    return tree_hash(work, names)
+
+
+def tree_hash(root, names):
     digest = hashlib.sha256()
-    for name in fs.files(work.parent, "work"):
-        with (work.parent / name).open("rb") as file:
+    for name in names:
+        with fs.checked(root, name).open("rb") as file:
             content = hashlib.file_digest(file, "sha256").digest()
         digest.update(name.encode() + b"\0" + content)
     return digest.hexdigest()
 
 
-def archive_runtime(target):
-    target = target.resolve()
-    # Include the running launcher, modules and their data, including untracked parts.
+def archive_runtime(workspace):
+    names = []
+    for name in ("pf.py", "globberator", "library", "animation_library", "framework-revision.txt"):
+        path = ROOT / name
+        for file in path.rglob("*") if path.is_dir() else [path]:
+            if file.is_file() and "__pycache__" not in file.parts and file.suffix != ".pyc":
+                names.append(file.relative_to(ROOT).as_posix())
+    names.sort()
+    rel = f"runtimes/{tree_hash(ROOT, names)}.zip"
+    target = fs.checked(workspace, rel)
+    if target.is_file():
+        return rel
+    target.parent.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
         pending = Path(tmp.name)
     try:
         with ZipFile(pending, "w", ZIP_DEFLATED) as archive:
-            for name in ("pf.py", "globberator", "library", "animation_library", "framework-revision.txt"):
-                path = ROOT / name
-                for file in path.rglob("*") if path.is_dir() else [path]:
-                    if file in (pending, target):
-                        continue
-                    if file.is_file() and "__pycache__" not in file.parts and file.suffix != ".pyc":
-                        archive.write(file, file.relative_to(ROOT))
+            for name in names:
+                archive.write(ROOT / name, name)
         os.replace(pending, target)
     finally:
         pending.unlink(missing_ok=True)
+    return rel
 
 
 def write(args, stem, outputs, recipe_hash):
+    work = work_dir(args.recipe)
+    if work is None:
+        return
     folder = Path(args.out)
-    record = dict(command=args.argv, runtime=runtime(), recipe_hash=recipe_hash,
+    info = runtime()
+    record = dict(command=args.argv, runtime=info, recipe_hash=recipe_hash,
                   outputs=[Path(path).name for path in outputs])
-    if work_dir(args.recipe):
-        archive = stem + ".runtime.zip"
-        archive_runtime(folder / archive)
-        record["archive"] = archive
+    if info["dirty"] is not False:
+        record["runtime_archive"] = archive_runtime(work.parents[2])
     from . import recipe
     recipe.save(record, str(folder / (stem + ".provenance.json")))

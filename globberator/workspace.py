@@ -35,8 +35,6 @@ def init(root):
 
 def new(project):
     project.mkdir()
-    revisions.init_git(project)
-    (project / ".gitignore").write_text("/saved/\n/scratch/\n", encoding="utf-8")
     for name in DIRS:
         (project / name).mkdir()
     model = recipe.default_recipe()
@@ -146,7 +144,9 @@ def status(project, manifest, args):
     try:
         labels = sorted(p.name for p in fs.checked(project, "saved").iterdir())
         for label in labels:
-            row = revisions.inspect(project, label, label in requested)
+            path = "saved/" + fs.identifier(label)
+            row = revisions.inspect(fs.checked(project, path), label in requested, args.id, label)
+            row.update(label=label, manifest=path + "/revision.json")
             rows.append(row)
             if row["integrity"] in ("incomplete", "mismatch"):
                 flag("revision_" + row["integrity"], "saved/" + label,
@@ -181,11 +181,15 @@ def operation(root, args):
 
 def run(args):
     result = dict(format="globberator.result", version=1, operation=f"{args.cmd} {args.action}")
-    selected = args.workspace if args.workspace is not None else os.environ.get("GLOBBERATOR_WORKSPACE")
     try:
-        root = fs.workspace(selected, ROOT, args.cmd == "workspace")
-        result.update(operation(root, args))
-        code = int(result.get("project_health") == "invalid")
+        if args.action == "verify":
+            result.update(revisions.inspect(Path(args.folder), True))
+            code = int(result["integrity"] != "verified")
+        else:
+            selected = args.workspace if args.workspace is not None else os.environ.get("GLOBBERATOR_WORKSPACE")
+            root = fs.workspace(selected, ROOT, args.cmd == "workspace")
+            result.update(operation(root, args))
+            code = int(result.get("project_health") == "invalid")
     except (OSError, ValueError) as exc:
         result["findings"] = [dict(code=getattr(exc, "code", "filesystem_or_input_error"),
                                    path=getattr(exc, "path", getattr(exc, "filename", "") or "."),
@@ -196,11 +200,14 @@ def run(args):
 
 
 def commands(sub):
-    for group, actions in (("workspace", ("init",)), ("project", ("new", "status", "promote", "save"))):
+    for group, actions in (("workspace", ("init",)), ("project", ("new", "status", "promote", "save", "verify"))):
         parser = sub.add_parser(group, help="manage an external creature " + group)
         leaves = parser.add_subparsers(dest="action", required=True)
         for action in actions:
             leaf = leaves.add_parser(action)
+            if action == "verify":
+                leaf.add_argument("folder", help="self-contained saved folder")
+                continue
             leaf.add_argument("--workspace", help="absolute root (default: GLOBBERATOR_WORKSPACE)")
             if group == "project":
                 leaf.add_argument("id")

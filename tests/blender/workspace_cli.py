@@ -44,18 +44,14 @@ def pf(cwd, *args, workspace=None):
     return result.stdout
 
 
-def git(*args):
-    return subprocess.check_output(["git", "-C", str(ROOT), *args], env=ENV)
-
-
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def framework_inventory():
-    names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard",
-                "--", "pf.py", "globberator").decode().split("\0")
-    return {name: digest(ROOT / name) for name in names if name and (ROOT / name).is_file()}
+    paths = [ROOT / "pf.py", *(ROOT / "globberator").rglob("*")]
+    return {p.relative_to(ROOT): digest(p) for p in paths
+            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
 
 
 def load(path):
@@ -155,10 +151,13 @@ def revise_from_handoff(cwd, workspace, project, brief):
     first_save, manifest, export = verified_deliverable(cwd, workspace, project, saved["label"])
     assert export.suffix == ".glb"
     provenance = load(first_save / PROVENANCE)
-    assert PATH_INPUT in provenance["command"] and provenance["runtime"]["commit"]
-    from zipfile import ZipFile
-    with ZipFile((first_save / PROVENANCE).parent / provenance["archive"]) as archive:
-        assert archive.read("pf.py") == (ROOT / "pf.py").read_bytes()
+    assert PATH_INPUT in provenance["command"]
+    if provenance["runtime"]["dirty"] is False:
+        assert provenance["runtime"]["commit"] and "runtime_archive" not in provenance
+    else:
+        from zipfile import ZipFile
+        with ZipFile(first_save / provenance["runtime_archive"]) as archive:
+            assert archive.read("pf.py") == (ROOT / "pf.py").read_bytes()
     assert any(row["path"] == REVIEW_RECORD and row["role"] == "evidence" for row in manifest["files"])
     assert (first_save / "work/credits.md").is_file()
     project_dir = workspace / "projects" / project
@@ -171,6 +170,10 @@ def revise_from_handoff(cwd, workspace, project, brief):
     missing = status(cwd, workspace, project)
     assert missing["recipe_review"] == "accepted" and missing["review_images"] == "incomplete", missing
     hidden_image.rename(reference_image)
+
+    (project_dir / "work/credits.md").write_text("Updated attribution")
+    (project_dir / "work/references/other.png").write_bytes(b"reference")
+    assert status(cwd, workspace, project)["recipe_review"] == "accepted"
 
     shape = project_dir / brief["source"]
     updated_shape = load(shape)

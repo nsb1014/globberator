@@ -1,46 +1,24 @@
-"""Tag editable inputs in Git and keep selected large outputs alongside the handoff."""
+"""Self-contained named saves of editable inputs and selected outputs."""
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
-import subprocess
-import tempfile
 
 from . import workspace_fs as fs
 
 
-def git(project, *args, **kwargs):
-    cmd = ["git", "-C", str(project), "-c", "core.hooksPath=" + os.devnull,
-           "-c", "user.name=Globberator", "-c", "user.email=workspace@localhost", *args]
-    result = subprocess.run(cmd, capture_output=True, **kwargs)
-    if result.returncode:
-        raise ValueError(result.stderr.decode(errors="replace").strip())
-    return result.stdout
+def fingerprint(path):
+    with path.open("rb") as file:
+        return os.fstat(file.fileno()).st_size, hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def init_git(project):
-    if not (project / ".git").exists():
-        git(project, "init", "--quiet")
-
-
-def blob(project, path, store=False):
-    return git(project, "hash-object", *(["-w"] if store else []),
-               "--no-filters", "--", str(path)).decode().strip()
-
-
-def tag(project, dest, paths, label):
-    # A private index leaves the author's branch, staging area and identity alone.
-    with tempfile.TemporaryDirectory() as tmp:
-        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
-        entries = bytearray()
-        for path in paths:
-            file = dest / path
-            mode = "100755" if file.stat().st_mode & 0o111 else "100644"
-            entries.extend(f"{mode} {blob(project, file, True)}\t{path}\0".encode())
-        git(project, "update-index", "-z", "--index-info", input=entries, env=env)
-        tree = git(project, "write-tree", env=env).strip().decode()
-        commit = git(project, "commit-tree", tree, "-m", label).strip().decode()
-        git(project, "update-ref", "refs/tags/" + label, commit, "0" * len(commit))
+def work_role(path):
+    if path == "work/recipe.json":
+        return "recipe"
+    if path == "work/credits.md":
+        return "credits"
+    return "reference" if path.startswith("work/references/") else "source"
 
 
 def selections(project, args):
@@ -60,9 +38,14 @@ def selections(project, args):
             data = fs.read_json(project, rel)
             if not isinstance(data, dict) or not isinstance(data.get("outputs"), list):
                 raise fs.Problem("invalid_provenance", rel)
-            if any(fs.portable(name) and (folder / name).as_posix() in selected for name in data["outputs"]):
+            if rel in selected or any(fs.portable(name) and (folder / name).as_posix() in selected for name in data["outputs"]):
                 selected.setdefault(rel, "evidence")
-                if data.get("archive"):
+                if "runtime_archive" in data:
+                    archive = data["runtime_archive"]
+                    if not isinstance(archive, str) or not re.fullmatch(r"runtimes/[0-9a-f]{64}\.zip", archive):
+                        raise fs.Problem("invalid_runtime_archive", rel)
+                    selected[archive] = "evidence"
+                if data.get("archive"):  # Output records from earlier builds use adjacent archives.
                     if not fs.portable(data["archive"]):
                         raise fs.Problem("invalid_provenance", rel)
                     archive = (folder / data["archive"]).as_posix()
@@ -82,69 +65,67 @@ def save(project, args):
         if not fs.checked(project, name).is_dir():
             raise fs.Problem("missing_input", name)
     selected = selections(project, args)
-    init_git(project)  # Also upgrades projects created before Git-backed saves.
     dest = fs.checked(project, "saved/" + label)
     dest.mkdir()
     shutil.copytree(project / "work", dest / "work")
-    outputs = []
-    for path, role in sorted(selected.items()):
+    roles = {path: work_role(path) for path in work}
+    for path, role in selected.items():
+        root = project.parent.parent if path.startswith("runtimes/") else project
         target = dest / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(project / path, target)
-        outputs.append(dict(path=path, role=role, blob=blob(project, target)))
-    fs.publish(dest / "revision.json", dict(format="globberator.revision", version=2,
-                                            project=args.id, label=label, files=outputs))
-    tag(project, dest, [*work, "revision.json"], label)
+        shutil.copy2(fs.checked(root, path), target)
+        roles[path] = role
+    inventory = []
+    for path, role in sorted(roles.items()):
+        size, sha = fingerprint(dest / path)
+        inventory.append(dict(path=path, role=role, size=size, sha256=sha))
+    # Only a completely written manifest marks the reserved label as complete.
+    pending = dest / ".pending.json"
+    fs.publish(pending, dict(format="globberator.revision", version=1, project=args.id,
+                             label=label, files=inventory))
+    pending.replace(dest / "revision.json")
     return dict(label=label, manifest=f"saved/{label}/revision.json")
 
 
-def inspect(project, label, verify):
-    manifest = f"saved/{label}/revision.json"
-    row = dict(label=label, integrity="unverified", manifest=manifest)
+def inspect(dest, verify, project_id=None, label=None):
+    row = dict(integrity="unverified")
     try:
-        dest = fs.checked(project, "saved/" + fs.identifier(label))
+        if not (dest / "revision.json").exists():
+            return dict(integrity="incomplete")
         record = fs.read_json(dest, "revision.json")
-        if (record["format"] != "globberator.revision" or record["version"] not in (1, 2)
-                or record["project"] != project.name or record["label"] != label):
-            raise fs.Problem("invalid_revision", manifest)
+        if (record["format"] != "globberator.revision" or type(record["version"]) is not int
+                or record["version"] != 1
+                or (project_id is not None and record["project"] != project_id)
+                or (label is not None and record["label"] != label)):
+            raise fs.Problem("invalid_revision", "revision.json")
+        fs.identifier(record["project"])
+        fs.identifier(record["label"])
         files = record["files"]
-        row["deliverables"] = [f["path"] for f in files if f["role"] == "deliverable"]
-        tagged = (project / ".git").exists() and git(project, "tag", "--list", label).strip()
-        if tagged or record["version"] == 2:
-            ref = "refs/tags/" + label
-            if not tagged:
-                row["integrity"] = "incomplete"
-                return row
-            if verify:
-                expected = {f["path"]: f["blob"] for f in files}
-                for entry in git(project, "ls-tree", "-rz", ref).split(b"\0"):
-                    if entry:
-                        metadata, name = entry.split(b"\t", 1)
-                        expected[name.decode()] = metadata.split()[2].decode()
-                actual = {path: blob(project, dest / path) for path in snapshot_files(dest)}
-                if expected != actual:
-                    raise fs.Problem("snapshot_difference", manifest)
-                # Read the stored Git objects as well as checking the handoff copies.
-                git(project, "fsck", "--no-dangling", ref)
-        elif verify:
-            row["provenance"] = record.get("provenance")
-            expected = {f["path"]: (f["size"], f["sha256"]) for f in files}
-            actual = {}
-            for path in snapshot_files(dest):
-                if path != "revision.json":
-                    with (dest / path).open("rb") as file:
-                        actual[path] = (os.fstat(file.fileno()).st_size, hashlib.file_digest(file, "sha256").hexdigest())
-            if actual != expected:
-                raise fs.Problem("snapshot_difference", manifest)
+        expected = {entry["path"]: (entry["size"], entry["sha256"]) for entry in files}
+        if len(expected) != len(files) or not {"work/recipe.json", "work/credits.md"} <= expected.keys():
+            raise fs.Problem("invalid_inventory", "revision.json")
+        for entry in files:
+            path = entry["path"]
+            if not isinstance(path, str):
+                raise fs.Problem("invalid_inventory_path", path)
+            if path.startswith("work/"):
+                roles = (work_role(path),)
+            elif path.startswith("scratch/"):
+                roles = ("evidence", "deliverable")
+            elif re.fullmatch(r"runtimes/[0-9a-f]{64}\.zip", path):
+                roles = ("evidence",)
+            else:
+                raise fs.Problem("invalid_inventory_path", path)
+            if (entry["role"] not in roles or type(entry["size"]) is not int or entry["size"] < 0
+                    or not re.fullmatch("[0-9a-f]{64}", entry["sha256"])):
+                raise fs.Problem("invalid_inventory_entry", path)
+        row["deliverables"] = [entry["path"] for entry in files if entry["role"] == "deliverable"]
         if verify:
+            actual = {name: fingerprint(dest / name) for child in dest.iterdir()
+                      if child.name != "revision.json" for name in fs.files(dest, child.name)}
+            if expected != actual:
+                raise fs.Problem("snapshot_difference", "revision.json")
             row["integrity"] = "verified"
-    except FileNotFoundError:
-        row["integrity"] = "incomplete"
     except (OSError, ValueError, TypeError, KeyError) as exc:
         row.update(integrity="mismatch", detail=str(exc))
     return row
-
-
-def snapshot_files(dest):
-    for path in dest.iterdir():
-        yield from fs.files(dest, path.name)

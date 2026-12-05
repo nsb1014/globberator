@@ -5,9 +5,9 @@ import re
 
 
 class Problem(ValueError):
-    def __init__(self, code, path):
+    def __init__(self, code, path, hint=None):
         self.code, self.path = code, str(path)
-        super().__init__(f"{code}: {path}")
+        super().__init__(f"{code}: {path}" + (f". {hint}" if hint else ""))
 
 
 def portable(name):
@@ -39,8 +39,10 @@ def workspace(value, framework, init):
     path = Path(value or "")
     if not path.is_absolute() or ".." in path.parts:
         raise Problem("absolute_workspace_required", value or "")
-    if path.resolve() != path or path.is_relative_to(framework) or framework.is_relative_to(path):
-        raise Problem("overlapping_or_linked_workspace", path)
+    if path.resolve() != path:
+        raise Problem("linked_workspace", path, f"use the resolved path {path.resolve()}")
+    if path.is_relative_to(framework) or framework.is_relative_to(path):
+        raise Problem("overlapping_workspace", path)
     if init:
         path.mkdir(exist_ok=True)
     return path

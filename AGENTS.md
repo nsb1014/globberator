@@ -29,7 +29,7 @@ Search by shape, function or host with `pf search TERM` when you need a part. In
 
 - **Use a stock part** when its form and articulation match the target. Locate the mount with `pf surface RECIPE X Y Z` and attach the shape with `pf attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`. For a limb tip, add `--on LIMB_UID`.
 - **Adapt an instance** when placement, scale or shape controls can reach the target. Preserve its UID when revising it so attached features follow. Inspect normalization warnings and the mounted silhouette.
-- **Build locally** when the available shapes or motion fall short. Use a local shape or authored limb chain on the creature's rig. For a new sculpt or driver, follow the [build-local part guide](docs/recipes-and-parts.md#build-local-parts-and-motion). Use the same review and export steps for all three paths.
+- **Build locally** when the available shapes or motion fall short. Use a local shape or authored limb chain on the creature's rig. For a new sculpt or driver, follow the [private runtime setup](docs/custom-motion.md#set-up). Use the same review and export steps for all three paths.
 
 After fitting, render the assembled asset in the reference pose and view. Remeasure the same ratios using the same endpoints and correct visible proportion errors. Inspect the joins from the complementary view for the intended continuity or separation.
 

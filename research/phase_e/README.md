@@ -10,7 +10,7 @@ The library retains 328 active families. Each [part card](../../globberator/data
 | Limb poses and roots | 15 families, 29 mounted copies and four joint references per family. The check compares authored bend directions and ranges with the armature, inspects exposed skin across the midline, and measures the attachment to the torso. It also exercises the straight tarsal hinge through the animator on a rotated mount and its mirror. [Pose sheets and results](pose/README.md) |
 | Interchangeable tips | 267 active family–tip combinations, plus 45 combinations involving retained legacy IDs. The fit check measures actual intersections at the seat, clearance farther up the shaft, abrupt cuff widening and orientation on a rotated host at rest and in two static bends. [Fit measurements, thresholds and views](fit/README.md) |
 | Other authored mounts | The nasal pad stays seated on its own muzzle at both host scales and on each mirrored copy. The fringe reaches all 24 sampled sectors on both bell fixtures and the distal strands clear the bell. [Surface fit checks](../../tests/phase_e_surface.py) |
-| Documentation | Each active family has a thumbnail, a neutral reference sheet and a part file. Socket hosts list their compatible active tips and tips list their hosts. Moving parts document their roles, reference poses and joint axes or hinge travel as applicable. [Recipe guide](../../docs/recipes-and-parts.md) |
+| Documentation | Each active family has a thumbnail, a neutral reference sheet and a part file. Socket hosts list their compatible active tips and tips list their hosts. Moving parts document their roles, reference poses and joint axes or hinge travel as applicable. [Recipe guide](../../docs/recipes.md) |
 
 ## Interpreting the proportions
 

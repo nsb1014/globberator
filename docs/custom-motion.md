@@ -23,7 +23,7 @@ Extract what the source supports:
 
 If footage is unreachable or the search finds nothing, record what you tried. Then continue with library studies, stills and stated assumptions. Mark timing as unverified.
 
-Save one note per action with the build (`work/src/motion/ACTION.md` in a workspace):
+Save one note per action with the build (`work/references/motion/ACTION.md` in a workspace, which keeps note edits from making the review stale):
 
 ```markdown
 # ACTION

@@ -56,7 +56,7 @@ Open the GLB from `out/asset/export` in a fresh scene to check the attachment an
 
 ## Documentation
 
-- [Recipes, parts and custom geometry](docs/recipes-and-parts.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md)
+- [Recipes, parts and custom geometry](docs/recipes.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md)
 - [Image-to-creature AI loop](docs/ai-loop.md) · [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Library research](research/README.md)
 
 ## License

@@ -54,11 +54,11 @@ Do this for every feature the reference shows: head, muzzle, eyes, horns or tusk
 2. Choose one path:
    - **Stock part** when its form and articulation match the target.
    - **Adapt an instance** when its placement, scale or shape controls can reach the target. Revise it through its UID.
-   - **Build locally** when nothing matches ([recipes](docs/recipes.md#build-local-shapes-in-a-workspace)). A stock part whose silhouette differs from the reference (a webbed foot for a flipper) is a library gap: flag it.
+   - **Build a local part** when no stock silhouette matches ([recipes](docs/recipes.md#build-a-local-part)): a webbed foot is not a walrus flipper. Do not substitute a stock part with a different silhouette, and do not rotate or scale one to stand in. Report the library gap with the local part.
 3. Place it. Read the landmark's X Y Z from the model, get `u` and `theta` with `pf surface RECIPE X Y Z`, and attach with `pf attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json` (`--on LIMB_UID` for tips). Do not guess `u` and `theta`.
 4. Inspect it alone with `pf part`, then mounted with `pf render` in the reference view. Compare where it leaves the body, which way it points and how long it is against the reference. Fix it before fitting the next feature.
 
-Set form and orientation (`rot`, a tip's `socket` forward and normal) from the reference image, never to satisfy a check. Fix a failing span through the body or limb lengths it measures. If a faithful pose still fails a check (a span the photo's pose distorts, a library clip's contact), keep the pose, record the exception (a per-span tolerance, an answer, or a reported clip failure) and tell the user.
+Set form and orientation from the reference image, never to satisfy a check. Fix a failing span through the body or limb lengths it measures. If a faithful pose still fails a check (a span the photo's pose distorts, a library clip's contact), keep the pose, record the exception (a per-span tolerance, an answer, or a reported clip failure) and tell the user.
 
 ## Export
 

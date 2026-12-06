@@ -883,7 +883,7 @@ def _part_commands(sub):
     s.add_argument("--out", required=True, help="directory for shape.json and one PNG per view")
     s.add_argument("--size", type=int, default=384, help="image size in pixels (default: %(default)s)")
     s.add_argument("--views", default="front,side,threequarter",
-                   help=VIEW_HELP.replace("comma-separated views", "comma-separated views (use ; to separate YAW,PITCH pairs)"))
+                   help=VIEW_HELP.replace("comma-separated views", "comma-separated views (with a YAW,PITCH pair, separate every view with ;, e.g. front;side;60,15)"))
 
     s = sub.add_parser("attach", help="attach a local shape to a creature",
                        description="Add a shape (part or limb) as a new instance. The recipe embeds a normalized "
@@ -980,7 +980,7 @@ def _media_commands(sub):
     s.add_argument("--engine", default="workbench", help=ENGINE_HELP)
     s.add_argument("--preview", action="store_true", help=PREVIEW_HELP)
     s.add_argument("--views", default="front,side,threequarter",
-                   help=VIEW_HELP.replace("comma-separated views", "comma-separated views (use ; to separate YAW,PITCH pairs)"))
+                   help=VIEW_HELP.replace("comma-separated views", "comma-separated views (with a YAW,PITCH pair, separate every view with ;, e.g. front;side;60,15)"))
     s.add_argument("--mask", action="store_true", help="also write a transparent NAME_rgba.png per view")
     s.add_argument("--pose", metavar="CLIP@SECONDS", help="pose from a clip, e.g. walk@0.5 (default: idle rest)")
     s.add_argument("--focus", choices=("head",), help="frame the head instead of the whole creature")

@@ -128,10 +128,10 @@ def ellipsoid(name, center, radii, rotation=(0, 0, 0), *, segments=32, rings=16)
     bm.free()
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
-    ob.scale = radii
-    ob.rotation_euler = Euler([math.radians(a) for a in rotation])
-    ob.location = center
-    _apply_transform(ob)
+    rot = Euler([math.radians(a) for a in rotation]).to_matrix().to_4x4()
+    scale = Matrix.Diagonal((*radii, 1.0))
+    me.transform(Matrix.Translation(Vector(center)) @ rot @ scale)
+    me.update()
     return ob
 
 

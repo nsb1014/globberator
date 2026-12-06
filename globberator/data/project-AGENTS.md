@@ -1,6 +1,6 @@
 # Work on this creature
 
-Read `AGENTS.md` and `docs/workspace.md` in the framework checkout. Run its `pf.py` with Blender from this project directory, with `GLOBBERATOR_WORKSPACE` set to the workspace's absolute path.
+Read `AGENTS.md` in the framework checkout. Run its `pf.py` with Blender from this project directory, with `GLOBBERATOR_WORKSPACE` set to the workspace's absolute path.
 
 - Inputs: the user's brief, and references in `work/references/`.
 - Live recipe: `work/recipe.json`. Fit into `scratch/`, then `pf project promote ID scratch/FIT.json`.

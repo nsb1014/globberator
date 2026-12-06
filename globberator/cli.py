@@ -156,6 +156,7 @@ def cmd_part(a):
             raise ValueError("unknown instance " + a.uid)
         shape = shapes.extract(item)
     shape_file = os.path.join(a.out, "shape.json")
+    images_dir = a.out
     if a.edit_geometry:
         source_id = shape.get("tip") or shape.get("part") or shape.get("family")
         if not source_id:
@@ -171,21 +172,22 @@ def cmd_part(a):
         params = catalog.get(a.edit_geometry).defaults()
         key = next(k for k in ("tip", "part", "family") if shape.get(k) == source_id)
         shape = {**shape, key: a.edit_geometry, ("tip_params" if key == "tip" else "params"): params}
-        shape_file = os.path.join(a.out, a.edit_geometry + ".shape.json")
+        shape_file = os.path.join(a.out, local_parts.FOLDER, a.edit_geometry + ".shape.json")
+        images_dir = os.path.join(a.out, local_parts.FOLDER, a.edit_geometry + "_preview")
         note_result(a, geometry=path)
     shape, warnings = shapes.normalize_shape(shape)
     objects, build_warnings = shapes.isolated(shape)
     warnings.extend(build_warnings)
-    os.makedirs(a.out, exist_ok=True)
+    os.makedirs(images_dir, exist_ok=True)
     R.save(shapes.extract(shape), shape_file)
     cam = render.setup("workbench", a.size)
     lo, hi = render.bounds(objects)
     for view in parse_views(a.views):
         render.frame(cam, lo, hi, *render.view_angles(view))
-        render.render(os.path.join(a.out, view.replace(",", "_") + ".png"), transparent=True)
-    print(json.dumps({"warnings": warnings, "out": a.out}))
-    note_result(a, out=a.out, shape=shape_file, warnings=warnings,
-           images=[os.path.join(a.out, view.replace(",", "_") + ".png") for view in parse_views(a.views)])
+        render.render(os.path.join(images_dir, view.replace(",", "_") + ".png"), transparent=True)
+    print(json.dumps({"warnings": warnings, "out": images_dir}))
+    note_result(a, out=images_dir, shape=shape_file, warnings=warnings,
+           images=[os.path.join(images_dir, view.replace(",", "_") + ".png") for view in parse_views(a.views)])
 
 
 def cmd_attach(a):
@@ -1120,7 +1122,10 @@ def main(argv=None):
         os.dup2(2, 1)
     try:
         from . import local_parts
-        loaded = local_parts.load_near(*[value for key, value in vars(a).items() if key != "out"])
+        paths = [value for key, value in vars(a).items() if key != "out"]
+        if isinstance(getattr(a, "out", None), str) and os.path.isdir(a.out):
+            paths.append(a.out)      # e.g. pf part NEW_ID --out BUILD after --edit-geometry
+        loaded = local_parts.load_near(*paths)
         if loaded:
             note_result(a, local_parts=loaded)
         code = globals()["cmd_" + a.cmd.replace("-", "_")](a) or 0

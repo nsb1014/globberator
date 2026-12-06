@@ -49,7 +49,12 @@ def load_file(file):
         return next(pid for pid, path in LOADED.items() if path == file)
     spec = importlib.util.spec_from_file_location("globberator_local_" + file.stem, file)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    import sys
+    writes, sys.dont_write_bytecode = sys.dont_write_bytecode, True    # keep local_parts/ clean
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = writes
     info = getattr(module, "PART", None)
     if not isinstance(info, dict) or not callable(getattr(module, "build", None)):
         raise ValueError(f"{file}: a local part defines PART = {{...}} and build(g, p)")

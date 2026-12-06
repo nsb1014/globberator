@@ -56,6 +56,13 @@ def load_spec(path):
         if not 0 < float(item["value"]) <= CAPS[key]:
             raise ValueError(f"{path}: tolerance {key!r} {item['value']} is above its cap {CAPS[key]}")
     reference = spec.get("reference")
+    loose = spec.get("tolerances", {}).get("proportion")
+    if loose:
+        spans = loose.get("spans")
+        names = {span["name"] for span in (reference or {}).get("spans", [])} - {(reference or {}).get("base")}
+        if not spans or not isinstance(spans, list) or not set(spans) <= names:
+            raise ValueError(f"{path}: the proportion tolerance must list the span names it loosens in \"spans\" "
+                             f"(one of {sorted(names)}); other spans keep the default {DEFAULTS['proportion']}")
     if reference:
         missing = {"view", "points", "anchors", "spans", "base"} - set(reference)
         if missing:
@@ -77,8 +84,18 @@ def answer_ids(item):
     return ([item["id"]] if "id" in item else []) + list(item.get("ids", []))
 
 
-def tolerance(spec, key):
-    return float(spec.get("tolerances", {}).get(key, {}).get("value", DEFAULTS[key]))
+def tolerance(spec, key, span=None):
+    """The tolerance for a check. A proportion override applies only to the spans it names."""
+    item = spec.get("tolerances", {}).get(key, {})
+    if key == "proportion" and span not in item.get("spans", []):
+        return DEFAULTS[key]
+    return float(item.get("value", DEFAULTS[key]))
+
+
+def loosened(spec):
+    """Tolerance overrides in force, for the review record and the user."""
+    return [{"check": key, **({"spans": item["spans"]} if "spans" in item else {}), "value": float(item["value"]),
+             "default": DEFAULTS[key], "reason": item["reason"]} for key, item in sorted(spec.get("tolerances", {}).items())]
 
 
 def _slug(text):
@@ -381,7 +398,6 @@ def proportions(spec, anchors):
     reference = spec.get("reference")
     if not reference:
         return {"status": "unmeasured", "failures": [], "reason": "no reference in the checks file"}
-    limit = tolerance(spec, "proportion")
     failures, missing = [], sorted({reference["anchors"][e] for s in reference["spans"] for e in (s["from"], s["to"])}
                                    - set(anchors))
     if missing:
@@ -408,11 +424,14 @@ def proportions(spec, anchors):
             continue
         want, got = target[name] / target[base], model[name] / model[base]
         error = abs(got - want) / want if want else float("inf")
-        rows[name] = {"reference": round(want, 4), "model": round(got, 4), "error": round(error, 4)}
+        limit = tolerance(spec, "proportion", name)
+        rows[name] = {"reference": round(want, 4), "model": round(got, 4), "error": round(error, 4), "tolerance": limit}
         if error > limit:
             failures.append(f"{name}/{base} is {got:.3f}, reference {want:.3f} ({error:.1%} > {limit:.0%})")
-    return {"status": "failed" if failures else "passed", "failures": failures, "base": base,
-            "tolerance": limit, "ratios": rows}
+        elif limit > DEFAULTS["proportion"] and error <= DEFAULTS["proportion"]:
+            failures.append(f"{name}/{base} is within the default {DEFAULTS['proportion']:.0%} ({error:.1%}); "
+                            "remove it from the proportion tolerance")
+    return {"status": "failed" if failures else "passed", "failures": failures, "base": base, "ratios": rows}
 
 
 def summarize(checks, spec):
@@ -431,7 +450,14 @@ def summarize(checks, spec):
     summary = {"status": "failed" if failures or open_ else "passed", "failures": failures,
                "open": [{"id": i["id"], "message": i["message"]} for i in open_],
                "answered": [{"id": i["id"], "message": i["message"], "reason": i["answer"]} for i in answered],
-               "unmeasured": unmeasured}
+               "unmeasured": unmeasured, "loosened": loosened(spec)}
+    notices = []
     if len(answered) > NOTICE_AFTER:
-        summary["notice"] = f"{len(answered)} warnings answered: check with the user before delivering"
+        notices.append(f"{len(answered)} warnings answered: check with the user before delivering")
+    if summary["loosened"]:
+        notices.append("tolerances loosened (" + ", ".join(
+            f"{item['check']}" + (f" {'/'.join(item['spans'])}" if "spans" in item else "") + f" to {item['value']:g}"
+            for item in summary["loosened"]) + "): tell the user which and why")
+    if notices:
+        summary["notice"] = "; ".join(notices)
     return summary

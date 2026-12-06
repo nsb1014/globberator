@@ -65,7 +65,7 @@ Write the checks file, in a workspace at `work/references/review-checks.json`:
   },
   "answers": [{"id": "warning:limb-fore-cannot-reach-the-ground-short-by", "reason": "wading pose: forefeet stand in water"},
               {"id": "detached:P_whiskers", "reason": "whiskers float off the muzzle by design"}],
-  "tolerances": {"proportion": {"value": 0.08, "reason": "reference photo has lens distortion"}}
+  "tolerances": {"proportion": {"spans": ["height"], "value": 0.08, "reason": "wide-angle photo stretches the legs"}}
 }
 ```
 
@@ -73,7 +73,7 @@ Write the checks file, in a workspace at `work/references/review-checks.json`:
 - `anchors` maps each point to a model feature: `BONE.head` or `BONE.tail` for any bone (`spine_N` rear to front, `LIMB_N` outward with `LIMB_m_N` for the mirror, `P_PART` for a part), or `silhouette.left`, `.right`, `.top` or `.bottom` for the posed mesh's extreme point in that view. Run a first review without the reference to get `anchors.json`, which lists every anchor's pixel position in each view. Never copy those positions into `points`.
 - Each span is the distance between two points, or only its `x` or `y` part with `axis`. Ratios are taken to the `base` span, so image scale cancels. Mark hidden spans as estimates in the reason or leave them out.
 - Each answer names warning IDs exactly, `"id": ID` or `"ids": [ID, …]` when one cause explains several (a mirrored pair, say), and gives a reason of at least 12 characters. Answer only what the reason is true for.
-- Tolerance overrides need a reason and are capped: proportion 0.15, seating 0.02.
+- Tolerance overrides need a reason and are capped: proportion 0.15, seating 0.02. A proportion override lists the spans it covers in `spans`; every other span keeps 5%. A listed span that is back within 5% fails the review until you remove it. Overrides are recorded with the review (`loosened`), in the build report and in the result lines; report each one to the user.
 - To check the checks themselves, `python3 tests/review_sweep.py OUT_DIR` runs them over the stock rigs and every library part and writes a findings table for triage ([sweep](../research/review_sweep/README.md)).
 
 ## Expectations

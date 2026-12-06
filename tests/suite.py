@@ -1360,8 +1360,27 @@ def test_review_checks(t):
             return lambda: rc.load_spec(spec_path)
         refused("an answer with a short reason is rejected", spec({"answers": [{"id": "x", "reason": "ok"}]}))
         refused("the old allow key is rejected", spec({"allow": [{"warning": "x", "reason": "long enough reason"}]}))
-        refused("a tolerance above its cap is rejected",
-                spec({"tolerances": {"proportion": {"value": .3, "reason": "the photo is distorted"}}}))
+        ref = {"view": "side", "points": {"a": [0, 0], "b": [100, 0], "c": [0, 50], "d": [40, 0]},
+               "anchors": {"a": "A", "b": "B", "c": "C", "d": "D"}, "base": "body",
+               "spans": [{"name": "body", "from": "a", "to": "b"}, {"name": "height", "from": "a", "to": "c"},
+                         {"name": "neck", "from": "a", "to": "d"}]}
+        refused("a tolerance above its cap is rejected", spec({"reference": ref, "tolerances": {"proportion": {
+            "spans": ["height"], "value": .3, "reason": "the photo is distorted"}}}))
+        refused("a proportion tolerance that names no spans is rejected", spec({"reference": ref, "tolerances": {
+            "proportion": {"value": .15, "reason": "head turned toward the camera"}}}))
+        loose = {"reference": ref, "tolerances": {"proportion": {"spans": ["height"], "value": .15,
+                                                                 "reason": "head turned toward the camera"}}}
+        spec(loose)()
+        off = {"A": [10, 10], "B": [210, 10], "C": [10, 98], "D": [90, 10]}      # height 12% short
+        t.check(rc.proportions(loose, off)["status"] == "passed", "a named span uses its loosened tolerance")
+        drift = {**off, "D": [102, 10]}                                          # neck 15% long as well
+        t.check(rc.proportions(loose, drift)["status"] == "failed",
+                "a span the override does not name keeps the default 5%")
+        t.check(rc.proportions(loose, {**off, "C": [10, 108]})["status"] == "failed",
+                "an override a span no longer needs blocks until removed")
+        noted = rc.summarize({}, loose)
+        t.check(noted["loosened"][0]["spans"] == ["height"] and "tell the user" in noted.get("notice", ""),
+                "loosened tolerances are listed with the review and flagged for the user")
 
         found = rc.warning_findings({"warnings": ["limb fore cannot reach the ground (short by 0.10)"],
                                      "tip_fits": {"fore": {"warnings": ["width/length 3 outside [0.5, 2]"]}}})

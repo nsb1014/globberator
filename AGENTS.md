@@ -16,7 +16,7 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 2. Any recipe edit makes the review stale. In a workspace, so does any change under `work/src/`, and so does a changed checks file. Rerun the review and accept again.
 3. Revise a fitted instance with `set_part` or `set_limb` on its existing UID, so its children stay attached. `attach` embeds a copy; editing the shape file afterwards changes nothing.
 4. Never edit library part files. Fit through recipe controls and `bend_limits`.
-5. Flag a missing reference, unmeasured proportions, inferred anatomy, library gaps and every answered review warning (ID and reason) to the user.
+5. Flag a missing reference, unmeasured proportions, inferred anatomy, library gaps, every answered review warning (ID and reason) and every loosened tolerance (spans, value and reason) to the user.
 
 ## Tasks
 

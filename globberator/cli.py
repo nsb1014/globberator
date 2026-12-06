@@ -308,6 +308,7 @@ def cmd_review(a):
             return 1
         R.save({**previous, **review.record(source, True), "accept_command": a.argv}, path)
         note_result(a, review=path, accepted=True, answered=summary.get("answered", []),
+                    loosened=summary.get("loosened", []),
                     notice=summary.get("notice"),
                     warnings=[f"{name} unmeasured: flag the missing reference to the user"
                               for name in summary.get("unmeasured", [])])
@@ -352,7 +353,8 @@ def cmd_review(a):
     note_result(a, review=path, accepted=False, images=[os.path.join(a.out, name + ".png") for name, _ in views],
                 anchors=os.path.join(a.out, "anchors.json"), checks=checks["summary"]["status"],
                 failures=checks["summary"]["failures"], open=checks["summary"]["open"],
-                answered=checks["summary"]["answered"], notice=checks["summary"].get("notice"),
+                answered=checks["summary"]["answered"], loosened=checks["summary"]["loosened"],
+                notice=checks["summary"].get("notice"),
                 unmeasured=checks["summary"]["unmeasured"],
                 warnings=res["report"]["warnings"])
     return 0 if checks["summary"]["status"] == "passed" else 4
@@ -407,6 +409,7 @@ def cmd_build(a):
         if record.get("recipe_hash") == signature(res["recipe"]):
             report["neutral_review"] = {"record": review_path, **record}
             report["review_answers"] = record.get("checks", {}).get("summary", {}).get("answered", [])
+            report["review_loosened"] = record.get("checks", {}).get("summary", {}).get("loosened", [])
     if baked:
         contact_frames = [] if a.contacts else None
         travel = {} if res["recipe"].get("construction") == "metaball" else None
@@ -446,7 +449,8 @@ def cmd_build(a):
                      review.signature(R.load(a.recipe)))
     print(json.dumps({"files": report["files"], "warnings": report["warnings"], "clips": report.get("clips")}))
     note_result(a, files=report["files"], warnings=report["warnings"], clips=report.get("clips"),
-                report=os.path.join(a.out, name + ".report.json"), review_answers=report.get("review_answers", []))
+                report=os.path.join(a.out, name + ".report.json"), review_answers=report.get("review_answers", []),
+                review_loosened=report.get("review_loosened", []))
 
 
 def _bake_extras(a, res, report):

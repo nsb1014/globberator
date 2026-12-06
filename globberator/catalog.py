@@ -154,8 +154,9 @@ def metadata(part):
         construction = "deformable"
     result = {"host": host, "function": FUNCTION_BY_ID.get(pid, FUNCTIONS.get(part.placement_group, "display")),
               "shape": SEARCH_ALIASES.get(pid, pid.replace("_", " ")), "construction": construction}
-    if pid in REGIONS:
-        result["regions"] = REGIONS[pid].copy()
+    regions = getattr(part, "local_regions", None) or REGIONS.get(pid)
+    if regions:
+        result["regions"] = dict(regions)
     result.update(PART_TRAITS.get(pid, {}))
     if pid in COMPARISONS:
         result["closest"] = list(COMPARISONS[pid]["closest"])

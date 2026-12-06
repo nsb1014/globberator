@@ -1550,6 +1550,29 @@ def test_local_parts(t):
                           "--views", "side", "--size", "64"]) == 0 and catalog.get("t_blank_horn").mount
                 == catalog.get("horn_tusk").mount, "--blank starts a placeholder that mounts like its source")
         local_parts.forget("t_blank_horn")
+        # A field region fuses the tip into a metaball body instead of placing it as a mesh.
+        t.check(cli.main(["part", "foot_webbed_long", "--edit-geometry", "t_field_foot", "--blank", "--out", tmp,
+                          "--views", "side", "--size", "64"]) == 0, "a blank tip to fuse")
+        field_path = os.path.join(tmp, "local_parts", "t_field_foot.py")
+        text = open(field_path).read().replace('    "params":', '    "regions": {"skin": "field"},\n    "params":', 1)
+        local_parts.forget("t_field_foot")
+        open(field_path, "w").write(text)
+        local_parts.load_file(field_path)
+        fused = R.default_recipe()
+        fused["construction"] = "metaball"
+        fused["limbs"] = [{"uid": "fl", "u": .7, "theta": -60, "segments": [.25, .2], "radii": [.07, .05],
+                           "tip": "t_field_foot", "role": "leg"}]
+        from globberator.metaball import MetaballBuilder
+        counts = {}
+        for tip in ("foot_webbed_long", "t_field_foot"):
+            fused["limbs"][0]["tip"] = tip
+            reset()
+            b = MetaballBuilder(R.normalize(fused)[0], "preview")
+            b.build()
+            counts[tip] = len(b.fields)
+        t.check(counts["t_field_foot"] > counts["foot_webbed_long"],
+                f"a field tip adds its shapes to the metaball field: {counts}")
+        local_parts.forget("t_field_foot")
         r = R.default_recipe()
         r["limbs"] = [{"uid": "fl", "u": .7, "theta": -60, "segments": [.25, .2], "radii": [.07, .05],
                        "tip": "t_local_foot", "role": "leg"}]

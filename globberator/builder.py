@@ -890,8 +890,9 @@ class Builder:
 
     def place(self, part, params, M, parent_bone, name, mirrored, uid, u, mount=None):
         """Instance one part copy: skin regions -> fused skin, others -> details, bones -> rig."""
-        ctx, regions = finish.part_regions(part, params, assembly=not self.rigid_surfaces)
         world = mount if mount is not None else M.__matmul__
+        fields = self.field_regions(part, params, world)
+        ctx, regions = finish.part_regions(part, params, fields, assembly=not self.rigid_surfaces)
         pb = self.add_bone("P_" + name, parent_bone, M.translation, M @ Vector((0, 0.06, 0)))
         bone_of = {"self": pb}
         jaws = []
@@ -921,6 +922,11 @@ class Builder:
             self.parts_rig[-1]["span"] = list(far - M.translation)
             self.parts_rig[-1]["stows"] = [k for k in ("stand", "move", "water") if states.get(k) not in (None, "rest")]
         return pb, jaws
+
+    def field_regions(self, part, params, world, seated=False):
+        """Slots this construction fuses into the body's field instead of placing as meshes.
+        Only metaball construction has a field; elsewhere every slot is placed."""
+        return ()
 
     def place_region(self, part, piece, slot, vertices, faces, bone):
         if slot == "skin" and not self.rigid_surfaces:
@@ -1023,7 +1029,8 @@ class Builder:
             M = xform(Matrix(l["socket"]["frame"]), l["joints"][-1]) @ Matrix.Scale(l["tip_scale"], 4)
             end_bone = l["bones"][-1]
             detail_host = l["name"] in self.detail_tip_hosts
-            ctx, regions = finish.part_regions(part, l["tip_params"],
+            fields = self.field_regions(part, l["tip_params"], M.__matmul__, seated=True)
+            ctx, regions = finish.part_regions(part, l["tip_params"], fields,
                                                assembly=not (self.rigid_surfaces or detail_host), seated=True,
                                                detail_skin=detail_host)
             flip = M.to_3x3().determinant() < 0

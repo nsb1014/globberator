@@ -67,6 +67,11 @@ def load_file(file):
     part.desc = info.get("description", like.desc)
     part.params = {name: tuple(value) for name, value in info.get("params", like.params).items()}
     part.local = str(file)
+    regions = info.get("regions")
+    if regions is not None:
+        if not isinstance(regions, dict) or not all(v in ("field", "metaball", "deformable", "rigid") for v in regions.values()):
+            raise ValueError(f"{file}: PART['regions'] maps slots to field, metaball, deformable or rigid")
+        part.local_regions = dict(regions)
     catalog.BY_ID[pid] = part
     catalog.PARTS.append(part)
     catalog.SOURCE[pid] = catalog.source(like.id)

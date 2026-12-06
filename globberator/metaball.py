@@ -38,6 +38,36 @@ def field_ellipsoids(stations, caps=False):
     return result
 
 
+def shape_field(points):
+    """Ellipsoids enclosing one authored shape: one for a compact shape, several along a long one."""
+    points = np.asarray(points, float)
+    if len(points) < 4:
+        return []
+    centre = points.mean(axis=0)
+    _, axes = np.linalg.eigh(np.cov((points - centre).T))
+    axes = axes[:, ::-1]                              # major axis first
+    if np.linalg.det(axes) < 0:
+        axes[:, 2] *= -1
+    coordinates = points @ axes
+    lo, hi = coordinates.min(axis=0), coordinates.max(axis=0)
+    extent = hi - lo
+    count = int(min(12, max(1, math.ceil(extent[0] / max(1.4 * extent[1], 1e-6)))))
+    step = extent[0] / count
+    result = []
+    for k in range(count):
+        a, b = lo[0] + step * (k - .2), lo[0] + step * (k + 1.2)
+        chunk = coordinates[(coordinates[:, 0] >= a) & (coordinates[:, 0] <= b)]
+        if len(chunk) < 4:
+            continue
+        c_lo, c_hi = chunk.min(axis=0), chunk.max(axis=0)
+        mid = Vector(axes @ ((c_lo + c_hi) / 2))
+        radii = np.maximum((c_hi - c_lo) / 2, .004)
+        if count > 1:
+            radii[0] = step * .5 * AXIAL_OVERLAP * .5 + radii[0] * .25
+        result.append((mid, Matrix(axes.tolist()), radii / CROSS_SECTION))
+    return result
+
+
 def body_field(spine):
     start, stop = spine.ring_samples[1], spine.ring_samples[-2]
     first, last = spine.arc[start], spine.arc[stop]
@@ -221,6 +251,20 @@ class MetaballBuilder(SolidBuilder):
         paired_support = limb["role"] == "leg" and limb["side"] != 0 and not limb.get("single")
         self.fields.extend(limb_field(joints, radii, paired=paired_support))
         self.soft_chains.append((limb, joints, radii))
+
+    def field_regions(self, part, params, world, seated=False):
+        """Slots marked "field" in the part's regions join the body's field, one or more
+        ellipsoids per authored shape, so the part fuses into one continuous skin."""
+        if self.core:
+            return ()
+        slots = {slot for slot, mode in catalog.metadata(part).get("regions", {}).items() if mode == "field"}
+        if not slots:
+            return ()
+        ctx = part.build(params, seated=seated)
+        for prim in ctx.pieces["self"].prims:
+            if prim.slot in slots and not prim.negative:
+                self.fields.extend(shape_field([tuple(world(Vector(v))) for v in prim.v]))
+        return tuple(sorted(slots))
 
     def place_region(self, part, piece, slot, vertices, faces, bone):
         metadata = catalog.metadata(part)

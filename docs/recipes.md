@@ -30,7 +30,7 @@ Placement rules:
 - Off-midline instances get a mirrored twin. Set `"mirror": false` to keep only the authored side.
 - `bend_limits` on a limb overrides `bend_deg` for that asset: one `[min, max]` or `null` per inner joint, counted outward from the host. Never edit part files.
 - `root_blend` (0 to 1) controls how a limb with its own segments joins the body.
-- Limb segments are visible geometry. Give a limb only the segments the reference shows outside the body outline. When a tip leaves the body directly (a flipper, fin or very short limb), keep the chain short and as thick as the body wall, with `root_blend` near 1, so it stays inside the outline and only the tip shows. Set the body's height from the reference first, then size the limbs to reach the ground from it.
+- Limb segments are visible geometry. Give a limb the segments the reference shows, at the thickness it shows; do not add a leg the reference lacks. When the reference shows a limb that continues smoothly into the body (a flipper or a fleshy short limb), use metaball construction and shape that continuation with the limb's segments and radii, so the field blends it into the body wall, rather than hiding a chain and mounting a tip on it. Set the body's height from the reference first, then size the limbs to reach the ground from it.
 - A tip with a `foot` socket bears weight: its limb steps and plants in locomotion, bending at the limb's joints. A paddle-only tip does not. `pf describe --part ID` lists a tip's socket kinds.
 - Move an instance with `set_limb` or `set_part` and a new `u`. Refit the floor after limb edits with `{"op": "reground"}`.
 - Version 1 and 2 recipes migrate on load. Replacement tips saved in old recipes at a different size may need a `tip_params.size` adjustment.
@@ -68,7 +68,7 @@ A socket sits at a limb's final joint. Its radius is the terminal chain radius a
 | Mode | Recipe field | Use for |
 | --- | --- | --- |
 | Solid | `"construction": "solid"` (default for new recipes) | Most creatures. Rigid torso, each part follows one bone. Library limbs bend near their joints; segment chains are tapered overlapping spans. |
-| Metaball | `"construction": "metaball"` | Soft continuous skin: swimmers, fliers, soft bodies. Hooves, flukes and membranes keep their own geometry. |
+| Metaball | `"construction": "metaball"` | Soft continuous skin: swimmers, fliers, soft bodies, and limbs that blend into the body. Body and limb chains fuse into one surface; parts keep their own geometry unless a region is marked `field`. |
 | Skin | no `construction` field | Voxel-fused skin. Use when the body itself must undulate, as in legless creatures. |
 
 ## Find and fit parts
@@ -99,7 +99,7 @@ Build one when no stock part reaches the reference silhouette through its placem
 - **Different joint layout only** (the right form, wrong chain): write a local limb shape with your own `segments` and `radii`, preview it with `pf part`, and attach it as in [Shapes](#shapes). The builder supplies bones and weights.
 - **New geometry** (a form no part or control reaches): author it with `pf part`.
   1. `pf part PART_ID --edit-geometry NEW_ID --out BUILD`, where BUILD is the folder that holds the recipe and PART_ID is the part that mounts the way the new one should (same host, socket kind, joints). It writes `BUILD/local_parts/NEW_ID.py`, holding that part's generator `build(g, p)` and its controls in `PART`, and `BUILD/NEW_ID.shape.json`. Add `--blank` to start from a placeholder body instead of the copied geometry.
-  2. Edit `build` and `PART["params"]` to reach the reference form. The part keeps the source part's mount, socket, bones and motion data, so keep its slots (`g.slot`), finish (`g.setup`), root position and orientation.
+  2. Edit `build` and `PART["params"]` to reach the reference form. To fuse the part into a metaball body as one continuous surface, add `"regions": {"skin": "field"}` to `PART`: each shape in that slot joins the body's field (long shapes as several ellipsoids). Put crisp details (nails, teeth, eyes) in another slot (`g.slot("nail")`) so they keep their edges. Check the fused result through motion: `pf audit` reports skin strain. The part keeps the source part's mount, socket, bones and motion data, so keep its slots (`g.slot`), finish (`g.setup`), root position and orientation.
   3. Preview it with `pf part BUILD/NEW_ID.shape.json --out BUILD/preview` until it matches.
   4. Fit it like any part: `pf attach` with its shape, or `set_limb` with `"tip": NEW_ID` on a limb.
 

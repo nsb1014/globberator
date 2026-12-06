@@ -16,7 +16,7 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 3. Set form and orientation from the reference, never to satisfy a check.
 4. Report every loosened tolerance and every answered review warning (ID and reason) to the user.
 5. Never edit library part files; author with `pf part --edit-geometry` instead.
-6. Limb segments are visible: give a limb only the segments the reference shows outside the body outline. A tip that leaves the body directly gets a short chain as thick as the body wall, inside the outline. A `foot` socket tip bears weight and steps ([recipes](docs/recipes.md#shapes)).
+6. Limb segments are visible: give a limb only the segments and thickness the reference shows. A limb that continues smoothly into the body is shaped with its segments and radii in metaball construction, and its tip can fuse in with a `field` region. A `foot` socket tip bears weight and steps ([recipes](docs/recipes.md#shapes)).
 
 ## References
 

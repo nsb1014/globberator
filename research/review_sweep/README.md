@@ -23,27 +23,35 @@ Look at each flagged asset (`pf part`, `pf render`) and record it in the tables 
 - **setup**: an artifact of the sweep's mounting, not the part.
 - **misfire**: the check is wrong. Narrow the check and add a planted-defect test that still catches the real flaw.
 
-## First run
+## Results
 
-Full results: [findings.md](findings.md), from `python3 tests/review_sweep.py` on this commit's checks. 376 subjects: 255 clean, 117 flagged, 0 errors, 4 skipped (core body plans).
+Full results: [findings.md](findings.md), from `python3 tests/review_sweep.py` on the checks as of the second run. The 4 skipped subjects are core body plans.
 
-| Finding | Count | Parts | Likely cause |
+| Run | Clean | Flagged | Errors | Change |
+| --- | --- | --- | --- | --- |
+| First | 255 | 117 | 0 | Checks grouped islands by bone; `buried` under 25%. Mounting put tips and limb families where they did not fit (18 setup artifacts). |
+| Second | 328 | 44 | 0 | Mounting fixed. Three misfires narrowed (below). A fourth, limb segments, was narrowed after this run: `wing_feathered` is clean on rerun. |
+
+### Misfires narrowed
+
+| Misfire | Evidence | Change | Test |
 | --- | --- | --- | --- |
-| `hidden` | 120 | 76 | Islands sealed inside another surface. Check whether each is waste geometry or a placement fault. |
-| `buried` | 81 | 53 | Under 25% visible at the default placement on a quadruped. Either the part or its default mount (`hint`) needs fixing, or the part only suits another host. |
-| `detached` | 18 | 12 | Gaps over 0.005 × body length. Many-island parts (spines, covert trains) need individual inspection. |
-| `warning: … cannot reach the ground` | 14 | 7 | Setup: limb families added mid-flank on a quadruped. |
-| `warning: incompatible tip` | 11 | 11 | Setup: non-foot tips swapped onto the quadruped's fore leg. |
-| stock rigs | 2 | 1 | `rig:winged_biped`: `hidden:wing_0` and `hidden:wing_m_0`. |
+| Per-bone grouping | `interlocking_dorsal_spines`: the spines show plainly, but the root bone held only the bases, so `buried:P_x` read 0% visible | Group by part instance (root `P_` bone) and limb | `test_review_checks`: hidden-only part not also buried |
+| Sealed roots | 889 of 1,606 sealed islands across the flagged parts touch a visible piece of the same part (tooth roots, spine bases) | `hidden` skips a sealed island joined to a visible piece of its own part or limb | Sealed sphere alone is hidden; joined to a protruding stick it is not |
+| Limb segments | `wing_feathered`: the root segments sit in the body as designed, joined to the visible wing | Seating groups a limb's segments and tip as one subject (`subjects(rig, limbs=True)`) | `pf review` and the sweep pass `limbs=True` to `seating`; rerun of `wing_feathered` is clean |
+| `buried` at 25% | Rendered tiles of the 10 to 25% band split about evenly: forcipules, tusks, scale armor and compound eyes read as designed with large embedded bases; fin_median, mussel lure and the basal disc are sunk. Below 10% nearly every part is invisible or a bare bump. Area weighting instead of vertex counts changed little. | Threshold 10% | Horns sunk to offset -0.3 (0.6% visible) are buried. At -0.2 (11%) they now pass. |
 
-Spot checks against renders, all consistent with the finding:
+### Second-run findings
 
-| Subject | Finding | Status | Note |
+Each flagged part was compared with its rendered tile. Every finding matches what the tile shows; none is a misfire. The open question per part is the cause: the library's default mount (a defect, fixed through the research process) or the sweep's host, a stock quadruped's back, which suits few of these parts (setup).
+
+| Finding | Parts | What the tiles show | Likely cause |
 | --- | --- | --- | --- |
-| part:coiling_siphoning_proboscis | `buried:P_x` (3%) | defect (placement) | Not visible at all at the default mount; sunk into the head. |
-| part:rotating_ocular_turret | `buried:P_x` (11%) | defect (placement) | Only a small nub shows on the side of the head. |
-| part:eversible_palpal_adhesive_pad | `hidden:P_x` | untriaged | A small piece shows on the back; the flagged island is a separate, sealed one. |
-| part:brow_ridge | `detached:P_x` | untriaged | Ridges sit on the head; a 9 mm gap is plausible but not confirmed at render resolution. |
-| part:jaws_toothed | `hidden:P_x`, `hidden:P_x_jaw` | untriaged | 80 small islands (about 6 × 1 × 2 mm) lie inside the jaw shells, agreed from 7 ray directions; the visible teeth are separate islands. Likely embedded tooth roots. |
+| `buried`, `hidden` (whole part) | byssal_tether_fan, chiton_pedal_sole, coiling_siphoning_proboscis, cubomedusan_tentacle_pedalium, ctenophore_comb_tracks, eversible_ventral_tube_pair, folding_fringe_swimming_oar, folding_rostral_sheath, hindfoot_excavation_spade, interlocking_caudal_rattle, latched_ventral_springfork, odonate_prehensile_labium, opposed_spined_foreleg, paired_cervical_display_sacs, paired_labellar_sponge, ray_fan_with_ventral_sword, sea_spider_ovigers, segmented_grasping_cirrus, serrated_primary_leading_edge, solid_axial_swim_paddle, stridulating_wing_feather_pair, stomatopod_hammer_limb, suction_disc_tarsal_palette | Invisible, a speck or a bare nub | Default mount sinks the part on this host. Many are ventral, limb or aquatic features placed on the back. |
+| `buried` (mostly sunk) | asymmetric_shell_holdfast, fossorial_tibial_shovel, hooked_soft_abdominal_proleg, vertical_fang_chelicera | A dome or blob shows; the functional shape is under the skin | Default mount depth |
+| `hidden` (sealed pieces) | imbricated_scale_armor, racked_baleen_plates, jaws_toothed, five_row_bossed_scutes, urchin_radial_spines, serial_caudal_finlets | The part shows; some pieces sit wholly inside the body or the part's own shell and join nothing visible | Library geometry (waste pieces) or placement depth |
+| `detached` | brow_ridge, five_row_bossed_scutes, paired_to_single_caudal_scute_crest, serial_caudal_finlets, wing_feather, chiton_valved_dorsum, covert_train_elevation, urchin_radial_spines, expandable_trunk_envelope | Pieces float off the surface; visible gaps on brow_ridge, the scutes, the crest, the finlets and wing_feather | Default mount offset, or many-piece parts whose outer pieces do not touch |
+| `detached` (mouth parts) | gular_palatal_seal, postincisor_oral_seal, jaws_toothed, rhinoceros_beetle_opposed_horns | Pieces hang below the stock quadruped's head, which has no jaw | Setup: the stock head has no mouth to seat them |
+| `hidden` (limb) | tail_segmented | The whole chain lies inside the torso | Setup: a tail family mounted mid-flank |
 
-No check has been narrowed as a misfire yet. The remaining flagged rows in `findings.md` are untriaged.
+Next: confirm each cause by mounting the part on a host it suits (`pf describe --part ID` for its host and hint), then fix defects through the research process.

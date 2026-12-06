@@ -1,6 +1,6 @@
 # Docs cleanup plan
 
-Status: docs phases 1–7 and the code follow-ups are done in PR #44. Open: triage of the review sweep findings and the fresh-agent dry runs under Verify.
+Status: docs phases 1–7 and the code follow-ups are done in PR #44. Open: confirming the causes of the second-run sweep findings, and the fresh-agent dry runs under Verify.
 
 Goal: make the repo cheap and unambiguous for agents.
 
@@ -72,7 +72,7 @@ Done:
   - Warnings have stable IDs and block `--accept` until fixed or answered by exact ID with a reason of at least 12 characters: build warnings, tip fits, `detached` (gap over 0.005 × body length), `hidden` (sealed inside a closed surface, joined to no visible piece of its part), `buried` (a mounted part instance or limb tip under 10% visible) and `duplicate`.
   - Stale answers block. One answer may name several IDs (`"ids"`) when one cause explains them. Tolerance overrides are capped: proportion 0.15, seating 0.02. Past five answers the result asks the agent to check with the user.
   - Answers are recorded with the review, the build report and the result lines; AGENTS.md rule 5 requires reporting them.
-- Calibration. Neither the library nor the stock rigs are ground truth: they are generated too. `test_review_checks` plants each defect and checks it is caught. `tests/review_sweep.py` runs the checks over every stock rig and library part for triage (`research/review_sweep/`): 117 of 376 flagged in the first run.
+- Calibration. Neither the library nor the stock rigs are ground truth: they are generated too. `test_review_checks` plants each defect and checks it is caught. `tests/review_sweep.py` runs the checks over every stock rig and library part for triage (`research/review_sweep/`): 117 of 376 flagged in the first run and 44 in the second, after four misfires were narrowed; every second-run finding matches its render.
 - Example results are not ground truth. On the current runtime the examples lose their local parts, and the seating check flags floating specks near the Beagle's neck.
 
 Dropped:
@@ -81,7 +81,7 @@ Dropped:
 
 Open:
 
-- Triage the sweep findings in `research/review_sweep/README.md`: defect, setup or misfire.
+- Confirm the cause of each second-run sweep finding (`research/review_sweep/README.md`) on a suitable host, and fix library defects through the research process.
 
 ## Verify
 

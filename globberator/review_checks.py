@@ -248,17 +248,20 @@ def _enclosed_share(island, islands, exclude, samples=150):
     return inside / len(points)
 
 
-def subjects(rig):
-    """Map a bone to the subject whose surface should show: a mounted part instance (its root P_ bone,
-    for the root and every hinged piece) or a limb tip. Other bones map to None: a limb's root
-    segment is meant to sit inside the body."""
+def subjects(rig, limbs=False):
+    """Map a bone to its subject: a mounted part instance (its root P_ bone, for the root and every
+    hinged piece) or a limb tip. Other bones map to None, because a limb's root segment is meant to
+    sit inside the body. With `limbs`, for seating, every bone of a limb maps to the limb's first
+    bone instead, so a sealed root segment joined to the rest of its limb is not reported hidden."""
     names, owner = rig["names"], {}
     for part in rig.get("parts", []):
         root = names[part["bone"]]
         owner[root] = root
         owner.update({names[jaw["bone"]]: root for jaw in part.get("jaws", [])})
     for limb in rig.get("limbs", []):
-        if limb.get("tip"):
+        if limbs:
+            owner.update({names[bone]: names[limb["bones"][0]] for bone in limb["bones"]})
+        elif limb.get("tip"):
             owner[names[limb["bones"][-1]]] = names[limb["bones"][-1]]
     return owner.get
 

@@ -82,6 +82,7 @@ def check(recipe):
     seat, islands = rc.seating(objs(res), res["report"]["length"], {}, rc.subjects(res["rig"], limbs=True))
     checks = {"warnings": {"failures": [], "findings": rc.warning_findings(res["report"])}, "seating": seat,
               "buried": rc.buried(islands, res["parts"], rc.subjects(res["rig"])),
+              "below_ground": rc.below_ground(islands, res["report"]["length"], {}),
               "duplicates": rc.duplicates(R.normalize(recipe)[0])}
     findings = [{"id": f["id"], "message": f["message"]} for c in checks.values() for f in c["findings"]]
     failures = [text for c in checks.values() for text in c["failures"]]

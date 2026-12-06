@@ -1432,6 +1432,15 @@ def test_review_checks(t):
         t.check({f["id"] for f in rc.buried(islands, res["parts"])["findings"]} == {"buried:P_horns",
                                                                                    "buried:P_horns_m"},
                 "horns sunk into the body are buried")
+        t.check(not rc.below_ground(islands, res["report"]["length"], {})["findings"],
+                "a quadruped standing on its feet has nothing below the ground")
+        down, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "add_part", "uid": "tk", "part": "horn_tusk", "u": .96,
+                                                         "theta": -60, "params": {"length": 3.0, "curve": -1.0}}])
+        reset()
+        res = builder.build(down, "final")
+        _, islands = rc.seating(cli.objs(res), res["report"]["length"], {}, rc.subjects(res["rig"], limbs=True))
+        t.check({f["id"] for f in rc.below_ground(islands, res["report"]["length"], {})["findings"]}
+                == {"below_ground:P_tk", "below_ground:P_tk_m"}, "long tusks driven into the floor are below ground")
         twice, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "add_part", "uid": "horns2", "part": "horn_sweep",
                                                           "u": .93, "theta": 65}])
         t.check([f["id"] for f in rc.duplicates(R.normalize(twice)[0])["findings"]] == ["duplicate:horns+horns2"],

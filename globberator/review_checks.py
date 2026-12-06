@@ -289,6 +289,21 @@ def buried(islands, parts_object, subject=_by_bone):
     return {"failures": [], "findings": found, "visible": visible}
 
 
+def below_ground(islands, body_length, spec):
+    """Surface below the ground plane (z = 0, where the build stands the creature) by more than the
+    seating tolerance at rest, grouped by the subjects `seating` assigned. Renders hide it under the
+    floor."""
+    gap = tolerance(spec, "seating") * body_length
+    lowest = {}
+    for island in islands:
+        name = island.get("subject") or island["bone"] or island["object"]
+        lowest[name] = min(lowest.get(name, 0.0), float(island["points"][island["vertices"]][:, 2].min()))
+    found = [finding("below_ground", name, f"surface of {name} reaches {-z:.3f} m below the ground at rest "
+                                           f"(tolerance {gap:.4g} m); the floor hides it in renders")
+             for name, z in sorted(lowest.items()) if z < -gap]
+    return {"failures": [], "findings": found, "tolerance_m": gap}
+
+
 def duplicates(recipe):
     """Two instances of the same part or limb at nearly the same place."""
     found = []

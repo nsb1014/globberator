@@ -325,6 +325,7 @@ def cmd_review(a):
     checks["seating"], islands = review_checks.seating(objs(res), res["report"]["length"], spec,
                                                        review_checks.subjects(res["rig"], limbs=True))
     checks["buried"] = review_checks.buried(islands, res["parts"], review_checks.subjects(res["rig"]))
+    checks["below_ground"] = review_checks.below_ground(islands, res["report"]["length"], spec)
     checks["duplicates"] = review_checks.duplicates(R.normalize(source)[0])
     pose_at(res, None)
     pending["framing"] = {}

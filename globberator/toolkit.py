@@ -325,14 +325,17 @@ def smooth_weights(mesh, iterations=2, factor=0.5):
 
 # ---------------------------------------------------------------- motion
 
-def ik(arm, tip_bone, chain_length=2, *, pole_bone=None, pole_angle=0.0, name=None):
+def ik(arm, tip_bone, chain_length=2, *, pole_bone=None, pole_angle=None, name=None):
     """Add an IK constraint ending at ``tip_bone`` with a new non-deforming target bone.
 
     The target starts at the tip bone's tail and is parented to nothing, so
     keying it in world space plants a foot or flipper while the body moves.
-    Returns the target bone name. Pose it with ``pose(arm, {target: {"loc": ...}})``
-    (loc is relative to its rest position). ``clip`` bakes the solved result
-    onto the deform bones, so the exported file needs no constraints.
+    Returns the target bone name. Move it with ``pose(arm, {target: {"offset": (x, y, z)}})``
+    (world-space metres from its rest position) or ``{"at": (x, y, z)}``. ``pole_bone`` (a non-deform bone
+    placed in front of a knee or behind an elbow) sets which way the joint
+    bends; ``pole_angle`` defaults to the angle that keeps the rest pose
+    unchanged. ``clip`` bakes the solved result onto the deform bones, so the
+    exported file needs no constraints.
     """
     name = name or tip_bone + "_ik"
     _activate(arm)
@@ -349,20 +352,51 @@ def ik(arm, tip_bone, chain_length=2, *, pole_bone=None, pole_angle=0.0, name=No
     c.target = arm
     c.subtarget = name
     c.chain_count = chain_length
+    arm.pose.bones[name].rotation_mode = "QUATERNION"
     if pole_bone:
         c.pole_target = arm
         c.pole_subtarget = pole_bone
-        c.pole_angle = math.radians(pole_angle)
-    arm.pose.bones[name].rotation_mode = "QUATERNION"
+        c.pole_angle = math.radians(pole_angle) if pole_angle is not None else _rest_pole_angle(arm, pb, c)
     return name
 
 
-def pose(arm, bones):
-    """Set a pose: ``{bone: {"rot": (x, y, z) degrees or a Quaternion, "loc": (x, y, z)}}``.
+def _rest_pole_angle(arm, pb, c):
+    """The pole angle at which the IK chain keeps its rest pose (so binding and rest stay untouched)."""
+    chain = [pb]
+    while len(chain) < c.chain_count and chain[-1].parent is not None:
+        chain.append(chain[-1].parent)
+    saved = {p.name: p.matrix_basis.copy() for p in arm.pose.bones}
+    for p in arm.pose.bones:
+        p.matrix_basis.identity()
 
-    Rotations are Euler XYZ degrees in the bone's local space (Y runs along the
-    bone). Bones not listed keep their current pose; call ``clear_pose`` first
-    for a fresh pose.
+    def error(angle):
+        c.pole_angle = angle
+        bpy.context.view_layer.update()
+        return sum(sum(abs(a - b) for ra, rb in zip(p.matrix, p.bone.matrix_local) for a, b in zip(ra, rb))
+                   for p in chain)
+    best = min((math.radians(a) for a in range(-180, 180, 5)), key=error)
+    step = math.radians(5)
+    for _ in range(12):
+        step /= 2
+        best = min((best - step, best, best + step), key=error)
+    for p in arm.pose.bones:
+        p.matrix_basis = saved[p.name]
+    c.pole_angle = best
+    bpy.context.view_layer.update()
+    return best
+
+
+def pose(arm, bones):
+    """Set a pose: ``{bone: {"rot": ..., "loc": ..., "at": ..., "offset": ...}}``.
+
+    ``rot`` is Euler XYZ degrees (or a Quaternion) in the bone's local space,
+    where Y runs along the bone. ``loc`` moves the bone in its own local axes.
+    ``at`` puts the bone's head at a world point and ``offset`` moves it by a
+    world-space vector from where it currently is (for an IK target, from its
+    rest position): use these for IK targets and the pelvis, e.g.
+    ``{"fore_lo.L_ik": {"offset": (0, -0.1, 0.05)}}`` lifts that foot 5 cm and
+    moves it 10 cm forward. Rotations are applied before positions. Bones not
+    listed keep their current pose; call ``clear_pose`` first for a fresh pose.
     """
     for name, spec in bones.items():
         pb = arm.pose.bones[name]
@@ -372,6 +406,15 @@ def pose(arm, bones):
             pb.rotation_quaternion = r if isinstance(r, Quaternion) else Euler([math.radians(a) for a in r]).to_quaternion()
         if "loc" in spec:
             pb.location = Vector(spec["loc"])
+        if "at" in spec or "offset" in spec:
+            bpy.context.view_layer.update()
+            m = pb.matrix.copy()
+            if "at" in spec:
+                m.translation = arm.matrix_world.inverted() @ Vector(spec["at"])
+            else:
+                rest = pb.bone.matrix_local.translation if pb.parent is None else m.translation
+                m.translation = rest + arm.matrix_world.inverted().to_3x3() @ Vector(spec["offset"])
+            pb.matrix = m
     bpy.context.view_layer.update()
 
 

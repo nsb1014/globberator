@@ -636,7 +636,7 @@ class Builder:
                     for k in range(1, len(bones) - 1)
                 ]
 
-        if self.core and self.core["part"] == "bell_radial":
+        if self.core and catalog.source(self.core["part"]) == "bell_radial":
             center = self.core_origin(sp)
             self.bell_radius = max(v.x for v in self.core_geometry[0]) * self.core["scale"]
             pivot = center + RIGHT * (.50 * self.bell_radius)
@@ -1033,7 +1033,7 @@ class Builder:
                 jb = self.add_bone("%s_%s" % (l["name"], b["name"]), end_bone, piv, piv + M.to_3x3() @ Vector((0, 0.05, 0)))
                 bone_of[b["name"]] = jb
                 jaws.append({"bone": jb, "axis": list(b["axis"]), "angle": b["angle"], "role": hinge_role(part, b["name"])})
-            if part.id == "hand_basic" and l["role"] == "arm" and not l["tip_params"].get("knuckle_walk"):
+            if catalog.source(part.id) == "hand_basic" and l["role"] == "arm" and not l["tip_params"].get("knuckle_walk"):
                 for digit in ("thumb", "index", "middle", "ring", "little"):
                     if digit not in ctx.pivots:
                         continue
@@ -1105,9 +1105,9 @@ class Builder:
                 voxel = min(voxel, max(.0038, .0032 * min(hand_sizes)))
                 budget = 44000
             detail_voxels = [.0028 * l["tip_scale"] * l["tip_params"]["size"] for l in self.limbs
-                             if l["tip"] in ("paw_padded", "foot_grasping")]
+                             if catalog.source(l["tip"]) in ("paw_padded", "foot_grasping")]
             detail_voxels += [.0034 * p["scale"] * p["params"]["size"] for p in self.recipe["parts"]
-                              if p["part"] == "muzzle"]
+                              if catalog.source(p["part"]) == "muzzle"]
             if detail_voxels:
                 # Preserve the toe clefts and muzzle crease at ordinary
                 # scales while bounding the voxel count on large creatures.
@@ -1199,7 +1199,7 @@ class Builder:
             # Half-width and half-height of the trunk at each spine bone, so motion can keep limbs out of it.
             "spine_radii": [[w, h] for w, h in zip(self.spine.vw, self.spine.vh)],
         }
-        if self.core and self.core["part"] == "bell_radial":
+        if self.core and catalog.source(self.core["part"]) == "bell_radial":
             rig["bell_center"] = list(self.core_origin(self.spine))
             rig["bell_rim"] = self.rim_bone
         if rc.get("gait") == "humanoid":

@@ -91,11 +91,13 @@ Part files in `globberator/data/parts/<id>.json` ship read-only. Fit parts throu
 Build one when no stock part reaches the reference silhouette through its placement, orientation, scale or shape controls. A stock part adjusted to match is fine if it seats on its host and passes every check; one that only passes because it was turned to dodge a check is not.
 
 - **Different joint layout only** (the right form, wrong chain): write a local limb shape with your own `segments` and `radii`, preview it with `pf part`, and attach it as in [Shapes](#shapes). The builder supplies bones and weights.
-- **New geometry** (a form no part or control reaches):
-  1. Create a private runtime outside the checkout, as in [custom motion: set up](custom-motion.md#set-up) step 3, and run every later step from it: fit, review, build, export, audit.
-  2. In the private runtime, write a generator `def NAME(g, p)` modelled on a simple part in the same module, and add a `Part("ID", CATEGORY, DESCRIPTION, TAGS, PARAMS, NAME, ...)` entry with a build-specific ID to that module's `PARTS` list. Limb tips go in `globberator/parts/tips.py` (see `foot_webbed`: `cap="foot"`, `attach="tip"`); head and surface parts in `globberator/parts/head.py` (see `horn_tusk`). Entries in those lists reach the catalog with no other registration. Keep the model part's slots (`g.slot`), finish (`g.setup`) and orientation. A tip also needs an entry under `tips` in the private `globberator/data/sockets.json`: copy the model's (`foot_webbed`: `{"kinds": ["foot"], "radius": 0.04, "motion_cap": "paddle"}`) under the new ID.
-  3. Check it from the runtime with `pf describe --part ID` and `pf part SHAPE.json --out DIR` (a shape `{"part": "ID", "params": {}}`).
-  4. Fit it like a stock part ([Find and fit parts](#find-and-fit-parts)), on the creature, in the reference view.
-- **Keeping it:** in a workspace, keep the source in `work/src/`, fit into `scratch/`, promote with `pf project promote ID scratch/FIT.json`, and `pf project save` archives the modified runtime ([workspace](workspace.md)). Standalone, keep the build command and the part source or patch with the export.
+- **New geometry** (a form no part or control reaches): copy the closest stock part and edit the copy.
+  1. `pf copy-part STOCK_ID --id NEW_ID --out DIR`, where DIR is the folder that holds the recipe. It writes `DIR/local_parts/NEW_ID.py`: the stock generator `build(g, p)` and its controls in `PART`. The result line gives a `shape` for `pf part` and `pf attach`.
+  2. Edit `build` and `PART["params"]` to reach the reference form. The copy keeps the stock part's mount, socket, bones and motion data, so keep its slots (`g.slot`), finish (`g.setup`), root position and orientation.
+  3. Preview it with `pf part SHAPE.json --out DIR/preview` and `pf describe --part NEW_ID --near DIR`.
+  4. Fit it like a stock part ([Find and fit parts](#find-and-fit-parts)): `pf attach` with its shape, or `set_limb` with `"tip": NEW_ID` on a limb.
 
-This is not editing library part files (rule 4): the shared checkout is unchanged. A part meant for the shared library follows the [research guide](../research/README.md).
+  Every command that reads a recipe, shape or `.blend` in DIR, or a folder below it, loads `DIR/local_parts/`. Editing a local part the recipe uses makes its review stale. `pf build` copies the local parts a recipe uses into `OUT/local_parts/` beside the exports.
+- **New builder or rig code** (a change no part file can express): use a private runtime ([custom motion: set up](custom-motion.md#set-up)).
+
+Copying is not editing library part files (rule 4): the library file is unchanged. A part meant for the shared library follows the [research guide](../research/README.md).

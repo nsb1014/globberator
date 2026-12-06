@@ -197,6 +197,21 @@ def cmd_search(a):
     note_result(a, ids=[item["id"] for item in results])
 
 
+def cmd_copy_part(a):
+    from . import local_parts
+    path = os.path.join(a.out, local_parts.FOLDER, a.id + ".py")
+    if os.path.exists(path):
+        raise ValueError(f"{path} exists; edit it, or choose another --id")
+    text = local_parts.scaffold(a.stock, a.id)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as file:
+        file.write(text)
+    local_parts.load_file(path)
+    part = catalog.get(a.id)
+    shape = {**catalog.search_shape(part, ""), "params": part.defaults()}
+    note_result(a, file=path, part=a.id, like=a.stock, attach=part.attach, shape=shape)
+
+
 def cmd_describe(a):
     if a.part:
         selected = catalog.get(a.part)
@@ -442,6 +457,8 @@ def cmd_build(a):
             if baked and fmt == "glb":
                 report["export_checks"] = asset_audit.check_export(report["files"][-1], report["checks"], options)
     R.save(res["recipe"], os.path.join(a.out, name + ".recipe.json"))
+    from . import local_parts
+    report["local_parts"] = local_parts.ship(res["recipe"], a.out)
     report["seconds"] = round(time.time() - t, 1)
     json.dump(report, open(os.path.join(a.out, name + ".report.json"), "w"), indent=2)
     from . import provenance, review
@@ -874,11 +891,23 @@ def _part_commands(sub):
     s.add_argument("--host", help="eligible attachment host, e.g. body, limb, head")
     s.add_argument("--function", help="required biological function, e.g. swim, grasp")
     s.add_argument("--shape", help="silhouette keywords")
+    s.add_argument("--near", help="also search the local parts beside this recipe or folder")
 
     s = sub.add_parser("describe", help="part catalog, recipe limits and operations as JSON")
     s.add_argument("--out", help="write JSON here (default: stdout)")
     s.add_argument("--part", metavar="PART_ID", help="describe one part: purpose, attach, controls, motion, fit, limits")
     s.add_argument("--full", action="store_true", help="every part in full, plus recipe limits and ops")
+    s.add_argument("--near", help="also load the local parts beside this recipe or folder")
+
+    s = sub.add_parser("copy-part", help="copy a stock part into an editable local part",
+                       description="Write OUT/local_parts/ID.py: the stock part's generator and controls, ready "
+                                   "to edit. The library file is unchanged. Commands that read a recipe, shape or "
+                                   ".blend in OUT (or a folder below it) load the copy, so it previews, attaches, "
+                                   "reviews and builds like a stock part. It keeps the stock part's mount, bones "
+                                   "and motion data.")
+    s.add_argument("stock", help="stock part ID to copy (from pf search or pf describe)")
+    s.add_argument("--id", required=True, help="new, build-specific part ID (lowercase, digits, underscores)")
+    s.add_argument("--out", required=True, help="the folder that holds (or will hold) the recipe")
 
     s = sub.add_parser("part", help="preview a local shape or extract one instance",
                        description="Render one shape in isolation and write its normalized shape.json to --out. "
@@ -1066,7 +1095,11 @@ def main(argv=None):
     operation = a.cmd + (" " + a.animation_command if a.cmd == "animations" else "")
     a.result = {}
     try:
-        code = globals()["cmd_" + a.cmd](a) or 0
+        from . import local_parts
+        loaded = local_parts.load_near(*[value for key, value in vars(a).items() if key != "out"])
+        if loaded:
+            note_result(a, local_parts=loaded)
+        code = globals()["cmd_" + a.cmd.replace("-", "_")](a) or 0
     except Exception as error:
         _print_result(operation, "error", 1, {"error": str(error), "error_type": type(error).__name__},
                       getattr(a, "result_stream", sys.stdout))

@@ -12,10 +12,10 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 ## Rules
 
 1. Place parts by reading positions from the model, not by guessing: read the landmark's X Y Z, get `u` and `theta` with `pf surface RECIPE X Y Z`, then `pf attach`.
-2. Build a local part when no stock part's shape matches the reference ([recipes](docs/recipes.md#build-a-local-part)).
+2. Build a local part when no stock part's shape matches the reference: `pf copy-part STOCK_ID --id NEW_ID --out DIR` copies the closest one into `DIR/local_parts/` for you to edit ([recipes](docs/recipes.md#build-a-local-part)).
 3. Set form and orientation from the reference, never to satisfy a check.
 4. Report every loosened tolerance and every answered review warning (ID and reason) to the user.
-5. Never edit library part files.
+5. Never edit library part files; copy them with `pf copy-part` and edit the copy.
 
 ## References
 

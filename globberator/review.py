@@ -2,12 +2,16 @@
 import hashlib
 import os
 
-from . import recipe
+from . import local_parts, recipe
 
 
 def signature(src):
     normalized, _ = recipe.normalize(src)
-    return hashlib.sha256(recipe.to_json(normalized).encode()).hexdigest()
+    text = recipe.to_json(normalized)
+    local = local_parts.digest(normalized)
+    if local:     # editing a local part a recipe uses makes its review stale
+        text += "local_parts:" + local
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def record(src, decision):

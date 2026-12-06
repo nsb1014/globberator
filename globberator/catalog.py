@@ -34,6 +34,7 @@ with (Path(__file__).resolve().parent / "data" / "part_comparisons.json").open(e
 PARTS = (RESEARCH + research_legs.FOOT_PARTS + [LEGACY[pid] for pid in COMPLEMENTARY] + anatomy.PARTS + pilots.PARTS
          + list(REGIONAL.values()))
 BY_ID = {**LEGACY, **{part.id: part for part in PARTS + head.CHARACTER_PARTS}}
+SOURCE = {}           # local part id -> the stock part it copies (see local_parts)
 
 
 # Common visual terms that may differ from the catalog's anatomical labels.
@@ -144,20 +145,21 @@ def _search_terms(value):
 
 def metadata(part):
     """Describe the host, visible form, physical job and construction of a family."""
+    pid = source(part.id)
     host = part.host or {"tip": "limb_end", "core": "body_plan"}.get(part.attach, "body")
     construction = "rigid"
-    if part.id in METABALL_FAMILIES:
+    if pid in METABALL_FAMILIES:
         construction = "metaball"
-    elif part.id in DEFORMABLE_FAMILIES or part.preset and part.id not in RIGID_CHAINS:
+    elif pid in DEFORMABLE_FAMILIES or part.preset and pid not in RIGID_CHAINS:
         construction = "deformable"
-    result = {"host": host, "function": FUNCTION_BY_ID.get(part.id, FUNCTIONS.get(part.placement_group, "display")),
-              "shape": SEARCH_ALIASES.get(part.id, part.id.replace("_", " ")), "construction": construction}
-    if part.id in REGIONS:
-        result["regions"] = REGIONS[part.id].copy()
-    result.update(PART_TRAITS.get(part.id, {}))
-    if part.id in COMPARISONS:
-        result["closest"] = list(COMPARISONS[part.id]["closest"])
-        result["differs"] = COMPARISONS[part.id]["differs"]
+    result = {"host": host, "function": FUNCTION_BY_ID.get(pid, FUNCTIONS.get(part.placement_group, "display")),
+              "shape": SEARCH_ALIASES.get(pid, pid.replace("_", " ")), "construction": construction}
+    if pid in REGIONS:
+        result["regions"] = REGIONS[pid].copy()
+    result.update(PART_TRAITS.get(pid, {}))
+    if pid in COMPARISONS:
+        result["closest"] = list(COMPARISONS[pid]["closest"])
+        result["differs"] = COMPARISONS[pid]["differs"]
     return result
 
 
@@ -206,6 +208,11 @@ def search_shape(part, query):
 
 def get(pid):
     return BY_ID.get(pid)
+
+
+def source(pid):
+    """The stock part whose data (mount, motion, traits) a part uses: itself, or the part a local copy copies."""
+    return SOURCE.get(pid, pid)
 
 
 def by_category():
@@ -273,7 +280,7 @@ def describe_part(p):
 
 def _part_file(pid):
     try:
-        with (Path(__file__).resolve().parent / "data" / "parts" / f"{pid}.json").open(encoding="utf-8") as file:
+        with (Path(__file__).resolve().parent / "data" / "parts" / f"{source(pid)}.json").open(encoding="utf-8") as file:
             return json.load(file)
     except FileNotFoundError:
         return None

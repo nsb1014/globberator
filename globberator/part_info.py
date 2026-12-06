@@ -191,7 +191,7 @@ def generated(part):
                                                  if p.mount and part.socket["kind"] in p.mount["kinds"])
     if part.symmetry is not None:
         info["attach"]["symmetry"] = part.symmetry
-    measured = MEASURED.get(part.id, {})
+    measured = MEASURED.get(catalog.source(part.id), {})
     if measured.get("penetration"):
         pen = measured["penetration"]
         info["attach"]["sinks_in"] = {"fraction_of_root_radius": pen.get("default_fraction_of_root_radius"),
@@ -348,7 +348,7 @@ def motion_problems(motion, part):
 
 
 def path(pid):
-    return FOLDER / f"{pid}.json"
+    return FOLDER / f"{catalog.source(pid)}.json"
 
 
 def load(pid):

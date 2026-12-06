@@ -1518,6 +1518,43 @@ def test_review_checks(t):
         refused("a review accepted before the coded checks is refused", lambda: cli.require_review(gate))
 
 
+def test_local_parts(t):
+    """pf copy-part copies a stock part beside a recipe; the copy builds, ships, and its edits stale reviews."""
+    from globberator import cli, local_parts, review
+    with tempfile.TemporaryDirectory() as tmp:
+        t.check(cli.main(["copy-part", "foot_webbed_long", "--id", "t_local_foot", "--out", tmp]) == 0,
+                "copy-part writes a local part")
+        path = os.path.join(tmp, "local_parts", "t_local_foot.py")
+        part, stock = catalog.get("t_local_foot"), catalog.get("foot_webbed_long")
+        t.check(part is not None and part.mount == stock.mount and catalog.source(part.id) == stock.id,
+                "local copy keeps the stock mount and data")
+        t.check(not os.path.exists(os.path.join(os.path.dirname(catalog.__file__), "parts", "t_local_foot.py")),
+                "copy-part leaves the library unchanged")
+        try:
+            cli.main(["copy-part", "foot_webbed_long", "--id", "foot_paw", "--out", tmp])
+            t.check(False, "copy-part refuses a library id")
+        except ValueError:
+            t.check(True, "copy-part refuses a library id")
+        r = R.default_recipe()
+        r["limbs"] = [{"uid": "fl", "u": .7, "theta": -60, "segments": [.25, .2], "radii": [.07, .05],
+                       "tip": "t_local_foot", "role": "leg"}]
+        recipe_path = os.path.join(tmp, "r.json")
+        R.save(r, recipe_path)
+        normalized, _ = R.normalize(r)
+        res = builder.build(normalized, "preview")
+        t.check(normalized["limbs"][0]["tip"] == "t_local_foot" and any(
+            "t_local_foot" in json.dumps(limb) for limb in res["rig"]["limbs"]), "recipe with a local tip builds")
+        before = review.signature(r)
+        with open(path, "a") as file:
+            file.write("\n# edited\n")
+        t.check(review.signature(r) != before, "editing a local part stales the review signature")
+        out = os.path.join(tmp, "out")
+        t.check(local_parts.ship(R.normalize(r)[0], out) == [os.path.join(os.path.realpath(out), "local_parts", "t_local_foot.py")],
+                "build outputs ship the local parts they use")
+        local_parts.forget("t_local_foot")
+        t.check(catalog.get("t_local_foot") is None, "forget unregisters the local part")
+
+
 def test_save_clip(t):
     """Public custom-clip helper: poses or an action, loop and length, replacement, checks."""
     from globberator import baker, file_format, library_motion
@@ -2043,6 +2080,7 @@ def run(fast=False):
     test_library_motion(t)
     test_save_clip(t)
     test_review_checks(t)
+    test_local_parts(t)
     test_terrain_and_reach(t)
     test_directional_motion(t)
     test_path_walk_pacing(t)

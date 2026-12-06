@@ -28,7 +28,9 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 | Custom action | [Custom motion](docs/custom-motion.md): reference note, expectations, author, evaluate | Clip passes the default tolerances (or recorded exceptions) and matches its reference note |
 | Upright humanoid from a brief | `pf character BRIEF.json --out DIR` ([AI loop](docs/ai-loop.md#one-shot-characters)) | Preview and export satisfy the brief. Missing features are flagged. |
 
-For an animated creature, write the expected clip list first: idle, characteristic locomotion at the supported speeds, feeding (following how food reaches the mouth), and actions suited to the brief. Compare it with `native_clips` from `pf animations list`. Every gap is a custom action.
+For an animated creature, write the expected clip list first: idle, characteristic locomotion at the supported speeds, feeding (following how food reaches the mouth), and actions suited to the brief. Compare it with `native_clips` from `pf animations list`. Author a [custom action](docs/custom-motion.md) only for a behaviour the user asked for; list every other gap in your report and offer it as a follow-up.
+
+Deliver a complete first export before polishing: one pass of the evaluation loop, the delivery check, then the report. Iterate further only on what the user asks for.
 
 ## Evaluation loop
 
@@ -72,7 +74,7 @@ If a bake holds the export for review, inspect each finding before rerunning wit
 2. Run `pf audit CREATURE.glb --expect-clip CLIP … --frame-step .5 --out audit.json`. Every clip must report `playback: moving` (or `static bound` if it is meant to be static) and meet the [default tolerances](docs/checks.md#default-tolerances).
 3. Compare rest and extreme poses at the same scale from side and oblique views: silhouette, proportions, joint thickness, both sides of joins. Look for gaps, pinching and detached details.
 4. Watch every clip at normal speed: contact order, bend direction, body height, loop seam or end pose, root travel.
-5. Report each failure by file, clip, frame and view. Fix it, then rerun the affected checks. Report anything unresolved with the deliverables.
+5. Report each failure by file, clip, frame and view. Fix failures in what you built (fit, proportions, parts, clips you authored), then rerun the affected checks. A library clip that fails on this body plan gets one fix attempt; if it still fails, report it rather than reshaping the rig for it. Report anything unresolved with the deliverables.
 
 ## References
 

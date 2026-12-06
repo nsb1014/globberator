@@ -23,12 +23,12 @@ python3 "$S/runtime.py" "$R"
 pf review "$S/recipe.json" --reference-view 90,0 --rear-join --out "$D/review"
 ```
 
-Open the six PNGs in `$D/review`. Inspect the nape, brisket, forepaw contact line and both shoulders. The final flexible ears are fitted after this review. Set the shell variable `NOTE` to your observations. Repeat review after editing the recipe or local sculpt.
+Open the six PNGs in `$D/review`. Inspect the nape, brisket, forepaw contact line and both shoulders. The final flexible ears are fitted after this review. Repeat review after editing the recipe or local sculpt.
 
 ## 3. Build the fitted rig and bake motion
 
 ```bash
-pf review "$S/recipe.json" --out "$D/review" --accept "$NOTE"
+pf review "$S/recipe.json" --out "$D/review" --accept
 pf build "$S/recipe.json" --review "$D/review/review.json" --contacts --formats glb,blend --out "$D/fitted"
 blender -b -t 3 --python-exit-code 1 -P "$S/motion/finalize.py" -- "$R" "$D/fitted/beagle.blend" "$D/four-track"
 blender -b -t 3 --python-exit-code 1 -P "$S/motion/floppy_ears.py" -- "$R" "$D/four-track/beagle.blend" "$D/export"

@@ -15,10 +15,10 @@ python3 "$S/prepare.py" "$R"
 pf review "$S/recipe.json" --reference-view 0,90 --rear-join --out "$D/review"
 ```
 
-Inspect the dorsal outline, lobe spacing, thin disc in profile and caudal insertion. Set `NOTE` to your observations, then run
+Inspect the dorsal outline, lobe spacing, thin disc in profile and caudal insertion. Fix any mismatch, then run
 
 ```bash
-pf review "$S/recipe.json" --out "$D/review" --accept "$NOTE"
+pf review "$S/recipe.json" --out "$D/review" --accept
 blender -b -t 3 --python-exit-code 1 -P "$S/swim.py" -- "$R" "$D/review/review.json" "$D/export"
 pf audit "$D/export/Vesper.glb" --expect-clip pelagic_cruise --expectations "$S/expectations.json" --frame-step .5 --out "$D/audit.json"
 ```

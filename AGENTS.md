@@ -16,7 +16,7 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 2. Any recipe edit makes the review stale. In a workspace, so does any change under `work/src/`, and so does a changed checks file. Rerun the review and accept again.
 3. Revise a fitted instance with `set_part` or `set_limb` on its existing UID, so its children stay attached. `attach` embeds a copy; editing the shape file afterwards changes nothing.
 4. Never edit library part files. Fit through recipe controls and `bend_limits`.
-5. Flag a missing reference, unmeasured proportions, inferred anatomy and every answered review warning (ID and reason) to the user.
+5. Flag a missing reference, unmeasured proportions, inferred anatomy, library gaps and every answered review warning (ID and reason) to the user.
 
 ## Tasks
 
@@ -37,12 +37,24 @@ Run each check when you reach its point, and again whenever the build changes af
 | Point | Command | Pass when |
 | --- | --- | --- |
 | Blockout | `pf apply RECIPE OPS.json --out NEXT.json`, then `pf render NEXT.json --views REF_VIEW,COMPLEMENTARY --out DIR` | Ratios within 5% of the reference; silhouette matches in the reference view; spacing and orientation correct in the other |
-| Each part fit | `pf search TERM` → `pf describe --part ID` → `pf surface RECIPE X Y Z` → `pf attach … --out NEXT.json` (`--on LIMB_UID` for tips). Inspect with `pf part`, then `pf render` mounted. | Seated with no gap or unintended overlap, scale matches the reference, no normalization warnings left unexplained |
+| Each part fit | [Fit each feature](#fit-each-feature) | Form, position, orientation and scale match the reference in the reference view. Seated with no gap or unintended overlap. No normalization warnings left unexplained. |
 | Each new joint | Pose rest and both extremes, render side and oblique | Bends the way the reference does, stays within range, the surface stays attached to its parent. Mirror only after this passes. |
-| Whole asset | `pf review RECIPE --checks CHECKS.json --out REVIEW_DIR` (add `--rear-join` for rear attachments). The checks file holds the reference view, points and spans. | `checks: passed` in the result line: no failures, every warning fixed or answered. Joins look continuous or separated as intended from both sides. Then `--accept`. |
+| Whole asset | `pf review RECIPE --checks CHECKS.json --out REVIEW_DIR` (add `--rear-join` for rear attachments). The checks file holds the reference view, points and spans. | `checks: passed` in the result line: no failures, every warning fixed or answered. Then compare the review images with the reference feature by feature: form, position, orientation, posture. The checks measure only spans and seating, so passing them does not mean the asset matches. Joins look continuous or separated as intended from both sides. Then `--accept`. |
 | Export | See the delivery check | All of the delivery check passes |
 
 Choose probes for each question from [checks](docs/checks.md).
+
+## Fit each feature
+
+Do this for every feature the reference shows: head, muzzle, eyes, horns or tusks, limbs, limb tips, tail, fins.
+
+1. Search by shape, by function and by host, with more than one term (for a seal flipper: `pf search flipper`, `pf search paddle`, `pf search swim`). Compare the closest candidates with `pf describe --part ID`: form, articulation, mount and controls against the reference.
+2. Choose one path:
+   - **Stock part** when its form and articulation match the target.
+   - **Adapt an instance** when its placement, scale or shape controls can reach the target. Revise it through its UID.
+   - **Build locally** when nothing matches ([recipes](docs/recipes.md#build-local-shapes-in-a-workspace)). A stock part whose silhouette differs from the reference (a webbed foot for a flipper) is a library gap: flag it.
+3. Place it. Read the landmark's X Y Z from the model, get `u` and `theta` with `pf surface RECIPE X Y Z`, and attach with `pf attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json` (`--on LIMB_UID` for tips). Do not guess `u` and `theta`.
+4. Inspect it alone with `pf part`, then mounted with `pf render` in the reference view. Compare where it leaves the body, which way it points and how long it is against the reference. Fix it before fitting the next feature.
 
 ## Export
 

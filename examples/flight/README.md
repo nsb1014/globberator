@@ -17,10 +17,10 @@ python3 "$S/prepare.py" "$R"
 pf review "$S/recipe.json" --reference-view 0,89 --rear-join --out "$D/review"
 ```
 
-Inspect the review PNGs for wing span, root placement and separation of the spoons. Set `NOTE` to your observations, then run
+Inspect the review PNGs for wing span, root placement and separation of the spoons. Fix any mismatch, then run
 
 ```bash
-pf review "$S/recipe.json" --out "$D/review" --accept "$NOTE"
+pf review "$S/recipe.json" --out "$D/review" --accept
 pf build "$S/recipe.json" --review "$D/review/review.json" --no-anim --formats blend --out "$D/fitted"
 blender -b -t 2 "$D/fitted/samara_moth.blend" --python-exit-code 1 -P "$S/animate.py" -- "$R" "$D/export" 3
 pf audit "$D/export/samara_moth.glb" --expect-clip wingbeat --expectations "$S/expectations.json" --frame-step .5 --out "$D/audit.json"

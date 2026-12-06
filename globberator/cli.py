@@ -876,7 +876,7 @@ VIEW_HELP = ("comma-separated views: front, side, threequarter, back, rear_three
 ENGINE_HELP = "workbench (fast, default) or cycles"
 PREVIEW_HELP = "build at preview quality: fast, skips the remesh and smoothing that final builds use"
 REVIEW_HELP = "accepted review.json for this recipe (default: review.json beside the recipe)"
-EXPECT_HELP = "clip expectations JSON keyed by clip name (see docs/checks.md#expectations)"
+EXPECT_HELP = "clip expectations JSON keyed by clip name"
 
 
 def _recipe_commands(sub):
@@ -977,8 +977,7 @@ def _build_commands(sub):
     s.add_argument("--expect-clip", action="append", metavar="CLIP",
                    help="clip that must be present and play; repeat for the full delivery list")
     s.add_argument("--expectations", help=EXPECT_HELP)
-    s.add_argument("--rig-checks", help="JSON with expected bones, weight jump and controlled section bends "
-                                        "(see docs/checks.md#expectations)")
+    s.add_argument("--rig-checks", help="JSON with expected bones, weight jump and controlled section bends")
     s.add_argument("--frame-step", type=float, help="sampling step in frames; 0.5 for a dense final pass")
     s.add_argument("--min-ratio", type=float, default=.35,
                    help="flag edges compressed below this posed/rest length ratio (default: %(default)s)")
@@ -1001,7 +1000,7 @@ def _build_commands(sub):
     s.add_argument("--framing-from", metavar="REVIEW_JSON", help="reuse camera bounds from an earlier review.json")
     s.add_argument("--rear-join", action="store_true", help="also render a rear three-quarter view")
     s.add_argument("--checks", metavar="CHECKS_JSON",
-                   help="reference proportions, warning answers and tolerance overrides (see docs/checks.md#review-checks)")
+                   help="reference proportions, warning answers and tolerance overrides")
     s.add_argument("--accept", action="store_true",
                    help="accept the review; refused while a check fails or a warning is unanswered")
 

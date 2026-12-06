@@ -37,7 +37,7 @@ def new(project):
     project.mkdir()
     for name in DIRS:
         (project / name).mkdir()
-    # Conventional home for per-action motion notes (docs/custom-motion.md). Not required
+    # Conventional home for per-action motion notes. Not required
     # by status, so projects created before it existed stay valid.
     (project / "work/references/motion").mkdir()
     model = recipe.default_recipe()
@@ -222,7 +222,7 @@ ACTION_HELP = {
 
 def commands(sub):
     for group, actions in (("workspace", ("init",)), ("project", ("new", "status", "promote", "save", "verify"))):
-        parser = sub.add_parser(group, help="manage an external creature " + group + " (docs/workspace.md)")
+        parser = sub.add_parser(group, help="manage an external creature " + group + "")
         leaves = parser.add_subparsers(dest="action", required=True)
         for action in actions:
             leaf = leaves.add_parser(action, help=ACTION_HELP[action])

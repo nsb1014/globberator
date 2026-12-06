@@ -288,7 +288,7 @@ def _add_track(arm, name, act):
 
 
 # ------------------------------------------------------------------ custom clips
-# Public helpers for build-local motion (docs/custom-motion.md). They store a clip the
+# Public helpers for build-local motion. They store a clip the
 # way bake_all does, so checks, export and library tools treat it like a native clip.
 
 def snapshot(arm):

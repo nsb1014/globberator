@@ -129,7 +129,11 @@ def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35,
     arm, = (obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE")
     tracks = list(arm.animation_data.nla_tracks) if arm.animation_data else []
     names = {t.name for t in tracks}
-    defaults = clip_options(baker.rig_of(arm), names) if file_format.ARMATURE_RIG in arm else {}
+    if file_format.ARMATURE_RIG in arm:
+        defaults, ground_source = clip_options(baker.rig_of(arm), names), "rig"
+    else:   # a GLB carries no rig data: assume the build's ground plane, z = 0
+        defaults, ground_source = {clip: {"ground": 0.} for clip in names if clip not in (
+            *AIR_MOTION, *AIR_TRANSITIONS, *SWIM_CLIPS) and not clip.startswith("terrain_")}, "assumed z = 0"
     options = {name: {**defaults.get(name, {}), **(options or {}).get(name, {})} for name in names}
     rig_checks = rig_checks or {}
     if selected:
@@ -151,7 +155,7 @@ def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35,
             "unexpected_clips": sorted(names - set(expected)) if expected is not None else [],
             "bind": bindings(arm, rig_checks.get("expected_bones"), rig_checks.get("weight_jump", .8)),
             "controlled_poses": [controlled_pose(arm, spec) for spec in rig_checks.get("bends", ())],
-            "clips": clips, "seconds": time.monotonic() - started}
+            "clips": clips, "ground_source": ground_source, "seconds": time.monotonic() - started}
 
 
 def check_export(path, checks, options):

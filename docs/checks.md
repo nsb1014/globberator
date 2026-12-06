@@ -78,7 +78,7 @@ Write the checks file, in a workspace at `work/references/review-checks.json`:
 
 ## Expectations
 
-Expectations configure the per-clip checks for any build, bake or audit. Pass them to `pf build --expectations`, `pf audit --expectations`, `pf animations bake --expectations`, or `library_motion.check_baked(arm, durations, options)`. Start from `asset_audit.clip_options(rig, durations)`, which sets `ground: 0` on grounded rigs, and add to it.
+Expectations configure the per-clip checks for any build, bake or audit. Pass them to `pf build --expectations`, `pf audit --expectations`, `pf animations bake --expectations`, or `library_motion.check_baked(arm, durations, options)`. Start from `asset_audit.clip_options(rig, durations)`, which sets `ground: 0` on grounded rigs, and add to it. `pf audit` applies the same defaults from a `.blend`'s rig; a GLB carries no rig, so it assumes `ground: 0` for every clip except air, swim and terrain clips. The report's `ground_source` says which.
 
 - Coordinates are world space, in Blender units, with Z up.
 - Frame windows use the evaluated strip's timeline.

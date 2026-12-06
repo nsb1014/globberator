@@ -20,7 +20,7 @@ import numpy as np
 
 DEFAULTS = {"proportion": .05, "seating": .005}   # relative ratio error; fraction of body length
 CAPS = {"proportion": .15, "seating": .02}
-MIN_VISIBLE = .25        # buried: share of a part's surface outside the body
+MIN_VISIBLE = .10        # buried: share of a part instance's surface outside the body and other parts
 COPIED_PX = 2.0          # reference points this close to the model's anchors look copied
 MIN_REASON = 12          # characters
 NOTICE_AFTER = 5         # answered warnings before the result asks you to check with the user
@@ -179,10 +179,17 @@ def _inside(point, island):
     return votes >= 2
 
 
-def seating(objects, body_length, spec):
+def _by_bone(bone):
+    return bone if bone and bone.startswith("P_") else None
+
+
+def seating(objects, body_length, spec, subject=_by_bone):
     """Islands must touch the body (the first object's largest island) within the seating tolerance.
-    Detached islands, and islands fully enclosed by a closed surface (invisible), are warnings
-    grouped by their dominant bone. Objects must list the skin first."""
+    Detached islands, and islands fully enclosed by a closed surface (invisible), are warnings grouped
+    by subject: `subject(bone)` names the part instance or limb tip that owns a bone (see `subjects`),
+    and other bones group by themselves. An enclosed island that touches a visible island of the same
+    subject is a root or anchor (a tooth root, a spine base) and is not reported. Objects must list
+    the skin first."""
     gap = tolerance(spec, "seating") * body_length
     islands = _islands(objects)
     if not islands:
@@ -207,20 +214,25 @@ def seating(objects, body_length, spec):
     body = root(largest)
     groups = {}
     for i, island in enumerate(islands):
+        island["subject"] = subject(island["bone"]) or island["bone"]
+        island["enclosed"] = 0.0 if i == largest else _enclosed_share(island, islands, exclude=i)
+    for i, island in enumerate(islands):
         if i == largest:
-            island["enclosed"] = 0.0
             continue
-        island["enclosed"] = _enclosed_share(island, islands, exclude=i)
         kind = "hidden" if island["enclosed"] >= .999 else "detached" if root(i) != body else None
+        if kind == "hidden" and island["subject"] and any(
+                other["subject"] == island["subject"] and other["enclosed"] < .999 and _touch(island, other, gap)
+                for other in islands):
+            kind = "detached" if root(i) != body else None    # rooted in a visible piece of its own part
         if kind:
-            groups.setdefault((kind, island["bone"]), []).append(island)
+            groups.setdefault((kind, island["subject"]), []).append(island)
     found = []
     for (kind, bone), members in sorted(groups.items(), key=lambda item: (item[0][0], str(item[0][1]))):
         centers = [_at(m["points"][m["vertices"]].mean(0)) for m in members]
         size = sum(len(m["vertices"]) for m in members)
         where = f"{len(members)} island(s), {size} vertices, at {centers[0]}" + (" ..." if len(centers) > 1 else "")
-        message = (f"surface on bone {bone} ({where}) is entirely inside another surface" if kind == "hidden" else
-                   f"surface on bone {bone} ({where}) is more than {gap:.4g} m from the body")
+        message = (f"surface of {bone} ({where}) is entirely inside another surface and joins no visible piece of "
+                   "its part" if kind == "hidden" else f"surface of {bone} ({where}) is more than {gap:.4g} m from the body")
         found.append({**finding(kind, bone, message), "centers": centers})
     return {"failures": [], "findings": found, "islands": len(islands), "tolerance_m": gap}, islands
 
@@ -237,33 +249,40 @@ def _enclosed_share(island, islands, exclude, samples=150):
 
 
 def subjects(rig):
-    """Bones whose surface should show: mounted parts (P_*) and limb tips. Limb segments are left out,
-    because a limb's root segment is meant to sit inside the body."""
-    tips = {rig["names"][limb["bones"][-1]] for limb in rig.get("limbs", []) if limb.get("tip")}
-    return lambda bone: bool(bone) and (bone.startswith("P_") or bone in tips)
+    """Map a bone to the subject whose surface should show: a mounted part instance (its root P_ bone,
+    for the root and every hinged piece) or a limb tip. Other bones map to None: a limb's root
+    segment is meant to sit inside the body."""
+    names, owner = rig["names"], {}
+    for part in rig.get("parts", []):
+        root = names[part["bone"]]
+        owner[root] = root
+        owner.update({names[jaw["bone"]]: root for jaw in part.get("jaws", [])})
+    for limb in rig.get("limbs", []):
+        if limb.get("tip"):
+            owner[names[limb["bones"][-1]]] = names[limb["bones"][-1]]
+    return owner.get
 
 
-def buried(islands, parts_object, include=lambda bone: bool(bone) and bone.startswith("P_")):
-    """Parts with less than MIN_VISIBLE of their surface outside every other closed island, counting
-    only islands not already reported as hidden, so one part is never both hidden and buried.
-    `include(bone)` picks the bones to measure; pass `subjects(rig)` to add limb tips."""
+def buried(islands, parts_object, subject=_by_bone):
+    """Subjects with less than MIN_VISIBLE of their surface outside every other closed island. A
+    subject whose islands are all enclosed is reported by `seating` as hidden instead, so one part is
+    never both. `subject(bone)` groups bones by part instance; pass `subjects(rig)` to add limb tips."""
     if parts_object is None:
         return {"failures": [], "findings": []}
     shares = {}
     for island in islands:
-        # Fully enclosed islands are already reported as hidden; measure the rest.
-        if island["object"] != parts_object.name or not include(island["bone"]) or island["enclosed"] >= .999:
+        name = subject(island["bone"])
+        if island["object"] != parts_object.name or not name:
             continue
-        hidden = island["enclosed"]
-        total, weight = shares.get(island["bone"], (0.0, 0))
-        shares[island["bone"]] = (total + (1 - hidden) * len(island["vertices"]),
-                                  weight + len(island["vertices"]))
+        total, weight, shown = shares.get(name, (0.0, 0, False))
+        shares[name] = (total + (1 - island["enclosed"]) * len(island["vertices"]),
+                        weight + len(island["vertices"]), shown or island["enclosed"] < .999)
     found, visible = [], {}
-    for bone, (total, weight) in sorted(shares.items()):
-        visible[bone] = round(total / weight, 3)
-        if visible[bone] < MIN_VISIBLE:
-            found.append(finding("buried", bone, f"only {visible[bone]:.0%} of the surface on bone {bone} is "
-                                                 f"visible, outside the body and other parts (minimum {MIN_VISIBLE:.0%})"))
+    for name, (total, weight, shown) in sorted(shares.items()):
+        visible[name] = round(total / weight, 3)
+        if shown and visible[name] < MIN_VISIBLE:
+            found.append(finding("buried", name, f"only {visible[name]:.0%} of the surface of {name} is visible, "
+                                                 f"outside the body and other parts (minimum {MIN_VISIBLE:.0%})"))
     return {"failures": [], "findings": found, "visible": visible}
 
 

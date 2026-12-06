@@ -33,9 +33,9 @@ Failures block and cannot be answered. Warnings each have a stable `id` and bloc
 | `proportions` | failure | At least half the reference points (and at least two) sit within 2 px of the model's own anchors: they were copied, not measured | — |
 | `warning:…` | warning | Any build or normalization warning. The ID is the text without numbers, so small value changes keep it. | — |
 | `tip_fit:LIMB:METRIC` | warning | A fitted tip dimension is outside its part's range or the limb's `tip_fit_ranges` | — |
-| `detached:BONE` | warning | Islands on that bone are farther than the seating tolerance from the body | 0.005 × body length |
-| `hidden:BONE` | warning | Islands on that bone are entirely inside another closed surface, so they never show | — |
-| `buried:BONE` | warning | Less than 25% of a mounted part's (`P_*`) or a limb tip's surface is visible, outside the body and other parts. Islands already reported `hidden` are left out, so one part is never both. Limb segments are not measured: a root segment is meant to sit in the body. | 25% |
+| `detached:SUBJECT` | warning | Islands of that part instance (its root `P_` bone), limb tip or bone are farther than the seating tolerance from the body | 0.005 × body length |
+| `hidden:SUBJECT` | warning | Islands entirely inside another closed surface that join no visible piece of their own part, so they never show. A sealed root or base joined to a visible piece (a tooth root, a spine base) is not reported. | — |
+| `buried:SUBJECT` | warning | Less than 10% of a mounted part instance's or a limb tip's surface is visible, outside the body and other parts. A part with no visible island is reported `hidden` instead, so one part is never both. Limb segments are not measured: a root segment is meant to sit in the body. | 10% |
 | `duplicate:UID+UID` | warning | Two instances of the same part or limb family on the same host sit within 0.02 `u`, 5° and 0.02 offset. Usually a repeated `attach`; edit the existing UID instead. | — |
 
 Without a reference, `proportions` is `unmeasured`. Acceptance still works, but the result line tells you to flag the missing reference to the user.

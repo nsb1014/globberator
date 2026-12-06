@@ -79,9 +79,10 @@ def check(recipe):
     reset()
     started = time.time()
     res = builder.build(recipe, "final")
-    seat, islands = rc.seating(objs(res), res["report"]["length"], {})
+    subject = rc.subjects(res["rig"])
+    seat, islands = rc.seating(objs(res), res["report"]["length"], {}, subject)
     checks = {"warnings": {"failures": [], "findings": rc.warning_findings(res["report"])}, "seating": seat,
-              "buried": rc.buried(islands, res["parts"], rc.subjects(res["rig"])), "duplicates": rc.duplicates(R.normalize(recipe)[0])}
+              "buried": rc.buried(islands, res["parts"], subject), "duplicates": rc.duplicates(R.normalize(recipe)[0])}
     findings = [{"id": f["id"], "message": f["message"]} for c in checks.values() for f in c["findings"]]
     failures = [text for c in checks.values() for text in c["failures"]]
     return {"findings": findings, "failures": failures, "seconds": round(time.time() - started, 1)}

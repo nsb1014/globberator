@@ -322,8 +322,9 @@ def cmd_review(a):
     reset()
     res = build(source, "final")
     checks = {"warnings": {"failures": [], "findings": review_checks.warning_findings(res["report"])}}
-    checks["seating"], islands = review_checks.seating(objs(res), res["report"]["length"], spec)
-    checks["buried"] = review_checks.buried(islands, res["parts"], review_checks.subjects(res["rig"]))
+    subject = review_checks.subjects(res["rig"])
+    checks["seating"], islands = review_checks.seating(objs(res), res["report"]["length"], spec, subject)
+    checks["buried"] = review_checks.buried(islands, res["parts"], subject)
     checks["duplicates"] = review_checks.duplicates(R.normalize(source)[0])
     pose_at(res, None)
     pending["framing"] = {}

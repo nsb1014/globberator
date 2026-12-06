@@ -1411,8 +1411,21 @@ def test_review_checks(t):
                                                                          res["armature"].pose.bones["spine_4"].head))
         seat, _ = rc.seating([*cli.objs(res), bpy.context.active_object], res["report"]["length"], {})
         t.check(any(f["id"].startswith("hidden:") for f in seat["findings"]), "a piece sealed inside is hidden")
+        center = res["armature"].matrix_world @ res["armature"].pose.bones["spine_4"].head
+        pin = []
+        for add in (lambda: bpy.ops.mesh.primitive_uv_sphere_add(radius=.03, location=tuple(center)),
+                    lambda: bpy.ops.mesh.primitive_cylinder_add(radius=.01, depth=1.2, location=tuple(center))):
+            add()
+            ob = bpy.context.active_object
+            ob.vertex_groups.new(name="P_pin").add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
+            pin.append(ob)
+        seat, _ = rc.seating([*cli.objs(res), pin[0]], res["report"]["length"], {})
+        t.check("hidden:P_pin" in [f["id"] for f in seat["findings"]], "a sealed piece of a part alone is hidden")
+        seat, _ = rc.seating([*cli.objs(res), *pin], res["report"]["length"], {})
+        t.check("hidden:P_pin" not in [f["id"] for f in seat["findings"]],
+                f"a sealed root joined to a visible piece of its part is not hidden: {seat['findings']}")
 
-        sunk, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "set_part", "uid": "horns", "offset": -.2}])
+        sunk, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "set_part", "uid": "horns", "offset": -.3}])
         reset()
         res = builder.build(sunk, "final")
         _, islands = rc.seating(cli.objs(res), res["report"]["length"], {})
@@ -1460,9 +1473,7 @@ def test_review_checks(t):
         R.save(twice, recipe_path)
         t.check(cli.main(["review", recipe_path, "--out", out]) == 4, "an open warning fails the review")
         t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 1, "an open warning blocks --accept")
-        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"},
-                            {"id": "buried:P_horns", "reason": "inner pair, covered by the outer pair"},
-                            {"id": "buried:P_horns2", "reason": "outer pair overlaps the inner pair"}]}, checks)
+        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"}]}, checks)
         t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 0
                 and cli.main(["review", recipe_path, "--out", out, "--checks", checks, "--accept"]) == 0,
                 "an answered warning can be accepted")
@@ -1471,9 +1482,7 @@ def test_review_checks(t):
                 == "second horn pair, stacked by design", "the answer is recorded with the review")
         gate = argparse.Namespace(review=os.path.join(out, "review.json"), recipe=recipe_path)
         cli.require_review(gate)
-        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"},
-                            {"ids": ["buried:P_horns", "buried:P_horns2"], "reason": "the pairs overlap each other"}]},
-               checks)
+        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "a second pair, stacked on purpose"}]}, checks)
         refused("a changed checks file makes the accepted review stale for builds", lambda: cli.require_review(gate))
         legacy = {key: value for key, value in record.items() if key != "checks"}
         R.save(legacy, os.path.join(out, "review.json"))

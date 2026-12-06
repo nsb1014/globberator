@@ -6,19 +6,22 @@ Build rigged, neutral-clay creatures in Blender from a reference, and export GLB
 
 Make the best model and animation you can of the animal in the reference: it should look like that animal and move the way that animal really moves. Judge your work by comparing renders and clips with the reference, not by whether a command passes. Report to the user what still differs, what you inferred, and what you could not do.
 
-## Tools
+## Toolkit
 
-- `pf` means `python3 pf.py` when `python3 -c "import bpy"` succeeds, otherwise `blender -b --python-exit-code 1 -P pf.py --`. Run it from the checkout. `pf CMD --help` documents every flag.
-- Every command ends with one line `GLOBBERATOR_RESULT {json}` (on stderr for commands that print a JSON document: `search`, `surface`, `animations list`, `describe` and `normalize` without `--out`).
-- Recipe: `pf new --out RECIPE`, then `pf apply RECIPE OPS.json --out NEXT.json` (`pf describe` lists ops). Place a part with `pf attach RECIPE SHAPE --u U --theta THETA --out NEXT.json` (`--on LIMB_UID` for a limb tip); `pf surface RECIPE X Y Z` gives `u` and `theta` for a point on the body.
-- Parts: `pf search TERMS`, `pf describe --part ID`, `pf part ID --out DIR` (shape and renders). `pf part ID --edit-geometry NEW_ID --out BUILD`, with BUILD the folder holding the recipe, copies that part's generator into `BUILD/local_parts/NEW_ID.py` to edit into your own part, with its shape in `BUILD/local_parts/NEW_ID.shape.json` (`--blank` keeps only how it mounts). Afterwards `pf part NEW_ID --out BUILD/preview` previews it. Never edit the library's files.
-- Look: `pf render RECIPE --views VIEWS [--pose CLIP@SECONDS] --out DIR`.
-- Construction: `"construction": "metaball"` fuses body and limb chains into one skin; a local part with `"regions": {"skin": "field"}` in its `PART` fuses into it too.
-- Export: `pf build RECIPE --formats glb,blend --out DIR` bakes the native clips (`--no-anim` for a static rig). `pf animations list FILE` and `pf animations bake FILE --entry ID --out DIR` use library studies.
-- Optional checks: `pf review RECIPE --out DIR` renders standard views and measures seating and proportions; `pf audit FILE.glb --out audit.json` measures playback, ground contact and skin strain.
+Write your own bpy script and sculpt, rig and animate the creature directly. `globberator/toolkit.py` gives you tested pieces for that; its docstrings document every function.
+
+- Run Blender's Python: `python3 script.py` when `python3 -c "import bpy"` succeeds, otherwise `blender -b --python-exit-code 1 -P script.py --`. Start the script with `sys.path.insert(0, "/path/to/checkout")` and `from globberator import toolkit as tk`. Blender coordinates: metres, +Z up, the creature faces -Y, its left is +X, the ground is z = 0.
+- Shape: `tk.loft` (a body through cross-sections), `tk.tube`, `tk.ellipsoid`, `tk.mirror_x`, then `tk.fuse` voxel-remeshes overlapping shapes into one continuous skin. `tk.clay` sets the neutral material.
+- Rig: `tk.armature({bone: (head, tail, parent)})`, `tk.bind(skin, arm)` (bone-heat weights, smoothed, limited and normalised), `tk.bind_rigid` for separate hard pieces such as tusks or claws.
+- Motion: `tk.clip(arm, name, seconds, frame_pose)` calls your `frame_pose(t, arm)` for each frame and stores the solved pose as a named clip. Pose with `tk.clear_pose` and `tk.pose`, and plant feet with `tk.ik` targets. Move the creature with deform bones; motion on non-deform bones is not exported.
+- Look: `pf look FILE.blend|FILE.glb --ref REFERENCE --out DIR` renders clay views beside the reference; `--clip NAME@SECONDS` poses a clip, and `--clip NAME --frames 8` renders a contact sheet. (`tk.look` does the same inside a script.)
+- Ship: `pf ship SCENE.blend --out DIR` writes the GLB and `.blend` with every clip and warns about unbound meshes and lost motion. (`tk.ship` inside a script.)
+- Check: `pf audit FILE.glb --out audit.json` reimports the GLB and measures playback, ground penetration and skin strain per clip; its result line summarises the worst stretched or compressed spots by bone and frame.
+- `pf` means `python3 pf.py` (or the `blender -b` form above) run from the checkout; `pf CMD --help` documents every flag. Every command ends with one line `GLOBBERATOR_RESULT {json}`.
 
 ## Resources
 
-- `examples/`: complete builds (a real dog from photos, an invented moth and ray), with how they measured references, authored local geometry and skin weights, and scripted motion from observations.
-- `library/` and `globberator/parts/`: the part library (`pf search`, `pf describe`).
-- `animation_library/`: reference pose sheets and decks for many body plans and actions.
+- `examples/`: complete builds (a real dog from photos, an invented moth and ray). Read them for technique: how they measured references, authored geometry and skin weights, and scripted motion from observations. They were written for an older framework revision, so borrow ideas and code rather than running them.
+- `globberator/parts/` and `library/references/`: procedural generators for many anatomical parts (`pf search TERMS`, `pf describe --part ID`). Read or copy a generator's code into your own script when it helps; never edit the library's files.
+- `animation_library/`: pose sheets for many body plans and actions (`animation_library/sheets/`, indexed in `manifest.json`). Use them as motion references.
+- The older recipe system (`pf new`, `pf apply`, `pf attach`, `pf build`, `pf render`) still works and assembles creatures from stock limbs and parts. It is optional.

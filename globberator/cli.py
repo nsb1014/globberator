@@ -426,7 +426,57 @@ def cmd_audit(a):
                                        a.min_edge_fraction, a.clip)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     R.save(report, a.out)
-    note_result(a, report=a.out)
+    note_result(a, report=a.out, clips=audit_summary(report))
+
+
+def audit_summary(report):
+    """Per clip: stretched and compressed edge counts, worst ratios, ground hits and the worst bones."""
+    out = {}
+    for name, c in (report.get("clips") or {}).items():
+        if not isinstance(c, dict):
+            continue
+        episodes = [e for shell in (c.get("strain_episodes") or {}).values() for e in shell]
+        episodes.sort(key=lambda e: -max(e.get("ratio", 1), 1 / max(e.get("ratio", 1), 1e-6)))
+        out[name] = {"playback": c.get("playback"), "stretched": c.get("stretched_edges"),
+                     "compressed": c.get("compressed_edges"), "max_ratio": c.get("max_edge_ratio"),
+                     "min_ratio": c.get("min_edge_ratio"),
+                     "ground_hits": len((c.get("ground") or {}).get("hits", [])),
+                     "worst": [[e.get("bone_hint"), round(e.get("ratio", 0), 2), e.get("peak_frame")]
+                               for e in episodes[:4]]}
+    return out
+
+
+def cmd_look(a):
+    from . import toolkit
+    reset()
+    _open_scene(a.file)
+    clip, seconds = None, 0.0
+    if a.clip:
+        clip, _, t = a.clip.partition("@")
+        seconds = float(t or 0)
+    views = ([v.strip() for v in a.views.split(";")] if ";" in a.views else
+             [v.strip() for v in a.views.split(",")] if all(v.strip() in toolkit.VIEWS for v in a.views.split(","))
+             else [a.views.strip()])
+    paths = toolkit.look(a.out, views=views, clip_name=clip, seconds=seconds,
+                         reference=a.ref, size=a.size, frames=a.frames)
+    note_result(a, renders=paths)
+
+
+def cmd_ship(a):
+    from . import toolkit
+    reset()
+    _open_scene(a.file)
+    result = toolkit.ship(a.out, a.name or os.path.splitext(os.path.basename(a.file))[0],
+                          formats=tuple(a.formats.split(",")))
+    note_result(a, **result)
+
+
+def _open_scene(path):
+    if path.lower().endswith((".glb", ".gltf")):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
+    else:
+        bpy.ops.wm.open_mainfile(filepath=os.path.abspath(path))
 
 
 def cmd_build(a):
@@ -966,6 +1016,27 @@ def _part_commands(sub):
 
 
 def _build_commands(sub):
+    s = sub.add_parser("look", help="clay renders of any .blend or .glb, optionally posed, beside a reference",
+                       description="Render the meshes of a .blend or .glb in clay from named views. "
+                                   "--clip NAME@SECONDS poses a stored clip; --frames N renders a contact "
+                                   "sheet of the clip; --ref puts a reference image beside the renders.")
+    s.add_argument("file", help="SCENE.blend or CREATURE.glb")
+    s.add_argument("--out", required=True)
+    s.add_argument("--views", default="threequarter,side,front,top",
+                   help="front, side, otherside, threequarter, threequarter_left, back, rear_threequarter, "
+                        "top, low or YAW,PITCH in degrees (yaw 0 faces the creature, which faces -Y)")
+    s.add_argument("--clip", help="NAME@SECONDS, for example walk@0.5")
+    s.add_argument("--frames", type=int, default=0, help="with --clip: render N evenly spaced frames instead")
+    s.add_argument("--ref", help="reference image to place beside the renders")
+    s.add_argument("--size", type=int, default=640)
+    s = sub.add_parser("ship", help="export a .blend scene's armature, skin and clips as GLB and .blend",
+                       description="Export the armature and every mesh it deforms. Each NLA track (see "
+                                   "toolkit.clip) becomes a named animation; non-deform bones are left out. "
+                                   "Warns about unbound meshes and motion on non-deform bones.")
+    s.add_argument("file", help="SCENE.blend")
+    s.add_argument("--out", required=True)
+    s.add_argument("--name", help="file name stem (default: the scene file's)")
+    s.add_argument("--formats", default="glb,blend")
     s = sub.add_parser("audit", help="sample a saved rig or reimport an exact GLB",
                        description="Measure strain, contact, ground, continuity and playback on a .blend rig or "
                                    "an exported GLB and write a JSON report.")

@@ -1024,7 +1024,8 @@ def _build_commands(sub):
     s.add_argument("--out", required=True)
     s.add_argument("--views", default="threequarter,side,front,top",
                    help="front, side, otherside, threequarter, threequarter_left, back, rear_threequarter, "
-                        "top, low or YAW,PITCH in degrees (yaw 0 faces the creature, which faces -Y)")
+                        "top, low, or YAW,PITCH in degrees (yaw 0 faces the creature, which faces -Y); "
+                        "separate with ; when mixing names and angles, e.g. 'side;140,40'")
     s.add_argument("--clip", help="NAME@SECONDS, for example walk@0.5")
     s.add_argument("--frames", type=int, default=0, help="with --clip: render N evenly spaced frames instead")
     s.add_argument("--ref", help="reference image to place beside the renders")

@@ -305,33 +305,36 @@ def bind_rigid(ob, arm, bone):
 
 
 def smooth_weights(mesh, iterations=2, factor=0.5):
-    """Average every vertex's weights with its neighbours ``iterations`` times."""
+    """Average every vertex's weights with its neighbours ``iterations`` times (vectorised; fine at 100k+ vertices)."""
+    import numpy as np
     me = mesh.data
-    groups = list(mesh.vertex_groups)
     n = len(me.vertices)
-    w = {g.index: [0.0] * n for g in groups}
+    groups = list(mesh.vertex_groups)
+    if not groups or not n:
+        return
+    W = np.zeros((n, len(groups)))
+    col = {g.index: k for k, g in enumerate(groups)}
     for v in me.vertices:
         for g in v.groups:
-            w[g.group][v.index] = g.weight
-    nbr = [[] for _ in range(n)]
-    for e in me.edges:
-        a, b = e.vertices
-        nbr[a].append(b)
-        nbr[b].append(a)
+            if g.group in col:
+                W[v.index, col[g.group]] = g.weight
+    edges = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", edges)
+    edges = edges.reshape(-1, 2)
+    deg = np.bincount(edges.ravel(), minlength=n).astype(float)
+    has = deg > 0
     for _ in range(iterations):
-        for gi, arr in w.items():
-            new = arr[:]
-            for i in range(n):
-                if nbr[i]:
-                    avg = sum(arr[j] for j in nbr[i]) / len(nbr[i])
-                    new[i] = arr[i] * (1 - factor) + avg * factor
-            w[gi] = new
-    for g in groups:
-        arr = w[g.index]
-        keep = [i for i in range(n) if arr[i] > 1e-4]
+        acc = np.zeros_like(W)
+        np.add.at(acc, edges[:, 0], W[edges[:, 1]])
+        np.add.at(acc, edges[:, 1], W[edges[:, 0]])
+        avg = np.where(has[:, None], acc / np.maximum(deg, 1)[:, None], W)
+        W = W * (1 - factor) + avg * factor
+    for k, g in enumerate(groups):
         g.remove(list(range(n)))
-        for i in keep:
-            g.add([i], arr[i], "REPLACE")
+        nz = np.flatnonzero(W[:, k] > 1e-4)
+        vals = np.round(W[nz, k], 4)
+        for value in np.unique(vals):
+            g.add(nz[vals == value].tolist(), float(value), "REPLACE")
 
 
 # ---------------------------------------------------------------- motion
@@ -500,8 +503,10 @@ def look(out_dir, *, views=DEFAULT_VIEWS, clip_name=None, seconds=0.0, reference
     """
     os.makedirs(out_dir, exist_ok=True)
     sc = bpy.context.scene
-    meshes = [o for o in sc.objects if o.type == "MESH" and not o.name.startswith("TK_")]
     arm = next((o for o in sc.objects if o.type == "ARMATURE"), None)
+    shapes = {pb.custom_shape for o in sc.objects if o.type == "ARMATURE" for pb in o.pose.bones if pb.custom_shape}
+    meshes = [o for o in sc.objects if o.type == "MESH" and not o.name.startswith(("TK_", "PF_"))
+              and o not in shapes and not o.hide_render and o.visible_get()]
     _setup_render(size)
     floor = _floor()
     paths = []

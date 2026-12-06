@@ -1123,8 +1123,14 @@ def main(argv=None):
     try:
         from . import local_parts
         paths = [value for key, value in vars(a).items() if key != "out"]
-        if isinstance(getattr(a, "out", None), str) and os.path.isdir(a.out):
-            paths.append(a.out)      # e.g. pf part NEW_ID --out BUILD after --edit-geometry
+        out = getattr(a, "out", None)
+        if isinstance(out, str):
+            # e.g. pf part NEW_ID --out BUILD/preview after --edit-geometry: start from the
+            # nearest existing folder of --out.
+            out = os.path.abspath(out)
+            while not os.path.isdir(out) and os.path.dirname(out) != out:
+                out = os.path.dirname(out)
+            paths.append(out)
         loaded = local_parts.load_near(*paths)
         if loaded:
             note_result(a, local_parts=loaded)

@@ -75,10 +75,12 @@ def status(cwd, workspace, project, *labels):
 
 
 def accepted_export(project_dir):
-    pf(project_dir, "review", RECIPE, "--out", REVIEW)
+    (project_dir / "work" / "checks.json").write_text(json.dumps(
+        {"answers": [{"id": "no_reference", "reason": "test project with no reference image"}]}))
+    pf(project_dir, "review", RECIPE, "--out", REVIEW, "--checks", "work/checks.json")
     for view in VIEWS:
         assert (project_dir / REVIEW / f"{view}.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    pf(project_dir, "review", RECIPE, "--out", REVIEW, "--accept")
+    pf(project_dir, "review", RECIPE, "--out", REVIEW, "--checks", "work/checks.json", "--accept")
     args = ("build", RECIPE, "--review", REVIEW_RECORD, "--path", PATH_INPUT,
             "--out", "scratch/export", "--formats", "glb", "--preview")
     pf(project_dir, *args)

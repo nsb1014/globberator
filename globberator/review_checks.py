@@ -397,7 +397,10 @@ def proportions(spec, anchors):
     """Compare span ratios to the base span, reference image vs reference-view render."""
     reference = spec.get("reference")
     if not reference:
-        return {"status": "unmeasured", "failures": [], "reason": "no reference in the checks file"}
+        return {"status": "unmeasured", "failures": [], "reason": "no reference in the checks file",
+                "findings": [{"id": "no_reference", "message": "No reference in the checks file, so proportions "
+                              "are unmeasured. Add the reference view, points and spans, or answer this only "
+                              "when no reference image exists."}]}
     failures, missing = [], sorted({reference["anchors"][e] for s in reference["spans"] for e in (s["from"], s["to"])}
                                    - set(anchors))
     if missing:

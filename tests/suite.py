@@ -1469,8 +1469,15 @@ def test_review_checks(t):
         recipe_path = os.path.join(tmp, "quad.json")
         R.save(test_rigs.quadruped(), recipe_path)
         out = os.path.join(tmp, "review")
-        t.check(cli.main(["review", recipe_path, "--out", out]) == 0, "stock review passes its checks")
-        t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 0, "a passing review is accepted")
+        t.check(cli.main(["review", recipe_path, "--out", out]) == 4, "a review with no reference is open")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 1, "a review with no reference is not accepted")
+        unreferenced = os.path.join(tmp, "unreferenced.json")
+        no_reference = {"id": "no_reference", "reason": "synthetic test rig with no reference image"}
+        R.save({"answers": [no_reference]}, unreferenced)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", unreferenced]) == 0,
+                "stock review passes its checks once the missing reference is answered")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", unreferenced, "--accept"]) == 0,
+                "a passing review is accepted")
         review.require(R.load(recipe_path), R.load(os.path.join(out, "review.json")))
 
         anchors = R.load(os.path.join(out, "anchors.json"))["side"]
@@ -1500,9 +1507,11 @@ def test_review_checks(t):
                 "a failing review cannot be accepted")
 
         R.save(twice, recipe_path)
-        t.check(cli.main(["review", recipe_path, "--out", out]) == 4, "an open warning fails the review")
-        t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 1, "an open warning blocks --accept")
-        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"}]}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", unreferenced]) == 4,
+                "an open warning fails the review")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", unreferenced, "--accept"]) == 1,
+                "an open warning blocks --accept")
+        R.save({"answers": [no_reference, {"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"}]}, checks)
         t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 0
                 and cli.main(["review", recipe_path, "--out", out, "--checks", checks, "--accept"]) == 0,
                 "an answered warning can be accepted")
@@ -1511,7 +1520,7 @@ def test_review_checks(t):
                 == "second horn pair, stacked by design", "the answer is recorded with the review")
         gate = argparse.Namespace(review=os.path.join(out, "review.json"), recipe=recipe_path)
         cli.require_review(gate)
-        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "a second pair, stacked on purpose"}]}, checks)
+        R.save({"answers": [no_reference, {"id": "duplicate:horns+horns2", "reason": "a second pair, stacked on purpose"}]}, checks)
         refused("a changed checks file makes the accepted review stale for builds", lambda: cli.require_review(gate))
         legacy = {key: value for key, value in record.items() if key != "checks"}
         R.save(legacy, os.path.join(out, "review.json"))
@@ -1519,22 +1528,28 @@ def test_review_checks(t):
 
 
 def test_local_parts(t):
-    """pf copy-part copies a stock part beside a recipe; the copy builds, ships, and its edits stale reviews."""
+    """pf part --edit-geometry copies a part beside a recipe; the copy builds, ships, and its edits stale reviews."""
     from globberator import cli, local_parts, review
     with tempfile.TemporaryDirectory() as tmp:
-        t.check(cli.main(["copy-part", "foot_webbed_long", "--id", "t_local_foot", "--out", tmp]) == 0,
-                "copy-part writes a local part")
+        t.check(cli.main(["part", "foot_webbed_long", "--edit-geometry", "t_local_foot", "--out", tmp,
+                          "--views", "side", "--size", "64"]) == 0, "pf part --edit-geometry writes a local part")
+        t.check(R.load(os.path.join(tmp, "t_local_foot.shape.json"))["part"] == "t_local_foot",
+                "the written shape names the local part")
         path = os.path.join(tmp, "local_parts", "t_local_foot.py")
         part, stock = catalog.get("t_local_foot"), catalog.get("foot_webbed_long")
         t.check(part is not None and part.mount == stock.mount and catalog.source(part.id) == stock.id,
                 "local copy keeps the stock mount and data")
         t.check(not os.path.exists(os.path.join(os.path.dirname(catalog.__file__), "parts", "t_local_foot.py")),
-                "copy-part leaves the library unchanged")
+                "--edit-geometry leaves the library unchanged")
         try:
-            cli.main(["copy-part", "foot_webbed_long", "--id", "foot_paw", "--out", tmp])
-            t.check(False, "copy-part refuses a library id")
+            cli.main(["part", "foot_webbed_long", "--edit-geometry", "foot_paw", "--out", tmp])
+            t.check(False, "--edit-geometry refuses a library id")
         except ValueError:
-            t.check(True, "copy-part refuses a library id")
+            t.check(True, "--edit-geometry refuses a library id")
+        t.check(cli.main(["part", "horn_tusk", "--edit-geometry", "t_blank_horn", "--blank", "--out", tmp,
+                          "--views", "side", "--size", "64"]) == 0 and catalog.get("t_blank_horn").mount
+                == catalog.get("horn_tusk").mount, "--blank starts a placeholder that mounts like its source")
+        local_parts.forget("t_blank_horn")
         r = R.default_recipe()
         r["limbs"] = [{"uid": "fl", "u": .7, "theta": -60, "segments": [.25, .2], "radii": [.07, .05],
                        "tip": "t_local_foot", "role": "leg"}]

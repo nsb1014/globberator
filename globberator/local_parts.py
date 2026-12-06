@@ -1,7 +1,7 @@
-"""Local parts: stock parts copied beside a recipe and edited there.
+"""Local parts: part geometry authored beside a recipe.
 
-`pf copy-part STOCK --id ID --out DIR` writes DIR/local_parts/ID.py: the stock part's generator
-and controls, ready to edit. Library files are never changed. Every pf command that reads a recipe,
+`pf part STOCK --edit-geometry ID --out DIR` writes DIR/local_parts/ID.py: the stock part's generator
+and controls, ready to edit (`--blank` starts from a placeholder body instead). Library files are never changed. Every pf command that reads a recipe,
 shape or .blend file loads the `local_parts/` folder in that file's directory or any directory above
 it (the nearest copy of an id wins), so the copy can be described, previewed, attached, reviewed and built like a stock part. The
 copy keeps the stock part's mount, bones and motion data; edit only the geometry and controls.
@@ -115,7 +115,7 @@ def ship(recipe, out):
     return copies
 
 
-def scaffold(stock_id, new_id):
+def scaffold(stock_id, new_id, blank=False):
     """Source text for a local copy of a stock part."""
     stock = catalog.get(stock_id)
     if stock is None:
@@ -149,7 +149,18 @@ def scaffold(stock_id, new_id):
         "",
     ]
     copied = "<locals>" not in target.__qualname__ and not isinstance(fn, functools.partial)
-    if copied:
+    if blank:
+        reference = "\n".join("# " + line for line in textwrap.dedent(source).splitlines())
+        body = ("# A placeholder body. Replace it with your geometry, in the same local frame as the stock\n"
+                f"# part it mounts like ({stock_id}, shown below for its coordinates, slots and finish).\n"
+                "# g.oval(centre, radii), g.loft(points, radii), g.tube(points, radii), g.slab(outline, n, thickness)\n"
+                "# and g.leaf(outline, n, thickness) add primitives; see globberator/kit.py (Piece).\n"
+                f"{reference}\n\n\n"
+                "def build(g, p):\n"
+                "    s = p.get(\"size\", 1.0)\n"
+                "    g.slot(\"skin\")\n"
+                "    g.oval((0, 0, .03 * s), (.03 * s, .02 * s, .05 * s))\n")
+    elif copied:
         body = re.sub(r"^(\s*)def\s+\w+\s*\(", r"\1def build(", textwrap.dedent(source), count=1, flags=re.M)
     else:
         reference = "\n".join("# " + line for line in textwrap.dedent(source).splitlines())

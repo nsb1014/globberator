@@ -30,16 +30,22 @@ Placement rules:
 - Off-midline instances get a mirrored twin. Set `"mirror": false` to keep only the authored side.
 - `bend_limits` on a limb overrides `bend_deg` for that asset: one `[min, max]` or `null` per inner joint, counted outward from the host. Never edit part files.
 - `root_blend` (0 to 1) controls how a limb with its own segments joins the body.
+- Limb segments are visible geometry. Give a limb only the segments the reference shows outside the body outline. When a tip leaves the body directly (a flipper, fin or very short limb), keep the chain short and as thick as the body wall, with `root_blend` near 1, so it stays inside the outline and only the tip shows. Set the body's height from the reference first, then size the limbs to reach the ground from it.
+- A tip with a `foot` socket bears weight: its limb steps and plants in locomotion, bending at the limb's joints. A paddle-only tip does not. `pf describe --part ID` lists a tip's socket kinds.
 - Move an instance with `set_limb` or `set_part` and a new `u`. Refit the floor after limb edits with `{"op": "reground"}`.
 - Version 1 and 2 recipes migrate on load. Replacement tips saved in old recipes at a different size may need a `tip_params.size` adjustment.
 
 ## Shapes
 
+Every part, stock or authored, goes through one loop: get a shape with `pf part`, change it, preview it with `pf part`, place it with `pf attach`, and revise it later through its UID.
+
 A shape file holds one part's or one limb's local geometry, with no placement. A part uses `{"part", "params"}`. A limb uses `{"segments", "radii", "tip", "tip_params"}`. A library limb also accepts `{"family", "params"}`. Recipes can define named templates under `shapes`; normalization expands them into independent instances.
 
 ```sh
-pf part RECIPE --uid LIMB_UID --out DIR            # extract one instance to DIR/shape.json and render it
-pf part DIR/shape.json --out DIR2                  # preview an edited shape
+pf part PART_ID --out DIR                          # a stock part's shape in DIR/shape.json, rendered
+pf part RECIPE --uid LIMB_UID --out DIR            # extract one fitted instance instead
+pf part DIR/shape.json --out DIR2                  # preview an edited shape (controls, segments, radii)
+pf part PART_ID --edit-geometry NEW_ID --out BUILD # author geometry: see Build a local part
 pf attach RECIPE DIR2/shape.json --uid NEW_UID --u U --theta THETA --out NEXT.json
 pf library --part PART_ID --out DIR                # a part's default GLB
 ```
@@ -91,13 +97,13 @@ Part files in `globberator/data/parts/<id>.json` ship read-only. Fit parts throu
 Build one when no stock part reaches the reference silhouette through its placement, orientation, scale or shape controls. A stock part adjusted to match is fine if it seats on its host and passes every check; one that only passes because it was turned to dodge a check is not.
 
 - **Different joint layout only** (the right form, wrong chain): write a local limb shape with your own `segments` and `radii`, preview it with `pf part`, and attach it as in [Shapes](#shapes). The builder supplies bones and weights.
-- **New geometry** (a form no part or control reaches): copy the closest stock part and edit the copy.
-  1. `pf copy-part STOCK_ID --id NEW_ID --out DIR`, where DIR is the folder that holds the recipe. It writes `DIR/local_parts/NEW_ID.py`: the stock generator `build(g, p)` and its controls in `PART`. The result line gives a `shape` for `pf part` and `pf attach`.
-  2. Edit `build` and `PART["params"]` to reach the reference form. The copy keeps the stock part's mount, socket, bones and motion data, so keep its slots (`g.slot`), finish (`g.setup`), root position and orientation.
-  3. Preview it with `pf part SHAPE.json --out DIR/preview` and `pf describe --part NEW_ID --near DIR`.
-  4. Fit it like a stock part ([Find and fit parts](#find-and-fit-parts)): `pf attach` with its shape, or `set_limb` with `"tip": NEW_ID` on a limb.
+- **New geometry** (a form no part or control reaches): author it with `pf part`.
+  1. `pf part PART_ID --edit-geometry NEW_ID --out BUILD`, where BUILD is the folder that holds the recipe and PART_ID is the part that mounts the way the new one should (same host, socket kind, joints). It writes `BUILD/local_parts/NEW_ID.py`, holding that part's generator `build(g, p)` and its controls in `PART`, and `BUILD/NEW_ID.shape.json`. Add `--blank` to start from a placeholder body instead of the copied geometry.
+  2. Edit `build` and `PART["params"]` to reach the reference form. The part keeps the source part's mount, socket, bones and motion data, so keep its slots (`g.slot`), finish (`g.setup`), root position and orientation.
+  3. Preview it with `pf part BUILD/NEW_ID.shape.json --out BUILD/preview` until it matches.
+  4. Fit it like any part: `pf attach` with its shape, or `set_limb` with `"tip": NEW_ID` on a limb.
 
-  Every command that reads a recipe, shape or `.blend` in DIR, or a folder below it, loads `DIR/local_parts/`. Editing a local part the recipe uses makes its review stale. `pf build` copies the local parts a recipe uses into `OUT/local_parts/` beside the exports.
+  Every command that reads a recipe, shape or `.blend` in BUILD, or a folder below it, loads `BUILD/local_parts/`. Editing a local part the recipe uses makes its review stale. `pf build` copies the local parts a recipe uses into `OUT/local_parts/` beside the exports. `pf describe --part NEW_ID --near BUILD` describes it.
 - **New builder or rig code** (a change no part file can express): use a private runtime ([custom motion: set up](custom-motion.md#set-up)).
 
-Copying is not editing library part files (rule 4): the library file is unchanged. A part meant for the shared library follows the [research guide](../research/README.md).
+Authoring a local part is not editing library part files: the library file is unchanged. A part meant for the shared library follows the [research guide](../research/README.md).

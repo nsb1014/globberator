@@ -83,8 +83,19 @@ def parse_path(value):
 def print_document(a, text):
     """Print a JSON document as the command's stdout. The result line then goes to stderr, so
     stdout stays one parseable document (pf describe | jq, pf normalize R > OUT)."""
-    print(text)
+    document = getattr(a, "document_fd", None)
+    if document is None:
+        print(text)
+    else:
+        sys.stdout.flush()
+        os.write(document, (text + "\n").encode())
     a.result_stream = sys.stderr
+
+
+def _document_command(a):
+    """Commands whose stdout is a JSON document (when they print one)."""
+    return (a.cmd in ("search", "surface") or (a.cmd == "animations" and a.animation_command == "list")
+            or (a.cmd in ("describe", "normalize") and not getattr(a, "out", None)))
 
 
 def note_result(a, **fields):
@@ -129,28 +140,51 @@ def frames_to_video(frames_dir, out, fps=30):
 # ------------------------------------------------------------------ commands
 
 def cmd_part(a):
-    """Render a standalone draft, or extract one selected instance to local coordinates."""
-    from . import shapes
+    """Start from a part, a shape or a fitted instance; optionally copy its geometry to edit; render it."""
+    from . import local_parts, shapes
     reset()
-    shape = R.load(a.input)
+    stock = None if (os.path.exists(a.input) or a.input.lstrip().startswith(("{", "["))) else catalog.get(a.input)
+    if stock is None and not os.path.exists(a.input) and not a.input.lstrip().startswith(("{", "[")):
+        raise ValueError(f"{a.input} is not a file, inline shape or part ID; find parts with pf search")
+    if a.blank and not a.edit_geometry:
+        raise ValueError("--blank needs --edit-geometry NEW_ID")
+    shape = {**catalog.search_shape(stock, ""), "params": stock.defaults()} if stock else json_arg(a.input)
     if a.uid:
         r, _ = R.normalize(shape)
         item = next((i for i in r["limbs"] + r["parts"] if i["uid"] == a.uid), None)
         if item is None:
             raise ValueError("unknown instance " + a.uid)
         shape = shapes.extract(item)
+    shape_file = os.path.join(a.out, "shape.json")
+    if a.edit_geometry:
+        source_id = shape.get("tip") or shape.get("part") or shape.get("family")
+        if not source_id:
+            raise ValueError("--edit-geometry copies a part; this shape is a limb chain with no tip")
+        path = os.path.join(a.out, local_parts.FOLDER, a.edit_geometry + ".py")
+        if os.path.exists(path):
+            raise ValueError(f"{path} exists; edit it, or choose another NEW_ID")
+        text = local_parts.scaffold(source_id, a.edit_geometry, blank=a.blank)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file:
+            file.write(text)
+        local_parts.load_file(path)
+        params = catalog.get(a.edit_geometry).defaults()
+        key = next(k for k in ("tip", "part", "family") if shape.get(k) == source_id)
+        shape = {**shape, key: a.edit_geometry, ("tip_params" if key == "tip" else "params"): params}
+        shape_file = os.path.join(a.out, a.edit_geometry + ".shape.json")
+        note_result(a, geometry=path)
     shape, warnings = shapes.normalize_shape(shape)
     objects, build_warnings = shapes.isolated(shape)
     warnings.extend(build_warnings)
     os.makedirs(a.out, exist_ok=True)
-    R.save(shapes.extract(shape), os.path.join(a.out, "shape.json"))
+    R.save(shapes.extract(shape), shape_file)
     cam = render.setup("workbench", a.size)
     lo, hi = render.bounds(objects)
     for view in parse_views(a.views):
         render.frame(cam, lo, hi, *render.view_angles(view))
         render.render(os.path.join(a.out, view.replace(",", "_") + ".png"), transparent=True)
     print(json.dumps({"warnings": warnings, "out": a.out}))
-    note_result(a, out=a.out, shape=os.path.join(a.out, "shape.json"), warnings=warnings,
+    note_result(a, out=a.out, shape=shape_file, warnings=warnings,
            images=[os.path.join(a.out, view.replace(",", "_") + ".png") for view in parse_views(a.views)])
 
 
@@ -195,21 +229,6 @@ def cmd_search(a):
         results.append(result)
     print_document(a, json.dumps(results, indent=2))
     note_result(a, ids=[item["id"] for item in results])
-
-
-def cmd_copy_part(a):
-    from . import local_parts
-    path = os.path.join(a.out, local_parts.FOLDER, a.id + ".py")
-    if os.path.exists(path):
-        raise ValueError(f"{path} exists; edit it, or choose another --id")
-    text = local_parts.scaffold(a.stock, a.id)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as file:
-        file.write(text)
-    local_parts.load_file(path)
-    part = catalog.get(a.id)
-    shape = {**catalog.search_shape(part, ""), "params": part.defaults()}
-    note_result(a, file=path, part=a.id, like=a.stock, attach=part.attach, shape=shape)
 
 
 def cmd_describe(a):
@@ -899,20 +918,17 @@ def _part_commands(sub):
     s.add_argument("--full", action="store_true", help="every part in full, plus recipe limits and ops")
     s.add_argument("--near", help="also load the local parts beside this recipe or folder")
 
-    s = sub.add_parser("copy-part", help="copy a stock part into an editable local part",
-                       description="Write OUT/local_parts/ID.py: the stock part's generator and controls, ready "
-                                   "to edit. The library file is unchanged. Commands that read a recipe, shape or "
-                                   ".blend in OUT (or a folder below it) load the copy, so it previews, attaches, "
-                                   "reviews and builds like a stock part. It keeps the stock part's mount, bones "
-                                   "and motion data.")
-    s.add_argument("stock", help="stock part ID to copy (from pf search or pf describe)")
-    s.add_argument("--id", required=True, help="new, build-specific part ID (lowercase, digits, underscores)")
-    s.add_argument("--out", required=True, help="the folder that holds (or will hold) the recipe")
-
-    s = sub.add_parser("part", help="preview a local shape or extract one instance",
-                       description="Render one shape in isolation and write its normalized shape.json to --out. "
-                                   "With --uid, INPUT is a recipe and the named instance is extracted first.")
-    s.add_argument("input", help="path to a shape JSON file, or a recipe JSON file with --uid")
+    s = sub.add_parser("part", help="start from a part, shape or fitted instance; edit it; preview it",
+                       description="Render one part or shape in isolation and write its normalized shape to --out, "
+                                   "ready for pf attach. INPUT is a part ID, a shape (file or inline JSON), or a "
+                                   "recipe with --uid. --edit-geometry NEW_ID also copies the part's generator to "
+                                   "OUT/local_parts/NEW_ID.py, for when no control reaches the reference form; "
+                                   "commands that read a recipe or shape in OUT or a folder below it load it.")
+    s.add_argument("input", help="part ID, shape JSON (file or inline), or a recipe JSON file with --uid")
+    s.add_argument("--edit-geometry", metavar="NEW_ID",
+                   help="copy the part's geometry to OUT/local_parts/NEW_ID.py to edit; OUT should hold the recipe")
+    s.add_argument("--blank", action="store_true",
+                   help="with --edit-geometry: start from a placeholder body, keeping only how the part mounts")
     s.add_argument("--uid", help="instance UID to extract from the recipe")
     s.add_argument("--out", required=True, help="directory for shape.json and one PNG per view")
     s.add_argument("--size", type=int, default=384, help="image size in pixels (default: %(default)s)")
@@ -1094,6 +1110,12 @@ def main(argv=None):
         return workspace.run(a)
     operation = a.cmd + (" " + a.animation_command if a.cmd == "animations" else "")
     a.result = {}
+    if _document_command(a):
+        # Blender logs (e.g. "Read blend") go to file descriptor 1; send them to stderr so the
+        # document is the only thing on stdout.
+        sys.stdout.flush()
+        a.document_fd = os.dup(1)
+        os.dup2(2, 1)
     try:
         from . import local_parts
         loaded = local_parts.load_near(*[value for key, value in vars(a).items() if key != "out"])
@@ -1101,11 +1123,22 @@ def main(argv=None):
             note_result(a, local_parts=loaded)
         code = globals()["cmd_" + a.cmd.replace("-", "_")](a) or 0
     except Exception as error:
+        _restore_stdout(a)
         _print_result(operation, "error", 1, {"error": str(error), "error_type": type(error).__name__},
                       getattr(a, "result_stream", sys.stdout))
         raise
+    _restore_stdout(a)
     _print_result(operation, "ok" if code == 0 else "failed", code, a.result, getattr(a, "result_stream", sys.stdout))
     return code
+
+
+def _restore_stdout(a):
+    document = getattr(a, "document_fd", None)
+    if document is not None:
+        sys.stdout.flush()
+        os.dup2(document, 1)
+        os.close(document)
+        a.document_fd = None
 
 
 def _print_result(operation, status, code, fields, stream=sys.stdout):

@@ -39,7 +39,7 @@ Failures block and cannot be answered. Warnings each have a stable `id` and bloc
 | `buried:SUBJECT` | warning | Less than 10% of a mounted part instance's or a limb tip's surface is visible, outside the body and other parts. A part with no visible island is reported `hidden` instead, so one part is never both. Limb segments are not measured: a root segment is meant to sit in the body. | 10% |
 | `duplicate:UID+UID` | warning | Two instances of the same part or limb family on the same host sit within 0.02 `u`, 5° and 0.02 offset. Usually a repeated `attach`; edit the existing UID instead. | — |
 
-Without a reference, `proportions` is `unmeasured`. Acceptance still works, but the result line tells you to flag the missing reference to the user.
+Without a reference, `proportions` is `unmeasured` and raises the warning `no_reference`. Answer it only when no reference image exists; the answer is reported like any other.
 
 `pf review … --accept` is refused while anything blocks:
 

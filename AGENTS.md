@@ -7,15 +7,16 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 - `pf` means `python3 pf.py` when `python3 -c "import bpy"` succeeds. Otherwise it means `blender -b --python-exit-code 1 -P pf.py --`. Run it from the checkout.
 - `pf CMD --help` documents every flag. `pf describe` lists ops; `pf describe --part ID` describes a part; `pf search TERM` finds parts.
 - Every `pf` command ends with one line `GLOBBERATOR_RESULT {json}` with `status`, `exit_code` and the outputs. It is on stdout, except for commands that print a JSON document to stdout (`search`, `surface`, `animations list`, and `describe` or `normalize` without `--out`), which put it on stderr.
-- Start with `pf new --out RECIPE`, edit with `pf apply` and `pf attach`, look with `pf render` and `pf part`. Animated exports (`pf build` without `--no-anim`) need an accepted `pf review RECIPE --checks CHECKS.json --out DIR --accept` of the current recipe; see [checks](docs/checks.md#review-checks).
+- Start with `pf new --out RECIPE`. Get any part's shape with `pf part PART_ID --out DIR`, place it with `pf attach`, edit with `pf apply`, look with `pf render` and `pf part` ([recipes](docs/recipes.md#shapes)). Animated exports (`pf build` without `--no-anim`) need an accepted `pf review RECIPE --checks CHECKS.json --out DIR --accept` of the current recipe; see [checks](docs/checks.md#review-checks).
 
 ## Rules
 
 1. Place parts by reading positions from the model, not by guessing: read the landmark's X Y Z, get `u` and `theta` with `pf surface RECIPE X Y Z`, then `pf attach`.
-2. Build a local part when no stock part's shape matches the reference: `pf copy-part STOCK_ID --id NEW_ID --out DIR` copies the closest one into `DIR/local_parts/` for you to edit ([recipes](docs/recipes.md#build-a-local-part)).
+2. When no part's shape matches the reference, author one: `pf part PART_ID --edit-geometry NEW_ID --out BUILD` copies the geometry of the part that mounts the same way into `BUILD/local_parts/` to edit (`--blank` keeps only the mount). Fit it like any part ([recipes](docs/recipes.md#build-a-local-part)).
 3. Set form and orientation from the reference, never to satisfy a check.
 4. Report every loosened tolerance and every answered review warning (ID and reason) to the user.
-5. Never edit library part files; copy them with `pf copy-part` and edit the copy.
+5. Never edit library part files; author with `pf part --edit-geometry` instead.
+6. Limb segments are visible: give a limb only the segments the reference shows outside the body outline. A tip that leaves the body directly gets a short chain as thick as the body wall, inside the outline. A `foot` socket tip bears weight and steps ([recipes](docs/recipes.md#shapes)).
 
 ## References
 

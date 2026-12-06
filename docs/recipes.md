@@ -88,7 +88,7 @@ Part files in `globberator/data/parts/<id>.json` ship read-only. Fit parts throu
 
 ## Build a local part
 
-Build one when no stock part reaches the reference silhouette through its placement, orientation, scale or shape controls: a walrus fore flipper, not a webbed foot. A stock part adjusted to match is fine if it seats on its host and passes every check; one that only passes because it was turned to dodge a check is not.
+Build one when no stock part reaches the reference silhouette through its placement, orientation, scale or shape controls. A stock part adjusted to match is fine if it seats on its host and passes every check; one that only passes because it was turned to dodge a check is not.
 
 - **Different joint layout only** (the right form, wrong chain): write a local limb shape with your own `segments` and `radii`, preview it with `pf part`, and attach it as in [Shapes](#shapes). The builder supplies bones and weights.
 - **New geometry** (a form no part or control reaches):

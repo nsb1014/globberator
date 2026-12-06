@@ -50,11 +50,11 @@ Choose probes for each question from [checks](docs/checks.md).
 
 Do this for every feature the reference shows: head, muzzle, eyes, horns or tusks, limbs, limb tips, tail, fins.
 
-1. Search by shape, by function and by host, with more than one term (for a seal flipper: `pf search flipper`, `pf search paddle`, `pf search swim`). Compare the closest candidates with `pf describe --part ID`: form, articulation, mount and controls against the reference.
+1. Search by shape, by function and by host, with more than one term for each (a word for its form, one for what it does, one for where it mounts). Compare the closest candidates with `pf describe --part ID`: form, articulation, mount and controls against the reference.
 2. Choose one path:
    - **Stock part** when its form and articulation match the target.
    - **Adapt an instance** when its placement, orientation, scale or shape controls can reach the target silhouette. It must still seat on its host and pass every check. Revise it through its UID.
-   - **Build a local part** when no stock part reaches the silhouette after adjustment ([recipes](docs/recipes.md#build-a-local-part)). A walrus fore flipper is a local part: a webbed foot is a different silhouette, however it is turned or scaled. Report the library gap with the local part.
+   - **Build a local part** when no stock part reaches the silhouette after adjustment ([recipes](docs/recipes.md#build-a-local-part)). A part whose outline differs from the reference stays different however it is turned or scaled. Report the library gap with the local part.
 3. Place it. Read the landmark's X Y Z from the model, get `u` and `theta` with `pf surface RECIPE X Y Z`, and attach with `pf attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json` (`--on LIMB_UID` for tips). Do not guess `u` and `theta`.
 4. Inspect it alone with `pf part`, then mounted with `pf render` in the reference view. Compare where it leaves the body, which way it points and how long it is against the reference. Fix it before fitting the next feature.
 

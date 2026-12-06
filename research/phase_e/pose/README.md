@@ -1,5 +1,7 @@
 # Mounted limb poses
 
+Read when changing a limb family's joints or rest poses.
+
 The checks build all 15 limb families on solid neutral hosts. The torso is a separate finished surface. The family meshes keep their actual skin weights, armature modifiers, removable tips and wing guides. Each sheet uses the same orthographic camera for every pose of a family in one view.
 
 | Sheet | Poses |

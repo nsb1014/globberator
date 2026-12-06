@@ -6,51 +6,11 @@ and motion notes. The [machine manifest](manifest.json)
 contains the same entries, so a planner can select a stable ID such as
 `hoofed_quadruped.gallop`.
 
-The library has 348 sheets across 15 body plans. The 330 base studies include 22
-per body plan, and the 18 targeted studies raise hoofed quadrupeds and fish to
-28 each, birds to 26, and flying insects to 24. The [coverage checklist](CHECKLIST.md)
-tracks which motion categories still need studies.
+Read when adding or binding a library study. To select studies for a creature, see [animation](../docs/animation.md#animation-library). The [coverage checklist](CHECKLIST.md) tracks gaps.
 
-The targeted motion decks add one-shot studies with individually labeled poses.
-The [ground deck](decks/ground_transitions.json) covers canter leads, gait changes,
-hoof placement on starts and stops, and a planted turn. The [air deck](decks/air_transitions.json)
-covers foot-assisted and running launches, a landing flare, and banking maneuvers.
-The [water deck](decks/water_transitions.json) covers abrupt starts, braking,
-coasting, and tight turns.
+Targeted transition decks: [ground](decks/ground_transitions.json), [air](decks/air_transitions.json), [water](decks/water_transitions.json).
 
-## Use a finished creature
-
-Build a reviewed creature with both its Blender rig and its exported recipe.
-The .blend is named after the recipe's creature name (CREATURE below).
-
-```sh
-python3 pf.py review out/asset/recipe.json --out out/asset/review
-# Inspect the renders, then record the result.
-python3 pf.py review out/asset/recipe.json --out out/asset/review --accept "Reviewed silhouette and articulation"
-python3 pf.py build out/asset/recipe.json --review out/asset/review/review.json --out out/asset/export --formats blend
-python3 pf.py animations list out/asset/export/CREATURE.blend
-python3 pf.py animations bake out/asset/export/CREATURE.blend \
-  --review out/asset/review/review.json --entry hoofed_quadruped.walk --out out/asset/motion
-```
-
-With the Blender CLI, substitute `blender -b --python-exit-code 1 -P pf.py --`
-for `python3 pf.py`. You can also pass a recipe JSON directly to `list` or
-`bake`. Both bake inputs require an accepted review for the same recipe. Pass
-`--review PATH` or place `review.json` beside the input. For a Blender rig, the
-review is matched against the recipe embedded in its armature.
-
-The listing shows inferred body plans, entry IDs, and selection status. Use
-`--type TYPE` to inspect an individual deck. Run `animations list --help` for
-the supported types. `ready` means the runtime and anatomy support the binding.
-`reference_only` marks a pose guide, `unavailable` identifies a pending runtime
-implementation, and `incompatible` identifies a rig requirement.
-
-The bake writes a JSON report with the selected IDs, root travel where
-available, and sampled contact and deformation checks. Findings marked
-`review` or `unavailable` block the GLB and leave the diagnostic report. Inspect
-the flagged poses and rerun with `--accept-review` if you accept the findings.
-The report records the decision. `not_applicable` means the check does not
-apply to that motion, such as a stance-foot check for flight.
+Bake report values: `review` or `unavailable` findings hold the GLB until rerun with `--accept-review`; `not_applicable` means the check doesn't apply (for example, stance on a flight clip).
 
 ## Add a native binding
 

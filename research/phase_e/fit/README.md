@@ -1,5 +1,7 @@
 # Wrist and ankle fit matrix
 
+Read when changing a socket, tip or limb end, or diagnosing a tip-fit finding.
+
 The matrix covers all 312 declared family/tip pairings. Six foot families accept 37 tips each. Five hand families accept 18 tips each. Seven tips accept both kinds. The inventory includes all 48 tip definitions available to recipes, including the eight legacy tips that do not appear in the palette.
 
 | Check | Coverage |

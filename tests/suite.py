@@ -1,4 +1,5 @@
 """Globberator test suite:  python3 pf.py test [--fast]  (source checkout only)"""
+import argparse
 import hashlib
 import json
 import math
@@ -70,8 +71,15 @@ def test_parts(t, fast):
 def test_recipes(t):
     from globberator import review
     rig = test_rigs.quadruped()
-    decision = review.record(rig, True, "Inspected assembly")
+    decision = {**review.record(rig, True), "checks": {"summary": {"status": "passed"}}}
     review.require(rig, decision)
+    for stale in (review.record(rig, True), {**decision, "checks": {"summary": {"status": "failed"}}}):
+        try:
+            review.require(rig, stale)
+        except ValueError:
+            t.check(True, "a review without passing coded checks is refused")
+        else:
+            t.check(False, "a review without passing coded checks is refused")
     rig["limbs"][0]["u"] -= 0.1          # family limbs rebuild their chain, so move the attachment
     try:
         review.require(rig, decision)
@@ -1331,6 +1339,247 @@ def test_library_motion(t):
                 and "rig_fit" not in report["checks"]["walk"],
                 "post-build motion export contains only selected bindings and includes contact and deformation samples")
 
+def test_review_checks(t):
+    """Planted defects: each check catches its flaw, answers clear warnings, gaming is blocked."""
+    import tempfile
+    from globberator import cli, review, review_checks as rc
+
+    def refused(label, call):
+        try:
+            call()
+        except ValueError:
+            t.check(True, label)
+        else:
+            t.check(False, label)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        spec_path = os.path.join(tmp, "spec.json")
+
+        def spec(data):
+            R.save(data, spec_path)
+            return lambda: rc.load_spec(spec_path)
+        refused("an answer with a short reason is rejected", spec({"answers": [{"id": "x", "reason": "ok"}]}))
+        refused("the old allow key is rejected", spec({"allow": [{"warning": "x", "reason": "long enough reason"}]}))
+        ref = {"view": "side", "points": {"a": [0, 0], "b": [100, 0], "c": [0, 50], "d": [40, 0]},
+               "anchors": {"a": "A", "b": "B", "c": "C", "d": "D"}, "base": "body",
+               "spans": [{"name": "body", "from": "a", "to": "b"}, {"name": "height", "from": "a", "to": "c"},
+                         {"name": "neck", "from": "a", "to": "d"}]}
+        refused("a tolerance above its cap is rejected", spec({"reference": ref, "tolerances": {"proportion": {
+            "spans": ["height"], "value": .3, "reason": "the photo is distorted"}}}))
+        refused("a proportion tolerance that names no spans is rejected", spec({"reference": ref, "tolerances": {
+            "proportion": {"value": .15, "reason": "head turned toward the camera"}}}))
+        loose = {"reference": ref, "tolerances": {"proportion": {"spans": ["height"], "value": .15,
+                                                                 "reason": "head turned toward the camera"}}}
+        spec(loose)()
+        off = {"A": [10, 10], "B": [210, 10], "C": [10, 98], "D": [90, 10]}      # height 12% short
+        t.check(rc.proportions(loose, off)["status"] == "passed", "a named span uses its loosened tolerance")
+        drift = {**off, "D": [102, 10]}                                          # neck 15% long as well
+        t.check(rc.proportions(loose, drift)["status"] == "failed",
+                "a span the override does not name keeps the default 5%")
+        t.check(rc.proportions(loose, {**off, "C": [10, 108]})["status"] == "failed",
+                "an override a span no longer needs blocks until removed")
+        noted = rc.summarize({}, loose)
+        t.check(noted["loosened"][0]["spans"] == ["height"] and "tell the user" in noted.get("notice", ""),
+                "loosened tolerances are listed with the review and flagged for the user")
+
+        found = rc.warning_findings({"warnings": ["limb fore cannot reach the ground (short by 0.10)"],
+                                     "tip_fits": {"fore": {"warnings": ["width/length 3 outside [0.5, 2]"]}}})
+        same = rc.warning_findings({"warnings": ["limb fore cannot reach the ground (short by 0.12)"]})
+        t.check([f["id"] for f in found] == ["warning:limb-fore-cannot-reach-the-ground-short-by",
+                                             "tip_fit:fore:width-length"] and same[0]["id"] == found[0]["id"],
+                f"warning IDs are stable across small numeric changes: {[f['id'] for f in found]}")
+
+        def summary(findings, answers=()):
+            return rc.summarize({"x": {"failures": [], "findings": [dict(f) for f in findings]}},
+                                {"answers": list(answers)})
+        t.check(summary(found)["status"] == "failed" and len(summary(found)["open"]) == 2,
+                "unanswered warnings block acceptance")
+        answers = [{"id": f["id"], "reason": f"wading pose, checked {i}"} for i, f in enumerate(found)]
+        done = summary(found, answers)
+        t.check(done["status"] == "passed" and len(done["answered"]) == 2, "answered warnings pass and are listed")
+        t.check(summary(found[:1], answers)["status"] == "failed", "a stale answer blocks acceptance")
+        pair = [{"id": "hidden:P_x", "message": "m"}, {"id": "hidden:P_x_m", "message": "m"}]
+        t.check(summary(pair, [{"ids": ["hidden:P_x", "hidden:P_x_m"], "reason": "roots of both mirrored pins"}])
+                ["status"] == "passed", "one answer can name several warnings explicitly")
+        t.check(summary(pair, [{"ids": ["hidden:P_x"], "reason": "roots of the left pin only"}])["status"] == "failed",
+                "a warning the answer does not name stays open")
+        t.check([f["id"] for f in rc.warning_findings({"tip_fits": {"fore": {"warnings": [
+            "width/socket diameter 0.41 outside [0.5, 2]"]}}})] == ["tip_fit:fore:width-socket-diameter"],
+                "tip-fit IDs keep the whole metric name")
+        t.check(rc.duplicates({"parts": [{"uid": "a", "part": "p", "u": .5, "theta": -179},
+                                         {"uid": "b", "part": "p", "u": .5, "theta": 179}]})["findings"],
+                "duplicate placement wraps theta at 180 degrees")
+
+        class Parts:
+            name = "parts"
+        sealed = [{"object": "parts", "bone": "P_x", "enclosed": 1.0, "vertices": [0] * 50},
+                  {"object": "parts", "bone": "P_y", "enclosed": 1.0, "vertices": [0] * 50},
+                  {"object": "parts", "bone": "P_y", "enclosed": .9, "vertices": [0] * 50}]
+        t.check([f["id"] for f in rc.buried(sealed, Parts)["findings"]] == ["buried:P_y"],
+                "a fully hidden part is reported as hidden only, not also buried")
+
+        reset()
+        res = builder.build(test_rigs.quadruped(), "final")
+        seat, islands = rc.seating(cli.objs(res), res["report"]["length"], {})
+        clean = rc.buried(islands, res["parts"])
+        t.check(not seat["findings"] and not clean["findings"], f"stock quadruped is seated: {seat['findings']}")
+        bpy.ops.mesh.primitive_cube_add(size=.05, location=(0, 0, 5))
+        seat, _ = rc.seating([*cli.objs(res), bpy.context.active_object], res["report"]["length"], {})
+        t.check([f["id"].split(":")[0] for f in seat["findings"]] == ["detached"], "a floating piece is detached")
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=.02, location=tuple(res["armature"].matrix_world @
+                                                                         res["armature"].pose.bones["spine_4"].head))
+        seat, _ = rc.seating([*cli.objs(res), bpy.context.active_object], res["report"]["length"], {})
+        t.check(any(f["id"].startswith("hidden:") for f in seat["findings"]), "a piece sealed inside is hidden")
+        center = res["armature"].matrix_world @ res["armature"].pose.bones["spine_4"].head
+        pin = []
+        for add in (lambda: bpy.ops.mesh.primitive_uv_sphere_add(radius=.03, location=tuple(center)),
+                    lambda: bpy.ops.mesh.primitive_cylinder_add(radius=.01, depth=1.2, location=tuple(center))):
+            add()
+            ob = bpy.context.active_object
+            ob.vertex_groups.new(name="P_pin").add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
+            pin.append(ob)
+        seat, _ = rc.seating([*cli.objs(res), pin[0]], res["report"]["length"], {})
+        t.check("hidden:P_pin" in [f["id"] for f in seat["findings"]], "a sealed piece of a part alone is hidden")
+        seat, _ = rc.seating([*cli.objs(res), *pin], res["report"]["length"], {})
+        t.check("hidden:P_pin" not in [f["id"] for f in seat["findings"]],
+                f"a sealed root joined to a visible piece of its part is not hidden: {seat['findings']}")
+
+        sunk, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "set_part", "uid": "horns", "offset": -.3}])
+        reset()
+        res = builder.build(sunk, "final")
+        _, islands = rc.seating(cli.objs(res), res["report"]["length"], {})
+        t.check({f["id"] for f in rc.buried(islands, res["parts"])["findings"]} == {"buried:P_horns",
+                                                                                   "buried:P_horns_m"},
+                "horns sunk into the body are buried")
+        t.check(not rc.below_ground(islands, res["report"]["length"], {})["findings"],
+                "a quadruped standing on its feet has nothing below the ground")
+        down, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "add_part", "uid": "tk", "part": "horn_tusk", "u": .96,
+                                                         "theta": -60, "params": {"length": 3.0, "curve": -1.0}}])
+        reset()
+        res = builder.build(down, "final")
+        cli.pose_at(res, None)
+        _, islands = rc.seating(cli.objs(res), res["report"]["length"], {}, rc.subjects(res["rig"], limbs=True))
+        t.check({f["id"] for f in rc.below_ground(islands, res["report"]["length"], {})["findings"]}
+                == {"below_ground:P_tk", "below_ground:P_tk_m"}, "long tusks driven into the floor are below ground")
+        twice, _ = ops.apply_all(test_rigs.quadruped(), [{"op": "add_part", "uid": "horns2", "part": "horn_sweep",
+                                                          "u": .93, "theta": 65}])
+        t.check([f["id"] for f in rc.duplicates(R.normalize(twice)[0])["findings"]] == ["duplicate:horns+horns2"],
+                "a repeated attach is a duplicate")
+
+        recipe_path = os.path.join(tmp, "quad.json")
+        R.save(test_rigs.quadruped(), recipe_path)
+        out = os.path.join(tmp, "review")
+        t.check(cli.main(["review", recipe_path, "--out", out]) == 0, "stock review passes its checks")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 0, "a passing review is accepted")
+        review.require(R.load(recipe_path), R.load(os.path.join(out, "review.json")))
+
+        anchors = R.load(os.path.join(out, "anchors.json"))["side"]
+        silhouette = [anchors["silhouette." + side] for side in ("left", "right", "top", "bottom")]
+        t.check(all(0 < x < 639 and 0 < y < 639 for x, y in silhouette),
+                f"silhouette anchors lie on the creature, inside the 640 px frame: {silhouette}")
+        bones = sorted(k for k in anchors if k.startswith("spine"))
+        names = {"rear": bones[0], "front": bones[-1], "foot": "silhouette.bottom", "top": "silhouette.top"}
+        copied = {n: anchors[a] for n, a in names.items()}
+        reference = {"view": "side", "anchors": names, "points": copied, "base": "body",
+                     "spans": [{"name": "body", "from": "rear", "to": "front"},
+                               {"name": "height", "from": "top", "to": "foot", "axis": "y"}]}
+        checks = os.path.join(tmp, "checks.json")
+        R.save({"reference": reference}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 4,
+                "reference points copied from the model's anchors block the review")
+        # Measured points: offsets of a few pixels, ratios still within 5%.
+        reference["points"] = {n: [x + 4 * (i % 2) - 2, y + 3] for i, (n, (x, y)) in enumerate(copied.items())}
+        R.save({"reference": reference}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 0,
+                "measured reference proportions within 5% pass")
+        reference["points"]["top"] = [reference["points"]["top"][0], reference["points"]["top"][1] - 60]
+        R.save({"reference": reference}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 4,
+                "a proportion outside 5% fails the review")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks, "--accept"]) == 1,
+                "a failing review cannot be accepted")
+
+        R.save(twice, recipe_path)
+        t.check(cli.main(["review", recipe_path, "--out", out]) == 4, "an open warning fails the review")
+        t.check(cli.main(["review", recipe_path, "--out", out, "--accept"]) == 1, "an open warning blocks --accept")
+        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"}]}, checks)
+        t.check(cli.main(["review", recipe_path, "--out", out, "--checks", checks]) == 0
+                and cli.main(["review", recipe_path, "--out", out, "--checks", checks, "--accept"]) == 0,
+                "an answered warning can be accepted")
+        record = R.load(os.path.join(out, "review.json"))
+        t.check({i["id"]: i["reason"] for i in record["checks"]["summary"]["answered"]}.get("duplicate:horns+horns2")
+                == "second horn pair, stacked by design", "the answer is recorded with the review")
+        gate = argparse.Namespace(review=os.path.join(out, "review.json"), recipe=recipe_path)
+        cli.require_review(gate)
+        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "a second pair, stacked on purpose"}]}, checks)
+        refused("a changed checks file makes the accepted review stale for builds", lambda: cli.require_review(gate))
+        legacy = {key: value for key, value in record.items() if key != "checks"}
+        R.save(legacy, os.path.join(out, "review.json"))
+        refused("a review accepted before the coded checks is refused", lambda: cli.require_review(gate))
+
+
+def test_save_clip(t):
+    """Public custom-clip helper: poses or an action, loop and length, replacement, checks."""
+    from globberator import baker, file_format, library_motion
+
+    reset()
+    result = builder.build(test_rigs.quadruped(), "preview")
+    arm = result["armature"]
+    durations = baker.bake_all(arm, ("idle",))
+    bone = arm.pose.bones[0]
+    poses = []
+    for frame in range(31):
+        bone.rotation_quaternion = (1, 0, .02 * math.sin(2 * math.pi * frame / 30), 0)
+        poses.append(baker.snapshot(arm))
+    seconds = baker.save_clip(arm, "nod", poses, loop=True)
+    ad = arm.animation_data
+    action = ad.nla_tracks["nod"].strips[0].action
+    curves = list(baker.action_curves(action))
+    t.check(abs(seconds - 1.0) < 1e-6 and action[file_format.ACTION_LOOP]
+            and abs(action[file_format.ACTION_LENGTH] - 1.0) < 1e-6
+            and ad.action is None and ad.nla_tracks["nod"].mute and "idle" in ad.nla_tracks
+            and curves and all(k.interpolation == "LINEAR" for c in curves for k in c.keyframe_points),
+            "save_clip stores recorded poses as a linear, looping track beside the baked clips")
+    first_name = action.name
+    seconds = baker.save_clip(arm, "nod", poses[:16], loop=False, root_travel=[[0, 0, 0, 0]] * 16)
+    tracks = [track.name for track in ad.nla_tracks]
+    replaced = ad.nla_tracks["nod"].strips[0].action
+    t.check(tracks.count("nod") == 1 and abs(seconds - .5) < 1e-6 and not replaced[file_format.ACTION_LOOP]
+            and json.loads(replaced[file_format.ACTION_ROOT_TRAVEL])["fps"] == baker.FPS,
+            "save_clip replaces a track of the same name and records root travel")
+    t.check(first_name not in bpy.data.actions, "save_clip removes the replaced clip's unused action")
+    keyed = bpy.data.actions.new("wag")
+    ad.action = keyed
+    for frame in (1, 16):
+        bone.rotation_quaternion = (1, 0, 0, .05 * (frame > 1))
+        bone.keyframe_insert("rotation_quaternion", frame=frame)
+    seconds = baker.save_clip(arm, "wag", action=keyed, loop=False, interpolation="KEEP")
+    t.check(abs(seconds - .5) < 1e-6 and ad.nla_tracks["wag"].strips[0].action == keyed,
+            "save_clip takes a hand-keyed action and measures its length")
+    swing = bpy.data.actions.new("swing")
+    ad.action = swing
+    for frame, angle in ((1, 0), (8, .05), (16, 0)):
+        bone.rotation_quaternion = (1, 0, 0, angle)
+        bone.keyframe_insert("rotation_quaternion", frame=frame)
+    ad.action = None
+    baker.save_clip(arm, "swing", action=swing, loop=True, interpolation="SMOOTH")
+    smooth = list(baker.action_curves(swing, arm))
+    t.check(smooth and all(k.interpolation == "BEZIER" and c.modifiers for c in smooth if len(c.keyframe_points) > 2
+                           for k in c.keyframe_points),
+            "save_clip smooths a hand-keyed action through its slot")
+    durations.update(nod=.5, wag=seconds)
+    checks = library_motion.check_baked(arm, durations)
+    t.check(set(checks) == {"idle", "nod", "wag"} and all("deformation" in row for row in checks.values()),
+            "custom clips saved with save_clip run through the shared checks")
+    for bad in ({}, {"poses": poses, "action": keyed}):
+        try:
+            baker.save_clip(arm, "bad", loop=False, **bad)
+            rejected = False
+        except ValueError:
+            rejected = True
+        t.check(rejected, "save_clip rejects missing or conflicting sources")
+
+
 def test_leg_outline(t):
     """What the legs look like, not just where the joints are: slices of the skinned leg
     surface, by height along each leg, must stay inside their rest outline."""
@@ -1766,6 +2015,8 @@ def test_all_clips(t):
 def run(fast=False):
     t = T()
     t0 = time.time()
+    from tests import docs_check
+    docs_check.check(t)
     import unittest
     from tests.blender.workspace_safety import WorkspaceSafety
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(WorkspaceSafety)
@@ -1790,6 +2041,8 @@ def run(fast=False):
     test_build_and_export(t)
     test_library_catalog_original(t)
     test_library_motion(t)
+    test_save_clip(t)
+    test_review_checks(t)
     test_terrain_and_reach(t)
     test_directional_motion(t)
     test_path_walk_pacing(t)

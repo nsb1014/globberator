@@ -1,6 +1,6 @@
 # Creature animation checklist
 
-Use this checklist to plan a playable motion deck for a completed rig. Base coverage is **22 entries per body plan across 15 body plans**, or **330 frame sheets**, with targeted studies added where a transition or maneuver needs a closer look. A creature's locomotion and available anatomy determine the individual actions.
+Read when planning library coverage or reviewing a frame sheet. A creature's locomotion and anatomy determine its individual actions.
 
 ## Coverage per body plan
 
@@ -13,7 +13,7 @@ Use this checklist to plan a playable motion deck for a completed rig. Base cove
 | `combat` | 3 | Readable threat display, an anatomy-appropriate game action such as a bite or swat, and an evasive or defensive action. |
 | `reaction` | 3 | Startle or flinch, a loss-of-balance or defeat pose, and a recovery or reset. |
 
-Game animation packages commonly separate continuous movement from starts, stops, turns, takeoff, and landing so gameplay can drive the transitions. Finite interactions can play over a state machine or as whole-body clips. The allocation above adapts those examples to different creature bodies. The target counts can vary within a deck where a body plan needs different actions. [Epic's Lyra animation breakdown](https://dev.epicgames.com/documentation/unreal-engine/animation-in-lyra-sample-game-in-unreal-engine) · [Unreal Engine state machines](https://dev.epicgames.com/documentation/unreal-engine/state-machines-in-unreal-engine) · [Godot AnimationTree](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html)
+Target counts can vary within a deck where a body plan needs different actions.
 
 ## Anatomy-specific alternatives
 
@@ -35,7 +35,7 @@ Game animation packages commonly separate continuous movement from starts, stops
 | Serpentine | Lateral undulation, crawl, turn, coil, uncoil | Moving axial waves and substrate contact, head-led reach, withdrawal |
 | Radial | Pulse, drift, steer, contract and expand, attach or release | Ring or arm phasing, contact at tips, local withdrawal, prey draw-in |
 
-Choose alternatives from the rig's anatomy. A frame sheet can retain the intent of a movement even where the contact pattern changes. For example, a terrestrial stop can become an aerial flare or an aquatic brake. The *Spore* team described motion using morphology-independent structure and style, then derived pose goals for a specific character. Quadruped production talks also document blending authored gaits and adapting placements to terrain. [Hecker et al., SIGGRAPH 2008](https://chrishecker.com/Real-time_Motion_Retargeting_to_Highly_Varied_User-Created_Morphologies) · [The Molasses Flood's quadruped animation talk](https://www.gdcvault.com/play/1023209/Animating-Quadruped-Characters-in-The) · [Ubisoft's wildlife grounding talk](https://www.gdcvault.com/play/1022027/Grounding-Wildlife-in-the-Mountains)
+Choose alternatives from the rig's anatomy. A frame sheet can retain the intent of a movement even where the contact pattern changes. For example, a terrestrial stop can become an aerial flare or an aquatic brake.
 
 ## Current coverage
 
@@ -83,7 +83,7 @@ serpentine decks meet the category targets.
 - Name support feet or grips, propulsion surfaces, and task contacts. For running, record the order and spacing of touchdowns as well as any aerial interval. For swimming and flight, identify the power stroke, recovery, and what part stabilizes the body.
 - Mark the camera direction and the anatomical side of visible limbs. Give a [0, 1] normalized phase to each key. Separate body travel from bob or rotation, and mark whether export uses in-place or root motion.
 - Check the sheet against the body plan and general motion principles: support order, stroke phase, and how weight moves through the body. Identify occluded joints and inferred contacts in review notes.
-- After binding, preview the baked motion on a matching rig. Inspect planted-contact drift, unreachable pose goals, excessive joint turns, stretched triangles, and unintended intersections. A compatible reference sheet and a verified baked clip have separate checks. [Epic's stride and distance matching example](https://dev.epicgames.com/documentation/unreal-engine/animation-in-lyra-sample-game-in-unreal-engine)
+- After binding, preview the baked motion on a matching rig. Inspect planted-contact drift, unreachable pose goals, excessive joint turns, stretched triangles, and unintended intersections. A compatible reference sheet and a verified baked clip have separate checks.
 
 ## Keep the library original
 

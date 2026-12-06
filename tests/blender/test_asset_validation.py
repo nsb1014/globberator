@@ -67,6 +67,14 @@ class HeldOutGateTests(unittest.TestCase):
         self.assertEqual(len(report["failures"]), 1)
         self.assertIn("regresses from incumbent", report["failures"][0])
 
+    def test_geometry_only_scoring_without_review(self):
+        agent = compare_held_out(self.reference, self.reference, require_incumbent=False, require_review=False)
+        self.assertEqual(agent["status"], "passed")
+        self.assertEqual(agent["pending"], [])
+        candidate = {name: {**view, "mask": None} for name, view in self.reference.items()}
+        failed = compare_held_out(self.reference, candidate, require_incumbent=False, require_review=False)
+        self.assertEqual(failed["status"], "failed")
+
     def test_requires_independent_review_and_flags_major_findings(self):
         without_review = compare_held_out(self.reference, self.reference, self.reference)
         without_incumbent = compare_held_out(self.reference, self.reference, review=self.fixture_review)

@@ -23,12 +23,12 @@ python3 "$S/runtime.py" "$R"
 pf review "$S/recipe.json" --reference-view 90,0 --rear-join --out "$D/review"
 ```
 
-Open the six PNGs in `$D/review`. Inspect the nape, brisket, forepaw contact line and both shoulders. The final flexible ears are fitted after this review. Set the shell variable `NOTE` to your observations. Repeat review after editing the recipe or local sculpt.
+Open the six PNGs in `$D/review`. Inspect the nape, brisket, forepaw contact line and both shoulders. The final flexible ears are fitted after this review. Repeat review after editing the recipe or local sculpt.
 
 ## 3. Build the fitted rig and bake motion
 
 ```bash
-pf review "$S/recipe.json" --out "$D/review" --accept "$NOTE"
+pf review "$S/recipe.json" --out "$D/review" --accept
 pf build "$S/recipe.json" --review "$D/review/review.json" --contacts --formats glb,blend --out "$D/fitted"
 blender -b -t 3 --python-exit-code 1 -P "$S/motion/finalize.py" -- "$R" "$D/fitted/beagle.blend" "$D/four-track"
 blender -b -t 3 --python-exit-code 1 -P "$S/motion/floppy_ears.py" -- "$R" "$D/four-track/beagle.blend" "$D/export"
@@ -46,6 +46,6 @@ blender -b -t 2 --python-exit-code 1 -P "$S/motion/ear_checks.py" -- "$A" "$D/ea
 
 The first check samples the medial elbow through each clip at eighth-frame intervals and in held bends. It compares triangle intersections and cross-section diameters to the fixture. The second measures ear attachment and free-blade contacts at half frames. Open the GLB and play idle, walk, run and sniff. Look at both elbows under load and the ear margins at peak head turn. The clean export passed both join checks. Across 656 half-frame poses, the dense audit still found 37 compressed and 20 stretched edges in walk, and 87 compressed and 159 stretched edges in run. Idle and sniff crossed neither strain limit. Inspect these regions under load and play the clips at normal speed.
 
-## Reproduction boundary
+## Reproduction
 
-The frozen-input release used Blender 4.3.2 to run the final ear pass on a previously saved four-track scene plus its recipe, report and expectations. That procedure reproduced GLB SHA-256 `4dd285cc6b87d75a1d17272cd92f844ee7ab6162bfd4e25785c9d16501fd0a54` byte for byte. Those binary inputs are outside this repository. The public commands regenerate that intermediate from the recipe, including a fresh Blender remesh. A clean clone with Blender 4.3.2, using only the tracked recipe, local sources and pinned Git object, regenerated the four-track input and produced the same release GLB digest. The reimport found exactly the four expected moving clips. Byte identity on a different Blender build or platform is unverified.
+With Blender 4.3.2 and a clean clone, these commands reproduce GLB SHA-256 `4dd285cc6b87d75a1d17272cd92f844ee7ab6162bfd4e25785c9d16501fd0a54` byte for byte. The reimport has exactly the four expected moving clips. Byte identity on other Blender builds or platforms is unverified.

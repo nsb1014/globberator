@@ -3,14 +3,14 @@
     python3 ai/globber.py reference.png --out runs/myfox [--iterations 4] [--tolerance 0.8]
     python3 ai/globber.py reference.png --one-shot --out runs/character
     python3 ai/globber.py reference.png --out runs/x --init RECIPE.json --no-llm   (numeric fit only)
-    python3 ai/globber.py reference.png --out runs/x --init RECIPE.json --no-llm --accept "checked by hand"
+    python3 ai/globber.py reference.png --out runs/x --init RECIPE.json --no-llm --accept
 
 Model steps use the adapter named by GLOBBERATOR_MODEL_COMMAND (see ai/model.py
 and docs/ai-loop.md); no model is built in.
 
 Exports (GLB/FBX/USDZ, videos) only happen once the assembled creature passes
-visual review: the model's anatomy check, or with --no-llm an explicit --accept
-note after you have looked at the review views. Without it, a --no-llm run
+visual review (the model's anatomy check, or with --no-llm an explicit --accept)
+and pf review's coded checks pass. Without --accept, a --no-llm run
 writes recipe.json, the review views and report.json, and says export was skipped.
 
 Loop: segment the reference -> the model drafts a recipe from the part library ->
@@ -179,8 +179,8 @@ class Run:
             scores["total"] = round(total(scores) / active_weight, 4)
             self.history.append({"iteration": it, "scores": scores, "camera": cam, "warnings": warnings})
             self.log("  scores %s" % scores)
-            accepted = bool(critique and critique["anatomy_pass"]) or (not use_llm and bool(a.accept))
-            note = critique["anatomy_note"] if critique else (a.accept or "")
+            accepted = bool(critique and critique["anatomy_pass"]) or (not use_llm and a.accept)
+            note = critique["anatomy_note"] if critique else ""
             if best is None or (accepted, scores["total"]) > (best["accepted"], best["scores"]["total"] + 1e-4):
                 best = {"accepted": accepted, "review_note": note, "recipe": recipe, "scores": scores, "render": rnd, "camera": cam}
                 stall = 0
@@ -256,13 +256,18 @@ class Run:
         for v, p in best["render"]["extra"]:
             shutil.copy(p, os.path.join(self.out, "best_%s.png" % v))
         name = (best["recipe"].get("name") or "creature").lower().replace(" ", "_")
-        runner.run(["review", rp, "--out", self.out])
         self.renders += 4
+        try:
+            runner.run(["review", rp, "--out", self.out])
+        except RuntimeError as error:
+            # Exit 4: a coded check failed; review.json lists the failures.
+            self.log("review checks failed; see %s:\n%s" % (os.path.join(self.out, "review.json"), error))
+            best["accepted"] = False
         if best["accepted"]:
-            runner.run(["review", rp, "--out", self.out, "--accept", best["review_note"] or "Reviewed against reference"])
+            runner.run(["review", rp, "--out", self.out, "--accept"])
         if not self.args.no_export and not best["accepted"]:
-            self.log("export skipped: the creature has not passed visual review. Inspect the review views in %s, then "
-                     "rerun with --accept \"note\" (or run pf.py review %s --out %s --accept \"note\" and pf.py build)." % (self.out, rp, self.out))
+            self.log("export skipped: the creature has not passed review. Inspect the views and review.json in %s, "
+                     "then rerun with --accept (or run pf.py review %s --out %s --accept and pf.py build)." % (self.out, rp, self.out))
         if not self.args.no_export and best["accepted"]:
             runner.build(rp, self.out, name, "glb,fbx,usdz,blend")
             runner.video("turntable", rp, os.path.join(self.out, "turntable.mp4"), seconds=6, size=420)
@@ -326,7 +331,7 @@ def main():
     ap.add_argument("--tolerance", type=float, default=0.8, help="stop when the total score reaches this")
     ap.add_argument("--init", help="start from this recipe instead of an LLM draft")
     ap.add_argument("--no-llm", action="store_true", help="numeric fitting only (needs --init)")
-    ap.add_argument("--accept", metavar="NOTE", help="with --no-llm: accept the visual review with this note so exports run")
+    ap.add_argument("--accept", action="store_true", help="with --no-llm: accept the review if its coded checks pass, so exports run")
     ap.add_argument("--no-fit", action="store_true", help="skip numeric proportion fitting")
     ap.add_argument("--fit-rounds", type=int, default=2)
     ap.add_argument("--fixed-camera", action="store_true")

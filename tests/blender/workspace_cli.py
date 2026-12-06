@@ -78,8 +78,7 @@ def accepted_export(project_dir):
     pf(project_dir, "review", RECIPE, "--out", REVIEW)
     for view in VIEWS:
         assert (project_dir / REVIEW / f"{view}.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    # Fixture acceptance records the PNG smoke checks only.
-    pf(project_dir, "review", RECIPE, "--out", REVIEW, "--accept", "Fixture PNG smoke checks")
+    pf(project_dir, "review", RECIPE, "--out", REVIEW, "--accept")
     args = ("build", RECIPE, "--review", REVIEW_RECORD, "--path", PATH_INPUT,
             "--out", "scratch/export", "--formats", "glb", "--preview")
     pf(project_dir, *args)

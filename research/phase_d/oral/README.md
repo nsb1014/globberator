@@ -1,5 +1,7 @@
 # Feeding-part fixture measurements
 
+Historical family comparison. Read when adding or revising a family in this group.
+
 The five plates show the finished surfaces and mounted silhouettes. Distances in the measurement file are in local part units unless the entry names a fixture scale. Each projected or sectional measurement uses the finished mesh at size 1. The source specimens lack measured tolerances for these landmarks. The checks below establish shape and fit across the tested controls.
 
 | Part | Fixture and measurement |

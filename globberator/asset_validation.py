@@ -97,7 +97,7 @@ def _status(failures, pending):
 
 
 def compare_held_out(reference_views, candidate_views, incumbent_views=None, review=None, *,
-                     min_iou=.85, max_mean_landmark_error=.05, require_incumbent=True):
+                     min_iou=.85, max_mean_landmark_error=.05, require_incumbent=True, require_review=True):
     """Score matched held-out views in a fixed, predeclared image coordinate frame.
 
     Each view maps to ``mask`` (binary array or grayscale/alpha PNG) and
@@ -107,13 +107,16 @@ def compare_held_out(reference_views, candidate_views, incumbent_views=None, rev
     Review evidence includes ``reviewer``, ``independent``, ``reviewed_views``
     and ``findings`` with ``view``, ``severity`` and ``evidence`` for each finding.
     Set ``require_incumbent=False`` for a distinct family with no equivalent.
+    Set ``require_review=False`` to score geometry alone, as an agent checking its own
+    build does: a missing review then leaves the status ``passed`` or ``failed``. A
+    supplied review is still checked.
     """
     if not reference_views:
         raise ValueError("At least one held-out reference view is required")
     if not 0 <= min_iou <= 1 or not math.isfinite(max_mean_landmark_error) or max_mean_landmark_error < 0:
         raise ValueError("Invalid silhouette or landmark threshold")
 
-    failures, pending = _review_checks(review, reference_views)
+    failures, pending = ([], []) if review is None and not require_review else _review_checks(review, reference_views)
     views = {}
     for name, reference in reference_views.items():
         candidate = _view_metrics(reference, candidate_views.get(name, {}), name)

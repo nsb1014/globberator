@@ -80,6 +80,37 @@ def parse_path(value):
     return [(float(x), float(z)) for x, z in points]
 
 
+def print_document(a, text):
+    """Print a JSON document as the command's stdout. The result line then goes to stderr, so
+    stdout stays one parseable document (pf describe | jq, pf normalize R > OUT)."""
+    print(text)
+    a.result_stream = sys.stderr
+
+
+def note_result(a, **fields):
+    """Record fields for the command's GLOBBERATOR_RESULT line."""
+    a.result.update(fields)
+
+
+def json_arg(value):
+    """Inline JSON (starting with [ or {) or a path to a JSON file."""
+    text = value.lstrip()
+    if text.startswith(("[", "{")):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Invalid inline JSON: {error}") from error
+    return R.load(value)
+
+
+def parse_views(spec):
+    """'front,side', 'front;30,15' or a single '30,15' -> view names or YAW,PITCH strings."""
+    if ";" in spec:
+        return [view.strip() for view in spec.split(";") if view.strip()]
+    names = [view.strip() for view in spec.split(",")]
+    return names if all(name in render.VIEWS for name in names) else [spec.strip()]
+
+
 def head_bounds(res):
     lo, hi = render.bounds(objs(res))
     rig = res["rig"]
@@ -115,15 +146,17 @@ def cmd_part(a):
     R.save(shapes.extract(shape), os.path.join(a.out, "shape.json"))
     cam = render.setup("workbench", a.size)
     lo, hi = render.bounds(objects)
-    for view in a.views.split(","):
+    for view in parse_views(a.views):
         render.frame(cam, lo, hi, *render.view_angles(view))
-        render.render(os.path.join(a.out, view + ".png"), transparent=True)
+        render.render(os.path.join(a.out, view.replace(",", "_") + ".png"), transparent=True)
     print(json.dumps({"warnings": warnings, "out": a.out}))
+    note_result(a, out=a.out, shape=os.path.join(a.out, "shape.json"), warnings=warnings,
+           images=[os.path.join(a.out, view.replace(",", "_") + ".png") for view in parse_views(a.views)])
 
 
 def cmd_attach(a):
     from .shapes import normalize_shape
-    shape, warnings = normalize_shape(R.load(a.shape))
+    shape, warnings = normalize_shape(json_arg(a.shape))
     op = {"op": "attach_shape", "shape": shape, "on": a.on, "u": a.u, "theta": a.theta,
           "scale": a.scale, "rot": a.rot}
     if a.uid:
@@ -135,12 +168,14 @@ def cmd_attach(a):
     for warning in warnings + changes:
         print("warning:", warning, file=sys.stderr)
     R.save(r, a.out)
+    note_result(a, recipe=a.out, warnings=warnings + changes)
 
 
 def cmd_new(a):
     recipe = R.default_recipe()
     recipe["name"] = a.name
     R.save(R.normalize(recipe)[0], a.out)
+    note_result(a, recipe=a.out)
 
 
 def cmd_search(a):
@@ -158,7 +193,8 @@ def cmd_search(a):
             if os.path.isfile(os.path.join(ROOT, path)):
                 result[key] = path
         results.append(result)
-    print(json.dumps(results, indent=2))
+    print_document(a, json.dumps(results, indent=2))
+    note_result(a, ids=[item["id"] for item in results])
 
 
 def cmd_describe(a):
@@ -179,8 +215,9 @@ def cmd_describe(a):
     text = json.dumps(d, indent=2, sort_keys=True)
     if a.out:
         open(a.out, "w").write(text)
+        note_result(a, out=a.out)
     else:
-        print(text)
+        print_document(a, text)
 
 
 def cmd_surface(a):
@@ -196,10 +233,12 @@ def cmd_surface(a):
     projected = spine.project(point)
     u, theta = projected["u"], projected["theta"]
     surface = spine.surface(u, theta)
-    print(json.dumps({"u": round(u, 5), "theta": round(theta, 3),
-                      "surface": [round(value, 5) for value in surface["p"]],
-                      "normal": [round(value, 5) for value in surface["n"]],
-                      "distance": round((point - surface["p"]).length, 5)}))
+    found = {"u": round(u, 5), "theta": round(theta, 3),
+             "surface": [round(value, 5) for value in surface["p"]],
+             "normal": [round(value, 5) for value in surface["n"]],
+             "distance": round((point - surface["p"]).length, 5)}
+    print_document(a, json.dumps(found))
+    note_result(a, warnings=warnings, **found)
 
 
 def cmd_normalize(a):
@@ -209,22 +248,24 @@ def cmd_normalize(a):
     if a.out:
         R.save(r, a.out)
     else:
-        print(R.to_json(r))
+        print_document(a, R.to_json(r))
+    note_result(a, recipe=a.out, warnings=w)
 
 
 def cmd_apply(a):
-    r, errs = ops.apply_all(R.load(a.recipe), json.load(open(a.ops)))
+    r, errs = ops.apply_all(R.load(a.recipe), json_arg(a.ops))
     for e in errs:
         print("op error:", e, file=sys.stderr)
     r, w = R.normalize(r)
     for x in w:
         print("warning:", x, file=sys.stderr)
     R.save(r, a.out)
+    note_result(a, recipe=a.out, op_errors=errs, warnings=w)
     return 3 if errs else 0
 
 
 def cmd_review(a):
-    from . import provenance, review
+    from . import provenance, review, review_checks
     from .workspace_fs import Problem
     work = provenance.work_dir(a.recipe)
     try:
@@ -233,46 +274,90 @@ def cmd_review(a):
         print(exc, file=sys.stderr)
         return 1
     source = R.load(a.recipe)
+    spec, spec_hash = review_checks.load_spec(a.checks)
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, "review.json")
+    reference_view = a.reference_view or (spec.get("reference") or {}).get("view")
+    if a.reference_view and spec.get("reference") and spec["reference"]["view"] != a.reference_view:
+        raise ValueError("--reference-view differs from the checks file's reference view")
     views = (("front", "front"), ("side", "side"), ("threequarter", "threequarter"), ("head", "side"))
-    if getattr(a, "reference_view", None):
-        render.view_angles(a.reference_view)
-        views += (("reference", a.reference_view),)
-    if getattr(a, "rear_join", False):
+    if reference_view:
+        render.view_angles(reference_view)
+        views += (("reference", reference_view),)
+    if a.rear_join:
         views += (("rear_threequarter", "rear_threequarter"),)
     if a.accept:
         previous = R.load(path)
         if previous["recipe_hash"] != review.signature(source) or previous.get("work_hash") != work_hash:
             raise ValueError("Review inputs changed; regenerate review images")
+        if previous.get("checks_sha256") != spec_hash:
+            raise ValueError("The checks file changed or differs from the one reviewed; regenerate review images")
         images = [os.path.join(a.out, name + ".png") for name in previous.get("views", [n for n, _ in views])]
         if not previous.get("renders_complete", True) or any(
             not os.path.isfile(image) or os.path.getsize(image) == 0 for image in images
         ):
             raise ValueError("Review images are missing or empty; regenerate them before accepting")
-        R.save({**previous, **review.record(source, True, a.accept), "accept_command": a.argv}, path)
+        summary = previous.get("checks", {}).get("summary", {})
+        if summary.get("status") != "passed":
+            blocking = summary.get("failures", ["checks missing"]) + [
+                f"open warning {item['id']}: {item['message']}" for item in summary.get("open", [])]
+            note_result(a, review=path, accepted=False, failures=summary.get("failures", ["checks missing"]),
+                        open=summary.get("open", []))
+            print("Review not accepted. Fix each item or answer the warning in the checks file, then rerun pf review:",
+                  *blocking, sep="\n  ", file=sys.stderr)
+            return 1
+        R.save({**previous, **review.record(source, True), "accept_command": a.argv}, path)
+        note_result(a, review=path, accepted=True, answered=summary.get("answered", []),
+                    loosened=summary.get("loosened", []),
+                    notice=summary.get("notice"),
+                    warnings=[f"{name} unmeasured: flag the missing reference to the user"
+                              for name in summary.get("unmeasured", [])])
         return
-    framing = R.load(a.framing_from)["framing"] if getattr(a, "framing_from", None) else {}
-    pending = {**review.record(source, False, ""), "views": [n for n, _ in views]}
+    framing = R.load(a.framing_from)["framing"] if a.framing_from else {}
+    pending = {**review.record(source, False), "views": [n for n, _ in views],
+               "checks_file": os.path.relpath(os.path.abspath(a.checks), os.path.abspath(a.out)) if a.checks else None,
+               "checks_sha256": spec_hash}
     if work:
         pending["work_hash"] = work_hash
     R.save({**pending, "renders_complete": False}, path)
     reset()
     res = build(source, "final")
-    pose_at(res, None)
+    pose_at(res, None)    # check the pose the review renders show, not the bind pose
+    checks = {"warnings": {"failures": [], "findings": review_checks.warning_findings(res["report"])}}
+    checks["seating"], islands = review_checks.seating(objs(res), res["report"]["length"], spec,
+                                                       review_checks.subjects(res["rig"], limbs=True))
+    checks["buried"] = review_checks.buried(islands, res["parts"], review_checks.subjects(res["rig"]))
+    checks["below_ground"] = review_checks.below_ground(islands, res["report"]["length"], spec)
+    checks["duplicates"] = review_checks.duplicates(R.normalize(source)[0])
     pending["framing"] = {}
     pending["view_angles"] = {name: render.view_angles(view) for name, view in views}
     cam = render.setup("workbench", 640)
     render.floor(True)
+    anchors = {}
     for name, view in views:
         bounds = head_bounds(res) if name == "head" else render.bounds(objs(res))
         if name in framing:
             bounds = tuple(Vector(corner) for corner in framing[name])
         pending["framing"][name] = [list(corner) for corner in bounds]
         render.frame(cam, *bounds, *render.view_angles(view))
-        render.render(os.path.join(a.out, name + ".png"))
-    provenance.write(a, "review", [path] + [name + ".png" for name, _ in views], pending["recipe_hash"])
+        image = os.path.join(a.out, name + ".png")
+        render.render(image)
+        anchors[name] = review_checks.anchor_points(res["armature"], bpy.context.scene, cam, objs(res))
+    checks["proportions"] = review_checks.proportions(spec, anchors.get("reference", {}))
+    checks["summary"] = review_checks.summarize(checks, spec)
+    pending["checks"] = checks
+    R.save(anchors, os.path.join(a.out, "anchors.json"))
+    provenance.write(a, "review", [path, "anchors.json"] + [name + ".png" for name, _ in views],
+                     pending["recipe_hash"])
     R.save(pending, path)
+    note_result(a, review=path, accepted=False, images=[os.path.join(a.out, name + ".png") for name, _ in views],
+                anchors=os.path.join(a.out, "anchors.json"), checks=checks["summary"]["status"],
+                failures=checks["summary"]["failures"], open=checks["summary"]["open"],
+                answered=checks["summary"]["answered"], loosened=checks["summary"]["loosened"],
+                notice=checks["summary"].get("notice"),
+                unmeasured=checks["summary"]["unmeasured"],
+                warnings=res["report"]["warnings"])
+    return 0 if checks["summary"]["status"] == "passed" else 4
 
 
 def require_review(a, recipe=None):
@@ -281,10 +366,12 @@ def require_review(a, recipe=None):
     command = "pf.py review RECIPE.json --out REVIEW_DIR"
     if not os.path.isfile(path):
         raise ValueError(f"Review record missing at {path}. Run {command}, inspect the views, "
-                         "then run it with --accept NOTE and pass --review REVIEW_DIR/review.json.")
+                         "then run it with --accept and pass --review REVIEW_DIR/review.json.")
     try:
         record = R.load(path)
         review.require(recipe if recipe is not None else R.load(a.recipe), record)
+        if not review.checks_file_current(record, os.path.dirname(os.path.abspath(path))):
+            raise ValueError("The review's checks file changed or is missing since review.")
         work = provenance.work_dir(a.recipe)
         if work and record.get("work_hash") != provenance.input_hash(work):
             raise ValueError("Workspace inputs changed since review.")
@@ -301,6 +388,7 @@ def cmd_audit(a):
                                        a.min_edge_fraction, a.clip)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     R.save(report, a.out)
+    note_result(a, report=a.out)
 
 
 def cmd_build(a):
@@ -320,6 +408,8 @@ def cmd_build(a):
         record = R.load(review_path)
         if record.get("recipe_hash") == signature(res["recipe"]):
             report["neutral_review"] = {"record": review_path, **record}
+            report["review_answers"] = record.get("checks", {}).get("summary", {}).get("answered", [])
+            report["review_loosened"] = record.get("checks", {}).get("summary", {}).get("loosened", [])
     if baked:
         contact_frames = [] if a.contacts else None
         travel = {} if res["recipe"].get("construction") == "metaball" else None
@@ -358,6 +448,9 @@ def cmd_build(a):
     provenance.write(a, name, [*report["files"], name + ".report.json", name + ".recipe.json"],
                      review.signature(R.load(a.recipe)))
     print(json.dumps({"files": report["files"], "warnings": report["warnings"], "clips": report.get("clips")}))
+    note_result(a, files=report["files"], warnings=report["warnings"], clips=report.get("clips"),
+                report=os.path.join(a.out, name + ".report.json"), review_answers=report.get("review_answers", []),
+                review_loosened=report.get("review_loosened", []))
 
 
 def _bake_extras(a, res, report):
@@ -447,7 +540,7 @@ def cmd_render(a):
     reset()
     res = build(a.recipe, "preview" if a.preview else "final")
     an = pose_at(res, a.pose)
-    views = a.views.split(";") if ";" in a.views else a.views.split(",") if all(v in render.VIEWS for v in a.views.split(",")) else [a.views]
+    views = parse_views(a.views)
     cam = render.setup(a.engine, a.size)
     lo, hi = head_bounds(res) if a.focus == "head" else render.bounds(objs(res))
     os.makedirs(a.out, exist_ok=True)
@@ -462,6 +555,7 @@ def cmd_render(a):
             render.floor(False)
             out.append(render.render(os.path.join(a.out, tag + "_rgba.png"), transparent=True))
     print(json.dumps({"images": out, "warnings": res["report"]["warnings"]}))
+    note_result(a, images=out, warnings=res["report"]["warnings"])
 
 
 def cmd_renderjobs(a):
@@ -486,7 +580,7 @@ def cmd_renderjobs(a):
                 render.floor(False)
                 imgs.append(render.render(os.path.join(job["out"], tag + "_rgba.png"), transparent=True))
         results.append({"recipe": job["recipe"], "images": imgs, "report": res["report"]})
-    print("RESULT " + json.dumps(results))
+    note_result(a, jobs=results, images=[image for item in results for image in item["images"]])
 
 
 def _video(a, kind):
@@ -558,6 +652,7 @@ def _video(a, kind):
     frames_to_video(frames, a.out, fps)
     shutil.rmtree(frames, ignore_errors=True)
     print(json.dumps({"video": a.out, "frames": n}))
+    note_result(a, video=a.out, frames=n)
 
 
 def cmd_animate(a):
@@ -593,6 +688,7 @@ def cmd_gallery(a):
     sheet.save(a.out)
     shutil.rmtree(tmp, ignore_errors=True)
     print(json.dumps({"sheet": a.out, "tiles": len(tiles)}))
+    note_result(a, sheet=a.out, tiles=len(tiles))
 
 
 def cmd_thumbs(a):
@@ -610,6 +706,7 @@ def cmd_thumbs(a):
             finish.remove(model)
         finish.clear_cache()
     print(json.dumps({"thumbs": a.out}))
+    note_result(a, out=a.out)
 
 
 def library_selection(part_id):
@@ -658,6 +755,7 @@ def cmd_library(a):
             finish.remove(ob)
         finish.clear_cache()
     print(json.dumps({"library": a.out, "parts": len(parts)}))
+    note_result(a, out=a.out, parts=len(parts))
 
 
 def cmd_test(a):
@@ -691,7 +789,15 @@ def cmd_animations(a):
         report = library_motion.apply(result, catalog, a.entry, a.out, a.recipe,
                                       accept_review=a.accept_review,
                                       expectations=R.load(a.expectations) if a.expectations else None)
-    print(json.dumps(report, indent=2))
+    if a.animation_command == "list":
+        print_document(a, json.dumps(report, indent=2))
+    else:
+        print(json.dumps(report, indent=2))
+    if a.animation_command == "list":
+        note_result(a, native_clips=report.get("native_clips"),
+                            ready=[e["id"] for e in report.get("entries", []) if e.get("status") == "ready"])
+    else:
+        note_result(a, export_status=report.get("export_status"), out=a.out)
     if report.get("export_status") == "blocked":
         print("Export held for review. Inspect the animation report, then rerun with --accept-review to export.",
               file=sys.stderr)
@@ -706,6 +812,7 @@ def cmd_character(a):
     with open(os.path.join(a.out, "report.json"), "w") as file:
         json.dump(report, file, indent=2)
     print(json.dumps(report))
+    note_result(a, out=a.out, report=os.path.join(a.out, "report.json"))
 
 
 def _motion_options(s, terrain_clips=False):
@@ -724,148 +831,195 @@ def _motion_options(s, terrain_clips=False):
     s.add_argument("--reach-limb", metavar="UID", help="arm to reach with (default: the arm nearest the target)")
 
 
+VIEW_HELP = ("comma-separated views: front, side, threequarter, back, rear_threequarter, top, otherside, "
+             "threequarter_left, or YAW,PITCH in degrees (default: %(default)s)")
+ENGINE_HELP = "workbench (fast, default) or cycles"
+PREVIEW_HELP = "build at preview quality: fast, skips the remesh and smoothing that final builds use"
+REVIEW_HELP = "accepted review.json for this recipe (default: review.json beside the recipe)"
+EXPECT_HELP = "clip expectations JSON keyed by clip name (see docs/checks.md#expectations)"
+
+
 def _recipe_commands(sub):
     s = sub.add_parser("new", help="start a blank recipe",
                        description="Create a Globberator recipe for the Blender workflow in AGENTS.md. "
                                    "The format field identifies the on-disk recipe schema.")
-    s.add_argument("--out", required=True)
-    s.add_argument("--name", default="Creature")
+    s.add_argument("--out", required=True, help="recipe JSON to write")
+    s.add_argument("--name", default="Creature", help="creature name; also names build outputs (default: %(default)s)")
 
     s = sub.add_parser("normalize", help="clamp a recipe into the style ranges and print warnings")
-    s.add_argument("recipe")
-    s.add_argument("--out")
+    s.add_argument("recipe", help="recipe JSON")
+    s.add_argument("--out", help="write the normalized recipe here (default: print to stdout)")
 
-    s = sub.add_parser("apply", help="apply a JSON array of editor operations")
-    s.add_argument("recipe")
-    s.add_argument("ops")
-    s.add_argument("--out", required=True)
+    s = sub.add_parser("apply", help="apply a JSON array of editor operations",
+                       description="Apply operations in order, normalize and save. Op errors go to stderr and "
+                                   "exit 3; the remaining ops still apply. `pf describe` lists every op and its fields.")
+    s.add_argument("recipe", help="recipe JSON")
+    s.add_argument("ops", help='JSON array of ops, inline or as a file path, e.g. \'[{"op": "reground"}]\'')
+    s.add_argument("--out", required=True, help="recipe JSON to write (may equal the input)")
 
-    s = sub.add_parser("surface", help="estimate body attachment coordinates from a recipe-space landmark")
-    s.add_argument("recipe")
-    s.add_argument("point", metavar="XYZ", type=float, nargs=3)
+    s = sub.add_parser("surface", help="estimate body attachment coordinates from a recipe-space landmark",
+                       description="Project a recipe-space point (+Y up, +Z forward) onto the body. Prints u, "
+                                   "theta, the surface point, its normal and the distance from the landmark.")
+    s.add_argument("recipe", help="recipe JSON")
+    s.add_argument("point", metavar="XYZ", type=float, nargs=3, help="landmark in recipe space")
 
 
 def _part_commands(sub):
-    s = sub.add_parser("search", help="find active part families using plain language")
-    s.add_argument("query", nargs="?", default="")
-    s.add_argument("--limit", type=int, default=5)
+    s = sub.add_parser("search", help="find active part families using plain language",
+                       description="Print up to --limit matches as JSON, each with a shape object ready for "
+                                   "`pf part` or `pf attach`. An empty list means no family matched every term.")
+    s.add_argument("query", nargs="?", default="", help="plain-language terms, e.g. \"gill cover\"")
+    s.add_argument("--limit", type=int, default=5, help="maximum results, 1 to 5 (default: %(default)s)")
     s.add_argument("--category", choices=sorted(catalog.by_category()), help="library category")
-    s.add_argument("--host", help="eligible attachment host")
-    s.add_argument("--function", help="required biological function")
+    s.add_argument("--host", help="eligible attachment host, e.g. body, limb, head")
+    s.add_argument("--function", help="required biological function, e.g. swim, grasp")
     s.add_argument("--shape", help="silhouette keywords")
 
     s = sub.add_parser("describe", help="part catalog, recipe limits and operations as JSON")
-    s.add_argument("--out")
-    s.add_argument("--part")
-    s.add_argument("--full", action="store_true")
+    s.add_argument("--out", help="write JSON here (default: stdout)")
+    s.add_argument("--part", metavar="PART_ID", help="describe one part: purpose, attach, controls, motion, fit, limits")
+    s.add_argument("--full", action="store_true", help="every part in full, plus recipe limits and ops")
 
-    s = sub.add_parser("part", help="preview a local shape or extract one instance")
-    s.add_argument("input")
-    s.add_argument("--uid")
-    s.add_argument("--out", required=True)
-    s.add_argument("--size", type=int, default=384)
-    s.add_argument("--views", default="front,side,threequarter")
+    s = sub.add_parser("part", help="preview a local shape or extract one instance",
+                       description="Render one shape in isolation and write its normalized shape.json to --out. "
+                                   "With --uid, INPUT is a recipe and the named instance is extracted first.")
+    s.add_argument("input", help="path to a shape JSON file, or a recipe JSON file with --uid")
+    s.add_argument("--uid", help="instance UID to extract from the recipe")
+    s.add_argument("--out", required=True, help="directory for shape.json and one PNG per view")
+    s.add_argument("--size", type=int, default=384, help="image size in pixels (default: %(default)s)")
+    s.add_argument("--views", default="front,side,threequarter",
+                   help=VIEW_HELP.replace("comma-separated views", "comma-separated views (with a YAW,PITCH pair, separate every view with ;, e.g. front;side;60,15)"))
 
-    s = sub.add_parser("attach", help="attach a local shape to a creature")
-    s.add_argument("recipe")
-    s.add_argument("shape")
-    s.add_argument("--out", required=True)
-    s.add_argument("--on", default="body")
-    s.add_argument("--u", required=True, type=float)
-    s.add_argument("--theta", required=True, type=float)
-    s.add_argument("--uid")
-    s.add_argument("--scale", type=float, default=1.0)
-    s.add_argument("--rot", type=float, nargs=3, default=[0, 0, 0])
+    s = sub.add_parser("attach", help="attach a local shape to a creature",
+                       description="Add a shape (part or limb) as a new instance. The recipe embeds a normalized "
+                                   "copy; later edits to the shape file have no effect. Revise the instance with "
+                                   "set_part or set_limb on its UID.")
+    s.add_argument("recipe", help="recipe JSON")
+    s.add_argument("shape", help='shape JSON, inline or as a file path: {"part", "params"} or {"segments", "radii", "tip", "tip_params"}')
+    s.add_argument("--out", required=True, help="recipe JSON to write (may equal the input)")
+    s.add_argument("--on", default="body", help="host: body, a limb UID (for tips), or a muzzle UID (for nose pads)")
+    s.add_argument("--u", required=True, type=float, help="position along the spine, 0 = first ring, 1 = last ring")
+    s.add_argument("--theta", required=True, type=float,
+                   help="degrees around the spine: 0 = +X side, 90 = top, -90 = belly. `pf surface` estimates it")
+    s.add_argument("--uid", help="instance UID (default: generated). Off-midline instances get a mirrored twin")
+    s.add_argument("--scale", type=float, default=1.0, help="uniform instance scale (default: %(default)s)")
+    s.add_argument("--rot", type=float, nargs=3, default=[0, 0, 0], metavar=("X", "Y", "Z"),
+                   help="instance rotation in degrees (default: 0 0 0)")
 
-    s = sub.add_parser("thumbs", help="render palette thumbnails")
-    s.add_argument("--out", default=os.path.join(ROOT, "library", "thumbs"))
-    s.add_argument("--size", type=int, default=200)
-    s.add_argument("--part")
+    s = sub.add_parser("thumbs", help="render palette thumbnails (development)")
+    s.add_argument("--out", default=os.path.join(ROOT, "library", "thumbs"), help="output directory (default: library/thumbs)")
+    s.add_argument("--size", type=int, default=200, help="image size in pixels (default: %(default)s)")
+    s.add_argument("--part", metavar="PART_ID", help="render one part (default: all)")
 
     s = sub.add_parser("library", help="export parts as standalone GLBs (default params)")
-    s.add_argument("--out", required=True)
-    s.add_argument("--part")
+    s.add_argument("--out", required=True, help="output directory")
+    s.add_argument("--part", metavar="PART_ID", help="export one part (default: all)")
 
 
 def _build_commands(sub):
-    s = sub.add_parser("audit", help="sample a saved rig or reimport an exact GLB")
-    s.add_argument("artifact")
-    s.add_argument("--out", required=True)
-    s.add_argument("--clip", action="append", help="measure only these clips (default: all)")
-    s.add_argument("--min-edge-fraction", type=float, default=.0005, help="minimum rest edge / mesh diagonal")
-    s.add_argument("--expect-clip", action="append")
-    s.add_argument("--expectations", help="build-local JSON keyed by clip name")
-    s.add_argument("--rig-checks", help="JSON with expected bones and controlled section bends")
-    s.add_argument("--frame-step", type=float, help="e.g. 0.5 for a dense pass")
-    s.add_argument("--min-ratio", type=float, default=.35)
-    s.add_argument("--max-ratio", type=float, default=2.)
-    s.add_argument("--fps", type=int, default=30, help="timeline fps for GLB import")
+    s = sub.add_parser("audit", help="sample a saved rig or reimport an exact GLB",
+                       description="Measure strain, contact, ground, continuity and playback on a .blend rig or "
+                                   "an exported GLB and write a JSON report.")
+    s.add_argument("artifact", help="CREATURE.blend or CREATURE.glb")
+    s.add_argument("--out", required=True, help="report JSON to write")
+    s.add_argument("--clip", action="append", help="measure only this clip; repeat for more (default: all)")
+    s.add_argument("--min-edge-fraction", type=float, default=.0005,
+                   help="ignore edges shorter than this fraction of the mesh diagonal (default: %(default)s)")
+    s.add_argument("--expect-clip", action="append", metavar="CLIP",
+                   help="clip that must be present and play; repeat for the full delivery list")
+    s.add_argument("--expectations", help=EXPECT_HELP)
+    s.add_argument("--rig-checks", help="JSON with expected bones, weight jump and controlled section bends "
+                                        "(see docs/checks.md#expectations)")
+    s.add_argument("--frame-step", type=float, help="sampling step in frames; 0.5 for a dense final pass")
+    s.add_argument("--min-ratio", type=float, default=.35,
+                   help="flag edges compressed below this posed/rest length ratio (default: %(default)s)")
+    s.add_argument("--max-ratio", type=float, default=2.,
+                   help="flag edges stretched above this posed/rest length ratio (default: %(default)s)")
+    s.add_argument("--fps", type=int, default=30, help="timeline fps for GLB import (default: %(default)s)")
 
-    s = sub.add_parser("review", help="render assembly review views and record acceptance")
-    s.add_argument("recipe")
-    s.add_argument("--out", required=True)
-    s.add_argument("--reference-view", help="named view or camera yaw,pitch in degrees")
-    s.add_argument("--framing-from", help="reuse an earlier review.json camera bounds")
-    s.add_argument("--rear-join", action="store_true", help="include rear three-quarter evidence")
-    s.add_argument("--accept", metavar="INSPECTION_NOTE")
+    s = sub.add_parser("review", help="render assembly review views and record acceptance",
+                       description="Without --accept: render front, side, threequarter and head views to --out and "
+                                   "write a pending review.json with coded checks (build warnings, tip fits, seating, "
+                                   "reference proportions, buried, hidden and duplicate parts) and anchors.json. Exits 4 if a check "
+                                   "fails or a warning is open. With --accept: record acceptance; refused unless every check "
+                                   "passed and every warning is fixed or answered in the checks file. "
+                                   "Any recipe edit (or, in a workspace, any change under work/src/) makes the "
+                                   "review stale. build, animate, turntable and animations bake require an "
+                                   "accepted, current review.")
+    s.add_argument("recipe", help="recipe JSON")
+    s.add_argument("--out", required=True, help="review directory (PNGs and review.json)")
+    s.add_argument("--reference-view", help="also render this view: a view name or YAW,PITCH in degrees")
+    s.add_argument("--framing-from", metavar="REVIEW_JSON", help="reuse camera bounds from an earlier review.json")
+    s.add_argument("--rear-join", action="store_true", help="also render a rear three-quarter view")
+    s.add_argument("--checks", metavar="CHECKS_JSON",
+                   help="reference proportions, warning answers and tolerance overrides (see docs/checks.md#review-checks)")
+    s.add_argument("--accept", action="store_true",
+                   help="accept the review; refused while a check fails or a warning is unanswered")
 
-    s = sub.add_parser("build", help="export a reviewed creature (glb, fbx, usdz, obj, blend)")
-    s.add_argument("--review")
-    s.add_argument("recipe")
-    s.add_argument("--out", required=True)
-    s.add_argument("--expectations", help="build-local clip expectations JSON")
-    s.add_argument("--contacts", action="store_true", help="include walk stance samples in the build report")
+    s = sub.add_parser("build", help="export a reviewed creature (glb, fbx, usdz, obj, blend)",
+                       description="Build, bake every supported clip, run motion checks and export. Writes "
+                                   "NAME.FORMAT, NAME.report.json and NAME.recipe.json to --out, where NAME is the "
+                                   "lowercased recipe name. Requires an accepted review unless --no-anim.")
+    s.add_argument("--review", help=REVIEW_HELP)
+    s.add_argument("recipe", help="recipe JSON")
+    s.add_argument("--out", required=True, help="output directory")
+    s.add_argument("--expectations", help=EXPECT_HELP)
+    s.add_argument("--contacts", action="store_true", help="add walk stance samples to the report (for export_contact.py)")
     _motion_options(s, terrain_clips=True)
-    s.add_argument("--formats", default="glb,blend")
-    s.add_argument("--no-anim", action="store_true")
-    s.add_argument("--preview", action="store_true")
+    s.add_argument("--formats", default="glb,blend", help="comma-separated: glb, fbx, usdz, obj, blend (default: %(default)s)")
+    s.add_argument("--no-anim", action="store_true", help="static export: no clips, no review required")
+    s.add_argument("--preview", action="store_true", help=PREVIEW_HELP)
 
-    s = sub.add_parser("character", help="compile a classified creature into neutral-clay assets")
-    s.add_argument("brief")
-    s.add_argument("--out", required=True)
+    s = sub.add_parser("character", help="compile an upright-humanoid brief into neutral-clay assets",
+                       description="Write character.glb, character.blend, recipe.json, preview.png and report.json. "
+                                   "Upright humanoids only. Schema: globberator/character_brief.py.")
+    s.add_argument("brief", help="character brief JSON")
+    s.add_argument("--out", required=True, help="output directory")
 
 
 def _media_commands(sub):
     s = sub.add_parser("render", help="render still views")
-    s.add_argument("recipe")
-    s.add_argument("--out", required=True)
-    s.add_argument("--size", type=int, default=512)
-    s.add_argument("--engine", default="workbench")
-    s.add_argument("--preview", action="store_true")
-    s.add_argument("--views", default="front,side,threequarter")
-    s.add_argument("--mask", action="store_true")
-    s.add_argument("--pose")
-    s.add_argument("--focus")
+    s.add_argument("recipe", help="recipe JSON")
+    s.add_argument("--out", required=True, help="output directory, one PNG per view")
+    s.add_argument("--size", type=int, default=512, help="image size in pixels (default: %(default)s)")
+    s.add_argument("--engine", default="workbench", help=ENGINE_HELP)
+    s.add_argument("--preview", action="store_true", help=PREVIEW_HELP)
+    s.add_argument("--views", default="front,side,threequarter",
+                   help=VIEW_HELP.replace("comma-separated views", "comma-separated views (with a YAW,PITCH pair, separate every view with ;, e.g. front;side;60,15)"))
+    s.add_argument("--mask", action="store_true", help="also write a transparent NAME_rgba.png per view")
+    s.add_argument("--pose", metavar="CLIP@SECONDS", help="pose from a clip, e.g. walk@0.5 (default: idle rest)")
+    s.add_argument("--focus", choices=("head",), help="frame the head instead of the whole creature")
 
     for name, seconds, helptext in (("animate", 4.0, "render a clip to video"),
                                     ("turntable", 6.0, "render a turntable video")):
-        s = sub.add_parser(name, help=helptext)
-        s.add_argument("recipe")
-        s.add_argument("--out", required=True)
-        s.add_argument("--size", type=int, default=420)
-        s.add_argument("--engine", default="workbench")
-        s.add_argument("--preview", action="store_true")
-        s.add_argument("--review")
-        s.add_argument("--seconds", type=float, default=seconds)
-        s.add_argument("--view", default="threequarter")
-        s.add_argument("--inplace", action="store_true")
+        s = sub.add_parser(name, help=helptext + " (needs an accepted review and ffmpeg)")
+        s.add_argument("recipe", help="recipe JSON")
+        s.add_argument("--out", required=True, help="output .mp4")
+        s.add_argument("--size", type=int, default=420, help="frame size in pixels (default: %(default)s)")
+        s.add_argument("--engine", default="workbench", help=ENGINE_HELP)
+        s.add_argument("--preview", action="store_true", help=PREVIEW_HELP)
+        s.add_argument("--review", help=REVIEW_HELP)
+        s.add_argument("--seconds", type=float, default=seconds, help="video length (default: %(default)s)")
+        s.add_argument("--view", default="threequarter", help="one view name or YAW,PITCH (default: %(default)s)")
+        s.add_argument("--inplace", action="store_true", help="hold the creature in place instead of following root travel")
         if name == "animate":
-            s.add_argument("--clip", default="walk", help="e.g. walk, crawl, swim, fly, glide or reach when supported")
+            s.add_argument("--clip", default="walk", help="clip to play, e.g. walk, crawl, swim, fly, glide or reach "
+                                                          "when supported (default: %(default)s)")
             _motion_options(s)
 
     s = sub.add_parser("renderjobs", help="batch renders for the AI fitter")
-    s.add_argument("jobs")
-    s.add_argument("--size", type=int, default=256)
+    s.add_argument("jobs", help="JSON array of {recipe, out, quality?, engine?, views?, mask?} jobs")
+    s.add_argument("--size", type=int, default=256, help="image size in pixels (default: %(default)s)")
 
     s = sub.add_parser("gallery", help="contact sheet of several recipes")
-    s.add_argument("recipes", nargs="+")
-    s.add_argument("--out", required=True)
-    s.add_argument("--size", type=int, default=320)
-    s.add_argument("--cols", type=int, default=0)
-    s.add_argument("--view", default="threequarter")
-    s.add_argument("--engine", default="workbench")
-    s.add_argument("--pose")
-    s.add_argument("--preview", action="store_true")
+    s.add_argument("recipes", nargs="+", help="recipe JSON files")
+    s.add_argument("--out", required=True, help="output PNG")
+    s.add_argument("--size", type=int, default=320, help="tile size in pixels (default: %(default)s)")
+    s.add_argument("--cols", type=int, default=0, help="columns (default: up to 4)")
+    s.add_argument("--view", default="threequarter", help="one view name or YAW,PITCH (default: %(default)s)")
+    s.add_argument("--engine", default="workbench", help=ENGINE_HELP)
+    s.add_argument("--pose", metavar="CLIP@SECONDS", help="pose from a clip, e.g. walk@0.5")
+    s.add_argument("--preview", action="store_true", help=PREVIEW_HELP)
 
 
 def _animation_commands(sub):
@@ -873,16 +1027,21 @@ def _animation_commands(sub):
 
     s = sub.add_parser("animations", help="select library animations for a completed creature")
     animation = s.add_subparsers(dest="animation_command", required=True)
-    s = animation.add_parser("list", help="show compatibility and native binding status")
-    s.add_argument("recipe", metavar="CREATURE")
+    s = animation.add_parser("list", help="show compatibility and native binding status",
+                             description="List the rig's native_clips and matching library studies. Status: "
+                                         "ready (playable), reference_only (pose guide for authoring), "
+                                         "incompatible or unavailable (with the reason).")
+    s.add_argument("recipe", metavar="CREATURE", help="recipe JSON or a completed Globberator .blend")
     s.add_argument("--type", dest="archetype", choices=ARCHETYPES, help="inspect a specific body-plan deck")
     s = animation.add_parser("bake", help="bake selected native bindings to a new GLB")
-    s.add_argument("recipe", metavar="CREATURE")
-    s.add_argument("--entry", action="append", required=True)
-    s.add_argument("--out", required=True)
-    s.add_argument("--review")
-    s.add_argument("--expectations", help="build-local clip expectations JSON")
-    s.add_argument("--accept-review", action="store_true", help="export after reviewing contact or deformation findings")
+    s.add_argument("recipe", metavar="CREATURE", help="recipe JSON or a completed Globberator .blend")
+    s.add_argument("--entry", action="append", required=True, metavar="STUDY_ID",
+                   help="ready study ID from `animations list`, e.g. hoofed_quadruped.walk; repeat for more")
+    s.add_argument("--out", required=True, help="output directory")
+    s.add_argument("--review", help=REVIEW_HELP + "; for a .blend, matched against its embedded recipe")
+    s.add_argument("--expectations", help=EXPECT_HELP)
+    s.add_argument("--accept-review", action="store_true",
+                   help="export despite contact or deformation findings, after inspecting them")
 
 
 def build_parser():
@@ -893,7 +1052,7 @@ def build_parser():
     from . import workspace
     workspace.commands(sub)
     s = sub.add_parser("test", help="run the test suite (source checkout)")
-    s.add_argument("--fast", action="store_true")
+    s.add_argument("--fast", action="store_true", help="skip finishing every part into its sculpted mesh")
     return ap
 
 
@@ -904,5 +1063,21 @@ def main(argv=None):
     if a.cmd in ("workspace", "project"):
         from . import workspace
         return workspace.run(a)
-    code = globals()["cmd_" + a.cmd](a)
-    return code or 0
+    operation = a.cmd + (" " + a.animation_command if a.cmd == "animations" else "")
+    a.result = {}
+    try:
+        code = globals()["cmd_" + a.cmd](a) or 0
+    except Exception as error:
+        _print_result(operation, "error", 1, {"error": str(error), "error_type": type(error).__name__},
+                      getattr(a, "result_stream", sys.stdout))
+        raise
+    _print_result(operation, "ok" if code == 0 else "failed", code, a.result, getattr(a, "result_stream", sys.stdout))
+    return code
+
+
+def _print_result(operation, status, code, fields, stream=sys.stdout):
+    """One machine-readable line per command, after any other output (stderr for commands whose
+    stdout is a JSON document)."""
+    line = dict(format="globberator.result", version=1, operation=operation, status=status, exit_code=code)
+    line.update(fields)
+    print("GLOBBERATOR_RESULT " + json.dumps(line, sort_keys=True, default=str), file=stream, flush=True)

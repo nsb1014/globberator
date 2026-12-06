@@ -1,5 +1,7 @@
 # Phase F motion review
 
+Verification record for shipped motion and export. Read for measured baselines and fixture commands when authoring or debugging motion; limits are summarized in [checks](../../docs/checks.md#default-tolerances).
+
 ## Matched biped runs
 
 The three fixtures use the same neutral trunk, legs, feet and run speed. Each row of a sheet shows the same stride from one camera. The remounted arms sit lower, have a rotated mount and use a 22–36° elbow range.

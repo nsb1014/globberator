@@ -37,6 +37,9 @@ def new(project):
     project.mkdir()
     for name in DIRS:
         (project / name).mkdir()
+    # Conventional home for per-action motion notes (docs/custom-motion.md). Not required
+    # by status, so projects created before it existed stay valid.
+    (project / "work/references/motion").mkdir()
     model = recipe.default_recipe()
     model["name"] = project.name
     recipe.save(recipe.normalize(model)[0], str(project / "work/recipe.json"))
@@ -79,6 +82,11 @@ def review_state(project, signature):
         accepted = "uncheckable"
     elif digest != signature or record.get("work_hash") != provenance.input_hash(project / "work"):
         accepted = "stale"
+    elif record["accepted"] and (record.get("checks", {}).get("summary", {}).get("status") != "passed"
+                                 or not review.checks_file_current(
+                                     record, base.rstrip("/"),
+                                     read=lambda rel: fs.checked(project, rel).read_bytes())):
+        accepted = "stale"   # predates the coded checks, or its checks file changed
     else:
         accepted = "accepted" if record["accepted"] else "pending"
 
@@ -197,27 +205,41 @@ def run(args):
                                    path=getattr(exc, "path", getattr(exc, "filename", "") or "."),
                                    detail=str(exc))]
         code = 1
+    result.update(status="ok" if code == 0 else "failed", exit_code=code)
     print("GLOBBERATOR_RESULT " + json.dumps(result, sort_keys=True))
     return code
 
 
+ACTION_HELP = {
+    "init": "create the workspace layout",
+    "new": "create projects/ID with AGENTS.md, project.json and a seeded work/recipe.json",
+    "status": "print one GLOBBERATOR_RESULT JSON line: health, recipe, review and saved revisions",
+    "promote": "copy an inspected scratch recipe to work/recipe.json",
+    "save": "snapshot work/ plus selected scratch files to saved/LABEL/ with a revision.json inventory",
+    "verify": "check a copied saved folder against its revision.json",
+}
+
+
 def commands(sub):
     for group, actions in (("workspace", ("init",)), ("project", ("new", "status", "promote", "save", "verify"))):
-        parser = sub.add_parser(group, help="manage an external creature " + group)
+        parser = sub.add_parser(group, help="manage an external creature " + group + " (docs/workspace.md)")
         leaves = parser.add_subparsers(dest="action", required=True)
         for action in actions:
-            leaf = leaves.add_parser(action)
+            leaf = leaves.add_parser(action, help=ACTION_HELP[action])
             if action == "verify":
                 leaf.add_argument("folder", help="self-contained saved folder")
                 continue
             leaf.add_argument("--workspace", help="absolute root (default: GLOBBERATOR_WORKSPACE)")
             if group == "project":
-                leaf.add_argument("id")
+                leaf.add_argument("id", help="lowercase project ID")
             if action == "status":
-                leaf.add_argument("--verify", action="append", default=[], metavar="LABEL")
+                leaf.add_argument("--verify", action="append", default=[], metavar="LABEL",
+                                  help="also verify this saved label; repeatable. Exit 1 if missing or mismatched")
             if action == "promote":
-                leaf.add_argument("path", metavar="scratch/RECIPE.json")
+                leaf.add_argument("path", metavar="scratch/RECIPE.json", help="recipe under the project's scratch/")
             if action == "save":
-                leaf.add_argument("label")
-                for flag in ("deliverable", "evidence"):
-                    leaf.add_argument("--" + flag, action="append", default=[], metavar="scratch/PATH")
+                leaf.add_argument("label", help="new lowercase label; each label can be used once")
+                for flag, text in (("deliverable", "export to include, with its provenance"),
+                                   ("evidence", "review images or reports to include")):
+                    leaf.add_argument("--" + flag, action="append", default=[], metavar="scratch/PATH",
+                                      help=text + "; a folder includes its contents; repeatable")

@@ -1,5 +1,7 @@
 # Phase D part review
 
+Historical family review and retention decisions. Read when adding a family that may overlap an existing one.
+
 All 30 families assigned to Phase D remain active. Twelve received geometry corrections and eighteen passed their fixture checks with the existing geometry. The review evaluated each outstanding Phase A question on the finished mesh, using neutral mounts, section views or control limits as the feature required. The per-family `phase_d` entry in the [audit records](../part_records.json) gives the current decision, supporting evidence, qualification result and limits. The surrounding Phase A entry preserves the finding that prompted the review.
 
 | Review | Families | Examples of evidence |

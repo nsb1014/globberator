@@ -1,12 +1,13 @@
 # AI loop
 
+Read when running `ai/globber.py`, `ai/benchmark.py`, `pf character`, or connecting a model adapter. Agents building directly use [AGENTS.md](../AGENTS.md).
+
 The scripts in `ai/` turn a reference image into a recipe. They drive the same CLI and operations as the editor, so the AI never writes mesh data, only recipes. No model is built in: you connect one through an adapter command (see [Connecting a model](#connecting-a-model)). Set `PF_BLENDER` to a Blender executable to run the CLI through Blender instead of the `bpy` module.
 
 ## Choose an entry point
 
 | Starting material | Command or guide | Model adapter |
 | --- | --- | --- |
-| Agent with a target or existing asset | [Agent workflow](../AGENTS.md) | The agent drives the CLI directly |
 | Reference image needing a draft and iterative fitting | `python3 ai/globber.py IMAGE --out DIR` | Required for drafting and critique |
 | Reference image and starting recipe for numeric fitting | `python3 ai/globber.py IMAGE --init RECIPE --no-llm --out DIR` | None |
 | Reference image for one-shot classification | `python3 ai/globber.py IMAGE --one-shot --out DIR` | Required for classification |
@@ -30,10 +31,10 @@ For each identified feature, the loop reads that family's controls and critiques
 Numeric fitting only, with no model calls:
 
 ```sh
-python3 ai/globber.py photo.png --out runs/x --init RECIPE.json --no-llm --accept "checked the review views"
+python3 ai/globber.py photo.png --out runs/x --init RECIPE.json --no-llm --accept
 ```
 
-`--accept` records your visual review so the run can export. Without it, the run stops after writing the recipe and review views.
+`--accept` accepts the review, once its coded checks pass, so the run can export. Look at the review views first. Without it, the run stops after writing the recipe and review views.
 
 ## One-shot characters
 
@@ -52,7 +53,7 @@ The compiler handles proportions, paired limbs, face, hair, footwear and rigging
 
 Changing the head fraction recomputes the body proportions and attachment positions. The recipe's `scale` controls resize joint chains together with their hands or footwear.
 
-The one-shot path covers upright humanoids only. Build other creatures with the recipe workflow in [AGENTS.md](../AGENTS.md): block out the body, then fit, adapt or build each part locally.
+Upright humanoids only.
 
 ## Benchmarks
 

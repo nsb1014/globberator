@@ -241,7 +241,7 @@ def armature(name, bones):
     return arm
 
 
-def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=()):
+def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), rigid=None, falloff=4.0):
     """Parent ``mesh`` to ``arm`` with automatic skin weights, then clean them.
 
     ``method`` "heat" uses Blender's bone-heat weights (best for one fused
@@ -249,8 +249,13 @@ def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=()):
     by envelope distance. "envelope" uses distance only. Weights are then
     smoothed along the mesh ``smooth`` times, limited to ``max_influences``
     bones per vertex and normalised. ``exclude`` lists deform bones that must
-    not weight this mesh. Returns a dict with per-bone vertex counts and the
-    number of vertices that needed the fallback.
+    not weight this mesh. "distance" weights each vertex by its distance to
+    every deform bone segment (sharper with a larger ``falloff``): predictable
+    when heat weights let a small feature drag a large one or vice versa.
+    ``rigid`` maps a bone to a test ``f(point) -> bool`` on world positions;
+    matching vertices get that bone alone (a bill, tusk root or hoof), after
+    smoothing, with a short blend at the region's edge. Returns a dict with
+    per-bone vertex counts and the number of vertices that needed the fallback.
     """
     _activate(arm)
     mesh.select_set(True)
@@ -264,12 +269,18 @@ def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=()):
         if b.name in exclude and b.use_deform:
             b.use_deform = False
             hidden.append(b.name)
-    bpy.ops.object.parent_set(type="ARMATURE_AUTO" if method == "heat" else "ARMATURE_ENVELOPE")
+    if method == "distance":
+        bpy.ops.object.parent_set(type="ARMATURE_NAME")
+        _distance_weights(mesh, arm, falloff, exclude)
+    else:
+        bpy.ops.object.parent_set(type="ARMATURE_AUTO" if method == "heat" else "ARMATURE_ENVELOPE")
     for name in hidden:
         arm.data.bones[name].use_deform = True
     fallback = _fill_unweighted(mesh, arm)
     if smooth:
         smooth_weights(mesh, smooth)
+    if rigid:
+        _rigid_regions(mesh, rigid)
     _limit_normalize(mesh, max_influences)
     counts = {}
     names = {g.index: g.name for g in mesh.vertex_groups}
@@ -427,8 +438,9 @@ def clear_pose(arm):
 def clip(arm, name, seconds, frame_pose, *, loop=True, fps=FPS):
     """Bake a clip from a function of normalised time and store it for export.
 
-    ``frame_pose(t, arm)`` is called for t in [0, 1] once per frame (t = 1 is
-    omitted for loops so the loop does not stutter); it should pose the
+    ``frame_pose(t, arm)`` is called for t in [0, 1] once per frame, both ends
+    included; for a loop, make the pose at t = 1 equal the pose at t = 0 (use
+    ``math.sin(t * math.tau)`` and the like) so it wraps seamlessly. It should pose the
     armature, for example with ``clear_pose`` and ``pose``, including any IK
     targets. The solved pose of every deform bone (constraints included) is
     keyed on every frame, so clips never leak into each other and the export
@@ -440,7 +452,9 @@ def clip(arm, name, seconds, frame_pose, *, loop=True, fps=FPS):
     from . import baker
 
     frames = max(2, int(round(seconds * fps)))
-    count = frames if loop else frames + 1
+    count = frames + 1   # t = 0 .. 1 inclusive; a looping frame_pose returns to its t = 0 pose at t = 1
+    scene = bpy.context.scene
+    scene.render.fps, scene.render.fps_base = fps, 1.0
     deform = [pb for pb in arm.pose.bones if arm.data.bones[pb.name].use_deform]
     poses = []
     for f in range(count):
@@ -466,7 +480,7 @@ def clip(arm, name, seconds, frame_pose, *, loop=True, fps=FPS):
             saved[(pb.name, c.name)] = c.mute
             c.mute = True
     try:
-        baker.save_clip(arm, name, poses, loop=loop, seconds=(count - (0 if loop else 1)) / fps)
+        baker.save_clip(arm, name, poses, loop=loop, seconds=frames / fps)
     finally:
         for (b, c), mute in saved.items():
             arm.pose.bones[b].constraints[c].mute = mute
@@ -666,6 +680,63 @@ def _fill_unweighted(mesh, arm):
     return len(empty)
 
 
+def _segments(arm, exclude=()):
+    am = arm.matrix_world
+    return [(b.name, am @ b.head_local, am @ b.tail_local) for b in arm.data.bones
+            if b.use_deform and b.name not in exclude]
+
+
+def _seg_dist(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
+    return (a + ab * t - p).length
+
+
+def _distance_weights(mesh, arm, falloff, exclude):
+    segs = _segments(arm, exclude)
+    for g in list(mesh.vertex_groups):
+        mesh.vertex_groups.remove(g)
+    groups = {n: mesh.vertex_groups.new(name=n) for n, _, _ in segs}
+    mw = mesh.matrix_world
+    for v in mesh.data.vertices:
+        p = mw @ v.co
+        ds = [(n, _seg_dist(p, a, b)) for n, a, b in segs]
+        near = min(d for _, d in ds) + 1e-6
+        ws = [(n, (near / (d + 1e-6)) ** falloff) for n, d in ds]
+        ws = [(n, w) for n, w in ws if w > 0.02]
+        total = sum(w for _, w in ws)
+        for n, w in ws:
+            groups[n].add([v.index], w / total, "REPLACE")
+
+
+def _rigid_regions(mesh, rigid):
+    mw = mesh.matrix_world
+    me = mesh.data
+    nbr = [[] for _ in me.vertices]
+    for e in me.edges:
+        a, b = e.vertices
+        nbr[a].append(b)
+        nbr[b].append(a)
+    for bone, test in rigid.items():
+        inside = {v.index for v in me.vertices if test(mw @ v.co)}
+        if not inside:
+            continue
+        edge = {j for i in inside for j in nbr[i] if j not in inside}
+        target = mesh.vertex_groups.get(bone) or mesh.vertex_groups.new(name=bone)
+        for g in mesh.vertex_groups:
+            if g != target:
+                g.remove(list(inside))
+        target.add(list(inside), 1.0, "REPLACE")
+        for j in edge:   # half-way blend one ring out
+            for g in mesh.vertex_groups:
+                try:
+                    w = g.weight(j)
+                except RuntimeError:
+                    continue
+                g.add([j], w * 0.5, "REPLACE")
+            target.add([j], 0.5, "ADD")
+
+
 def _limit_normalize(mesh, k):
     names = {g.index: g for g in mesh.vertex_groups}
     for v in mesh.data.vertices:
@@ -779,15 +850,26 @@ def _view(v):
 
 
 def _frame(cam, lo, hi, yaw, pitch, floor=None):
+    """Aim the camera from yaw/pitch and back it off until the whole box fits the frame."""
     c = (lo + hi) * 0.5
-    radius = max((hi - lo).length * 0.5, 1e-3)
-    dist = radius / math.sin(cam.data.angle * 0.5) * 1.05
     y, p = math.radians(yaw), math.radians(pitch)
     d = Vector((math.sin(y) * math.cos(p), -math.cos(y) * math.cos(p), math.sin(p)))
-    cam.location = c + d * dist
-    cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+    rot = (-d).to_track_quat("-Z", "Y")
+    right, up = rot @ Vector((1, 0, 0)), rot @ Vector((0, 1, 0))
+    sc = bpy.context.scene
+    aspect = sc.render.resolution_y / max(sc.render.resolution_x, 1)
+    th = math.tan(cam.data.angle * 0.5)
+    tv = th * aspect if aspect <= 1 else th
+    th = th if aspect <= 1 else th / aspect
+    dist = 1e-3
+    for i in range(8):
+        corner = Vector((hi.x if i & 1 else lo.x, hi.y if i & 2 else lo.y, hi.z if i & 4 else lo.z)) - c
+        z = corner.dot(d)
+        dist = max(dist, z + abs(corner.dot(right)) / th, z + abs(corner.dot(up)) / tv)
+    cam.location = c + d * dist * 1.08
+    cam.rotation_euler = rot.to_euler()
     if floor is not None:
-        floor.location.z = min(0.0, lo.z) if lo.z > -1e-3 else lo.z
+        floor.location.z = min(0.0, lo.z)
 
 
 def _render(path):

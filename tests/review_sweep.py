@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from globberator import builder, catalog, ops, recipe as R, review_checks as rc  # noqa: E402
-from globberator.cli import objs, reset  # noqa: E402
+from globberator.cli import objs, pose_at, reset  # noqa: E402
 from tests import rigs  # noqa: E402
 
 STOCK = ("quadruped", "humanoid", "hopper", "winged_quadruped", "winged_biped", "legless", "clawed_hexapod",
@@ -79,6 +79,7 @@ def check(recipe):
     reset()
     started = time.time()
     res = builder.build(recipe, "final")
+    pose_at(res, None)    # the pose pf review checks and renders
     seat, islands = rc.seating(objs(res), res["report"]["length"], {}, rc.subjects(res["rig"], limbs=True))
     checks = {"warnings": {"failures": [], "findings": rc.warning_findings(res["report"])}, "seating": seat,
               "buried": rc.buried(islands, res["parts"], rc.subjects(res["rig"])),

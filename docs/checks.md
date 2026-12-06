@@ -23,7 +23,7 @@ To adapt a fixture script, copy it into the build directory. Replace its mesh, b
 
 ## Review checks
 
-`pf review` builds the `final` scene, runs these checks, renders the views and writes `review.json`, `anchors.json` and the PNGs. Its result line carries `checks`, `failures`, `open`, `answered`, `unmeasured` and sometimes `notice`. It exits 4 when anything blocks acceptance.
+`pf review` builds the `final` scene, sets the neutral standing pose the renders use, runs these checks on it, renders the views and writes `review.json`, `anchors.json` and the PNGs. Its result line carries `checks`, `failures`, `open`, `answered`, `unmeasured` and sometimes `notice`. It exits 4 when anything blocks acceptance.
 
 Failures block and cannot be answered. Warnings each have a stable `id` and block until you fix them or answer them.
 
@@ -35,7 +35,7 @@ Failures block and cannot be answered. Warnings each have a stable `id` and bloc
 | `tip_fit:LIMB:METRIC` | warning | A fitted tip dimension is outside its part's range or the limb's `tip_fit_ranges` | — |
 | `detached:SUBJECT` | warning | Islands of that part instance (its root `P_` bone), limb tip or bone are farther than the seating tolerance from the body | 0.005 × body length |
 | `hidden:SUBJECT` | warning | Islands entirely inside another closed surface that join no visible piece of their own part, so they never show. A sealed root or base joined to a visible piece (a tooth root, a spine base) is not reported. | — |
-| `below_ground:SUBJECT` | warning | Surface of a part instance, limb or bone reaches below the ground plane (z = 0, where the build stands the creature) at rest. The render floor hides it, so a long tusk or claw driven into the ground reads as a stub. | 0.005 × body length |
+| `below_ground:SUBJECT` | warning | Surface of a part instance, limb or bone reaches below the ground plane (z = 0, where the build stands the creature) in the neutral standing pose. The render floor hides it, so a long tusk or claw driven into the ground reads as a stub. | 0.005 × body length |
 | `buried:SUBJECT` | warning | Less than 10% of a mounted part instance's or a limb tip's surface is visible, outside the body and other parts. A part with no visible island is reported `hidden` instead, so one part is never both. Limb segments are not measured: a root segment is meant to sit in the body. | 10% |
 | `duplicate:UID+UID` | warning | Two instances of the same part or limb family on the same host sit within 0.02 `u`, 5° and 0.02 offset. Usually a repeated `attach`; edit the existing UID instead. | — |
 

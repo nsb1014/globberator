@@ -1438,6 +1438,7 @@ def test_review_checks(t):
                                                          "theta": -60, "params": {"length": 3.0, "curve": -1.0}}])
         reset()
         res = builder.build(down, "final")
+        cli.pose_at(res, None)
         _, islands = rc.seating(cli.objs(res), res["report"]["length"], {}, rc.subjects(res["rig"], limbs=True))
         t.check({f["id"] for f in rc.below_ground(islands, res["report"]["length"], {})["findings"]}
                 == {"below_ground:P_tk", "below_ground:P_tk_m"}, "long tusks driven into the floor are below ground")

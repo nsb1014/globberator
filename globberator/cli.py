@@ -321,13 +321,13 @@ def cmd_review(a):
     R.save({**pending, "renders_complete": False}, path)
     reset()
     res = build(source, "final")
+    pose_at(res, None)    # check the pose the review renders show, not the bind pose
     checks = {"warnings": {"failures": [], "findings": review_checks.warning_findings(res["report"])}}
     checks["seating"], islands = review_checks.seating(objs(res), res["report"]["length"], spec,
                                                        review_checks.subjects(res["rig"], limbs=True))
     checks["buried"] = review_checks.buried(islands, res["parts"], review_checks.subjects(res["rig"]))
     checks["below_ground"] = review_checks.below_ground(islands, res["report"]["length"], spec)
     checks["duplicates"] = review_checks.duplicates(R.normalize(source)[0])
-    pose_at(res, None)
     pending["framing"] = {}
     pending["view_angles"] = {name: render.view_angles(view) for name, view in views}
     cam = render.setup("workbench", 640)

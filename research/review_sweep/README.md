@@ -54,6 +54,6 @@ Each flagged part was compared with its rendered tile. Every finding matches wha
 | `detached` (mouth parts) | gular_palatal_seal, postincisor_oral_seal, jaws_toothed, rhinoceros_beetle_opposed_horns | Pieces hang below the stock quadruped's head, which has no jaw | Setup: the stock head has no mouth to seat them |
 | `hidden` (limb) | tail_segmented | The whole chain lies inside the torso | Setup: a tail family mounted mid-flank |
 
-`below_ground` was added after the second run. On the stock rigs it flags only `rig:clawed_hexapod`: the claw arms reach 0.19 m below the floor, visible in front and side renders (defect: arm-role limbs are left out of the ground level). A full rerun is pending.
+`below_ground` was added after the second run, and the checks now run on the neutral standing pose that the review renders show, not the bind pose. On the bind pose `rig:clawed_hexapod`'s pincers sat 0.19 m under the floor, while the renders showed them clear; on the rendered pose every stock rig is clean. A full rerun on the rendered pose is pending.
 
 Next: confirm each cause by mounting the part on a host it suits (`pf describe --part ID` for its host and hint), then fix defects through the research process.

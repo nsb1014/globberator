@@ -1,4 +1,5 @@
 """Globberator test suite:  python3 pf.py test [--fast]  (source checkout only)"""
+import argparse
 import hashlib
 import json
 import math
@@ -1378,9 +1379,25 @@ def test_review_checks(t):
         done = summary(found, answers)
         t.check(done["status"] == "passed" and len(done["answered"]) == 2, "answered warnings pass and are listed")
         t.check(summary(found[:1], answers)["status"] == "failed", "a stale answer blocks acceptance")
-        many = [{"id": f"w:{i}", "message": "m"} for i in range(4)]
-        t.check(summary(many, [{"id": f"w:{i}", "reason": "fine as authored here"} for i in range(4)])["status"]
-                == "failed", "one reason pasted on four answers blocks acceptance")
+        pair = [{"id": "hidden:P_x", "message": "m"}, {"id": "hidden:P_x_m", "message": "m"}]
+        t.check(summary(pair, [{"ids": ["hidden:P_x", "hidden:P_x_m"], "reason": "roots of both mirrored pins"}])
+                ["status"] == "passed", "one answer can name several warnings explicitly")
+        t.check(summary(pair, [{"ids": ["hidden:P_x"], "reason": "roots of the left pin only"}])["status"] == "failed",
+                "a warning the answer does not name stays open")
+        t.check([f["id"] for f in rc.warning_findings({"tip_fits": {"fore": {"warnings": [
+            "width/socket diameter 0.41 outside [0.5, 2]"]}}})] == ["tip_fit:fore:width-socket-diameter"],
+                "tip-fit IDs keep the whole metric name")
+        t.check(rc.duplicates({"parts": [{"uid": "a", "part": "p", "u": .5, "theta": -179},
+                                         {"uid": "b", "part": "p", "u": .5, "theta": 179}]})["findings"],
+                "duplicate placement wraps theta at 180 degrees")
+
+        class Parts:
+            name = "parts"
+        sealed = [{"object": "parts", "bone": "P_x", "enclosed": 1.0, "vertices": [0] * 50},
+                  {"object": "parts", "bone": "P_y", "enclosed": 1.0, "vertices": [0] * 50},
+                  {"object": "parts", "bone": "P_y", "enclosed": .9, "vertices": [0] * 50}]
+        t.check([f["id"] for f in rc.buried(sealed, Parts)["findings"]] == ["buried:P_y"],
+                "a fully hidden part is reported as hidden only, not also buried")
 
         reset()
         res = builder.build(test_rigs.quadruped(), "final")
@@ -1415,6 +1432,9 @@ def test_review_checks(t):
         review.require(R.load(recipe_path), R.load(os.path.join(out, "review.json")))
 
         anchors = R.load(os.path.join(out, "anchors.json"))["side"]
+        silhouette = [anchors["silhouette." + side] for side in ("left", "right", "top", "bottom")]
+        t.check(all(0 < x < 639 and 0 < y < 639 for x, y in silhouette),
+                f"silhouette anchors lie on the creature, inside the 640 px frame: {silhouette}")
         bones = sorted(k for k in anchors if k.startswith("spine"))
         names = {"rear": bones[0], "front": bones[-1], "foot": "silhouette.bottom", "top": "silhouette.top"}
         copied = {n: anchors[a] for n, a in names.items()}
@@ -1449,6 +1469,15 @@ def test_review_checks(t):
         record = R.load(os.path.join(out, "review.json"))
         t.check({i["id"]: i["reason"] for i in record["checks"]["summary"]["answered"]}.get("duplicate:horns+horns2")
                 == "second horn pair, stacked by design", "the answer is recorded with the review")
+        gate = argparse.Namespace(review=os.path.join(out, "review.json"), recipe=recipe_path)
+        cli.require_review(gate)
+        R.save({"answers": [{"id": "duplicate:horns+horns2", "reason": "second horn pair, stacked by design"},
+                            {"ids": ["buried:P_horns", "buried:P_horns2"], "reason": "the pairs overlap each other"}]},
+               checks)
+        refused("a changed checks file makes the accepted review stale for builds", lambda: cli.require_review(gate))
+        legacy = {key: value for key, value in record.items() if key != "checks"}
+        R.save(legacy, os.path.join(out, "review.json"))
+        refused("a review accepted before the coded checks is refused", lambda: cli.require_review(gate))
 
 
 def test_save_clip(t):
@@ -1473,12 +1502,14 @@ def test_save_clip(t):
             and ad.action is None and ad.nla_tracks["nod"].mute and "idle" in ad.nla_tracks
             and curves and all(k.interpolation == "LINEAR" for c in curves for k in c.keyframe_points),
             "save_clip stores recorded poses as a linear, looping track beside the baked clips")
+    first_name = action.name
     seconds = baker.save_clip(arm, "nod", poses[:16], loop=False, root_travel=[[0, 0, 0, 0]] * 16)
     tracks = [track.name for track in ad.nla_tracks]
     replaced = ad.nla_tracks["nod"].strips[0].action
     t.check(tracks.count("nod") == 1 and abs(seconds - .5) < 1e-6 and not replaced[file_format.ACTION_LOOP]
             and json.loads(replaced[file_format.ACTION_ROOT_TRAVEL])["fps"] == baker.FPS,
             "save_clip replaces a track of the same name and records root travel")
+    t.check(first_name not in bpy.data.actions, "save_clip removes the replaced clip's unused action")
     keyed = bpy.data.actions.new("wag")
     ad.action = keyed
     for frame in (1, 16):
@@ -1487,6 +1518,17 @@ def test_save_clip(t):
     seconds = baker.save_clip(arm, "wag", action=keyed, loop=False, interpolation="KEEP")
     t.check(abs(seconds - .5) < 1e-6 and ad.nla_tracks["wag"].strips[0].action == keyed,
             "save_clip takes a hand-keyed action and measures its length")
+    swing = bpy.data.actions.new("swing")
+    ad.action = swing
+    for frame, angle in ((1, 0), (8, .05), (16, 0)):
+        bone.rotation_quaternion = (1, 0, 0, angle)
+        bone.keyframe_insert("rotation_quaternion", frame=frame)
+    ad.action = None
+    baker.save_clip(arm, "swing", action=swing, loop=True, interpolation="SMOOTH")
+    smooth = list(baker.action_curves(swing, arm))
+    t.check(smooth and all(k.interpolation == "BEZIER" and c.modifiers for c in smooth if len(c.keyframe_points) > 2
+                           for k in c.keyframe_points),
+            "save_clip smooths a hand-keyed action through its slot")
     durations.update(nod=.5, wag=seconds)
     checks = library_motion.check_baked(arm, durations)
     t.check(set(checks) == {"idle", "nod", "wag"} and all("deformation" in row for row in checks.values()),

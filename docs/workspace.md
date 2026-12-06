@@ -63,7 +63,7 @@ Like every `pf` command, `pf project status` ends with one `GLOBBERATOR_RESULT` 
 | Field | Meaning |
 | --- | --- |
 | `project_health`, `recipe`, `findings` | Layout state, with stable codes and relative paths |
-| `recipe_review` | Whether the accepted review matches the current inputs |
+| `recipe_review` | Whether the accepted review matches the current inputs. `stale` also covers a changed checks file and a review accepted before the coded checks. |
 | `review_images` | Whether review images exist. Regenerate missing ones before a decision. |
 | `revisions` | Each label: `unverified`, `verified`, `incomplete` or `mismatch` |
 

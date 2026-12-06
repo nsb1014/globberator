@@ -166,8 +166,8 @@ def _action_curves(action, slot):
     return action.fcurves
 
 
-def _smooth_curves(action, slot, loop):
-    for curve in _action_curves(action, slot):
+def _smooth_curves(action, slot, loop, curves=None):
+    for curve in curves if curves is not None else _action_curves(action, slot):
         keys = curve.keyframe_points
         if len(keys) < 3:
             continue
@@ -333,7 +333,7 @@ def save_clip(arm, name, poses=None, *, action=None, loop, seconds=None, root_tr
             for key in curve.keyframe_points:
                 key.interpolation = "LINEAR"
     elif interpolation == "SMOOTH":
-        _smooth_curves(action, getattr(ad, "action_slot", None), loop)
+        _smooth_curves(action, None, loop, curves)   # curves already resolved the Blender 5 slot
     first, last = action.frame_range
     length = float(seconds) if seconds is not None else (last - first) / FPS
     if length <= 0:
@@ -346,7 +346,11 @@ def save_clip(arm, name, poses=None, *, action=None, loop, seconds=None, root_tr
     action.use_fake_user = True
     old = ad.nla_tracks.get(name)
     if old is not None:
+        replaced = {strip.action for strip in old.strips if strip.action is not None} - {action}
         ad.nla_tracks.remove(old)
+        for stale in replaced:   # drop the replaced clip's action unless something else uses it
+            if stale.users <= int(stale.use_fake_user):
+                bpy.data.actions.remove(stale)
     _add_track(arm, name, action)
     return length
 

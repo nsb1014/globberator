@@ -35,7 +35,7 @@ Failures block and cannot be answered. Warnings each have a stable `id` and bloc
 | `tip_fit:LIMB:METRIC` | warning | A fitted tip dimension is outside its part's range or the limb's `tip_fit_ranges` | — |
 | `detached:BONE` | warning | Islands on that bone are farther than the seating tolerance from the body | 0.005 × body length |
 | `hidden:BONE` | warning | Islands on that bone are entirely inside another closed surface, so they never show | — |
-| `buried:BONE` | warning | Less than 25% of a mounted part's (`P_*`) or a limb tip's surface is visible, outside the body and other parts. Limb segments are not measured: a root segment is meant to sit in the body. | 25% |
+| `buried:BONE` | warning | Less than 25% of a mounted part's (`P_*`) or a limb tip's surface is visible, outside the body and other parts. Islands already reported `hidden` are left out, so one part is never both. Limb segments are not measured: a root segment is meant to sit in the body. | 25% |
 | `duplicate:UID+UID` | warning | Two instances of the same part or limb family on the same host sit within 0.02 `u`, 5° and 0.02 offset. Usually a repeated `attach`; edit the existing UID instead. | — |
 
 Without a reference, `proportions` is `unmeasured`. Acceptance still works, but the result line tells you to flag the missing reference to the user.
@@ -44,8 +44,9 @@ Without a reference, `proportions` is `unmeasured`. Acceptance still works, but 
 
 - a failure or an open warning
 - an answer whose ID matches no current warning (stale: remove it)
-- the same reason on more than three answers (write a specific reason for each)
 - a recipe, `work/src/` or checks file changed since the review
+
+After acceptance, builds and bakes refuse the review once the recipe, `work/src/` or the checks file changes. The record stores the checks file's path relative to the review directory.
 
 Accepted reviews keep each answer with its warning. Report every answered warning, with its reason, to the user with the deliverables. Past five answers the result line adds a `notice`: check with the user before delivering.
 
@@ -68,9 +69,9 @@ Write the checks file, in a workspace at `work/references/review-checks.json`:
 ```
 
 - `points` are pixel positions in the reference image, which must be taken from `view` (a view name or `YAW,PITCH`). The review renders that view as `reference.png`; `--reference-view`, if also given, must match.
-- `anchors` maps each point to a model feature: `BONE.head` or `BONE.tail` for any bone (`spine_N` rear to front, `LIMB_N` outward with `LIMB_m_N` for the mirror, `P_PART` for a part), or `silhouette.left`, `.right`, `.top` or `.bottom` for the render's extreme pixel. Run a first review without the reference to get `anchors.json`, which lists every anchor's pixel position in each view. Never copy those positions into `points`.
+- `anchors` maps each point to a model feature: `BONE.head` or `BONE.tail` for any bone (`spine_N` rear to front, `LIMB_N` outward with `LIMB_m_N` for the mirror, `P_PART` for a part), or `silhouette.left`, `.right`, `.top` or `.bottom` for the posed mesh's extreme point in that view. Run a first review without the reference to get `anchors.json`, which lists every anchor's pixel position in each view. Never copy those positions into `points`.
 - Each span is the distance between two points, or only its `x` or `y` part with `axis`. Ratios are taken to the `base` span, so image scale cancels. Mark hidden spans as estimates in the reason or leave them out.
-- Each answer names one warning ID exactly and gives a reason of at least 12 characters.
+- Each answer names warning IDs exactly, `"id": ID` or `"ids": [ID, …]` when one cause explains several (a mirrored pair, say), and gives a reason of at least 12 characters. Answer only what the reason is true for.
 - Tolerance overrides need a reason and are capped: proportion 0.15, seating 0.02.
 - To check the checks themselves, `python3 tests/review_sweep.py OUT_DIR` runs them over the stock rigs and every library part and writes a findings table for triage ([sweep](../research/review_sweep/README.md)).
 

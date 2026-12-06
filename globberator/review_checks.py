@@ -5,8 +5,9 @@
 - Failures block acceptance and cannot be answered: proportions outside tolerance, a reference copied
   from the model's own anchors, a build with no surface. Tolerance overrides above CAPS are rejected.
 - Warnings each carry a stable ID. Acceptance is refused while any warning is open. Fix it, or answer
-  it in the checks file with {"id": ID, "reason": "..."}. An answer that matches no current warning is
-  stale and also blocks, and so does one reason pasted on more than REUSE_LIMIT answers.
+  it in the checks file with {"id": ID, "reason": "..."}, or {"ids": [ID, ...], "reason": "..."} when
+  one cause explains several. Every warning must be named; an ID that matches no current warning is
+  stale and also blocks.
 
 Warnings: build and normalization warnings, tip fits, detached islands (seating), islands hidden
 inside the body, parts mostly buried in the body, and duplicate placements.
@@ -21,7 +22,6 @@ DEFAULTS = {"proportion": .05, "seating": .005}   # relative ratio error; fracti
 CAPS = {"proportion": .15, "seating": .02}
 MIN_VISIBLE = .25        # buried: share of a part's surface outside the body
 COPIED_PX = 2.0          # reference points this close to the model's anchors look copied
-REUSE_LIMIT = 3          # one reason on more answers than this blocks
 MIN_REASON = 12          # characters
 NOTICE_AFTER = 5         # answered warnings before the result asks you to check with the user
 DUPLICATE = {"u": .02, "theta": 5.0, "offset": .02}
@@ -41,11 +41,12 @@ def load_spec(path):
         raise ValueError(f"{path}: unknown keys {sorted(unknown)}{hint}")
     ids = []
     for item in spec.get("answers", []):
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str) \
+        named = answer_ids(item) if isinstance(item, dict) else []
+        if not named or not all(isinstance(i, str) and i for i in named) \
                 or len(str(item.get("reason") or "").strip()) < MIN_REASON:
-            raise ValueError(f"{path}: each answer needs an \"id\" and a \"reason\" of at least "
-                             f"{MIN_REASON} characters")
-        ids.append(item["id"])
+            raise ValueError(f"{path}: each answer needs \"id\" (or a list in \"ids\") and a \"reason\" of "
+                             f"at least {MIN_REASON} characters")
+        ids += named
     if len(ids) != len(set(ids)):
         raise ValueError(f"{path}: answer IDs must be unique")
     for key, item in spec.get("tolerances", {}).items():
@@ -71,6 +72,11 @@ def load_spec(path):
     return spec, hashlib.sha256(data).hexdigest()
 
 
+def answer_ids(item):
+    """The warning IDs one answer names: {"id": ID} or {"ids": [ID, ...]}."""
+    return ([item["id"]] if "id" in item else []) + list(item.get("ids", []))
+
+
 def tolerance(spec, key):
     return float(spec.get("tolerances", {}).get(key, {}).get("value", DEFAULTS[key]))
 
@@ -93,7 +99,8 @@ def warning_findings(report):
     found = [finding("warning", _slug(text), text) for text in report.get("warnings", [])]
     for limb, fit in sorted(report.get("tip_fits", {}).items()):
         for text in fit.get("warnings", []):
-            found.append(finding("tip_fit", f"{limb}:{_slug(text.split(' ')[0])}", f"{limb}: {text}"))
+            metric = re.match(r"(.+?) [-+]?\d", text)   # "width/socket diameter 0.41 outside [...]"
+            found.append(finding("tip_fit", f"{limb}:{_slug(metric.group(1) if metric else text)}", f"{limb}: {text}"))
     return found
 
 
@@ -237,13 +244,15 @@ def subjects(rig):
 
 
 def buried(islands, parts_object, include=lambda bone: bool(bone) and bone.startswith("P_")):
-    """Parts with less than MIN_VISIBLE of their surface outside every other closed island.
+    """Parts with less than MIN_VISIBLE of their surface outside every other closed island, counting
+    only islands not already reported as hidden, so one part is never both hidden and buried.
     `include(bone)` picks the bones to measure; pass `subjects(rig)` to add limb tips."""
     if parts_object is None:
         return {"failures": [], "findings": []}
     shares = {}
     for island in islands:
-        if island["object"] != parts_object.name or not include(island["bone"]):
+        # Fully enclosed islands are already reported as hidden; measure the rest.
+        if island["object"] != parts_object.name or not include(island["bone"]) or island["enclosed"] >= .999:
             continue
         hidden = island["enclosed"]
         total, weight = shares.get(island["bone"], (0.0, 0))
@@ -267,7 +276,9 @@ def duplicates(recipe):
             for b in items[i + 1:]:
                 if a.get(key) != b.get(key) or a.get("on", "body") != b.get("on", "body"):
                     continue
-                if all(abs(float(a.get(f, 0)) - float(b.get(f, 0))) <= DUPLICATE[f] for f in DUPLICATE):
+                apart = {f: abs(float(a.get(f, 0)) - float(b.get(f, 0))) for f in DUPLICATE}
+                apart["theta"] = abs((apart["theta"] + 180) % 360 - 180)   # -179 and 179 are 2 degrees apart
+                if all(apart[f] <= DUPLICATE[f] for f in DUPLICATE):
                     found.append(finding("duplicate", f"{a['uid']}+{b['uid']}",
                                          f"{kind[:-1]}s {a['uid']} and {b['uid']} ({a.get(key) or 'chain'}) sit "
                                          "at the same place; edit one with set_part or set_limb instead"))
@@ -276,28 +287,47 @@ def duplicates(recipe):
 
 # Proportions
 
-def anchor_points(arm, scene, camera, mask=None):
-    """Pixel positions of every bone head and tail, plus silhouette extremes from the render mask."""
-    from bpy_extras.object_utils import world_to_camera_view
-    width = scene.render.resolution_x
-    height = scene.render.resolution_y
-    points = {}
+def _project(scene, camera, points):
+    """World points (N, 3) to pixel coordinates (N, 2), y down, through the render camera."""
+    import bpy
+    width, height = scene.render.resolution_x, scene.render.resolution_y
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    matrix = np.array(camera.calc_matrix_camera(depsgraph, x=width, y=height)) @ \
+        np.array(camera.matrix_world.inverted())
+    clip = np.c_[points, np.ones(len(points))] @ matrix.T
+    ndc = clip[:, :2] / clip[:, 3:4]
+    return np.c_[(ndc[:, 0] + 1) / 2 * width, (1 - ndc[:, 1]) / 2 * height]
+
+
+def anchor_points(arm, scene, camera, objects):
+    """Pixel positions of every bone head and tail, and the silhouette extremes: the projected
+    posed-mesh vertex furthest left, right, up and down in the view."""
+    import bpy
+    names, ends = [], []
     for bone in arm.pose.bones:
         for end in ("head", "tail"):
-            co = world_to_camera_view(scene, camera, arm.matrix_world @ getattr(bone, end))
-            points[f"{bone.name}.{end}"] = [round(co.x * width, 1), round((1 - co.y) * height, 1)]
-    if mask is not None and mask.any():
-        ys, xs = np.nonzero(mask)
-        for side, pick in (("left", xs == xs.min()), ("right", xs == xs.max()),
-                           ("top", ys == ys.min()), ("bottom", ys == ys.max())):
-            points["silhouette." + side] = [round(float(xs[pick].mean()), 1), round(float(ys[pick].mean()), 1)]
+            names.append(f"{bone.name}.{end}")
+            ends.append(tuple(arm.matrix_world @ getattr(bone, end)))
+    points = {name: [round(float(x), 1), round(float(y), 1)]
+              for name, (x, y) in zip(names, _project(scene, camera, np.array(ends)))}
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    clouds = []
+    for ob in objects:
+        if ob is None or ob.type != "MESH":
+            continue
+        evaluated = ob.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        local = np.empty(len(mesh.vertices) * 3)
+        mesh.vertices.foreach_get("co", local)
+        world = np.c_[local.reshape(-1, 3), np.ones(len(mesh.vertices))] @ np.array(evaluated.matrix_world).T
+        clouds.append(world[:, :3])
+        evaluated.to_mesh_clear()
+    if clouds:
+        pixels = _project(scene, camera, np.vstack(clouds))
+        for side, index in (("left", pixels[:, 0].argmin()), ("right", pixels[:, 0].argmax()),
+                            ("top", pixels[:, 1].argmin()), ("bottom", pixels[:, 1].argmax())):
+            points["silhouette." + side] = [round(float(c), 1) for c in pixels[index]]
     return points
-
-
-def image_mask(path):
-    from PIL import Image
-    with Image.open(path) as image:
-        return np.asarray(image.convert("RGBA"))[:, :, 3] >= 128
 
 
 def _span(a, b, axis):
@@ -349,8 +379,8 @@ def proportions(spec, anchors):
 
 
 def summarize(checks, spec):
-    """Apply answers to warnings. Blocking: failures, open warnings, stale answers, reused reasons."""
-    answers = {item["id"]: item["reason"] for item in spec.get("answers", [])}
+    """Apply answers to warnings. Blocking: failures, open warnings and stale answers."""
+    answers = {i: item["reason"] for item in spec.get("answers", []) for i in answer_ids(item)}
     failures = [f"{name}: {text}" for name, check in checks.items() for text in check.get("failures", [])]
     open_, answered, current = [], [], set()
     for name, check in checks.items():
@@ -360,11 +390,6 @@ def summarize(checks, spec):
             (answered if item["answer"] else open_).append(item)
     stale = sorted(set(answers) - current)
     failures += [f"answer {answer!r} matches no current warning; remove it" for answer in stale]
-    counts = {}
-    for reason in answers.values():
-        counts[" ".join(reason.lower().split())] = counts.get(" ".join(reason.lower().split()), 0) + 1
-    failures += [f"the reason {reason!r} answers {count} warnings; write a specific reason for each"
-                 for reason, count in counts.items() if count > REUSE_LIMIT]
     unmeasured = [name for name, check in checks.items() if check.get("status") == "unmeasured"]
     summary = {"status": "failed" if failures or open_ else "passed", "failures": failures,
                "open": [{"id": i["id"], "message": i["message"]} for i in open_],

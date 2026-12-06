@@ -80,6 +80,13 @@ def parse_path(value):
     return [(float(x), float(z)) for x, z in points]
 
 
+def print_document(a, text):
+    """Print a JSON document as the command's stdout. The result line then goes to stderr, so
+    stdout stays one parseable document (pf describe | jq, pf normalize R > OUT)."""
+    print(text)
+    a.result_stream = sys.stderr
+
+
 def note_result(a, **fields):
     """Record fields for the command's GLOBBERATOR_RESULT line."""
     a.result.update(fields)
@@ -186,7 +193,7 @@ def cmd_search(a):
             if os.path.isfile(os.path.join(ROOT, path)):
                 result[key] = path
         results.append(result)
-    print(json.dumps(results, indent=2))
+    print_document(a, json.dumps(results, indent=2))
     note_result(a, ids=[item["id"] for item in results])
 
 
@@ -210,7 +217,7 @@ def cmd_describe(a):
         open(a.out, "w").write(text)
         note_result(a, out=a.out)
     else:
-        print(text)
+        print_document(a, text)
 
 
 def cmd_surface(a):
@@ -230,7 +237,7 @@ def cmd_surface(a):
              "surface": [round(value, 5) for value in surface["p"]],
              "normal": [round(value, 5) for value in surface["n"]],
              "distance": round((point - surface["p"]).length, 5)}
-    print(json.dumps(found))
+    print_document(a, json.dumps(found))
     note_result(a, warnings=warnings, **found)
 
 
@@ -241,7 +248,7 @@ def cmd_normalize(a):
     if a.out:
         R.save(r, a.out)
     else:
-        print(R.to_json(r))
+        print_document(a, R.to_json(r))
     note_result(a, recipe=a.out, warnings=w)
 
 
@@ -307,7 +314,8 @@ def cmd_review(a):
         return
     framing = R.load(a.framing_from)["framing"] if a.framing_from else {}
     pending = {**review.record(source, False), "views": [n for n, _ in views],
-               "checks_file": os.path.abspath(a.checks) if a.checks else None, "checks_sha256": spec_hash}
+               "checks_file": os.path.relpath(os.path.abspath(a.checks), os.path.abspath(a.out)) if a.checks else None,
+               "checks_sha256": spec_hash}
     if work:
         pending["work_hash"] = work_hash
     R.save({**pending, "renders_complete": False}, path)
@@ -331,8 +339,7 @@ def cmd_review(a):
         render.frame(cam, *bounds, *render.view_angles(view))
         image = os.path.join(a.out, name + ".png")
         render.render(image)
-        anchors[name] = review_checks.anchor_points(res["armature"], bpy.context.scene, cam,
-                                                    review_checks.image_mask(image))
+        anchors[name] = review_checks.anchor_points(res["armature"], bpy.context.scene, cam, objs(res))
     checks["proportions"] = review_checks.proportions(spec, anchors.get("reference", {}))
     checks["summary"] = review_checks.summarize(checks, spec)
     pending["checks"] = checks
@@ -359,6 +366,8 @@ def require_review(a, recipe=None):
     try:
         record = R.load(path)
         review.require(recipe if recipe is not None else R.load(a.recipe), record)
+        if not review.checks_file_current(record, os.path.dirname(os.path.abspath(path))):
+            raise ValueError("The review's checks file changed or is missing since review.")
         work = provenance.work_dir(a.recipe)
         if work and record.get("work_hash") != provenance.input_hash(work):
             raise ValueError("Workspace inputs changed since review.")
@@ -774,7 +783,10 @@ def cmd_animations(a):
         report = library_motion.apply(result, catalog, a.entry, a.out, a.recipe,
                                       accept_review=a.accept_review,
                                       expectations=R.load(a.expectations) if a.expectations else None)
-    print(json.dumps(report, indent=2))
+    if a.animation_command == "list":
+        print_document(a, json.dumps(report, indent=2))
+    else:
+        print(json.dumps(report, indent=2))
     if a.animation_command == "list":
         note_result(a, native_clips=report.get("native_clips"),
                             ready=[e["id"] for e in report.get("entries", []) if e.get("status") == "ready"])
@@ -1050,14 +1062,16 @@ def main(argv=None):
     try:
         code = globals()["cmd_" + a.cmd](a) or 0
     except Exception as error:
-        _print_result(operation, "error", 1, {"error": str(error), "error_type": type(error).__name__})
+        _print_result(operation, "error", 1, {"error": str(error), "error_type": type(error).__name__},
+                      getattr(a, "result_stream", sys.stdout))
         raise
-    _print_result(operation, "ok" if code == 0 else "failed", code, a.result)
+    _print_result(operation, "ok" if code == 0 else "failed", code, a.result, getattr(a, "result_stream", sys.stdout))
     return code
 
 
-def _print_result(operation, status, code, fields):
-    """One machine-readable line per command, after any other output."""
+def _print_result(operation, status, code, fields, stream=sys.stdout):
+    """One machine-readable line per command, after any other output (stderr for commands whose
+    stdout is a JSON document)."""
     line = dict(format="globberator.result", version=1, operation=operation, status=status, exit_code=code)
     line.update(fields)
-    print("GLOBBERATOR_RESULT " + json.dumps(line, sort_keys=True, default=str), flush=True)
+    print("GLOBBERATOR_RESULT " + json.dumps(line, sort_keys=True, default=str), file=stream, flush=True)

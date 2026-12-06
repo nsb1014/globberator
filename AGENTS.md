@@ -6,7 +6,7 @@ Build rigged, neutral-clay creatures in Blender from a reference and the part li
 
 - `pf` means `python3 pf.py` when `python3 -c "import bpy"` succeeds. Otherwise it means `blender -b --python-exit-code 1 -P pf.py --`. Run it from the checkout.
 - `pf CMD --help` documents every flag. `pf describe` lists ops; `pf describe --part ID` describes a part.
-- Every `pf` command ends with one line `GLOBBERATOR_RESULT {json}`: `operation`, `status` (`ok`, `failed` or `error`), `exit_code`, and the outputs (paths, warnings, errors). Parse that line and ignore other output.
+- Every `pf` command ends with one line `GLOBBERATOR_RESULT {json}`: `operation`, `status` (`ok`, `failed` or `error`), `exit_code`, and the outputs (paths, warnings, errors). Parse that line and ignore other output. It is on stdout, except for commands that print a JSON document to stdout (`search`, `surface`, `animations list`, and `describe` or `normalize` without `--out`), which put it on stderr.
 - UPPERCASE words in commands are placeholders.
 - Paths: if a [workspace](docs/workspace.md) is set, the live recipe is `work/recipe.json`, trial files and outputs go in `scratch/`, and handoffs in `saved/`. Otherwise use the directory the user chose. Never build into `tests/`. Use earlier renders as references only when the user selects them.
 

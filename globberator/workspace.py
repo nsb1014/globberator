@@ -82,6 +82,11 @@ def review_state(project, signature):
         accepted = "uncheckable"
     elif digest != signature or record.get("work_hash") != provenance.input_hash(project / "work"):
         accepted = "stale"
+    elif record["accepted"] and (record.get("checks", {}).get("summary", {}).get("status") != "passed"
+                                 or not review.checks_file_current(
+                                     record, base.rstrip("/"),
+                                     read=lambda rel: fs.checked(project, rel).read_bytes())):
+        accepted = "stale"   # predates the coded checks, or its checks file changed
     else:
         accepted = "accepted" if record["accepted"] else "pending"
 

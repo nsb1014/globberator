@@ -70,7 +70,7 @@ Done:
 - Answerable warnings (owner decision: warnings are fine if the agent cannot ignore them):
   - Failures block and cannot be answered: proportions outside 5%, reference points copied from the model's anchors (at least half, and two, within 2 px).
   - Warnings have stable IDs and block `--accept` until fixed or answered by exact ID with a reason of at least 12 characters: build warnings, tip fits, `detached` (gap over 0.005 × body length), `hidden` (sealed inside a closed surface), `buried` (a mounted part or limb tip under 25% visible) and `duplicate`.
-  - Stale answers, and one reason on more than three answers, block. Tolerance overrides are capped: proportion 0.15, seating 0.02. Past five answers the result asks the agent to check with the user.
+  - Stale answers block. One answer may name several IDs (`"ids"`) when one cause explains them. Tolerance overrides are capped: proportion 0.15, seating 0.02. Past five answers the result asks the agent to check with the user.
   - Answers are recorded with the review, the build report and the result lines; AGENTS.md rule 5 requires reporting them.
 - Calibration. Neither the library nor the stock rigs are ground truth: they are generated too. `test_review_checks` plants each defect and checks it is caught. `tests/review_sweep.py` runs the checks over every stock rig and library part for triage (`research/review_sweep/`): 117 of 376 flagged in the first run.
 - Example results are not ground truth. On the current runtime the examples lose their local parts, and the seating check flags floating specks near the Beagle's neck.

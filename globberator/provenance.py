@@ -93,13 +93,68 @@ def write(args, stem, outputs, recipe_hash):
     work = work_dir(args.recipe)
     if work is None:
         return
+    _write_record(args, stem, outputs, work, {"recipe_hash": recipe_hash})
+
+
+def _write_record(args, stem, outputs, work, details):
     folder = Path(args.out)
     info = runtime()
     if info.get("warning"):
         print("warning:", info["warning"], file=sys.stderr)
-    record = dict(command=args.argv, runtime=info, recipe_hash=recipe_hash,
+    record = dict(command=args.argv, runtime=info, **details,
                   outputs=[Path(path).name for path in outputs])
     if info["dirty"] is not False:
         record["runtime_archive"] = archive_runtime(work.parents[2])
     from . import recipe
     recipe.save(record, str(folder / (stem + ".provenance.json")))
+
+
+def ship_inputs(scene, source):
+    """Capture a declared workspace source and the exact input scene before export."""
+    source = Path(source).resolve(strict=True)
+    if not source.is_file():
+        raise ValueError("--source must be a file under a managed project's work/src/")
+    for parent in source.parents:
+        work = work_dir(parent / "recipe.json")
+        if work is None:
+            continue
+        relative = source.relative_to(work).as_posix()
+        if not relative.startswith("src/"):
+            break
+        if not fs.checked(work, relative).is_file():
+            break
+        with Path(scene).open("rb") as f:
+            scene_sha = hashlib.file_digest(f, "sha256").hexdigest()
+        return work, dict(input_scene=Path(scene).name, input_scene_sha256=scene_sha,
+                          authoring_source="work/" + relative,
+                          authoring_source_tree_sha256=tree_hash(work, fs.files(work, "src")))
+    raise ValueError("--source must be a file under a managed project's work/src/")
+
+
+def write_ship(args, stem, outputs, inputs):
+    work, details = inputs
+    digests = {}
+    for path in map(Path, outputs):
+        with path.open("rb") as stream:
+            digests[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    _write_record(args, stem, outputs, work, dict(details, output_sha256=digests))
+
+
+def forget_ship_outputs(folder, stem, outputs):
+    """A source-free export supersedes any earlier claim about these paths."""
+    from . import recipe
+    record_path = Path(folder) / (stem + ".provenance.json")
+    if not record_path.is_file():
+        return
+    record = recipe.load(record_path)
+    replaced = {Path(path).name for path in outputs}
+    remaining = [name for name in record["outputs"] if name not in replaced]
+    if len(remaining) == len(record["outputs"]):
+        return
+    if remaining:
+        record["outputs"] = remaining
+        if "output_sha256" in record:
+            record["output_sha256"] = {name: record["output_sha256"][name] for name in remaining}
+        recipe.save(record, record_path)
+    else:
+        record_path.unlink()

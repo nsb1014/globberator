@@ -31,6 +31,8 @@ Every command also runs through a regular Blender: `blender -b --python-exit-cod
 
 Keep ongoing creature work and selected exports outside the checkout with a [local workspace](docs/workspace.md). The recipe commands also work with paths you manage yourself.
 
+For a Blender-built asset, the [optional toolkit and GLB review commands](docs/glb-toolkit.md) can preview, ship, and audit an animated GLB without a recipe.
+
 ## Basic tutorial: fit a stock eye
 
 This example fits a stock eye to a blank body and prepares it for review.

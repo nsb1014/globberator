@@ -115,7 +115,7 @@ def inspect_tracks(arm, tracks, options, **sampling):
 
 
 def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35, high=2., rig_checks=None,
-                  min_edge_fraction=.0005, selected=None):
+                  min_edge_fraction=.0005, selected=None, strict=False):
     """This command owns its Blender scene. Build-local drivers use inspect_clips directly."""
     started = time.monotonic()
     if path.suffix.lower() == ".blend":
@@ -126,19 +126,25 @@ def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35,
         bpy.ops.import_scene.gltf(filepath=str(path.resolve()))
     else:
         raise ValueError("Expected .blend or .glb")
-    arm, = (obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE")
-    tracks = list(arm.animation_data.nla_tracks) if arm.animation_data else []
+    arms = [obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE"]
+    arm = arms[0] if len(arms) == 1 else None
+    tracks = list(arm.animation_data.nla_tracks) if arm and arm.animation_data else []
     names = {t.name for t in tracks}
-    defaults = clip_options(baker.rig_of(arm), names) if file_format.ARMATURE_RIG in arm else {}
+    missing_selected = set(selected or ()) - names
+    error = None
+    if arm is None:
+        error = f"Expected one armature, found {len(arms)}"
+    elif missing_selected:
+        error = f"Missing selected clips: {sorted(missing_selected)}"
+    if error and not strict:
+        raise ValueError(error)
+    defaults = clip_options(baker.rig_of(arm), names) if arm and file_format.ARMATURE_RIG in arm else {}
     options = {name: {**defaults.get(name, {}), **(options or {}).get(name, {})} for name in names}
     rig_checks = rig_checks or {}
     if selected:
-        missing = set(selected) - names
-        if missing:
-            raise ValueError(f"Missing selected clips: {sorted(missing)}")
         tracks = [t for t in tracks if t.name in selected]
     clips = inspect_tracks(arm, tracks, options, step=step, low_ratio=low, high_ratio=high,
-                           min_edge_fraction=min_edge_fraction)
+                           min_edge_fraction=min_edge_fraction) if arm else {}
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     verified = all(clips.get(t.name, {}).get("playback") in ("moving", "static bound")
@@ -146,11 +152,12 @@ def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35,
                    and not clips[t.name].get("unbound_meshes") for t in tracks)
     complete = expected is None or names == set(expected)
     return {"artifact": path.name, "sha256": digest, "blender_version": bpy.app.version_string,
-            "status": "measured" if verified and complete else "needs review",
-            "missing_clips": sorted(set(expected or ()) - names),
+            "status": "measured" if verified and complete and not error else "needs review",
+            **({"error": error} if error else {}),
+            "missing_clips": sorted((set(expected or ()) - names) | missing_selected),
             "unexpected_clips": sorted(names - set(expected)) if expected is not None else [],
-            "bind": bindings(arm, rig_checks.get("expected_bones"), rig_checks.get("weight_jump", .8)),
-            "controlled_poses": [controlled_pose(arm, spec) for spec in rig_checks.get("bends", ())],
+            "bind": bindings(arm, rig_checks.get("expected_bones"), rig_checks.get("weight_jump", .8)) if arm else {},
+            "controlled_poses": [controlled_pose(arm, spec) for spec in rig_checks.get("bends", ())] if arm else [],
             "clips": clips, "seconds": time.monotonic() - started}
 
 

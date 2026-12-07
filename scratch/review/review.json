@@ -1,0 +1,87 @@
+{
+  "accept_command": [
+    "review",
+    "work/recipe.json",
+    "--out",
+    "scratch/review",
+    "--accept",
+    "Walrus blockout reviewed. Barrel body, downward tusks, broad muzzle with whiskers, front swim flippers, rear sprawling flippers, small eyes, short tail. Body rests low to ground as expected for a pinniped. Proportions match side-view reference."
+  ],
+  "accepted": true,
+  "framing": {
+    "front": [
+      [
+        -0.8296582102775574,
+        -1.931836485862732,
+        -0.2539651393890381
+      ],
+      [
+        0.8328234553337097,
+        1.0099159479141235,
+        0.8439501523971558
+      ]
+    ],
+    "head": [
+      [
+        -0.800000011920929,
+        -1.8499999046325684,
+        -0.37524086236953735
+      ],
+      [
+        0.800000011920929,
+        -0.24999994039535522,
+        1.2247591018676758
+      ]
+    ],
+    "side": [
+      [
+        -0.8296582102775574,
+        -1.931836485862732,
+        -0.2539651393890381
+      ],
+      [
+        0.8328234553337097,
+        1.0099159479141235,
+        0.8439501523971558
+      ]
+    ],
+    "threequarter": [
+      [
+        -0.8296582102775574,
+        -1.931836485862732,
+        -0.2539651393890381
+      ],
+      [
+        0.8328234553337097,
+        1.0099159479141235,
+        0.8439501523971558
+      ]
+    ]
+  },
+  "note": "Walrus blockout reviewed. Barrel body, downward tusks, broad muzzle with whiskers, front swim flippers, rear sprawling flippers, small eyes, short tail. Body rests low to ground as expected for a pinniped. Proportions match side-view reference.",
+  "recipe_hash": "09f3c20cd77227256c0cf65855175d35cfb8ada2455eee0ac337e4fdd5bea85f",
+  "view_angles": {
+    "front": [
+      0.0,
+      8.0
+    ],
+    "head": [
+      90.0,
+      8.0
+    ],
+    "side": [
+      90.0,
+      8.0
+    ],
+    "threequarter": [
+      38.0,
+      16.0
+    ]
+  },
+  "views": [
+    "front",
+    "side",
+    "threequarter",
+    "head"
+  ]
+}

@@ -1,0 +1,30 @@
+[
+  {"op": "set_spine", "spine": [
+    {"y": 0.25, "z": -0.85, "w": 0.16, "h": 0.14},
+    {"y": 0.28, "z": -0.60, "w": 0.28, "h": 0.25},
+    {"y": 0.30, "z": -0.30, "w": 0.42, "h": 0.38},
+    {"y": 0.32, "z":  0.00, "w": 0.50, "h": 0.46},
+    {"y": 0.33, "z":  0.30, "w": 0.50, "h": 0.46},
+    {"y": 0.33, "z":  0.55, "w": 0.46, "h": 0.42},
+    {"y": 0.34, "z":  0.75, "w": 0.40, "h": 0.38},
+    {"y": 0.36, "z":  0.90, "w": 0.36, "h": 0.34},
+    {"y": 0.40, "z":  1.00, "w": 0.34, "h": 0.32},
+    {"y": 0.42, "z":  1.10, "w": 0.30, "h": 0.30}
+  ]},
+  {"op": "set_limb", "uid": "front_flipper", "u": 0.58, "theta": -25,
+   "params": {"size": 0.9, "chord": 1.15, "thickness": 1.25}},
+  {"op": "set_limb", "uid": "rear_flipper", "u": 0.10, "theta": -40,
+   "params": {"size": 0.55, "sprawl_deg": 80}},
+  {"op": "set_limb", "uid": "tail", "u": 0.01, "theta": 90,
+   "segments": [{"x": 0, "y": -0.06, "z": -0.12}],
+   "radii": [0.03, 0.015]},
+  {"op": "set_part", "uid": "muzzle", "u": 0.98, "theta": 90,
+   "params": {"size": 2.0, "taper": 0.2}, "scale": 1.2},
+  {"op": "set_part", "uid": "tusk", "u": 0.96, "theta": -65,
+   "params": {"curve": -0.8, "length": 2.0, "thickness": 0.9},
+   "rot": [15, 0, 0], "scale": 0.65},
+  {"op": "set_part", "uid": "whiskers", "u": 0.97, "theta": -15,
+   "params": {"count": 10, "droop": 0.6, "size": 0.9, "spread_deg": 40}},
+  {"op": "set_part", "uid": "eye", "u": 0.93, "theta": 30,
+   "params": {"size": 0.3, "slit": 0.1}, "scale": 0.4}
+]

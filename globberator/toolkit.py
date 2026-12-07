@@ -111,7 +111,7 @@ def loft(name, sections, *, sides=32, samples=4, exponent=2.0, cap=True):
 
 
 def tube(name, points, radii, *, sides=20, samples=4, flatten=1.0):
-    """A round (or, with ``flatten`` < 1, flattened) tube through points, for limbs, digits, tusks or a tail.
+    """A round (or, with ``flatten`` < 1, flattened) tube through points,.
 
     ``radii`` has one radius per point. ``flatten`` scales the vertical size of
     each ring (0.3 gives a paddle-like section).
@@ -255,7 +255,7 @@ def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), ri
     every deform bone segment (sharper with a larger ``falloff``): predictable
     when heat weights let a small feature drag a large one or vice versa.
     ``rigid`` maps a bone to a test ``f(point) -> bool`` on world positions;
-    matching vertices get that bone alone (a bill, tusk root or hoof), after
+    matching vertices get that bone alone, after
     smoothing, with a short blend at the region's edge. ``confine`` maps a
     bone to a radius in metres: that bone keeps weight only on skin within the
     radius of its segment, and the rest goes to its nearest ancestor that is
@@ -302,7 +302,7 @@ def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), ri
 
 
 def bind_rigid(ob, arm, bone):
-    """Attach a separate rigid piece (a tusk, a claw, an eye) to one bone with full weight."""
+    """Attach a separate rigid piece to one bone with full weight."""
     mw = ob.matrix_world.copy()
     ob.vertex_groups.clear()
     vg = ob.vertex_groups.new(name=bone)

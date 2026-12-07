@@ -22,31 +22,31 @@ def fixture():
 
     source = Path(sys.argv[-1])
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    body = tk.fuse([tk.ellipsoid("chest", (0, -.3, 1), (.5, .65, .5)),
-                    tk.ellipsoid("flank", (0, .3, 1), (.48, .7, .46))], voxel=.1)
-    arm = tk.armature("rig", {"spine": ((0, 0, .5), (0, 0, 1.5), None)})
+    body = tk.fuse([tk.ellipsoid("front_volume", (0, -.3, 1), (.5, .65, .5)),
+                    tk.ellipsoid("back_volume", (0, .3, 1), (.48, .7, .46))], voxel=.1)
+    arm = tk.armature("rig", {"pivot": ((0, 0, .5), (0, 0, 1.5), None)})
     tk.bind(body, arm, method="distance")
-    limit = arm.pose.bones["spine"].constraints.new("LIMIT_ROTATION")
+    limit = arm.pose.bones["pivot"].constraints.new("LIMIT_ROTATION")
     limit.owner_space = "LOCAL"
     limit.use_limit_x, limit.min_x, limit.max_x = True, -.2, .2
     tk.ellipsoid("unbound_prop", (0, 2, 0), (.2, .2, .2))
-    for name, duration, amp in (("flap", 1.2, .16), ("glide", 2.0, .02)):
+    for name, duration, amp in (("sway", 1.2, .16), ("lift", 2.0, .02)):
         def pose(t, arm):
             tk.clear_pose(arm)
-            tk.pose(arm, {"spine": {"offset": (0, 0, amp * math.sin(2 * math.pi * t))}})
+            tk.pose(arm, {"pivot": {"offset": (0, 0, amp * math.sin(2 * math.pi * t))}})
         tk.clip(arm, name, duration, pose)
     # Replacing a track must not produce another clip or leave the old action behind.
-    tk.clip(arm, "glide", 2.0, pose)
+    tk.clip(arm, "lift", 2.0, pose)
     assert len(arm.animation_data.nla_tracks) == len(bpy.data.actions) == 2
     bpy.context.scene.frame_set(11)
-    tk.pose(arm, {"spine": {"offset": (.1, 0, 0)}})
-    pose_before = arm.pose.bones["spine"].matrix_basis.copy()
+    tk.pose(arm, {"pivot": {"offset": (.1, 0, 0)}})
+    pose_before = arm.pose.bones["pivot"].matrix_basis.copy()
     assert pose_before != Matrix.Identity(4)
     bpy.ops.wm.save_as_mainfile(filepath=str(source))
     result = tk.ship(source.parent / "direct", "control")
-    assert result["clips"] == ["flap", "glide"] and result["warnings"]
+    assert result["clips"] == ["sway", "lift"] and result["warnings"]
     assert bpy.context.scene.frame_current == 11 and not limit.mute
-    assert arm.pose.bones["spine"].matrix_basis == pose_before
+    assert arm.pose.bones["pivot"].matrix_basis == pose_before
 
 
 def check_blend(path):
@@ -54,8 +54,8 @@ def check_blend(path):
     from mathutils import Matrix
     bpy.ops.wm.open_mainfile(filepath=str(path), use_scripts=False)
     arm, = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
-    assert arm.pose.bones["spine"].matrix_basis == Matrix.Identity(4)
-    assert arm.pose.bones["spine"].constraints[0].mute
+    assert arm.pose.bones["pivot"].matrix_basis == Matrix.Identity(4)
+    assert arm.pose.bones["pivot"].constraints[0].mute
     assert not arm.animation_data.action and all(t.mute for t in arm.animation_data.nla_tracks)
 
 
@@ -80,8 +80,8 @@ def main():
         workspace = Path(tmp) / "workspace"
         workspace.mkdir()
         pf("workspace", "init", "--workspace", workspace)
-        pf("project", "new", "bat", "--workspace", workspace)
-        project = workspace / "projects/bat"
+        pf("project", "new", "fixture", "--workspace", workspace)
+        project = workspace / "projects/fixture"
         source = project / "work/src/author.py"
         source.write_text("# editable source used to exercise workspace handoff\n")
         scene = project / "scratch/source.blend"
@@ -97,8 +97,8 @@ def main():
         assert len(gltf["meshes"]) == 1 and len(gltf["skins"]) == 1
         assert "unbound_prop" not in {n.get("name") for n in gltf["nodes"]}
         clips = {a["name"]: a for a in gltf["animations"]}
-        assert set(clips) == {"flap", "glide"}
-        for name, length in (("flap", 1.2), ("glide", 2.0)):
+        assert set(clips) == {"sway", "lift"}
+        for name, length in (("sway", 1.2), ("lift", 2.0)):
             times = [gltf["accessors"][s["input"]] for s in clips[name]["samplers"]]
             assert abs(min(t["min"][0] for t in times)) < 1e-5
             assert abs(max(t["max"][0] for t in times) - length) < 1e-5
@@ -106,18 +106,18 @@ def main():
         rec = json.loads((out / "source.provenance.json").read_text())
         assert rec["input_scene_sha256"] == original and rec["authoring_source"] == "work/src/author.py"
         assert {"source.glb", "source.blend"} == set(rec["outputs"])
-        pf("project", "save", "bat", "delivery", "--workspace", workspace,
+        pf("project", "save", "fixture", "delivery", "--workspace", workspace,
            "--deliverable", "scratch/export/source.glb")
         saved = project / "saved/delivery"
         assert (saved / "work/src/author.py").is_file()
         pf("project", "verify", saved)
 
         report = out / "audit.json"
-        audit = ["audit", glb, "--out", report, "--expect-clip", "flap", "--expect-clip", "glide"]
-        pf(*audit, "--expect-moving", "flap", "--expect-moving", "glide", "--strict")
+        audit = ["audit", glb, "--out", report, "--expect-clip", "sway", "--expect-clip", "lift"]
+        pf(*audit, "--expect-moving", "sway", "--expect-moving", "lift", "--strict")
         checked = json.loads(report.read_text())
         assert all(c["playback"] == "moving" for c in checked["clips"].values())
-        first, second = checked["clips"]["flap"]["sample_frames"][:2]
+        first, second = checked["clips"]["sway"]["sample_frames"][:2]
         assert second - first == 2
         pf(*audit, "--expect-moving", "missing", "--strict", code=4)
         assert json.loads(report.read_text())["missing_motion"] == ["missing"]
@@ -125,8 +125,8 @@ def main():
         assert json.loads(report.read_text())["missing_clips"] == ["missing"]
 
         looks = out / "look"
-        pf("look", glb, "--clip", "flap", "--frames", 3, "--size", 96, "--out", looks)
-        assert all((looks / f"flap_{i:02}.png").is_file() for i in range(3))
+        pf("look", glb, "--clip", "sway", "--frames", 3, "--size", 96, "--out", looks)
+        assert all((looks / f"sway_{i:02}.png").is_file() for i in range(3))
     print("toolkit GLB checks passed")
 
 

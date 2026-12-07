@@ -284,7 +284,7 @@ def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), ri
         bpy.ops.object.parent_set(type="ARMATURE_AUTO" if method == "heat" else "ARMATURE_ENVELOPE")
     for name in hidden:
         arm.data.bones[name].use_deform = True
-    fallback = _fill_unweighted(mesh, arm)
+    fallback = _fill_unweighted(mesh, arm, exclude)
     if confine:
         _confine(mesh, arm, confine)
     if smooth:
@@ -501,8 +501,8 @@ def clip(arm, name, seconds, frame_pose, *, loop=True, fps=FPS):
     armature, for example with ``clear_pose`` and ``pose``, including any IK
     targets. The solved pose of every deform bone (constraints included) is
     keyed on every frame, so clips never leak into each other and the export
-    needs no constraints. Motion keyed on non-deforming bones does not reach
-    the GLB: move the creature with a deform bone such as the pelvis.
+    needs no constraints. Ancestors carry inherited motion into the bake.
+    Clips in a scene share its playback rate.
     The clip goes onto its own muted NLA track called ``name``.
     Returns the number of frames.
     """
@@ -515,14 +515,19 @@ def clip(arm, name, seconds, frame_pose, *, loop=True, fps=FPS):
     frames = max(2, int(round(seconds * fps)))
     count = frames + 1   # t = 0 .. 1 inclusive; a looping frame_pose returns to its t = 0 pose at t = 1
     scene = bpy.context.scene
-    scene.render.fps, scene.render.fps_base = fps, 1.0
-    deform = [pb for pb in arm.pose.bones if arm.data.bones[pb.name].use_deform]
+    if scene.render.fps / scene.render.fps_base != fps:
+        if any(ob.animation_data and (ob.animation_data.action or ob.animation_data.nla_tracks)
+               for ob in scene.objects):
+            raise ValueError("clip fps must match the scene playback rate when animation exists")
+        scene.render.fps, scene.render.fps_base = fps, 1.0
+    solved = {pb for pb in arm.pose.bones if pb.bone.use_deform}
+    solved.update(parent for pb in tuple(solved) for parent in pb.parent_recursive)
     poses = []
     for f in range(count):
         frame_pose(f / frames, arm)
         bpy.context.view_layer.update()
         visual = {}
-        for pb in deform:
+        for pb in solved:
             m = pb.matrix  # armature space, constraints applied
             if pb.parent is not None:
                 rest = pb.parent.bone.matrix_local.inverted() @ pb.bone.matrix_local
@@ -642,7 +647,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
     clips = [t.name for t in tracks]
     track_actions = {s.action for t in tracks for s in t.strips}
     from . import baker
-    nondeform = {b.name for b in arm.data.bones if not b.use_deform}
+    ancestors = {p.name for b in arm.data.bones if b.use_deform for p in b.parent_recursive}
+    nondeform = {b.name for b in arm.data.bones if not b.use_deform and b.name not in ancestors}
     for t in tracks:
         for s in t.strips:
             if s.action is None:
@@ -791,24 +797,19 @@ def _union_bounds(meshes):
     return lo, hi
 
 
-def _fill_unweighted(mesh, arm):
+def _fill_unweighted(mesh, arm, exclude):
     """Give vertices with no weight the nearest deform bone (by segment distance)."""
     me = mesh.data
     empty = [v for v in me.vertices if not any(g.weight > 1e-4 for g in v.groups)]
     if not empty:
         return 0
     mw = mesh.matrix_world
-    am = arm.matrix_world
-    segs = [(b.name, am @ b.head_local, am @ b.tail_local) for b in arm.data.bones if b.use_deform]
+    segments = _segments(arm, exclude)
+    if not segments:
+        raise ValueError("binding needs at least one eligible deform bone")
     for v in empty:
         p = mw @ v.co
-        best, bd = None, 1e18
-        for name, a, b in segs:
-            ab = b - a
-            t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
-            d = (a + ab * t - p).length
-            if d < bd:
-                best, bd = name, d
+        best, _, _ = min(segments, key=lambda segment: _seg_dist(p, *segment[1:]))
         vg = mesh.vertex_groups.get(best) or mesh.vertex_groups.new(name=best)
         vg.add([v.index], 1.0, "REPLACE")
     return len(empty)
@@ -934,9 +935,6 @@ def _clip_action(arm, name):
     ad = arm.animation_data
     if ad is None:
         raise ValueError("the armature has no clips")
-    t = ad.nla_tracks.get(name)
-    if t is not None and t.strips:
-        return t.strips[0].action
     a = bpy.data.actions.get(name)
     if a is None:
         cands = [a for a in bpy.data.actions if a.name == name or a.name.endswith("_" + name) or a.name.startswith(name)]
@@ -947,22 +945,30 @@ def _clip_action(arm, name):
 
 
 def _clip_seconds(arm, name):
-    a = _clip_action(arm, name)
-    first, last = a.frame_range
+    track = arm.animation_data.nla_tracks.get(name) if arm.animation_data else None
+    if track and track.strips:
+        first, last = track.strips[0].frame_start, track.strips[-1].frame_end
+    else:
+        first, last = _clip_action(arm, name).frame_range
     scene = bpy.context.scene
     fps = scene.render.fps / scene.render.fps_base
     return max((last - first) / fps, 1 / fps)
 
 
 def _pose_clip(arm, name, seconds):
-    a = _clip_action(arm, name)
     ad = arm.animation_data
+    track = ad.nla_tracks.get(name) if ad else None
+    action = None if track and track.strips else _clip_action(arm, name)
+    ad.action = action
     for t in ad.nla_tracks:
-        t.mute = True
-    ad.action = a
-    if getattr(a, "slots", None) and hasattr(ad, "action_slot") and ad.action_slot is None:
-        ad.action_slot = a.slots[0]
-    first = a.frame_range[0]
+        t.is_solo = False
+        t.mute = t != track
+    if action is None:
+        first = track.strips[0].frame_start
+    else:
+        if getattr(action, "slots", None) and hasattr(ad, "action_slot") and ad.action_slot is None:
+            ad.action_slot = action.slots[0]
+        first = action.frame_range[0]
     scene = bpy.context.scene
     frame = first + seconds * scene.render.fps / scene.render.fps_base
     scene.frame_set(math.floor(frame), subframe=frame % 1)

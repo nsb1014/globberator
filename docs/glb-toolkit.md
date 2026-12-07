@@ -34,7 +34,9 @@ with the checkout on `sys.path`. The module docstrings describe shape helpers
 `tk.clip(armature, "walk", seconds, frame_pose)` takes a callback
 `frame_pose(t, armature)` with time normalized to 0–1. For a loop, author the
 same endpoint pose at both ends. It bakes solved poses to a named NLA track;
-the GLB does not need Blender's live controls.
+the GLB does not need Blender's live controls. Use one playback rate per
+scene. When an object already has an action or NLA track, pass the scene's
+rate as `fps` to `tk.clip` (the default is 30).
 
 ```sh
 pf ship scratch/authored.blend --out scratch/export
@@ -49,7 +51,9 @@ constraints muted. Output names must not overwrite the source scene.
 In a [local workspace](workspace.md), keep your build script and editable
 inputs under `work/src/` and use
 `pf ship scratch/authored.blend --source work/src/author.py --out scratch/export`
-to record the declared source, input scene hash and framework revision. When
+to record the declared source, input scene hash, output hashes and framework
+revision. A named save attaches ship provenance when the selected files
+match those hashes. When
 saving a named revision, also select the input `.blend` as evidence if you
 need it as well as the source. Provenance records the inputs; it does not
 claim a given script generated the scene.

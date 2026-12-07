@@ -38,7 +38,17 @@ def selections(project, args):
             data = fs.read_json(project, rel)
             if not isinstance(data, dict) or not isinstance(data.get("outputs"), list):
                 raise fs.Problem("invalid_provenance", rel)
-            if rel in selected or any(fs.portable(name) and (folder / name).as_posix() in selected for name in data["outputs"]):
+            matches = [name for name in data["outputs"]
+                       if fs.portable(name) and (folder / name).as_posix() in selected]
+            if matches and "input_scene_sha256" in data:
+                digests = data.get("output_sha256", {})
+                if not isinstance(digests, dict) or any(
+                        digests.get(name) != fingerprint(fs.checked(project, (folder / name).as_posix()))[1]
+                        for name in matches):
+                    if rel in selected:
+                        raise fs.Problem("unverified_ship_output", rel)
+                    continue
+            if rel in selected or matches:
                 selected.setdefault(rel, "evidence")
                 if "runtime_archive" in data:
                     archive = data["runtime_archive"]

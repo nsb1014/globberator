@@ -298,7 +298,7 @@ def cmd_audit(a):
     options = R.load(a.expectations) if a.expectations else {}
     report = asset_audit.read_artifact(Path(a.artifact), a.expect_clip, options, a.frame_step,
                                        a.fps, a.min_ratio, a.max_ratio, R.load(a.rig_checks) if a.rig_checks else {},
-                                       a.min_edge_fraction, a.clip)
+                                       a.min_edge_fraction, a.clip, strict=a.strict)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     motion = sorted(name for name in (a.expect_moving or ())
                     if report["clips"].get(name, {}).get("playback") != "moving")
@@ -357,11 +357,12 @@ def cmd_ship(a):
         raise ValueError('ship expects an editable .blend scene')
     inputs = provenance.ship_inputs(a.file, a.source) if a.source else None
     _open_scene(a.file)
-    result = toolkit.ship(a.out, a.name or os.path.splitext(os.path.basename(a.file))[0],
-                          formats=tuple(a.formats.split(",")))
+    stem = a.name or os.path.splitext(os.path.basename(a.file))[0]
+    result = toolkit.ship(a.out, stem, formats=tuple(a.formats.split(",")))
     if inputs:
-        stem = a.name or os.path.splitext(os.path.basename(a.file))[0]
         provenance.write_ship(a, stem, result["paths"], inputs)
+    else:
+        provenance.forget_ship_outputs(a.out, stem, result["paths"])
     print(json.dumps(result))
 
 

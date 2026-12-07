@@ -133,4 +133,28 @@ def ship_inputs(scene, source):
 
 def write_ship(args, stem, outputs, inputs):
     work, details = inputs
-    _write_record(args, stem, outputs, work, details)
+    digests = {}
+    for path in map(Path, outputs):
+        with path.open("rb") as stream:
+            digests[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    _write_record(args, stem, outputs, work, dict(details, output_sha256=digests))
+
+
+def forget_ship_outputs(folder, stem, outputs):
+    """A source-free export supersedes any earlier claim about these paths."""
+    from . import recipe
+    record_path = Path(folder) / (stem + ".provenance.json")
+    if not record_path.is_file():
+        return
+    record = recipe.load(record_path)
+    replaced = {Path(path).name for path in outputs}
+    remaining = [name for name in record["outputs"] if name not in replaced]
+    if len(remaining) == len(record["outputs"]):
+        return
+    if remaining:
+        record["outputs"] = remaining
+        if "output_sha256" in record:
+            record["output_sha256"] = {name: record["output_sha256"][name] for name in remaining}
+        recipe.save(record, record_path)
+    else:
+        record_path.unlink()

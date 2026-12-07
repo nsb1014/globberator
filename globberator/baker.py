@@ -5,7 +5,7 @@ import math
 
 import bpy
 
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 from .animator import (
     ACTIONS, BACKV, FREE_CLIPS, FREE_LOOPS, GROUND_CLIPS, IDLE_LOOP, LEGACY_CLIPS, TURNS,
@@ -204,9 +204,20 @@ def _keyframe(arm, clip, poses):
     for f, pose in enumerate(poses):
         for pb in arm.pose.bones:
             loc, q, s = pose[pb.name]
-            pb.location, pb.rotation_quaternion, pb.scale = loc, q, s
+            pb.location, pb.scale = loc, s
+            mode = pb.rotation_mode
+            if mode == "AXIS_ANGLE":
+                axis, angle = q.to_axis_angle()
+                pb.rotation_axis_angle = (angle, *axis)
+                rotation_path = "rotation_axis_angle"
+            elif mode == "QUATERNION":
+                pb.rotation_quaternion = q
+                rotation_path = "rotation_quaternion"
+            else:
+                pb.rotation_euler = q.to_euler(mode, pb.rotation_euler)
+                rotation_path = "rotation_euler"
             pb.keyframe_insert("location", frame=f + 1, group=pb.name)
-            pb.keyframe_insert("rotation_quaternion", frame=f + 1, group=pb.name)
+            pb.keyframe_insert(rotation_path, frame=f + 1, group=pb.name)
             if f == 0 or pb.name in animated_scale:
                 pb.keyframe_insert("scale", frame=f + 1, group=pb.name)
     return act
@@ -293,7 +304,17 @@ def _add_track(arm, name, act):
 
 def snapshot(arm):
     """The armature's current pose, for save_clip(poses=...)."""
-    return _snapshot(arm)
+    result = {}
+    for pb in arm.pose.bones:
+        if pb.rotation_mode == "QUATERNION":
+            rotation = pb.rotation_quaternion.copy()
+        elif pb.rotation_mode == "AXIS_ANGLE":
+            angle, *axis = pb.rotation_axis_angle
+            rotation = Quaternion(axis, angle)
+        else:
+            rotation = pb.rotation_euler.to_quaternion()
+        result[pb.name] = (pb.location.copy(), rotation, pb.scale.copy())
+    return result
 
 
 def action_curves(action, arm=None):

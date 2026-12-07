@@ -1050,7 +1050,8 @@ def _build_commands(sub):
                    help="clip that must be present and play; repeat for the full delivery list")
     s.add_argument("--expectations", help=EXPECT_HELP)
     s.add_argument("--rig-checks", help="JSON with expected bones, weight jump and controlled section bends")
-    s.add_argument("--frame-step", type=float, help="sampling step in frames; 0.5 for a dense final pass")
+    s.add_argument("--frame-step", type=float, default=2.0,
+                   help="sampling step in frames (default 2, so short ground dips are caught); 1 or 0.5 for a dense final pass")
     s.add_argument("--min-ratio", type=float, default=.35,
                    help="flag edges compressed below this posed/rest length ratio (default: %(default)s)")
     s.add_argument("--max-ratio", type=float, default=2.,

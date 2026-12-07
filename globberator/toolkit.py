@@ -5,8 +5,8 @@ Import it in your own bpy script (``sys.path.insert(0, CHECKOUT)``, then
 +Z up, the creature faces -Y, its left side is +X, the ground is z = 0.
 
 Shape:   loft, tube, ellipsoid, mirror_x, fuse, drop_to_ground, clay
-Rig:     armature, bind, bind_rigid, smooth_weights
-Motion:  ik, pose, clip, clear_pose
+Rig:     armature, bind (heat or distance, rigid regions, confined limb bones), bind_rigid, smooth_weights
+Motion:  ik (with foot= to keep soles flat), step (in-place gait), pose, clip, clear_pose
 Look:    look (clay renders of the scene, optionally posed, beside a reference)
 Ship:    ship (GLB + .blend with every clip on its own NLA track)
 
@@ -241,7 +241,8 @@ def armature(name, bones):
     return arm
 
 
-def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), rigid=None, falloff=4.0):
+def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), rigid=None, falloff=4.0,
+         confine=None):
     """Parent ``mesh`` to ``arm`` with automatic skin weights, then clean them.
 
     ``method`` "heat" uses Blender's bone-heat weights (best for one fused
@@ -254,7 +255,13 @@ def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), ri
     when heat weights let a small feature drag a large one or vice versa.
     ``rigid`` maps a bone to a test ``f(point) -> bool`` on world positions;
     matching vertices get that bone alone (a bill, tusk root or hoof), after
-    smoothing, with a short blend at the region's edge. Returns a dict with
+    smoothing, with a short blend at the region's edge. ``confine`` maps a
+    bone to a radius in metres: that bone keeps weight only on skin within the
+    radius of its segment, and the rest goes to its nearest ancestor that is
+    not confined. Use it for limb bones that start inside the body (an upper
+    arm or thigh buried in the torso), which otherwise drag a large patch of
+    chest or flank skin when the limb moves. The weight fades out between the
+    radius and 1.6 times it, so no crease forms. Returns a dict with
     per-bone vertex counts and the number of vertices that needed the fallback.
     """
     _activate(arm)
@@ -277,6 +284,8 @@ def bind(mesh, arm, *, method="heat", smooth=2, max_influences=4, exclude=(), ri
     for name in hidden:
         arm.data.bones[name].use_deform = True
     fallback = _fill_unweighted(mesh, arm)
+    if confine:
+        _confine(mesh, arm, confine)
     if smooth:
         smooth_weights(mesh, smooth)
     if rigid:
@@ -339,7 +348,7 @@ def smooth_weights(mesh, iterations=2, factor=0.5):
 
 # ---------------------------------------------------------------- motion
 
-def ik(arm, tip_bone, chain_length=2, *, pole_bone=None, pole_angle=None, name=None):
+def ik(arm, tip_bone, chain_length=2, *, pole_bone=None, pole_angle=None, name=None, foot=None):
     """Add an IK constraint ending at ``tip_bone`` with a new non-deforming target bone.
 
     The target starts at the tip bone's tail and is parented to nothing, so
@@ -348,8 +357,12 @@ def ik(arm, tip_bone, chain_length=2, *, pole_bone=None, pole_angle=None, name=N
     (world-space metres from its rest position) or ``{"at": (x, y, z)}``. ``pole_bone`` (a non-deform bone
     placed in front of a knee or behind an elbow) sets which way the joint
     bends; ``pole_angle`` defaults to the angle that keeps the rest pose
-    unchanged. ``clip`` bakes the solved result onto the deform bones, so the
-    exported file needs no constraints.
+    unchanged. ``foot`` names the bone below the ankle (the foot, paw, hand or
+    flipper blade, a child of ``tip_bone``): it then copies the target's
+    world rotation, so the sole stays flat on the ground however the leg
+    bends, and rotating the target (``{"rot": ...}``) rolls the foot, e.g. to
+    peel the heel up before a step. ``clip`` bakes the solved result onto the
+    deform bones, so the exported file needs no constraints.
     """
     name = name or tip_bone + "_ik"
     _activate(arm)
@@ -357,10 +370,21 @@ def ik(arm, tip_bone, chain_length=2, *, pole_bone=None, pole_angle=None, name=N
     eb = arm.data.edit_bones
     tip = eb[tip_bone]
     t = eb.new(name)
-    t.head = tip.tail.copy()
-    t.tail = tip.tail + (tip.tail - tip.head).normalized() * (tip.length * 0.5)
+    if foot:
+        fb = eb[foot]
+        t.head = tip.tail.copy()
+        t.tail = tip.tail + (fb.tail - fb.head)
+        t.roll = fb.roll
+        t.align_roll(fb.z_axis)
+    else:
+        t.head = tip.tail.copy()
+        t.tail = tip.tail + (tip.tail - tip.head).normalized() * (tip.length * 0.5)
     t.use_deform = False
     bpy.ops.object.mode_set(mode="OBJECT")
+    if foot:
+        cr = arm.pose.bones[foot].constraints.new("COPY_ROTATION")
+        cr.target, cr.subtarget = arm, name
+        cr.target_space = cr.owner_space = "WORLD"
     pb = arm.pose.bones[tip_bone]
     c = pb.constraints.new("IK")
     c.target = arm
@@ -436,6 +460,35 @@ def clear_pose(arm):
     for pb in arm.pose.bones:
         pb.matrix_basis.identity()
     bpy.context.view_layer.update()
+
+
+def step(t, phase=0.0, *, duty=0.7, stride=0.4, lift=0.08, forward=(0, -1, 0)):
+    """World offset of a foot target for an in-place looping gait (a treadmill).
+
+    ``t`` is the clip's normalised time and ``phase`` this foot's offset in the
+    cycle (0..1, e.g. 0, 0.25, 0.5, 0.75 for a lateral-sequence walk). For the
+    ``duty`` fraction of the cycle the foot is on the ground and slides
+    backward at constant speed by ``stride`` metres, exactly as if the ground
+    moved under a body standing still; then it lifts by up to ``lift`` and
+    swings forward, easing in and out. At t = 0 and t = 1 the offset is the
+    same, so the loop is seamless, and the stance foot never skids relative
+    to the moving ground. Use the result as an IK target offset:
+    ``tk.pose(arm, {target: {"offset": tk.step(t, 0.25)}})``. The body's
+    implied speed is ``stride / (duty * seconds_per_cycle)`` m/s; use that for
+    any root travel a game engine adds.
+    """
+    f = Vector(forward).normalized()
+    u = (t - phase) % 1.0
+    if u < duty:                 # stance: front of the stride to the back, linearly
+        s = u / duty
+        along = 0.5 - s
+        up = 0.0
+    else:                        # swing: back to front with a lift
+        s = (u - duty) / (1 - duty)
+        e = s * s * (3 - 2 * s)
+        along = -0.5 + e
+        up = lift * math.sin(math.pi * s)
+    return f * (along * stride) + Vector((0, 0, up))
 
 
 def clip(arm, name, seconds, frame_pose, *, loop=True, fps=FPS):
@@ -733,6 +786,44 @@ def _distance_weights(mesh, arm, falloff, exclude):
         total = sum(w for _, w in ws)
         for n, w in ws:
             groups[n].add([v.index], w / total, "REPLACE")
+
+
+def _confine(mesh, arm, confine):
+    import numpy as np
+    bones = arm.data.bones
+    mw, am = mesh.matrix_world, arm.matrix_world
+    P = np.array([tuple(mw @ v.co) for v in mesh.data.vertices])
+    n = len(P)
+    for name, radius in confine.items():
+        if name not in bones:
+            raise ValueError("confine: no bone named %s" % name)
+        target = bones[name].parent
+        while target is not None and (target.name in confine or not target.use_deform):
+            target = target.parent
+        if target is None:
+            raise ValueError("confine: %s has no unconfined deform ancestor to take its weight" % name)
+        src = mesh.vertex_groups.get(name)
+        if src is None:
+            continue
+        a, b = np.array(am @ bones[name].head_local), np.array(am @ bones[name].tail_local)
+        ab = b - a
+        t = np.clip(((P - a) @ ab) / max(ab @ ab, 1e-12), 0, 1)
+        dist = np.linalg.norm(a + t[:, None] * ab - P, axis=1)
+        dst = mesh.vertex_groups.get(target.name) or mesh.vertex_groups.new(name=target.name)
+        # keep all weight inside the radius, none beyond 1.6x, with a smooth fade between
+        x = np.clip((dist - radius) / (0.6 * radius), 0, 1)
+        moved = x * x * (3 - 2 * x)
+        for i in np.flatnonzero(moved > 0).tolist():
+            try:
+                w = src.weight(i)
+            except RuntimeError:
+                continue
+            give = w * float(moved[i])
+            if give >= w - 1e-6:
+                src.remove([i])
+            else:
+                src.add([i], w - give, "REPLACE")
+            dst.add([i], give, "ADD")
 
 
 def _rigid_regions(mesh, rigid):

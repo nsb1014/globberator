@@ -509,6 +509,7 @@ def look(out_dir, *, views=DEFAULT_VIEWS, clip_name=None, seconds=0.0, reference
               and o not in shapes and not o.hide_render and o.visible_get()]
     _setup_render(size)
     floor = _floor()
+    muted = _mute_constraints(arm) if (arm is not None and clip_name) else None
     paths = []
     tag = (clip_name or "rest")
     if frames and clip_name and arm is not None:
@@ -531,6 +532,8 @@ def look(out_dir, *, views=DEFAULT_VIEWS, clip_name=None, seconds=0.0, reference
             _frame(sc.camera, lo, hi, yaw, pitch, floor)
             label = v if not clip_name else "%s_%.2f_%s" % (tag, seconds, v)
             paths.append(_render(os.path.join(out_dir, "%s.png" % label.replace(",", "_"))))
+    if muted is not None:
+        _restore_constraints(arm, muted)
     sheet = _sheet(paths, reference, os.path.join(out_dir, "%s_sheet.png" % tag))
     return paths + ([sheet] if sheet else [])
 
@@ -542,7 +545,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
 
     Every stored clip (NLA track) exports as a named glTF animation; non-deform
     bones are left out of the GLB. Returns {"paths": [...], "clips": [...],
-    "warnings": [...]}. Warnings flag meshes not bound to the armature,
+    "warnings": [...]}. Pose constraints (IK) are muted in the saved .blend,
+    because the clips already hold the solved pose. Warnings flag meshes not bound to the armature,
     clips that key non-deforming bones (that motion is lost in the GLB),
     and actions that are not on an NLA track.
     """
@@ -593,6 +597,7 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
     for o in [arm] + bound:
         o.select_set(True)
     bpy.context.view_layer.objects.active = arm
+    muted = _mute_constraints(arm)   # clips are baked; live IK would re-pin feet on playback
     paths = []
     for fmt in formats:
         path = os.path.join(out_dir, "%s.%s" % (name, fmt))
@@ -606,10 +611,26 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
         else:
             raise ValueError("ship writes glb and blend")
         paths.append(path)
+    _restore_constraints(arm, muted)
     return {"paths": paths, "clips": clips, "warnings": warnings}
 
 
 # ---------------------------------------------------------------- helpers
+
+def _mute_constraints(arm, mute=True):
+    """Mute (or restore) pose constraints; returns the previous states for restoring."""
+    states = {}
+    for pb in arm.pose.bones:
+        for c in pb.constraints:
+            states[(pb.name, c.name)] = c.mute
+            c.mute = mute if mute else states[(pb.name, c.name)]
+    return states
+
+
+def _restore_constraints(arm, states):
+    for (b, c), mute in states.items():
+        arm.pose.bones[b].constraints[c].mute = mute
+
 
 def _activate(ob):
     if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
@@ -874,7 +895,8 @@ def _frame(cam, lo, hi, yaw, pitch, floor=None):
     cam.location = c + d * dist * 1.08
     cam.rotation_euler = rot.to_euler()
     if floor is not None:
-        floor.location.z = min(0.0, lo.z)
+        floor.location = (c.x, c.y, min(0.0, lo.z))
+        floor.scale = (max((hi - lo).length * 3, 1.0) / 1000,) * 3
 
 
 def _render(path):

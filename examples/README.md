@@ -7,6 +7,7 @@ Choose an example and run its Bash commands from the repository root. Each start
 | [Standing Beagle](land/README.md) | A measured quadruped with a fused elbow and flexing drop ears | `idle`, `walk`, `run`, `sniff` |
 | [Samara moth](flight/README.md) | Paired sails and delayed bend and roll at the spoon-shaped tips | `wingbeat` |
 | [Vesper ray](swim/README.md) | A traveling bend across each pectoral fin | `pelagic_cruise` |
+| [Hauled-out walrus](walrus/README.md) | A finished neutral-clay likeness: barrel body, tusks, foreflippers, and a paddling swim | `idle`, `walk`, `swim`, `suction_feed`, `roar` |
 
 Use Git, Bash, Python 3.12 and Blender **4.3.2** with NumPy and SciPy in Blender's Python. Keep the same shell between code blocks. A full clone contains the runtime pin `5e8d8df0c10c04b9d4f05fe074ad286146258b33`. Verify with `git cat-file -e '5e8d8df0c10c04b9d4f05fe074ad286146258b33^{commit}'`. For a shallow clone, fetch the missing history first. Source ZIPs lack the Git object used by the preparers. Other Blender versions may change the remesh, action API or exported bytes.
 

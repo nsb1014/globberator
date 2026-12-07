@@ -1,0 +1,105 @@
+{
+  "accept_command": [
+    "review",
+    "work/recipe.json",
+    "--out",
+    "scratch/review",
+    "--accept",
+    "Inspected side and front after shortening the tusks to straight cones under the snout. Belly-down barrel, blunt nostrils, paired tusks, small side eyes, broad foreflippers, short hind paddles. No loose strands at rest."
+  ],
+  "accepted": true,
+  "framing": {
+    "front": [
+      [
+        -0.7283350229263306,
+        -1.6389579772949219,
+        -0.21220792829990387
+      ],
+      [
+        0.7283351421356201,
+        1.3109140396118164,
+        1.08706796169281
+      ]
+    ],
+    "head": [
+      [
+        -0.9919999837875366,
+        -2.2319998741149902,
+        -0.49274003505706787
+      ],
+      [
+        0.9919999837875366,
+        -0.24800002574920654,
+        1.4912599325180054
+      ]
+    ],
+    "reference": [
+      [
+        -0.7283350229263306,
+        -1.6389579772949219,
+        -0.21220792829990387
+      ],
+      [
+        0.7283351421356201,
+        1.3109140396118164,
+        1.08706796169281
+      ]
+    ],
+    "side": [
+      [
+        -0.7283350229263306,
+        -1.6389579772949219,
+        -0.21220792829990387
+      ],
+      [
+        0.7283351421356201,
+        1.3109140396118164,
+        1.08706796169281
+      ]
+    ],
+    "threequarter": [
+      [
+        -0.7283350229263306,
+        -1.6389579772949219,
+        -0.21220792829990387
+      ],
+      [
+        0.7283351421356201,
+        1.3109140396118164,
+        1.08706796169281
+      ]
+    ]
+  },
+  "note": "Inspected side and front after shortening the tusks to straight cones under the snout. Belly-down barrel, blunt nostrils, paired tusks, small side eyes, broad foreflippers, short hind paddles. No loose strands at rest.",
+  "recipe_hash": "3927c7daa811e233a058fa74c8ff6e54217fabbcaef483a747b186c55de8bbfa",
+  "view_angles": {
+    "front": [
+      0.0,
+      8.0
+    ],
+    "head": [
+      90.0,
+      8.0
+    ],
+    "reference": [
+      90.0,
+      8.0
+    ],
+    "side": [
+      90.0,
+      8.0
+    ],
+    "threequarter": [
+      38.0,
+      16.0
+    ]
+  },
+  "views": [
+    "front",
+    "side",
+    "threequarter",
+    "head",
+    "reference"
+  ],
+  "work_hash": "dc139b41cbef742dbe5e88704a12b06ec3d896de91bf10fe51c0538bca76da94"
+}

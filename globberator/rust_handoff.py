@@ -1,8 +1,8 @@
 """Open a Rust dense build as an editable Blender scene, as close to lossless as possible.
 
 Requires Blender (`bpy`). The steps and the reasons for each import setting are
-in docs/rust.md. `handoff` checks the dense build against the accepted game
-build, imports it, saves the scene, then proves an untouched round trip by
+in docs/rust.md. `handoff` checks the dense build against the game build when
+one is given, imports it, saves the scene, then proves an untouched round trip by
 exporting it with `toolkit.ship(exact=True)` and comparing the result with the
 source. It never edits the source files.
 """

@@ -2,7 +2,7 @@
 
 Globberator builds rigged, animated creatures from a reference and a library of sculpted parts. Export the result as a game asset or an editable Blender file.
 
-**Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig. New standalone creatures are built with [globberator-rs](https://github.com/nsb1014/globberator-rs) through the [Rust route](docs/rust.md), which needs no Blender and delivers a GLB with a review MP4. An accepted Rust asset can then be opened as an editable Blender scene. Blender builds remain for existing Blender assets.
+**Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig. New standalone creatures are built with [globberator-rs](https://github.com/nsb1014/globberator-rs), a separate repository that needs no Blender and delivers a GLB with a review MP4. A dense GLB from it can then be opened here as an editable Blender scene ([Rust route](docs/rust.md)). Blender builds remain for existing Blender assets.
 
 Agent-led builds and revisions are long, visual tasks: use a frontier model, such as Astra or Fable.
 

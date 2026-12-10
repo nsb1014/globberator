@@ -987,7 +987,7 @@ def build_parser():
     s = sub.add_parser("test", help="run the test suite (source checkout)")
     s.add_argument("--fast", action="store_true")
     s = sub.add_parser("rust", add_help=False,
-                       help="Rust route and Blender handoff; runs without Blender (pf rust --help, docs/rust.md)")
+                       help="open a globberator-rs dense GLB in Blender, compare GLBs (pf rust --help, docs/rust.md)")
     s.add_argument("rust_args", nargs=argparse.REMAINDER)
     return ap
 

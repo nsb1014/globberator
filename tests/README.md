@@ -28,13 +28,14 @@ Each one exits non-zero on failure.
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring (unittest) |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk. The main suite also calls it. |
 
-## Rust launcher
+## Rust GLBs
 
 ```sh
-python3 tests/rust_launcher.py    # no Blender, no Rust: NumPy only
+python3 tests/rust_cli.py         # no Blender, no Rust: NumPy only
+python3 tests/rust_animation.py   # add Blender (blender -b --python-exit-code 1 -P ...) for the exact-export check
 ```
 
-Runs `pf rust` against a stand-in binary (preflight, delivery packaging, failed builds and gates, no overwrites, verification).
+`rust_cli.py` checks that `pf rust` only reads files, that the handoff refuses bad inputs before it needs Blender, and that `verify` catches changed files. `rust_animation.py` checks that a lost leaf-joint rotation fails comparison and that exact export refuses retimed strips.
 
 ## Model adapter protocol
 

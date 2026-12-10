@@ -28,6 +28,14 @@ Each one exits non-zero on failure.
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring (unittest) |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk. The main suite also calls it. |
 
+## Rust launcher
+
+```sh
+python3 tests/rust_launcher.py    # no Blender, no Rust: NumPy only
+```
+
+Runs `pf rust` against a stand-in binary (preflight, delivery packaging, failed builds and gates, no overwrites, verification).
+
 ## Model adapter protocol
 
 ```sh

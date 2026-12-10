@@ -18,6 +18,7 @@ TOLERANCE = {
     "weight": 1e-5,         # after dropping influences <= MIN_INFLUENCE, as the exporter does
     "duration": 1e-6,       # seconds
     "joint_motion": 1e-5,   # metres, world joint positions sampled through each clip
+    "joint_basis": 1e-4,    # world rotation and scale matrix elements, dimensionless
 }
 # Blender before 5.0 stores custom normals compressed per face corner. The beagle
 # fixture's worst corner after a round trip was 0.0036 (about 0.2 degrees).
@@ -43,7 +44,7 @@ def _check(report, name, ok, **detail):
 
 
 def compare_rig(a, b, report, samples=SAMPLES, prefix=""):
-    """Joints by name, parents, inverse binds, clip names, durations and sampled joint motion."""
+    """Joints by name, parents, inverse binds, clip names, durations and sampled world joint transforms."""
     names_a, parents_a, ibm_a = a.skin()
     names_b, parents_b, ibm_b = b.skin()
     _check(report, prefix + "joints", set(names_a) == set(names_b),
@@ -57,19 +58,25 @@ def compare_rig(a, b, report, samples=SAMPLES, prefix=""):
     clips_a, clips_b = a.animations(), b.animations()
     _check(report, prefix + "clips", set(clips_a) == set(clips_b),
            missing=sorted(set(clips_a) - set(clips_b)), extra=sorted(set(clips_b) - set(clips_a)))
-    durations, motion = {}, {}
+    durations, motion, bases = {}, {}, {}
     for clip in sorted(set(clips_a) & set(clips_b)):
         da, db = a.duration(clips_a[clip]), b.duration(clips_b[clip])
         durations[clip] = [round(da, 6), round(db, 6)]
-        worst = 0.0
+        worst, worst_basis = 0.0, 0.0
         for t in np.linspace(0.0, max(da, db), samples):
             wa, wb = a.world_pose(clips_a[clip], t), b.world_pose(clips_b[clip], t)
-            worst = max(worst, max(float(np.abs(wa[n][:3, 3] - wb[n][:3, 3]).max()) for n in shared))
+            for n in shared:
+                delta = np.abs(wa[n][:3, :4] - wb[n][:3, :4])
+                worst = max(worst, float(delta[:, 3].max()))
+                worst_basis = max(worst_basis, float(delta[:, :3].max()))
         motion[clip] = worst
+        bases[clip] = worst_basis
     bad = [c for c, (da, db) in durations.items() if abs(da - db) > _tol(report, "duration")]
     _check(report, prefix + "clip_durations", not bad, durations=durations, mismatched=bad)
     bad = [c for c, e in motion.items() if e > _tol(report, "joint_motion")]
     _check(report, prefix + "joint_motion", not bad, max_difference_m=motion, mismatched=bad)
+    bad = [c for c, e in bases.items() if e > _tol(report, "joint_basis")]
+    _check(report, prefix + "joint_basis", not bad, max_difference=bases, mismatched=bad)
     # Nodes above the root joint (Blender adds the armature object) must not move the rig.
     roots = [n for n in names_b if parents_b[n] is None]
     rest = b.world_pose(None, 0.0)

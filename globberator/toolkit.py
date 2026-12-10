@@ -619,8 +619,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     on whole frames, and writes custom properties as glTF extras (an action's
     become its clip's extras). Use it for scenes imported from a GLB, such as a
     Rust handoff, whose clips are keyed between frames. Each clip track must hold
-    one strip whose action has the track's name, and drivers on the armature are
-    refused, because unsampled export does not evaluate them.
+    one unretimed strip whose action has the track's name. Drivers are refused
+    because unsampled export does not evaluate them.
     """
     formats = tuple(f.strip().lower() for f in formats)
     if not formats or any(f not in ("glb", "blend") for f in formats) or len(set(formats)) != len(formats):
@@ -751,7 +751,16 @@ def _check_exact_clips(arm, tracks):
         if len(strips) != 1:
             problems.append("track %s holds %d strips with actions; exact export needs one" % (t.name, len(strips)))
             continue
-        action = strips[0].action
+        strip = strips[0]
+        action = strip.action
+        start, end = action.frame_range
+        if (not math.isclose(strip.scale, 1.0, abs_tol=1e-6)
+                or not math.isclose(strip.repeat, 1.0, abs_tol=1e-6)
+                or strip.use_reverse or strip.use_animated_time
+                or not math.isclose(strip.action_frame_start, start, abs_tol=1e-4)
+                or not math.isclose(strip.action_frame_end, end, abs_tol=1e-4)):
+            problems.append("track %s has a retimed or trimmed strip; exact export uses action keys, "
+                            "so bake the strip timing to a new action first" % t.name)
         if action.name != t.name:
             problems.append("track %s plays action %s; exact export names clips by action, so rename one to match"
                             % (t.name, action.name))

@@ -20,7 +20,7 @@ The Blender, Three.js and Rust workflows have already been tested extensively. R
 
 - **Main (Blender).** The [agent guide](../AGENTS.md) already routes by task in a short table. [Local workspaces](workspace.md) separate `work/`, `scratch/` and `saved/`. [The GLB toolkit](glb-toolkit.md) provides `pf look`, `pf audit` and `pf ship`. Ship expects one armature and clips as named NLA tracks, writes only meshes bound to the armature, and records provenance.
 - **[Globberator-rs](https://github.com/nsb1014/globberator-rs).** A JSON CLI and an MCP server (`globberator mcp`), a run loop (`run init`, `candidate`, `accept`, `reject`, `finish`), and `run finish`, which builds the GLB, runs five hard checks and renders `final/review.mp4` from the exported GLB. `video --glb FILE` renders any GLB. `build --dense` writes one full-resolution skinned clay mesh with vertex colours instead of three detail levels with baked textures. Sockets are leaf bones. Per-clip loop, travel and event data and the asset sidecar are stored as glTF extras. Clips are baked at the recipe's motion frame rate (30 fps by default). There are no tagged releases, and MP4 output needs ffmpeg.
-- **Rust stays unaware of main.** Main depends only on Rust's documented commands and output files at a recorded commit. This plan needs no changes and no planning documents in the Rust repository. Anything Rust should offer for its own sake (the GLB game pipeline in step 3) is an ordinary Rust feature, proposed there on its merits.
+- **Rust stays unaware of main.** Main depends only on Rust's documented commands and output files at a recorded commit. This plan needs no changes and no planning documents in the Rust repository. Anything Rust should offer for its own sake (the GLB game pipeline in step 3 and the manifold surface in step 4) is an ordinary Rust feature, proposed there on its merits.
 - **[Globberator-3js](https://github.com/nsb1014/globberator-3js)** is frozen as the reference for the Rust port. Don't reactivate its generator. Only the optional viewer may reuse its viewer code, at a pinned revision.
 
 ## What to share
@@ -69,7 +69,7 @@ A spike ran the Rust beagle example (`build --dense`: 77,758 vertices, 49 joints
 | Scene extras (the asset sidecar) | Imported onto the scene, but dropped by `export_extras=False`. | `export_extras=True`: identical after the round trip. |
 | Vertex colours | Imported as 8-bit colours stored per face corner, off by up to 0.002. | Replace them with float colours stored per vertex, read straight from the source GLB's colour data: exact. |
 | Stray actions | `ACTIONS` mode exports every compatible action, including scratch copies that aren't on any NLA track. The exporter's action filter isn't available headless. | Export from a temporary copy that keeps only the NLA-track actions, each renamed to its track name. |
-| Mesh order and splits | The importer keeps vertex order exactly (with merging off). The exporter splits 14 vertices: the Rust mesh has 8 edges shared by four triangles each, and Blender treats them as sharp. | No fix needed. Positions are identical, and the duplicates fall only on those edges. Normals differ by at most 0.0006. |
+| Mesh order and splits | The importer keeps vertex order exactly (with merging off). The exporter splits 14 vertices: the Rust mesh has 8 edges shared by four triangles each, and Blender treats them as sharp. | Positions are identical, and the duplicates fall only on those edges. Normals differ by at most 0.0006. The real fix is in Rust's mesher (step 4). Until it lands, the test allows splits on those edges only. |
 | Joint order and the armature node | Blender writes the joints in depth-first order and adds the armature object (identity transform) as the parent of `root`. | No fix needed. Compare joints by name, and check that the added node is identity. Inverse bind matrices matched to 2.4e-7. |
 | Socket bones | Imported as deform bones, so `export_def_bones=True` keeps them. | None needed. |
 
@@ -115,6 +115,17 @@ The Blender export is one dense mesh, with no detail levels, baked textures or r
 - **Inputs it relies on:** a dense skinned mesh with vertex colours, Rust-style joint names, and clip extras for the loop gate. The step 2 export provides all three.
 - **Rebuilding the pipeline in Blender is ruled out:** decimating and baking in Blender would duplicate Rust's pipeline, and the results would drift from it.
 - **Exit:** run the command on the step 2 edited beagle. The result passes Rust's five hard gates, keeps the edit, and has the same clips, extras and sockets. Running the command on an unedited dense export reproduces the native Rust game GLB, within the simplifier's determinism.
+
+### 4. Manifold clay surface (a Rust feature)
+
+**Problem.** Rust meshes clay with naive surface nets, which put one vertex in each cell the surface crosses. Where two thin sheets of the surface pass through the same cell (between close toes, at an ear root or a tail tip), they share that vertex, and the edges around it end up with four triangles instead of two. The full-resolution beagle has 8 such edges, and the `--voxel 0.03` build has 25. Blender treats those edges as sharp and splits their vertices on export. Other manifold-only tools (booleans, remeshers, some engines' collision builders) reject or repair such meshes.
+
+**Fix: one vertex per surface piece in each cell.** In each cell, group the cell's sign-change edges into separate surface pieces, as marching cubes does with its case table. Emit one vertex for each piece instead of one per cell, and connect each quad to the vertex of the piece its edge belongs to. Each sheet then gets its own vertex, every edge has exactly two triangles, and the surface stays closed. Most cells still produce one vertex, so the vertex count and the cost barely change. The Taubin smoothing and shorter-diagonal triangulation stay as they are.
+
+- **Rust work, justified on its own.** This improves mesh quality for every Rust output (dense builds, the LOD simplifier's input, the bake), not only for Blender. Propose it in the Rust repository as an ordinary mesh fix. Builds become byte-identical again after the change, but their hashes change once, so refresh the parity fixtures in the same change.
+- **What doesn't work: splitting the edges after meshing.** The spike split the 8 edges in Blender. The next round trip then kept the vertex count exactly (77,774 both times), but splitting left 32 boundary edges: the surface was no longer closed. Do not do this in main's handoff script.
+- **Main's side.** Once a Rust build includes the fix, tighten the step 2 test: an exact vertex count after the round trip, no split allowance, and a check that the source has no edges with more than two triangles and no boundary edges.
+- **Exit:** the dense and game builds of every Rust example have zero edges with more than two triangles and zero boundary edges. Rust's five hard gates still pass. The step 2 round trip on the beagle keeps the exact vertex count.
 
 ### Optional: web viewer for inspection
 

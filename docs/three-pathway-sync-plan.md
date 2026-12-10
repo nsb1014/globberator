@@ -29,6 +29,13 @@ A default creature brief should go to Rust without extra human steps. Internal a
 
 ## Implementation order and exit checks
 
+### 0. Shorten the agent guide and clarify the review loop
+
+- **Route by task in `AGENTS.md`.** Start with three entries: build from a brief, edit an existing asset, or verify a delivery. For each, give the first command or guide, the expected output, and when to stop. Use the backend and source already present for edits. For a new build, tell agents when to reuse, adapt, or make a build-local part. Keep command variants, detailed checkpoints, and deformation examples in the linked reference docs rather than loading every rule for every task. Document only routes that are available; add new routes to the guide as they ship.
+- **Use one candidate review convention, not one candidate store.** Make a bounded change, inspect it against the last accepted revision, then accept or reject it with a short note. Example: “Candidate 03 vs 02; moved the ear root up; side view and gallop at 0.42 s show a cleaner join; accept 03.” On rejection, continue from the last accepted revision. Reuse Rust’s run IDs and Blender’s existing review/saved revisions. Use equivalent revision references for Three.js without requiring an identical command interface. No human checkpoint between candidates by default.
+- **Separate delivery blockers from review findings.** A GLB that fails a clean reimport or lacks a required clip cannot ship as complete. Stretch or compression measurements point the agent to a joint and frame; inspect the pose and playback before deciding whether the result needs a fix. A visible fold or detached part can still fail the brief even when automated checks pass. Record what was verified and what remains unresolved instead of handing over a green report alone.
+- **Exit:** Compare the current and shortened instructions on held-out, reference-led work using the same lower-cost model, brief and tool access. Check that it picks the correct route, adapts or makes a part when stock cannot fit, and submits the requested result without human fitting or nudges. Include a small edit and a verify-only case to confirm neither triggers a full rebuild. Record time to first valid result, unnecessary steps, and the quality of the final evidence. The first follow-up is docs-only; no new runner or gate is required.
+
 ### 1. Main front door + Rust + MP4 review
 
 - Add a backend-neutral launcher in main which works with neither Blender nor `bpy` installed on the Rust route. Resolve an explicit local binary or pinned release, record its version, and fail clearly if missing or incompatible. No automatic network installs or silent fallback in the initial slice.

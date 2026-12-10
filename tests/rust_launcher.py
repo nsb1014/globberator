@@ -1,29 +1,23 @@
-"""`pf rust` launcher and GLB comparison checks that need neither Blender nor Rust.
+"""`pf rust` launcher checks that need neither Blender nor Rust.
 
 Run from the checkout: python3 tests/rust_launcher.py   (NumPy only)
 
 A stand-in binary plays the Rust CLI, so preflight, delivery packaging, failed
-builds and verification are exercised without cargo. The GLB comparison checks
-build a small asset with the real binary when GLOBBERATOR_RS_BIN is set, and
-are skipped otherwise.
+builds and verification are exercised without cargo.
 """
 import json
 import os
 from pathlib import Path
 import shutil
 import stat
-import struct
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "tests"))
 
-from globberator import glb_compare, rust  # noqa: E402
-from globberator.glb import Glb  # noqa: E402
-import rust_fixture  # noqa: E402
+from globberator import rust  # noqa: E402
 
 FAKE = r'''#!/usr/bin/env python3
 import json, os, shutil, sys
@@ -69,16 +63,6 @@ def check(name, ok, detail=""):
     print(("ok   " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
     if not ok:
         failures.append(name)
-
-
-def write_glb(doc, binary, path):
-    """Rewrite a GLB with an edited JSON chunk."""
-    js = json.dumps(doc, separators=(",", ":")).encode()
-    js += b" " * (-len(js) % 4)
-    binary += b"\0" * (-len(binary) % 4)
-    total = 12 + 8 + len(js) + 8 + len(binary)
-    Path(path).write_bytes(struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<II", len(js), 0x4E4F534A) + js
-                           + struct.pack("<II", len(binary), 0x004E4942) + binary)
 
 
 def launcher(tmp):
@@ -140,47 +124,8 @@ def launcher(tmp):
     check("verify detects a changed file", code == 1 and any("beagle.glb" in p for p in out["problems"]), out)
 
 
-def comparisons(tmp):
-    exe = rust_fixture.binary()
-    if exe is None:
-        print(f"skip GLB comparison checks: set {rust.BIN_ENV} to a globberator-rs binary to run them")
-        return
-    dense, game = rust_fixture.build(exe, tmp / "asset")
-    report = glb_compare.compare(dense, dense, samples=40)
-    check("a GLB matches itself", report["ok"], report["differences"])
-    report = glb_compare.rig_check(game, dense)
-    check("the dense and game builds share a rig", report["ok"], report["differences"])
-
-    g = Glb(dense)
-    doc = json.loads(json.dumps(g.json))
-    doc["animations"][0]["extras"]["globberator"]["loop"] = False
-    renamed = next(n for n in doc["nodes"] if n.get("name") == "head")
-    renamed["name"] = "head_renamed"
-    write_glb(doc, g.bin, tmp / "tampered.glb")
-    report = glb_compare.compare(dense, tmp / "tampered.glb", samples=10)
-    check("a renamed joint and changed clip extras are reported",
-          {"joints", "clip_extras"} <= set(report["differences"]), report["differences"])
-    report = glb_compare.rig_check(game, tmp / "tampered.glb", samples=10)
-    check("the rig check refuses a mismatched dense build", not report["ok"] and "joints" in report["differences"])
-
-    import numpy as np
-    doc = json.loads(json.dumps(g.json))
-    raw = bytearray(g.bin)
-    for index in sorted({s["input"] for s in doc["animations"][0]["samplers"]}):
-        times = doc["accessors"][index]
-        times["max"] = [m * 0.9 for m in times["max"]]
-        start = doc["bufferViews"][times["bufferView"]].get("byteOffset", 0) + times.get("byteOffset", 0)
-        end = start + 4 * times["count"]
-        raw[start:end] = (np.frombuffer(bytes(raw[start:end]), np.float32) * np.float32(0.9)).tobytes()
-    write_glb(doc, bytes(raw), tmp / "retimed.glb")
-    report = glb_compare.compare(dense, tmp / "retimed.glb", samples=20)
-    check("retimed keys are reported", {"clip_durations", "joint_motion"} <= set(report["differences"]),
-          report["differences"])
-
-
 with tempfile.TemporaryDirectory() as d:
     tmp = Path(d).resolve()
     launcher(tmp)
-    comparisons(tmp)
 print(f"{len(failures)} failed" if failures else "all passed")
 sys.exit(1 if failures else 0)

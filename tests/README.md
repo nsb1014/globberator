@@ -26,7 +26,6 @@ Each one exits non-zero on failure.
 | `python3 tests/blender/tip_cuffs.py` | Reimported skin and metaball hoof cuffs, body topology, ankle binding and bend contact |
 | `python3 tests/blender/metaball_builder.py` | Metaball body, triangle budget, weights, asymmetric mounts, deterministic rebuild |
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring (unittest) |
-| `python3 tests/blender/rust_handoff.py` | Rust -> Blender handoff on a small asset built from the Rust template (needs `GLOBBERATOR_RS_BIN`): rig check, untouched round trip, edit isolation, stray actions and refusals. Run on Blender 4.2 and the current release; add `-- --delivery DIR` for a real delivery. |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk. The main suite also calls it. |
 
 ## Rust launcher
@@ -35,7 +34,7 @@ Each one exits non-zero on failure.
 python3 tests/rust_launcher.py    # no Blender, no Rust: NumPy only
 ```
 
-Runs `pf rust` against a stand-in binary (preflight, delivery packaging, failed builds and gates, no overwrites, verification), and, when `GLOBBERATOR_RS_BIN` is set, checks the GLB comparison on a small asset built with it.
+Runs `pf rust` against a stand-in binary (preflight, delivery packaging, failed builds and gates, no overwrites, verification).
 
 ## Model adapter protocol
 

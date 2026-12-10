@@ -84,4 +84,4 @@ Actions that aren't on a clip track are left out of the GLB.
 
 ## Tests
 
-`python3 tests/rust_launcher.py` checks the launcher, delivery packaging and the GLB comparison without Blender or Rust. `python3 tests/blender/rust_handoff.py` runs the handoff, edit isolation and refusals on the committed fixture in `tests/fixtures/rust/`. Run it on Blender 4.2 and on the current release. Add `-- --delivery DELIVERY` to also hand off a real delivery.
+`python3 tests/rust_launcher.py` checks the launcher and delivery packaging without Blender or Rust; with `GLOBBERATOR_RS_BIN` set it also checks the GLB comparison. `python3 tests/blender/rust_handoff.py` builds a small asset from the Rust quadruped template with that binary, then runs the handoff, edit isolation and refusals. Run it on Blender 4.2 and on the current release. Add `-- --delivery DELIVERY` to also hand off a real delivery.

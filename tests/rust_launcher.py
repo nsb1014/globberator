@@ -3,8 +3,9 @@
 Run from the checkout: python3 tests/rust_launcher.py   (NumPy only)
 
 A stand-in binary plays the Rust CLI, so preflight, delivery packaging, failed
-builds and verification are exercised without cargo. The comparison checks use
-the committed fixture in tests/fixtures/rust/.
+builds and verification are exercised without cargo. The GLB comparison checks
+build a small asset with the real binary when GLOBBERATOR_RS_BIN is set, and
+are skipped otherwise.
 """
 import json
 import os
@@ -17,11 +18,12 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "tests/fixtures/rust"
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 
 from globberator import glb_compare, rust  # noqa: E402
 from globberator.glb import Glb  # noqa: E402
+import rust_fixture  # noqa: E402
 
 FAKE = r'''#!/usr/bin/env python3
 import json, os, shutil, sys
@@ -87,7 +89,10 @@ def launcher(tmp):
     (run / "candidates/000").mkdir(parents=True)
     (run / "run.json").write_text(json.dumps({"format": "globberator.run", "accepted": "000"}))
     (run / "candidates/000/recipe.json").write_text(json.dumps({"name": "beagle"}))
-    env = dict(os.environ, FAKE_GLB=str(FIXTURE / "beagle_game.glb"), FFMPEG=shutil.which("ffmpeg") or sys.executable)
+    stand_in_glb = tmp / "stand-in.glb"
+    stand_in_glb.write_bytes(b"glTF stand-in")
+    env = dict(os.environ, FAKE_GLB=str(stand_in_glb), FFMPEG=shutil.which("ffmpeg") or sys.executable)
+    env.pop(rust.BIN_ENV, None)
     pf = [sys.executable, str(ROOT / "pf.py"), "rust"]
 
     def call(*args, **extra):
@@ -136,17 +141,21 @@ def launcher(tmp):
 
 
 def comparisons(tmp):
-    dense, game = FIXTURE / "beagle_dense.glb", FIXTURE / "beagle_game.glb"
+    exe = rust_fixture.binary()
+    if exe is None:
+        print(f"skip GLB comparison checks: set {rust.BIN_ENV} to a globberator-rs binary to run them")
+        return
+    dense, game = rust_fixture.build(exe, tmp / "asset")
     report = glb_compare.compare(dense, dense, samples=40)
     check("a GLB matches itself", report["ok"], report["differences"])
     report = glb_compare.rig_check(game, dense)
-    check("the fixture's dense and game builds share a rig", report["ok"], report["differences"])
+    check("the dense and game builds share a rig", report["ok"], report["differences"])
 
     g = Glb(dense)
     doc = json.loads(json.dumps(g.json))
     doc["animations"][0]["extras"]["globberator"]["loop"] = False
-    renamed = next(n for n in doc["nodes"] if n.get("name") == "ear_L")
-    renamed["name"] = "ear_left"
+    renamed = next(n for n in doc["nodes"] if n.get("name") == "head")
+    renamed["name"] = "head_renamed"
     write_glb(doc, g.bin, tmp / "tampered.glb")
     report = glb_compare.compare(dense, tmp / "tampered.glb", samples=10)
     check("a renamed joint and changed clip extras are reported",

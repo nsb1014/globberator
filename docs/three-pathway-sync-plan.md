@@ -8,8 +8,8 @@ Make this repository the front door for three supported authoring paths. Share t
 
 | Path | Use it for | Editable source of truth | Deliverable |
 | --- | --- | --- | --- |
-| Rust | Default agent-led build for standalone rigged creatures and reusable modeled parts | Rust recipe, inputs and run state | Standard GLB, asset sidecar and review evidence |
-| Three.js | First-class native authoring for procedural scenery, effects, props or browser-native assets; also the shared GLB review surface | Scene/module source and pinned dependencies | Runnable browser asset or scene; GLB only where the deliverable exports cleanly |
+| Rust | Default agent-led build for standalone rigged creatures and reusable modeled parts | Rust recipe, inputs and run state | Standard GLB, short MP4 from that export, asset sidecar and review evidence |
+| Three.js | First-class native authoring for procedural scenery, effects, props or browser-native assets; optional GLB inspection is separate | Scene/module source and pinned dependencies | Runnable browser asset or scene; GLB only where the deliverable exports cleanly |
 | Blender | Existing native Blender builds and optional human/AI finishing after a Rust build | Original Blender recipe for a native build; editable `.blend` once a handoff becomes the working scene | Editable `.blend` plus re-exported GLB when requested |
 
 A default creature brief should go to Rust without extra human steps. Internal agent iterations are fine; the person should not have to fit parts or pick every candidate. Route to native Three.js for runtime behavior that should stay procedural. Route to Blender when the requested work is on an existing Blender asset or the person explicitly wants an editable finishing pass. Pin the choice at project start, allow an explicit override, and report unsupported requirements instead of silently switching builders.
@@ -24,17 +24,17 @@ A default creature brief should go to Rust without extra human steps. Internal a
 
 1. **Brief.** Define a small versioned JSON envelope for the asset type, references and measurable style targets, required actions, and requested outputs. Record the requested backend override if present. Actions have a stable name, loop/one-shot intent and, where relevant, root-travel/contact intent. Treat required actions as acceptance criteria, not instructions to use particular stock parts. An adapter may translate the brief but owns its own recipe. Existing recipes keep working as-is.
 2. **Delivery manifest.** Record the resolved pathway and version, input hashes, the source revision, output paths and hashes, and evidence paths. Use project-relative paths for portability. GLB deliveries record units/orientation, clips, loop intent, sockets or target names where present, and which vertex/rig checks actually ran. Mark required actions as supported, produced, verified or missing as separate facts. For a native JS scene, record the entry point, pinned runtime and scene-specific checks; don't pretend it has GLB clips.
-3. **Review.** Compare the exact committed candidate artifacts, not a viewer-only rebuild. Lock scale, camera, background and lighting for A/B renders. Use the same selected clip and normalized time when scrubbing; display loop versus one-shot intentionally. Keep existing native reports and normalize only common fields. Fail clear contract violations such as missing required clips. Treat stretch, pinch and contacts as evidence to inspect in the relevant motions; passing structural checks does not establish likeness.
+3. **Review.** Agents use contact sheets, clip strips and checks during iteration. The default human handoff for an animated GLB is the GLB and a short MP4 rendered from that exact export, with no viewer launch or extra approval step. Compare the exact candidate artifacts, not a viewer-only rebuild. Lock scale, camera, background and lighting for A/B renders. Keep existing native reports and normalize only common fields. Fail clear contract violations such as missing required clips. Treat stretch, pinch and contacts as evidence to inspect in the relevant motions; passing structural checks does not establish likeness.
 4. **Workspace.** Reuse `work/` for briefs and editable source, `scratch/` for candidates, and `saved/` for named immutable handoffs. Record the chosen backend and pin in project metadata. Link the backend-owned candidate IDs and reports rather than copying the entire run tree. Generated builds, imported binaries and benchmarks stay outside the framework checkout by default.
 
 ## Implementation order and exit checks
 
-### 1. Main front door + Rust + shared Three.js reviewer
+### 1. Main front door + Rust + MP4 review
 
 - Add a backend-neutral launcher in main which works with neither Blender nor `bpy` installed on the Rust route. Resolve an explicit local binary or pinned release, record its version, and fail clearly if missing or incompatible. No automatic network installs or silent fallback in the initial slice.
 - Map to Rust's documented JSON CLI/run commands. Capture the accepted GLB, sidecars and review assets in the workspace manifest. Leave existing `pf` commands, install flow, recipes and examples untouched.
-- Open the exact GLB in a pinned Three.js viewer. Support fixed-view compare, clip selection, frame/pose scrub and explicit looping controls. Keep viewer separate from exporters and do not rewrite inputs. Also load a Blender-built GLB through the same viewer.
-- **Exit:** At pinned versions, agent completes one representative asset through the launcher, can reject and roll back a candidate, opens the accepted GLB offline and sees animated playback. Compare hash, material, clip duration, bind/rest pose and representative sampled poses with the exported file. Cover missing binaries and failed builds without overwriting an accepted asset. Confirm main's existing Blender tests continue to pass.
+- Reuse Rust’s headless review pipeline. Render a short MP4 that shows the required motion from the accepted GLB itself, and record the source GLB hash with the video. Return the GLB and MP4 without launching a browser or requiring a web build, Node viewer install, or human review checkpoint. Keep contact sheets and detailed reports available alongside them.
+- **Exit:** At pinned versions, agent completes one representative asset through the launcher, can reject and roll back a candidate, delivers an accepted GLB and matching MP4 with the web viewer unavailable. Check the GLB reimports offline, the requested clips move, and the video shows representative motion from the same GLB. Cover missing binaries and failed builds without overwriting an accepted asset. Confirm main's existing Blender tests continue to pass.
 
 ### 2. Native Three.js as an authoring path
 
@@ -45,7 +45,7 @@ A default creature brief should go to Rust without extra human steps. Internal a
 
 - Start by importing the accepted Rust GLB into a clean Blender scene with a thin setup script, not by writing a new exporter or rerunning geometry generation in Blender. Start with one skin/armature and the selected review LOD. Preserve names, weights, rest pose, materials, hierarchy and baked actions. Preserve sockets/metadata explicitly if the importer doesn't round-trip them. Organize a neutral opening pose, named editable actions and the selected clips for export. Generated control rigs, constraints and original sculpt history are not promised by GLB; add native controls only when the test identifies a need.
 - Save an editable copy separately. After handoff, that scene is authoritative for Blender edits. Human and agent make bounded edits on copies/revisions of the same scene, preview before/after, and keep unrelated actions/meshes intact. Before re-export, verify `pf ship` handles the actual scene; extend only gaps shown by the spike (for example, intentionally rigid attached meshes). Keep the accepted Rust recipe and GLB as a reproducible baseline. No Blender → Rust edit sync.
-- **Exit:** Import a Rust beagle, edit targeted shoulder weights or a named ear action in Blender, export and reimport the GLB, and compare unedited clips, joint identities, clip durations, materials and sampled transforms against the baseline. Confirm the edited region changes as intended, the source GLB hash is unchanged, and the new GLB plays in the same viewer.
+- **Exit:** Import a Rust beagle, edit targeted shoulder weights or a named ear action in Blender, export and reimport the GLB, and compare unedited clips, joint identities, clip durations, materials and sampled transforms against the baseline. Confirm the edited region changes as intended, the source GLB hash is unchanged, and the new GLB plays after a clean reimport. Render a fresh MP4 from the new export when delivering animated work.
 
 ### 4. Bring your own GLB; defer provider adapters
 
@@ -53,6 +53,11 @@ A default creature brief should go to Rust without extra human steps. Internal a
 - Support **place as a static prop** and **rigid mount to a named socket/bone** first. A mount should follow one transform during playback without becoming part of the host's deforming skin. Keep mounts separate from the clay merge. Preserve already rigged imports as authored unless explicitly editing the rig. Auto-retopology, auto-rigging, skin transfer and retargeting are separate projects, not a result of loading a file.
 - **Exit:** Load one generated prop in the browser and mount the same source on a Rust rig. Check transform/scale, material preservation, socket following in motion, and export/reimport. Invalid files and nonexistent sockets fail clearly; the previous accepted asset still opens. Support a clean handoff without a provider account or network dependency.
 - Consider an optional provider adapter only after repeated use shows that generation from inside a single brief is the bottleneck. A provider would emit the same import artifact and provenance using explicit cost/permission controls; it would not become a fourth build path.
+
+### Optional follow-up: web detail review
+
+- Add an opt-in Three.js command or link that opens the exact saved GLB when a person or agent needs to orbit a join, stop on a difficult pose, or compare candidates interactively. Support fixed-view A/B comparison, clip selection, normalized-time scrub and explicit loop/one-shot controls. Never rewrite inputs.
+- **Exit:** Open Rust and Blender exports offline, compare two revisions at the same clip time, and inspect an attachment from more than one angle. Verify that disabling or omitting the viewer leaves the default Rust build and MP4 handoff unchanged. This is not a blocker for any numbered milestone or for native Three.js authoring.
 
 ## Evidence required before broadening scope
 

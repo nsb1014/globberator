@@ -16,6 +16,8 @@ A default creature brief should go to Rust without extra human steps. Internal a
 
 ### Starting point
 
+The maintainer has already tested the Blender, Three.js and Rust workflows extensively. Rust was built with issues found in both earlier repositories in mind. Treat that work as the baseline: Rust is the default for standalone agent-led creature builds, not a candidate that has to win another comparison. Recommend a capable model such as Astra or Fable for agent-led asset creation and iteration; don't design the primary workflow around a cheaper model.
+
 - The current [Blender workflow](../AGENTS.md) already builds and exports native scenes. [Local workspaces](workspace.md) separate inputs, scratch builds and saved snapshots. [The GLB toolkit](glb-toolkit.md) already provides `pf look`, `pf audit` and `pf ship`; the latter has a one-armature/named-NLA-track contract to verify before reusing it for Rust imports.
 - [Globberator-rs](https://github.com/nsb1014/globberator-rs) already has CLI/MCP entry points, a numbered candidate loop, GLB output, and review reports. Wrap those interfaces; do not create a second Rust runner or candidate store in main.
 - [Globberator-3js](https://github.com/nsb1014/globberator-3js) is frozen as the Rust port's reference. Reuse selected viewer or authoring pieces at a pinned revision where useful. Do not reactivate its full creature generator or dual-maintain Rust/JS geometry and motion parity.
@@ -34,14 +36,14 @@ A default creature brief should go to Rust without extra human steps. Internal a
 - **Route by task in `AGENTS.md`.** Start with three entries: build from a brief, edit an existing asset, or verify a delivery. For each, give the first command or guide, the expected output, and when to stop. Use the backend and source already present for edits. For a new build, tell agents when to reuse, adapt, or make a build-local part. Keep command variants, detailed checkpoints, and deformation examples in the linked reference docs rather than loading every rule for every task. Document only routes that are available; add new routes to the guide as they ship.
 - **Use one candidate review convention, not one candidate store.** Make a bounded change, inspect it against the last accepted revision, then accept or reject it with a short note. Example: “Candidate 03 vs 02; moved the ear root up; side view and gallop at 0.42 s show a cleaner join; accept 03.” On rejection, continue from the last accepted revision. Reuse Rust’s run IDs and Blender’s existing review/saved revisions. Use equivalent revision references for Three.js without requiring an identical command interface. No human checkpoint between candidates by default.
 - **Separate delivery blockers from review findings.** A GLB that fails a clean reimport or lacks a required clip cannot ship as complete. Stretch or compression measurements point the agent to a joint and frame; inspect the pose and playback before deciding whether the result needs a fix. A visible fold or detached part can still fail the brief even when automated checks pass. Record what was verified and what remains unresolved instead of handing over a green report alone.
-- **Exit:** Compare the current and shortened instructions on held-out, reference-led work using the same lower-cost model, brief and tool access. Check that it picks the correct route, adapts or makes a part when stock cannot fit, and submits the requested result without human fitting or nudges. Include a small edit and a verify-only case to confirm neither triggers a full rebuild. Record time to first valid result, unnecessary steps, and the quality of the final evidence. The first follow-up is docs-only; no new runner or gate is required.
+- **Done when:** The short guide names the starting point and stopping condition for all three tasks, links to the detailed references, recommends Astra or Fable for substantial builds, and includes one candidate-note example. This is a docs-only follow-up; no model or backend benchmark is required.
 
 ### 1. Main front door + Rust + MP4 review
 
 - Add a backend-neutral launcher in main which works with neither Blender nor `bpy` installed on the Rust route. Resolve an explicit local binary or pinned release, record its version, and fail clearly if missing or incompatible. No automatic network installs or silent fallback in the initial slice.
 - Map to Rust's documented JSON CLI/run commands. Capture the accepted GLB, sidecars and review assets in the workspace manifest. Leave existing `pf` commands, install flow, recipes and examples untouched.
 - Reuse Rust’s headless review pipeline. Render a short MP4 that shows the required motion from the accepted GLB itself, and record the source GLB hash with the video. Return the GLB and MP4 without launching a browser or requiring a web build, Node viewer install, or human review checkpoint. Keep contact sheets and detailed reports available alongside them.
-- **Exit:** At pinned versions, agent completes one representative asset through the launcher, can reject and roll back a candidate, delivers an accepted GLB and matching MP4 with the web viewer unavailable. Check the GLB reimports offline, the requested clips move, and the video shows representative motion from the same GLB. Cover missing binaries and failed builds without overwriting an accepted asset. Confirm main's existing Blender tests continue to pass.
+- **Exit:** At pinned versions, exercise the new launcher on an existing recipe. Verify it can reject and roll back a candidate and deliver an accepted GLB and matching MP4 with the web viewer unavailable. Check the GLB reimports offline, the requested clips move, and the video shows representative motion from the same GLB. Cover missing binaries and failed builds without overwriting an accepted asset. Confirm main's existing Blender tests continue to pass.
 
 ### 2. Native Three.js as an authoring path
 
@@ -66,15 +68,8 @@ A default creature brief should go to Rust without extra human steps. Internal a
 - Add an opt-in Three.js command or link that opens the exact saved GLB when a person or agent needs to orbit a join, stop on a difficult pose, or compare candidates interactively. Support fixed-view A/B comparison, clip selection, normalized-time scrub and explicit loop/one-shot controls. Never rewrite inputs.
 - **Exit:** Open Rust and Blender exports offline, compare two revisions at the same clip time, and inspect an attachment from more than one angle. Verify that disabling or omitting the viewer leaves the default Rust build and MP4 handoff unchanged. This is not a blocker for any numbered milestone or for native Three.js authoring.
 
-## Evidence required before broadening scope
+## Use the existing evaluation
 
-| Check | What it tells us |
-| --- | --- |
-| Existing beagle, moth and manta outputs via their own recipes; compare compatible exported poses and clips | Catches presentation, import and animation regressions without claiming recipe parity |
-| One new reference-led creature brief, requesting characteristic locomotion and a distinct secondary action | Tests the actual goal: one human submission to a rigged GLB with no human fitting; log missing actions, visual failures, number of candidate iterations, elapsed time and any intervention |
-| Native JS environment and external prop | Tests that a runtime-native path can ship something useful without baking the whole scene to GLB |
-| Blender handoff with one specific human/agent edit | Tests editability and preservation rather than just whether an import succeeds |
-
-Use held camera/pose comparisons and neutral asset-specific review criteria. Keep benchmark assets out of the repo apart from tiny reusable fixtures; use existing showcase sources unchanged. A green validation report is insufficient if the result does not match the brief or deform believably. If the new brief still requires manual repairs, record where and why before expanding the architecture.
+Do not repeat the three-backend comparison or run a new model benchmark for this plan. Reuse the existing results to guide implementation and the existing showcase assets unchanged for focused checks of new wiring. The checks attached to each implementation milestone verify only the new launcher, review or handoff behavior; they do not reevaluate the backends. The product goal remains one human brief to a rigged GLB without manual fitting on the default Rust path.
 
 **Out of scope for this plan:** merging the repositories, replacing the current Blender route, maintaining duplicate full creature builders, mandatory game-engine dependencies, live/bidirectional scene sync, or a Hunyuan integration in the first implementation.

@@ -6,14 +6,24 @@ Use the user's reference and intent to build a neutral-clay asset. When a [local
 
 ## Start with the input you have
 
+New standalone creatures are built with Rust by default. Use the Blender rows for work on existing Blender assets, or when the person asks for a Blender build. Pin the route at the start and report unsupported requirements instead of switching builders.
+
 | Task | Start here | Done when |
 | --- | --- | --- |
-| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. In a workspace, start with `pf project new ID`. For a standalone recipe, use `pf new --out RECIPE`. | The blockout reads from two views and the exported asset matches the brief. For animation, inspect deformation and play the expected clips after reimport. |
+| New creature (default) | `pf rust check`, then the build loop in the globberator-rs `AGENTS.md` (`globberator run init`, `candidate`, `accept`, `reject`). Finish with `pf rust finish RUN --out DELIVERY`. See the [Rust route](docs/rust.md). | The hard gates pass and the delivery holds the GLB, `review.mp4` and contact sheet. The person approves them once, with no checkpoints between candidates. |
+| Finish a Rust asset in Blender | Only when the person asks: `pf rust handoff DELIVERY --out HANDOFF` under Blender. Edit `HANDOFF/NAME.blend`, then `pf ship ... --exact` and `pf rust compare` against `HANDOFF/source/NAME.glb`. See [Finish in Blender](docs/rust.md#finish-in-blender). | The handoff's round trip is unchanged, `compare` lists only the intended differences, and a fresh MP4 shows the edit. |
+| New creature in Blender | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. In a workspace, start with `pf project new ID`. For a standalone recipe, use `pf new --out RECIPE`. | The blockout reads from two views and the exported asset matches the brief. For animation, inspect deformation and play the expected clips after reimport. |
 | Edit a fitted part | Find the instance UID. Use `pf part RECIPE --uid UID --out DIR` to inspect it in isolation if needed. Preserve the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
 | Add or revise motion | Run `pf animations list CREATURE.blend` on the completed rig and use its matching accepted review to bake the action. | The affected action plays after reimport with the intended movement, contacts and transition or loop. |
 | One-shot humanoid from a brief | Run `pf character BRIEF.json --out DIR`. See the [one-shot workflow](docs/ai-loop.md#one-shot-characters). Use it only for upright humanoids; build other creatures from `pf new`. | The preview and export satisfy the brief. Use the emitted recipe to resolve missing features or clips, and flag anything still pending. |
 
 For a standard animated creature GLB, list the expected clips before building. Include idle, characteristic locomotion at supported speeds, feeding where applicable, and actions suited to the brief and anatomy. A feeding sequence follows how food reaches the mouth, including transfer from a grasping appendage when needed. Static assets and single-action studies can have a narrower scope.
+
+## Iterate on candidates
+
+Make one bounded change, compare it with the last accepted revision in the same views and frames, then accept or reject it with a short note. For example: "Candidate 03 vs 02: moved the ear root up; side view and gallop at 0.42 s show a cleaner join; accept 03." After a rejection, continue from the last accepted revision. Rust runs keep these notes in `run.json`, and Blender builds keep them in review acceptance and named saves.
+
+Keep delivery blockers separate from review findings. A GLB that fails a clean reimport, or lacks a required clip, cannot ship. Stretch, pinch and contact numbers point to a joint and frame to inspect, not to a verdict. A visible fold or detached part fails the brief even when every check passes. Report what was verified and what is still unresolved, never a passing report on its own.
 
 Use the [stage checkpoint map](docs/asset-checkpoints.md) for the requested output and changed region. Before authoring each action, save the motion sources, supported expectations and unknowns with the build.
 

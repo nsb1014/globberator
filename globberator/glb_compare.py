@@ -1,0 +1,216 @@
+"""Compare two skinned, animated GLBs by content, without Blender.
+
+`compare` backs the Rust -> Blender handoff: the dense Rust build against the
+game build (same rig and clips), and the source against a Blender re-export
+(same mesh, weights, rig, clips and metadata). Every check names what it
+compared and the worst difference found, so a failure says where to look.
+"""
+import numpy as np
+
+from .glb import Glb, edge_counts
+
+# Tolerances for a re-export of the same asset. Exact checks have none.
+TOLERANCE = {
+    "position": 1e-6,       # metres
+    "inverse_bind": 1e-5,
+    "normal": 1e-3,
+    "color": 1e-4,
+    "weight": 1e-5,         # after dropping influences <= MIN_INFLUENCE, as the exporter does
+    "duration": 1e-6,       # seconds
+    "joint_motion": 1e-5,   # metres, world joint positions sampled through each clip
+}
+# Blender before 5.0 stores custom normals compressed per face corner. The beagle
+# fixture's worst corner after a round trip was 0.0036 (about 0.2 degrees).
+COMPRESSED_NORMAL = 5e-3
+SAMPLES = 240
+# Blender's glTF exporter (4.2 to 5.3) drops influences at or below this weight and
+# renormalises the rest. The source is pruned the same way before weights are compared.
+MIN_INFLUENCE = 1e-4
+
+
+def _load(g):
+    return g if isinstance(g, Glb) else Glb(g)
+
+
+def _tol(report, key):
+    return report.get("tolerance", {}).get(key, TOLERANCE[key])
+
+
+def _check(report, name, ok, **detail):
+    report["checks"][name] = dict(ok=bool(ok), **detail)
+    if not ok:
+        report["differences"].append(name)
+
+
+def compare_rig(a, b, report, samples=SAMPLES, prefix=""):
+    """Joints by name, parents, inverse binds, clip names, durations and sampled joint motion."""
+    names_a, parents_a, ibm_a = a.skin()
+    names_b, parents_b, ibm_b = b.skin()
+    _check(report, prefix + "joints", set(names_a) == set(names_b),
+           missing=sorted(set(names_a) - set(names_b)), extra=sorted(set(names_b) - set(names_a)))
+    shared = [n for n in names_a if n in ibm_b]
+    wrong_parent = [n for n in shared if parents_a[n] != parents_b[n]]
+    _check(report, prefix + "joint_parents", not wrong_parent, mismatched=wrong_parent)
+    worst = max((float(np.abs(ibm_a[n] - ibm_b[n]).max()) for n in shared), default=0.0)
+    _check(report, prefix + "inverse_bind", worst <= _tol(report, "inverse_bind"), max_difference=worst)
+
+    clips_a, clips_b = a.animations(), b.animations()
+    _check(report, prefix + "clips", set(clips_a) == set(clips_b),
+           missing=sorted(set(clips_a) - set(clips_b)), extra=sorted(set(clips_b) - set(clips_a)))
+    durations, motion = {}, {}
+    for clip in sorted(set(clips_a) & set(clips_b)):
+        da, db = a.duration(clips_a[clip]), b.duration(clips_b[clip])
+        durations[clip] = [round(da, 6), round(db, 6)]
+        worst = 0.0
+        for t in np.linspace(0.0, max(da, db), samples):
+            wa, wb = a.world_pose(clips_a[clip], t), b.world_pose(clips_b[clip], t)
+            worst = max(worst, max(float(np.abs(wa[n][:3, 3] - wb[n][:3, 3]).max()) for n in shared))
+        motion[clip] = worst
+    bad = [c for c, (da, db) in durations.items() if abs(da - db) > _tol(report, "duration")]
+    _check(report, prefix + "clip_durations", not bad, durations=durations, mismatched=bad)
+    bad = [c for c, e in motion.items() if e > _tol(report, "joint_motion")]
+    _check(report, prefix + "joint_motion", not bad, max_difference_m=motion, mismatched=bad)
+    # Nodes above the root joint (Blender adds the armature object) must not move the rig.
+    roots = [n for n in names_b if parents_b[n] is None]
+    rest = b.world_pose(None, 0.0)
+    worst = 0.0
+    for name in roots:
+        node = next(i for i in range(len(b.nodes)) if b.name(i) == name)
+        p = b.parent.get(node)
+        if p is not None:
+            worst = max(worst, float(np.abs(rest[b.name(p)] - np.eye(4)).max()))
+    _check(report, prefix + "root_ancestors_identity", worst <= 1e-6, max_difference=worst)
+    return shared
+
+
+def compare_mesh(a, b, report, allow_splits=True):
+    """The one skinned mesh of each file: vertices, triangles, normals, colours and weights."""
+    ma_list, mb_list = a.skinned_meshes(), b.skinned_meshes()
+    if len(ma_list) != 1 or len(mb_list) != 1:
+        _check(report, "single_skinned_mesh", False, source=len(ma_list), result=len(mb_list))
+        return
+    ma, mb = a.primitive(ma_list[0][1]), b.primitive(mb_list[0][1])
+    pa, pb = ma["POSITION"], mb["POSITION"]
+    _check(report, "triangles", len(ma["indices"]) == len(mb["indices"]),
+           source=len(ma["indices"]) // 3, result=len(mb["indices"]) // 3)
+
+    if len(pa) == len(pb) and np.abs(pa - pb).max() <= _tol(report, "position"):
+        source_of = np.arange(len(pb))      # same order: compare index for index
+        dist = np.abs(pa - pb).max(axis=1)
+    else:
+        if len(np.unique(pa.round(9), axis=0)) != len(pa):
+            _check(report, "vertex_match", False, reason="source has coincident vertices and the order changed")
+            return
+        dist, source_of = _match(pa, pb)
+    worst = float(dist.max()) if len(dist) else 0.0
+    covered = np.zeros(len(pa), bool)
+    covered[source_of] = True
+    _check(report, "positions", worst <= _tol(report, "position") and covered.all(),
+           max_difference=worst, unmatched_source_vertices=int((~covered).sum()))
+
+    edges, counts = edge_counts(ma["indices"])
+    nonmanifold = set(edges[counts > 2].ravel().tolist())
+    uses = np.bincount(source_of, minlength=len(pa))
+    split = set(np.nonzero(uses > 1)[0].tolist())
+    unexpected = sorted(split - nonmanifold) if allow_splits else sorted(split)
+    _check(report, "vertex_splits", not unexpected, source_vertices=len(pa), result_vertices=len(pb),
+           split=len(split), nonmanifold_source_edges=int((counts > 2).sum()), unexpected=unexpected[:20])
+
+    def canon(tri):
+        tri = tri.reshape(-1, 3)
+        k = np.argmin(tri, axis=1)
+        rolled = np.stack([np.roll(t, -s) for t, s in zip(tri, k)]) if len(tri) else tri
+        return set(map(tuple, rolled.tolist()))
+    _check(report, "triangle_set", canon(ma["indices"]) == canon(source_of[mb["indices"]]))
+
+    for key, tol in (("NORMAL", "normal"), ("COLOR_0", "color")):
+        if key not in ma:
+            continue
+        if key not in mb:
+            _check(report, key.lower(), False, reason="missing in result")
+            continue
+        width = min(ma[key].shape[1], mb[key].shape[1], 3)
+        diff = float(np.abs(ma[key][source_of, :width] - mb[key][:, :width]).max())
+        _check(report, key.lower(), diff <= _tol(report, tol), max_difference=diff)
+
+    names_a, _, _ = a.skin(ma_list[0][2])
+    names_b, _, _ = b.skin(mb_list[0][2])
+    column = {n: i for i, n in enumerate(names_a)}
+
+    def weights(m, names, rows):
+        out = np.zeros((len(m["POSITION"]), len(names_a)))
+        for layer in range(10):
+            j, w = m.get(f"JOINTS_{layer}"), m.get(f"WEIGHTS_{layer}")
+            if j is None:
+                break
+            for c in range(j.shape[1]):
+                cols = np.array([column.get(names[int(x)], -1) for x in j[:, c]])
+                ok = cols >= 0
+                np.add.at(out, (np.nonzero(ok)[0], cols[ok]), w[ok, c])
+        return out[rows]
+    if set(names_a) <= set(names_b):
+        wa = _prune(weights(ma, names_a, source_of))
+        wb = _prune(weights(mb, names_b, np.arange(len(pb))))
+        diff = np.abs(wa - wb).max(axis=1)
+        changed = int((diff > _tol(report, "weight")).sum())
+        _check(report, "weights", changed == 0, max_difference=float(diff.max()) if len(diff) else 0.0,
+               vertices_changed=changed)
+
+
+def _prune(w):
+    w[w <= MIN_INFLUENCE] = 0.0
+    return w / np.maximum(w.sum(axis=1, keepdims=True), 1e-12)
+
+
+def _match(source, result, cell=1e-5):
+    """Nearest source vertex for each result vertex, searching the neighbouring grid cells."""
+    keys = np.floor(source / cell).astype(np.int64)
+    table = {}
+    for i, k in enumerate(map(tuple, keys)):
+        table.setdefault(k, []).append(i)
+    offsets = [(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)]
+    dist = np.full(len(result), np.inf)
+    index = np.zeros(len(result), np.int64)
+    for j, (p, k) in enumerate(zip(result, map(tuple, np.floor(result / cell).astype(np.int64)))):
+        for dx, dy, dz in offsets:
+            for i in table.get((k[0] + dx, k[1] + dy, k[2] + dz), ()):
+                d = float(np.abs(source[i] - p).max())
+                if d < dist[j]:
+                    dist[j], index[j] = d, i
+    return dist, index
+
+
+def compare_extras(a, b, report):
+    sa, sb = a.scene_extras().get("globberator"), b.scene_extras().get("globberator")
+    _check(report, "scene_extras", sa == sb, present=[sa is not None, sb is not None])
+    clips_a, clips_b = a.animations(), b.animations()
+    bad = [c for c in clips_a if c in clips_b and
+           clips_a[c].get("extras", {}).get("globberator") != clips_b[c].get("extras", {}).get("globberator")]
+    _check(report, "clip_extras", not bad, mismatched=bad)
+
+
+def compare(source, result, allow_splits=True, samples=SAMPLES, tolerance=None):
+    """Full content comparison of a source GLB and a re-export. `differences` lists failed checks.
+
+    allow_splits permits extra result vertices only where the source has edges
+    shared by more than two triangles. `tolerance` overrides entries of TOLERANCE.
+    """
+    a, b = _load(source), _load(result)
+    report = {"source": a.path, "result": b.path, "checks": {}, "differences": [],
+              "allow_splits": allow_splits, "tolerance": dict(TOLERANCE, **(tolerance or {}))}
+    compare_rig(a, b, report, samples)
+    compare_mesh(a, b, report, allow_splits)
+    compare_extras(a, b, report)
+    report["ok"] = not report["differences"]
+    return report
+
+
+def rig_check(game, dense, samples=60):
+    """Dense build against the accepted game build: same joints, binds, clips and motion."""
+    a, b = _load(game), _load(dense)
+    report = {"game": a.path, "dense": b.path, "checks": {}, "differences": []}
+    compare_rig(a, b, report, samples)
+    if len(b.skinned_meshes()) != 1:
+        _check(report, "dense_single_mesh", False, meshes=len(b.skinned_meshes()))
+    report["ok"] = not report["differences"]
+    return report

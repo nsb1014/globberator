@@ -1,8 +1,10 @@
 # Globberator
 
-Globberator builds rigged, animated creatures in Blender from a reference and a library of sculpted parts. Export the result as a game asset or an editable Blender file.
+Globberator builds rigged, animated creatures from a reference and a library of sculpted parts. Export the result as a game asset or an editable Blender file.
 
-**Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig.
+**Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig. New standalone creatures are built with [globberator-rs](https://github.com/nsb1014/globberator-rs) through the [Rust route](docs/rust.md), which needs no Blender and delivers a GLB with a review MP4. An accepted Rust asset can then be opened as an editable Blender scene. Blender builds remain for existing Blender assets.
+
+Agent-led builds and revisions are long, visual tasks: use a frontier model, such as Astra or Fable.
 
 Build and reimport a complete [Beagle, moth or ray from source](examples/README.md). Each guide includes the expected clips and checks for the exported GLB.
 
@@ -58,7 +60,7 @@ Open the GLB from `out/asset/export` in a fresh scene to check the attachment an
 
 ## Documentation
 
-- [Recipes, parts and custom geometry](docs/recipes-and-parts.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md)
+- [Rust route and Blender handoff](docs/rust.md) · [Recipes, parts and custom geometry](docs/recipes-and-parts.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md)
 - [Image-to-creature AI loop](docs/ai-loop.md) · [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Library research](research/README.md)
 
 ## License

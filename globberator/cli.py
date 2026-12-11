@@ -868,7 +868,7 @@ def _build_commands(sub):
     s.add_argument("--formats", default="glb,blend", help="comma-separated: glb, blend")
     s.add_argument("--source", help="authoring script under a managed workspace's work/src/ to record in provenance")
     s.add_argument("--exact", action="store_true",
-                   help="write clip keys at their own times and custom properties as extras (Rust handoff scenes)")
+                   help="write clip keys at their own times and custom properties as extras (scenes from pf glb import)")
 
     s = sub.add_parser("audit", help="sample a saved rig or reimport an exact GLB")
     s.add_argument("artifact")
@@ -986,9 +986,9 @@ def build_parser():
     workspace.commands(sub)
     s = sub.add_parser("test", help="run the test suite (source checkout)")
     s.add_argument("--fast", action="store_true")
-    s = sub.add_parser("rust", add_help=False,
-                       help="open a globberator-rs dense GLB in Blender, compare GLBs (pf rust --help, docs/rust.md)")
-    s.add_argument("rust_args", nargs=argparse.REMAINDER)
+    s = sub.add_parser("glb", add_help=False,
+                       help="open a skinned GLB as an editable scene, compare GLBs (pf glb --help, docs/glb-import.md)")
+    s.add_argument("glb_args", nargs=argparse.REMAINDER)
     return ap
 
 
@@ -996,9 +996,9 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     a = build_parser().parse_args(argv)
     a.argv = argv
-    if a.cmd == "rust":
-        from . import rust
-        return rust.main(a.rust_args)
+    if a.cmd == "glb":
+        from . import glb_import
+        return glb_import.main(a.glb_args)
     if a.cmd in ("workspace", "project"):
         from . import workspace
         return workspace.run(a)

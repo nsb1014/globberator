@@ -1,7 +1,7 @@
 """Read binary glTF (GLB) files with NumPy, without Blender.
 
-Used by the Rust launcher and the Rust -> Blender handoff checks, which must run
-where `bpy` is not installed. Only what those checks need is supported: one
+Used by `pf glb compare` and the `pf glb import` checks, which must run where
+`bpy` is not installed. Only what those checks need is supported: one
 binary chunk, accessors, node hierarchy, skins and linear/step animation.
 """
 import json

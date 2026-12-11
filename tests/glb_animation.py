@@ -1,7 +1,7 @@
-"""Focused Rust-to-Blender animation regressions. No committed GLBs or Rust build.
+"""Focused GLB import and exact-export animation regressions. No committed GLBs.
 
-python3 tests/rust_animation.py
-blender -b --python-exit-code 1 -P tests/rust_animation.py
+python3 tests/glb_animation.py
+blender -b --python-exit-code 1 -P tests/glb_animation.py
 """
 import json
 import math
@@ -73,7 +73,7 @@ class AnimationRegressions(unittest.TestCase):
             from globberator.glb_compare import compare
             result = compare(self.source, other)
             return (0 if result["ok"] else 1), result
-        p = subprocess.run([sys.executable, str(ROOT / "pf.py"), "rust", "compare",
+        p = subprocess.run([sys.executable, str(ROOT / "pf.py"), "glb", "compare",
                             str(self.source), str(other)], capture_output=True, text=True, check=False)
         return p.returncode, json.loads(p.stdout)
 

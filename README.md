@@ -1,8 +1,8 @@
 # Globberator
 
-Globberator builds rigged, animated creatures from a reference and a library of sculpted parts. Export the result as a game asset or an editable Blender file.
+Globberator builds rigged, animated creatures in Blender from a reference and a library of sculpted parts. Export the result as a game asset or an editable Blender file.
 
-**Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig. New standalone creatures are built with [globberator-rs](https://github.com/nsb1014/globberator-rs), a separate repository that needs no Blender and delivers a GLB with a review MP4. A dense GLB from it can then be opened here as an editable Blender scene ([Rust route](docs/rust.md)). Blender builds remain for existing Blender assets.
+**Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig.
 
 Agent-led builds and revisions are long, visual tasks: use a frontier model, such as Astra or Fable.
 
@@ -54,13 +54,14 @@ Inspect the images in `out/asset/review` and check the eye placement from the fr
 ```sh
 python3 pf.py review out/asset/fitted.json --out out/asset/review --accept "YOUR INSPECTION NOTE"
 python3 pf.py build out/asset/fitted.json --review out/asset/review/review.json --out out/asset/export --formats glb,blend
+python3 pf.py animate out/asset/fitted.json --review out/asset/review/review.json --clip walk --out out/asset/walk.mp4
 ```
 
-Open the GLB from `out/asset/export` in a fresh scene to check the attachment and play the baked clips.
+Open the GLB from `out/asset/export` in a fresh scene to check the attachment and play the baked clips. `walk.mp4` is the review video of one clip; render one per expected clip.
 
 ## Documentation
 
-- [Rust route and Blender handoff](docs/rust.md) · [Recipes, parts and custom geometry](docs/recipes-and-parts.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md)
+- [GLB import](docs/glb-import.md) · [Recipes, parts and custom geometry](docs/recipes-and-parts.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md)
 - [Image-to-creature AI loop](docs/ai-loop.md) · [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Library research](research/README.md)
 
 ## License

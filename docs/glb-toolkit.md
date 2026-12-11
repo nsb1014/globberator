@@ -48,7 +48,7 @@ untracked active actions, and animated control bones. The editable `.blend`
 copy keeps the scene and opens at neutral, with the baked tracks and pose
 constraints muted. Output names must not overwrite the source scene.
 
-Add `--exact` for scenes imported from a GLB, such as a [Rust handoff](rust.md#finish-in-blender). Ship then writes each clip's keys at their own times instead of resampling them on whole frames. It also writes custom properties as glTF extras, so an action's properties become its clip's metadata. It needs one strip per clip track, with the action named after the track, and no drivers on the armature. Actions that aren't on a clip track are left out.
+Add `--exact` for scenes imported from a GLB, for example with [`pf glb import`](glb-import.md). Ship then writes each clip's keys at their own times instead of resampling them on whole frames. It also writes custom properties as glTF extras, so an action's properties become its clip's metadata. It needs one strip per clip track, with the action named after the track, and no drivers on the armature. Actions that aren't on a clip track are left out.
 
 In a [local workspace](workspace.md), keep your build script and editable
 inputs under `work/src/` and use

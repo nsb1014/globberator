@@ -1,8 +1,8 @@
 """Compare two skinned, animated GLBs by content, without Blender.
 
-`compare` backs the Rust -> Blender handoff: the dense Rust build against the
-game build (same rig and clips), and the source against a Blender re-export
-(same mesh, weights, rig, clips and metadata). Every check names what it
+`compare` backs `pf glb import`: an imported GLB against a Blender re-export
+(same mesh, weights, rig, clips and metadata), and `rig_check` the file against
+another GLB of the same rig (same joints, binds and clips). Every check names what it
 compared and the worst difference found, so a failure says where to look.
 """
 import numpy as np
@@ -212,12 +212,12 @@ def compare(source, result, allow_splits=True, samples=SAMPLES, tolerance=None):
     return report
 
 
-def rig_check(game, dense, samples=60):
-    """Dense build against the accepted game build: same joints, binds, clips and motion."""
-    a, b = _load(game), _load(dense)
-    report = {"game": a.path, "dense": b.path, "checks": {}, "differences": []}
+def rig_check(reference, source, samples=60):
+    """`source` against another GLB of the same rig: same joints, binds, clips and motion."""
+    a, b = _load(reference), _load(source)
+    report = {"reference": a.path, "source": b.path, "checks": {}, "differences": []}
     compare_rig(a, b, report, samples)
     if len(b.skinned_meshes()) != 1:
-        _check(report, "dense_single_mesh", False, meshes=len(b.skinned_meshes()))
+        _check(report, "single_skinned_mesh", False, meshes=len(b.skinned_meshes()))
     report["ok"] = not report["differences"]
     return report

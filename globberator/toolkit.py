@@ -617,8 +617,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
 
     exact=True writes each clip's keys at their own times instead of resampling
     on whole frames, and writes custom properties as glTF extras (an action's
-    become its clip's extras). Use it for scenes imported from a GLB, such as a
-    Rust handoff, whose clips are keyed between frames. Each clip track must hold
+    become its clip's extras). Use it for scenes imported from a GLB (for example
+    with `pf glb import`), whose clips may be keyed between frames. Each clip track must hold
     one unretimed strip whose action has the track's name. Drivers are refused
     because unsampled export does not evaluate them.
     """

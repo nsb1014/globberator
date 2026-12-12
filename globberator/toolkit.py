@@ -605,7 +605,7 @@ def look(out_dir, *, views=DEFAULT_VIEWS, clip_name=None, seconds=0.0, reference
 
 # ---------------------------------------------------------------- ship
 
-def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
+def ship(out_dir, name="creature", *, formats=("glb", "blend")):
     """Export the scene's armature and the meshes it deforms.
 
     Every stored clip (NLA track) exports as a named glTF animation; non-deform
@@ -614,13 +614,6 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     because the clips already hold the solved pose. Warnings flag meshes not bound to the armature,
     clips that key non-deforming bones (that motion is lost in the GLB),
     and actions that are not on an NLA track.
-
-    exact=True writes each clip's keys at their own times instead of resampling
-    on whole frames, and writes custom properties as glTF extras (an action's
-    become its clip's extras). Use it for scenes imported from a GLB (for example
-    with `pf glb import`), whose clips may be keyed between frames. Each clip track must hold
-    one unretimed strip whose action has the track's name. Drivers are refused
-    because unsampled export does not evaluate them.
     """
     formats = tuple(f.strip().lower() for f in formats)
     if not formats or any(f not in ("glb", "blend") for f in formats) or len(set(formats)) != len(formats):
@@ -653,8 +646,6 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
             warnings.append("track %s has no action and is left out of the GLB" % t.name)
     clips = [t.name for t in tracks]
     track_actions = {s.action for t in tracks for s in t.strips}
-    if exact:
-        _check_exact_clips(arm, tracks)
     from . import baker
     ancestors = {p.name for b in arm.data.bones if b.use_deform for p in b.parent_recursive}
     nondeform = {b.name for b in arm.data.bones if not b.use_deform and b.name not in ancestors}
@@ -689,7 +680,6 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     os.makedirs(out_dir, exist_ok=True)
     muted = _mute_constraints(arm)
     paths = []
-    action_filter = _exclude_actions(set(bpy.data.actions) - track_actions) if exact and "glb" in formats else None
     try:
         if ad:
             ad.action = None
@@ -709,10 +699,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                 status = bpy.ops.export_scene.gltf(
                     filepath=path, export_format="GLB", use_selection=True, export_yup=True,
                     export_apply=False, export_skins=True, export_def_bones=True,
-                    export_animations=bool(tracks),
-                    export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
-                    export_force_sampling=not exact,
-                    export_anim_slide_to_zero=True, export_materials="EXPORT", export_extras=exact)
+                    export_animations=bool(tracks), export_animation_mode="NLA_TRACKS",
+                    export_anim_slide_to_zero=True, export_materials="EXPORT", export_extras=False)
             else:
                 # The glTF exporter evaluates animation and can leave its last
                 # sampled pose behind. Explicitly reset before saving the copy.
@@ -724,8 +712,6 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                 raise RuntimeError("Blender did not write " + path)
             paths.append(path)
     finally:
-        if action_filter is not None:
-            _restore_action_filter(action_filter)
         for t, mute, solo in original_tracks:
             t.mute, t.is_solo = mute, solo
         if ad:
@@ -741,65 +727,6 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
         layer.objects.active = original_active
         layer.update()
     return {"paths": paths, "clips": clips, "warnings": warnings}
-
-
-def _check_exact_clips(arm, tracks):
-    problems = []
-    seen = {}
-    for t in tracks:
-        strips = [s for s in t.strips if s.action]
-        if len(strips) != 1:
-            problems.append("track %s holds %d strips with actions; exact export needs one" % (t.name, len(strips)))
-            continue
-        strip = strips[0]
-        action = strip.action
-        start, end = action.frame_range
-        if (not math.isclose(strip.scale, 1.0, abs_tol=1e-6)
-                or not math.isclose(strip.repeat, 1.0, abs_tol=1e-6)
-                or strip.use_reverse or strip.use_animated_time
-                or not math.isclose(strip.action_frame_start, start, abs_tol=1e-4)
-                or not math.isclose(strip.action_frame_end, end, abs_tol=1e-4)):
-            problems.append("track %s has a retimed or trimmed strip; exact export uses action keys, "
-                            "so bake the strip timing to a new action first" % t.name)
-        if action.name != t.name:
-            problems.append("track %s plays action %s; exact export names clips by action, so rename one to match"
-                            % (t.name, action.name))
-        if action in seen:
-            problems.append("tracks %s and %s share action %s" % (seen[action], t.name, action.name))
-        seen[action] = t.name
-    drivers = arm.animation_data.drivers if arm.animation_data else []
-    if len(drivers):
-        problems.append("the armature has %d drivers; exact export writes keys only, so bake the driven motion first"
-                        % len(drivers))
-    if problems:
-        raise ValueError("; ".join(problems))
-
-
-def _exclude_actions(actions):
-    """Hide actions from the glTF exporter's ACTIONS mode; returns state for _restore_action_filter."""
-    if not hasattr(bpy.types.Scene, "gltf_action_filter"):
-        from io_scene_gltf2 import GLTF2_filter_action
-        bpy.types.Scene.gltf_action_filter = bpy.props.CollectionProperty(type=GLTF2_filter_action)
-        bpy.types.Scene.gltf_action_filter_active = bpy.props.IntProperty()   # the add-on unregisters both
-    items = bpy.data.scenes[0].gltf_action_filter
-    before = [(item.action, item.keep) for item in items]
-    listed = {item.action: item for item in items}
-    for action in actions:
-        item = listed.get(action)
-        if item is None:
-            item = items.add()
-            item.action = action
-        item.keep = False
-    return before
-
-
-def _restore_action_filter(before):
-    items = bpy.data.scenes[0].gltf_action_filter
-    items.clear()
-    for action, keep in before:
-        if action is not None:
-            item = items.add()
-            item.action, item.keep = action, keep
 
 
 # ---------------------------------------------------------------- helpers

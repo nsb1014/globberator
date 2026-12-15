@@ -1,4 +1,4 @@
-"""Integration test. Build the local release binary first, then run python3 tests/local_handoff.py."""
+"""Integration test. Run python3 tests/local_handoff.py."""
 import json
 from pathlib import Path
 import subprocess
@@ -21,9 +21,12 @@ def main():
         recipe = ROOT / "rust/examples/moth/recipe.json"
         out = parent / "moth handoff"
         game = parent / "game"
-        pf("rust", "build", recipe, "--name", "moth", "--out", game, "--texture", "256")
+        summary = json.loads(pf("rust", "build", recipe, "--name", "moth", "--out", game, "--texture", "256"))
+        validator = summary["validation"]["validator"]
+        assert validator and validator == json.loads((game / "moth.report.json").read_text())["validation"]["validator"]
         args = ["rust", "handoff", recipe, "--out", out, "--check-rig", game / "moth.glb"]
-        pf(*args)
+        output = pf(*args)
+        assert validator in output, output
         assert (out / "recipe.json").read_bytes() == recipe.read_bytes()
         report = json.loads((out / "edit/import.json").read_text())
         assert report["ok"] and report["rig_check"]["ok"] and report["round_trip"]["ok"]

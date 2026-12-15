@@ -2,7 +2,6 @@
 import argparse
 import importlib.util
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,7 +10,17 @@ import sys
 from . import glb_import
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = ROOT / "rust" / "target" / "release" / ("globberator.exe" if os.name == "nt" else "globberator")
+
+
+def run_engine(argv, **options):
+    # Cargo chooses the executable for this source tree and target, checking
+    # freshness before launch. Keep stdout reserved for the engine protocol.
+    cargo = shutil.which("cargo")
+    if not cargo:
+        raise glb_import.Failure("Install Rust with Cargo to use pf rust")
+    return subprocess.run([cargo, "run", "--quiet", "--locked", "--release",
+                           "--manifest-path", ROOT / "rust/Cargo.toml", "--bin", "globberator",
+                           "--", *argv], **options)
 
 
 def handoff(args, argv):
@@ -35,15 +44,16 @@ def handoff(args, argv):
     recipe = out / "recipe.json"
     shutil.copyfile(args.recipe, recipe)
     # The editable asset needs one skinned mesh. Keep game LODs in their own export.
-    cmd = [ENGINE, "build", recipe, "--dense", "--name", "creature", "--out", out / "dense"]
-    run = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    cmd = ["build", recipe, "--dense", "--name", "creature", "--out", out / "dense"]
+    run = run_engine(cmd, stdout=subprocess.PIPE, text=True)
     if run.returncode:
         return run.returncode
     summary = json.loads(run.stdout)
-    if summary["validation"]["errors"] or summary["missingClips"]:
-        raise glb_import.Failure(f"Invalid GLB or missing recipe clips. See {summary['report']}")
+    validation = summary["validation"]
+    if validation["errors"] or summary["missingClips"]:
+        raise glb_import.Failure(f"Invalid GLB or missing recipe clips ({validation['validator']}). See {summary['report']}")
     result = glb_import.import_glb(summary["glb"], out / "edit", args.check_rig, args.fps)
-    print(json.dumps(dict(result, recipe=str(recipe), build=summary["report"]), indent=2))
+    print(json.dumps(dict(result, recipe=str(recipe), build=summary["report"], validation=validation), indent=2))
     return 0
 
 
@@ -62,11 +72,8 @@ def main(argv):
     try:
         if argv[0] == "handoff":
             args = parser.parse_args(argv)
-        if not ENGINE.is_file():
-            raise glb_import.Failure("Build this checkout with cargo build --locked --release --manifest-path rust/Cargo.toml")
-        if argv[0] == "handoff":
             return handoff(args, argv[1:])
-        return subprocess.run([ENGINE, *argv]).returncode
+        return run_engine(argv).returncode
     except (glb_import.Failure, OSError, ValueError, RuntimeError) as error:
         print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
         return 1

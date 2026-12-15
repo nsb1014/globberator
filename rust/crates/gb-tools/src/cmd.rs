@@ -129,7 +129,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         "bones": res.sidecar["skeleton"]["bones"],
         "clips": res.sidecar["clips"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v["speed"].clone())).collect::<serde_json::Map<_, _>>(),
         "metersPerUnit": res.sidecar["metersPerUnit"],
-        "validation": {"errors": res.report["validation"]["errors"], "warnings": res.report["validation"]["warnings"]},
+        "validation": {"validator": res.report["validation"]["validator"], "errors": res.report["validation"]["errors"], "warnings": res.report["validation"]["warnings"]},
         "missingClips": res.report["exportChecks"]["missingClips"],
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
@@ -460,7 +460,7 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
             let v = write_build(&recipe, &opts, &out, a.get("name"), cmd == "check" || a.flag("check"), a.flag("textures"))?;
             if cmd == "check" {
                 let report: Value = read_json(v["report"].as_str().unwrap())?;
-                return Ok(json!({"pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
+                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
             }
             Ok(v)
         }

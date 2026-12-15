@@ -43,7 +43,7 @@ fn tools_dir() -> Option<PathBuf> {
 pub fn khronos(path: &Path) -> Option<Value> {
     let dir = tools_dir()?;
     let out = std::process::Command::new("node").arg(dir.join("validate.mjs")).arg(path).output().ok()?;
-    if !out.status.success() { return Some(json!({"errors": 1, "warnings": 0, "messages": [String::from_utf8_lossy(&out.stderr).to_string()]})); }
+    if !out.status.success() { return Some(json!({"validator": "Khronos validator failed", "errors": 1, "warnings": 0, "messages": [String::from_utf8_lossy(&out.stderr).to_string()]})); }
     serde_json::from_slice(&out.stdout).ok()
 }
 
@@ -62,6 +62,6 @@ pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
             }
             v
         }
-        None => json!({"validator": "structural only (Khronos validator unavailable: cd tools && npm install)", "errors": issues.len(), "warnings": 0, "infos": 0, "messages": issues}),
+        None => json!({"validator": "structural only (Khronos validator unavailable: npm ci --prefix rust/tools)", "errors": issues.len(), "warnings": 0, "infos": 0, "messages": issues}),
     }
 }

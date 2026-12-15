@@ -1,1 +1,2 @@
-library/** -text
+* text=auto eol=lf
+library/** -text -eol

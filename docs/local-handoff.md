@@ -5,15 +5,23 @@ The default `pf build` and editor still use the Blender builder. The optional
 studies and recipes. The two builders use different recipe formats. Exchange
 the resulting meshes and baked animations through GLB.
 
-## Build once
+## Set up the local engine
 
-Run from the repository root with Rust and Cargo installed. The launcher
-uses this checkout's release binary exclusively. Rebuild after source changes.
+Run from the repository root with Rust and Cargo installed. Each
+`pf rust` invocation uses `cargo run --locked --release` with the included
+manifest. Cargo checks for source changes and builds as needed. A failed
+build stops the command. The default Blender commands do not need Cargo.
 
 ```sh
-cargo build --manifest-path rust/Cargo.toml --locked --release
+python3 tools/check_rust_snapshot.py
 python3 pf.py rust help
 ```
+
+For the optional Khronos validator, install Node and run
+`npm ci --prefix rust/tools`. The build, check and handoff JSON summaries
+identify the validator under `validation.validator`. Without Node or the
+package, the engine reports structural checks only. The handoff also
+compares the Blender round trip independently.
 
 ## Edit a creature
 

@@ -84,7 +84,9 @@ Run `blender -b -t 2 --factory-startup --python-exit-code 1 -P tests/blender/wor
 
 ## Optional local Rust handoff
 
-Build with `cargo build --manifest-path rust/Cargo.toml --locked --release`
-and run `python3 tests/local_handoff.py` with Blender on PATH. This builds a
+Run `python3 -m unittest tests.test_local_engine` to check snapshot drift
+and failure handling without compiling the engine.
+
+With Rust and Cargo installed, run `python3 tests/local_handoff.py` with Blender on PATH. This builds a
 game GLB, checks its rig against the editable moth, verifies the untouched
 round trip, and checks overwrite protection from outside the checkout.

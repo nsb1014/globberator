@@ -31,7 +31,9 @@ def run(*argv):
 
 class GlbCli(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.tmp = Path(temp.name)
 
     def test_commands(self):
         commands = glb_import.build_parser()._subparsers._group_actions[0].choices
@@ -64,6 +66,12 @@ class GlbCli(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("needs Blender", out["error"])
         self.assertFalse((self.tmp / "i").exists())
+
+    def test_verify_rejects_empty_or_failed_import(self):
+        for manifest in ({}, {"ok": False, "files": {}}):
+            (self.tmp / glb_import.MANIFEST).write_text(json.dumps(manifest))
+            code, out = run("verify", self.tmp)
+            self.assertEqual((code, out["ok"]), (1, False))
 
     def test_verify_catches_changes(self):
         folder = self.tmp / "import"

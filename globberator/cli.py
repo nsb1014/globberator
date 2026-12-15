@@ -986,6 +986,9 @@ def build_parser():
     workspace.commands(sub)
     s = sub.add_parser("test", help="run the test suite (source checkout)")
     s.add_argument("--fast", action="store_true")
+    s = sub.add_parser("rust", add_help=False,
+                       help="run this checkout's optional Rust engine or hand off a dense rig (pf rust --help)")
+    s.add_argument("rust_args", nargs=argparse.REMAINDER)
     s = sub.add_parser("glb", add_help=False,
                        help="open a skinned GLB as an editable scene, compare GLBs (pf glb --help, docs/glb-import.md)")
     s.add_argument("glb_args", nargs=argparse.REMAINDER)
@@ -996,6 +999,9 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     a = build_parser().parse_args(argv)
     a.argv = argv
+    if a.cmd == "rust":
+        from . import local_engine
+        return local_engine.main(a.rust_args)
     if a.cmd == "glb":
         from . import glb_import
         return glb_import.main(a.glb_args)

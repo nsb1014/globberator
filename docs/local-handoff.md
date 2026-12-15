@@ -1,0 +1,54 @@
+# From a local Rust recipe to Blender
+
+The default `pf build` and editor still use the Blender builder. The optional
+[Rust workspace](../rust/README.md) ships here with its own parts, motion
+studies and recipes. The two builders use different recipe formats. Exchange
+the resulting meshes and baked animations through GLB.
+
+## Build once
+
+Run from the repository root with Rust and Cargo installed. The launcher
+uses this checkout's release binary exclusively. Rebuild after source changes.
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --locked --release
+python3 pf.py rust help
+```
+
+## Edit a creature
+
+Use Blender 4.2+ on PATH with the usual Globberator dependencies, or run
+the command with a Python installation containing bpy. The import opens a
+fresh scene. Run this in a separate process with a new output directory.
+
+```sh
+python3 pf.py rust handoff rust/examples/moth/recipe.json --out out/moth
+python3 pf.py glb verify out/moth/edit
+blender out/moth/edit/creature.blend
+```
+
+The handoff copies the recipe, builds a dense skinned GLB in `dense/`, and
+imports it into Blender. The dense folder also holds the asset sidecar and
+build report. A successful command saves the editable rig, re-exports the
+untouched scene and checks it against the source. Review `edit/import.json`
+for the measurements. A failure leaves the files for diagnosis. Use a
+fresh output folder to retry. Verify the baseline before making edits and
+save your work as a separate file.
+
+See [GLB import and comparison](glb-import.md) for the properties checked,
+tolerances, and exact export requirements. The editable scene has baked
+tracks. Blender edits stay in the scene and do not rewrite the Rust recipe.
+
+## Game export
+
+```sh
+python3 pf.py rust build rust/examples/moth/recipe.json --name moth --out out/game
+python3 pf.py rust handoff rust/examples/moth/recipe.json --check-rig out/game/moth.glb --out out/rig-check
+```
+
+Game exports can contain multiple skinned detail levels and baked maps.
+The optional rig check compares skeleton and motion against that file before
+importing the single dense mesh. It does not regenerate detail levels from
+Blender edits. Use `pf rust check` separately for the engine's delivery
+gates and inspect the JSON `pass` field. Passing the round trip alone says
+nothing about how lifelike the movement looks.

@@ -38,8 +38,15 @@ def verify(folder):
     if not path.is_file():
         result["problems"].append(f"no {MANIFEST} in {folder}")
     else:
-        for role, entry in json.loads(path.read_text()).get("files", {}).items():
+        manifest = json.loads(path.read_text())
+        files = manifest.get("files", {})
+        if not files or manifest.get("ok") is False:
+            result["problems"].append("empty manifest or failed import")
+        for role, entry in files.items():
             f = folder / entry["path"]
+            if not f.resolve().is_relative_to(folder.resolve()):
+                result["problems"].append(f"{role}: outside the import folder")
+                continue
             result["checked"].append(entry["path"])
             if not f.is_file():
                 result["problems"].append(f"{role}: {entry['path']} is missing")

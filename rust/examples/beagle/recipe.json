@@ -1,0 +1,1109 @@
+{
+  "format": "globberator3js.recipe",
+  "version": 1,
+  "name": "Beagle",
+  "notes": "Standing Beagle converted from the Python Globberator example. Spine, limb mounts and profiles follow BlueIllusions' side photograph. Transverse breadths and joint centres are estimates. The upper forelegs blend into the rib cage. The rotation centers sit lower and slightly farther back than the tops of the shoulder volumes. See docs/beagle-rig.md for shoulder weighting and sole placement. The head trace shares its origin (photo px 220,155) with the trunk trace.",
+  "clay": {
+    "voxel": 0.008,
+    "smoothing": 3,
+    "weightFalloff": 0.012
+  },
+  "scale": {
+    "measure": "withers",
+    "meters": 0.37
+  },
+  "spine": [
+    {
+      "id": "r0",
+      "y": 0.7417,
+      "z": -0.7847,
+      "w": 0.12,
+      "h": 0.17
+    },
+    {
+      "id": "r1",
+      "y": 0.7381,
+      "z": -0.7291,
+      "w": 0.189,
+      "h": 0.209
+    },
+    {
+      "id": "r2",
+      "y": 0.7429,
+      "z": -0.6117,
+      "w": 0.193,
+      "h": 0.212
+    },
+    {
+      "id": "r3",
+      "y": 0.7284,
+      "z": -0.4819,
+      "w": 0.165,
+      "h": 0.21
+    },
+    {
+      "id": "r4",
+      "y": 0.7114,
+      "z": -0.3151,
+      "w": 0.175,
+      "h": 0.231
+    },
+    {
+      "id": "r5",
+      "y": 0.7118,
+      "z": -0.1297,
+      "w": 0.192,
+      "h": 0.253
+    },
+    {
+      "id": "r6",
+      "y": 0.7272,
+      "z": 0.0154,
+      "w": 0.206,
+      "h": 0.27
+    },
+    {
+      "id": "r7",
+      "y": 0.7667,
+      "z": 0.1205,
+      "w": 0.199,
+      "h": 0.274
+    },
+    {
+      "id": "r8",
+      "y": 0.8581,
+      "z": 0.1884,
+      "w": 0.171,
+      "h": 0.21
+    },
+    {
+      "id": "r9",
+      "y": 0.9795,
+      "z": 0.2224,
+      "w": 0.148,
+      "h": 0.155
+    },
+    {
+      "id": "r10",
+      "y": 1.0895,
+      "z": 0.241,
+      "w": 0.13,
+      "h": 0.134
+    },
+    {
+      "id": "r11",
+      "y": 1.1383,
+      "z": 0.2502,
+      "w": 0.115,
+      "h": 0.113
+    }
+  ],
+  "rig": {
+    "spine": [
+      {
+        "name": "pelvis",
+        "station": "r1"
+      },
+      {
+        "name": "spine1",
+        "station": "r3"
+      },
+      {
+        "name": "spine2",
+        "station": "r5"
+      },
+      {
+        "name": "chest",
+        "station": "r7"
+      },
+      {
+        "name": "neck1",
+        "station": "r8"
+      },
+      {
+        "name": "neck2",
+        "station": "r10"
+      },
+      {
+        "name": "head",
+        "station": "r11"
+      }
+    ],
+    "pivots": {
+      "fore_paw_L": [0.1226, 0.0855, 0.215],
+      "fore_paw_R": [-0.1226, 0.0855, 0.215],
+      "fore_upper_L": [
+        0.126,
+        0.622,
+        0.206
+      ],
+      "fore_upper_R": [
+        -0.126,
+        0.622,
+        0.206
+      ]
+    }
+  },
+  "body": {
+    "part": "profile_body",
+    "params": {
+      "profile": [
+        [
+          0.7496,
+          -0.8588,
+          0.6876,
+          -0.8557,
+          0.052
+        ],
+        [
+          0.8885,
+          -0.8094,
+          0.6004,
+          -0.797,
+          0.144
+        ],
+        [
+          0.942,
+          -0.7291,
+          0.5363,
+          -0.7136,
+          0.18
+        ],
+        [
+          0.9458,
+          -0.5962,
+          0.5218,
+          -0.5839,
+          0.165
+        ],
+        [
+          0.939,
+          -0.4912,
+          0.537,
+          -0.485,
+          0.16
+        ],
+        [
+          0.9418,
+          -0.3429,
+          0.5153,
+          -0.3398,
+          0.164
+        ],
+        [
+          0.9554,
+          -0.1699,
+          0.4644,
+          -0.173,
+          0.19
+        ],
+        [
+          0.9895,
+          -0.0278,
+          0.4634,
+          0.0278,
+          0.196
+        ],
+        [
+          1.0218,
+          0.0463,
+          0.4636,
+          0.1606,
+          0.179
+        ],
+        [
+          1.0709,
+          0.0989,
+          0.5338,
+          0.2564,
+          0.161
+        ],
+        [
+          1.1363,
+          0.139,
+          0.6455,
+          0.3244,
+          0.163
+        ],
+        [
+          1.1891,
+          0.1823,
+          0.7649,
+          0.3398,
+          0.155
+        ],
+        [
+          1.2303,
+          0.2132,
+          0.9022,
+          0.3676,
+          0.151
+        ],
+        [
+          1.2592,
+          0.2441,
+          1.0221,
+          0.3769,
+          0.135
+        ],
+        [
+          1.2756,
+          0.278,
+          1.1211,
+          0.3738,
+          0.108
+        ],
+        [
+          1.2595,
+          0.2873,
+          1.1721,
+          0.3491,
+          0.076
+        ]
+      ],
+      "samples": 82
+    }
+  },
+  "limbs": [
+    {
+      "uid": "fore",
+      "role": "foreleg",
+      "mount": {
+        "bind": [
+          "r7",
+          "r8",
+          0.4441571
+        ],
+        "theta": -30.0,
+        "depth": 1.07
+      },
+      "joints": [
+        "upper",
+        "lower"
+      ],
+      "terminal": "paw",
+      "segments": [
+        [
+          0.009,
+          -0.244,
+          -0.116
+        ],
+        [
+          -0.01,
+          -0.424,
+          0.087
+        ]
+      ],
+      "radii": [
+        0.044,
+        0.058,
+        0.036
+      ],
+      "rootBlend": 0.084,
+      "tip": {
+        "part": "paw_digitigrade",
+        "params": {
+          "size": 0.75
+        },
+        "forward": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ]
+      },
+      "girdle": [-0.04, 0.15, -0.17],
+      "girdleWidth": 0.4,
+      "girdleFollow": 0,
+      "rootReach": 0.72,
+      "rootOffset": [
+        -0.05,
+        0,
+        0
+      ]
+    },
+    {
+      "uid": "hind",
+      "role": "hindleg",
+      "mount": {
+        "bind": [
+          "r1",
+          "r2",
+          0.111409475
+        ],
+        "theta": 10,
+        "depth": 0.53
+      },
+      "joints": [
+        "upper",
+        "lower",
+        "pastern"
+      ],
+      "terminal": "paw",
+      "segments": [
+        [
+          0.0318,
+          -0.2607,
+          0.0229
+        ],
+        [
+          -0.004,
+          -0.2043,
+          -0.2811
+        ],
+        [
+          -0.006,
+          -0.2364,
+          0
+        ]
+      ],
+      "radii": [
+        0.135,
+        0.105,
+        0.049,
+        0.039
+      ],
+      "rootBlend": 0.07,
+      "tip": {
+        "part": "paw_digitigrade",
+        "params": {
+          "size": 0.78
+        },
+        "forward": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "uid": "tail",
+      "role": "tail",
+      "mirror": false,
+      "mount": {
+        "bind": [
+          "r0",
+          "r1",
+          0.555123108
+        ],
+        "theta": 90,
+        "depth": 0.8
+      },
+      "terminal": "tip",
+      "rootBlend": 0.04,
+      "segments": [
+        [
+          0,
+          0.1443,
+          -0.0393
+        ],
+        [
+          0,
+          0.1561,
+          -0.0247
+        ],
+        [
+          0,
+          0.1417,
+          0.0062
+        ],
+        [
+          0,
+          0.1127,
+          0.0247
+        ],
+        [
+          0,
+          0.102,
+          0.0463
+        ]
+      ],
+      "radii": [
+        0.061,
+        0.053,
+        0.048,
+        0.041,
+        0.031,
+        0.02
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "uid": "head",
+      "part": "profile_head",
+      "mount": {
+        "bind": [
+          "r11",
+          "@front",
+          1
+        ],
+        "theta": -90,
+        "depth": 0
+      },
+      "bone": "head",
+      "params": {
+        "size": 1,
+        "pitch": -3.7,
+        "trace": {
+          "scale": 323.7,
+          "origin": [
+            220,
+            155
+          ],
+          "source": "BlueIllusions, Dog_side_view.jpg (800\u00d7589)"
+        },
+        "blend": 0.03,
+        "sections": [
+          [
+            95,
+            135,
+            143,
+            2
+          ],
+          [
+            97,
+            124,
+            150,
+            10
+          ],
+          [
+            101,
+            120,
+            158,
+            17
+          ],
+          [
+            109,
+            118,
+            166,
+            23
+          ],
+          [
+            121,
+            118,
+            174,
+            25
+          ],
+          [
+            133,
+            118,
+            177,
+            22
+          ],
+          [
+            142,
+            116,
+            180,
+            25
+          ],
+          [
+            151,
+            110,
+            184,
+            35
+          ],
+          [
+            163,
+            105,
+            190,
+            42
+          ],
+          [
+            181,
+            102,
+            196,
+            43
+          ],
+          [
+            197,
+            103,
+            198,
+            43
+          ],
+          [
+            212,
+            107,
+            197,
+            41
+          ],
+          [
+            226,
+            115,
+            194,
+            36
+          ],
+          [
+            237,
+            127,
+            190,
+            29
+          ],
+          [
+            247,
+            144,
+            186,
+            22
+          ],
+          [
+            254,
+            159,
+            182,
+            14
+          ],
+          [
+            258,
+            169,
+            179,
+            5
+          ]
+        ],
+        "roundness": {
+          "base": 2,
+          "boosts": [
+            [
+              110,
+              33,
+              0.4
+            ]
+          ]
+        },
+        "bumps": [
+          [
+            147,
+            135,
+            -1.6,
+            8.5,
+            5.4
+          ],
+          [
+            149,
+            127,
+            2.6,
+            11,
+            3.8
+          ],
+          [
+            161,
+            153,
+            2.6,
+            14,
+            12
+          ]
+        ],
+        "crease": {
+          "line": [
+            [
+              94,
+              101,
+              113,
+              127,
+              137,
+              148,
+              160,
+              180
+            ],
+            [
+              149,
+              155,
+              165,
+              170,
+              170,
+              168,
+              169,
+              176
+            ]
+          ],
+          "xmax": 180,
+          "center": 125,
+          "width": 33,
+          "terms": [
+            [
+              5,
+              5,
+              1.3
+            ],
+            [
+              0,
+              2.6,
+              -1.9
+            ]
+          ]
+        },
+        "features": [
+          {
+            "name": "nose",
+            "x": 104,
+            "y": 126.5,
+            "radii": [
+              9,
+              11,
+              14
+            ],
+            "tone": 0.067,
+            "blend": 1.5
+          },
+          {
+            "name": "eye",
+            "paired": true,
+            "x": 147.4,
+            "y": 134.6,
+            "radii": [
+              9.5,
+              5.6,
+              3.2
+            ],
+            "inset": 1.8,
+            "tone": 0.083,
+            "blend": 0.6
+          }
+        ]
+      },
+      "offset": [
+        0,
+        0.0757,
+        0.0247
+      ]
+    },
+    {
+      "uid": "ear",
+      "part": "drop_ear",
+      "on": "head",
+      "params": {
+        "trace": {
+          "scale": 323.7,
+          "origin": [
+            220,
+            155
+          ],
+          "source": "BlueIllusions, Dog_side_view.jpg (800\u00d7589)"
+        },
+        "levels": [
+          [
+            129,
+            177,
+            205,
+            24,
+            1.2
+          ],
+          [
+            139,
+            171,
+            214,
+            31,
+            3
+          ],
+          [
+            146,
+            168,
+            219,
+            36,
+            4.4
+          ],
+          [
+            159,
+            170,
+            224,
+            42,
+            5.5
+          ],
+          [
+            177,
+            165,
+            224,
+            46,
+            5
+          ],
+          [
+            196,
+            153,
+            221,
+            46,
+            4
+          ],
+          [
+            212,
+            142,
+            218,
+            46,
+            3.6
+          ],
+          [
+            230,
+            135,
+            212,
+            46,
+            3
+          ],
+          [
+            244,
+            133,
+            205,
+            45,
+            2.5
+          ],
+          [
+            254,
+            138,
+            197,
+            44,
+            2.4
+          ],
+          [
+            260,
+            145,
+            181,
+            43,
+            2
+          ],
+          [
+            262,
+            151,
+            165,
+            43,
+            1
+          ],
+          [
+            262.6,
+            154,
+            160,
+            43,
+            0.6
+          ]
+        ],
+        "extraLevels": [
+          259,
+          261,
+          261.8,
+          262.35
+        ],
+        "pivot": [
+          195,
+          147,
+          34
+        ],
+        "rest": {
+          "splay": 0,
+          "swing": 0
+        },
+        "clearance": 0.003,
+        "trailingCurl": 0.2,
+        "foldScale": 0.4,
+        "billowScale": 0.3
+      }
+    }
+  ],
+  "expectations": {
+    "clips": [
+      "idle",
+      "walk",
+      "trot",
+      "run",
+      "gallop",
+      "sniff"
+    ],
+    "views": [
+      "side",
+      "front",
+      "three_quarter",
+      "head"
+    ]
+  },
+  "motion": {
+    "fps": 30,
+    "include": [
+      "idle",
+      "walk",
+      "trot",
+      "run",
+      "gallop",
+      "sniff"
+    ],
+    "clips": {
+      "trot": {
+        "period": 0.5,
+        "stride": 0.43,
+        "duty": 0.48,
+        "bob": {"amp": 0.009, "harmonic": 2, "phase": 0.11},
+        "roll": 1.2,
+        "yaw": 3,
+        "headNod": {"amp": 3.2, "harmonic": 2, "phase": 0.15, "bias": 11},
+        "legs": {
+          "foreleg": {
+            "girdleCycle": [
+              [-0.011, 0.046, -7],
+              [-0.001, 0.024, -3],
+              [0, -0.009, 1],
+              [-0.003, -0.041, 6],
+              [-0.01, -0.054, 8],
+              [0.026, -0.009, 1],
+              [0.046, 0.052, -7],
+              [0.014, 0.044, -6]
+            ],
+            "center": -0.022,
+            "lift": 0.057,
+            "curl": 37,
+            "foldEnd": 0.9,
+            "reach": 0
+          },
+          "hindleg": {"pasternFollow": 1.45, "pasternBias": -27, "curl": 25, "lift": 0.078, "center": 0.105}
+        },
+        "tail": {"lift": -36, "wag": 11, "harmonic": 1},
+        "offsets": {"hind_L": 0, "fore_R": 0.015, "hind_R": 0.5, "fore_L": 0.515}
+      },
+      "gallop": {
+        "drop": 0.063,
+        "stride": 0.535,
+        "duty": 0.208333333,
+        "period": 0.4,
+        "offsets": {
+          "hind_L": 0,
+          "hind_R": 0.083333333,
+          "fore_L": 0.5,
+          "fore_R": 0.625
+        },
+        "bob": {
+          "amp": 0.026,
+          "harmonic": 1,
+          "phase": 0.12
+        },
+        "pitch": {
+          "amp": 1.6,
+          "phase": 0.24
+        },
+        "flex": {
+          "amp": 33,
+          "phase": 0.815
+        },
+        "legs": {
+          "foreleg": {
+            "girdleCycle": [
+              [-0.012, 0.081, -12],
+              [-0.008, -0.037, 5],
+              [-0.045, -0.128, 19],
+              [0.007, -0.075, 10],
+              [0.110, -0.016, 1],
+              [0.131, -0.006, 0],
+              [0.038, 0.028, -4],
+              [-0.026, 0.082, -11]
+            ],
+            "bendLimits": [10, 130],
+            "curl": 99,
+            "lift": 0.2,
+            "center": 0.03,
+            "foldEnd": 0.76,
+            "reach": 12
+          },
+          "hindleg": {
+            "pasternCycle": [-62, -40, -10, 21, 34, 26, 6, -20, -46, -66, -72, -71],
+            "curl": 40,
+            "lift": 0.11,
+            "center": 0.181
+          }
+        }
+      }
+    }
+  },
+  "skin": {
+    "paint": [
+      {
+        "op": "transfer",
+        "bone": "fore_lower",
+        "to": "fore_paw",
+        "value": 1.0,
+        "region": {"along": [0.94, 1.5], "edge": 0.11}
+      },
+      {
+        "op": "smooth",
+        "region": {"bone": "neck1", "within": 1.2, "edge": 0.35},
+        "iterations": 48,
+        "strength": 0.6
+      },
+      {
+        "op": "transfer",
+        "bone": "fore_upper",
+        "to": "fore_girdle",
+        "value": 0.5,
+        "region": {
+          "along": [
+            -0.8,
+            0.26
+          ],
+          "edge": 0.7
+        }
+      },
+      {
+        "op": "transfer",
+        "bone": "fore_upper",
+        "to": "chest",
+        "value": 0.52,
+        "region": {"side": "in", "along": [-0.7, 0.46], "edge": 0.42}
+      },
+      {
+        "op": "smooth",
+        "region": {
+          "bone": "fore_upper",
+          "along": [
+            -0.6,
+            1.1
+          ],
+          "within": 1.35,
+          "edge": 0.25
+        },
+        "iterations": 68,
+        "strength": 0.65
+      },
+      {
+        "op": "smooth",
+        "region": {
+          "bone": "hind_upper",
+          "along": [
+            -0.25,
+            1.3
+          ],
+          "within": 1.45,
+          "edge": 0.24
+        },
+        "iterations": 64,
+        "strength": 0.6
+      }
+    ]
+  },
+  "anatomy": {
+    "checks": [
+      {
+        "name": "tail rise / withers",
+        "metric": "landmark_ratio",
+        "axis": "y",
+        "bones": [
+          "tail_0",
+          "tail_tip"
+        ],
+        "baseline": "withers",
+        "target": 0.649,
+        "tolerance": 0.06,
+        "source": "BlueIllusions side photo, (268 - 58) / 323.71",
+        "confidence": "estimated"
+      },
+      {
+        "name": "trunk depth / length",
+        "metric": "ratio",
+        "key": "body_depth",
+        "target": 0.45,
+        "tolerance": 0.035,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      },
+      {
+        "name": "forepaw spacing",
+        "metric": "distance",
+        "bones": [
+          "fore_paw_L",
+          "fore_paw_R"
+        ],
+        "axis": "x",
+        "target": 0.244,
+        "tolerance": 0.022,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      },
+      {
+        "name": "shoulder / ribs L",
+        "metric": "width_ratio",
+        "side": "L",
+        "band": [
+          0.11,
+          0.32
+        ],
+        "reference": [
+          -0.05,
+          0.05
+        ],
+        "height": [
+          0.5,
+          0.82
+        ],
+        "target": 1.04,
+        "tolerance": 0.09,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      },
+      {
+        "name": "elbow behind shoulder L",
+        "metric": "offset",
+        "axis": "z",
+        "bones": [
+          "fore_upper_L",
+          "fore_lower_L"
+        ],
+        "target": -0.072,
+        "tolerance": 0.035,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      },
+      {
+        "name": "shoulder / ribs R",
+        "metric": "width_ratio",
+        "side": "R",
+        "band": [
+          0.11,
+          0.32
+        ],
+        "reference": [
+          -0.05,
+          0.05
+        ],
+        "height": [
+          0.5,
+          0.82
+        ],
+        "target": 1.04,
+        "tolerance": 0.09,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      },
+      {
+        "name": "elbow behind shoulder R",
+        "metric": "offset",
+        "axis": "z",
+        "bones": [
+          "fore_upper_R",
+          "fore_lower_R"
+        ],
+        "target": -0.072,
+        "tolerance": 0.035,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      },
+      {
+        "name": "side outline",
+        "metric": "silhouette",
+        "view": "side",
+        "profile": [0.1526, 0.2441, 0.1543, 0.2584, 0.142, 0.4015, 0.1257, 0.4148, 0.1183, 0.4147, 0.118, 0.4503, 0.1191, 0.9295, 0.1271, 0.9293, 0.1481, 0.9287, 0.1907, 0.9096, 0.2554, 0.7899, 0.3048, 0.6806, 0.3292, 0.6625, 0.3421, 0.6603, 0.3518, 0.6587, 0.3593, 0.6568, 0.3644, 0.6539, 0.3676, 0.6461, 0.3701, 0.6346, 0.3717, 0.6248, 0.3726, 0.6186, 0.3732, 0.6135, 0.3713, 0.6178, 0.3695, 0.6646, 0.3695, 0.6929, 0.3587, 0.7086, 0, 0.7243, 0.0118, 0.7401, 0.0667, 0.9276, 0.4842, 0.9293, 0.681, 0.9288, 0.7126, 0.9235],
+        "target": 0,
+        "tolerance": 0.025,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      },
+      {
+        "name": "front outline",
+        "metric": "silhouette",
+        "view": "front",
+        "profile": [1.5946, 2.4113, 1.5413, 2.5133, 0.9519, 2.6157, 0.8493, 3.3107, 0.7905, 3.3307, 0.7506, 3.3306, 0.6886, 3.3307, 0.5896, 3.33, 0.5375, 3.3307, 0.5017, 3.3296, 0.4751, 3.3307, 0.4555, 3.3246, 0.4412, 2.5707, 0.2299, 2.4523, 0.0153, 2.4083, 0, 2.4095, 0.0, 2.4095, 0.0152, 2.4083, 0.2302, 2.4521, 0.4413, 2.5708, 0.4555, 3.3246, 0.4751, 3.3306, 0.5017, 3.329, 0.5375, 3.3307, 0.5896, 3.33, 0.6886, 3.3307, 0.7505, 3.3308, 0.7905, 3.3309, 0.8493, 3.313, 0.9519, 2.6154, 1.5413, 2.5126, 1.5947, 2.4113],
+        "target": 0,
+        "tolerance": 0.025,
+        "source": "7f7f3d8 rest model",
+        "confidence": "design"
+      }
+    ]
+  }
+}

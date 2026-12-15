@@ -1,0 +1,7 @@
+/target
+/out
+*.log
+__pycache__/
+.globberator/
+
+/tools/node_modules/

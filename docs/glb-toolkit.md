@@ -26,6 +26,32 @@ stretch/compression ratios and suspect bones/frames are diagnostic, not an
 automatic quality veto. Inspect those poses and the playback at the intended
 viewing distance.
 
+### Locate pinched and stretched surfaces
+
+```sh
+pf audit creature.glb --clip walk --frame-step 1 --surface-strain --out scratch/surface.json
+```
+
+Use `--surface-strain` on a GLB or saved Blender rig with stable vertex
+ordering. The audit reuses the sampled poses and the rest triangulation of
+each skinned mesh. It measures how much area each triangle retains and its
+largest directional stretch, including directions between edges. A patch
+can stretch even when its area stays constant.
+
+Read `clips.walk.surface_strain` by mesh name. Each mesh reports measured
+and skipped triangle counts (degenerate rest faces are skipped). Under
+`peaks`, compression means less than half the rest area and stretch means
+more than 1.7 times the rest length in some direction. These thresholds
+are independent of the edge-ratio flags. Only patches of at least two
+edge-connected triangles covering at least 0.01% of the measured rest
+area qualify. Split vertices at seams can separate patches.
+
+For each kind the report keeps the largest affected patch across sampled
+frames, preferring a more extreme ratio on ties between frames. Inspect
+its `frame` on the imported timeline. The `vertices` and `world_center`
+locate the worst triangle inside the patch. The CLI also lists peak frames
+in `surface_peaks`. These findings are diagnostic even with `--strict`.
+
 ## Build and ship an editable scene
 
 From a Blender Python script, import `from globberator import toolkit as tk`

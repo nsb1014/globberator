@@ -115,7 +115,7 @@ def inspect_tracks(arm, tracks, options, **sampling):
 
 
 def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35, high=2., rig_checks=None,
-                  min_edge_fraction=.0005, selected=None, strict=False):
+                  min_edge_fraction=.0005, selected=None, strict=False, surface_strain=False):
     """This command owns its Blender scene. Build-local drivers use inspect_clips directly."""
     started = time.monotonic()
     if path.suffix.lower() == ".blend":
@@ -144,7 +144,7 @@ def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35,
     if selected:
         tracks = [t for t in tracks if t.name in selected]
     clips = inspect_tracks(arm, tracks, options, step=step, low_ratio=low, high_ratio=high,
-                           min_edge_fraction=min_edge_fraction) if arm else {}
+                           min_edge_fraction=min_edge_fraction, surface_strain=surface_strain) if arm else {}
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     verified = all(clips.get(t.name, {}).get("playback") in ("moving", "static bound")

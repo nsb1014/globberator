@@ -298,7 +298,7 @@ def cmd_audit(a):
     options = R.load(a.expectations) if a.expectations else {}
     report = asset_audit.read_artifact(Path(a.artifact), a.expect_clip, options, a.frame_step,
                                        a.fps, a.min_ratio, a.max_ratio, R.load(a.rig_checks) if a.rig_checks else {},
-                                       a.min_edge_fraction, a.clip, strict=a.strict)
+                                       a.min_edge_fraction, a.clip, strict=a.strict, surface_strain=a.surface_strain)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     motion = sorted(name for name in (a.expect_moving or ())
                     if report["clips"].get(name, {}).get("playback") != "moving")
@@ -329,6 +329,9 @@ def audit_summary(report):
                      "ground_hits": len((c.get("ground") or {}).get("hits", [])),
                      "worst": [[e.get("bone_hint"), round(e.get("ratio", 0), 2), e.get("peak_frame")]
                                for e in episodes[:4]]}
+        if "surface_strain" in c:
+            out[name]["surface_peaks"] = {mesh: {kind: peak["frame"] for kind, peak in data["peaks"].items()}
+                                          for mesh, data in c["surface_strain"].items() if data["peaks"]}
     return out
 
 
@@ -872,6 +875,8 @@ def _build_commands(sub):
     s.add_argument("artifact")
     s.add_argument("--out", required=True)
     s.add_argument("--clip", action="append", help="measure only these clips (default: all)")
+    s.add_argument("--surface-strain", action="store_true",
+                   help="locate connected patches of area loss and principal stretch per mesh")
     s.add_argument("--min-edge-fraction", type=float, default=.0005, help="minimum rest edge / mesh diagonal")
     s.add_argument("--expect-clip", action="append", help="declare the exact clip inventory, one name per flag")
     s.add_argument("--expect-moving", action="append", help="clip that must move the skin (repeatable)")

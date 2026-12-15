@@ -173,9 +173,12 @@ def main():
 
         report = out / "audit.json"
         audit = ["audit", glb, "--out", report, "--expect-clip", "sway", "--expect-clip", "lift"]
-        pf(*audit, "--expect-moving", "sway", "--expect-moving", "lift", "--strict")
+        pf(*audit, "--surface-strain", "--expect-moving", "sway", "--expect-moving", "lift", "--strict")
         checked = json.loads(report.read_text())
         assert all(c["playback"] == "moving" for c in checked["clips"].values())
+        for clip in checked["clips"].values():
+            assert clip["surface_strain"]
+            assert all(m["measured_triangles"] > 0 for m in clip["surface_strain"].values())
         first, second = checked["clips"]["sway"]["sample_frames"][:2]
         assert second - first == 2
         pf(*audit, "--expect-moving", "missing", "--strict", code=4)

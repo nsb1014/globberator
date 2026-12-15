@@ -25,7 +25,7 @@ except ImportError:
     bpy = None
 
 
-def write_glb(path, rotate, start=0, unnamed=False):
+def write_glb(path, rotate, start=0, unnamed=False, name="flop", events=None, malformed=False):
     """One skinned triangle with a stationary joint origin and optional rotation."""
     data = bytearray()
     views, accessors = [], []
@@ -52,10 +52,14 @@ def write_glb(path, rotate, start=0, unnamed=False):
         nodes=[dict(name="ear"), dict(name="mesh", mesh=0, skin=0)],
         skins=[dict(joints=[0])],
         meshes=[dict(primitives=[dict(indices=idx, attributes=dict(POSITION=p, JOINTS_0=j, WEIGHTS_0=w))])],
-        animations=[dict(name="flop", channels=[dict(sampler=0, target=dict(node=0, path="rotation"))],
+        animations=[dict(name=name, channels=[dict(sampler=0, target=dict(node=0, path="rotation"))],
                          samplers=[dict(input=t, output=r, interpolation="LINEAR")])],
         buffers=[dict(byteLength=len(data))], accessors=accessors, bufferViews=views,
     )
+    if malformed:
+        del document["animations"][0]["samplers"][0]["input"]
+    if events:
+        document["animations"][0]["extras"] = {"globberator": {"events": events}}
     if unnamed:
         del document["animations"][0]["name"]
     js = json.dumps(document, separators=(",", ":")).encode()
@@ -97,6 +101,46 @@ class AnimationRegressions(unittest.TestCase):
         status, report = self.compare(shifted)
         self.assertEqual(status, 0, report)
         self.assertEqual(report["checks"]["clip_durations"]["durations"]["flop"], [1, 1])
+
+    def test_event_timeline_detects_keys_moved_under_fixed_events(self):
+        events = [{"type": "footdown", "time": .75}]
+        write_glb(self.source, rotate=True, start=.5, events=events)
+        shifted = self.root / "shifted.glb"
+        write_glb(shifted, rotate=True, events=events)
+        status, report = self.compare(shifted)
+        self.assertEqual(status, 1)
+        self.assertEqual(report["differences"], ["event_timeline"])
+
+    @unittest.skipIf(bpy is None, "requires Blender")
+    def test_absolute_event_times_survive_exact_export(self):
+        from globberator import glb_import
+        from globberator.glb import Glb
+
+        events = [{"type": "footdown", "time": .75}]
+        write_glb(self.source, rotate=True, start=.5, events=events)
+        out = self.root / "timed"
+        glb_import.import_glb(self.source, out)
+        result = Glb(out / "roundtrip/source.glb")
+        clip = result.animations()["flop"]
+        self.assertEqual(result.time_range(clip), (.5, 1.5))
+        self.assertEqual(clip["extras"]["globberator"]["events"], events)
+
+    @unittest.skipIf(bpy is None, "requires Blender")
+    def test_long_utf8_name_and_malformed_sampler_record_failures(self):
+        from globberator import glb_import
+
+        limit = 255 if bpy.app.version >= (5, 0, 0) else 63
+        for label, options in [("long", {"name": "é" * ((limit + 1) // 2)}),
+                               ("missing_input", {"malformed": True})]:
+            with self.subTest(label=label):
+                write_glb(self.source, rotate=True, **options)
+                out = self.root / label
+                with self.assertRaises(glb_import.Failure) as caught:
+                    glb_import.import_glb(self.source, out)
+                if label == "long":
+                    self.assertIn(f"at most {limit} bytes", str(caught.exception))
+                self.assertFalse(json.loads((out / glb_import.MANIFEST).read_text())["ok"])
+                self.assertFalse(glb_import.verify(out)["ok"])
 
     @unittest.skipIf(bpy is None, "requires Blender")
     def test_shifted_unnamed_import_has_no_local_record(self):

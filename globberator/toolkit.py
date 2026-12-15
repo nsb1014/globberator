@@ -704,8 +704,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
         for fmt in formats:
             path = str(output_paths[fmt])
             if fmt == "glb":
-                # A clip authored on frames 1..N+1 must start at zero in the GLB,
-                # without an extra frame of leading hold.
+                # Preserve absolute event times in exact exports. Only the
+                # sampled builder route removes the leading frame of hold.
                 settings = _exact_export(sc, track_actions) if exact else nullcontext({})
                 with settings as filter_options:
                     status = bpy.ops.export_scene.gltf(
@@ -713,7 +713,7 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                         export_apply=False, export_skins=True, export_def_bones=True,
                         export_animations=bool(tracks),
                         export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
-                        export_force_sampling=not exact, export_anim_slide_to_zero=True,
+                        export_force_sampling=not exact, export_anim_slide_to_zero=not exact,
                         export_materials="EXPORT", export_extras=exact, **filter_options)
             else:
                 # The glTF exporter evaluates animation and can leave its last
@@ -782,7 +782,8 @@ def _exact_export(scene, track_actions):
     try:
         from io_scene_gltf2.blender.com.extras import BLACK_LIST
     except ImportError:
-        BLACK_LIST = None
+        # Blender 4.2 uses the original module name.
+        from io_scene_gltf2.blender.com.gltf2_blender_extras import BLACK_LIST
     previous = _filter_actions(track_actions)
     hidden = []
     # Legacy imports put absolute source paths in this scene property.

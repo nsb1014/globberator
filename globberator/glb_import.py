@@ -91,9 +91,11 @@ def import_glb(src, out, rig=None, fps=None):
     out.mkdir(parents=True, exist_ok=False)
     try:
         report = glb_import_blender.import_and_verify(src, rig, out, name, fps or 30)
-    except (RuntimeError, ValueError, OSError) as error:
+    except Exception as error:
+        # Blender and the GLB reader can raise different exception types for
+        # malformed input. Preserve evidence for every failed import stage.
         report = {"format": "globberator.glb-import", "version": 1, "ok": False,
-                  "stopped": str(error)}
+                  "stopped": str(error) or type(error).__name__, "exception": type(error).__name__}
         if (out / (name + ".blend")).is_file():
             report["blend"] = name + ".blend"
     (out / "import.json").write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")

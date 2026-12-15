@@ -24,9 +24,12 @@ The manifest contains local paths and hashes. Keep it local. Exact export
 omits the import record even for scenes saved by earlier releases.
 
 Unnamed clips use Blender's `Anim_0`, `Anim_1` naming by animation index.
-Comparison measures each clip from its earliest key to its latest key and
-samples elapsed time from its own start. Moving a whole clip to time zero
-preserves the timing between its channels.
+Import rejects clip names over the Blender action name limit with the
+animation index and UTF-8 byte count (63 bytes on Blender 4, 255 on Blender 5).
+Exact export preserves the time of the first key. Comparison samples elapsed
+time from each clip's own start. When a clip carries Globberator events,
+the comparison also checks its start time so shifting keys cannot silently
+move the motion relative to the event timestamps.
 
 | Compared | Required |
 | --- | --- |

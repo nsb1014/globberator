@@ -196,6 +196,16 @@ def compare_extras(a, b, report):
     bad = [c for c in clips_a if c in clips_b and
            clips_a[c].get("extras", {}).get("globberator") != clips_b[c].get("extras", {}).get("globberator")]
     _check(report, "clip_extras", not bad, mismatched=bad)
+    # Identical event timestamps no longer match the motion if only the
+    # animation keys move. Untagged clips still compare in elapsed time.
+    shifted = []
+    for name in sorted(clips_a.keys() & clips_b.keys()):
+        metadata = clips_a[name].get("extras", {}).get("globberator")
+        if isinstance(metadata, dict) and metadata.get("events"):
+            delta = a.time_range(clips_a[name])[0] - b.time_range(clips_b[name])[0]
+            if abs(delta) > _tol(report, "duration"):
+                shifted.append(name)
+    _check(report, "event_timeline", not shifted, mismatched=shifted)
 
 
 def compare(source, result, allow_splits=True, samples=SAMPLES, tolerance=None):

@@ -60,11 +60,13 @@ def compare_rig(a, b, report, samples=SAMPLES, prefix=""):
            missing=sorted(set(clips_a) - set(clips_b)), extra=sorted(set(clips_b) - set(clips_a)))
     durations, motion, bases = {}, {}, {}
     for clip in sorted(set(clips_a) & set(clips_b)):
-        da, db = a.duration(clips_a[clip]), b.duration(clips_b[clip])
+        start_a, end_a = a.time_range(clips_a[clip])
+        start_b, end_b = b.time_range(clips_b[clip])
+        da, db = end_a - start_a, end_b - start_b
         durations[clip] = [round(da, 6), round(db, 6)]
         worst, worst_basis = 0.0, 0.0
         for t in np.linspace(0.0, max(da, db), samples):
-            wa, wb = a.world_pose(clips_a[clip], t), b.world_pose(clips_b[clip], t)
+            wa, wb = a.world_pose(clips_a[clip], start_a + t), b.world_pose(clips_b[clip], start_b + t)
             for n in shared:
                 delta = np.abs(wa[n][:3, :4] - wb[n][:3, :4])
                 worst = max(worst, float(delta[:, 3].max()))

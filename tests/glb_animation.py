@@ -3,6 +3,8 @@
 python3 tests/glb_animation.py
 blender -b --python-exit-code 1 -P tests/glb_animation.py
 """
+import contextlib
+import io
 import json
 import math
 from pathlib import Path
@@ -11,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -22,7 +25,7 @@ except ImportError:
     bpy = None
 
 
-def write_glb(path, rotate):
+def write_glb(path, rotate, start=0, unnamed=False):
     """One skinned triangle with a stationary joint origin and optional rotation."""
     data = bytearray()
     views, accessors = [], []
@@ -40,7 +43,7 @@ def write_glb(path, rotate):
     j = attr([[0, 0, 0, 0]] * 3, 5123, "VEC4", "<u2")
     w = attr([[1, 0, 0, 0]] * 3, 5126, "VEC4", "<f4")
     idx = attr([0, 1, 2], 5123, "SCALAR", "<u2")
-    t = attr([0, 1], 5126, "SCALAR", "<f4", min=[0], max=[1])
+    t = attr([start, start + 1], 5126, "SCALAR", "<f4", min=[start], max=[start + 1])
     q = math.sqrt(0.5)
     end = [0, 0, q, q] if rotate else [0, 0, 0, 1]
     r = attr([[0, 0, 0, 1], end], 5126, "VEC4", "<f4")
@@ -53,6 +56,8 @@ def write_glb(path, rotate):
                          samplers=[dict(input=t, output=r, interpolation="LINEAR")])],
         buffers=[dict(byteLength=len(data))], accessors=accessors, bufferViews=views,
     )
+    if unnamed:
+        del document["animations"][0]["name"]
     js = json.dumps(document, separators=(",", ":")).encode()
     js += b" " * (-len(js) % 4)
     path.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(js) + len(data))
@@ -86,6 +91,60 @@ class AnimationRegressions(unittest.TestCase):
         self.assertEqual(report["differences"], ["joint_basis"])
         self.assertEqual(report["checks"]["joint_basis"]["mismatched"], ["flop"])
 
+    def test_shifted_clip_compares_in_local_time(self):
+        shifted = self.root / "shifted.glb"
+        write_glb(shifted, rotate=True, start=.5)
+        status, report = self.compare(shifted)
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["checks"]["clip_durations"]["durations"]["flop"], [1, 1])
+
+    @unittest.skipIf(bpy is None, "requires Blender")
+    def test_shifted_unnamed_import_has_no_local_record(self):
+        from globberator import glb_import
+        from globberator.glb import Glb
+
+        write_glb(self.source, rotate=True, start=.5, unnamed=True)
+        out = self.root / "edit"
+        glb_import.import_glb(self.source, out)
+        result = Glb(out / "roundtrip/source.glb")
+        self.assertEqual(list(result.animations()), ["Anim_0"])
+        self.assertNotIn("globberator_import", result.scene_extras())
+        self.assertNotIn(str(self.root), json.dumps(result.json))
+        self.assertTrue(glb_import.verify(out)["ok"])
+
+    @unittest.skipIf(bpy is None, "requires Blender")
+    def test_runtime_error_before_scene_save(self):
+        from globberator import glb_import, glb_import_blender
+
+        out = self.root / "early-failure"
+        stdout = io.StringIO()
+        with patch.object(glb_import_blender, "import_file", side_effect=RuntimeError("missing track")):
+            with contextlib.redirect_stdout(stdout):
+                code = glb_import.main(["import", str(self.source), "--out", str(out)])
+        self.assertEqual(code, 1)
+        result = json.loads(stdout.getvalue())
+        self.assertFalse(result["ok"])
+        self.assertIn("missing track", result["error"])
+        manifest = json.loads((out / glb_import.MANIFEST).read_text())
+        self.assertFalse(manifest["ok"])
+        self.assertEqual(list(manifest["files"]), ["source_glb"])
+
+    @unittest.skipIf(bpy is None, "requires Blender")
+    def test_failed_import_records_error_and_partial_files(self):
+        from globberator import glb_import, toolkit
+
+        out = self.root / "failed"
+        stdout = io.StringIO()
+        with patch.object(toolkit, "ship", side_effect=ValueError("invalid strip")), contextlib.redirect_stdout(stdout):
+            code = glb_import.main(["import", str(self.source), "--out", str(out)])
+        self.assertEqual(code, 1)
+        self.assertIn("invalid strip", stdout.getvalue())
+        manifest = json.loads((out / glb_import.MANIFEST).read_text())
+        self.assertFalse(manifest["ok"])
+        self.assertIn("blend", manifest["files"])
+        self.assertFalse(glb_import.verify(out)["ok"])
+        self.assertEqual(json.loads((out / "import.json").read_text())["stopped"], "invalid strip")
+
     @unittest.skipIf(bpy is None, "run with Blender to test exact export")
     def test_exact_export_refuses_strip_retiming(self):
         from globberator import toolkit
@@ -99,8 +158,20 @@ class AnimationRegressions(unittest.TestCase):
         strip = track.strips[0]
         strip.action.name = track.name
 
+        leftover = strip.action.copy()
+        leftover.name = "flop_old"
+        arm.animation_data.action = leftover
+        bpy.context.scene["globberator_import"] = "/private/local/recipe"
+        # Simulate a user filter that hides the clip we need and keeps the old one.
+        toolkit._filter_actions({leftover})
         original = toolkit.ship(str(self.root / "original"), formats=("glb",), exact=True)
         exported = Glb(original["paths"][0])
+        self.assertEqual(set(exported.animations()), {track.name})
+        self.assertNotIn("globberator_import", exported.scene_extras())
+        self.assertNotIn("flop_old", json.dumps(exported.json))
+        self.assertEqual(bpy.context.scene["globberator_import"], "/private/local/recipe")
+        self.assertEqual(arm.animation_data.action, leftover)
+        self.assertEqual({item.action for item in bpy.data.scenes[0].gltf_action_filter if item.keep}, {leftover})
         self.assertAlmostEqual(exported.duration(exported.animations()[track.name]), 1.0, places=5)
 
         strip.scale = 2.0

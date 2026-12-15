@@ -108,10 +108,28 @@ class Glb:
     # ---------------------------------------------------------------- motion
 
     def animations(self):
-        return {a.get("name", f"animation{i}"): a for i, a in enumerate(self.json.get("animations", []))}
+        # Match the Blender importer's NLA track names, including collisions
+        # between synthesized names and names explicitly supplied by the file.
+        clips = {}
+        for i, anim in enumerate(self.json.get("animations", [])):
+            base = anim.get("name") or f"Anim_{i}"
+            name = base
+            suffix = 1
+            while name in clips:
+                name = f"{base}.{suffix:03d}"
+                suffix += 1
+            clips[name] = anim
+        return clips
+
+    def time_range(self, anim):
+        times = [self.accessor(s["input"]) for s in anim["samplers"]]
+        if not times:
+            return 0.0, 0.0
+        return min(float(t.min()) for t in times), max(float(t.max()) for t in times)
 
     def duration(self, anim):
-        return max(float(self.accessor(s["input"]).max()) for s in anim["samplers"]) if anim["samplers"] else 0.0
+        start, end = self.time_range(anim)
+        return end - start
 
     def local_rest(self, node):
         n = self.nodes[node]

@@ -14,6 +14,7 @@ Every function works on ordinary Blender objects, so you can mix it with any
 bpy code of your own. ``pf look``, ``pf ship`` and ``pf audit`` run the same
 code on a saved .blend or .glb from the shell.
 """
+from contextlib import contextmanager, nullcontext
 import math
 import os
 from pathlib import Path
@@ -689,7 +690,6 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     os.makedirs(out_dir, exist_ok=True)
     muted = _mute_constraints(arm)
     paths = []
-    action_filter = _exclude_actions(set(bpy.data.actions) - track_actions) if exact and "glb" in formats else None
     try:
         if ad:
             ad.action = None
@@ -706,13 +706,15 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
             if fmt == "glb":
                 # A clip authored on frames 1..N+1 must start at zero in the GLB,
                 # without an extra frame of leading hold.
-                status = bpy.ops.export_scene.gltf(
-                    filepath=path, export_format="GLB", use_selection=True, export_yup=True,
-                    export_apply=False, export_skins=True, export_def_bones=True,
-                    export_animations=bool(tracks),
-                    export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
-                    export_force_sampling=not exact,
-                    export_anim_slide_to_zero=True, export_materials="EXPORT", export_extras=exact)
+                settings = _exact_export(sc, track_actions) if exact else nullcontext({})
+                with settings as filter_options:
+                    status = bpy.ops.export_scene.gltf(
+                        filepath=path, export_format="GLB", use_selection=True, export_yup=True,
+                        export_apply=False, export_skins=True, export_def_bones=True,
+                        export_animations=bool(tracks),
+                        export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
+                        export_force_sampling=not exact, export_anim_slide_to_zero=True,
+                        export_materials="EXPORT", export_extras=exact, **filter_options)
             else:
                 # The glTF exporter evaluates animation and can leave its last
                 # sampled pose behind. Explicitly reset before saving the copy.
@@ -724,8 +726,6 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                 raise RuntimeError("Blender did not write " + path)
             paths.append(path)
     finally:
-        if action_filter is not None:
-            _restore_action_filter(action_filter)
         for t, mute, solo in original_tracks:
             t.mute, t.is_solo = mute, solo
         if ad:
@@ -775,21 +775,47 @@ def _check_exact_clips(arm, tracks):
         raise ValueError("; ".join(problems))
 
 
-def _exclude_actions(actions):
-    """Hide actions from the glTF exporter's ACTIONS mode; returns state for _restore_action_filter."""
-    if not hasattr(bpy.types.Scene, "gltf_action_filter"):
-        from io_scene_gltf2 import GLTF2_filter_action
-        bpy.types.Scene.gltf_action_filter = bpy.props.CollectionProperty(type=GLTF2_filter_action)
-        bpy.types.Scene.gltf_action_filter_active = bpy.props.IntProperty()   # the add-on unregisters both
+@contextmanager
+def _exact_export(scene, track_actions):
+    # The glTF exporter reads its action filter from the scene. Some versions
+    # also serialize the filter itself, including names of discarded actions.
+    try:
+        from io_scene_gltf2.blender.com.extras import BLACK_LIST
+    except ImportError:
+        BLACK_LIST = None
+    previous = _filter_actions(track_actions)
+    hidden = []
+    # Legacy imports put absolute source paths in this scene property.
+    record = scene.get("globberator_import")
+    try:
+        if record is not None:
+            del scene["globberator_import"]
+        if isinstance(BLACK_LIST, list):
+            hidden = [k for k in ("gltf_action_filter", "gltf_action_filter_active") if k not in BLACK_LIST]
+            BLACK_LIST.extend(hidden)
+        yield {"export_action_filter": True}
+    finally:
+        for key in hidden:
+            BLACK_LIST.remove(key)
+        if record is not None:
+            scene["globberator_import"] = record
+        _restore_action_filter(previous)
+
+
+def _filter_actions(track_actions):
+    """Blender excludes entries with keep=False. Refresh RNA after factory resets."""
+    from io_scene_gltf2 import GLTF2_filter_action
+    bpy.types.Scene.gltf_action_filter = bpy.props.CollectionProperty(type=GLTF2_filter_action)
+    bpy.types.Scene.gltf_action_filter_active = bpy.props.IntProperty()
     items = bpy.data.scenes[0].gltf_action_filter
     before = [(item.action, item.keep) for item in items]
     listed = {item.action: item for item in items}
-    for action in actions:
+    for action in bpy.data.actions:
         item = listed.get(action)
         if item is None:
             item = items.add()
             item.action = action
-        item.keep = False
+        item.keep = action in track_actions
     return before
 
 

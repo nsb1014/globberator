@@ -1,6 +1,6 @@
 # GLB import
 
-Optional: open an existing skinned, animated GLB as an editable Blender scene, edit it, and export it again with nothing lost on the way. New creatures don't need this; build them with the [agent workflow](../AGENTS.md).
+Optional: open an existing skinned, animated GLB as an editable Blender scene, edit it, and export it again with a check of the mesh, rig and animation. New creatures don't need this; build them with the [agent workflow](../AGENTS.md).
 
 Write `pf glb` as `python3 pf.py glb` from this checkout. `compare` and `verify` need only Python with NumPy; `import` needs Blender.
 
@@ -15,7 +15,18 @@ blender -b --python-exit-code 1 -P pf.py -- glb import FILE.glb --out IMPORT [--
 1. With `--check-rig` (another GLB of the same rig, such as a game export of the same asset), compares the two: joint names, parents and inverse binds, clip names and durations, and joint transforms sampled through every clip. It stops before importing if any of these differ.
 2. Imports the file with fixed settings: vertices not merged, the file's normals, 30 fps (or `--fps`). It then restores what the importer would otherwise lose. Vertex colours become exact float colour per vertex. Clip metadata stored as `extras.globberator` on an animation goes onto its action. On Blender 5, normals are stored as exact float normals per vertex. Each clip stays on its own NLA track, and the scene opens at the rest pose.
 3. Saves `IMPORT/NAME.blend`, then proves an untouched round trip. It exports the scene with `pf ship --exact` and compares the result with the source. The comparison and its numbers are in `IMPORT/import.json`, and the command fails if anything changed.
-4. Copies the source into `IMPORT/source/` and writes `IMPORT/import-manifest.json` with a SHA-256 for every file. `pf glb verify IMPORT` re-hashes the folder later.
+4. Copies the source into `IMPORT/source/` and writes `IMPORT/import-manifest.json` with hashes for the saved scene, source and round-trip GLB. `pf glb verify IMPORT` re-hashes the folder later.
+
+If import or exact export fails after creating the folder, inspect the JSON
+error, `import.json` and the failed manifest. Verification rejects that
+manifest. Keep any partial files for diagnosis and retry with a new folder.
+The manifest contains local paths and hashes. Keep it local. Exact export
+omits the import record even for scenes saved by earlier releases.
+
+Unnamed clips use Blender's `Anim_0`, `Anim_1` naming by animation index.
+Comparison measures each clip from its earliest key to its latest key and
+samples elapsed time from its own start. Moving a whole clip to time zero
+preserves the timing between its channels.
 
 | Compared | Required |
 | --- | --- |

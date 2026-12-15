@@ -6,7 +6,6 @@ one is given, imports the file, saves the scene, then proves an untouched round 
 exporting it with `toolkit.ship(exact=True)` and comparing the result with the
 source. It never edits the source files.
 """
-import json
 import os
 from pathlib import Path
 
@@ -18,7 +17,6 @@ from .glb import Glb
 
 IMPORT_SETTINGS = dict(merge_vertices=False, import_shading="NORMALS", bone_heuristic="BLENDER",
                        guess_original_bind_pose=False)
-IMPORT_KEY = "globberator_import"
 
 
 def _single(items, what):
@@ -27,7 +25,7 @@ def _single(items, what):
     return items[0]
 
 
-def import_file(src_path, fps=30, source_info=None):
+def import_file(src_path, fps=30):
     """Import a skinned GLB into a fresh scene. Returns the armature and mesh objects."""
     source = Glb(src_path)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -85,9 +83,6 @@ def import_file(src_path, fps=30, source_info=None):
     if missing:
         raise RuntimeError("clips without an NLA track after import: " + ", ".join(missing))
 
-    scene[IMPORT_KEY] = json.dumps(dict(source_info or {}, blender=bpy.app.version_string,
-                                         import_settings=IMPORT_SETTINGS, fps=int(fps), normals=normals),
-                                    sort_keys=True)
     if ad:
         ad.action = None
     for pb in arm.pose.bones:
@@ -117,20 +112,18 @@ def _restore_normals(me, prim):
     return "float_point"
 
 
-def import_and_verify(src_path, rig_path, out_dir, name, fps=30, source_info=None):
+def import_and_verify(src_path, rig_path, out_dir, name, fps=30):
     """Rig check, import, save `name.blend`, then the untouched round trip. Returns the report."""
     from . import toolkit
     out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=False)
     report = {"format": "globberator.glb-import", "version": 1, "blender": bpy.app.version_string,
               "import_settings": IMPORT_SETTINGS, "fps": int(fps)}
     report["rig_check"] = glb_compare.rig_check(rig_path, src_path) if rig_path else None
     if report["rig_check"] is not None and not report["rig_check"]["ok"]:
         report["ok"] = False
         report["stopped"] = "the GLB does not match the rig it was checked against: " + ", ".join(report["rig_check"]["differences"])
-        _write(out, report)
         return report
-    _, _, normals = import_file(src_path, fps, source_info)
+    _, _, normals = import_file(src_path, fps)
     blend = out / (name + ".blend")
     bpy.ops.wm.save_as_mainfile(filepath=str(blend))
     shipped = toolkit.ship(str(out / "roundtrip"), name, formats=("glb",), exact=True)
@@ -141,7 +134,6 @@ def import_and_verify(src_path, rig_path, out_dir, name, fps=30, source_info=Non
     report["ok"] = report["round_trip"]["ok"]
     if not report["ok"]:
         report["stopped"] = "the untouched round trip changed: " + ", ".join(report["round_trip"]["differences"])
-    _write(out, report)
     return report
 
 
@@ -150,7 +142,3 @@ def tolerances(normals):
     if normals == "float_point":
         return dict(allow_splits=False)
     return dict(allow_splits=True, tolerance=dict(normal=glb_compare.COMPRESSED_NORMAL))
-
-
-def _write(out, report):
-    (out / "import.json").write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")

@@ -88,13 +88,19 @@ def import_glb(src, out, rig=None, fps=None):
     source_info = {"source_glb": str(src), "source_glb_sha256": sha256(src)}
     if rig is not None:
         source_info.update(rig_glb=str(Path(rig).resolve()), rig_glb_sha256=sha256(rig))
-    report = glb_import_blender.import_and_verify(src, rig, out, name, fps or 30, source_info)
-    files = {}
-    if out.is_dir():
-        src_dir = out / "source"
-        src_dir.mkdir()
-        files["source_glb"] = src_dir / src.name
-        shutil.copy2(src, files["source_glb"])
+    out.mkdir(parents=True, exist_ok=False)
+    try:
+        report = glb_import_blender.import_and_verify(src, rig, out, name, fps or 30)
+    except (RuntimeError, ValueError, OSError) as error:
+        report = {"format": "globberator.glb-import", "version": 1, "ok": False,
+                  "stopped": str(error)}
+        if (out / (name + ".blend")).is_file():
+            report["blend"] = name + ".blend"
+    (out / "import.json").write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    src_dir = out / "source"
+    src_dir.mkdir()
+    files = {"source_glb": src_dir / src.name}
+    shutil.copy2(src, files["source_glb"])
     if report.get("blend"):
         files["blend"] = out / report["blend"]
     if (out / "roundtrip").is_dir():
@@ -140,7 +146,7 @@ def main(argv):
             result = glb_compare.compare(a.source, a.result, allow_splits=not a.exact_mesh, tolerance=tol)
         else:
             result = import_glb(a.glb, a.out, a.check_rig, a.fps)
-    except Failure as e:
+    except (Failure, RuntimeError, ValueError, OSError) as e:
         print(json.dumps({"ok": False, "error": str(e)}, indent=2))
         return 1
     print(json.dumps(result, indent=2, default=str))

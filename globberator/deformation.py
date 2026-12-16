@@ -5,6 +5,7 @@ from itertools import combinations
 import math
 
 from . import baker, file_format, pose_probes
+from .surface_strain import RestSurface
 from .findings import discontinuities, penetration_episodes, strain_episodes
 
 import bpy
@@ -180,7 +181,8 @@ def _continuity(bones, translations, rotations, witnesses, witness_names, scale,
 class _RestGeometry:
     """World-space geometry and contact baselines shared by all clips on this rig."""
 
-    def __init__(self, objects, depsgraph, min_edge_fraction):
+    def __init__(self, objects, depsgraph, min_edge_fraction, surface_strain=False):
+        self.surfaces = []
         self.objects = objects
         self.rest, self.edges, self.lengths = [], [], []
         self.shells, self.topology = [], []
@@ -196,6 +198,11 @@ class _RestGeometry:
             self.edges.append(links[measurable])
             self.lengths.append(base[measurable])
             self.shells.extend(_shells(obj, mesh, links, index))
+            if surface_strain:
+                # _shells has already calculated the rest triangulation.
+                faces = np.empty((len(mesh.loop_triangles), 3), dtype=np.int32)
+                mesh.loop_triangles.foreach_get("vertices", faces.ravel())
+                self.surfaces.append(RestSurface(points, faces))
         self.rest_contacts = _contacts(self.shells, self.rest)
         self.rest_intersections = None
         self.trees = [cKDTree(points) for points in self.rest]
@@ -248,6 +255,9 @@ def _inspect_track(arm, track, model, options, step, low_ratio, high_ratio, min_
 
     minima = [np.ones_like(base) for base in model.lengths]
     maxima = [np.ones_like(base) for base in model.lengths]
+    surfaces = {obj.name: {"measured_triangles": len(surface.faces),
+                           "skipped_triangles": surface.skipped, "peaks": {}}
+                for obj, surface in zip(objects, model.surfaces)}
     new_contacts, lost_contacts = {}, {}
     for sample_index, sample in enumerate(frames):
         scene.frame_set(math.floor(sample), subframe=sample % 1)
@@ -273,6 +283,8 @@ def _inspect_track(arm, track, model, options, step, low_ratio, high_ratio, min_
         for i, (points, links, base) in enumerate(zip(posed, model.edges, model.lengths)):
             if len(points) != len(rest[i]):
                 raise ValueError(f"{objects[i].name} changed vertex count during {track.name}")
+            if model.surfaces:
+                model.surfaces[i].sample(points, sample, surfaces[objects[i].name]["peaks"])
             ratio = np.linalg.norm(points[links[:, 0]] - points[links[:, 1]], axis=1) / base
             mask = (ratio < low_ratio) | (ratio > high_ratio)
             hits[i].append((links[mask], ratio[mask]))
@@ -327,6 +339,7 @@ def _inspect_track(arm, track, model, options, step, low_ratio, high_ratio, min_
         "thresholds": {"compression": low_ratio, "stretch": high_ratio,
                        "continuity_speed_factor": 4, "minimum_linear_step": .01 * scale,
                        "minimum_angular_step_radians": .1, "minimum_edge_fraction": min_edge_fraction},
+        **({"surface_strain": surfaces} if surfaces else {}),
         "strain_episodes": _strain_findings(objects, hits, frames, rest),
         "same_shell_intersections": ({"new_contacts": intersections,
             "rest_pairs": sorted(model.rest_intersections), "intended": options.get("intended_contacts", [])}
@@ -342,7 +355,7 @@ def _inspect_track(arm, track, model, options, step, low_ratio, high_ratio, min_
 
 
 def inspect_clips(arm, tracks, *, step=None, expectations=None, low_ratio=.35, high_ratio=2.,
-                  min_edge_fraction=.0005):
+                  min_edge_fraction=.0005, surface_strain=False):
     """Sample the skinned Blender meshes with each NLA track active in isolation."""
     if step is not None and (not math.isfinite(step) or step <= 0):
         raise ValueError("Frame step must be positive and finite")
@@ -379,7 +392,7 @@ def inspect_clips(arm, tracks, *, step=None, expectations=None, low_ratio=.35, h
             track.mute = True
         arm.data.pose_position = "REST"
         depsgraph.update()
-        model = _RestGeometry(objects, depsgraph, min_edge_fraction)
+        model = _RestGeometry(objects, depsgraph, min_edge_fraction, surface_strain)
         arm.data.pose_position = "POSE"
         report = {}
         for track in tracks:

@@ -680,7 +680,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 || (if id == "blob" { parts::blob::center(origin, side, &params) } else { origin }, bone.as_str()),
                 |b| (b.position, b.name.as_str()),
             );
-            surfaces.remember(uid, suffix, mount, parent);
+            // Axial procedural parts historically author child offsets from
+            // the mount (e.g. the template snout, eyes and nose). The shape's
+            // internal offset is not an additional parent translation there.
+            let anchor = if spine.is_some() { origin } else { mount };
+            surfaces.remember(uid, suffix, anchor, parent);
             anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, &bone, &out.bones)?;
             anatomy.set_direct_skin_supports(&out.meshes);
             bones.extend(out.bones);

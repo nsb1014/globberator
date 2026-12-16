@@ -31,6 +31,26 @@ def chains_from_metadata(extras, bones):
     return rig["chains"]
 
 
+def _sampler(scene, arm):
+    """Use the same deform channels and landmark indices across control removal."""
+    import bpy
+    import numpy as np
+
+    mesh, = (obj for obj in scene.objects if obj.type == "MESH" and obj.find_armature() == arm)
+    names = [b.name for b in arm.data.bones if b.use_deform]
+
+    def snapshot(time):
+        scene.frame_set(math.floor(time), subframe=float(time % 1))
+        dep = bpy.context.evaluated_depsgraph_get()
+        obj = arm.evaluated_get(dep)
+        poses = np.array([obj.pose.bones[n].matrix for n in names])
+        verts = mesh.evaluated_get(dep).data.vertices
+        points = np.array([verts[i].co for i in range(0, len(verts), max(1, len(verts)//64))])
+        return np.concatenate((poses.ravel(), points.ravel()))
+
+    return snapshot
+
+
 def create(source, baseline, output):
     """Keep the original actions on deform bones. Local offsets are zero at rest."""
     import bpy
@@ -43,18 +63,8 @@ def create(source, baseline, output):
     bpy.ops.wm.open_mainfile(filepath=str(baseline))
     scene = bpy.context.scene
     arm, = (obj for obj in scene.objects if obj.type == "ARMATURE")
-    mesh, = (obj for obj in scene.objects if obj.type == "MESH" and obj.find_armature() == arm)
     chains = chains_from_metadata(Glb(source).scene_extras()["globberator"], arm.data.bones)
-    names = [b.name for b in arm.data.bones]
-
-    def snapshot(time):
-        scene.frame_set(int(time), subframe=float(time % 1))
-        dep = bpy.context.evaluated_depsgraph_get()
-        obj = arm.evaluated_get(dep)
-        poses = np.array([obj.pose.bones[n].matrix for n in names])
-        verts = mesh.evaluated_get(dep).data.vertices
-        points = np.array([verts[i].co for i in range(0, len(verts), max(1, len(verts)//64))])
-        return np.concatenate((poses.ravel(), points.ravel()))
+    snapshot = _sampler(scene, arm)
 
     def samples():
         tracks = list(arm.animation_data.nla_tracks) if arm.animation_data else []
@@ -151,6 +161,7 @@ def create(source, baseline, output):
 def bake(source, output):
     """Bake keyed FK rotations into deform channels in a new copy."""
     import bpy
+    import numpy as np
     from . import baker, toolkit
 
     output = Path(output).resolve()
@@ -175,6 +186,8 @@ def bake(source, output):
     if not controls:
         raise ValueError("Expected an FK handoff copy")
     original = [(t, t.mute, t.is_solo) for t in tracks]
+    snapshot = _sampler(scene, arm)
+    reference = {}
     edited = {}
     for track in tracks:
         track.is_solo, track.mute = False, True
@@ -183,8 +196,6 @@ def bake(source, output):
         curves = baker.action_curves(action, arm)
         keyed = {key for key in controls if any(c.data_path.startswith(
             arm.pose.bones[key].path_from_id() + ".") for c in curves)}
-        if not keyed:
-            continue
         targets = [controls[k][0] for k in sorted(keyed)]
         fk_paths = tuple(arm.pose.bones[k].path_from_id() + "." for k in keyed)
         paths = {bone.path_from_id("rotation_quaternion") for bone in targets}
@@ -197,8 +208,9 @@ def bake(source, output):
             bone.matrix_basis.identity()
         ad.action = action
         samples = []
+        reference[track.name] = {}
         for t in sorted(times):
-            scene.frame_set(math.floor(t), subframe=t % 1)
+            reference[track.name][t] = snapshot(t)
             values = []
             for bone in targets:
                 q = arm.convert_space(pose_bone=bone, matrix=bone.matrix,
@@ -207,16 +219,26 @@ def bake(source, output):
                     q.make_compatible(samples[-1][1][len(values)])
                 values.append(q)
             samples.append((t, values))
+        if not keyed:
+            ad.action = None
+            continue
         for curve in list(curves):
             if curve.data_path.startswith(fk_paths) or curve.data_path in paths:
                 curves.remove(curve)
-        for t, values in samples:
-            for bone, q in zip(targets, values):
-                bone.rotation_quaternion = q
-                bone.keyframe_insert(data_path="rotation_quaternion", frame=t, group=bone.name)
+        # Individual keyframe_insert calls merge nearby subframes (e.g.
+        # 3.0 and 3.0097). Create each channel once, then write exact times.
+        channels = {}
+        for i, bone in enumerate(targets):
+            bone.rotation_quaternion = samples[0][1][i]
+            bone.keyframe_insert(data_path="rotation_quaternion", frame=samples[0][0], group=bone.name)
+            channels[bone.path_from_id("rotation_quaternion")] = i
         for curve in baker.action_curves(action, arm):
-            if curve.data_path in paths:
-                for point in curve.keyframe_points:
+            if curve.data_path in channels:
+                index = channels[curve.data_path]
+                points = curve.keyframe_points
+                points.add(len(samples) - 1)
+                for point, (t, values) in zip(points, samples):
+                    point.co = t, values[index][curve.array_index]
                     point.interpolation = "LINEAR"
         ad.action = None
         edited[track.name] = [b.name for b in targets]
@@ -232,8 +254,22 @@ def bake(source, output):
     bpy.ops.object.mode_set(mode="OBJECT")
     for bone in arm.pose.bones:
         bone.matrix_basis.identity()
+    checks = {}
+    for track in tracks:
+        ad.action = track.strips[0].action
+        expected = reference[track.name]
+        worst = 0.
+        for t, before in expected.items():
+            delta = float(np.max(np.abs(snapshot(t) - before)))
+            if not math.isfinite(delta) or delta > 1e-4:
+                raise ValueError(f"FK bake changed {track.name} at frame {t} by {delta}")
+            worst = max(worst, delta)
+        checks[track.name] = {"samples": len(expected), "maxDifference": worst}
+        ad.action = None
+        for bone in arm.pose.bones:
+            bone.matrix_basis.identity()
     for track, mute, solo in original:
         track.mute, track.is_solo = mute, solo
     scene.frame_set(scene.frame_start)
     bpy.ops.wm.save_as_mainfile(filepath=str(output))
-    return {"blend": str(output), "edited": edited}
+    return {"blend": str(output), "edited": edited, "checks": checks}

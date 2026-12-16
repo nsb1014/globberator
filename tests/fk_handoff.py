@@ -2,9 +2,48 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
+import numpy as np
+
 from local_handoff import ROOT, pf
+
+sys.path.insert(0, str(ROOT))
+from globberator.glb import Glb
+
+
+def check_walk(original, result):
+    a, b = Glb(original), Glb(result)
+    paw = "fore_paw_L"
+    names, parents, _ = a.skin()
+    c, s = np.cos(0.27), np.sin(0.27)
+    offset = np.array([[1, 0, 0, 0], [0, c, -s, 0], [0, s, c, 0], [0, 0, 0, 1]])
+    for phase in np.linspace(0, 1, 25):
+        poses = []
+        for glb in (a, b):
+            clip = glb.animations()["walk"]
+            start, end = glb.time_range(clip)
+            poses.append(glb.world_pose(clip, start + phase * (end - start)))
+        before, after = poses
+        if phase == 0.5:
+            np.testing.assert_allclose(after[paw], before[paw] @ offset, atol=1e-5, rtol=0)
+        for name in names:
+            ancestor = name
+            while ancestor is not None and ancestor != paw:
+                ancestor = parents[ancestor]
+            if ancestor is None:
+                np.testing.assert_allclose(after[name], before[name], atol=1e-5, rtol=0,
+                                           err_msg=f"{name} moved at phase {phase}")
+
+
+def ship(scene, output, *, success=True):
+    result = subprocess.run(
+        ["blender", "-b", "--python-exit-code", "1", "-P", ROOT / "pf.py",
+         "--", "ship", scene, "--exact", "--out", output],
+        cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert (result.returncode == 0) == success, result.stdout
+    return result.stdout
 
 
 def main():
@@ -38,11 +77,12 @@ bpy.ops.wm.save_as_mainfile(filepath=%r)
 ''' % str(edited))
         subprocess.run(["blender", "-b", handoff / "controls.blend", "--python-exit-code", "1",
                         "-P", script], cwd=ROOT, check=True)
-        assert "bake-controls" in pf("ship", edited, "--exact", "--out", root / "bad", success=False)
+        assert "bake-controls" in ship(edited, root / "bad", success=False)
         pf("rust", "bake-controls", edited, "--out", baked)
-        pf("ship", baked, "--exact", "--out", root / "game")
+        ship(baked, root / "game")
         original = handoff / "dense/creature.glb"
         result = root / "game/baked.glb"
+        check_walk(original, result)
         report = json.loads(pf("glb", "compare", original, result, success=False))
         assert set(report["differences"]) == {"joint_motion", "joint_basis"}, report
         for check in report["differences"]:

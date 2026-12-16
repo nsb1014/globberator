@@ -99,6 +99,12 @@ python3 pf.py ship baked.blend --exact --out export
 python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
 ```
 
+The bake compares evaluated deform matrices and sampled mesh landmarks
+before and after removing the handles. It checks every clip at integer
+frames and original key times, including fractional frames. A nonfinite
+result or an absolute difference above 0.0001 stops the save. The JSON
+report gives the sample count and largest difference per clip.
+
 The baker samples the edited deform rotations on the original keys and
 integer frames, then removes the handles and their constraints from the
 new file. Keep the control scene for subsequent edits. Only the baked

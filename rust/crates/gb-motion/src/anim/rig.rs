@@ -24,6 +24,8 @@ pub struct LimbInfo {
     pub side: f64,
     pub u: f64,
     pub sole_local: V3,
+    /// Conservative radius of the contact patch in the ground plane.
+    pub support_radius: f64,
     pub parent_bone: usize,
     pub radii: Vec<f64>,
     pub contacts: Option<Contacts>,
@@ -121,6 +123,9 @@ pub struct AnimRig {
     pub parts: Vec<PartInfo>,
     pub limbs: Vec<LimbInfo>,
     pub whole_body: bool,
+    pub mass: super::gait::MassEstimate,
+    pub requested_walk_speed: Option<f64>,
+    pub meters_per_unit: f64,
     pub rigid_trunk: bool,
     pub leg_len: f64,
     pub body_len: f64,
@@ -271,6 +276,14 @@ impl AnimRig {
                 for k in 0..4 { if asset.skin_weight[4 * v + k] > w { w = asset.skin_weight[4 * v + k]; best = asset.skin_index[4 * v + k] as usize; } }
                 sampled_bones.contains(&best) && w > 0.5
             }).map(|v| sub([asset.positions[3 * v] as f64, asset.positions[3 * v + 1] as f64, asset.positions[3 * v + 2] as f64], end)).collect();
+            let support_radius = if tip_points.is_empty() {
+                0.5 * rlast
+            } else {
+                let low = tip_points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+                let band = tip_points.iter().filter(|p| p[1] <= low + 0.018 * length);
+                let (min, max) = band.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+                (0.5 * (max - min)).max(0.12 * rlast)
+            }.max(0.002 * length);
             let pad_roll_surface = if e.tip_contacts != TipContacts::Anatomical && stance.as_deref() == Some("digitigrade") && !tip_points.is_empty() && role == "leg" {
                 let mut support = std::collections::BTreeSet::new();
                 for a in (-24..=24).step_by(2) {
@@ -293,7 +306,7 @@ impl AnimRig {
             let mut spine_bone = parent_bone;
             while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
             limbs.push(LimbInfo {
-                uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local,
+                uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
                 tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, family: fam, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
@@ -349,9 +362,17 @@ impl AnimRig {
             else if native("avian_swim_flipper") { Some("paddling") } else { None };
         let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).or(inferred).map(str::to_string);
         let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
+        let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
+        let meters_per_unit = if motion["wholeBody"] == true {
+            gb_rig::scale::resolve_scale(asset, recipe, None).ok()
+                .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.).unwrap_or(1.)
+        } else { 1. };
         Ok(AnimRig {
             style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),
             whole_body: motion["wholeBody"] == true,
+            mass,
+            requested_walk_speed: j::fo(motion, "walkSpeed").filter(|v| v.is_finite() && *v > 0.),
+            meters_per_unit,
             rigid_trunk: motion["trunkFlexibility"]=="rigid",
             rest, parents, names, hub, parts, leg_len, body_len, body_w,
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),

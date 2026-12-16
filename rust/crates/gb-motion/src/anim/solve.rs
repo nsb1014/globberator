@@ -366,12 +366,27 @@ impl Animator {
         let flat = |v: V3| sub(v, scale(side, dot(v, side)));
         let (a, b) = (flat(rest_line), flat(line));
         let turn = if len2(a) > 1e-14 && len2(b) > 1e-14 { rot(side, follow * dot(cross(a, b), side).atan2(dot(a, b))) } else { I3 };
-        let turn = if self.rig.whole_body && self.clip == "walk" && self.legs.contains(&si) {
+        let turn = if self.correction.active && self.legs.contains(&si) {
             let st = &self.st[si];
-            let pressure = if st.swinging { 0. } else { (std::f64::consts::PI * clamp(st.stance_t,0.,1.)).sin().powi(2) };
-            rot(side, 0.054 * pressure * clamp(self.speed.abs()/self.walk_speed.max(0.01),0.,1.)).mul(&turn)
+            let phase = clamp(st.stance_t, 0.0, 1.0);
+            let pressure = if st.swinging { 0.0 } else { (PI * phase).sin().powi(2) };
+            let propulsion = pressure * (phase - 0.5);
+            let speed = clamp(self.speed / self.walk_speed.max(0.01), -1.0, 1.0);
+            let load_turn = pressure * 0.035 * speed.abs() + 0.075 * propulsion * speed * self.move_dir[2];
+            rot(side, load_turn).mul(&turn)
         } else { turn };
         self.set(gb, X::new(turn.mul(&carried.b), carried.o));
+    }
+
+    /// Convert a scheduled sole or knuckle position to the IK chain endpoint.
+    pub(crate) fn ankle_target(&self, si: usize, contact: V3) -> (V3, M3, Option<V3>) {
+        let st = &self.st[si];
+        if let Some(basis) = st.knuckle_level {
+            return (sub(contact, basis.mv(st.knuckle_local.unwrap())), basis, None);
+        }
+        let (pitch, pivot) = self.foot_roll(si, None, None);
+        let basis = self.foot_basis(si, pitch);
+        (add(sub(contact, st.sole_local), sub(pivot, basis.mv(pivot))), basis, Some(pivot))
     }
 
     pub fn solve(&mut self, si: usize, target: V3, is_leg: bool, clear_flank: bool) {
@@ -385,14 +400,11 @@ impl Animator {
         let root = j[0];
         let mut target = target;
         let mut end_b = I3;
-        if is_leg && self.st[si].knuckle_level.is_some() {
-            end_b = self.st[si].knuckle_level.unwrap();
-            target = sub(target, end_b.mv(self.st[si].knuckle_local.unwrap()));
-        } else if is_leg {
-            let (ang, pivot) = self.foot_roll(si, None, None);
-            self.st[si].pivot = Some(pivot);
-            end_b = self.foot_basis(si, ang);
-            target = add(sub(target, self.st[si].sole_local), sub(pivot, end_b.mv(pivot)));
+        if is_leg {
+            let (ankle, basis, pivot) = self.ankle_target(si, target);
+            target = ankle;
+            end_b = basis;
+            if pivot.is_some() { self.st[si].pivot = pivot; }
         }
         let side = self.st[si].side;
         let length = self.st[si].length;

@@ -53,6 +53,30 @@ intermediate joint. Wings, tails, free-motion poses (flight and swimming)
 and regrip use their own posing logic. Use direct bone controls for those
 poses. Unsupported limb channels return an error naming the affected track.
 
+## Secondary motion on coordinated walks
+
+Set `motion.wholeBody` to `true` to use coordinated walking on a rig with
+three or more walking legs. It applies to `walk` and clips based on `walk`.
+The gait owns its supports, and the procedural pose owns the arms and folded
+wings. Direct bone overlays reserve their affected bones and their ancestors
+so a spring cannot move the keyed pose. `tail_lift`, `flap` and matching limb
+overlays reserve the corresponding appendage channels.
+
+The existing `dynamics` settings still choose spring chains. Tails use
+springs by default. Other limb and chained `prims` parts opt in with a
+`dynamics` object. The baker tests one blend for the entire chain and cycle,
+then reduces it if the result exceeds rotation, speed, length or clearance
+bounds. The cumulative angular deviation across the chain is capped at 30
+degrees. Added joint speed is capped at 150 degrees per second. At keys and
+midpoints, the check compares segment lengths and checks against the floor
+and bone capsules for nearby limbs and the trunk. Existing overlaps at
+mounts can remain. Use the exported deformation check for surface clearance.
+
+The clip report lists channel owners, accepted blend, and observed bounds
+under `secondary`. `secondarySupportCheck` records contact changes after
+springs. `wholeBodyCorrection` reports the walk solver's reach, contact and
+clearance measurements before the overlays and spring pass.
+
 ## Showcase motion
 
 Review the actual named clip in each exported GLB. The beagle also exports

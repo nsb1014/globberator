@@ -1,0 +1,677 @@
+//! Bounded, serial corrections for the opt-in ground walk.
+use super::{animator::Animator, m3::*};
+use gb_core::math::*;
+use std::f64::consts::PI;
+
+const MAX_PASSES: usize = 4;
+const SWEEP_STEPS: usize = 4;
+const SWEEP_REFINEMENTS: usize = 4;
+const BODY_SHIFT_FRACTION: f64 = 0.055;
+const SWING_SHIFT_FRACTION: f64 = 0.12;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CorrectionFrame {
+    pub active: bool,
+    pub passes: usize,
+    pub max_planted_error: f64,
+    pub max_reach_error: f64,
+    pub max_penetration: f64,
+    pub max_swept_penetration: f64,
+    pub max_body_shift: f64,
+    pub max_swing_shift: f64,
+    pub limiting_limb: Option<String>,
+}
+
+/// Closest points on two finite segments, including zero-length capsules.
+pub(crate) fn closest_segment_points(a: V3, b: V3, c: V3, d: V3) -> (V3, V3) {
+    let (u, v, w) = (sub(b, a), sub(d, c), sub(a, c));
+    let (uu, vv, uv) = (dot(u, u), dot(v, v), dot(u, v));
+    let (uw, vw) = (dot(u, w), dot(v, w));
+    let (s, t) = if uu < 1e-20 {
+        (0.0, clamp(vw / vv.max(1e-20), 0.0, 1.0))
+    } else if vv < 1e-20 {
+        (clamp(-uw / uu, 0.0, 1.0), 0.0)
+    } else {
+        let det = uu * vv - uv * uv;
+        let mut s = if det > 1e-12 * uu * vv {
+            clamp((uv * vw - uw * vv) / det, 0.0, 1.0)
+        } else {
+            0.0
+        };
+        let t = clamp((uv * s + vw) / vv, 0.0, 1.0);
+        s = clamp((uv * t - uw) / uu, 0.0, 1.0);
+        (s, t)
+    };
+    (add(a, scale(u, s)), add(c, scale(v, t)))
+}
+
+fn capped(v: V3, radius: f64) -> V3 {
+    scale(v, (radius / len(v).max(1e-12)).min(1.0))
+}
+
+#[derive(Clone, Copy)]
+struct Capsule {
+    a: V3,
+    b: V3,
+    radius: f64,
+}
+
+impl Capsule {
+    fn at(self, previous: Self, t: f64) -> Self {
+        Self {
+            a: lerp3(previous.a, self.a, t),
+            b: lerp3(previous.b, self.b, t),
+            radius: self.radius,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Clearance {
+    penetration: f64,
+    swept: f64,
+    score: f64,
+    normal: V3,
+}
+
+fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> Clearance {
+    let radius = a.radius + b.radius;
+    if radius <= 0.0 {
+        return Clearance::default();
+    }
+    // Register every capsule endpoint at the same times. A swing that passes
+    // another limb between pose keys should affect the same score as a clash
+    // at a key. Swept AABBs reject distant pairs before narrow-phase tests.
+    for k in 0..3 {
+        let bounds = |a: Capsule, b: Capsule| {
+            let (lo, hi) = (a.a[k].min(a.b[k]), a.a[k].max(a.b[k]));
+            (lo.min(b.a[k]).min(b.b[k]), hi.max(b.a[k]).max(b.b[k]))
+        };
+        let (a_min, a_max) = bounds(a, old_a);
+        let (b_min, b_max) = bounds(b, old_b);
+        if a_min > b_max + radius || b_min > a_max + radius {
+            return Clearance::default();
+        }
+    }
+    let distance_at = |t: f64| {
+        let (a, b) = (a.at(old_a, t), b.at(old_b, t));
+        let (p, q) = closest_segment_points(a.a, a.b, b.a, b.b);
+        let separation = sub(p, q);
+        let distance = len(separation);
+        let normal = if distance > 1e-9 {
+            scale(separation, 1.0 / distance)
+        } else {
+            unit(sub(add(a.a, a.b), add(b.a, b.b)))
+        };
+        (distance, normal)
+    };
+    // A point on either segment moves at a convex combination of its endpoint
+    // velocities. Their largest relative velocity bounds the gap's rate of
+    // change and tells us which intervals can hide an overlap between probes.
+    let (da, db) = (
+        [sub(a.a, old_a.a), sub(a.b, old_a.b)],
+        [sub(b.a, old_b.a), sub(b.b, old_b.b)],
+    );
+    let mut rate: f64 = 0.0;
+    for u in da {
+        for v in db {
+            rate = rate.max(len(sub(u, v)));
+        }
+    }
+    let mut clearance = Clearance::default();
+    let mut sample = |t: f64| {
+        let (distance, normal) = distance_at(t);
+        let overlap = (radius - distance).max(0.0);
+        if t == 1.0 {
+            clearance.penetration = overlap;
+        }
+        clearance.swept = clearance.swept.max(overlap);
+        let weight = overlap * overlap * t;
+        if weight > clearance.score {
+            clearance.score = weight;
+            clearance.normal = scale(normal, overlap * t);
+        }
+        distance
+    };
+    let mut left = (0.0, distance_at(0.0).0);
+    for i in 1..=SWEEP_STEPS {
+        let t = i as f64 / SWEEP_STEPS as f64;
+        let right = (t, sample(t));
+        probe_interval(&mut sample, radius, rate, left, right, SWEEP_REFINEMENTS);
+        left = right;
+    }
+    clearance.score += clearance.penetration.powi(2);
+    clearance
+}
+
+fn probe_interval(
+    sample: &mut impl FnMut(f64) -> f64,
+    radius: f64,
+    rate: f64,
+    left: (f64, f64),
+    right: (f64, f64),
+    remaining: usize,
+) {
+    let gap_bound = 0.5 * (left.1 + right.1 - rate * (right.0 - left.0));
+    if remaining == 0 || gap_bound >= radius || rate < 1e-12 {
+        return;
+    }
+    let mid = 0.5 * (left.0 + right.0);
+    let middle = (mid, sample(mid));
+    probe_interval(sample, radius, rate, left, middle, remaining - 1);
+    probe_interval(sample, radius, rate, middle, right, remaining - 1);
+}
+
+impl Animator {
+    pub(crate) fn clearance_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.st.len()).collect();
+        order.sort_by(|&a, &b| self.limb(a).key.cmp(&self.limb(b).key));
+        order
+    }
+
+    fn leg_pressure(&self, si: usize) -> f64 {
+        (PI * clamp(self.st[si].stance_t, 0.0, 1.0)).sin().powi(2)
+    }
+
+    fn translate_body(&mut self, shift: V3) {
+        for &bone in &self.rig.spine {
+            self.g[bone].o = add(self.g[bone].o, shift);
+        }
+    }
+
+    fn nominated_shift(&self, error: V3, pressure: f64) -> V3 {
+        // Prefer changing height over lateral translation. Contact pressure
+        // vanishes at lift-off and touchdown, where the support set changes.
+        scale([0.45 * error[0], error[1], 0.60 * error[2]], pressure)
+    }
+
+    pub(crate) fn center_reachable_supports(
+        &mut self,
+        order: &[usize],
+        targets: &[Option<V3>],
+    ) -> V3 {
+        let mut wanted = ZERO;
+        let mut total = 0.0;
+        for &si in order {
+            let Some(target) = targets[si] else {
+                continue;
+            };
+            if self.st[si].swinging {
+                continue;
+            }
+            self.follow_girdle(si, target);
+            let end = self.ankle_target(si, target).0;
+            let chord = sub(end, self.hip_now(si));
+            let reach = self.st[si].reach;
+            let pressure = self.leg_pressure(si);
+            let excess = (len(chord) - reach).max(0.0);
+            wanted = add(
+                wanted,
+                self.nominated_shift(scale(unit(chord), excess), pressure),
+            );
+            total += pressure;
+        }
+        let shift = capped(
+            scale(wanted, 1.0 / total.max(1.0)),
+            BODY_SHIFT_FRACTION * self.leg_len,
+        );
+        if len2(shift) > 1e-16 {
+            self.translate_body(shift);
+            self.correction.passes += 1;
+            shift
+        } else {
+            ZERO
+        }
+    }
+
+    pub(crate) fn refine_planted_supports(
+        &mut self,
+        order: &[usize],
+        targets: &[Option<V3>],
+        shift: V3,
+    ) -> f64 {
+        let mut wanted = ZERO;
+        let mut total = 0.0;
+        let objective = |anim: &Self| -> (f64, f64) {
+            order
+                .iter()
+                .filter_map(|&si| {
+                    let target = targets[si]?;
+                    (!anim.st[si].swinging).then(|| len2(sub(target, anim.contact(si))))
+                })
+                .fold((0.0, 0.0_f64), |(sum, peak), err| {
+                    (sum + err, peak.max(err))
+                })
+        };
+        for &si in order {
+            let Some(target) = targets[si] else {
+                continue;
+            };
+            if self.st[si].swinging {
+                continue;
+            }
+            let error = sub(target, self.contact(si));
+            let pressure = self.leg_pressure(si);
+            wanted = add(wanted, self.nominated_shift(error, pressure));
+            total += pressure;
+        }
+        let corrected = capped(
+            add(shift, scale(wanted, 1.0 / total.max(1.0))),
+            BODY_SHIFT_FRACTION * self.leg_len,
+        );
+        let delta = sub(corrected, shift);
+        self.correction.max_body_shift = len(shift);
+        if len(delta) < 1e-5 * self.leg_len {
+            return shift[1];
+        }
+        let original_error = objective(self);
+        let original_pose = self.g.clone();
+        self.correction.passes += 1;
+        self.translate_body(delta);
+        for &si in &self.legs.clone() {
+            if let Some(target) = targets[si] {
+                self.solve(si, target, true, false);
+            }
+        }
+        let trial_error = objective(self);
+        let tolerance = 1e-6 * self.leg_len;
+        if trial_error.0 + tolerance.powi(2) < original_error.0
+            && trial_error.1.sqrt() <= original_error.1.sqrt() + tolerance
+        {
+            self.correction.max_body_shift = len(corrected);
+            corrected[1]
+        } else {
+            self.g = original_pose;
+            shift[1]
+        }
+    }
+
+    fn limb_capsules(&self, si: usize, pose: &[X]) -> Vec<Capsule> {
+        let limb = self.limb(si);
+        let st = &self.st[si];
+        let radius = |k: usize| {
+            limb.radii
+                .get(k)
+                .or(limb.radii.last())
+                .copied()
+                .unwrap_or(0.025 * st.length)
+        };
+        let mut capsules = Vec::with_capacity(2 * st.bones.len());
+        for (k, span) in st.bones.windows(2).enumerate() {
+            // Two half-spans approximate the taper without using the entire
+            // proximal radius along the length of a slender lower segment.
+            let (a, b) = (pose[span[0]].o, pose[span[1]].o);
+            let m = lerp3(a, b, 0.5);
+            let r = 0.5 * (radius(k) + radius(k + 1));
+            capsules.push(Capsule {
+                a,
+                b: m,
+                radius: radius(k).max(r),
+            });
+            capsules.push(Capsule {
+                a: m,
+                b,
+                radius: r.max(radius(k + 1)),
+            });
+        }
+        if limb.has_foot {
+            let foot = pose[*st.bones.last().unwrap()];
+            let (a, b) = match &st.contacts {
+                Some(contact) => (foot.apply(contact.heel), foot.apply(contact.toe)),
+                None => (
+                    foot.o,
+                    foot.apply(st.knuckle_local.unwrap_or(st.sole_local)),
+                ),
+            };
+            let foot_radius = st
+                .pad_roll_surface
+                .as_ref()
+                .map(|points| {
+                    let (lo, hi) = points
+                        .iter()
+                        .map(|p| p[0])
+                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                            (lo.min(p), hi.max(p))
+                        });
+                    (hi - lo) * 0.5
+                })
+                .filter(|&r| r.is_finite() && r > 0.0)
+                .unwrap_or_else(|| radius(st.bones.len().saturating_sub(1)));
+            capsules.push(Capsule {
+                a,
+                b,
+                radius: foot_radius,
+            });
+        }
+        capsules
+    }
+
+    fn clearance_at_limb(
+        &self,
+        si: usize,
+        candidate: &[Capsule],
+        current: &[Vec<Capsule>],
+        previous: &[Vec<Capsule>],
+        order: &[usize],
+    ) -> Clearance {
+        let mut out = Clearance::default();
+        for &other in order {
+            if other == si {
+                continue;
+            }
+            for (i, &a) in candidate.iter().enumerate() {
+                for (j, &b) in current[other].iter().enumerate() {
+                    if i == 0
+                        && j == 0
+                        && self.limb(si).spine_bone == self.limb(other).spine_bone
+                        && len(sub(a.a, b.a)) <= a.radius + b.radius
+                    {
+                        // Proximal capsules may deliberately share a shoulder or hip.
+                        continue;
+                    }
+                    let hit = capsule_clearance(a, b, previous[si][i], previous[other][j]);
+                    out.penetration = out.penetration.max(hit.penetration);
+                    out.swept = out.swept.max(hit.swept);
+                    out.score += hit.score;
+                    out.normal = add(out.normal, hit.normal);
+                }
+            }
+        }
+        out
+    }
+
+    fn has_carried_limb(&self, si: usize) -> bool {
+        self.st
+            .iter()
+            .enumerate()
+            .filter(|&(other, _)| other != si)
+            .any(|(other, _)| {
+                let mut parent = self.limb(other).parent_bone as isize;
+                let girdle = self.limb(si).girdle.map(|(bone, _)| bone);
+                while parent >= 0 {
+                    let bone = parent as usize;
+                    if girdle == Some(bone) || self.st[si].bones.contains(&bone) {
+                        return true;
+                    }
+                    parent = self.parents[bone];
+                }
+                false
+            })
+    }
+
+    pub(crate) fn avoid_limb_interference(
+        &mut self,
+        order: &[usize],
+        targets: &[Option<V3>],
+        previous_pose: Option<&[X]>,
+    ) {
+        let mut current: Vec<Vec<Capsule>> = (0..self.st.len())
+            .map(|si| self.limb_capsules(si, &self.g))
+            .collect();
+        let previous = previous_pose.map(|pose| {
+            (0..self.st.len())
+                .map(|si| self.limb_capsules(si, pose))
+                .collect::<Vec<_>>()
+        });
+        let swing: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|&si| {
+                targets[si].is_some() && self.st[si].swinging && !self.has_carried_limb(si)
+            })
+            .collect();
+        let mut corrected = targets.to_vec();
+        let mut last_pose = self.g.clone();
+        while self.correction.passes < MAX_PASSES && !swing.is_empty() {
+            let mut attempted = false;
+            let mut improved = false;
+            for &si in &swing {
+                let previous = previous.as_deref().unwrap_or(&current);
+                let clearance = self.clearance_at_limb(si, &current[si], &current, previous, order);
+                let tolerance = 1e-5 * self.st[si].length;
+                if clearance.score < tolerance * tolerance {
+                    continue;
+                }
+                let cap = SWING_SHIFT_FRACTION
+                    * self.st[si].reach
+                    * (PI * clamp(self.st[si].swing_t, 0.0, 1.0)).sin().powi(2);
+                if cap <= tolerance {
+                    continue;
+                }
+                attempted = true;
+                // Change only the swing destination within this frame. The
+                // gait still owns touchdown, foot roll and every planted foot.
+                let base = targets[si].unwrap();
+                let goal = corrected[si].unwrap();
+                let side = self.st[si].side;
+                let outward = scale(RIGHTV, if side == 0.0 { 1.0 } else { side.signum() });
+                let mut away = clearance.normal;
+                away[1] = away[1].max(0.0);
+                let directions = [unit(away), outward, UPV, unit(add(outward, UPV))];
+                let step = (clearance.swept * 1.25).clamp(cap * 0.2, cap);
+                let mut score = clearance.score;
+                let mut best = goal;
+                let end = *self.st[si].bones.last().unwrap();
+                let initial_error = len(sub(self.ankle_target(si, goal).0, self.g[end].o));
+                last_pose.clone_from(&self.g);
+                for direction in directions {
+                    if len2(direction) < 1e-12 {
+                        continue;
+                    }
+                    let trial = add(
+                        base,
+                        capped(add(sub(goal, base), scale(direction, step)), cap),
+                    );
+                    self.solve(si, trial, true, false);
+                    let error = len(sub(self.ankle_target(si, trial).0, self.g[end].o));
+                    let candidate = self.limb_capsules(si, &self.g);
+                    let clearance =
+                        self.clearance_at_limb(si, &candidate, &current, previous, order);
+                    let trial_score =
+                        clearance.score + 4.0 * (error - initial_error).max(0.0).powi(2);
+                    if trial_score + tolerance * tolerance < score {
+                        score = trial_score;
+                        best = trial;
+                    }
+                    self.g.clone_from(&last_pose);
+                }
+                if best != goal {
+                    self.solve(si, best, true, false);
+                    current[si] = self.limb_capsules(si, &self.g);
+                    corrected[si] = Some(best);
+                    improved = true;
+                }
+            }
+            self.correction.passes += usize::from(attempted);
+            if !improved {
+                break;
+            }
+        }
+        let previous = previous.as_deref().unwrap_or(&current);
+        for &si in order {
+            let Some(target) = corrected[si] else {
+                continue;
+            };
+            self.correction.max_swing_shift = self
+                .correction
+                .max_swing_shift
+                .max(len(sub(target, targets[si].unwrap())));
+            let end = *self.st[si].bones.last().unwrap();
+            let reach_error = len(sub(self.ankle_target(si, target).0, self.g[end].o));
+            if reach_error > self.correction.max_reach_error {
+                self.correction.max_reach_error = reach_error;
+                self.correction.limiting_limb =
+                    (reach_error > 1e-6 * self.leg_len).then(|| self.limb(si).key.clone());
+            }
+            if !self.st[si].swinging {
+                let world_contact = self.world.apply(self.contact(si));
+                self.correction.max_planted_error = self
+                    .correction
+                    .max_planted_error
+                    .max(len(sub(world_contact, self.st[si].plant)));
+            }
+            let clearance = self.clearance_at_limb(si, &current[si], &current, previous, order);
+            self.correction.max_penetration =
+                self.correction.max_penetration.max(clearance.penetration);
+            self.correction.max_swept_penetration =
+                self.correction.max_swept_penetration.max(clearance.swept);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closest_finite_segments_handles_crossing_parallel_and_point_spans() {
+        let (a, b) = closest_segment_points(
+            [-1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+        );
+        assert_eq!((a, b), (ZERO, ZERO));
+        let (a, b) =
+            closest_segment_points(ZERO, [2.0, 0.0, 0.0], [1.0, 1.0, 0.0], [3.0, 1.0, 0.0]);
+        assert_eq!(len(sub(a, b)), 1.0);
+        let (a, b) = closest_segment_points(ZERO, ZERO, [2.0, 1.0, 0.0], [2.0, -1.0, 0.0]);
+        assert_eq!((a, b), (ZERO, [2.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn crossing_between_keys_has_swept_penetration() {
+        let swing_start = Capsule {
+            a: [-1.0, 0.0, 0.0],
+            b: [-1.0, 1.0, 0.0],
+            radius: 0.12,
+        };
+        let swing_end = Capsule {
+            a: [1.0, 0.0, 0.0],
+            b: [1.0, 1.0, 0.0],
+            radius: 0.12,
+        };
+        let planted = Capsule {
+            a: [0.0, 0.5, -1.0],
+            b: [0.0, 0.5, 1.0],
+            radius: 0.15,
+        };
+        let report = capsule_clearance(swing_end, planted, swing_start, planted);
+        assert_eq!(report.penetration, 0.0);
+        assert_eq!(report.swept, 0.27);
+        assert!(report.score > 0.0);
+    }
+
+    #[test]
+    fn swept_probes_refine_a_narrow_crossing() {
+        let swing_start = Capsule {
+            a: [-0.63, 0.0, 0.0],
+            b: [-0.63, 1.0, 0.0],
+            radius: 0.005,
+        };
+        let swing_end = Capsule {
+            a: [1.37, 0.0, 0.0],
+            b: [1.37, 1.0, 0.0],
+            radius: 0.005,
+        };
+        let planted = Capsule {
+            a: [0.0, 0.5, -1.0],
+            b: [0.0, 0.5, 1.0],
+            radius: 0.005,
+        };
+        let report = capsule_clearance(swing_end, planted, swing_start, planted);
+        assert_eq!(report.penetration, 0.0);
+        assert!(report.swept > 0.0049 && report.swept <= 0.01);
+    }
+
+    #[test]
+    fn seeded_limb_interference_is_corrected_with_fixed_supports() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/beagle/recipe.json");
+        let mut recipe = gb_core::Recipe::load(&path).unwrap();
+        recipe.0["motion"]["wholeBody"] = serde_json::json!(true);
+        let asset = gb_rig::assemble(
+            &recipe,
+            &gb_rig::AssembleOptions {
+                voxel: Some(0.025),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let rig = crate::anim::AnimRig::from_asset(&asset, &recipe).unwrap();
+        let mut animator = Animator::new(rig);
+        assert!(animator.play("walk"));
+        assert!(animator.correction.active);
+        let order = animator.clearance_order();
+        let swing = order
+            .iter()
+            .copied()
+            .find(|&i| animator.limb(i).key == "fore_L")
+            .unwrap();
+        let planted = order
+            .iter()
+            .copied()
+            .find(|&i| animator.limb(i).key == "fore_R")
+            .unwrap();
+        let inv = animator.world.inv();
+        let mut targets = vec![None; animator.st.len()];
+        for &si in &animator.legs {
+            animator.st[si].swinging = false;
+            targets[si] = Some(inv.apply(animator.st[si].foot));
+        }
+        animator.st[swing].swinging = true;
+        animator.st[swing].swing_t = 0.5;
+        let target = add(targets[swing].unwrap(), scale(UPV, 0.08 * animator.leg_len));
+        targets[swing] = Some(target);
+        animator.solve(swing, target, true, false);
+        // Move the opposite limb's posed lower segment into the swinging
+        // limb's path. Give the two legs a separating direction.
+        for (&b, &a) in animator.st[planted]
+            .bones
+            .iter()
+            .zip(&animator.st[swing].bones)
+        {
+            animator.g[b] = animator.g[a];
+            animator.g[b].o[0] -= 0.018 * animator.st[swing].side;
+        }
+        let bones_before = animator.g.clone();
+        let plants_before: Vec<V3> = animator.st.iter().map(|st| st.plant).collect();
+        let before: Vec<Vec<Capsule>> = order
+            .iter()
+            .enumerate()
+            .map(|(si, _)| animator.limb_capsules(si, &animator.g))
+            .collect();
+        let original = animator.clearance_at_limb(swing, &before[swing], &before, &before, &order);
+        assert!(original.score > 0.0);
+        animator.correction = CorrectionFrame {
+            active: true,
+            ..Default::default()
+        };
+        animator.avoid_limb_interference(&order, &targets, Some(&bones_before));
+        assert!((1..=MAX_PASSES).contains(&animator.correction.passes));
+        assert!(
+            animator.correction.max_swing_shift > 0.0,
+            "{:?}",
+            animator.correction
+        );
+        assert!(
+            animator.correction.max_swing_shift
+                <= SWING_SHIFT_FRACTION * animator.st[swing].reach + 1e-12
+        );
+        let after: Vec<Vec<Capsule>> = (0..animator.st.len())
+            .map(|si| animator.limb_capsules(si, &animator.g))
+            .collect();
+        let result = animator.clearance_at_limb(swing, &after[swing], &after, &before, &order);
+        assert!(result.score < original.score);
+        for &si in &animator.legs {
+            assert_eq!(animator.st[si].plant, plants_before[si]);
+            if si == swing {
+                continue;
+            }
+            for &bone in &animator.st[si].bones {
+                assert_eq!(animator.g[bone].b, bones_before[bone].b);
+                assert_eq!(animator.g[bone].o, bones_before[bone].o);
+            }
+        }
+    }
+}

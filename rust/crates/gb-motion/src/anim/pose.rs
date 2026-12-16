@@ -512,30 +512,37 @@ impl Animator {
 
     /// Load transfer in travel space. Stance pressure fades at contact
     /// changes so changing support sets cannot step the root discontinuously.
-    fn support_transfer(&self, inv: &X, moving: f64) -> V3 {
-        if !self.rig.whole_body || self.clip != "walk" || self.legs.len() < 3 {
-            return ZERO;
+    fn support_transfer(&self, order: &[usize], inv: &X, moving: f64) -> V3 {
+        let Some(plan) = self.active_walk_plan() else { return ZERO; };
+        let predicted = plan.phase_transfer(self.gait_clock);
+        if self.move_dir == BACKV && self.turn.abs() < 1e-8 && (self.speed - plan.speed).abs() < 1e-8 {
+            return predicted;
         }
-        let mut order = self.legs.clone();
-        order.sort_by(|&a, &b| self.limb(a).key.cmp(&self.limb(b).key));
-        let (mut total, mut support, mut center) = (0., ZERO, ZERO);
-        for &i in &order {
+        let (mut total, mut support) = (0.0, ZERO);
+        for &i in order {
+            if !self.legs.contains(&i) { continue; }
             let st = &self.st[i];
-            center = add(center, add(*st.rest_j.last().unwrap(), st.sole_local));
             if st.swinging { continue; }
-            let weight = (PI * clamp(st.stance_t, 0., 1.)).sin().powi(2);
+            let weight = (PI * clamp(st.stance_t, 0.0, 1.0)).sin().powi(2);
             support = add(support, scale(inv.apply(st.foot), weight));
             total += weight;
         }
-        let delta = sub(scale(support, 1. / total.max(1e-8)), scale(center, 1. / order.len() as f64));
-        let gain = smoothstep(0., 0.6, total) * moving.min(1.);
+        let delta = sub(scale(support, 1.0 / total.max(1e-8)), plan.mass_center);
+        let stride_gain = clamp(self.speed / self.walk_speed.max(1e-6), -1.0, 1.0);
+        let fore_aft = predicted[2] * stride_gain;
+        let feedforward = add(scale(self.move_dir, fore_aft), scale(RIGHTV, predicted[0]));
+        let gain = smoothstep(0.0, 0.6, total) * moving.min(1.0);
         let l = self.leg_len;
-        // Saturate smoothly for wide stances or very long wheelbases.
-        let shift = |d:f64, cap:f64, slope:f64| gain * cap * l * (slope * d / (cap * l)).tanh();
-        [shift(delta[0], 0.043, 0.19), 0., shift(delta[2], 0.018, 0.045)]
+        let shift = |d: f64, cap: f64| gain * cap * l * (d / (cap * l)).tanh();
+        [shift(0.25 * feedforward[0] + 0.13 * delta[0], 0.043), 0.0,
+         shift(0.16 * feedforward[2] + 0.045 * delta[2], 0.026)]
     }
 
     pub fn pose(&mut self) {
+        let coordinated = self.active_walk_plan().is_some() && self.legs.len() >= 3 && self.moving()
+            && self.action.is_empty() && self.track("jump") <= 0.0;
+        let previous = (coordinated && self.correction.active).then(|| self.g.clone());
+        self.correction = super::clearance::CorrectionFrame { active: coordinated, ..Default::default() };
         if self.action == "regrip" { self.pose_regrip(); return; }
         let n = self.rest.len();
         self.flag = vec![false; n];
@@ -550,6 +557,7 @@ impl Animator {
         let mut off = ZERO;
         let (mut pitch, mut roll) = (0.0, 0.0);
         let legs = self.legs.clone();
+        let order = if coordinated { self.clearance_order() } else { Vec::new() };
         let (crouch0, jump, sole_lift);
         if self.action == "hop" && self.hop_from_plant {
             let (y, s) = self.single_leg_hop(legs[0]);
@@ -590,12 +598,13 @@ impl Animator {
         }
         off[1] += 0.012 * self.rig.body_h * self.osc(2.0, 0.0) * idle_w;
         off[1] += -crouch + jump;
-        let transfer = self.support_transfer(&inv, moving);
+        let transfer = if coordinated { self.support_transfer(&order, &inv, moving) } else { ZERO };
         let sway = transfer[0] / self.leg_len;
         let surge = transfer[2] / self.leg_len;
         off = add(off, transfer);
         roll += 0.72 * sway;
         pitch -= 0.65 * surge;
+        let (walk_pitch, walk_roll) = (pitch, roll);
         // Authored body tracks (custom actions and loop overlays).
         pitch += self.track("body_pitch").to_radians();
         roll += self.track("body_roll").to_radians();
@@ -633,7 +642,7 @@ impl Animator {
         let fm = front.max(1) as f64;
         // Spine arch (a hump, degrees in total) and lateral bend (a C curve), spread over the spine.
         let per = 1.0 / (ns.max(2) - 1) as f64;
-        let flex=if self.rig.rigid_trunk {0.}else{1.};
+        let flex = if self.rig.rigid_trunk { 0.0 } else { 1.0 };
         let (arch, bend) = ((self.track("spine_arch").to_radians() + flex * 0.8 * surge) * per, (self.track("spine_bend").to_radians() - flex * 1.65 * sway) * per);
         let shape = |front: bool| -> M3 { let sg = if front { 1.0 } else { -1.0 }; rot(UPV, sg * bend).mul(&rot(RIGHTV, sg * arch)) };
         let look_weights: Vec<f64> = (hub + 1..ns).map(|i| ((i - hub) as f64 / fm).powi(3)).collect();
@@ -647,12 +656,20 @@ impl Animator {
             let axis = unit(sub(a.rest[spine[i]], a.rest[spine[i - 1]]));
             if i == ns - 1 && ns - 1 > hub + 1 { rot(axis, -twist) } else { rot(axis, twist / trunk_n) }
         };
+        let head_only = coordinated && self.rig.rigid_trunk;
         for i in hub + 1..ns {
-            let share = 1.0 / fm;
+            let share = if head_only { f64::from(u8::from(i == ns - 1)) } else { 1.0 / fm };
             let lag = (i - hub) as f64 / fm;
-            let look_share = look_weights[i - hub - 1] / look_total;
-            let walk_yaw = if !legs.is_empty() { -0.03 * (TAU * self.gait_clock).sin() * moving * lag } else { 0.0 };
-            let mut q = twist_at(self, i).mul(&shape(true)).mul(&euler(head_pitch * share, (look_yaw + shake) * look_share + walk_yaw, tilt * share));
+            let look_share = if head_only { share } else { look_weights[i - hub - 1] / look_total };
+            let walk_yaw = if !legs.is_empty() && (!coordinated || !self.rig.rigid_trunk || i == ns - 1) {
+                -0.03 * (TAU * self.gait_clock).sin() * moving * lag
+            } else { 0.0 };
+            let mut head = (head_pitch * share, tilt * share);
+            if coordinated && i == ns - 1 {
+                head.0 += clamp(-0.72 * walk_pitch - 0.55 * flex * surge, -0.075, 0.075);
+                head.1 += clamp(-0.72 * walk_roll, -0.075, 0.075);
+            }
+            let mut q = twist_at(self, i).mul(&shape(true)).mul(&euler(head.0, (look_yaw + shake) * look_share + walk_yaw, head.1));
             if let Some(c) = &curve { let x = self.carry_curve(spine[i], c, Some(q)); self.set(spine[i], x); continue; }
             if self.clip == "crawl" { q = rot(UPV, self.crawl_bend(i)).mul(&q); }
             let x = self.carry(spine[i], Some(q));
@@ -669,10 +686,23 @@ impl Animator {
             if lift != 0.0 { for &b in &spine { self.g[b].o = add(self.g[b].o, scale(UPV, lift)); } }
         }
         // limbs
+        let mut targets = if coordinated { vec![None; self.st.len()] } else { Vec::new() };
+        if coordinated {
+            for &si in &legs { targets[si] = Some(add(inv.apply(self.st[si].foot), scale(UPV, sole_lift.max(0.0)))); }
+        }
+        let shift = if coordinated { self.center_reachable_supports(&order, &targets) } else { ZERO };
         for &si in &legs {
-            let mut target = inv.apply(self.st[si].foot);
-            if sole_lift > 0.0 { target = add(target, scale(UPV, sole_lift)); }
+            let target = if coordinated { targets[si].unwrap() } else {
+                let mut target = inv.apply(self.st[si].foot);
+                if sole_lift > 0.0 { target = add(target, scale(UPV, sole_lift)); }
+                target
+            };
             self.solve(si, target, true, false);
+        }
+        if coordinated {
+            let height_adjustment = self.refine_planted_supports(&order, &targets, shift);
+            self.bob_vel += height_adjustment;
+            self.prev_bob += height_adjustment;
         }
         let arms = self.arms.clone();
         for (ai, &si) in arms.iter().enumerate() {
@@ -706,6 +736,7 @@ impl Animator {
             if let Some((goal, w)) = self.authored_hand(si) { t = self.swing_toward(si, t, goal, w); }
             self.solve(si, t, false, false);
         }
+        if coordinated { self.avoid_limb_interference(&order, &targets, previous.as_deref()); }
         for pi in 0..self.rig.parts.len() { self.pose_part(pi, moving, idle_w); }
         self.carry_unposed();
         if self.action == "takeoff" && self.action_t > 0.44 { self.release_to_flight(); }

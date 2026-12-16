@@ -6,14 +6,14 @@ use gb_parts::{BoneSpec, DirectMesh};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashSet};
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedAnatomy {
     pub version: u32,
     pub instances: Vec<Instance>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Instance {
     pub id: InstanceId,
@@ -28,7 +28,7 @@ pub struct Instance {
     pub direct_skin_supports: Vec<String>,
 }
 
-#[derive(Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq)]
 pub struct Attachment {
     /// Seated surface point before the part root inset, in recipe units.
     pub point: gb_core::math::V3,
@@ -36,7 +36,7 @@ pub struct Attachment {
     pub tangent: gb_core::math::V3,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Feature {
     pub key: String,
     pub bone: String,

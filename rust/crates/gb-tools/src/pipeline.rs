@@ -178,7 +178,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "sockets": sockets, "collision": collision, "clips": clip_meta,
     });
     if opts.dense || recipe.get("rig")["exportMetadata"]==true {
-        sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset)?)?);
+        sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }
     let doc = gl::Document {
         scene_name: name.clone(), joints: joints(&asset), meshes, material,

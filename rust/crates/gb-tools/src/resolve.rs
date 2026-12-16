@@ -39,7 +39,11 @@ pub fn revision(recipe: &Recipe) -> Result<String> {
 
 /// Compact handoff in metre-space. JSON text preserves nested arrays, null
 /// limit entries and floating point precision across Blender ID properties.
-pub(crate) fn metadata(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
+pub(crate) fn metadata(
+    recipe: &Recipe,
+    asset: &gb_rig::Asset,
+    meters_per_unit: f64,
+) -> Result<Value> {
     use gb_core::math::*;
     let rig = if asset.layout.spine.is_some() {
         Some(gb_motion::anim::AnimRig::from_asset(asset, recipe)?)
@@ -71,10 +75,21 @@ pub(crate) fn metadata(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> 
             "tipFrame":model.map(|m|m.tip_frame.0),"tip":l.tip_bone}),
         );
     }
+    let mut anatomy = asset.layout.anatomy.clone();
+    for attachment in anatomy
+        .instances
+        .iter_mut()
+        .filter_map(|instance| instance.attachment.as_mut())
+    {
+        attachment.point = add(
+            scale(attachment.point, meters_per_unit),
+            [0., asset.ground, 0.],
+        );
+    }
     Ok(
         json!({"version":1,"units":"m","up":"+Y","forward":"+Z","chains":chains,
         "trunk":asset.layout.trunk.names,"contacts":asset.contacts,"eventsPath":"clips",
-        "anatomy":asset.layout.anatomy}),
+        "anatomy":anatomy}),
     )
 }
 

@@ -8,6 +8,7 @@ fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
         "format":"globberator3js.recipe",
         "body":{"part":"bell_radial"},
         "clay":{"voxel":0.012},
+        "scale":{"metersPerUnit":0.5},
         "motion":{"include":["pulse"]},
         "limbs":[{"uid":"arm","role":"arm","mount":{"socket":"rim_1"},
             "segments":[[0.13,-0.06,0.04]],"radii":[0.04,0.036]}],
@@ -23,6 +24,8 @@ fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
     };
     let built = gb_tools::build_asset(&recipe, &options).unwrap();
     let asset = &built.asset;
+    let metadata: serde_json::Value =
+        serde_json::from_str(built.sidecar["rigJson"].as_str().unwrap()).unwrap();
     let glb = GlbAsset::load(&built.glb).unwrap();
     let duration = glb.animation_duration("pulse").unwrap();
     let rest = glb.scene(0, None, 0., false).unwrap();
@@ -62,6 +65,19 @@ fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
         let site = lerp3(arm.1.joints[0], arm.1.joints[1], 0.75);
         let mount = shield.attachment.as_ref().unwrap();
         assert!(len(sub(mount.point, site)) < 0.055);
+        let exported_mount = metadata["anatomy"]["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == json!(shield.id))
+            .unwrap();
+        let exported_point = gb_core::json::v3(&exported_mount["attachment"]["point"]).unwrap();
+        assert!(
+            len(sub(
+                exported_point,
+                add(scale(mount.point, 0.5), [0., asset.ground, 0.])
+            )) < 1e-9
+        );
         let detail_vertex = asset
             .skin_index
             .chunks_exact(4)

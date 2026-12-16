@@ -235,3 +235,28 @@ dependent limbs or a restricted root, caps the rotation at 55 degrees and
 limits the change to 12 radians per second after initialization. Review
 `maxKneeSwivelDeg` alongside `maxSweptPenetration`. A large swivel can
 keep a foot planted while distorting the skin around a joint.
+
+To pin one leg while leaving the remaining sequence to the planner,
+use e.g. `"style":{"offsets":{"fore_L":{"walk":0.18}}}` inside
+`motion`. Values are fractions of a cycle added to the gait clock.
+The planner keeps the authored offsets, searches cyclic orders consistent
+with them and distributes free legs between successive anchors using
+footprint spacing and reach. A UID applies to both sides unless a side
+key takes precedence. `motion plan --strict` also reports invalid style
+values that would otherwise fall back to an inherited setting.
+
+During slow load transfer, feet near mid-stance have more influence than
+feet about to lift. When their combined pressure falls below two fully
+loaded feet, lateral response increases smoothly, still bounded by 6% of
+leg length. Dynamic walks instead discount future contacts by
+`exp(-delay / captureTime)`, where capture time is the square root of
+height over gravity. The resulting region assumes the current contacts
+can remain loaded until touchdown. Inspect each exported sample's
+`captureWeight` and `horizonComplete` before relying on the worst margin.
+
+Knee correction starts from the previous pose's swivels. For same-side
+leg spans it can begin at a gap of 4% of the shorter leg's length.
+The report uses unexpanded capsule radii. Tails get a distributed
+phase lag along the chain. Free appendages and grounded wing settling
+follow nearby support timing. Review these poses visually, particularly
+on long appendages where a small local rotation moves distant children.

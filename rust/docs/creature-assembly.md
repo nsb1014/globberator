@@ -104,3 +104,21 @@ numbers are zero based. Multiply by intervalSeconds to get playback time.
 Velocity changes over four times the interior mean and a declared flexible
 trunk with virtually constant end-to-end vector are review cues. No new
 physical or style threshold is calibrated as a delivery gate.
+
+## Check the physical mount after an edit
+
+Use `changedAttachments` in an edit preview to identify existing instances
+whose host, socket, parent, seating frame or direct mesh supports changed.
+A catalog child's `attachment.point` is the contact site before root
+inset. The layout records recipe coordinates. Exported rig metadata uses
+grounded metres. The normal and tangent describe the placement axes.
+A paired child on an unpaired offset part seats on opposite sides of that
+same part. Check both fit records for a missing surface along a mount
+normal. The probe samples the selected host's additive clay and may fall
+back to the authored point on a thin shell.
+
+`directSkinSupports` names the bones used by direct mesh weights. A wing
+membrane can depend on several supports even though each joint has one
+transform parent. Use the GLB playback boundary measurements to locate
+high-strain regions after baking. The graph omits weights generated later
+by clay fusion and painting.

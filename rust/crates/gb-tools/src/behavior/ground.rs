@@ -182,6 +182,15 @@ fn margin(p: Xz, hull: &[Xz]) -> Option<f64> {
     }
 }
 
+fn add_measured_landing(points: &mut Vec<Xz>, planted_count: usize, touchdown: Xz, weight: f64) {
+    for i in 0..planted_count {
+        let start = points[i];
+        points.push(std::array::from_fn(|axis| {
+            start[axis] + weight * (touchdown[axis] - start[axis])
+        }));
+    }
+}
+
 fn point_record(value: f64, frame: usize, label: &str, length: f64, dt: f64, n: usize) -> Value {
     json!({"valueM":value,"ofLegLength":value/length,"frame":frame,"phase":frame as f64/n as f64,
         "time":frame as f64*dt,"bone":label})
@@ -350,9 +359,15 @@ pub(super) fn report(
                     let index = if k > steps {k-steps} else {k};
                     for (foot, xz) in &supports[index] {
                         if !supports[index-1].iter().any(|(f,_)|f == foot)
-                            && !upcoming.iter().any(|(f,_)|f == foot) {
-                            upcoming.push((*foot,k));
-                            points.push(if k > steps {[xz[0]+advance[0],xz[1]+advance[2]]} else {*xz});
+                            && !upcoming.iter().any(|(f,_,_)|f == foot) {
+                            let touchdown = if k > steps {
+                                [xz[0] + advance[0], xz[1] + advance[2]]
+                            } else {
+                                *xz
+                            };
+                            let weight = (-((k - i) as f64 * dt) / horizon).exp();
+                            upcoming.push((*foot, k, weight));
+                            add_measured_landing(&mut points, planted.len(), touchdown, weight);
                         }
                     }
                 }
@@ -366,11 +381,12 @@ pub(super) fn report(
             json!({"frame":i,"phase":i as f64 / steps as f64,"time":i as f64 * dt,
                 "projectedCenterM":[p[0],p[2]],"feet":planted.iter().map(|(foot, _)| *foot).collect::<Vec<_>>(),
                 "capturePointM":dynamic.then_some(target),"captureHorizonSeconds":capture_time,"horizonComplete":complete,
-                "upcomingFootfalls":upcoming.iter().map(|(foot,frame)| json!({"foot":foot,"frame":if *frame>steps {*frame-steps} else {*frame},"cycle":usize::from(*frame>steps)})).collect::<Vec<_>>(),
+                "upcomingFootfalls":upcoming.iter().map(|(foot,frame,weight)| json!({"foot":foot,"frame":if *frame>steps {*frame-steps} else {*frame},"cycle":usize::from(*frame>steps),"captureWeight":weight})).collect::<Vec<_>>(),
                 "hullM":hull,"marginM":m,"marginOfLegLength":m.map(|v|v/leg_length)})
         }).collect();
         json!({"status":"estimated","source":source,"criterion":if dynamic {"predictedCaptureRegion"} else {"slowSupportRegion"},
             "meanLegLengthM":leg_length,"airborneOrUnknownSamples":empty,
+            "touchdownWeighting":dynamic.then_some("exponential capture time"),
             "worstMargin":worst.map(|(m,i)|point_record(m,i,&rest[carrier].name,leg_length,dt,steps)),
             "samples":samples,"reference":null,"blocking":false})
     });
@@ -406,6 +422,14 @@ mod tests {
         assert_eq!(margin([-0.5, 0.5], &triangle), Some(-0.5));
         assert_eq!(margin([0., 0.5], &[[0., 0.], [2., 0.]]), Some(-0.5));
         assert_eq!(margin([0., 0.], &[]), None);
+    }
+
+    #[test]
+    fn delayed_touchdown_extends_measured_capture_region_partway() {
+        let mut points = vec![[-1., 0.], [1., 0.]];
+        add_measured_landing(&mut points, 2, [0., 2.], 0.5);
+        assert!(margin([0., 0.75], &hull(points.clone())).unwrap() > 0.);
+        assert!(margin([0., 1.25], &hull(points)).unwrap() < 0.);
     }
 
     #[test]

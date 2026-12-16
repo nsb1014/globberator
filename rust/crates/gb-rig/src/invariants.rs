@@ -37,6 +37,17 @@ fn reflected(left: &Value, right: &Value, uid: &str) -> Result<()> {
 }
 
 pub fn validate(asset: &Asset) -> Result<()> {
+    let mut nodes = std::collections::HashSet::new();
+    for (i, b) in asset.bones.iter().enumerate() {
+        ensure!(nodes.insert(&b.name) && asset.bone_index.get(&b.name) == Some(&i), "rig.ambiguous {}", b.name);
+        ensure!(b.parent.is_none_or(|parent| parent < i), "rig.invalidParent {}", b.name);
+        ensure!(b.rest.iter().all(|v| v.is_finite()), "rig.nonfiniteBone {}", b.name);
+    }
+    let mut contacts = std::collections::HashSet::new();
+    for (name, point) in &asset.contacts {
+        ensure!(contacts.insert(name), "rig.ambiguousMarker {name}");
+        ensure!(point.iter().all(|v| v.is_finite()), "rig.nonfiniteMarker {name}");
+    }
     for (key, l) in &asset.layout.limbs {
         if l.tip_contacts != TipContacts::TerminalMesh {
             for marker in ["heel", "sole", "toe"] {
@@ -57,17 +68,25 @@ pub fn validate(asset: &Asset) -> Result<()> {
                 .iter()
                 .find(|(_, r)| r.uid == l.uid && r.suffix == "_R")
                 .context("rig.incompletePair")?;
-            if let (Some(a), Some(b)) = (&l.tip_anim, &other.1.tip_anim) {
-                reflected(a, b, &l.uid)?;
+            match (&l.tip_anim, &other.1.tip_anim) {
+                (Some(a), Some(b)) => reflected(a, b, &l.uid)?,
+                (None, None) => {}
+                _ => anyhow::bail!("rig.incompletePair {}.tip", l.uid),
             }
         }
     }
+    ensure!(asset.skin_weight.len() == asset.vertex_count() * 4
+        && asset.skin_index.len() == asset.skin_weight.len(), "rig.incompleteSkin");
+    ensure!(asset.positions.iter().all(|v| v.is_finite()), "rig.nonfiniteMesh");
+    ensure!(asset.indices.iter().all(|&i| (i as usize) < asset.vertex_count()), "rig.invalidMeshIndex");
     for (i, weights) in asset.skin_weight.chunks_exact(4).enumerate() {
         ensure!(
             weights.iter().all(|&w| w.is_finite() && w >= 0.)
                 && (weights.iter().sum::<f32>() - 1.).abs() < 0.002,
             "rig.invalidWeights vertex {i}"
         );
+        ensure!(asset.skin_index[i * 4..i * 4 + 4].iter().all(|&b| (b as usize) < asset.bones.len()),
+            "rig.invalidSkinIndex vertex {i}");
     }
     Ok(())
 }

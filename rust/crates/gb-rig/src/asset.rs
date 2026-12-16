@@ -234,13 +234,18 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
 }
 
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
+    let lay = layout(recipe)?;
+    assemble_layout(recipe, opts, lay)
+}
+
+/// Complete the build after inspecting its resolved layout for blockers.
+pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> Result<Asset> {
     let t0 = std::time::Instant::now();
     let clay = recipe.get("clay");
     let voxel = opts.voxel.unwrap_or_else(|| json::f(clay, "voxel", 0.008));
     let smoothing = opts.smoothing.unwrap_or_else(|| json::f(clay, "smoothing", 3.0) as usize);
     let falloff = opts.falloff.unwrap_or_else(|| json::f(clay, "weightFalloff", 0.012));
 
-    let lay = layout(recipe)?;
     let bone_index = index_bones(&lay);
     // Separate fields guarantee independent vertices and influences even
     // where the surfaces overlap. Preserve primitive order within each field.
@@ -375,10 +380,12 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
         "timings": {"field": field_time.as_millis() as u64, "mesh": mesh_time.as_millis() as u64, "total": t0.elapsed().as_millis() as u64},
     });
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
-    Ok(Asset {
+    let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
         bones, bone_index, contacts, layout: lay, report, ground,
-    })
+    };
+    crate::invariants::validate(&asset)?;
+    Ok(asset)
 }
 
 /// Primitives whose thickest cross-section spans fewer than ~2.5 voxels come

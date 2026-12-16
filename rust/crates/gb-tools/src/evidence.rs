@@ -146,7 +146,7 @@ pub fn audit(seed: u64) -> Result<Value> {
         negatives.push(json!({"tip":id,"socket":class,"code":"socket.incompatible"}));
     }
     Ok(
-        json!({"schema":1,"engine":env!("CARGO_PKG_VERSION"),"seed":seed,"families":rows.len(),
+        json!({"schema":1,"engine":env!("GB_ENGINE_DIGEST"),"seed":seed,"families":rows.len(),
         "implemented":implemented,"geometryCases":count,"negativePairs":negatives,"rows":rows}),
     )
 }

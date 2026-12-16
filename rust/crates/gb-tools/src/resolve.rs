@@ -28,7 +28,7 @@ pub fn revision(recipe: &Recipe) -> Result<String> {
     for bytes in [
         serde_json::to_vec(&normalized)?,
         std::fs::read(gb_parts::library::root().join("LOCK.json"))?,
-        env!("CARGO_PKG_VERSION").as_bytes().to_vec(),
+        env!("GB_ENGINE_DIGEST").as_bytes().to_vec(),
     ] {
         h.update((bytes.len() as u64).to_be_bytes());
         h.update(bytes);

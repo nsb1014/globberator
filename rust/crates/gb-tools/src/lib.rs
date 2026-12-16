@@ -30,3 +30,5 @@ mod strain;
 pub mod study;
 mod study_plot;
 pub mod rig_fit;
+
+pub mod resolve;

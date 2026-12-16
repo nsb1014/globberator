@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub const USAGE: &str = "usage: globberator <command> [args]
 
   motion plan RECIPE [--clips a,b] [--strict]
+  rig resolve RECIPE [--limb UID --tip ID --revision SHA [--out NEW.json]]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
   rig fit RECIPE --spec FIT.json --out DIR
   rig edit RECIPE --mode construct|pivot --bone NAME --delta x,y,z [--mirror] --out NEXT.json
@@ -203,6 +204,23 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
                 "rig inspect|fit|edit|pose|optimize RECIPE --out PATH",
             )?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+            if a.pos[0]=="resolve" {
+                let edit=match (a.get("limb"),a.get("tip"),a.get("revision")){
+                    (None,None,None)=>None,
+                    (Some(uid),Some(tip),Some(rev))=>Some((uid,tip,rev)),
+                    _=>bail!("paired tip changes need --limb UID --tip ID --revision SHA"),
+                };
+                let result=crate::resolve::resolve(&recipe,edit)?;
+                if let Some(out)=a.get("out"){
+                    let candidate=result.get("candidate").context("--out requires a validated tip change")?;
+                    use std::io::Write;
+                    let source=Recipe::load(Path::new(&a.pos[1]))?;
+                    need(crate::resolve::revision(&source)?==result["sourceRevision"],"rig.stale: re-run resolve")?;
+                    let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(out)?;
+                    writeln!(file,"{}",crate::jsfmt::pretty(candidate))?;
+                }
+                return Ok(result);
+            }
             let out = Path::new(a.get("out").context("rig needs --out PATH")?);
             match a.pos[0].as_str() {
                 "inspect" => crate::rig_inspect::inspect(

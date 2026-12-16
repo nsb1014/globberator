@@ -121,3 +121,16 @@ fn integrated_claw_uses_a_mirrored_grip_hinge() {
             .any(|(&b, &w)| b as usize == index && w > 0.5));
     }
 }
+
+#[test]
+fn a_missing_fitted_contact_names_the_side_and_marker() {
+    let mut r = walker();
+    r.0["limbs"][0]["tip"] = json!({"part":"foot_hoof"});
+    let mut asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    gb_rig::invariants::validate(&asset).unwrap();
+    asset.contacts.retain(|(k, _)| k != "fore_R.toe");
+    assert!(gb_rig::invariants::validate(&asset)
+        .unwrap_err()
+        .to_string()
+        .contains("fore_R.toe"));
+}

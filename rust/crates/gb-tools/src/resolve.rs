@@ -155,6 +155,7 @@ pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Valu
         }
     }
     let asset = gb_rig::assemble(&candidate, &Default::default())?;
+    gb_rig::invariants::validate(&asset)?;
     let mut result = graph(&candidate, &asset)?;
     if let Some((uid, _, expected)) = edit {
         let source = recipe

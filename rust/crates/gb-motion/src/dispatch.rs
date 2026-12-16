@@ -55,6 +55,28 @@ impl Inputs<'_> {
     }
 }
 
+/// Uniform density volume estimate from signed tetrahedra. Keep the
+/// reduction serial and report unavailable for an unmeshed rig.
+fn mass_center(asset: &Asset, recipe: &Recipe) -> Value {
+    use gb_core::math::*;
+    if let Some(c) = j::v3k(recipe.get("motion"), "massCenter") {
+        return json!({"point":c,"source":"authored"});
+    }
+    let mut sum = 0.;
+    let mut moment = [0.; 3];
+    let point = |i: u32| [0, 1, 2].map(|k| asset.positions[i as usize * 3 + k] as f64);
+    for tri in asset.indices.chunks_exact(3) {
+        let (a, b, c) = (point(tri[0]), point(tri[1]), point(tri[2]));
+        let volume = dot(a, cross(b, c));
+        sum += volume;
+        moment = add(moment, scale(add(add(a, b), c), volume));
+    }
+    if sum.abs() < 1e-10 {
+        return Value::Null;
+    }
+    json!({"source":"inferred uniform density","volume":sum.abs()/6.,"point":scale(moment,0.25/sum)})
+}
+
 pub fn select(
     asset: &Asset,
     recipe: &Recipe,
@@ -97,6 +119,7 @@ pub fn select(
             .any(|l| j::s(l, "role") == Some(*role))
     });
     let mut selections = vec![];
+    let mass = mass_center(asset, recipe);
     for name in names {
         let raw = &specs[&name];
         let custom = authored(raw);
@@ -161,7 +184,42 @@ pub fn select(
         );
         let schedule = if !fallback && matches!(name.as_str(), "walk" | "run") {
             let walk = name == "walk";
-            json!({"wholeBody":walk && rig.whole_body && probe.legs.len()>=3,
+            let duty = probe.duty_of(&name);
+            let speed = if walk {
+                probe.walk_speed
+            } else {
+                probe.run_speed
+            };
+            let offset = |si: usize| {
+                if walk {
+                    probe.st[si].walk_offset
+                } else {
+                    probe.st[si].run_offset
+                }
+            };
+            let (min_count, at) = (0..120)
+                .map(|i| {
+                    let phase = i as f64 / 120.;
+                    (
+                        probe
+                            .legs
+                            .iter()
+                            .filter(|&&si| (phase + offset(si)).rem_euclid(1.) < duty)
+                            .count(),
+                        i,
+                    )
+                })
+                .min()
+                .unwrap();
+            let limiting = probe
+                .legs
+                .iter()
+                .min_by(|&&a, &&b| probe.st[a].reach.total_cmp(&probe.st[b].reach))
+                .map(|&si| &probe.limb(si).key);
+            json!({"massCenter":mass,"units":"grounded recipe units","speed":speed,"stride":speed*duty/probe.freq(&name),
+                "minimumSupportCount":min_count,"minimumSupportPhase":at as f64/120.,"shortestReach":limiting,
+                "unsupportedWalk":walk && probe.legs.len()>=3 && min_count==0,
+                "wholeBody":walk && rig.whole_body && probe.legs.len()>=3,
                 "frequencyHz":probe.freq(&name),"duty":probe.duty_of(&name),
                 "supports":probe.legs.iter().map(|&si|{
                     let s=&probe.st[si];

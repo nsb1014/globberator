@@ -633,7 +633,8 @@ impl Animator {
         let fm = front.max(1) as f64;
         // Spine arch (a hump, degrees in total) and lateral bend (a C curve), spread over the spine.
         let per = 1.0 / (ns.max(2) - 1) as f64;
-        let (arch, bend) = ((self.track("spine_arch").to_radians() + 0.8 * surge) * per, (self.track("spine_bend").to_radians() - 1.65 * sway) * per);
+        let flex=if self.rig.rigid_trunk {0.}else{1.};
+        let (arch, bend) = ((self.track("spine_arch").to_radians() + flex * 0.8 * surge) * per, (self.track("spine_bend").to_radians() - flex * 1.65 * sway) * per);
         let shape = |front: bool| -> M3 { let sg = if front { 1.0 } else { -1.0 }; rot(UPV, sg * bend).mul(&rot(RIGHTV, sg * arch)) };
         let look_weights: Vec<f64> = (hub + 1..ns).map(|i| ((i - hub) as f64 / fm).powi(3)).collect();
         let look_total = { let t: f64 = look_weights.iter().sum(); if t == 0.0 { 1.0 } else { t } };

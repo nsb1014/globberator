@@ -1,0 +1,93 @@
+//! Construction invariants that must hold before recording any animation.
+use crate::{Asset, TipContacts};
+use anyhow::{ensure, Context, Result};
+use gb_core::{json as j, math::*};
+use serde_json::Value;
+
+fn reflected(left: &Value, right: &Value, uid: &str) -> Result<()> {
+    let a = j::arr(left, "hinges");
+    let b = j::arr(right, "hinges");
+    ensure!(a.len() == b.len(), "rig.hingeCount {uid}");
+    // The animator conjugates a local rotation through the placed frame.
+    // Reflection therefore belongs in the frame, never a second negation
+    // of the local hinge. A world axial vector transforms as det(R) R v.
+    for (i, (l, r)) in a.iter().zip(b).enumerate() {
+        let x = j::v3k(l, "axis").context("missing left hinge axis")?;
+        let y = j::v3k(r, "axis").context("missing right hinge axis")?;
+        ensure!(
+            len(x) > 1e-8
+                && len(y) > 1e-8
+                && dot(norm(x), norm(y)) > 0.99999
+                && l["angle"] == r["angle"]
+                && l["role"] == r["role"],
+            "rig.reversedHinge {uid}.hinges[{i}] {}",
+            r["bone"]
+        );
+    }
+    if !a.is_empty() {
+        let (lf, rf) = (j::arr(left, "frame"), j::arr(right, "frame"));
+        ensure!(lf.len() == 3 && rf.len() == 3, "rig.invalidFrame {uid}");
+        for (c, d) in lf.iter().zip(rf) {
+            let [x, y, z] = j::v3(c).context("invalid left frame")?;
+            let axis = j::v3(d).context("invalid right frame")?;
+            ensure!(len(sub([-x, y, z], axis)) < 1e-6, "rig.reflection {uid}");
+        }
+    }
+    Ok(())
+}
+
+pub fn validate(asset: &Asset) -> Result<()> {
+    for (key, l) in &asset.layout.limbs {
+        if l.tip_contacts != TipContacts::TerminalMesh {
+            for marker in ["heel", "sole", "toe"] {
+                let id = format!("{key}.{marker}");
+                ensure!(
+                    asset
+                        .contacts
+                        .iter()
+                        .any(|(k, p)| k == &id && p.iter().all(|v| v.is_finite())),
+                    "rig.missingMarker {id}"
+                );
+            }
+        }
+        if l.suffix == "_L" {
+            let other = asset
+                .layout
+                .limbs
+                .iter()
+                .find(|(_, r)| r.uid == l.uid && r.suffix == "_R")
+                .context("rig.incompletePair")?;
+            if let (Some(a), Some(b)) = (&l.tip_anim, &other.1.tip_anim) {
+                reflected(a, b, &l.uid)?;
+            }
+        }
+    }
+    for (i, weights) in asset.skin_weight.chunks_exact(4).enumerate() {
+        ensure!(
+            weights.iter().all(|&w| w.is_finite() && w >= 0.)
+                && (weights.iter().sum::<f32>() - 1.).abs() < 0.002,
+            "rig.invalidWeights vertex {i}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn reversed_local_hinge_is_identified() {
+        let a =
+            json!({"frame":[[1,0,0],[0,1,0],[0,0,1]],"hinges":[{"axis":[0,1,0],"bone":"jaw_L"}]});
+        let mut b = a.clone();
+        b["frame"][0][0] = json!(-1);
+        b["hinges"][0]["bone"] = json!("jaw_R");
+        reflected(&a, &b, "claw").unwrap();
+        b["hinges"][0]["axis"] = json!([0, -1, 0]);
+        assert!(reflected(&a, &b, "claw")
+            .unwrap_err()
+            .to_string()
+            .contains("jaw_R"));
+    }
+}

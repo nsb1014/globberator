@@ -1,0 +1,277 @@
+{
+  "showcaseChecks": {
+    "beagle": {
+      "glbSha256": "5d64734d67900fab7a20a5822f89049e06b848172c60797999894a86ff5a296c",
+      "bytes": 2333632,
+      "lods": [
+        20000,
+        8000,
+        3000
+      ],
+      "texture": 256,
+      "clips": {
+        "idle": 0,
+        "walk": 0.2282,
+        "trot": 0.6738,
+        "run": 0.6482,
+        "gallop": 2.4144,
+        "sniff": 0
+      },
+      "gates": {
+        "valid GLB": true,
+        "clips exist and loop": true,
+        "planted feet neither slide nor sink": true,
+        "no detached or missing geometry": true,
+        "deterministic build": true
+      },
+      "validation": {
+        "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+        "errors": 0,
+        "warnings": 0
+      },
+      "warnings": [
+        "rest pose: pelvis fused with hind_upper_R near [-0.0196,0.1941,-0.2325]",
+        "rest pose: pelvis fused with hind_upper_L near [0.0209,0.1946,-0.2311]",
+        "rest pose: hind_upper_L fused with hind_upper_R near [-0.0013,0.2001,-0.263]",
+        "rest pose: spine2 fused with fore_lower_R near [-0.0401,0.1793,0.031]",
+        "rest pose: spine2 fused with fore_lower_L near [0.0378,0.1793,0.0323]",
+        "rest pose: spine2 fused with fore_upper_L near [0.0557,0.1907,0.0328]",
+        "rest pose: spine2 fused with fore_upper_R near [-0.0554,0.1907,0.0327]",
+        "rom: fore_girdle_R loses 48% of the volume it moves at bend- \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints fore_girdle_R)",
+        "rom: fore_girdle_L loses 48% of the volume it moves at bend- \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints fore_girdle_L)",
+        "gallop at 0.0000s: fore_lower_L into fore_lower_R",
+        "gallop at 0.0667s: fore_lower_L into fore_upper_R",
+        "run at 0.0600s: fore_lower_L into fore_upper_R",
+        "run at 0.2998s: fore_lower_R into fore_upper_L",
+        "run at 0.1199s: fore_lower_L into fore_lower_R",
+        "run at 0.3598s: fore_lower_R into fore_lower_L",
+        "idle at 5.2333s: fore_upper_L stretch, stretchRatio 2.783 over 12 triangles",
+        "walk at 0.4770s: fore_lower_L compression, areaRatio 0.294 over 370 triangles",
+        "walk at 0.0954s: fore_upper_R stretch, stretchRatio 3.301 over 33 triangles",
+        "trot at 0.3500s: fore_upper_R compression, areaRatio 0.225 over 12 triangles",
+        "trot at 0.4167s: hind_upper_L stretch, stretchRatio 2.677 over 91 triangles",
+        "run at 0.1124s: spine2 compression, areaRatio 0.290 over 166 triangles",
+        "run at 0.0824s: fore_upper_L stretch, stretchRatio 3.551 over 92 triangles",
+        "gallop at 0.0000s: spine2 compression, areaRatio 0.299 over 617 triangles",
+        "gallop at 0.0500s: fore_upper_L stretch, stretchRatio 2.691 over 78 triangles",
+        "sniff at 0.6667s: spine2 compression, areaRatio 0.253 over 30 triangles",
+        "sniff at 0.6667s: fore_upper_R stretch, stretchRatio 2.614 over 43 triangles"
+      ],
+      "warningCounts": {
+        "restFusion": 7,
+        "rom": 2,
+        "clipping": 6,
+        "deformation": 11
+      },
+      "material": {
+        "baseColor": "Beagle_basecolor.png",
+        "normal": "Beagle_normal.png",
+        "orm": "Beagle_orm.png",
+        "textureSize": 256,
+        "normalConvention": "glTF / OpenGL (+Y green)",
+        "ormChannels": "R occlusion, G roughness, B metalness"
+      },
+      "atlas": {
+        "width": 256,
+        "height": 256,
+        "charts": 260,
+        "atlases": 1,
+        "resolution": 256,
+        "padding": 2
+      }
+    },
+    "moth": {
+      "glbSha256": "8ff051c0ef336816f51fb94acd99b2531035053ccb66f4c76396a9f40ffa6f0b",
+      "bytes": 2123608,
+      "lods": [
+        20000,
+        8000,
+        3000
+      ],
+      "texture": 256,
+      "clips": {
+        "wingbeat": 0.082
+      },
+      "gates": {
+        "valid GLB": true,
+        "clips exist and loop": true,
+        "planted feet neither slide nor sink": true,
+        "no detached or missing geometry": true,
+        "deterministic build": true
+      },
+      "validation": {
+        "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+        "errors": 0,
+        "warnings": 0
+      },
+      "warnings": [
+        "rest pose: forewing_0_R fused with hindwing_0_R near [-0.0344,0.0231,-0.0018]",
+        "rest pose: forewing_0_L fused with hindwing_0_L near [0.0341,0.0232,-0.0022]",
+        "rom: hindwing_0_R loses 117% of the volume it moves at bend+; folds 6% of its blended surface at bend+ \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints hindwing_0_R)",
+        "rom: hindwing_0_L loses 116% of the volume it moves at bend+; folds 6% of its blended surface at bend+ \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints hindwing_0_L)",
+        "rom: forewing_0_L loses 69% of the volume it moves at bend-; folds 6% of its blended surface at twist- \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints forewing_0_L)",
+        "rom: forewing_0_R loses 69% of the volume it moves at bend-; folds 6% of its blended surface at twist+ \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints forewing_0_R)",
+        "rom: forewing_1_R loses 39% of the volume it moves at bend+ \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints forewing_1_R)",
+        "rom: forewing_1_L loses 39% of the volume it moves at bend+ \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints forewing_1_L)",
+        "rom: hindwing_spoon_R loses 21% of the volume it moves at bend-; folds 8% of its blended surface at bend- \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints hindwing_spoon_R)",
+        "rom: hindwing_spoon_L loses 20% of the volume it moves at bend-; folds 8% of its blended surface at bend- \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints hindwing_spoon_L)",
+        "wingbeat at 0.3342s: forewing_0_L compression, areaRatio 0.285 over 45 triangles"
+      ],
+      "warningCounts": {
+        "restFusion": 2,
+        "rom": 8,
+        "deformation": 1
+      },
+      "material": {
+        "baseColor": "Samara Moth_basecolor.png",
+        "normal": "Samara Moth_normal.png",
+        "orm": "Samara Moth_orm.png",
+        "textureSize": 256,
+        "normalConvention": "glTF / OpenGL (+Y green)",
+        "ormChannels": "R occlusion, G roughness, B metalness"
+      },
+      "atlas": {
+        "width": 256,
+        "height": 256,
+        "charts": 295,
+        "atlases": 1,
+        "resolution": 256,
+        "padding": 2
+      }
+    },
+    "ray": {
+      "glbSha256": "9cf082d6658b1d26cb95ed0903dbe2f3da1e75793061a286f3cd2f643e5fd339",
+      "bytes": 1929084,
+      "lods": [
+        20000,
+        8000,
+        3000
+      ],
+      "texture": 256,
+      "clips": {
+        "pelagic_cruise": 0.9819
+      },
+      "gates": {
+        "valid GLB": true,
+        "clips exist and loop": true,
+        "planted feet neither slide nor sink": true,
+        "no detached or missing geometry": true,
+        "deterministic build": true
+      },
+      "validation": {
+        "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+        "errors": 0,
+        "warnings": 0
+      },
+      "warnings": [
+        "rom: pectoral_0_R folds 11% of its blended surface at side- (globberator rom RECIPE --joints pectoral_0_R)",
+        "rom: pectoral_0_L folds 11% of its blended surface at side+ (globberator rom RECIPE --joints pectoral_0_L)"
+      ],
+      "warningCounts": {
+        "rom": 2
+      },
+      "material": {
+        "baseColor": "Vesper Ray_basecolor.png",
+        "normal": "Vesper Ray_normal.png",
+        "orm": "Vesper Ray_orm.png",
+        "textureSize": 256,
+        "normalConvention": "glTF / OpenGL (+Y green)",
+        "ormChannels": "R occlusion, G roughness, B metalness"
+      },
+      "atlas": {
+        "width": 256,
+        "height": 256,
+        "charts": 118,
+        "atlases": 1,
+        "resolution": 256,
+        "padding": 2
+      }
+    },
+    "template": {
+      "glbSha256": "98c0ed9cb778e5eda661b1a71c220eec316c404fb9311d7fcf790d2b352fdebf",
+      "bytes": 1894080,
+      "lods": [
+        20000,
+        8000,
+        3000
+      ],
+      "texture": 256,
+      "clips": {
+        "walk": 0.3256
+      },
+      "gates": {
+        "valid GLB": true,
+        "clips exist and loop": true,
+        "planted feet neither slide nor sink": true,
+        "no detached or missing geometry": true,
+        "deterministic build": true
+      },
+      "validation": {
+        "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+        "errors": 0,
+        "warnings": 0
+      },
+      "warnings": [
+        "rest pose: spine2 fused with fore_upper_L near [0.0414,0.2638,0.0135]",
+        "rest pose: spine2 fused with fore_upper_R near [-0.0417,0.2639,0.0133]",
+        "rest pose: pelvis fused with hind_upper_R near [-0.0384,0.2827,-0.277]",
+        "rest pose: pelvis fused with hind_upper_L near [0.038,0.2827,-0.2771]",
+        "rest pose: chest fused with fore_upper_L near [0.0258,0.2701,0.0574]",
+        "rest pose: chest fused with fore_upper_R near [-0.026,0.2699,0.0574]",
+        "rest pose: hind_upper_L fused with hind_upper_R near [-0.0037,0.2777,-0.3306]",
+        "rom: fore_upper_L loses 25% of the volume it moves at bend-; folds 11% of its blended surface at bend- \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints fore_upper_L)",
+        "rom: fore_upper_R loses 25% of the volume it moves at bend-; folds 11% of its blended surface at bend- \u2014 one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints fore_upper_R)",
+        "rom: hind_upper_L folds 12% of its blended surface at bend- (globberator rom RECIPE --joints hind_upper_L)",
+        "rom: hind_upper_R folds 12% of its blended surface at bend- (globberator rom RECIPE --joints hind_upper_R)",
+        "rom: tail_0 folds 9% of its blended surface at bend- (globberator rom RECIPE --joints tail_0)",
+        "walk at 0.3705s: pelvis into hind_lower_R",
+        "walk at 0.0502s: spine2 compression, areaRatio 0.286 over 23 triangles"
+      ],
+      "warningCounts": {
+        "restFusion": 7,
+        "rom": 5,
+        "clipping": 1,
+        "deformation": 1
+      },
+      "material": {
+        "baseColor": "Creature_basecolor.png",
+        "normal": "Creature_normal.png",
+        "orm": "Creature_orm.png",
+        "textureSize": 256,
+        "normalConvention": "glTF / OpenGL (+Y green)",
+        "ormChannels": "R occlusion, G roughness, B metalness"
+      },
+      "atlas": {
+        "width": 256,
+        "height": 256,
+        "charts": 90,
+        "atlases": 1,
+        "resolution": 256,
+        "padding": 2
+      }
+    }
+  },
+  "showcaseTexture": 256,
+  "defaultBeagleGame": {
+    "baseline": "96f1950",
+    "baselineSha256": "d2b569d1fa86930384a1ab49b54b409d2efd735af07dd413bd0f8c104c4066e6",
+    "continuationSha256": "d2b569d1fa86930384a1ab49b54b409d2efd735af07dd413bd0f8c104c4066e6"
+  },
+  "workflow": {
+    "candidate": "000",
+    "steps": [
+      "init",
+      "candidate",
+      "accept",
+      "finish"
+    ],
+    "brief": "Review the opt-in four-leg walk at the original speed. Inspect the fitted supports, trunk and tail on the game export.",
+    "fps": 30,
+    "frames": 48,
+    "sheets": [
+      "rest side and oblique",
+      "eight side walk phases",
+      "six game views and LODs"
+    ]
+  }
+}

@@ -70,6 +70,10 @@ The controls use local additive FK rotations on non-deforming bones.
 They leave the imported actions on the deform bones and start at zero.
 The copy is saved only after comparing all joint transforms and a subset
 of mesh landmarks at rest and at nine times per imported NLA track.
+A temporary visual bake also checks each integer frame of every track
+against its neutral-control pose and deformed landmarks. The handoff
+reports the maximum difference per track and discards the temporary
+actions before saving the editable copy.
 Keep Blender-specific edits in this copy. Re-export and check the edited
 motion separately. The Rust game GLB retains the original baked animation.
 

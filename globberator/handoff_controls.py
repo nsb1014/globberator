@@ -47,6 +47,15 @@ def create(source, baseline, output):
     chains = chains_from_metadata(Glb(source).scene_extras()["globberator"], arm.data.bones)
     names = [b.name for b in arm.data.bones]
 
+    def snapshot(time):
+        scene.frame_set(int(time), subframe=float(time % 1))
+        dep = bpy.context.evaluated_depsgraph_get()
+        obj = arm.evaluated_get(dep)
+        poses = np.array([obj.pose.bones[n].matrix for n in names])
+        verts = mesh.evaluated_get(dep).data.vertices
+        points = np.array([verts[i].co for i in range(0, len(verts), max(1, len(verts)//64))])
+        return np.concatenate((poses.ravel(), points.ravel()))
+
     def samples():
         tracks = list(arm.animation_data.nla_tracks) if arm.animation_data else []
         saved = [t.mute for t in tracks]
@@ -59,13 +68,7 @@ def create(source, baseline, output):
                     t.mute = t != track
                 start, end = (track.strips[0].frame_start, track.strips[0].frame_end) if track else (0, 0)
                 for time in np.linspace(start, end, 9 if track else 1):
-                    scene.frame_set(int(time), subframe=float(time % 1))
-                    dep = bpy.context.evaluated_depsgraph_get()
-                    obj = arm.evaluated_get(dep)
-                    poses = np.array([obj.pose.bones[n].matrix for n in names])
-                    verts = mesh.evaluated_get(dep).data.vertices
-                    points = np.array([verts[i].co for i in range(0, len(verts), max(1, len(verts)//64))])
-                    yield np.concatenate((poses.ravel(), points.ravel()))
+                    yield snapshot(time)
         finally:
             for track, mute in zip(tracks, saved):
                 track.mute = mute
@@ -99,5 +102,47 @@ def create(source, baseline, output):
     error = float(np.max(np.abs(np.array(before) - np.array(after))))
     if not math.isfinite(error) or error > 1e-5:
         raise ValueError(f"Neutral FK offsets changed the sampled pose or skin by {error}")
+    # Bake in memory with the offsets neutral. Keep the editable NLA tracks
+    # and constraints in the saved copy, discarding only temporary actions.
+    rebakes = {}
+    ad = arm.animation_data
+    if ad:
+        tracks = list(ad.nla_tracks)
+        saved = [t.mute for t in tracks]
+        original, frame = ad.action, scene.frame_current
+        try:
+            ad.action = None
+            for track in tracks:
+                for t in tracks:
+                    t.mute = t != track
+                for bone in arm.pose.bones:
+                    bone.matrix_basis.identity()
+                start = math.ceil(track.strips[0].frame_start)
+                end = math.floor(track.strips[-1].frame_end)
+                if end < start:
+                    raise ValueError(f"No integer frames in {track.name}")
+                times = range(start, end + 1)
+                reference = [snapshot(t) for t in times]
+                status = bpy.ops.nla.bake(frame_start=start, frame_end=end, step=1,
+                    only_selected=False, visual_keying=True, clear_constraints=False,
+                    use_current_action=False, bake_types={"POSE"})
+                action = ad.action
+                if "FINISHED" not in status or action is None or action == original:
+                    raise ValueError(f"Could not rebake {track.name}")
+                for t in tracks:
+                    t.mute = True
+                delta = float(np.max(np.abs(np.array(reference) - np.array([snapshot(t) for t in times]))))
+                if not math.isfinite(delta) or delta > 1e-4:
+                    raise ValueError(f"Rebake changed {track.name} by {delta}")
+                rebakes[track.name] = {"frames": len(times), "maxDifference": delta}
+                ad.action = None
+                bpy.data.actions.remove(action)
+        finally:
+            ad.action = original
+            for track, mute in zip(tracks, saved):
+                track.mute = mute
+            for bone in arm.pose.bones:
+                bone.matrix_basis.identity()
+            scene.frame_set(frame)
     bpy.ops.wm.save_as_mainfile(filepath=str(output))
-    return {"blend": str(output), "fkBones": len(pairs), "samples": len(before), "maxDifference": error}
+    return {"blend": str(output), "fkBones": len(pairs), "samples": len(before), "maxDifference": error, "rebakes": rebakes}

@@ -82,7 +82,7 @@ blender -b --python-exit-code 1 -P tests/blender/output_surface.py -- creature.g
 
 Run `blender -b -t 2 --factory-startup --python-exit-code 1 -P tests/blender/workspace_safety.py` for filesystem and state checks. Run `python3 tests/blender/workspace_cli.py` with Blender on PATH for the external two-stage handoff. It renders review views, moves the workspace and samples playback of both saved GLBs after reimport.
 
-## Optional local Rust handoff
+## Rust engine and Blender handoff
 
 Run `python3 -m unittest tests.test_local_engine` to check launcher
 failure handling without compiling the engine.

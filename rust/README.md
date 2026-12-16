@@ -1,7 +1,9 @@
-# Local Rust engine
+# Rust engine
 
 This directory holds Globberator's Rust engine, its part library and examples.
-See [LICENSE](LICENSE). It builds from this checkout alone.
+See [LICENSE](LICENSE). It builds from this checkout alone and is
+Globberator's default builder. Run it from the repository root with
+`python3 pf.py rust COMMAND`, or directly as shown below.
 
 From this directory, run
 
@@ -20,7 +22,7 @@ Video export uses ffmpeg. See [motion controls](docs/motion-controls.md),
 
 For Blender editing, use the [local handoff](../docs/local-handoff.md).
 The Rust recipe format is `globberator3js.recipe`. Keep it separate from
-the default Blender builder's recipes.
+the optional [Blender builder](../docs/blender-builder.md)'s recipes.
 
 ## Toolchain follow-up
 

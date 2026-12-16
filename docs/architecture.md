@@ -1,11 +1,31 @@
 # Architecture
 
+Globberator has two builders. The Rust engine in [`rust/`](../rust/README.md)
+is the default: it builds, rigs, animates, checks and exports a creature from a
+Rust recipe. Blender takes over after a [verified handoff](local-handoff.md)
+for detail work and animation cleanup. The optional Blender builder described
+below remains for assets it built and for Blender recipes. The two builders use
+different recipe formats and exchange assets only as GLB.
+
+```
+reference ─► pf rust (recipe ─► parts ─► rig ─► clips) ─► game GLB, review MP4
+                                   │
+                                   └─► pf rust handoff ─► dense GLB ─► Blender scene
+                                                                        │
+                                       detail work, animation cleanup ◄─┘
+                                                                        │
+                                                    pf ship --exact ─► edited GLB
+```
+
+The rest of this page describes the Python package and the Blender builder.
+The engine's crates are described in the [Rust engine guide](../rust/README.md).
+
 ## Principles
 
 - **The recipe is the product.** A recipe is small, versioned, readable JSON. The same recipe always builds the same creature.
 - **One set of operations.** The editor and the AI loop both change recipes through `ops.py`. Neither writes mesh data.
 - **The style lives in the library.** Matching a reference means choosing parts and controls within their ranges. Anything outside those ranges is outside the style.
-- **A Blender add-on that outputs standard assets.** Blender assembles, fuses, rigs, weights, animates and exports. Exports are standard skinned glTF, FBX, USD or OBJ with baked clips, so any engine or tool that reads those formats can use them. Globberator is not tied to a particular engine.
+- **Standard assets.** In the Blender builder, Blender assembles, fuses, rigs, weights, animates and exports. Exports are standard skinned glTF, FBX, USD or OBJ with baked clips, so any engine or tool that reads those formats can use them. Globberator is not tied to a particular engine.
 
 ## Data flow
 

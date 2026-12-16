@@ -1,9 +1,9 @@
 # From a local Rust recipe to Blender
 
-The default `pf build` and editor still use the Blender builder. The optional
-[Rust workspace](../rust/README.md) ships here with its own parts, motion
-studies and recipes. The two builders use different recipe formats. Exchange
-the resulting meshes and baked animations through GLB.
+The [Rust engine](../rust/README.md) is the default builder. Hand its output
+to Blender for detail work and animation cleanup. The optional
+[Blender builder](blender-builder.md) uses a different recipe format. The
+two exchange meshes and baked animations only as GLB.
 
 ## Set up the local engine
 
@@ -11,7 +11,7 @@ Run from the repository root with Rust and Cargo installed. Each
 `pf rust` invocation uses `cargo run --locked --release` with the included
 manifest. Cargo checks for changes and builds as needed. Download and build progress
 goes to stderr so engine JSON on stdout stays readable. A failed
-build stops the command. The default Blender commands do not need Cargo.
+build stops the command. The Blender commands do not need Cargo.
 
 ```sh
 python3 pf.py rust help

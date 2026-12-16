@@ -307,6 +307,23 @@ pub fn select(
         let resolved = fallback_specs.get(&name);
         let gait = fallback && resolved.is_some_and(|v| v["type"] == "gait");
         let mut unused = inputs.unused(active, gait);
+        if !fallback {
+            check_fields(
+                active,
+                false,
+                "style",
+                &motion["style"],
+                "/motion/style",
+                &mut unused,
+            );
+            if base == "walk"
+                && !tracks
+                && motion.get("walkSpeed").is_some()
+                && (active.walk_plan.is_none() || rig.requested_walk_speed.is_none())
+            {
+                unused.push("/motion/walkSpeed".into());
+            }
+        }
         if generated && !raw.is_null() {
             unused.extend(
                 raw.as_object()
@@ -405,7 +422,51 @@ pub fn select(
             diagnostics.push(json!({"code":"motion.infeasible","severity":"warning","id":limb,"path":inputs.prefix,
                 "next":"Reduce walk speed or revise support placement and stance offsets."}));
         }
-        let report = json!({"schedule":schedule,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
+        let mut controls = serde_json::Map::new();
+        if !fallback && !tracks && matches!(base, "walk" | "run") {
+            let style = &active.rig.style;
+            for (key, value) in [
+                ("frequency", style.frequency),
+                ("stride", style.stride),
+                ("lift", style.lift),
+                ("settle", style.settle),
+                ("bob", style.bob),
+            ] {
+                let local = custom.then(|| j::fo(&spec["style"], key)).flatten();
+                let inherited = j::fo(&motion["style"], key);
+                let source = if local.is_some() {
+                    format!("{}/style/{key}", inputs.prefix)
+                } else if inherited.is_some() {
+                    format!("/motion/style/{key}")
+                } else {
+                    "default".into()
+                };
+                controls.insert(
+                    key.into(),
+                    json!({"source":source,"value":value,
+                    "overrides":local.and(inherited)}),
+                );
+            }
+            let duty = if base == "walk" {
+                style.duty_walk
+            } else {
+                style.duty_run
+            };
+            let effective = schedule["duty"].as_f64();
+            controls.insert(
+                "duty".into(),
+                json!({"authored":duty,"value":effective,
+                "clamped":duty.is_some() && duty!=effective && effective.is_some()}),
+            );
+            if base == "walk" && active.walk_plan.is_some() {
+                controls.insert(
+                    "walkSpeed".into(),
+                    json!({"authored":rig.requested_walk_speed,
+                    "value":schedule["speed"],"clamped":schedule["speedReduced"]}),
+                );
+            }
+        }
+        let report = json!({"schedule":schedule,"controls":controls,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
             "name":name,"fps":fps,"fpsDefaulted":j::fo(motion,"fps").is_none_or(|x|x==0.),
             "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,
             "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,

@@ -75,3 +75,26 @@ fn strict_planning_detects_nested_typos_orphans_and_infeasible_walks() {
         assert!(format!("{fault:#}").contains(reason), "{fault:#}");
     }
 }
+
+#[test]
+fn overrides_and_dynamic_support_reach_the_recorder() {
+    let (mut r, a) = walker();
+    r.0["motion"] = json!({"wholeBody":true,"walkSpeed":1.4,"style":{"frequency":1.1},
+        "clips":{"brisk":{"base":"walk","style":{"frequency":2.1}}}});
+    let clips = ["brisk".into()];
+    let (_, plan) = select(&a, &r, Some(&clips), true).unwrap();
+    let dispatch = &plan[0].report;
+    assert_eq!(dispatch["controls"]["frequency"]["overrides"], 1.1);
+    assert_eq!(dispatch["controls"]["frequency"]["value"], 2.1);
+    assert_eq!(
+        dispatch["schedule"]["stability"]["criterion"],
+        "predictedCaptureRegion"
+    );
+    assert_eq!(dispatch["schedule"]["minimumSupportCount"], 2);
+    let clip = build_clips(&a, &r, Some(&clips)).unwrap().remove(0);
+    assert_eq!(&clip.report["dispatch"], dispatch);
+    assert!((clip.report["speed"].as_f64().unwrap() - 1.4).abs() < 1e-8);
+    r.0["motion"]["wholeBody"] = json!(false);
+    let err = select(&a, &r, Some(&clips), true).err().unwrap();
+    assert!(err.to_string().contains("/motion/walkSpeed"));
+}

@@ -190,3 +190,33 @@ Fallback gait controls only apply when the quadruped engine is selected.
 The report covers clip-level fields and direct style names. Accepted fields
 may have no visible effect on a particular rig. Use the baked report for
 actual timing, footfall events and speed in metres per second.
+
+### Preview an adaptive walk
+
+On an axial creature with three or more ground supports, set
+`motion.wholeBody` to `true` and include `walk`. Two-legged walks keep
+their existing solver. `motion.walkSpeed` requests a positive forward
+speed in grounded recipe units per second. To move at 0.7 m/s on a rig
+scaled to 0.5 m per unit, request 1.4. `motion.massCenter` overrides the
+uniform-density mesh estimate with a grounded [x, y, z] in recipe units.
+Use `motion plan` after changing the scale, stance, mass or supports.
+
+Review `schedule.footfallOrder`, the per-limb phases, duty, requested
+and selected speeds, effective reach, limiting limb and `stability`.
+The planner searches deterministic candidate orders, duty values and
+strides. It scores footprint overlap and support at contact changes and
+throughout the cycle. The slow screen requires three supports. At a
+squared Froude speed v²/(gh) of 0.12 or above the planner checks a
+predicted capture point against current and impending contacts and
+requires two supports. Both screens approximate balance on level ground.
+They use the resolved scale to convert gravity. Compare them to the
+independent exported marker observations from `check`. The two support
+polygons can differ because the planner models foot width.
+
+`--strict` rejects an infeasible plan. Otherwise the plan warns and
+remains reviewable. Look at `controls` for style sources, overrides,
+duty and speed adjustments. Numerical corrections run in stable limb
+order for at most four passes. `wholeBodyCorrection.sweepPair` and
+`sweepEndFrame` locate the worst residual capsule overlap. The proximal
+span of a shared hip or shoulder gets its rest overlap allowance.
+These tapered proxies cannot certify clearance of every skin triangle.

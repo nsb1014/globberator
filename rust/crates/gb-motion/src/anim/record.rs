@@ -236,6 +236,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let mut travel: Vec<[f64; 4]> = vec![];
     let mut stance: Vec<Vec<bool>> = vec![];
     let coordinated_walk = looped && action_spec.is_none() && an.active_walk_plan().is_some();
+    let mut worst_sweep = None;
     let mut correction = super::clearance::CorrectionFrame::default();
     let leg_keys: Vec<String> = an.legs.iter().map(|&si| an.limb(si).key.clone()).collect();
     let mut f = 0usize;
@@ -261,7 +262,11 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 correction.limiting_limb.clone_from(&step.limiting_limb);
             }
             correction.max_penetration = correction.max_penetration.max(step.max_penetration);
-            correction.max_swept_penetration = correction.max_swept_penetration.max(step.max_swept_penetration);
+            if step.max_swept_penetration > correction.max_swept_penetration {
+                correction.max_swept_penetration = step.max_swept_penetration;
+                correction.closest_pair.clone_from(&step.closest_pair);
+                worst_sweep = Some(f);
+            }
             correction.max_body_shift = correction.max_body_shift.max(step.max_body_shift);
             correction.max_swing_shift = correction.max_swing_shift.max(step.max_swing_shift);
         }
@@ -353,6 +358,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         report["wholeBodyCorrection"] = json!({
             "passes": correction.passes, "maxPlantedError": correction.max_planted_error,
             "maxReachError": correction.max_reach_error, "limitingLimb": correction.limiting_limb,
+            "units":"recipe units", "collisionModel":"tapered limb capsules with shared proximal rest overlap",
+            "sweepPair":correction.closest_pair, "sweepEndFrame":worst_sweep,
             "maxPenetration": correction.max_penetration, "maxSweptPenetration": correction.max_swept_penetration,
             "maxBodyShift": correction.max_body_shift, "maxSwingShift": correction.max_swing_shift,
         });

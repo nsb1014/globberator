@@ -708,6 +708,9 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
             crate::anim::record::record(&rig, name, fps, &parents, &poser, &chains, selection.custom.as_ref())?.clip
         };
         clip.name = name.clone();
+        if selection.report["reason"] == "native curl" {
+            clip.report["type"] = json!("action");
+        }
         clip.report["dispatch"] = selection.report;
         clips.push(clip);
     }

@@ -17,6 +17,7 @@ pub(crate) struct CorrectionFrame {
     pub max_reach_error: f64,
     pub max_penetration: f64,
     pub max_swept_penetration: f64,
+    pub closest_pair: Option<[String; 2]>,
     pub max_body_shift: f64,
     pub max_swing_shift: f64,
     pub limiting_limb: Option<String>,
@@ -72,6 +73,7 @@ struct Clearance {
     swept: f64,
     score: f64,
     normal: V3,
+    other: Option<usize>,
 }
 
 fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> Clearance {
@@ -361,15 +363,36 @@ impl Animator {
             }
             for (i, &a) in candidate.iter().enumerate() {
                 for (j, &b) in current[other].iter().enumerate() {
-                    if i == 0
-                        && j == 0
+                    // Fused hips can overlap at rest. Allow only that much
+                    // overlap on the first anatomical span. A further inward
+                    // bend, including one between keys, still costs clearance.
+                    let mut proxy = a;
+                    if i < 2
+                        && j < 2
+                        && self.st[si].bones.len() >= 2
+                        && self.st[other].bones.len() >= 2
                         && self.limb(si).spine_bone == self.limb(other).spine_bone
-                        && len(sub(a.a, b.a)) <= a.radius + b.radius
                     {
-                        // Proximal capsules may deliberately share a shoulder or hip.
-                        continue;
+                        let half_span = |limb: usize, index: usize| {
+                            let bones = &self.st[limb].bones;
+                            let (p, q) = (self.rest[bones[0]], self.rest[bones[1]]);
+                            let mid = lerp3(p, q, 0.5);
+                            if index == 0 {
+                                (p, mid)
+                            } else {
+                                (mid, q)
+                            }
+                        };
+                        let (p, q) = half_span(si, i);
+                        let (r, s) = half_span(other, j);
+                        let (u, v) = closest_segment_points(p, q, r, s);
+                        let allowed = (a.radius + b.radius - len(sub(u, v))).max(0.);
+                        proxy.radius -= allowed;
                     }
-                    let hit = capsule_clearance(a, b, previous[si][i], previous[other][j]);
+                    let hit = capsule_clearance(proxy, b, previous[si][i], previous[other][j]);
+                    if hit.swept > out.swept {
+                        out.other = Some(other);
+                    }
                     out.penetration = out.penetration.max(hit.penetration);
                     out.swept = out.swept.max(hit.swept);
                     out.score += hit.score;
@@ -513,8 +536,12 @@ impl Animator {
             let clearance = self.clearance_at_limb(si, &current[si], &current, previous, order);
             self.correction.max_penetration =
                 self.correction.max_penetration.max(clearance.penetration);
-            self.correction.max_swept_penetration =
-                self.correction.max_swept_penetration.max(clearance.swept);
+            if clearance.swept > self.correction.max_swept_penetration {
+                self.correction.max_swept_penetration = clearance.swept;
+                self.correction.closest_pair = clearance
+                    .other
+                    .map(|other| [self.limb(si).key.clone(), self.limb(other).key.clone()]);
+            }
         }
     }
 }

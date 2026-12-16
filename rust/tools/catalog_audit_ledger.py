@@ -29,6 +29,8 @@ def summarize(surface_log, other_json):
                 "+exposure" if f["exposedProbes"] else "+no sampled exposure")
             add(r["id"], "tip", len(r["evaluated"]), ",".join(f["socket"] for f in fixtures),
                 "; ".join(f["socket"] + ": " + probe(f) for f in fixtures))
+        elif fixtures[0].get("native") == r["id"]:
+            add(r["id"], r["kind"], len(r["evaluated"]), "native slot", "default layout")
         else:
             add(r["id"], r["kind"], len(r["evaluated"]), "unsupported native slot", fixtures[0]["reason"])
     lock = json.loads((Path(__file__).resolve().parents[1] / "library" / "LOCK.json").read_text())

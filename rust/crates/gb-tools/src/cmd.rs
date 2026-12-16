@@ -22,7 +22,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   preset list [--project DIR]
   preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR]
   preset apply RECIPE PRESET --out FILE [--uid UID]
-  inspect RECIPE --out DIR [--clips a,b] [--top 4]
+  inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
   new --out RECIPE.json [--name NAME] [--template quadruped|blank]
@@ -202,7 +202,7 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
         "rig" => {
             need(
                 a.pos.len() == 2,
-                "rig inspect|fit|edit|pose|optimize RECIPE --out PATH",
+                "rig resolve|inspect|fit|edit|pose|optimize RECIPE --out PATH",
             )?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             if a.pos[0]=="resolve" {
@@ -282,6 +282,7 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
 
         "inspect" => {
             need(a.pos.len() == 1, "inspect needs RECIPE")?;
+            if let Some(glb)=a.get("glb"){ return crate::playback::inspect(&Recipe::load(Path::new(&a.pos[0]))?,Path::new(glb),Path::new(a.get("out").context("inspect needs --out DIR")?),a.list("clips"),a.flag("video")); }
             let recipe = Recipe::load(Path::new(&a.pos[0]))?;
             let top = a
                 .get("top")
@@ -420,11 +421,16 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
         "describe" => {
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
-            if let Some(p) = a.get("part") { return ops::describe_part(p); }
+            if let Some(p) = a.get("part") {
+                let mut card=ops::describe_part(p)?;
+                if let Some(path)=a.get("evidence"){card["evidence"]=crate::evidence::lookup(&read_json(path)?,p)?;}
+                return Ok(card);
+            }
             if let Some(r) = a.get("motion") {
                 // The animator's view: body plan, gait numbers and the clips this rig can play.
                 let recipe = Recipe::load(Path::new(r))?;
                 let asset = gb_rig::assemble(&recipe, &Default::default())?;
+                if asset.layout.spine.is_none() {return Ok(json!({"engine":"core","clips":gb_motion::core_body::actions(&recipe)}));}
                 let rig = gb_motion::anim::AnimRig::from_asset(&asset, &recipe)?;
                 if let Some(clip) = a.get("debug-clip") {
                     let fps = json::f_or(recipe.get("motion"), "fps", 30.0);

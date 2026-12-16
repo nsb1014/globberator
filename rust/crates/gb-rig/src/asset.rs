@@ -313,12 +313,13 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
     let (bones, pivots, mut contacts) = skeleton(recipe, &lay, &bone_index, ground, |bones| {
         centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight)
     })?;
+    let mut fitted_contacts = serde_json::Map::new();
     {
         // Feet as built: heel, sole and toe from the vertices the foot bone carries
         // (the Python underside_contacts), so the motion plants the real sole.
         for (key, limb) in &lay.limbs {
-            if !limb.role.to_ascii_lowercase().contains("leg") || limb.tip_contacts == TipContacts::Anatomical { continue; }
-            let sampled_bones = if limb.tip_contacts == TipContacts::TipMesh {
+            if !limb.role.to_ascii_lowercase().contains("leg") { continue; }
+            let sampled_bones = if limb.tip_contacts != TipContacts::TerminalMesh {
                 tip_bones(limb, &bones, &bone_index)
             } else {
                 let Some(&terminal) = limb.bones.last().and_then(|b| bone_index.get(b)) else { continue };
@@ -330,6 +331,7 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
                 sampled_bones.contains(&best) && w > 0.5
             }).map(|v| [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64]).collect();
             if pts.len() < 3 {
+                fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len()}));
                 if limb.tip_contacts == TipContacts::TipMesh {
                     anyhow::bail!("limb {key}: tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; check tip exposure or use a finer voxel");
                 }
@@ -342,10 +344,15 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
             let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
             let heel = **band.iter().min_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
             let toe = **band.iter().max_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
+            let mut measured=json!({"state":"measured","samples":pts.len()});
             for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
                 let k = format!("{key}.{name}");
+                let authored=contacts.iter().find(|c|c.0==k).map(|c|c.1);
+                measured[name]=json!({"mesh":p,"declared":authored,"distance":authored.map(|a|len(sub(a,p)))});
+                if limb.tip_contacts==TipContacts::Anatomical {continue;}
                 match contacts.iter_mut().find(|c| c.0 == k) { Some(c) => c.1 = p, None => contacts.push((k, p)) }
             }
+            fitted_contacts.insert(key.clone(),measured);
         }
     }
     let normals = vertex_normals(&positions, &indices);
@@ -353,7 +360,7 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
     let mut report = json!({
         "name": recipe.name(),
         "voxel": voxel,
-        "paint": painted,
+        "paint": painted, "fittedContacts":fitted_contacts,
         "thinFeatures": thin_features(&lay.primitives, voxel),
         "pivots": pivots,
         "partFits": lay.fits,

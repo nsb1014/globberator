@@ -75,6 +75,89 @@ fn samples(data: &Value, seed: u64) -> Vec<Value> {
     samples
 }
 
+fn reference_slot(id: &str, card: &Value) -> Result<Value> {
+    let kind = card["attach"]["kind"].as_str().unwrap_or_default();
+    let mut r = crate::ops::new_recipe("slot", "quadruped")?;
+    let mount = r["limbs"][0]["mount"].clone();
+    r["parts"] = json!([]);
+    r["limbs"] = json!([]);
+    r["clay"]["voxel"] = json!(0.018);
+    let fixture = match kind {
+        "core" => {
+            r = json!({"format":"globberator3js.recipe","body":{"part":id},"clay":{"voxel":0.018}});
+            "standalone core"
+        }
+        "limb" => {
+            r["limbs"] = json!([{"uid":"sample","generator":id,"mount":mount}]);
+            "mirrored native limb"
+        }
+        "surface" => {
+            let mut part = json!({"uid":"sample","part":id});
+            let host = if card["attach"]["host"] == "limb" {
+                part["onLimb"] = json!("proxy");
+                r["limbs"] = json!([{"uid":"proxy","role":"arm","mount":mount,"segments":[[0.32,-0.13,0.],[0.21,-0.13,0.07]],"radii":[0.08,0.075,0.075]}]);
+                "proxy arm"
+            } else {
+                "proxy spine"
+            };
+            r["parts"] = json!([part]);
+            host
+        }
+        _ => anyhow::bail!("unsupported slot {kind}: {id}"),
+    };
+    let lay = gb_rig::layout(&gb_core::Recipe::from_value(r)?)?;
+    ensure!(
+        match kind {
+            "core" => !lay.sockets.is_empty() && !lay.primitives.is_empty(),
+            "limb" =>
+                lay.limbs.len() == 2
+                    && lay
+                        .limbs
+                        .iter()
+                        .all(|(_, l)| l.bones.len() == l.joints.len() && l.joints.len() > 1),
+            _ =>
+                lay.parts.iter().any(|p| p.uid == "sample")
+                    && lay
+                        .primitives
+                        .iter()
+                        .any(|p| p.tag == "sample" && !p.subtract),
+        },
+        "catalog.slot {id}"
+    );
+    Ok(json!({"fixture":fixture,"state":"verified","controls":{},"bones":lay.bones.len()}))
+}
+
+/// A saved matrix is evidence for exactly one engine and family revision.
+pub fn lookup(matrix: &Value, id: &str) -> Result<Value> {
+    let missing = json!({"state":"untested"});
+    if matrix["engine"] != env!("GB_ENGINE_DIGEST") || matrix["schema"] != 1 {
+        return Ok(missing);
+    }
+    let Some(row) = matrix["rows"]
+        .as_array()
+        .and_then(|a| a.iter().find(|r| r["id"] == id))
+    else {
+        return Ok(missing);
+    };
+    let mut h = Sha256::new();
+    for path in [
+        format!("parts/{id}.json"),
+        format!("parts_geometry/{id}.json.gz"),
+    ] {
+        h.update(
+            format!(
+                "{:x}",
+                Sha256::digest(fs::read(library::root().join(path))?)
+            )
+            .as_bytes(),
+        );
+    }
+    if row["familyDigest"] != format!("{:x}", h.finalize()) {
+        return Ok(missing);
+    }
+    Ok(row.clone())
+}
+
 pub fn audit(seed: u64) -> Result<Value> {
     let root = library::root();
     let lock: BTreeMap<String, String> =
@@ -119,6 +202,22 @@ pub fn audit(seed: u64) -> Result<Value> {
         if generator == "implemented" {
             implemented += 1;
         }
+        let slot = if kind == "tip" {
+            Value::Null
+        } else {
+            reference_slot(id, &card)?
+        };
+        if kind == "limb" {
+            for control in &params {
+                let v = gb_parts::native::resolve(&json!({"generator":id,"params":control}))?;
+                ensure!(
+                    gb_core::json::arr(&v, "segments")
+                        .iter()
+                        .all(|p| gb_core::json::v3(p).is_some_and(|x| gb_core::math::len(x) > 0.)),
+                    "catalog.station {id}"
+                );
+            }
+        }
         if kind == "tip" {
             for class in sockets(&card) {
                 require_tip(&card, class)?;
@@ -128,11 +227,11 @@ pub fn audit(seed: u64) -> Result<Value> {
         }
         rows.push(json!({"id":id,"kind":kind,"generator":generator,"familyDigest":format!("{:x}",revision.finalize()),
             "declaredSockets":sockets(&card),"geometry":{"state":"verified","samples":params},
-            "attachment":if placements.is_empty(){"untested"}else{"verified"},"placements":placements,
+            "slot":slot,"attachment":if kind=="core"{"inapplicable"}else{"verified"},"placements":placements,
             "binding":"untested","articulation":"untested","behavior":"untested","export":"untested"}));
     }
     ensure!(
-        rows.len() == 328,
+        rows.len() == 328 && implemented == rows.len(),
         "catalog.coverage: expected 328 families, found {}",
         rows.len()
     );

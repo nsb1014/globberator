@@ -109,7 +109,7 @@ fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
         };
         limbs.push(
             json!({"id":id,"uid":l.uid,"role":l.role,"bones":l.bones,"owner":l.parent_bone,
-            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts}),
+            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim}),
         );
     }
     let actions = if asset.layout.spine.is_none() {
@@ -147,7 +147,11 @@ pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Valu
         crate::evidence::require_tip(&gb_parts::library::spec(tip), class)?;
         limb["tip"] = json!({"part":tip});
         if class == "foot" && tip != "paw_digitigrade" {
-            limb["tip"]["contactMode"] = json!("tipMesh");
+            limb["tip"]["contactMode"] = json!(if tip == "tarsal_hook" {
+                "anatomical"
+            } else {
+                "tipMesh"
+            });
         }
     }
     let asset = gb_rig::assemble(&candidate, &Default::default())?;

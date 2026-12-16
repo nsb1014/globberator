@@ -1,6 +1,13 @@
 # Locked part settings audit
 
-This page records the original baseline audit. For follow-up work, see the
+For the current 328-family matrix, run `pf rust catalog audit --seed 55`.
+The audit checks 269 default surface hosts, 47 mirrored placements for 40
+tips, 15 native limb layouts and four standalone bodies. See
+[creature assembly](creature-assembly.md) for saved evidence lookup.
+
+## Original baseline
+
+This section records the earlier baseline audit. For follow-up work, see the
 [representative fit study](fit-follow-up.md) and
 [native tip rigging](native-tip-rig.md).
 
@@ -53,8 +60,7 @@ the cards. A size-1 evaluator alone cannot test instance scaling.
   evidence for changing the family's authored inset. No locked library data
   changed in this audit.
 
-The 19 unimplemented slots are enumerated with the actual native error in the
-ledger. Limb `family` can provide motion metadata; it doesn't replace chain
+The original audit recorded 19 rejected native slots. The updated ledger records their default layouts. Limb `family` can provide motion metadata; it doesn't replace chain
 geometry. Some catalog tips publish anatomical contacts or hinges that the
 generic tip path doesn't transfer to its motion rig. The checks here do not
 certify these capabilities, every control combination, or every species/pose.
@@ -84,9 +90,7 @@ certify these capabilities, every control combination, or every species/pose.
   covariance axes and sort the three projected spans, as 37 cards specify.
   Axis-aligned metrics are unchanged. These are pre-union measurements, not
   measurements of the final visible silhouette after mounting or subtraction.
-- Search and describe report support for the card's native slot: 309
-  implemented and 19 pending. A present sculpt file alone is not native
-  generator support.
+- Search and describe now report native slots for all 328 cards. The audit tests default placement separately from the control sweep.
 
 ## Reproduce and inspect
 

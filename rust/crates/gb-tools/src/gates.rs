@@ -207,7 +207,32 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
         let h = height(glb)?;
         let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
         gates.push(clips_gate(glb, &expected, h * 1e-3)?);
-        gates.push(feet_gate(glb, h * 0.01, h * 0.01)?);
+        let mut feet=feet_gate(glb,h*0.01,h*0.01)?;
+        let rest:HashMap<_,_>=glb.joint_positions(None,0.)?.into_iter().collect();
+        if let Some(per)=feet["detail"]["clips"].as_object_mut(){
+            for limb in recipe.limbs(){
+                let Ok(l)=gb_parts::native::resolve(limb) else {continue};
+                if !j::s(&l,"role").unwrap_or("").contains("leg"){continue;}
+                let uid=j::s(&l,"uid").unwrap_or("");
+                let segs=j::arr(&l,"segments");
+                for suffix in ["","_L","_R"]{
+                    let key=format!("{uid}{suffix}");
+                    let names=(0..segs.len()).map(|i|l["joints"][i].as_str().map(String::from).unwrap_or_else(||i.to_string()))
+                        .chain(std::iter::once(j::s(&l,"terminal").unwrap_or("end").to_string()));
+                    let Some(points)=names.map(|n|rest.get(&format!("{uid}_{n}{suffix}")).copied()).collect::<Option<Vec<_>>>()else{continue};
+                    let length:f64=points.windows(2).map(|p|len(sub(p[1],p[0]))).sum();
+                    if length<1e-8{continue;}
+                    for clip in per.values_mut(){
+                        if let Some(row)=clip.get_mut(&key){
+                            row["legLengthM"]=json!(length);
+                            row["slideOfLeg"]=json!(j::f(row,"slide",0.)/length);
+                            row["sinkOfLeg"]=json!(j::f(row,"sink",0.)/length);
+                        }
+                    }
+                }
+            }
+        }
+        gates.push(feet);
         let voxel = j::f(recipe.get("clay"), "voxel", 0.008);
         let mpu = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
         gates.push(geometry_gate(glb, recipe, voxel * mpu * 3.0)?);

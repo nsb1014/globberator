@@ -21,6 +21,7 @@ pub mod rom;
 pub mod project;
 pub mod presets;
 pub mod inspect;
+pub mod playback;
 pub mod optimize;
 
 pub use pipeline::{build_asset, BuildOptions, BuildResult};

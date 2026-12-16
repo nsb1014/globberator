@@ -211,6 +211,10 @@ fn label(s: &str) -> String {
 // Match the perspective projection in gb_render::raster. Draw over any
 // foreground skin so the measured point is visible even when fully buried.
 fn mark(img: &mut Image, cam: &Camera, p: V3) {
+    ring(img,cam,p,[255,241,95]);
+}
+
+pub(crate) fn ring(img: &mut Image, cam: &Camera, p: V3, highlight: [u8;3]) {
     let fwd = norm(sub(cam.target, cam.eye));
     let right = norm(cross(fwd, [0., 1., 0.]));
     let up = cross(right, fwd);
@@ -223,7 +227,7 @@ fn mark(img: &mut Image, cam: &Camera, p: V3) {
             let d2 = dx * dx + dy * dy;
             if (36..=100).contains(&d2) {
                 let color = if (49..=81).contains(&d2) {
-                    [255, 241, 95]
+                    highlight
                 } else {
                     [30, 25, 20]
                 };

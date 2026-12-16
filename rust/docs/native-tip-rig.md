@@ -41,26 +41,8 @@ Explicit modes reject hand sockets, non-leg roles, and non-catalog tips.
 The procedural `paw_digitigrade` override retains its existing controls and
 geometry; it does not instantiate its catalog card or use these modes.
 
-### Native constructors still not implemented
+### Native constructors
 
-The locked library has 15 limb families and four core families whose sculpts
-are evaluable but which are **not** accepted as `limbs[].generator` or
-`body.part`. `limbs[].family` may inform an authored chain's limits, stance,
-or socket choice; it does not build that family's geometry.
-
-| Slot | Families | Missing native contract |
-| --- | --- | --- |
-| Jointed feet and arms | `arm_grasping`, `leg_arthropod`, `leg_bird`, `leg_digitigrade`, `leg_jumping`, `leg_plantigrade`, `leg_sprawling` | Mount the card's chain and matching sculpture together. Export control/variant-synchronized rest joints, skin binding and socket orientation/default tips. Segment-count and sprawl controls cannot be modeled as offsets on an unrelated fixed chain. |
-| Articulated blades | `avian_swim_flipper`, `bat_flight_wing`, `wing_feathered` | Bind blade/membrane/feathers to multiple moving supports, not one shaft bone. Test swim strokes, folds and full wingbeats. |
-| Long and segmented appendages | `arm_hydrostatic`, `seahorse_grasping_tail`, `tail_flexible`, `tail_segmented` | Keep the centerline and skin synchronized during curl/arch/count changes; preserve segment-following sockets and distinct continuous vs. rigid cuticular motion. |
-| Integrated claw arm | `pincer_limb` | Weight the arm's pieces to the chain and the moving jaw to its hinge, after mirrored/asymmetric sizing. It is not a `pincer_crescent` tip on a tube. |
-| Radial/pulsing cores | `bell_radial`, `sea_star_rayed_core`, `urchin_test` | Define how radial cores attach to the authored skeleton and other parts. Bell/rayed bodies need rim/ray support; a rigid urchin needs a radial socket and orientation contract, not a fake spine body. |
-| Continuous swimmer core | `ray_continuous_pectoral_disc` | Bind the continuous disc across the centerline and moving pectoral supports without splitting it into ornaments. |
-
-Start with one jointed leg as a real native constructor, then measure
-placement, socket/skin anchoring, and deformed export at several control
-settings before reusing that constructor. Limb cards provide default
-segments and radii; geometry variants do not emit synchronized chain
-positions/bindings. Test topology-changing cases before widening the
-constructor to all families. The audited slot rejection is intentional
-until this data is available.
+All 15 limb generators and four non-axial body parts are registered.
+See [assembly, paired edits and evidence](creature-assembly.md).
+An authored `chain` with a family hint retains its original geometry.

@@ -60,3 +60,24 @@ importing the single dense mesh. It does not regenerate detail levels from
 Blender edits. Use `pf rust check` separately for the engine's delivery
 gates and inspect the JSON `pass` field. Passing the round trip alone says
 nothing about how lifelike the movement looks.
+
+## Optional additive limb controls
+
+Use `python3 pf.py rust handoff RECIPE --out NEW_DIR --controls` for a
+separate `controls.blend`. This requires articulated limb chains. Import
+and verification save the baseline in `edit/` before controls are created.
+The controls use local additive FK rotations on non-deforming bones.
+They leave the imported actions on the deform bones and start at zero.
+The copy is saved only after comparing all joint transforms and a subset
+of mesh landmarks at rest and at nine times per imported NLA track.
+Keep Blender-specific edits in this copy. Re-export and check the edited
+motion separately. The Rust game GLB retains the original baked animation.
+
+Dense exports, native generators and recipes with `rig.exportMetadata`
+enabled carry version 1 rig metadata as JSON text in scene
+`extras.globberator.rigJson`. Coordinates are in metres with +Y up and +Z
+forward. Chain IDs map to ordered bone names, joint positions, pole points,
+parents, axes and limits where available. Contact timing lives in the
+sibling clips map. Text preserves precision and nested arrays across Blender
+custom properties. Unsupported or inconsistent metadata stops control
+creation. Plain import remains available.

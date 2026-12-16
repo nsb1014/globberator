@@ -49,6 +49,10 @@ fn discovery_reports_native_slot_support() {
     let rows = catalog["results"].as_array().unwrap();
     assert_eq!(rows.len(), 328);
     let audit = gb_tools::evidence::audit(55).unwrap();
+    let mut stale=audit.clone();
+    stale["engine"]=json!("previous-build");
+    assert_eq!(gb_tools::evidence::lookup(&stale,"foot_hoof").unwrap()["state"],"untested");
+    assert_eq!(gb_tools::evidence::lookup(&audit,"foot_hoof").unwrap()["attachment"],"verified");
     let matrix = audit["rows"].as_array().unwrap();
     assert_eq!(matrix.len(),rows.len());
     for row in rows {
@@ -77,4 +81,17 @@ fn attach_keeps_opt_in_contact_mode() {
         let fore = next["limbs"].as_array().unwrap().iter().find(|l| l["uid"] == "fore").unwrap();
         assert_eq!(fore["tip"], tip);
     }
+}
+
+#[test]
+fn parent_order_and_invalid_frames_are_checked_before_meshing() {
+    let mut r=new_recipe("graph","quadruped").unwrap();
+    r["parts"].as_array_mut().unwrap().reverse();
+    let mut recipe=gb_core::Recipe::from_value(r).unwrap();
+    gb_rig::layout(&recipe).unwrap();
+    recipe.0["parts"]=json!([{"uid":"a","on":"b"},{"uid":"b","on":"a"}]);
+    assert!(gb_rig::layout(&recipe).err().unwrap().to_string().contains("rig.cycle"));
+    recipe.0["parts"]=json!([]);
+    recipe.0["limbs"][0]["tip"]["forward"]=json!([0,1,0]);
+    assert!(gb_rig::layout(&recipe).err().unwrap().to_string().contains("rig.invalidFrame"));
 }

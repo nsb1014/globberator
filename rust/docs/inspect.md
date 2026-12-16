@@ -10,7 +10,11 @@ Open `inspect.png`. Each row shows the whole posed animal and a close-up
 at the same time. A ring marks a sample on the affected surface,
 even when another surface hides it. The close-up hides unrelated triangles.
 Pink marks a patch of compressed or stretched triangles.
-Orange marks the first bone's region, blue the region it entered. Red marks
+Orange marks the first bone's region. Blue marks the estimated exit
+surface. A ray from a local fold can travel through the body and exit on
+a distant bone. Check the posed patches before moving a limb based on
+that attribution. The [Beagle measurements](../../docs/creature-evidence/README.md#checking-the-beagle-warnings)
+show how to test for a gap. Red marks
 the first region's vertices below the rest floor for ground events.
 Colors follow dominant skin weights and can interpolate at triangle edges.
 

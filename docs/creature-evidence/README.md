@@ -46,6 +46,33 @@ the reported frame. This is a residual proxy overlap. Marker planting does
 not establish clearance of the deformed mesh. In the two slow walks,
 peak skin-to-marker separation across the three LODs was about 5 mm.
 
+### Checking the Beagle warnings
+
+With `motion.wholeBody` enabled, dense `inspect` reports four vertices
+per event on opposite forelegs. A [separation test](../../rust/crates/gb-tools/tests/foreleg_clearance.rs)
+takes every triangle with at least one corner dominated by each named bone.
+The left and right patches occupy disjoint lateral intervals at both peaks
+and at all 48 sampled phases. The last column is a lower bound on distance
+between the two patches, in recipe units.
+
+| Lower arm and opposite upper arm | Time, s | Vertex | Reported exit depth | Lateral gap |
+| --- | ---: | ---: | ---: | ---: |
+| Left and right | 0.063598 | 50998 | 0.2741 | 0.137980 |
+| Right and left | 0.445183 | 50985 | 0.2730 | 0.138142 |
+
+The median vertices carry weights from their own lower and upper arm,
+spine and chest only. Their normals pass through the body and exit on
+the opposite shoulder. The six-direction estimate attributes the exit
+to that shoulder. Sampling 1,024 additional directions found exits on
+the same forearm as close as 0.00550 and 0.00368 respectively. The
+reported depths overstate the local problem. The warning remains visible
+because a local fold still warrants inspection. This experiment does
+not exclude intersections elsewhere or between samples.
+
+Tracing the secondary solver's minimum gap identified the first tail
+span (`tail_0` to `tail_1`) and the pelvis-to-spine1 span. Their mount
+overlap was 0.069499 recipe units before and after spring blending.
+
 ## Controls and faults
 
 The [contact experiment](contact-calibration.json) adds an identical
@@ -77,10 +104,21 @@ The audit includes 1,345 surface host placements, 191 limb layouts and 60 core
 layouts. Those counts describe different probes and should not be added
 to the geometry total.
 
-The [native export ledger](native-export.json) covers one action per native
-family. The matrix samples the moving, skinned dense reimports at nine
-times. The largest coordinate difference was 0.00000024 m. These checks
-cover the export path and leave action quality open for review.
+The [limb export ledger](native-export.json) covers 15 native limb pairs.
+The matrix covers all 19 native limb and core constructors and samples
+their moving, skinned dense reimports at nine times. The largest coordinate difference was 0.00000024 m. These checks
+cover the export path and leave action quality open for review. Reach
+and grasp are one-shot actions. Their endpoint offsets of about 33 mm
+are recorded even though these clips do not request a loop.
+
+The [combined sweep](combined.jsonl) deduplicates the 251 native layout
+rows by family and exact control assignment. It built and rendered
+228 distinct dense GLBs during integration, with four reimported views
+over time per asset. Khronos reported zero errors and warnings on the
+successful builds. One jumping-leg and two plantigrade cases needed a
+voxel size of 75% of the original. Each row retains the coarser failure.
+A coarse mesh with too few tip-owned vertices cannot establish contact.
+The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
 
 ## Delivery evidence
 

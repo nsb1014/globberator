@@ -12,6 +12,7 @@ fn cores_export_their_own_supports() {
         let r=Recipe::from_value(json!({"format":"globberator3js.recipe","body":{"part":id},"clay":{"voxel":if count==2{0.022}else{0.012}}})).unwrap();
         let b =
             gb_tools::build_asset(&r, &Default::default()).unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert!(b.sidecar.get("rigJson").is_none(), "{id}");
         let glb = GlbAsset::load(&b.glb).unwrap();
         assert_eq!(b.asset.layout.sockets.len(), count);
         for s in &b.asset.layout.sockets {

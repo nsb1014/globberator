@@ -38,6 +38,39 @@ fn native_limbs_export_and_reimport() {
             "{id}: {}",
             b.report["validation"]
         );
+        assert!(b.sidecar["rigJson"].is_string(), "{id}");
+        if id == "avian_swim_flipper" {
+            use gb_motion::anim::{
+                available_clips,
+                m3::I3,
+                rig::{Jaw, PartInfo},
+                AnimRig,
+            };
+            let mut rig = AnimRig::from_asset(&b.asset, &r).unwrap();
+            assert_eq!(rig.locomotion.as_deref(), Some("paddling"));
+            rig.parts.push(PartInfo {
+                uid: "mouth".into(),
+                part: "test".into(),
+                cap: "mouth".into(),
+                bone: 0,
+                parent: 0,
+                frame: I3,
+                frame_inv: I3,
+                mirrored: false,
+                jaws: vec![Jaw {
+                    bone: 0,
+                    axis: [1., 0., 0.],
+                    angle: 0.3,
+                    role: "jaw".into(),
+                }],
+                u: 1.,
+                span: None,
+                stows: vec![],
+            });
+            assert!(!available_clips(&rig).iter().any(|c| c == "suction_feed"));
+            rig.locomotion = Some("axial_lateral".into());
+            assert!(available_clips(&rig).iter().any(|c| c == "suction_feed"));
+        }
         let g = GlbAsset::load(&b.glb).unwrap();
         let d = g.animation_duration(clip).unwrap();
         assert!(d > 0.);

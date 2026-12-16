@@ -161,8 +161,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
         "sockets": sockets, "collision": collision, "clips": clip_meta,
     });
-    if opts.dense || recipe.get("rig")["exportMetadata"]==true || asset.layout.spine.is_none()
-        || recipe.limbs().iter().any(|l|j::s(l,"generator").is_some_and(|id|id!="chain")) {
+    if opts.dense || recipe.get("rig")["exportMetadata"]==true {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset)?)?);
     }
     let doc = gl::Document {

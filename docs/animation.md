@@ -156,7 +156,7 @@ python3 pf.py animations bake CREATURE.blend --review REVIEW.json --entry hoofed
 | Braking and landing | `walk_halt` starts in stride and decelerates through the existing foot planner. `landing` starts at contact and absorbs the load on planted legs. |
 | Hands and carrying | Suitable rigs can reach, grasp and bite across constructions. Rebuilding a basic hand adds independent thumb and finger influences for the fitted digit count. A hand fitted for knuckle support keeps its authored contact surface. |
 | Climbing | `regrip` holds one wrist anchor while its partner opens, lifts and closes. It requires a pair of grasping arms. Wall traversal and reacquiring a wall after a fall require additional contact planning. |
-| Feeding | An upright arm and articulated mouth enable `hand_feed`. Grounded rigs with jaws can `peck`. Water profiles with a moving mouth can `suction_feed`. |
+| Feeding | An upright arm and articulated mouth enable `hand_feed`. Grounded rigs with jaws can `peck`. Axial swimmers with a moving mouth can `suction_feed`. |
 | Flight | `takeoff` loads the legs before transitioning into flight. A four-legged rig with a multi-anchor gliding membrane and a flight profile can glide with its limbs spread. |
 | Swimming | Paired paddles trim the bank during a turn. Surface fin and gill hinges also move relative to their mounts. |
 | Axial and radial motion | Long, segmented legless crawl rigs can coil and release. A rebuilt radial bell can pulse about its fitted center or retract one rim sector while the opposite side holds still. |

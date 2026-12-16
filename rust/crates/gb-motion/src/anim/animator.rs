@@ -115,7 +115,7 @@ pub fn available_clips(rig: &AnimRig) -> Vec<String> {
     if arms && mouth && rig.gait_humanoid { clips.push("hand_feed"); }
     if legs { clips.extend(["landing", "startle", "scan", "walk_halt"]); }
     if legs && mouth { clips.push("peck"); }
-    if mouth && profile.map_or(false, |p| water_motion(p).is_some()) { clips.push("suction_feed"); }
+    if mouth && matches!(profile, Some("axial_vertical" | "axial_lateral")) { clips.push("suction_feed"); }
     if rig.parts.iter().any(|p| p.part == "cervical_rib_hood") { clips.push("display"); }
     if profile == Some("flight") && membrane_glider(rig) { clips.push("glide"); }
     if rig.bell_center.is_some() { clips.push("bell_pulse"); }

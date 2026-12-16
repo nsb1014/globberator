@@ -3,6 +3,7 @@
 pub mod pipeline;
 pub mod validate;
 pub mod library;
+pub mod evidence;
 pub mod jsfmt;
 pub mod ops;
 pub mod render;

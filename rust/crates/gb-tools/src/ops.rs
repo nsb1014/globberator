@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 
 // Status means "usable in the card's advertised recipe slot", not merely
 // "has evaluable geometry". The 19 core/limb sculpts aren't body/chain constructors.
-fn catalog_generator(spec: &Value) -> &'static str {
+pub(crate) fn catalog_generator(spec: &Value) -> &'static str {
     let id = j::s(spec, "id").unwrap_or("");
     match j::s(&spec["attach"], "kind") {
         Some("surface" | "tip") if gb_parts::library::exists(id) => "implemented",
@@ -36,10 +36,17 @@ fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 pub fn search_parts(term: &str, category: Option<&str>, host: Option<&str>, limit: usize) -> Result<Value> {
+    search_matching(term,category,host,limit,None,None)
+}
+
+pub fn search_matching(term:&str, category:Option<&str>, host:Option<&str>, limit:usize, socket:Option<&str>, role:Option<&str>) -> Result<Value> {
     let specs = load_specs()?;
     let q = words(&json!(term));
     let mut hits: Vec<(f64, String, Value)> = vec![];
     for s in &specs {
+        let sockets = crate::evidence::sockets(s);
+        if socket.is_some_and(|k| !sockets.contains(&k)) { continue; }
+        if role.is_some() && j::s(&s["motion"],"role") != role { continue; }
         if category.is_some() && j::s(s, "category") != category { continue; }
         let attach = s.get("attach").cloned().unwrap_or(Value::Null);
         if host.is_some() && j::s(&attach, "host") != host { continue; }
@@ -63,7 +70,7 @@ pub fn search_parts(term: &str, category: Option<&str>, host: Option<&str>, limi
             hits.push((score, id.clone(), json!({
                 "id": id, "score": score, "summary": s.get("summary").cloned().unwrap_or(Value::Null), "category": s.get("category").cloned().unwrap_or(Value::Null),
                 "function": s.get("function").cloned().unwrap_or(Value::Null), "attach": att,
-                "generator": catalog_generator(s),
+                "generator": catalog_generator(s), "declaredSockets":crate::evidence::sockets(s), "role":s["motion"]["role"],
             })));
         }
     }
@@ -204,7 +211,7 @@ pub fn describe_part(id: &str) -> Result<Value> {
         "check": "render RECIPE --views part:UID frames it; diagnostics.partFits gives its size, span, root, seat shift and shape ratios against the design ranges, with the fix for an extreme ratio. The close-up and the reference decide: a part right in every number can still be the wrong part"});
     Ok(json!({
         "id": id,
-        "generator": catalog_generator(s),
+        "generator": catalog_generator(s), "declaredSockets":crate::evidence::sockets(s), "role":s["motion"]["role"],
         "summary": g("summary"), "purpose": g("purpose"), "category": g("category"), "function": g("function"),
         "construction": g("construction"), "attach": g("attach"), "controls": controls,
         "motion": g("motion"), "hinges": g("hinges"), "chain": g("chain"),

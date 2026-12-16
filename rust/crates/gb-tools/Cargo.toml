@@ -19,5 +19,4 @@ anyhow.workspace = true
 rayon.workspace = true
 png.workspace = true
 
-[dev-dependencies]
 sha2.workspace = true

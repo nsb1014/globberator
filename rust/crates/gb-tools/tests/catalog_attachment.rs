@@ -48,7 +48,19 @@ fn discovery_reports_native_slot_support() {
     let catalog = gb_tools::ops::search_parts("", None, None, 400).unwrap();
     let rows = catalog["results"].as_array().unwrap();
     assert_eq!(rows.len(), 328);
-    assert_eq!(rows.iter().filter(|r| r["generator"] == "implemented").count(), 309);
+    let audit = gb_tools::evidence::audit(55).unwrap();
+    let matrix = audit["rows"].as_array().unwrap();
+    assert_eq!(matrix.len(),rows.len());
+    for row in rows {
+        let record = matrix.iter().find(|m| m["id"]==row["id"]).unwrap();
+        assert_eq!(record["generator"],row["generator"]);
+        assert_eq!(record["geometry"]["state"],"verified");
+    }
+    assert_eq!(matrix.iter().map(|r|r["placements"].as_array().unwrap().len()).sum::<usize>(),47);
+    let feet = gb_tools::ops::search_matching("",None,None,400,Some("foot"),None).unwrap();
+    let tips=feet["results"].as_array().unwrap();
+    assert!(tips.iter().any(|r|r["id"]=="foot_hoof"));
+    assert!(!tips.iter().any(|r|r["id"]=="hand_pincer"));
     for (id, status) in [("kneecap","implemented"), ("foot_hoof","implemented"),
                          ("arm_grasping","pending"), ("urchin_test","pending")] {
         assert_eq!(gb_tools::ops::describe_part(id).unwrap()["generator"], status);

@@ -31,7 +31,8 @@ pub fn tools() -> Vec<Value> {
         tool("study", "Preview skeleton motion, trajectories and projected angles against optional observations.", json!({"recipe":s("recipe path"),"spec":s("study JSON path"),"out":s("directory"),"draft":b("use layout without meshing, with approximate grounding and pivots")}), &["recipe","spec","out"]),
         tool("optimize", "Search bounded recipe variables against quality objectives. Review candidate.json and optimization.json.", json!({"recipe":s("recipe path"),"spec":s("optimization specification file"),"out":s("directory")}), &["recipe","spec","out"]),
         tool("new", "Start a recipe from a template (quadruped builds and animates as is).", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("quadruped | blank")}), &["out"]),
-        tool("search", "Rank library parts for a term.", json!({"term": s("shape, function or host"), "category": s("filter"), "host": s("filter"), "limit": n("max results")}), &["term"]),
+        tool("catalog", "Run the locked geometry and socket audit.", json!({"action":s("audit"),"seed":n("combined control seed")}), &["action"]),
+        tool("search", "Rank library parts for a term.", json!({"term": s("shape, function or host"), "role":s("motion role"), "socket":s("declared socket class"), "category": s("filter"), "host": s("filter"), "limit": n("max results")}), &["term"]),
         tool("describe", "Describe a recipe (uids, mounts, bones), a library part or generator (limbs: chain), the implemented generators, the weight-painting format (skin), or (motion) the animator's view of a recipe: clips it can play, gait numbers, limb roles and stances, dynamics chains.", json!({"recipe": s("recipe path"), "part": s("part id"), "generators": b("list generators"), "skin": b("the skin.paint weight-painting format"), "motion": s("recipe path for the motion view")}), &[]),
         tool("motion", "Explain clip dispatch and unused inputs before baking.", json!({"action":s("plan"),"recipe":s("recipe path"),"clips":s("comma-separated clip names"),"strict":b("fail on unused clip inputs")}), &["action","recipe"]),
         tool("animations", "Motion library (348 studies, 15 body plans): list the studies that fit a rig with ready/reference_only/incompatible status and pose-sheet paths, or bake selected ready entries into a checked GLB.", json!({"action": s("list | bake"), "recipe": s("recipe path"), "type": s("body plan to inspect (list)"), "entry": arr("entry ids to bake, e.g. pawed_quadruped.walk"), "out": s("output dir (bake)")}), &["action", "recipe"]),
@@ -76,6 +77,7 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
             if argv[1]!="list" { for field in fields { argv.push(g(field).unwrap_or_default()); used.push(field); } }
             used.push("action");
         }
+        "catalog" => { argv.push(g("action").unwrap_or_default()); used.push("action"); }
         "search" => { argv.push(g("term").unwrap_or_default()); used.push("term"); }
         "describe" | "build" | "check" | "render" | "video" | "rom" | "inspect" | "study" | "optimize" => { if let Some(r) = g("recipe") { argv.push(r); } used.push("recipe"); }
         "surface" => { argv.push(g("recipe").unwrap_or_default()); for k in ["x", "y", "z"] { argv.push(args.get(k).map(|v| v.to_string()).unwrap_or_default()); } used.extend(["recipe", "x", "y", "z"]); }

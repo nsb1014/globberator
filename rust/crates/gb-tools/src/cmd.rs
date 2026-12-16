@@ -25,7 +25,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
   new --out RECIPE.json [--name NAME] [--template quadruped|blank]
-  search TERM [--category C] [--host H] [--limit N]
+  catalog audit [--seed N]
+  search TERM [--socket foot|hand] [--role ROLE] [--category C] [--host H] [--limit N]
   describe --part ID | --generators | --skin | --motion RECIPE.json | RECIPE.json
   animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
@@ -389,9 +390,13 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
             let uids: Vec<Value> = r["limbs"].as_array().unwrap().iter().chain(r["parts"].as_array().unwrap()).map(|x| x["uid"].clone()).collect();
             Ok(json!({"recipe": out, "template": t, "uids": uids}))
         }
+        "catalog" => {
+            need(a.pos == ["audit"], "catalog audit [--seed N]")?;
+            crate::evidence::audit(a.get("seed").unwrap_or("55").parse()?)
+        }
         "search" => {
             need(!a.pos.is_empty(), "search needs a TERM")?;
-            ops::search_parts(&a.pos.join(" "), a.get("category"), a.get("host"), a.num("limit")?.map(|v| v as usize).unwrap_or(15))
+            ops::search_matching(&a.pos.join(" "), a.get("category"), a.get("host"), a.num("limit")?.map(|v| v as usize).unwrap_or(15), a.get("socket"), a.get("role"))
         }
         "describe" => {
             if a.flag("generators") { return Ok(ops::generator_list()); }

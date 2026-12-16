@@ -549,11 +549,11 @@ fn angular_seam_calibration_across_exported_body_plans() {
         };
         let control = joint(&clean);
         let fault = joint(&seeded);
-        assert_eq!(control["closureM"], fault["closureM"]);
-        assert_eq!(
-            control["orientationClosureDegrees"],
-            fault["orientationClosureDegrees"]
-        );
+        for (key, tolerance) in [("closureM", 1e-8), ("orientationClosureDegrees", 1e-4)] {
+            let a = control[key].as_f64().unwrap();
+            let b = fault[key].as_f64().unwrap();
+            assert!(a < tolerance && b < tolerance, "{case}/{key}: {a} vs {b}");
+        }
         assert!(
             finding(&clean, "motion.angularVelocitySeam", target).is_none(),
             "{case}: {control}"

@@ -3,7 +3,9 @@
 For the current 328-family matrix, run `pf rust catalog audit --seed 55`.
 The audit checks 269 surface families on neutral hosts and all 47 tip/socket
 claims across 40 tips. Each claimed class gets a mirrored reference chain.
-Each of the 11 native terminals seats a reference tip and rejects an
+There are 472 mirrored placements across the sampled controls for these
+47 distinct claims. The 11 native terminal probes bring the placement
+row count to 483. Each native terminal seats a reference tip and rejects an
 incompatible tip through the actual rig layout. The matrix records applied
 controls, selected geometry variants, topology choices, and the seed for four
 combined control cases per family. Native limbs and cores run their control

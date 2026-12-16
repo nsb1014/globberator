@@ -1,0 +1,186 @@
+[
+  {
+    "fixture": "beagle",
+    "metric": "peakHorizontalSlip",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 6.599922194721547e-6,
+      "ofLegLength": 0.00003123462445940669,
+      "frame": 21,
+      "phase": 0.45652173913043476,
+      "time": 0.34840426885563397,
+      "bone": "contact_fore_L_toe"
+    },
+    "seeded": {
+      "valueM": 0.1565939342512581,
+      "ofLegLength": 0.7410924833130443,
+      "frame": 0,
+      "phase": 0.0,
+      "time": 0.0,
+      "bone": "contact_fore_L_toe"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  },
+  {
+    "fixture": "beagle",
+    "metric": "peakGroundPenetration",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 0.0,
+      "ofLegLength": 0.0,
+      "frame": 0,
+      "phase": 0.0,
+      "time": 0.0,
+      "bone": "socket_fore_L"
+    },
+    "seeded": {
+      "valueM": 0.09461520287866626,
+      "ofLegLength": 0.4477735104861186,
+      "frame": 12,
+      "phase": 0.2608695652173913,
+      "time": 0.19908815363179083,
+      "bone": "contact_fore_L_toe"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  },
+  {
+    "fixture": "four",
+    "metric": "peakHorizontalSlip",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 0.00001782969562524443,
+      "ofLegLength": 0.00005069292611157629,
+      "frame": 47,
+      "phase": 0.9791666666666666,
+      "time": 0.7860163450241089,
+      "bone": "contact_fore_L_toe"
+    },
+    "seeded": {
+      "valueM": 0.11313707442355454,
+      "ofLegLength": 0.3216683826118054,
+      "frame": 24,
+      "phase": 0.5,
+      "time": 0.4013700485229492,
+      "bone": "contact_fore_L_toe"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  },
+  {
+    "fixture": "four",
+    "metric": "peakGroundPenetration",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 0.0,
+      "ofLegLength": 0.0,
+      "frame": 0,
+      "phase": 0.0,
+      "time": 0.0,
+      "bone": "socket_fore_L"
+    },
+    "seeded": {
+      "valueM": 0.09598088409114089,
+      "ofLegLength": 0.2728903492029899,
+      "frame": 12,
+      "phase": 0.25,
+      "time": 0.2006850242614746,
+      "bone": "socket_fore_L"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  },
+  {
+    "fixture": "six",
+    "metric": "peakHorizontalSlip",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 0.000014433225070393052,
+      "ofLegLength": 0.00004269087602629957,
+      "frame": 16,
+      "phase": 0.3404255319148936,
+      "time": 0.26915207314998546,
+      "bone": "contact_fore_L_heel"
+    },
+    "seeded": {
+      "valueM": 0.10719763766851642,
+      "ofLegLength": 0.31707127393213924,
+      "frame": 47,
+      "phase": 1.0,
+      "time": 0.7906342148780823,
+      "bone": "contact_fore_L_toe"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  },
+  {
+    "fixture": "six",
+    "metric": "peakGroundPenetration",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 0.0,
+      "ofLegLength": 0.0,
+      "frame": 0,
+      "phase": 0.0,
+      "time": 0.0,
+      "bone": "socket_fore_L"
+    },
+    "seeded": {
+      "valueM": 0.09711363471720061,
+      "ofLegLength": 0.28724461234099297,
+      "frame": 35,
+      "phase": 0.7446808510638298,
+      "time": 0.5887701600155932,
+      "bone": "contact_fore_L_toe"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  },
+  {
+    "fixture": "brisk",
+    "metric": "peakHorizontalSlip",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 0.0012223983870090927,
+      "ofLegLength": 0.0034754912486461734,
+      "frame": 21,
+      "phase": 0.9130434782608695,
+      "time": 0.3490174373854762,
+      "bone": "contact_fore_L_toe"
+    },
+    "seeded": {
+      "valueM": 0.15137229282102557,
+      "ofLegLength": 0.43037775947512524,
+      "frame": 23,
+      "phase": 1.0,
+      "time": 0.38225719332695013,
+      "bone": "contact_fore_L_heel"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  },
+  {
+    "fixture": "brisk",
+    "metric": "peakGroundPenetration",
+    "foot": "fore_L",
+    "control": {
+      "valueM": 0.0,
+      "ofLegLength": 0.0,
+      "frame": 0,
+      "phase": 0.0,
+      "time": 0.0,
+      "bone": "socket_fore_L"
+    },
+    "seeded": {
+      "valueM": 0.09535942911299274,
+      "ofLegLength": 0.27112344459894655,
+      "frame": 17,
+      "phase": 0.7391304347826086,
+      "time": 0.2825379255025283,
+      "bone": "socket_fore_L"
+    },
+    "screenLegLengths": 0.08,
+    "blocking": false
+  }
+]

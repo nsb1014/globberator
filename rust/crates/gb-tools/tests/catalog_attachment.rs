@@ -60,7 +60,38 @@ fn discovery_reports_native_slot_support() {
         assert_eq!(record["generator"],row["generator"]);
         assert_eq!(record["geometry"]["state"],"verified");
     }
-    assert_eq!(matrix.iter().map(|r|r["placements"].as_array().unwrap().len()).sum::<usize>(),47);
+    // A class claim has a mirrored placement for every control case.
+    // Native terminals separately exercise one reference tip per class.
+    let (mut claims, mut tip_cases, mut terminals) = (0, 0, 0);
+    for row in matrix {
+        let sockets = row["declaredSockets"].as_array().unwrap();
+        let probes = row["placements"].as_array().unwrap();
+        if row["kind"] == "tip" {
+            let cases = row["geometry"]["samples"].as_array().unwrap();
+            claims += sockets.len();
+            tip_cases += probes.len();
+            assert_eq!(probes.len(), sockets.len() * cases.len());
+            for socket in sockets {
+                for (index, controls) in cases.iter().enumerate() {
+                    let placement = probes.iter().find(|p| p["socket"] == *socket && p["case"] == index)
+                        .unwrap_or_else(|| panic!("missing {} {socket} case {index}", row["id"]));
+                    assert_eq!(placement["controls"], *controls);
+                    assert_eq!(placement["state"], "verified");
+                    assert_eq!(placement["fit"]["sides"].as_array().unwrap().len(), 2);
+                }
+            }
+        } else if row["kind"] == "limb" {
+            terminals += probes.len();
+            assert_eq!(probes.len(), sockets.len());
+            for socket in sockets {
+                assert!(probes.iter().any(|p| p["socket"] == *socket && p["state"] == "verified"));
+                assert!(audit["negativePairs"].as_array().unwrap().iter().any(|p|
+                    p["host"] == row["id"] && p["socket"] == *socket && p["code"] == "socket.incompatible"));
+            }
+        }
+    }
+    assert_eq!((claims, tip_cases, terminals), (47, 472, 11));
+    assert_eq!(tip_cases + terminals, 483);
     let feet = gb_tools::ops::search_matching("",None,None,400,Some("foot"),None).unwrap();
     let tips=feet["results"].as_array().unwrap();
     assert!(tips.iter().any(|r|r["id"]=="foot_hoof"));

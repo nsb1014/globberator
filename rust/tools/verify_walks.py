@@ -93,6 +93,33 @@ def verify(binary, out):
                               supportCheck=clip["secondarySupportCheck"],
                               gates=checked["gates"], validator=checked["validation"])), flush=True)
 
+    print(json.dumps(dynamic_trial(binary, out, template)), flush=True)
+
+
+def dynamic_trial(binary, out, template):
+    """Recheck capture with actual joint velocities, including the cycle boundary."""
+    r = fixture(template, 2)
+    r["motion"].update(wholeBody=True, walkSpeed=1.4, style={"frequency": 2.1})
+    recipe = out / "brisk.json"
+    recipe.write_text(json.dumps(r))
+    checked = json.loads(subprocess.check_output(
+        [binary, "build", recipe, "--check", "--texture", "256", "--out", out / "brisk"],
+        env=dict(os.environ, RAYON_NUM_THREADS="2")))
+    report = json.loads(Path(checked["report"]).read_text())
+    clip, = report["clips"]
+    schedule = clip["dispatch"]["schedule"]
+    measured = report["gates"]["behavior"]["clips"]["walk"]
+    support = measured["ground"]["support"]
+    assert checked["gates"]["pass"] and schedule["feasible"]
+    assert schedule["stability"]["criterion"] == support["criterion"] == "predictedCaptureRegion"
+    assert all(s["horizonComplete"] and s["marginM"] is not None for s in support["samples"])
+    assert any(e["cycle"] == 1 for s in support["samples"] for e in s["upcomingFootfalls"])
+    return dict(legs=4, enabled=True, motion=r["motion"], schedule=schedule,
+                correction=clip["wholeBodyCorrection"], supportCheck=clip["secondarySupportCheck"],
+                observedFrames=len(support["samples"]), worstReimportMargin=support["worstMargin"],
+                markerSlipM=max(f["peakHorizontalSlip"]["valueM"] for f in measured["ground"]["feet"]),
+                findings=measured["findings"], gates=checked["gates"], validator=checked["validation"])
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

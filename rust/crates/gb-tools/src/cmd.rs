@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  motion plan RECIPE [--clips a,b] [--strict]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
   rig fit RECIPE --spec FIT.json --out DIR
   rig edit RECIPE --mode construct|pivot --bone NAME --delta x,y,z [--mirror] --out NEXT.json
@@ -188,6 +189,13 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
+        "motion" => {
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan RECIPE [--clips a,b] [--strict]")?;
+            let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+            let asset = gb_rig::assemble(&recipe, &Default::default())?;
+            let (_, plans) = gb_motion::dispatch::select(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
+            Ok(json!({"clips": plans.into_iter().map(|p| p.report).collect::<Vec<_>>()}))
+        }
         "rig" => {
             need(
                 a.pos.len() == 2,

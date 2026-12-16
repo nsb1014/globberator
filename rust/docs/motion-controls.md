@@ -151,3 +151,18 @@ joint. Angles and phase lags are degrees. Body `pitch` uses degrees and
 `heave` uses recipe units. Optionally supply a `tail` UID with `tailPitch`
 and `tailYaw` per segment. The showcase uses 124 intervals at 30 fps.
 Keep at least 24 samples per stroke. Plain swim clips retain the paddle motion.
+
+## Check dispatch before recording
+
+Run `globberator motion plan RECIPE --clips walk` or use the MCP tool
+`motion` with action `plan`. This assembles the rig but records no frames.
+Use `--strict` to reject unused clip fields. Normal builds keep the legacy
+selection and include the decision in each clip's report under `dispatch`.
+
+For example, `{"walk":{"period":1}}` under `motion.clips` leaves the stock
+animator in charge and reports `/motion/clips/walk/period`. Use a base and
+style for a restyled walk. An authored track selects the animator too.
+Fallback gait controls only apply when the quadruped engine is selected.
+The report covers clip-level fields and direct style names. Accepted fields
+may have no visible effect on a particular rig. Use the baked report for
+actual timing, footfall events and speed in metres per second.

@@ -325,3 +325,23 @@ fn trot_head_carriage_does_not_change_the_foot_solve() {
         }
     }
 }
+
+#[test]
+fn report_dispatch_before_baking_without_changing_the_walk() {
+    let (mut recipe, asset) = showcase("beagle");
+    let walk = ["walk".to_string()];
+    let before = build_clips(&asset, &recipe, Some(&walk)).unwrap();
+    recipe.0["motion"]["clips"]["walk"] = json!({"period":9.0});
+    let after = build_clips(&asset, &recipe, Some(&walk)).unwrap();
+    let report = &after[0].report["dispatch"];
+    assert_eq!(report["reason"], "stock animator");
+    assert_eq!(report["unused"], json!(["/motion/clips/walk/period"]));
+    assert_eq!(before[0].times, after[0].times);
+    assert_eq!(format!("{:?}",before[0].tracks),format!("{:?}",after[0].tracks));
+    let err = gb_motion::dispatch::select(&asset, &recipe, Some(&walk), true).err().unwrap();
+    assert!(err.to_string().contains("/motion/clips/walk/period"));
+    recipe.0["motion"]["clips"]["walk"] = json!({"base":"walk","style":{"frequency":1.2}});
+    let (_,plans) = gb_motion::dispatch::select(&asset,&recipe,Some(&["walk".into(),"trot".into()]),true).unwrap();
+    assert_eq!(plans[0].report["reason"],"authored base");
+    assert_eq!(plans[1].report["engine"],"quadruped");
+}

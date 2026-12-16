@@ -11,3 +11,5 @@ pub use pose::{Poser, align_quat, two_bone, euler_xyz};
 pub use clip::{Clip, Track, Channel};
 pub use quadruped::{build_clips, describe_rig, default_specs, dynamic_chains, gait_events, Rig};
 pub use skinning::{skin_vertices, pose_at};
+
+pub mod dispatch;

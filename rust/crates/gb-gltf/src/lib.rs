@@ -173,7 +173,7 @@ impl Document {
         let mut scene = json!({"name": self.scene_name, "nodes": scene_nodes});
         if let Some(e) = &self.scene_extras { scene["extras"] = json!({"globberator": e}); }
         let mut gltf = json!({
-            "asset": {"version": "2.0", "generator": "globberator-rs"},
+            "asset": {"version": "2.0", "generator": "globberator"},
             "scene": 0,
             "scenes": [scene],
             "nodes": nodes,

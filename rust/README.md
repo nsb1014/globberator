@@ -1,9 +1,7 @@
 # Local Rust engine
 
-This directory contains a one-time copy of the MIT-licensed engine and data from
-[globberator-rs at ce03c55](https://github.com/nsb1014/globberator-rs/tree/ce03c55264f5f397a0708b646b83186c2ce25c06).
-See [LICENSE](LICENSE). The two copies evolve independently. No external
-checkout, Git dependency, submodule, prebuilt engine or update script is used.
+This directory holds Globberator's Rust engine, its part library and examples.
+See [LICENSE](LICENSE). It builds from this checkout alone.
 
 From this directory, run
 
@@ -23,16 +21,6 @@ Video export uses ffmpeg. See [motion controls](docs/motion-controls.md),
 For Blender editing, use the [local handoff](../docs/local-handoff.md).
 The Rust recipe format is `globberator3js.recipe`. Keep it separate from
 the default Blender builder's recipes.
-
-## Check the snapshot
-
-Run `python3 tools/check_rust_snapshot.py` from the repository root.
-The check is offline. [snapshot.json](snapshot.json) records the full
-upstream commit and SHA-256 hashes. The hash of `library/LOCK.json`
-pins the existing per-asset hashes. The check also covers local additions
-and overrides under `local_sha256`. Review intentional changes and update
-only their local hashes. Preserve upstream hashes until a new import.
-Build output, installed npm packages and local project data are excluded.
 
 ## Toolchain follow-up
 

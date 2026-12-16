@@ -2,7 +2,7 @@
 use crate::jsfmt::to_precision;
 use crate::library::load_specs;
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use gb_core::{json as j, math::*, Recipe, Spine};
+use gb_core::{diagnostic::Diagnostic, json as j, math::*, Recipe, Spine};
 use gb_parts::{BODY_IDS, LIMB_IDS, PART_IDS, TIP_IDS};
 use gb_rig::layout;
 use serde_json::{json, Map, Value};
@@ -462,11 +462,17 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
 
 fn swap_tip(recipe: &mut Value, uid: &str, tip: &str) -> Result<Value> {
     ensure!(!tip.is_empty() && tip.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'), "rig.invalidTip");
-    let limb = recipe["limbs"].as_array_mut().context("rig.noLimbs")?
-        .iter_mut().find(|l| l["uid"] == uid).with_context(|| format!("rig.unknownLimb {uid}"))?;
+    let (index, limb) = recipe["limbs"].as_array_mut().context("rig.noLimbs")?
+        .iter_mut().enumerate().find(|(_, l)| l["uid"] == uid)
+        .ok_or_else(|| Diagnostic::error("rig.unknownLimb", uid, "/limbs",
+            format!("No limb named {uid}"), "Select a UID from rig resolve"))?;
+    let incompatible = |message: String| Diagnostic::error(
+        "socket.incompatible", uid, format!("/limbs/{index}/tip"), message,
+        "Use rig resolve to check the terminal and search by socket class");
     let class = gb_rig::layout::terminal_class(limb)
-        .with_context(|| format!("socket.incompatible: {uid} has no terminal socket class"))?;
-    crate::evidence::require_tip(&gb_parts::library::spec(tip), &class)?;
+        .ok_or_else(|| incompatible(format!("{uid} has no terminal socket class")))?;
+    crate::evidence::require_tip(&gb_parts::library::spec(tip), &class)
+        .map_err(|_| incompatible(format!("{uid} needs a {class} tip and cannot use {tip}")))?;
     let before = limb["tip"].clone();
     limb["tip"] = json!({"part":tip});
     if class == "foot" && tip != "paw_digitigrade" {

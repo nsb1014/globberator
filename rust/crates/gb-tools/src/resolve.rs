@@ -353,11 +353,7 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
 pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Value> {
     if let Some((uid, tip, expected)) = edit {
         let operation = json!({"op":"swapTip","uid":uid,"tip":tip});
-        let result = resolve_ops(recipe, &[operation], expected).map_err(|error| {
-            let message = format!("{error:#}");
-            error.context(message)
-        })?;
-        return Ok(result);
+        return resolve_ops(recipe, &[operation], expected);
     }
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     graph(recipe, &asset)
@@ -375,7 +371,11 @@ mod tests {
         reordered.0.as_object_mut().unwrap().sort_keys();
         assert_eq!(revision(&reordered).unwrap(), rev);
         let bad = resolve(&r, Some(("fore", "hand_pincer", &rev))).unwrap_err();
-        assert!(bad.to_string().contains("socket.incompatible"));
+        let diagnostic = bad.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!(diagnostic.code, "socket.incompatible");
+        assert_eq!(diagnostic.id, "fore");
+        assert_eq!(diagnostic.path, "/limbs/0/tip");
+        assert_eq!(format!("{bad:#}").matches("socket.incompatible").count(), 1);
         let result = resolve(&r, Some(("fore", "foot_hoof", &rev))).unwrap();
         assert_eq!(result["candidate"]["limbs"][0]["tip"]["part"], "foot_hoof");
         assert_eq!(

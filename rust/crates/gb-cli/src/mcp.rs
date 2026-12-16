@@ -197,7 +197,12 @@ mod tests {
             assert_eq!(mcp["isError"],!valid);
             let text=mcp["content"][0]["text"].as_str().unwrap();
             if valid {assert_eq!(text,gb_tools::jsfmt::pretty(&cli.unwrap()));}
-            else {assert!(text.contains("socket.incompatible") && cli.is_err());}
+            else {
+                let error: Value = serde_json::from_str(text).unwrap();
+                assert_eq!(error, crate::error_json(&cli.unwrap_err()));
+                assert_eq!(error["diagnostic"]["code"], "socket.incompatible");
+                assert_eq!(error["diagnostic"]["path"], "/limbs/0/tip");
+            }
         }
         let ops = path.with_extension("ops.json");
         let out = path.with_extension("candidate.json");

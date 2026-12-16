@@ -1,6 +1,6 @@
 # Rust creature generation implementation plan
 
-Revision 1 • [PR #55](https://github.com/nsb1014/globberator/pull/55) • Ready for review
+Revision 2 • [PR #55](https://github.com/nsb1014/globberator/pull/55) • Reviewed plan
 
 An agent should be able to swap a foot, add another pair of legs or change
 a core and get a compatible rig, an explanation of available actions and
@@ -11,16 +11,31 @@ owns the build through game export. Blender editing remains optional.
 
 ## Review and delivery
 
-Keep the plan, revisions, implementation commits and verification reports
-on PR #55. Announce this revision in a separate comment. Wait for substantive
-feedback in the conversation, submitted reviews or inline threads before
-implementing. Record the disposition of each finding in the next revision,
-publish it and begin implementation. CI status, silence and the announcement
-itself do not trigger implementation. Leave the PR open for final review.
+## Revision 2 decisions and stage exits
 
-Reviewers should check the ownership boundary between catalog and rig,
-the evidence required to advertise an action, and the distinction between
-mechanical failures and movement that needs visual review.
+The [review of revision 1](https://github.com/nsb1014/globberator/pull/55#pullrequestreview-6374312070)
+proposed separate PRs. The requested delivery stays on #55. Only the lead
+publishes, in sequential commits with independent review and revert points.
+The six workers own disjoint changes. Validation owns seeded faults independently
+of motion. Leave #55 open. The numbers below refer to sections, not commit order.
+
+1. Dispatch first (§5–6). Use a recording accessor for per-engine input
+   reads, including defaults and ignored paths. A stock walk with an unused
+   period must warn, fail in strict mode and retain its legacy sampled output.
+2. Evidence and graph (§1–2). Account for all 328 families and reject stale
+   paired edits. Derive expected implementation counts from the matrix and
+   independently exercise each advertised slot.
+3. One leg (§3). Keep the procedural paw_digitigrade override and the legacy
+   Beagle unchanged. Verify leg_digitigrade and an exchanged foot through export.
+4. Expand by row (§3–4). Each row earns a separate checkpoint after the
+   control sweep, seeded tests and reimport. All 19 remain in final scope.
+5. Motion (§5). Freeze baseline biped and quadruped clip samples before
+   changes. Require identical legacy output and repeatable opt-in walks at
+   different thread counts. Order correction by stable ID, cap at four
+   passes and keep floating point reductions serial.
+6. Discovery (§6). Require CLI/MCP parity for a tip swap and an invalid edit.
+7. Validation (§7). Detect each seeded fault and keep rigid controls clean.
+8. Delivery (§8). Require repeatable game export and verified Blender round trip.
 
 ## 1. Inventory the entire library
 
@@ -38,6 +53,15 @@ Preserve intentional slot rejection until a constructor passes its tests.
 Change the catalog regression that expects rejection as each slot becomes
 supported. The audit must fail on missing families or unsupported claims.
 
+gb-tools owns evidence outside asset generation. Distinguish declared fit
+(role, frame, capacity, mirror and range) from verified test results and
+untested combinations. Key evidence by family LOCK.json digest, engine
+version, variant and socket class. Stale evidence becomes untested. Only
+discovery and strict checks use it. Test each tip on a reference host per
+claimed class and each terminal with a reference tip. Include one negative
+pair and expected diagnostic per class. Record seeds for combined controls
+in addition to the individual boundary sweep.
+
 ## 2. Resolve anatomy once for all consumers
 
 Keep the recipe authoritative. Derive a versioned graph for each build.
@@ -46,6 +70,9 @@ Keep the recipe authoritative. Derive a versioned graph for each build.
 | --- | --- |
 | gb-core | Stable instance, side and feature IDs, frame conventions, typed diagnostics |
 | gb-parts | Evaluate geometry, joints, limits, skin regions, sockets and landmarks together from the selected controls |
+| gb-clay | Fuse surfaces and retain seam provenance |
+| gb-game | Own LODs, UVs, baking and post-bake contact checks |
+| gb-render | Draw overlays, phase plots and multiview sheets |
 | gb-rig | Resolve placement, ownership, mirroring and secondary supports, construct the skeleton and measure fitted contacts |
 | gb-motion | Derive available behaviors and solve clips using the resolved rig |
 | gb-tools | Expose the same evidence, edit previews and diagnostics to CLI and MCP |
@@ -60,6 +87,9 @@ sockets and invalid bases. Reflect hinge directions as well as positions.
 After skinning, verify seam ownership and ground support. Preserve the
 selected terminal, tipMesh or anatomical contact source. Report landmark
 disagreement with the fitted mesh. Recheck contacts after deformation.
+
+Bind previews to a digest of normalized recipe, library/LOCK.json and engine
+version. Reject stale edits before any side changes.
 
 Use the instance UID, side and local feature key for identity. Retain a map
 to exported bone names. A paired tip edit succeeds on both sides or neither.
@@ -133,7 +163,7 @@ and MCP. The additions below are proposed interfaces.
 | Operation | Agent-visible result |
 | --- | --- |
 | search, describe | Filter by role, socket and evidence. Explain constraints and unsupported combinations. |
-| anatomy resolve | Preview a recipe edit, changed joints, pending measurements, lost actions and invalidated bindings. |
+| rig resolve | Preview a recipe edit, changed joints, pending measurements, lost actions and invalidated bindings. |
 | rig inspect | Show resolved ownership, skin regions, contacts and joint limits. |
 | animations list | Explain available, provisional and blocked behaviors alongside study readiness. |
 | motion plan | Report engine selection, support schedule and control consumption before baking. |
@@ -151,6 +181,22 @@ Measure root-compensated slip, penetration, torso motion relative to leg
 length, pelvic and chest rotation, shoulder travel, spine flexion, joint
 limits, velocity and acceleration discontinuities, chain amplification,
 self-intersection, clearance and loop closure in pose and velocity.
+
+Reserve anatomy for reference-proportion validation. Classify each finding
+and label the five existing gates, including mixed findings individually.
+
+- Structural invariants block on broken identity or graph, missing required
+  markers, reversed hinges, orphan tracks, nonfinite values, invalid weights,
+  declared limit violations, connectivity loss or loop discontinuity beyond
+  a documented numerical tolerance.
+- Physical measurements (slip, penetration, clearance, slow support margin,
+  IK residual) report physical and leg-normalized units. New bounds warn
+  until a recorded margin separates every seeded fault from every good
+  fixture. If separation fails, downgrade to visual review.
+- Plausibility flags never block. Report value, exact frames, views and
+  reference source or missing range. A frozen trunk is a style flag only
+  when flexibility calls for motion. Reclassify only with a reference-derived
+  physical bound and fault calibration.
 
 Keep the existing five delivery gates. Report behavioral findings alongside
 them with frame, units, reference bounds and evidence. Calibrate mechanical
@@ -174,8 +220,9 @@ outputs. Compare rendered results at rest, contact changes and extremes.
 
 Keep the [verified Blender handoff](local-handoff.md) separate from game
 export. Preserve the untouched baseline. Map stable IDs, joint axes, units,
-poles and contact events through optional rig metadata bound to the GLB
-digest. A mismatch blocks control generation while plain import remains
+poles and contact events through versioned rig metadata embedded in
+GLB extras.globberator. Check exact extras preservation. Invalid metadata
+blocks control generation while plain import remains
 available. Generate optional controls in an editable copy and compare
 neutral poses and rebaked clips against baseline transforms and deformed
 landmarks. Document which outputs include Blender-only edits.

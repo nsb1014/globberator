@@ -101,7 +101,8 @@ python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
 
 The bake compares evaluated deform matrices and sampled mesh landmarks
 before and after removing the handles. It checks every clip at integer
-frames and original key times, including fractional frames. A nonfinite
+frames, original key times and the midpoint between consecutive samples.
+Edited rotations use intervals of at most one eighth of a frame. A nonfinite
 result or an absolute difference above 0.0001 stops the save. The JSON
 report gives the sample count and largest difference per clip.
 

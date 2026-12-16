@@ -209,8 +209,19 @@ def bake(source, output):
         ad.action = action
         samples = []
         reference[track.name] = {}
-        for t in sorted(times):
+        ordered = sorted(times)
+        # Bound the interpolation interval for curved FK offsets. Leave
+        # untouched actions at their imported key density.
+        if keyed:
+            for a, b in zip(ordered, ordered[1:]):
+                steps = math.ceil((b - a) / 0.125)
+                times.update(a + (b - a) * i / steps for i in range(1, steps))
+            ordered = sorted(times)
+        probes = {(a + b) / 2 for a, b in zip(ordered, ordered[1:])}
+        for t in sorted(times | probes):
             reference[track.name][t] = snapshot(t)
+            if t not in times:
+                continue
             values = []
             for bone in targets:
                 q = arm.convert_space(pose_bone=bone, matrix=bone.matrix,

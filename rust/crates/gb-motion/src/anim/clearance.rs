@@ -515,9 +515,9 @@ impl Animator {
                     order,
                     KNEE_CLEARANCE_BUFFER_FRACTION,
                 );
-                let conflict = hit.other.is_some_and(|other| {
-                    targets[other].is_some() && self.st[other].side * self.st[si].side > 0.
-                });
+                // The approach buffer only anticipates same-side crossings.
+                // A measured conflict can also involve opposite knees.
+                let conflict = hit.other.is_some_and(|other| targets[other].is_some());
                 if current_angle == 0. && (!conflict || hit.score == 0.) {
                     continue;
                 }
@@ -600,7 +600,7 @@ impl Animator {
                         KNEE_CLEARANCE_BUFFER_FRACTION,
                     )
                     .other
-                    .is_some_and(|j| targets[j].is_some() && self.st[i].side * self.st[j].side > 0.)
+                    .is_some_and(|j| targets[j].is_some())
         });
         while self.correction.passes + usize::from(reserve) < MAX_PASSES && !swing.is_empty() {
             let mut attempted = false;

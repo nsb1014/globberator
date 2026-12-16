@@ -117,6 +117,9 @@ def dynamic_trial(binary, out, template):
     measured = report["gates"]["behavior"]["clips"]["walk"]
     support = measured["ground"]["support"]
     assert checked["gates"]["pass"] and schedule["feasible"]
+    correction = clip["wholeBodyCorrection"]
+    assert correction["maxSweptPenetration"] < 1e-5, correction
+    assert correction["maxPlantedError"] < 1e-5 and correction["passes"] <= 4, correction
     assert schedule["stability"]["criterion"] == support["criterion"] == "predictedCaptureRegion"
     assert all(s["horizonComplete"] and s["marginM"] is not None for s in support["samples"])
     assert support["worstMargin"]["valueM"] > 0, support["worstMargin"]

@@ -132,3 +132,24 @@ fn lengthening_one_pair_replans_four_and_six_support_walks() {
         );
     }
 }
+
+#[test]
+fn brisk_walk_separates_opposite_hind_legs_without_moving_stance_feet() {
+    let mut v = gb_tools::ops::new_recipe("brisk walk", "quadruped").unwrap();
+    v["clay"]["voxel"] = json!(0.019);
+    v["motion"] = json!({
+        "include":["walk"], "wholeBody":true, "walkSpeed":1.4, "style":{"frequency":2.1}
+    });
+    let recipe = Recipe::from_value(v).unwrap();
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    let clip = gb_motion::build_clips(&asset, &recipe, None)
+        .unwrap()
+        .remove(0);
+    let c = &clip.report["wholeBodyCorrection"];
+    // Swing-only correction left 0.001417 recipe units of hind_L/hind_R overlap.
+    assert!(c["maxPenetration"].as_f64().unwrap() < 1e-5, "{c}");
+    assert!(c["maxSweptPenetration"].as_f64().unwrap() < 1e-5, "{c}");
+    assert!(c["maxPlantedError"].as_f64().unwrap() < 1e-5, "{c}");
+    assert!(c["maxKneeSwivelDeg"].as_f64().unwrap() < 5., "{c}");
+    assert!(c["passes"].as_u64().unwrap() <= 4, "{c}");
+}

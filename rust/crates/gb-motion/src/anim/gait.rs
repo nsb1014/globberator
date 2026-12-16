@@ -223,6 +223,7 @@ impl WalkPlan {
             self.stride,
             self.mass_center,
             self.leg_length,
+            self.stability.dynamic,
             gain,
         )
     }
@@ -276,6 +277,7 @@ fn planned_transfer<'a>(
     stride: f64,
     mass: V3,
     length: f64,
+    dynamic: bool,
     gain: f64,
 ) -> V3 {
     let (mut weighted, mut load) = (ZERO, 0.);
@@ -290,15 +292,27 @@ fn planned_transfer<'a>(
         weighted = add(weighted, scale(target, pressure));
         load += pressure;
     }
-    scale(transfer(weighted, load, mass, length), gain)
+    scale(transfer(weighted, load, mass, length, dynamic), gain)
 }
 
-fn transfer(weighted: V3, load: f64, mass: V3, length: f64) -> V3 {
+fn transfer(weighted: V3, load: f64, mass: V3, length: f64, dynamic: bool) -> V3 {
     let delta = sub(scale(weighted, 1. / load.max(1e-8)), mass);
     let gain = smoothstep(0., 0.65, load);
     let shift =
         |d: f64, cap: f64, slope: f64| gain * cap * length * (slope * d / (cap * length)).tanh();
-    [shift(delta[0], 0.06, 0.47), 0., shift(delta[2], 0.04, 0.24)]
+    // During slow transfers give the remaining feet more influence when
+    // their combined pressure falls below two fully loaded supports. Blend
+    // continuously as a foot unloads, keeping the same lateral travel cap.
+    let boost = if dynamic {
+        0.
+    } else {
+        0.04 * (1. - smoothstep(1.5, 2., load))
+    };
+    [
+        shift(delta[0], 0.06, 0.47 + boost),
+        0.,
+        shift(delta[2], 0.04, 0.24),
+    ]
 }
 
 fn candidate_orders(feet: &[WalkSupport]) -> Vec<Vec<usize>> {
@@ -546,7 +560,10 @@ fn evaluate(
             out.touch_phase = cycle;
         }
         let gain = response_gain(dynamic, frequency, capture_time);
-        let com = add(mass, scale(transfer(weighted, load, mass, length), gain));
+        let com = add(
+            mass,
+            scale(transfer(weighted, load, mass, length, dynamic), gain),
+        );
         let mut point = [com[0], com[2]];
         if dynamic {
             // Include both lateral transfer velocity and propulsion. Sample
@@ -560,6 +577,7 @@ fn evaluate(
                     stride,
                     mass,
                     length,
+                    dynamic,
                     gain,
                 )
             };

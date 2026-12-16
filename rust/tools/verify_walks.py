@@ -80,6 +80,12 @@ def verify(binary, out):
         behavior = report["gates"]["behavior"]["clips"]["walk"]
         ground = behavior["ground"]
         support = ground["support"]
+        # Fixture regressions, independent of the planner's finite foot radius.
+        assert support["worstMargin"]["valueM"] > 0, support["worstMargin"]
+        assert support["airborneOrUnknownSamples"] == 0
+        correction = clip["wholeBodyCorrection"]
+        assert correction["maxSweptPenetration"] < 1e-5, correction
+        assert correction["passes"] <= 4 and correction["maxKneeSwivelDeg"] <= 55.00001
         assert len(ground["feet"]) == pairs * 2
         assert len(report["game"]["deformedContacts"]) == 3 * pairs * 2
         print(json.dumps(dict(legs=2 * pairs, enabled=True, schedule=schedule,
@@ -113,6 +119,8 @@ def dynamic_trial(binary, out, template):
     assert checked["gates"]["pass"] and schedule["feasible"]
     assert schedule["stability"]["criterion"] == support["criterion"] == "predictedCaptureRegion"
     assert all(s["horizonComplete"] and s["marginM"] is not None for s in support["samples"])
+    assert support["worstMargin"]["valueM"] > 0, support["worstMargin"]
+    assert all(0 < e["captureWeight"] < 1 for s in support["samples"] for e in s["upcomingFootfalls"])
     assert any(e["cycle"] == 1 for s in support["samples"] for e in s["upcomingFootfalls"])
     return dict(legs=4, enabled=True, motion=r["motion"], schedule=schedule,
                 correction=clip["wholeBodyCorrection"], supportCheck=clip["secondarySupportCheck"],

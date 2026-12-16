@@ -126,16 +126,16 @@
     "metric": "peakHorizontalSlip",
     "foot": "fore_L",
     "control": {
-      "valueM": 0.00001782969562524443,
-      "ofLegLength": 0.00005069292611157629,
+      "valueM": 0.000017801620269054334,
+      "ofLegLength": 0.000050613102990261445,
       "frame": 47,
       "phase": 0.9791666666666666,
       "time": 0.7860163450241089,
       "bone": "contact_fore_L_toe"
     },
     "seeded": {
-      "valueM": 0.11313707442355454,
-      "ofLegLength": 0.3216683826118054,
+      "valueM": 0.11313707598648164,
+      "ofLegLength": 0.321668387055479,
       "frame": 24,
       "phase": 0.5,
       "time": 0.4013700485229492,
@@ -147,8 +147,8 @@
       {
         "amplitudeOfLegLength": 0.04,
         "observed": {
-          "valueM": 0.009948137076166947,
-          "ofLegLength": 0.02828428417117469,
+          "valueM": 0.009948136744929654,
+          "ofLegLength": 0.028284283229409447,
           "frame": 48,
           "phase": 1.0,
           "time": 0.8027400970458984,
@@ -159,8 +159,8 @@
       {
         "amplitudeOfLegLength": 0.1,
         "observed": {
-          "valueM": 0.024870330205169575,
-          "ofLegLength": 0.07071067493020546,
+          "valueM": 0.024870329904001006,
+          "ofLegLength": 0.07071067407393083,
           "frame": 48,
           "phase": 1.0,
           "time": 0.8027400970458984,
@@ -171,12 +171,12 @@
       {
         "amplitudeOfLegLength": 0.2,
         "observed": {
-          "valueM": 0.0497406599350787,
-          "ofLegLength": 0.1414213485091628,
-          "frame": 48,
-          "phase": 1.0,
-          "time": 0.8027400970458984,
-          "bone": "contact_fore_L_toe"
+          "valueM": 0.04974066091512243,
+          "ofLegLength": 0.14142135129559757,
+          "frame": 24,
+          "phase": 0.5,
+          "time": 0.4013700485229492,
+          "bone": "contact_fore_L_heel"
         },
         "flagged": true
       }
@@ -195,8 +195,8 @@
       "bone": "socket_fore_L"
     },
     "seeded": {
-      "valueM": 0.09598088409114089,
-      "ofLegLength": 0.2728903492029899,
+      "valueM": 0.09598089030287955,
+      "ofLegLength": 0.27289036686404344,
       "frame": 12,
       "phase": 0.25,
       "time": 0.2006850242614746,
@@ -208,8 +208,8 @@
       {
         "amplitudeOfLegLength": 0.04,
         "observed": {
-          "valueM": 0.010049664966852792,
-          "ofLegLength": 0.028572945625019962,
+          "valueM": 0.010049671331528516,
+          "ofLegLength": 0.02857296372090017,
           "frame": 12,
           "phase": 0.25,
           "time": 0.2006850242614746,
@@ -220,8 +220,8 @@
       {
         "amplitudeOfLegLength": 0.1,
         "observed": {
-          "valueM": 0.03115284218648208,
-          "ofLegLength": 0.08857294932668168,
+          "valueM": 0.031152848551157866,
+          "ofLegLength": 0.08857296742256206,
           "frame": 12,
           "phase": 0.25,
           "time": 0.2006850242614746,
@@ -232,8 +232,8 @@
       {
         "amplitudeOfLegLength": 0.2,
         "observed": {
-          "valueM": 0.0663248017356707,
-          "ofLegLength": 0.18857294843501898,
+          "valueM": 0.06632480810034652,
+          "ofLegLength": 0.1885729665308995,
           "frame": 12,
           "phase": 0.25,
           "time": 0.2006850242614746,
@@ -248,16 +248,16 @@
     "metric": "peakHorizontalSlip",
     "foot": "fore_L",
     "control": {
-      "valueM": 0.000014433225070393052,
-      "ofLegLength": 0.00004269087602629957,
-      "frame": 16,
-      "phase": 0.3404255319148936,
-      "time": 0.26915207314998546,
-      "bone": "contact_fore_L_heel"
+      "valueM": 0.00008835521713229517,
+      "ofLegLength": 0.0002613387931300979,
+      "frame": 41,
+      "phase": 0.8723404255319149,
+      "time": 0.6897021874468378,
+      "bone": "contact_fore_L_toe"
     },
     "seeded": {
-      "valueM": 0.10719763766851642,
-      "ofLegLength": 0.31707127393213924,
+      "valueM": 0.10719763840321776,
+      "ofLegLength": 0.31707127610525326,
       "frame": 47,
       "phase": 1.0,
       "time": 0.7906342148780823,
@@ -269,8 +269,8 @@
       {
         "amplitudeOfLegLength": 0.04,
         "observed": {
-          "valueM": 0.009061564960935381,
-          "ofLegLength": 0.026802474461864515,
+          "valueM": 0.009061565701119217,
+          "ofLegLength": 0.026802476651194774,
           "frame": 47,
           "phase": 1.0,
           "time": 0.7906342148780823,
@@ -281,8 +281,8 @@
       {
         "amplitudeOfLegLength": 0.1,
         "observed": {
-          "valueM": 0.022652176782502073,
-          "ofLegLength": 0.06700105250428846,
+          "valueM": 0.022652177519093306,
+          "ofLegLength": 0.06700105468299244,
           "frame": 47,
           "phase": 1.0,
           "time": 0.7906342148780823,
@@ -293,8 +293,8 @@
       {
         "amplitudeOfLegLength": 0.2,
         "observed": {
-          "valueM": 0.04530319937937866,
-          "ofLegLength": 0.13399869113571009,
+          "valueM": 0.04530320011477218,
+          "ofLegLength": 0.13399869331087144,
           "frame": 47,
           "phase": 1.0,
           "time": 0.7906342148780823,

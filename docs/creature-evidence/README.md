@@ -120,7 +120,7 @@ legs. The screen is 0.08 of the same leg's length.
 
 | Metric | Highest control | Lowest injected fault |
 | --- | ---: | ---: |
-| Stance slip | 0.003476 | 0.317071 |
+| Stance slip | 0.003475 | 0.317071 |
 | Ground penetration | 0 | 0.271123 |
 
 The same fixtures also underwent 24 single-axis tests. Each pulse moved
@@ -156,7 +156,8 @@ false-positive rate.
 
 ## Catalog coverage
 
-The [compressed matrix](catalog.json.gz) records 3,882 geometry cases for
+The [compressed matrix](catalog.json.gz) was generated on 965c241. I also
+recomputed its engine digest from 124 input files. It records 3,882 geometry cases for
 328 families. The 40 tips advertise 47 distinct tip/socket combinations.
 Exercising every sampled control on both sides gives 472 mirrored placement
 rows. Another 11 rows exercise native limb terminals with reference tips,
@@ -187,6 +188,12 @@ the engine fingerprint, including the 19 native reimports. One jumping-leg and t
 voxel size of 75% of the original. Each row retains the coarser failure.
 A coarse mesh with too few tip-owned vertices cannot establish contact.
 The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
+
+I reran the 228 cases during this continuation. The ledger matched byte for
+byte, including the three coarse failures. The sweep used the 7ba1c9f
+control assignments, which match the final matrix. It spanned the axial
+offset and opposite-knee fixes. The sweep hosts have no nested axial parts
+or coordinated walks. The matrix itself was generated on the final engine.
 
 The [native game runs](native-game.jsonl) use default family controls on
 reference hosts and no external editor. The verifier checked skin and UV
@@ -227,13 +234,18 @@ correction, which did not change its output. The reviewer independently
 confirmed compatibility through 6515683. The later opposite-knee correction
 only applies to coordinated walks.
 
-### Earlier runs through 7ba1c9f
+### Integration checks on 965c241
 
 - [Agent edits](agent-edits.jsonl) exercise both transports against temporary files. Valid edits wrote identical recipes with four planned supports. Incompatible and stale requests produced matching errors and left no candidate.
 - The workspace showcase regression also passed with 256 px textures for Beagle and 1024 px for moth and ray, using eight ambient occlusion rays.
+
+### Earlier runs through 7ba1c9f
+
 - [Game delivery](delivery.json) records artifact hashes, gates, map conventions and full warning text. Beagle, moth and ray passed all five game checks at 256 px. Their engine warnings total 26, 11 and 2 respectively. Most concern rest fusion, local deformation and joint range. The template has 14 warnings. These are separate from Khronos validator results.
 - An isolated build of 96f1950 and the continuation produced the same default Beagle game GLB, SHA-256 `d2b569d1fa86930384a1ab49b54b409d2efd735af07dd413bd0f8c104c4066e6`. The dense legacy walker controls compare complete BIN chunks and clip duration and channel count. All three opt-in dense fixtures were byte-identical with one and two Rayon threads. The biped retained its legacy animation.
 - Rust-only `run init`, `candidate`, `accept` and `finish` used the four-leg mechanical fixture without a reference standard. The review covered the rest side and oblique views and eight side poses. The three-LOD GLB matched a separate checked build. The review MP4 contains 48 frames at 30 fps. The radial bell study also listed and baked `pulse` through the non-axial core and passed its game checks.
+
+### Revision coverage
 
 The current skin trials and the six-leg delivery used engine code at
 08236fb. Both coordinated slow game GLBs matched byte for byte on 965c241.
@@ -247,7 +259,13 @@ walk. Earlier results above are identified by their source revisions.
 identify the corresponding code under test. From `rust/`, use each
 run's `reproduce` command after fetching locked dependencies.
 
-The full 965c241 workspace run is in progress.
+At 965c241 the full locked release workspace passed 156 tests with
+zero failures. The single ignored historical rescreen is described below.
+The run includes the opposite-knee regression, tail root and mid-chain
+checks, mirror tolerance, animated child mount, and both calibration ledgers.
+The optional Blender 4.3.2 handoff tests and local launcher test also passed.
+Cargo reported unused workspace metadata and a future compatibility warning
+for nalgebra 0.26.2.
 
 The earlier locked release workspace run matching a21449d reported 138 passed and
 zero failures. The historical `rescreen_neutral_flags` test was skipped
@@ -258,10 +276,12 @@ and one foreleg test on the code in e68affb. All 57 passed. These
 runs overlap. On e68affb, the walk verification script reproduced the
 walk ledger and all three coordinated game GLBs byte for byte.
 
-The CLI and MCP checks were repeated after the inspector change. The
+The CLI and MCP checks were repeated at 965c241. The
 preview revision changed with the engine fingerprint. Both transports
 still agreed on the candidate and the two negative cases. Verified
-search accepted the regenerated matrix and excluded its predecessor.
+search accepted the regenerated matrix for the sampled foot hoof at size
+0.4 and excluded size 0.400001. The 7ba1c9f matrix returned no verified
+hit with the new engine.
 
 ## Reproduce from the repository root
 

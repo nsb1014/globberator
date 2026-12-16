@@ -114,24 +114,7 @@ fn exported_beagle_detects_seeded_contact_and_loop_faults() {
     assert_eq!(required["code"], "export.missingSocket");
     assert_eq!(required["bone"], "contact_fore_L_heel");
     assert_eq!(checked["gates"][0]["pass"], false);
-    let mut seeded = original.clone();
-    for name in ["socket_fore_L", "contact_fore_L_heel", "contact_fore_L_toe"] {
-        let idx = build.asset.bone_index[name];
-        let parent = build.asset.bones[idx].parent.unwrap();
-        let local = sub(build.asset.bones[idx].rest, build.asset.bones[parent].rest);
-        let points = original
-            .times
-            .iter()
-            .map(|&t| {
-                let (worlds, _) = gb_motion::pose_at(&build.asset, Some(original), t as f64);
-                let local_offset =
-                    matrix_basis(worlds[parent]).map(|v| dot(norm(v), [0.16, -0.10, 0.0]));
-                let pulse = (2.0 * std::f64::consts::PI * t as f64 / original.duration).sin();
-                add(local, scale(local_offset, pulse.abs())).map(|x| x as f32)
-            })
-            .collect();
-        set_track(&mut seeded, idx, Channel::Translation(points));
-    }
+    let seeded = inject_foot_fault(build);
     let measured = measure(&export(&build, seeded), &recipe);
     let fault = foot(&measured);
     for (key, code) in [
@@ -319,6 +302,8 @@ fn exported_frozen_beagle_keeps_contacts_and_rigid_control_is_clean() {
 #[test]
 fn explicit_joint_limits_are_checked_on_the_reimported_pose() {
     let (mut recipe, build) = walk();
+    // The fixture deliberately bakes only the walk from the six-clip example.
+    recipe.0["expectations"]["clips"] = json!(["walk"]);
     let index = recipe
         .limbs()
         .iter()
@@ -337,4 +322,89 @@ fn explicit_joint_limits_are_checked_on_the_reimported_pose() {
     assert_eq!(fault["code"], "motion.jointLimit");
     assert_eq!(fault["path"], format!("/limbs/{index}/bendLimits/0"));
     assert!(fault["maxExcess"].as_f64().unwrap() > 1.);
+}
+
+fn inject_foot_fault(build: &BuildResult) -> Clip {
+    let original = &build.clips[0];
+    let mut seeded = original.clone();
+    for name in ["socket_fore_L", "contact_fore_L_heel", "contact_fore_L_toe"] {
+        let idx = build.asset.bone_index[name];
+        let parent = build.asset.bones[idx].parent.unwrap();
+        let local = sub(build.asset.bones[idx].rest, build.asset.bones[parent].rest);
+        let points = original
+            .times
+            .iter()
+            .map(|&t| {
+                let (worlds, _) = gb_motion::pose_at(&build.asset, Some(original), t as f64);
+                let local_offset =
+                    matrix_basis(worlds[parent]).map(|v| dot(norm(v), [0.16, -0.10, 0.0]));
+                let pulse = (2.0 * std::f64::consts::PI * t as f64 / original.duration).sin();
+                add(local, scale(local_offset, pulse.abs())).map(|x| x as f32)
+            })
+            .collect();
+        set_track(&mut seeded, idx, Channel::Translation(points));
+    }
+    seeded
+}
+
+#[test]
+fn compare_contact_screens_on_exported_controls() {
+    let mut rows = vec![];
+    let mut calibrate = |case: &str, recipe: &Recipe, build: &BuildResult| {
+        let good = measure(&build.glb, recipe);
+        let fault = measure(&export(build, inject_foot_fault(build)), recipe);
+        let foot = |report: &Value| {
+            report["ground"]["feet"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["foot"] == "fore_L")
+                .unwrap()
+                .clone()
+        };
+        let base = foot(&good);
+        let changed = foot(&fault);
+        for key in ["peakHorizontalSlip", "peakGroundPenetration"] {
+            let control = base[key]["ofLegLength"].as_f64().unwrap();
+            let seeded = changed[key]["ofLegLength"].as_f64().unwrap();
+            assert!(
+                control < 0.08 && seeded > 0.08,
+                "{case}/{key} {control} {seeded}"
+            );
+            rows.push(
+                json!({"fixture":case,"metric":key,"foot":"fore_L","control":base[key],
+                "seeded":changed[key],"screenLegLengths":0.08,"blocking":false}),
+            );
+        }
+    };
+    let (recipe, build) = walk();
+    calibrate("beagle", &recipe, build);
+    for (case, pairs, brisk) in [("four", 2, false), ("six", 3, false), ("brisk", 2, true)] {
+        let mut v = gb_tools::ops::new_recipe("control", "quadruped").unwrap();
+        v["clay"]["voxel"] = json!(0.019);
+        v["motion"] = json!({"wholeBody":true,"include":["walk"]});
+        if pairs == 3 {
+            let mut mid = v["limbs"][0].clone();
+            mid["uid"] = json!("middle");
+            mid["mount"]["bind"] = json!(["r3", "r4", 0.1]);
+            v["limbs"].as_array_mut().unwrap().push(mid);
+        }
+        if brisk {
+            v["motion"]["style"] = json!({"frequency":2.1});
+            v["motion"]["walkSpeed"] = json!(1.4);
+        }
+        let recipe = Recipe::from_value(v).unwrap();
+        let build = pipeline::build_asset(
+            &recipe,
+            &BuildOptions {
+                dense: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        calibrate(case, &recipe, &build);
+    }
+    if let Some(path) = std::env::var_os("GB_CONTACT_LEDGER") {
+        std::fs::write(path, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
+    }
 }

@@ -1,0 +1,77 @@
+use gb_core::Recipe;
+use gb_motion::{build_clips, dispatch::select};
+use serde_json::json;
+use std::path::Path;
+
+fn walker() -> (Recipe, gb_rig::Asset) {
+    let mut recipe = Recipe::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/templates/quadruped.json"),
+    )
+    .unwrap();
+    recipe.0["clay"]["voxel"] = json!(0.019);
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    (recipe, asset)
+}
+
+#[test]
+fn restyled_and_fallback_schedules_match_recording() {
+    let (mut r, a) = walker();
+    r.0["motion"] = json!({"wholeBody":true, "clips":{
+        "amble":{"base":"walk","style":{"frequency":1.2}},
+        "walk":{"base":"idle"},
+        "trot":{"period":0.41,"duty":0.48},
+        "custom":{"tracks":{"bone:head.rotation":[[0,0,0,0],[1.7,2,0,0]]}}
+    }});
+    let requested = ["amble", "walk", "trot", "custom"].map(String::from);
+    let (_, plans) = select(&a, &r, Some(&requested), false).unwrap();
+    let baked = build_clips(&a, &r, Some(&requested)).unwrap();
+    assert_eq!(plans[0].report["schedule"]["wholeBody"], true);
+    assert!(plans[1].report["schedule"].is_null());
+    assert_eq!(plans[3].report["duration"], 1.7);
+    for (plan, clip) in plans.iter().zip(baked) {
+        assert_eq!(plan.report, clip.report["dispatch"]);
+        assert!(
+            (plan.report["duration"].as_f64().unwrap() - clip.duration).abs() < 1e-8,
+            "{}",
+            clip.name
+        );
+        if let Some(speed) = plan.report["schedule"]["speed"].as_f64() {
+            assert!(
+                (speed - clip.report["speed"].as_f64().unwrap()).abs() < 1e-8,
+                "{}",
+                clip.name
+            );
+        }
+    }
+}
+
+#[test]
+fn strict_planning_detects_nested_typos_orphans_and_infeasible_walks() {
+    let (mut r, a) = walker();
+    for (name, spec, reason) in [
+        (
+            "amble",
+            json!({"base":"walk","style":{"offsets":{"fore_L":{"wlk":0.5}}}}),
+            "/style/offsets/fore_L/wlk",
+        ),
+        (
+            "trot",
+            json!({"legs":{"hindleg":{"girdleCycl":3}}}),
+            "/legs/hindleg/girdleCycl",
+        ),
+        (
+            "action",
+            json!({"base":"walk","overlay":{"bone:gone.rotation":[[0,0,0,0]]}}),
+            "bone:gone.rotation",
+        ),
+        (
+            "walk",
+            json!({"base":"walk","style":{"offsets":{"fore":0,"hind":0}}}),
+            "motion.infeasible",
+        ),
+    ] {
+        r.0["motion"] = json!({"wholeBody":true,"clips":{(name):spec}});
+        let fault = select(&a, &r, Some(&[name.into()]), true).err().unwrap();
+        assert!(format!("{fault:#}").contains(reason), "{fault:#}");
+    }
+}

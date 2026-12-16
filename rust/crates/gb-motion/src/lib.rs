@@ -14,3 +14,5 @@ pub use skinning::{skin_vertices, pose_at};
 
 pub mod dispatch;
 pub mod core_body;
+
+pub mod native;

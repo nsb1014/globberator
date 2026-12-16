@@ -152,6 +152,9 @@ impl WalkPlan {
             for stride in [stride_cap, 0.82 * stride_cap, 0.64 * stride_cap] {
                 let speed = stride * frequency / duty;
                 for order in &orders {
+                    if !honors_anchor_order(&supports, order) {
+                        continue;
+                    }
                     let offsets = offsets_for_order(&supports, order, duty, leg_length);
                     let mut stability = evaluate(
                         &supports,
@@ -246,6 +249,7 @@ impl WalkPlan {
                 "margin":s.margin,"marginLegLengths":s.margin/self.leg_length,
                 "minimumRequiredSupports":if s.dynamic {2}else{3},
                 "marginTolerance":margin_tolerance(s.dynamic)*self.leg_length,
+                "touchdownWeighting":if s.dynamic {Some("exponential capture time")} else {None},
                 "maximumFootprintOverlap":s.overlap,"footprintOverlapTolerance":0.015*self.leg_length},
             "supports":self.supports.iter().map(|f|json!({"limb":f.limb,"length":f.length,"effectiveReach":f.reach,
                 "offset":f.offset,"authoredOffset":f.authored_offset.is_some(),"footprint":f.footprint,"supportRadius":f.support_radius,
@@ -313,10 +317,23 @@ fn candidate_orders(feet: &[WalkSupport]) -> Vec<Vec<usize>> {
         }
     }
     let mut order: Vec<_> = (0..n).collect();
-    if feet.iter().all(|f| f.authored_offset.is_some()) {
-        return vec![order];
-    }
     let mut out = vec![];
+    // The fallback guarantees an order even if every geometric candidate
+    // conflicts with the authored anchors.
+    if feet.iter().any(|f| f.authored_offset.is_some()) {
+        order.sort_by(|&a, &b| {
+            feet[b]
+                .authored_offset
+                .unwrap_or(f64::NEG_INFINITY)
+                .total_cmp(&feet[a].authored_offset.unwrap_or(f64::NEG_INFINITY))
+                .then(a.cmp(&b))
+        });
+        out.push(order.clone());
+        order.sort_unstable();
+        if feet.iter().all(|f| f.authored_offset.is_some()) {
+            return out;
+        }
+    }
     if n <= 6 {
         permutations(
             &mut order,
@@ -365,6 +382,19 @@ fn candidate_orders(feet: &[WalkSupport]) -> Vec<Vec<usize>> {
     out
 }
 
+fn honors_anchor_order(feet: &[WalkSupport], order: &[usize]) -> bool {
+    let anchors: Vec<_> = order
+        .iter()
+        .filter_map(|&i| feet[i].authored_offset)
+        .collect();
+    anchors
+        .iter()
+        .zip(anchors.iter().cycle().skip(1))
+        .filter(|(a, b)| a < b)
+        .count()
+        <= 1
+}
+
 fn offsets_for_order(feet: &[WalkSupport], order: &[usize], duty: f64, length: f64) -> Vec<f64> {
     let weights: Vec<_> = order
         .iter()
@@ -378,14 +408,43 @@ fn offsets_for_order(feet: &[WalkSupport], order: &[usize], duty: f64, length: f
             1. + 0.09 / (0.2 + spacing) - 0.24 * reach
         })
         .collect();
-    let total = weights.iter().sum::<f64>();
-    let mut phase = 0.;
+    let anchors: Vec<_> = order
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, &foot)| {
+            feet[foot]
+                .authored_offset
+                .map(|offset| (slot, (duty - offset).rem_euclid(1.)))
+        })
+        .collect();
     let mut offsets = vec![0.; feet.len()];
-    for (&i, w) in order.iter().zip(weights) {
-        offsets[i] = feet[i]
-            .authored_offset
-            .unwrap_or_else(|| (duty - phase).rem_euclid(1.));
-        phase += w / total;
+    if anchors.is_empty() {
+        let total = weights.iter().sum::<f64>();
+        let mut phase = 0.;
+        for (&foot, weight) in order.iter().zip(weights) {
+            offsets[foot] = (duty - phase).rem_euclid(1.);
+            phase += weight / total;
+        }
+        return offsets;
+    }
+    let count = order.len();
+    for (i, &(start, phase)) in anchors.iter().enumerate() {
+        let (end, next_phase) = anchors[(i + 1) % anchors.len()];
+        let span = if i + 1 == anchors.len() && anchors.iter().all(|&(_, p)| p == phase) {
+            1.
+        } else {
+            (next_phase - phase).rem_euclid(1.)
+        };
+        let end = if end <= start { end + count } else { end };
+        let total = (start..end).map(|slot| weights[slot % count]).sum::<f64>();
+        let mut elapsed = 0.;
+        for slot in start..end {
+            let foot = order[slot % count];
+            offsets[foot] = feet[foot]
+                .authored_offset
+                .unwrap_or_else(|| (duty - phase - span * elapsed / total).rem_euclid(1.));
+            elapsed += weights[slot % count];
+        }
     }
     offsets
 }
@@ -420,6 +479,7 @@ fn evaluate(
         score: 0.,
     };
     let mut points = Vec::with_capacity(feet.len() * 4);
+    let mut landings = Vec::with_capacity(feet.len());
     let mut locations = Vec::with_capacity(feet.len());
     let mut touches = vec![false; feet.len()];
     let mut hull = Vec::with_capacity(feet.len() * 4);
@@ -435,20 +495,24 @@ fn evaluate(
             }
         }
     }
-    // Check each side of all contact transitions in addition to uniform samples.
+    // Check each side of contact transitions and of the dynamic forecast
+    // window, where an upcoming touchdown becomes available to the model.
     let events = offsets.iter().flat_map(|&o| {
-        [
-            (-o - 1e-8).rem_euclid(1.),
-            (-o + 1e-8).rem_euclid(1.),
-            (duty - o - 1e-8).rem_euclid(1.),
-            (duty - o + 1e-8).rem_euclid(1.),
-        ]
+        let touchdown = -o;
+        let earliest = touchdown - capture_time * frequency;
+        [Some(touchdown), Some(duty - o), dynamic.then_some(earliest)]
+            .into_iter()
+            .flatten()
+            .flat_map(|event| [(event - 1e-8).rem_euclid(1.), (event + 1e-8).rem_euclid(1.)])
     });
+    let mut sample_count = 0;
     for cycle in (0..SAMPLES)
         .map(|i| i as f64 / SAMPLES as f64)
         .chain(events)
     {
+        sample_count += 1;
         points.clear();
+        landings.clear();
         locations.clear();
         let (mut load, mut weighted) = (0., ZERO);
         for (i, f) in feet.iter().enumerate() {
@@ -461,7 +525,7 @@ fn evaluate(
                 let pressure = (PI * t).sin().powi(2);
                 load += pressure;
                 weighted = add(weighted, scale(at, pressure));
-                support_points(&mut points, at, f.support_radius);
+                points.extend(footprint_points(at, f.support_radius));
             } else {
                 let t = (p - duty) / (1. - duty);
                 let lift = lift_height * (PI * t).sin();
@@ -471,7 +535,7 @@ fn evaluate(
                 if dynamic && (1. - p) / frequency <= capture_time {
                     let mut landing = f.footprint;
                     landing[2] += 0.5 * stride + cycle_distance * (1. - p);
-                    support_points(&mut points, landing, f.support_radius);
+                    landings.push((landing, f.support_radius, (1. - p) / frequency));
                 }
             }
             locations.push(at);
@@ -506,6 +570,7 @@ fn evaluate(
             point[0] += velocity[0] * capture_time;
             point[1] += (speed + velocity[2]) * capture_time;
         }
+        extend_capture_region(&mut points, &landings, capture_time);
         let margin = support_margin(point, &mut points, &mut hull, length);
         out.score += margin.max(-length).min(0.12 * length) / length;
         if margin < out.margin {
@@ -541,11 +606,32 @@ fn evaluate(
     } else {
         out.limiting_reason = "footprint interference";
     }
-    out.score = out.score / (SAMPLES + 4 * feet.len()) as f64
+    out.score = out.score / sample_count as f64
         + 0.8 * out.margin.max(-length).min(0.12 * length) / length
         - 2.5 * out.overlap / length
         - 0.3 * minimum_count.saturating_sub(out.touches) as f64;
     out
+}
+
+// A landing adds less capture authority the longer it takes to arrive.
+// In the linear inverted pendulum model, the future pressure contribution
+// beyond time t is weighted by exp(-t/tau). Keep the current region and
+// add its weighted sums with each reachable landing patch. This estimates
+// feasible capture with the present stance maintained until touchdown.
+fn extend_capture_region(points: &mut Vec<[f64; 2]>, landings: &[(V3, f64, f64)], tau: f64) {
+    let planted_points = points.len();
+    for &(landing, radius, time) in landings {
+        let patch = footprint_points(landing, radius);
+        let weight = (-time / tau).exp();
+        for i in 0..planted_points {
+            let [x, z] = points[i];
+            points.extend(
+                patch
+                    .iter()
+                    .map(|&[u, v]| [x + weight * (u - x), z + weight * (v - z)]),
+            );
+        }
+    }
 }
 
 fn margin_tolerance(dynamic: bool) -> f64 {
@@ -556,10 +642,8 @@ fn margin_tolerance(dynamic: bool) -> f64 {
     }
 }
 
-fn support_points(points: &mut Vec<[f64; 2]>, p: V3, radius: f64) {
-    for (x, z) in [(0., -1.), (-1., 0.), (1., 0.), (0., 1.)] {
-        points.push([p[0] + x * radius, p[2] + z * radius]);
-    }
+fn footprint_points(p: V3, radius: f64) -> [[f64; 2]; 4] {
+    [(0., -1.), (-1., 0.), (1., 0.), (0., 1.)].map(|(x, z)| [p[0] + x * radius, p[2] + z * radius])
 }
 
 fn support_margin(
@@ -589,6 +673,18 @@ fn support_margin(
         }
         hull.pop();
     }
+    if hull.len() <= 2 {
+        let a = hull[0];
+        let b = *hull.last().unwrap();
+        let edge = [b[0] - a[0], b[1] - a[1]];
+        let squared = edge[0].powi(2) + edge[1].powi(2);
+        let along = if squared > 0. {
+            (((point[0] - a[0]) * edge[0] + (point[1] - a[1]) * edge[1]) / squared).clamp(0., 1.)
+        } else {
+            0.
+        };
+        return -(point[0] - a[0] - along * edge[0]).hypot(point[1] - a[1] - along * edge[1]);
+    }
     (0..hull.len())
         .map(|i| {
             let (a, b) = (hull[i], hull[(i + 1) % hull.len()]);
@@ -617,6 +713,51 @@ mod tests {
                 offset: 0.,
             })
             .collect()
+    }
+
+    #[test]
+    fn free_footfalls_are_distributed_between_authored_anchors() {
+        let mut feet = quadruped(None);
+        feet[0].authored_offset = Some(0.18);
+        feet[2].authored_offset = Some(0.68);
+        let duty = 0.76;
+        let order = [0, 1, 2, 3];
+        let offsets = offsets_for_order(&feet, &order, duty, 0.68);
+        assert_eq!(offsets[0], 0.18);
+        assert_eq!(offsets[2], 0.68);
+        // Positions 0 and 2 straddle the cycle boundary. The inferred
+        // neighbors should interpolate on their own side of the anchors.
+        for (a, b, next) in [(0, 1, 2), (2, 3, 0)] {
+            let phase = |i: usize| (duty - offsets[i]).rem_euclid(1.);
+            let span = (phase(next) - phase(a)).rem_euclid(1.);
+            let inferred = (phase(b) - phase(a)).rem_euclid(1.);
+            assert!(inferred > 0.2 && inferred < span - 0.2, "{offsets:?}");
+        }
+
+        feet[1].authored_offset = Some(0.93);
+        assert!(honors_anchor_order(&feet, &order));
+        assert!(!honors_anchor_order(&feet, &[0, 2, 1, 3]));
+    }
+
+    #[test]
+    fn delayed_landing_has_less_capture_authority() {
+        let landing = [0., 0., 1.];
+        let margin = |time| {
+            let mut points = vec![];
+            points.extend(footprint_points(ZERO, 0.05));
+            extend_capture_region(&mut points, &[(landing, 0.05, time)], 0.2);
+            support_margin([0., 0.75], &mut points, &mut vec![], 1.)
+        };
+        assert!(margin(0.02) > 0.);
+        assert!(margin(0.18) < 0.);
+        let mut points = vec![];
+        extend_capture_region(&mut points, &[(landing, 0.05, 0.02)], 0.2);
+        assert!(points.is_empty());
+        let mut line = [[-0.05, 0.], [0.05, 0.]];
+        assert_eq!(
+            support_margin([0., 0.75], &mut line, &mut vec![], 1.),
+            -0.75
+        );
     }
 
     #[test]

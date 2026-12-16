@@ -61,21 +61,34 @@ def sweep(args):
                     continue
                 seen.add(key)
                 recipe, clip = fixture(base, family, kind, controls)
-                path.write_text(json.dumps(recipe))
-                entry = dict(family=family, controls=controls, clip=clip, voxel=recipe["clay"]["voxel"])
-                try:
-                    out = run(args.binary, "build", path, "--dense", "--out", folder)
-                    if out["validation"]["errors"] or out["missingClips"]:
-                        raise RuntimeError(str((out["validation"], out["missingClips"])))
-                    frames = run(args.binary, "render", "--glb", out["glb"], "--out", folder,
-                                 "--clip", clip, "--frames", "4", "--size", "160x120",
-                                 "--views", "three_quarter")
-                    if not frames["files"]:
-                        raise RuntimeError("No reimported frames")
-                    entry.update(bones=out["bones"], triangles=out["lods"][0], validator=out["validation"])
-                except RuntimeError as error:
-                    entry["error"] = str(error)
-                yield entry
+                yield check_export(args.binary, path, recipe, clip, family, controls)
+
+
+def check_export(binary, path, recipe, clip, family, controls):
+    """Keep the original diagnostic when a thin contact needs a finer grid."""
+    initial = recipe["clay"]["voxel"]
+    entry = dict(family=family, controls=controls, clip=clip)
+    for factor in (1.0, 0.75, 0.60):
+        entry["voxel"] = recipe["clay"]["voxel"] = initial * factor
+        path.write_text(json.dumps(recipe))
+        try:
+            out = run(binary, "build", path, "--dense", "--out", path.parent)
+            if out["validation"]["errors"] or out["missingClips"]:
+                raise RuntimeError(str((out["validation"], out["missingClips"])))
+            frames = run(binary, "render", "--glb", out["glb"], "--out", path.parent,
+                         "--clip", clip, "--frames", "4", "--size", "160x120",
+                         "--views", "three_quarter")
+            if not frames["files"]:
+                raise RuntimeError("No reimported frames")
+            entry.update(bones=out["bones"], triangles=out["lods"][0], validator=out["validation"])
+            break
+        except RuntimeError as error:
+            if "tip.contactMode tipMesh needs" not in str(error) or factor == 0.60:
+                entry["error"] = str(error)
+                break
+            entry.setdefault("coarserAttempts", []).append(
+                dict(voxel=entry["voxel"], diagnostic=str(error)))
+    return entry
 
 
 if __name__ == "__main__":

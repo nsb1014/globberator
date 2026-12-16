@@ -159,7 +159,11 @@ fn surface_catalog_evaluates_and_mounts() {
             let right = assembled.bones.iter().find(|b| b.name == "audit_R").unwrap();
             assert_eq!(left.parent.as_deref(), Some(format!("fixture_limb_{k}_L").as_str()), "{id}");
             assert_eq!(right.parent.as_deref(), Some(format!("fixture_limb_{k}_R").as_str()), "{id}");
-            assert_eq!(left.position, [-right.position[0], right.position[1], right.position[2]], "{id}");
+            // The two seats are probed independently. Evaluating the reflected
+            // polar angle can differ by a few ulps even on a symmetric limb.
+            let reflected = [-right.position[0], right.position[1], right.position[2]];
+            let gap = len(sub(left.position, reflected));
+            assert!(gap < 1e-12, "{id}: mirrored seat differs by {gap} recipe units");
             let joints = &host.limbs.iter().find(|(key, _)| key == "fixture_limb_L").unwrap().1.joints;
             let tangent = norm(sub(joints[k + 1], joints[k]));
             let e90 = norm(sub([0.0, 1.0, 0.0], scale(tangent, tangent[1])));

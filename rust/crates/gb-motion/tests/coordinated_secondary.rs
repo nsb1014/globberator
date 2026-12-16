@@ -58,29 +58,51 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
 
     // Measure the procedural tail with springs disabled, in the baked local
     // channel so body rotation and follow-through do not hide the stride.
-    let tail_joint = tail.bones[tail.bones.len() / 2];
-    let rotations = base.tracks.iter().find_map(|track| match &track.channel {
-        Channel::Rotation(keys) if track.bone == tail_joint => Some(keys),
-        _ => None,
-    }).unwrap();
-    let last = rotations.len() - 1;
-    assert_eq!(rotations[0], rotations[last]);
-    let q = |i: usize| rotations[i].map(f64::from);
-    let angular_step = |a, b| {
-        let d = quat_mul(quat_conj(q(a)), q(b));
-        let axis = [d[0], d[1], d[2]];
-        scale(norm(axis), (2.0 * len(axis).atan2(d[3].abs())).copysign(d[3]))
-    };
-    let fps = last as f64 / base.duration;
-    let seam = len(sub(angular_step(0, 1), angular_step(last - 1, last))) * fps;
-    let interior = (1..last)
-        .map(|i| len(sub(angular_step(i, i + 1), angular_step(i - 1, i))) * fps)
-        .fold(0.0_f64, f64::max);
-    assert!(seam <= 1.1 * interior + 1e-6, "tail velocity jump: {seam} rad/s");
-    let swing = (1..last)
-        .map(|i| len(angular_step(0, i)).to_degrees())
-        .fold(0.0_f64, f64::max);
-    assert!(swing > 2.0, "tail excursion: {swing} degrees");
+    // The procedural arc is distributed in proportion to the one-based
+    // segment index. Keep checking the root, whose assigned share is small,
+    // as well as the larger visible sweep at mid-chain.
+    let n = tail.bones.len() as f64;
+    let root_share = (0.36 * 2. / (n * (n + 1.))).to_degrees();
+    for (tail_joint, minimum) in [
+        (tail.bones[0], 0.5 * root_share),
+        (tail.bones[tail.bones.len() / 2], 2.),
+    ] {
+        let rotations = base
+            .tracks
+            .iter()
+            .find_map(|track| match &track.channel {
+                Channel::Rotation(keys) if track.bone == tail_joint => Some(keys),
+                _ => None,
+            })
+            .unwrap();
+        let last = rotations.len() - 1;
+        assert_eq!(rotations[0], rotations[last]);
+        let q = |i: usize| rotations[i].map(f64::from);
+        let angular_step = |a, b| {
+            let d = quat_mul(quat_conj(q(a)), q(b));
+            let axis = [d[0], d[1], d[2]];
+            scale(
+                norm(axis),
+                (2.0 * len(axis).atan2(d[3].abs())).copysign(d[3]),
+            )
+        };
+        let fps = last as f64 / base.duration;
+        let seam = len(sub(angular_step(0, 1), angular_step(last - 1, last))) * fps;
+        let interior = (1..last)
+            .map(|i| len(sub(angular_step(i, i + 1), angular_step(i - 1, i))) * fps)
+            .fold(0.0_f64, f64::max);
+        assert!(
+            seam <= 1.1 * interior + 1e-6,
+            "tail velocity jump: {seam} rad/s"
+        );
+        let swing = (1..last)
+            .map(|i| len(angular_step(0, i)).to_degrees())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            swing > minimum,
+            "tail joint {tail_joint} excursion {swing} degrees, expected > {minimum}"
+        );
+    }
 
     let follow_through = chain(&baked, &tail.key);
     let bound = |field: &str| follow_through[field].as_f64().unwrap();

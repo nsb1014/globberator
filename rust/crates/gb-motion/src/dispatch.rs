@@ -48,7 +48,7 @@ impl Inputs<'_> {
     }
 }
 
-// Mirror the nested controls accepted by Style::with, gait_pose and
+// Mirror the nested controls accepted by gait_pose and
 // Articulation::read. Track and fin-wave payloads have their own parsers.
 fn check_fields(
     probe: &Animator,
@@ -58,21 +58,36 @@ fn check_fields(
     path: &str,
     unused: &mut Vec<String>,
 ) {
+    if parent == "style" {
+        crate::anim::rig::Style::default().read(value, |parts, ok| {
+            let known_limb = parts.first() != Some(&"offsets")
+                || parts.get(1).is_none_or(|key| {
+                    probe.legs.iter().any(|&i| {
+                        let limb = probe.limb(i);
+                        limb.uid == *key || limb.key == *key
+                    })
+                });
+            if !ok || !known_limb {
+                let n = if known_limb { parts.len() } else { 2 };
+                let mut full = path.to_owned();
+                for part in &parts[..n] {
+                    full.push('/');
+                    full.push_str(&pointer(part));
+                }
+                unused.push(full);
+            }
+        });
+        return;
+    }
     let Some(fields) = value.as_object() else {
         return;
     };
     for (field, child) in fields {
         let next = format!("{path}/{}", pointer(field));
         let known = match parent {
-            "style" => matches!(
-                field.as_str(),
-                "stride" | "lift" | "frequency" | "bob" | "settle" | "duty" | "offsets"
-            ),
-            "duty" | "limbOffset" => matches!(field.as_str(), "walk" | "run"),
-            "offsets" => probe.legs.iter().any(|&si| {
-                let l = probe.limb(si);
-                l.key == *field || (!gait && l.uid == *field)
-            }),
+            "offsets" => {
+                child.is_number() && probe.legs.iter().any(|&si| probe.limb(si).key == *field)
+            }
             "legs" => matches!(field.as_str(), "foreleg" | "hindleg"),
             "foreleg" | "hindleg" => matches!(
                 field.as_str(),
@@ -104,13 +119,8 @@ fn check_fields(
         };
         if !known {
             unused.push(next);
-        } else if matches!(parent, "style" | "legs" | "offsets") {
-            let nested = if parent == "offsets" {
-                "limbOffset"
-            } else {
-                field
-            };
-            check_fields(probe, gait, nested, child, &next, unused);
+        } else if parent == "legs" {
+            check_fields(probe, gait, field, child, &next, unused);
         }
     }
 }
@@ -332,6 +342,8 @@ pub fn select(
                     .map(|(k, _)| format!("{}/{}", inputs.prefix, pointer(k))),
             );
         }
+        unused.sort();
+        unused.dedup();
         ensure!(
             !strict || unused.is_empty(),
             "motion.unused: {} ({reason})",

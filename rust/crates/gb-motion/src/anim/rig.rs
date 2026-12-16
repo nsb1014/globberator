@@ -89,25 +89,62 @@ impl Default for Style {
 }
 impl Style {
     /// Overlay a JSON style ({stride, lift, frequency, bob, settle, duty: {walk, run}, offsets: {limb: phase | {walk, run}}}).
-    pub fn with(mut self, v: &Value) -> Style {
-        if !v.is_object() { return self; }
-        self.stride = j::f(v, "stride", self.stride);
-        self.lift = j::f(v, "lift", self.lift);
-        self.frequency = j::f(v, "frequency", self.frequency);
-        self.bob = j::f(v, "bob", self.bob);
-        self.settle = j::f(v, "settle", self.settle);
-        if let Some(d) = v.get("duty") {
-            if let Some(x) = d.as_f64() { self.duty_walk = Some(x); self.duty_run = Some(x); }
-            if let Some(x) = j::fo(d, "walk") { self.duty_walk = Some(x); }
-            if let Some(x) = j::fo(d, "run") { self.duty_run = Some(x); }
-        }
-        if let Some(o) = v.get("offsets").and_then(Value::as_object) {
-            for (k, x) in o {
-                let e = if let Some(p) = x.as_f64() { (Some(p), Some(p)) } else { (j::fo(x, "walk"), j::fo(x, "run")) };
-                self.offsets.insert(k.clone(), e);
-            }
+    pub fn with(self, v: &Value) -> Style {
+        self.read(v, |_, _| {})
+    }
+
+    /// Report each supplied leaf at the point of conversion, including
+    /// unrecognized names and values that fall back to inherited settings.
+    pub(crate) fn read(mut self, v: &Value, mut record: impl FnMut(&[&str], bool)) -> Style {
+        let Some(fields) = v.as_object() else {
+            if !v.is_null() { record(&[], false); }
+            return self;
+        };
+        for (key, value) in fields {
+            let target = match key.as_str() {
+                "stride" => &mut self.stride,
+                "lift" => &mut self.lift,
+                "frequency" => &mut self.frequency,
+                "bob" => &mut self.bob,
+                "settle" => &mut self.settle,
+                "duty" => {
+                    let (walk, run) = phase_pair(value, |field, ok| match field {
+                        Some(k) => record(&[key, k], ok),
+                        None => record(&[key], ok),
+                    });
+                    self.duty_walk = walk.or(self.duty_walk);
+                    self.duty_run = run.or(self.duty_run);
+                    continue;
+                }
+                "offsets" if value.is_object() => {
+                    for (limb, phase) in value.as_object().unwrap() {
+                        let pair = phase_pair(phase, |field, ok| match field {
+                            Some(k) => record(&[key, limb, k], ok),
+                            None => record(&[key, limb], ok),
+                        });
+                        self.offsets.insert(limb.clone(), pair);
+                    }
+                    continue;
+                }
+                _ => { record(&[key], false); continue; }
+            };
+            record(&[key], value.is_number());
+            if let Some(x) = value.as_f64() { *target = x; }
         }
         self
+    }
+}
+
+fn phase_pair(value: &Value, mut record: impl FnMut(Option<&str>, bool)) -> (Option<f64>, Option<f64>) {
+    if let Some(fields) = value.as_object() {
+        for (k, v) in fields {
+            record(Some(k), matches!(k.as_str(), "walk" | "run") && v.is_number());
+        }
+        (j::fo(value, "walk"), j::fo(value, "run"))
+    } else {
+        let both = value.as_f64();
+        record(None, both.is_some());
+        (both, both)
     }
 }
 

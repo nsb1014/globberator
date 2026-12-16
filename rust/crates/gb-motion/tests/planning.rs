@@ -98,3 +98,29 @@ fn overrides_and_dynamic_support_reach_the_recorder() {
     let err = select(&a, &r, Some(&clips), true).err().unwrap();
     assert!(err.to_string().contains("/motion/walkSpeed"));
 }
+
+#[test]
+fn style_conversion_reports_malformed_values_that_fall_back() {
+    let (mut r, a) = walker();
+    r.0["motion"] = json!({"style":{"frequency":1.2,"duty":{"walk":"slow"}},
+        "clips":{"amble":{"base":"walk","style":{"frequency":false,
+            "offsets":{"fore_L":{"walk":"late"},"fake/leg":0.33}}}}});
+    let only = ["amble".into()];
+    let (_, plans) = select(&a, &r, Some(&only), false).unwrap();
+    let report = &plans[0].report;
+    assert_eq!(report["controls"]["frequency"]["value"], 1.2);
+    assert_eq!(
+        report["unused"],
+        json!([
+            "/motion/clips/amble/style/frequency",
+            "/motion/clips/amble/style/offsets/fake~1leg",
+            "/motion/clips/amble/style/offsets/fore_L/walk",
+            "/motion/style/duty/walk"
+        ])
+    );
+    assert!(select(&a, &r, Some(&only), true).is_err());
+    assert_eq!(
+        &build_clips(&a, &r, Some(&only)).unwrap()[0].report["dispatch"],
+        report
+    );
+}

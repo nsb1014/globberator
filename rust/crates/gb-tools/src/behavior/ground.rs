@@ -319,6 +319,12 @@ pub(super) fn report(
             let carried = joint.basis.iter().zip(offset).fold(joint.position, |p, (&axis, weight)| add(p, scale(axis, weight)));
             ground.point(carried, i as f64 * dt, duration)
         }).collect();
+        // A straight, closed walk can borrow actual early landings from
+        // the next cycle. Its travel-space displacement includes root motion
+        // exactly once. Never extrapolate a turn or a one-shot action.
+        let advance = sub(trajectory[steps], trajectory[0]);
+        let repeat = meta["loop"] == true && ground.travel.is_empty()
+            && len(sub(advance, [0., 0., ground.speed*duration])) < 1e-3*leg_length;
         let mut worst: Option<(f64, usize)> = None;
         let mut empty = 0;
         let samples: Vec<_> = supports.iter().enumerate().map(|(i, planted)| {
@@ -329,20 +335,24 @@ pub(super) fn report(
             let mut complete = true;
             let capture_time = dynamic.then(|| (p[1].max(0.0) / 9.80665).sqrt());
             if let Some(horizon) = capture_time {
-                // Estimate capture from measured travel-space velocity,
-                // then include only landings inside this clip's horizon.
-                let lo = i.saturating_sub(1);
-                let hi = (i + 1).min(steps);
-                let velocity = scale(sub(trajectory[hi], trajectory[lo]), 1.0 / ((hi-lo) as f64*dt));
+                let velocity = if repeat && (i == 0 || i == steps) {
+                    scale(sub(add(trajectory[1],advance),trajectory[steps-1]),0.5/dt)
+                } else {
+                    let lo = i.saturating_sub(1);
+                    let hi = (i + 1).min(steps);
+                    scale(sub(trajectory[hi],trajectory[lo]),1./((hi-lo) as f64*dt))
+                };
                 target = [p[0] + velocity[0]*horizon, p[2] + velocity[2]*horizon];
                 let until = i.saturating_add((horizon/dt).floor() as usize);
-                complete = until <= steps;
-                for k in i+1..=until.min(steps) {
-                    for (foot, xz) in &supports[k] {
-                        if !supports[k-1].iter().any(|(f,_)|f == foot)
+                let last = if repeat {i+steps} else {steps};
+                complete = until <= last;
+                for k in i+1..=until.min(last) {
+                    let index = if k > steps {k-steps} else {k};
+                    for (foot, xz) in &supports[index] {
+                        if !supports[index-1].iter().any(|(f,_)|f == foot)
                             && !upcoming.iter().any(|(f,_)|f == foot) {
                             upcoming.push((*foot,k));
-                            points.push(*xz);
+                            points.push(if k > steps {[xz[0]+advance[0],xz[1]+advance[2]]} else {*xz});
                         }
                     }
                 }
@@ -356,7 +366,7 @@ pub(super) fn report(
             json!({"frame":i,"phase":i as f64 / steps as f64,"time":i as f64 * dt,
                 "projectedCenterM":[p[0],p[2]],"feet":planted.iter().map(|(foot, _)| *foot).collect::<Vec<_>>(),
                 "capturePointM":dynamic.then_some(target),"captureHorizonSeconds":capture_time,"horizonComplete":complete,
-                "upcomingFootfalls":upcoming.iter().map(|(foot,frame)| json!({"foot":foot,"frame":frame})).collect::<Vec<_>>(),
+                "upcomingFootfalls":upcoming.iter().map(|(foot,frame)| json!({"foot":foot,"frame":if *frame>steps {*frame-steps} else {*frame},"cycle":usize::from(*frame>steps)})).collect::<Vec<_>>(),
                 "hullM":hull,"marginM":m,"marginOfLegLength":m.map(|v|v/leg_length)})
         }).collect();
         json!({"status":"estimated","source":source,"criterion":if dynamic {"predictedCaptureRegion"} else {"slowSupportRegion"},

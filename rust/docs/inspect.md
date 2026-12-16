@@ -63,8 +63,9 @@ authored mass centre when supplied, otherwise from a uniform-density rest
 LOD0 volume estimate carried by the pelvis. This proxy does not integrate
 segment masses in each posed frame. On a coordinated walk with a dynamic
 stability criterion, the margin uses the measured centre's capture point
-and observed footfalls within the capture horizon. A horizon extending
-past the sampled clip end has no reported margin. Point and line supports
+and observed footfalls within the capture horizon. For a closed straight walk, upcoming
+landings can wrap once into the next cycle with the measured travel
+offset. A partial horizon on a non-repeating clip has no reported margin. Point and line supports
 have zero area, so their margins are zero on the point or line and
 negative away from it.
 

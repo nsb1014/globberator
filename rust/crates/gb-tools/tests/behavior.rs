@@ -402,6 +402,21 @@ fn compare_contact_screens_on_exported_controls() {
             },
         )
         .unwrap();
+        if brisk {
+            let observed = measure(&build.glb, &recipe);
+            let support = &observed["ground"]["support"];
+            assert_eq!(support["criterion"], "predictedCaptureRegion");
+            let samples = support["samples"].as_array().unwrap();
+            assert!(samples
+                .iter()
+                .all(|s| s["horizonComplete"] == true && s["marginM"].is_number()));
+            assert!(samples.iter().any(|s| s["upcomingFootfalls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["cycle"] == 1)));
+            assert!(support["worstMargin"]["ofLegLength"].as_f64().unwrap() > 0.);
+        }
         calibrate(case, &recipe, &build);
     }
     if let Some(path) = std::env::var_os("GB_CONTACT_LEDGER") {

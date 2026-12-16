@@ -26,6 +26,8 @@ def run_engine(argv, **options):
 def handoff(args, argv):
     if not args.recipe.is_file():
         raise glb_import.Failure(f"Missing Rust recipe: {args.recipe}")
+    if args.controls and (args.out / "controls.blend").exists():
+        raise glb_import.Failure("Controls copy already exists. Choose a new handoff folder.")
     if args.out.exists():
         raise glb_import.Failure(f"{args.out} already exists. Choose a new handoff directory.")
     if args.fps <= 0:
@@ -64,6 +66,9 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="pf rust", description=__doc__,
                                      epilog="Other commands go to the local binary. Use pf rust help for its command list.")
     sub = parser.add_subparsers()
+    bake = sub.add_parser("bake-controls", help="bake edited FK keys into a new deform-only .blend")
+    bake.add_argument("scene", type=Path)
+    bake.add_argument("--out", required=True, type=Path)
     edit = sub.add_parser("handoff", help="build dense clay and verify a Blender round trip")
     edit.add_argument("recipe", type=Path)
     edit.add_argument("--out", required=True, type=Path)
@@ -74,6 +79,16 @@ def main(argv):
         parser.print_help()
         return 0
     try:
+        if argv[0] == "bake-controls":
+            args = parser.parse_args(argv)
+            if not args.scene.is_file() or args.out.exists():
+                raise ValueError("Use an existing controls scene and a new output path")
+            if importlib.util.find_spec("bpy") is None:
+                return subprocess.run(["blender", "-b", "--python-exit-code", "1", "-P", ROOT / "pf.py",
+                                       "--", "rust", *argv]).returncode
+            from . import handoff_controls
+            print(json.dumps(handoff_controls.bake(args.scene, args.out), indent=2))
+            return 0
         if argv[0] == "handoff":
             args = parser.parse_args(argv)
             return handoff(args, argv[1:])

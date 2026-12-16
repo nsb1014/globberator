@@ -147,8 +147,12 @@ the source. See the [handoff guide](docs/local-handoff.md) and
 2. Sculpt surface detail or clean up the baked clips. Keep one strip per clip
    track, with the action named after the track, and no drivers on the
    armature.
-3. Export with `pf ship EDITED.blend --exact --out EXPORT`.
-4. Compare with `pf glb compare DIR/edit/source/creature.glb EXPORT/EDITED.glb`.
+3. For additive controls use `pf rust handoff RECIPE --out DIR --controls`.
+   Edit the clip actions in `DIR/controls.blend`. Save the edits in a copy.
+   Run `pf rust bake-controls EDITED.blend --out BAKED.blend` and ship
+   `BAKED.blend`. For direct edits on the original deform bones, ship the
+   edited scene directly. Use `pf ship SCENE.blend --exact --out EXPORT`.
+4. Compare with `pf glb compare DIR/edit/source/creature.glb EXPORT/SCENE.glb`.
    Expect differences only in the edited surfaces or clips. Inspect each
    reported difference against the intended change.
 

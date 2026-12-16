@@ -77,7 +77,7 @@ actions before saving the editable copy.
 Keep Blender-specific edits in this copy. Re-export and check the edited
 motion separately. The Rust game GLB retains the original baked animation.
 
-Dense exports, native generators and recipes with `rig.exportMetadata`
+Dense exports and game recipes with `rig.exportMetadata`
 enabled carry version 1 rig metadata as JSON text in scene
 `extras.globberator.rigJson`. Coordinates are in metres with +Y up and +Z
 forward. Chain IDs map to ordered bone names, joint positions, pole points,
@@ -85,3 +85,23 @@ parents, axes and limits where available. Contact timing lives in the
 sibling clips map. Text preserves precision and nested arrays across Blender
 custom properties. Unsupported or inconsistent metadata stops control
 creation. Plain import remains available.
+
+### Export an FK edit
+
+Key the FK rotations in the imported clip action. Keep the original strip
+timing and quaternion channels. Exit NLA tweak mode before saving. Exact
+export refuses keyed FK handles because it mutes constraints. Bake a new
+copy first.
+
+```sh
+python3 pf.py rust bake-controls edited.blend --out baked.blend
+python3 pf.py ship baked.blend --exact --out export
+python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
+```
+
+The baker samples the edited deform rotations on the original keys and
+integer frames, then removes the handles and their constraints from the
+new file. Keep the control scene for subsequent edits. Only the baked
+copy and the GLB shipped from it include the transferred changes. Check
+the comparison for the expected clip differences. The two-clip regression
+in `tests/fk_handoff.py` changes one forepaw in walk while preserving idle.

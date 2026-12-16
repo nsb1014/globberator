@@ -146,3 +146,94 @@ def create(source, baseline, output):
             scene.frame_set(frame)
     bpy.ops.wm.save_as_mainfile(filepath=str(output))
     return {"blend": str(output), "fkBones": len(pairs), "samples": len(before), "maxDifference": error, "rebakes": rebakes}
+
+
+def bake(source, output):
+    """Bake keyed FK rotations into deform channels in a new copy."""
+    import bpy
+    from . import baker, toolkit
+
+    output = Path(output).resolve()
+    if output.exists():
+        raise ValueError(f"Choose a new blend path, {output} already exists")
+    if output.suffix.lower() != ".blend":
+        raise ValueError("The bake destination must end in .blend")
+    bpy.ops.wm.open_mainfile(filepath=str(Path(source).resolve()))
+    scene = bpy.context.scene
+    arm, = (obj for obj in scene.objects if obj.type == "ARMATURE")
+    ad = arm.animation_data
+    if not ad or ad.action or not ad.nla_tracks:
+        raise ValueError("Store the edited keys in the imported clip tracks and exit tweak mode first")
+    tracks = list(ad.nla_tracks)
+    toolkit._check_exact_clips(arm, tracks)
+    controls = {}
+    for bone in arm.pose.bones:
+        for link in bone.constraints:
+            if (link.type == "COPY_ROTATION" and link.target == arm and link.subtarget.startswith("FK_")
+                    and not arm.data.bones[link.subtarget].use_deform):
+                controls[link.subtarget] = (bone, link)
+    if not controls:
+        raise ValueError("Expected an FK handoff copy")
+    original = [(t, t.mute, t.is_solo) for t in tracks]
+    edited = {}
+    for track in tracks:
+        track.is_solo, track.mute = False, True
+    for track in tracks:
+        action = track.strips[0].action
+        curves = baker.action_curves(action, arm)
+        keyed = {key for key in controls if any(c.data_path.startswith(
+            arm.pose.bones[key].path_from_id() + ".") for c in curves)}
+        if not keyed:
+            continue
+        targets = [controls[k][0] for k in sorted(keyed)]
+        fk_paths = tuple(arm.pose.bones[k].path_from_id() + "." for k in keyed)
+        paths = {bone.path_from_id("rotation_quaternion") for bone in targets}
+        if any(bone.rotation_mode != "QUATERNION" for bone in targets):
+            raise ValueError(f"{track.name} needs quaternion deform channels")
+        start, end = action.frame_range
+        times = {float(p.co[0]) for c in curves for p in c.keyframe_points}
+        times.update(range(math.ceil(start), math.floor(end) + 1))
+        for bone in arm.pose.bones:
+            bone.matrix_basis.identity()
+        ad.action = action
+        samples = []
+        for t in sorted(times):
+            scene.frame_set(math.floor(t), subframe=t % 1)
+            values = []
+            for bone in targets:
+                q = arm.convert_space(pose_bone=bone, matrix=bone.matrix,
+                                      from_space="POSE", to_space="LOCAL").to_quaternion()
+                if samples:
+                    q.make_compatible(samples[-1][1][len(values)])
+                values.append(q)
+            samples.append((t, values))
+        for curve in list(curves):
+            if curve.data_path.startswith(fk_paths) or curve.data_path in paths:
+                curves.remove(curve)
+        for t, values in samples:
+            for bone, q in zip(targets, values):
+                bone.rotation_quaternion = q
+                bone.keyframe_insert(data_path="rotation_quaternion", frame=t, group=bone.name)
+        for curve in baker.action_curves(action, arm):
+            if curve.data_path in paths:
+                for point in curve.keyframe_points:
+                    point.interpolation = "LINEAR"
+        ad.action = None
+        edited[track.name] = [b.name for b in targets]
+    if not edited:
+        raise ValueError("No keyed FK controls in clip actions")
+    for bone, link in controls.values():
+        bone.constraints.remove(link)
+    bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    for key in controls:
+        arm.data.edit_bones.remove(arm.data.edit_bones[key])
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for bone in arm.pose.bones:
+        bone.matrix_basis.identity()
+    for track, mute, solo in original:
+        track.mute, track.is_solo = mute, solo
+    scene.frame_set(scene.frame_start)
+    bpy.ops.wm.save_as_mainfile(filepath=str(output))
+    return {"blend": str(output), "edited": edited}

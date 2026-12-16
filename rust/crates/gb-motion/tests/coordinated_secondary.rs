@@ -58,9 +58,9 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
 
     // Measure the procedural tail with springs disabled, in the baked local
     // channel so body rotation and follow-through do not hide the stride.
-    let tail_root = tail.bones[0];
+    let tail_joint = tail.bones[tail.bones.len() / 2];
     let rotations = base.tracks.iter().find_map(|track| match &track.channel {
-        Channel::Rotation(keys) if track.bone == tail_root => Some(keys),
+        Channel::Rotation(keys) if track.bone == tail_joint => Some(keys),
         _ => None,
     }).unwrap();
     let last = rotations.len() - 1;

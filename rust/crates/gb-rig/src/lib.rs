@@ -8,6 +8,7 @@
 mod surface;
 mod diffusion;
 pub mod layout;
+pub mod core_body;
 pub mod skin;
 pub mod paint;
 pub mod asset;

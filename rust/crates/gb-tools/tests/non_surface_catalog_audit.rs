@@ -208,8 +208,7 @@ fn non_surface_catalog_native_audit() {
             assert_eq!(card["attach"]["reference_radius"], data["mount"]["radius"], "{id}");
             data["mount"]["kinds"].as_array().unwrap().iter().map(|k| tip_sample(id, k.as_str().unwrap(), json!({}))).collect()
         } else {
-            // The locked data is a sculpt and can be evaluated; its advertised recipe
-            // slot is not a library constructor. Exercise that slot to check the limit.
+            // Verify each advertised constructor in its actual slot.
             let mut r = fixture("foot_hoof", "foot", json!({}));
             if kind == "core" { r.0["body"]["part"] = json!(id); }
             else { r.0["limbs"][0]["generator"] = json!(id); }
@@ -228,6 +227,10 @@ fn non_surface_catalog_native_audit() {
                 let layout = gb_rig::layout(&r).unwrap();
                 assert_eq!(layout.limbs.len(), 2);
                 assert!(layout.limbs.iter().all(|(_,l)| l.joints.len() > 1));
+                vec![json!({"native":id})]
+            } else if gb_parts::BODY_IDS.contains(&id) {
+                let core=Recipe::from_value(json!({"format":"globberator3js.recipe","body":{"part":id}})).unwrap();
+                assert!(!gb_rig::layout(&core).unwrap().sockets.is_empty());
                 vec![json!({"native":id})]
             } else {
             let e = gb_rig::layout(&r).err().expect("advertised slot now supported; extend audit");

@@ -8,7 +8,7 @@ use gb_rig::layout;
 use serde_json::{json, Map, Value};
 
 // Status means "usable in the card's advertised recipe slot", not merely
-// "has evaluable geometry". The 19 core/limb sculpts aren't body/chain constructors.
+// "has evaluable geometry".
 pub(crate) fn catalog_generator(spec: &Value) -> &'static str {
     let id = j::s(spec, "id").unwrap_or("");
     match j::s(&spec["attach"], "kind") {
@@ -226,7 +226,9 @@ fn r4(v: f64) -> f64 { round_dp(v, 4) }
 
 pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
     let lay = layout(recipe)?;
-    let spine = &lay.spine;
+    let Some(spine) = &lay.spine else {
+        return Ok(json!({"name":recipe.name(),"body":recipe.get("body"),"sockets":lay.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),"items":[recipe.limbs(),recipe.parts()]}))
+    };
     let u_for = |bind: &Value| -> Result<f64> {
         let a = spine.arc_of(bind[0].as_str().unwrap_or(""))?;
         let b = spine.arc_of(bind[1].as_str().unwrap_or(""))?;
@@ -465,7 +467,7 @@ pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, V
 
 pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     let lay = layout(recipe)?;
-    let spine: &Spine = &lay.spine;
+    let spine: &Spine = lay.spine.as_ref().ok_or_else(||anyhow!("surface query requires axial spine"))?;
     let g = |bind: &Value| -> f64 { let f = spine.frame_at(bind).unwrap(); dot(sub(p, f.center), f.tangent) };
     let st = &spine.stations;
     let mut bind: Option<Value> = None;

@@ -80,7 +80,8 @@ pub struct LimbEntry {
 pub struct PartEntry { pub uid: String, pub part: String, pub origin: V3, pub bone: String, pub size: f64, pub pitch: f64, pub anim: Option<Value> }
 
 pub struct Layout {
-    pub spine: Arc<Spine>,
+    pub spine: Option<Arc<Spine>>,
+    pub sockets: Vec<crate::core_body::Socket>,
     pub trunk: Trunk,
     pub bones: Vec<BoneSpec>,
     pub primitives: Vec<Prim>,
@@ -108,10 +109,13 @@ fn sides(item: &Value) -> Vec<(f64, &'static str)> {
 
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
     recipe.validate()?;
-    let spine = Arc::new(recipe.spine()?);
-    let trunk = spine_rig(&spine, recipe.get("rig"))?;
+    let body = recipe.get("body");
+    let cell = json::f(recipe.get("clay"), "voxel", 0.008) * 0.75;
+    let spine = if recipe.get("spine").is_null() { None } else { Some(Arc::new(recipe.spine()?)) };
+    let (trunk, mut primitives, sockets) = if let Some(sp) = &spine {
+        (spine_rig(sp, recipe.get("rig"))?, vec![], vec![])
+    } else { crate::core_body::build(body,cell)? };
     let mut bones = trunk.bones.clone();
-    let mut primitives: Vec<Prim> = vec![];
     let mut surfaces = crate::surface::Surfaces::default();
     let mut meshes = vec![];
     let mut contacts = vec![];
@@ -119,8 +123,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let mut part_entries: Vec<PartEntry> = vec![];
     let mut fits: Vec<Value> = vec![];
 
-    let body = recipe.get("body");
-    if !body.is_null() {
+    if let Some(spine) = spine.as_ref().filter(|_| !body.is_null()) {
         let id = json::s(body, "part").unwrap_or("");
         let params = json::obj(body, "params");
         let p = match id {
@@ -133,7 +136,6 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         primitives.push(p);
     }
 
-    let cell = json::f(recipe.get("clay"), "voxel", 0.008) * 0.75;
     for limb in recipe.limbs() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
         if !parts::LIMB_IDS.contains(&gen) { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
@@ -141,14 +143,19 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         let limb = &resolved;
         let uid = json::s(limb, "uid").unwrap();
         for (side, suffix) in sides(limb) {
-            let point = spine.mount_point(limb.get("mount").unwrap_or(&Value::Null), side)?.point;
+            let (point,owner) = if let Some(sp) = &spine {
+                (sp.mount_point(&limb["mount"],side)?.point,None)
+            } else {
+                let s=crate::core_body::socket(&sockets,&limb["mount"],side)?;
+                (s.point,Some(s.owner.clone()))
+            };
             // Construction offsets move the chain and everything mounted on it.
             let point = if let Some(v) = limb.get("rootOffset") {
                 let [x, y, z]: V3 = serde_json::from_value(v.clone())
                     .map_err(|_| anyhow!("{uid}.rootOffset must be [x,y,z] in recipe units"))?;
                 add(point, [side * x, y, z])
             } else { point };
-            let spine_bone = trunk.bone_at(spine.project(point)).to_string();
+            let spine_bone = owner.unwrap_or_else(||trunk.bone_at(spine.as_ref().unwrap().project(point)).to_string());
             let mut lo = parts::limb::chain(limb, side, suffix, point, &spine_bone);
             if gen != "chain" { parts::native::sculpt(limb, &mut lo, side, suffix, cell)?; }
             // The limb hangs from its girdle when it has one.
@@ -329,7 +336,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let auto_mount = part.get("mount").is_none() && on.is_none() && on_limb.is_none() && attach["kind"] == "surface";
             let mount = if auto_mount {
                 if attach["host"] == "limb" { bail!("part {uid}: {id} needs onLimb (or an explicit alternative mount)"); }
-                serde_json::json!({"bind": spine.bind_for_u(json::f(nominal, "u", 0.5)),
+                serde_json::json!({"bind": spine.as_ref().ok_or_else(||anyhow!("core needs mount.socket"))?.bind_for_u(json::f(nominal, "u", 0.5)),
                     "theta": json::f(nominal, "theta", 0.0), "depth": 1.0})
             } else { part.get("mount").cloned().unwrap_or(Value::Null) };
             let theta = json::f(&mount, "theta", 0.0).to_radians();
@@ -377,7 +384,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     let th = json::f(part, "theta", json::f(nominal, "theta", 0.0)).to_radians();
                     let n = norm(add(scale(e0, th.cos()), scale(e90, th.sin())));
                     (lerp3(pa, pb, at - k as f64), n, d, entry.bones[k].clone())
+                } else if spine.is_none() {
+                    let s=crate::core_body::socket(&sockets,&mount,side)?;
+                    let base=crate::core_body::socket(&sockets,&mount,1.)?;
+                    (base.point,base.normal,[0.,1.,0.],s.owner.clone())
                 } else {
+                    let spine=spine.as_ref().unwrap();
                     let mp = spine.mount_point(&mount, 1.0)?;
                     let f = &mp.frame;
                     let n = norm(add(scale(f.lateral, theta.cos() / f.w.max(1e-9)), scale(f.up, theta.sin() / f.h.max(1e-9))));
@@ -451,6 +463,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 }
                 (h.origin, h.bone.clone(), Some(h))
             } else {
+                let spine=spine.as_ref().ok_or_else(||anyhow!("part {uid} requires axial spine"))?;
                 let mut o = spine.mount_point(part.get("mount").unwrap_or(&Value::Null), side)?.point;
                 if let Some(off) = json::v3k(part, "offset") { o = add(o, [off[0] * side, off[1], off[2]]); }
                 let b = json::s(part, "bone").map(str::to_string).unwrap_or_else(|| trunk.bone_at(spine.project(o)).to_string());
@@ -491,7 +504,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     }
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
     let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous).into_iter().unzip();
-    Ok(Layout { spine, trunk, bones, primitives, meshes, contacts, limbs, parts: part_entries, fits, joins, join_bones, continuous, shells, independent })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, parts: part_entries, fits, joins, join_bones, continuous, shells, independent })
 }
 
 /// Group the clay by appendage and say where each joins the body.

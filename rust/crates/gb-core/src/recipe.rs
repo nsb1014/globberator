@@ -36,7 +36,7 @@ impl Recipe {
     pub fn validate(&self) -> Result<()> {
         if json::s(&self.0, "format") != Some(FORMAT) { bail!("expected a {FORMAT} recipe"); }
         let spine = json::arr(&self.0, "spine");
-        if spine.len() < 2 { bail!("recipe needs at least two spine stations"); }
+        if spine.len() < 2 && !(self.get("spine").is_null() && self.get("body")["part"].is_string()) { bail!("recipe needs at least two spine stations"); }
         let mut ids = HashSet::new();
         for s in spine {
             let id = json::s(s, "id").unwrap_or("");
@@ -51,6 +51,7 @@ impl Recipe {
     }
 
     pub fn spine(&self) -> Result<Spine> {
+        if self.get("spine").is_null() { bail!("operation requires axial spine"); }
         let st = json::arr(&self.0, "spine").iter().map(|s| Station {
             id: json::s(s, "id").unwrap_or("").to_string(),
             y: json::f(s, "y", 0.0), z: json::f(s, "z", 0.0),

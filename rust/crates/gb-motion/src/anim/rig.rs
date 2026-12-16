@@ -178,7 +178,7 @@ impl AnimRig {
         let lay = &asset.layout;
         let spine_names = &lay.trunk.names;
         let spine: Vec<usize> = spine_names.iter().map(|n| bi(n)).collect::<Result<_>>()?;
-        let sp = &lay.spine;
+        let sp = lay.spine.as_ref().ok_or_else(||anyhow!("axial animator requires spine"))?;
         let ground = asset.ground;
         let station_of = |name: &str| -> usize {
             let st = j::arr(recipe.get("rig"), "spine").iter().find(|s| j::s(s, "name") == Some(name)).and_then(|s| j::s(s, "station")).unwrap_or("");

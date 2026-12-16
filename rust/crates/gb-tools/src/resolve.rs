@@ -72,10 +72,14 @@ fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
             "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts}),
         );
     }
-    let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
-    let animator = gb_motion::anim::Animator::new(rig);
+    let actions = if asset.layout.spine.is_none() {
+        gb_motion::core_body::actions(recipe)
+    } else {
+        let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
+        gb_motion::anim::Animator::new(rig).clips
+    };
     Ok(
-        json!({"schema":1,"revision":revision(recipe)?,"bones":nodes,"limbs":limbs,"actions":animator.clips,
+        json!({"schema":1,"revision":revision(recipe)?,"bones":nodes,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
         "fits":asset.layout.fits,"contacts":asset.contacts}),
     )
 }

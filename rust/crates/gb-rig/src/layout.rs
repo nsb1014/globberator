@@ -193,6 +193,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let parent_bone = lo.girdle.clone().unwrap_or_else(|| spine_bone.clone());
             let limb_bones: Vec<String> = lo.out.bones.iter().map(|b| b.name.clone()).filter(|n| Some(n) != lo.girdle.as_ref()).take(lo.joints.len()).collect();
             bones.extend(lo.out.bones.iter().cloned());
+            meshes.append(&mut lo.out.meshes);
             let limb_prims_start = primitives.len();
             surfaces.begin(limb, suffix, limb_prims_start)?;
             // `shapes`: the limb's clay authored along its chain (a flipper blade, a
@@ -304,7 +305,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                         if !logs.is_empty() { tip_scale = sc * (logs.iter().sum::<f64>() / logs.len() as f64).exp(); size_from = "fit"; }
                     }
                     let pl = parts::library::Placement { uid: &format!("{uid}_tip"), suffix, side, origin, basis, host_bone: &lo.terminal, cell, seated: Some(radius) };
-                    let t = parts::library::place(id, &pl, &params, json::v3k(tip, "rot"), tip_scale)?;
+                    let t = parts::library::place_with_detail(id, &pl, &params, json::v3k(tip, "rot"), tip_scale,gen!="chain")?;
                     if contacts_mode != TipContacts::TerminalMesh && (kind != "foot" || !role.contains("leg")) {
                         bail!("limb {uid}: tip.contactMode {} requires a leg with a foot socket ({id})", tip["contactMode"]);
                     }
@@ -331,6 +332,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                             "shape": parts::library::shape_checks(id, &m), "notes": notes}));
                         if contacts_mode != TipContacts::TerminalMesh { fits.last_mut().unwrap()["contactMode"] = tip["contactMode"].clone(); }
                     }
+                    meshes.extend(t.meshes);
                     bones.extend(t.bones);
                     primitives.extend(t.primitives);
                     limbs.push((format!("{uid}{suffix}"), entry));

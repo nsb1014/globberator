@@ -233,7 +233,11 @@ pub fn resolve(l: &Value) -> Result<Value> {
             "socket.incompatible: {id} cannot seat {tip}"
         );
         if class == "foot" && tip != "paw_digitigrade" && v["tip"].get("contactMode").is_none() {
-            v["tip"]["contactMode"] = json!("tipMesh");
+            v["tip"]["contactMode"] = json!(if tip == "tarsal_hook" {
+                "anatomical"
+            } else {
+                "tipMesh"
+            });
         }
     }
     ensure!(
@@ -364,6 +368,20 @@ pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -
             .iter()
             .map(|v| add(origin, scale([v[0] * side, v[1], v[2]], size)))
             .collect();
+        // A closed feather or membrane can be thinner than a single cell.
+        // Preserve its actual triangles and skin vertices in the evaluated
+        // support field. Keep the proximal wing mass in the fused clay.
+        if (id == "wing_feathered" && p.slot != "base")
+            || (id == "bat_flight_wing" && p.slot != "forelimb")
+        {
+            lo.out.meshes.push(direct(
+                &verts,
+                &p.tris,
+                verts.iter().map(|&v| weights(v)).collect(),
+                j::fo(l, "tone"),
+            ));
+            continue;
+        }
         let Some(prim) = gb_clay::mesh_sdf::mesh_prim(&verts, &p.tris, cell) else {
             continue;
         };
@@ -397,4 +415,30 @@ pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -
         "{id} has no resolved sculpt"
     );
     Ok(())
+}
+
+/// Orient the evaluated closed mesh outward after any reflection.
+pub(crate) fn direct(
+    verts: &[V3],
+    tris: &[[u32; 3]],
+    weights: Vec<Vec<(String, f64)>>,
+    tone: Option<f64>,
+) -> crate::DirectMesh {
+    let volume: f64 = tris
+        .iter()
+        .map(|tri| {
+            let [a, b, c] = tri.map(|k| verts[k as usize]);
+            dot(a, cross(b, c))
+        })
+        .sum();
+    let indices = tris
+        .iter()
+        .flat_map(|&[a, b, c]| if volume < 0. { [a, c, b] } else { [a, b, c] })
+        .collect();
+    crate::DirectMesh {
+        positions: verts.iter().flatten().map(|&p| p as f32).collect(),
+        indices,
+        weights,
+        tone,
+    }
 }

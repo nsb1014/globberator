@@ -172,6 +172,10 @@ pub fn tip_frame(kind: &str, segment: V3) -> [V3; 3] {
 
 /// Build a library part's clay and bones at a placement.
 pub fn place(id: &str, pl: &Placement, params: &Value, rot: Option<V3>, inst_scale: f64) -> Result<PartOut> {
+    place_with_detail(id,pl,params,rot,inst_scale,false)
+}
+
+pub fn place_with_detail(id:&str,pl:&Placement,params:&Value,rot:Option<V3>,inst_scale:f64,preserve_hook:bool)->Result<PartOut>{
     let data = load(id)?;
     let ev = evaluate(&data, params)?;
     let size = json::f(params, "size", 1.0) * inst_scale;
@@ -220,6 +224,10 @@ pub fn place(id: &str, pl: &Placement, params: &Value, rot: Option<V3>, inst_sca
     let blend = json::f(params, "blend", 0.004 * size.max(0.25));
     for p in &ev.prims {
         let verts: Vec<V3> = p.verts.iter().map(|v| to_world(*v)).collect();
+        if preserve_hook && id=="tarsal_hook" {
+            out.meshes.push(crate::native::direct(&verts,&p.tris,vec![vec![(own.clone(),1.)];verts.len()],json::fo(params,"tone")));
+            continue;
+        }
         let Some(prim) = gb_clay::mesh_sdf::mesh_prim(&verts, &p.tris, pl.cell) else { continue };
         let bone = if p.piece == "self" { own.clone() } else { format!("{}_{}{}", pl.uid, p.piece, pl.suffix) };
         let bone = if out.bones.iter().any(|b| b.name == bone) { bone } else { own.clone() };

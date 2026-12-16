@@ -28,6 +28,15 @@ Each one exits non-zero on failure.
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring (unittest) |
 | `python3 tests/blender/export_contact.py -- CREATURE.glb` | Planted-foot height and drift in an exported walk. The main suite also calls it. |
 
+## GLB import
+
+```sh
+python3 tests/glb_import_cli.py   # no Blender: NumPy only
+python3 tests/glb_animation.py    # add Blender (blender -b --python-exit-code 1 -P ...) for the exact-export check
+```
+
+`glb_import_cli.py` checks that `pf glb import` refuses bad inputs before it needs Blender, and that `verify` catches changed files. `glb_animation.py` checks that a lost leaf-joint rotation fails comparison and that exact export refuses retimed strips.
+
 ## Model adapter protocol
 
 ```sh
@@ -72,3 +81,12 @@ blender -b --python-exit-code 1 -P tests/blender/output_surface.py -- creature.g
 ## External workspace
 
 Run `blender -b -t 2 --factory-startup --python-exit-code 1 -P tests/blender/workspace_safety.py` for filesystem and state checks. Run `python3 tests/blender/workspace_cli.py` with Blender on PATH for the external two-stage handoff. It renders review views, moves the workspace and samples playback of both saved GLBs after reimport.
+
+## Optional local Rust handoff
+
+Run `python3 -m unittest tests.test_local_engine` to check snapshot drift
+and failure handling without compiling the engine.
+
+With Rust and Cargo installed, run `python3 tests/local_handoff.py` with Blender on PATH. This builds a
+game GLB, checks its rig against the editable moth, verifies the untouched
+round trip, and checks overwrite protection from outside the checkout.

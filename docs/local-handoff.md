@@ -1,0 +1,68 @@
+# From a local Rust recipe to Blender
+
+The default `pf build` and editor still use the Blender builder. The optional
+[Rust workspace](../rust/README.md) ships here with its own parts, motion
+studies and recipes. The two builders use different recipe formats. Exchange
+the resulting meshes and baked animations through GLB.
+
+## Set up the local engine
+
+Run from the repository root with Rust and Cargo installed. Each
+`pf rust` invocation uses `cargo run --locked --release` with the included
+manifest. Cargo checks for changes and builds as needed. Download and build progress
+goes to stderr so engine JSON on stdout stays readable. A failed
+build stops the command. The default Blender commands do not need Cargo.
+
+```sh
+python3 tools/check_rust_snapshot.py
+python3 pf.py rust help
+```
+
+The snapshot check verifies the working copies of all listed files and
+flags additions staged or committed in Git. To include local scratch files,
+run `python3 tools/check_rust_snapshot.py --strict`. Without a Git checkout
+the check automatically uses strict mode. Generated directories stay excluded.
+
+For the optional Khronos validator, install Node and run
+`npm ci --prefix rust/tools`. The build, check and handoff JSON summaries
+identify the validator under `validation.validator`. Without Node or the
+package, the engine reports structural checks only. The handoff also
+compares the Blender round trip independently.
+
+## Edit a creature
+
+Use Blender 4.2+ on PATH with the usual Globberator dependencies, or run
+the command with a Python installation containing bpy. The import opens a
+fresh scene. Run this in a separate process with a new output directory.
+
+```sh
+python3 pf.py rust handoff rust/examples/moth/recipe.json --out out/moth
+python3 pf.py glb verify out/moth/edit
+blender out/moth/edit/creature.blend
+```
+
+The handoff copies the recipe, builds a dense skinned GLB in `dense/`, and
+imports it into Blender. The dense folder also holds the asset sidecar and
+build report. A successful command saves the editable rig, re-exports the
+untouched scene and checks it against the source. Review `edit/import.json`
+for the measurements. A failure leaves the files for diagnosis. Use a
+fresh output folder to retry. Verify the baseline before making edits and
+save your work as a separate file.
+
+See [GLB import and comparison](glb-import.md) for the properties checked,
+tolerances, and exact export requirements. The editable scene has baked
+tracks. Blender edits stay in the scene and do not rewrite the Rust recipe.
+
+## Game export
+
+```sh
+python3 pf.py rust build rust/examples/moth/recipe.json --name moth --out out/game
+python3 pf.py rust handoff rust/examples/moth/recipe.json --check-rig out/game/moth.glb --out out/rig-check
+```
+
+Game exports can contain multiple skinned detail levels and baked maps.
+The optional rig check compares skeleton and motion against that file before
+importing the single dense mesh. It does not regenerate detail levels from
+Blender edits. Use `pf rust check` separately for the engine's delivery
+gates and inspect the JSON `pass` field. Passing the round trip alone says
+nothing about how lifelike the movement looks.

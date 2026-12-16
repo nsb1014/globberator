@@ -14,6 +14,7 @@ Every function works on ordinary Blender objects, so you can mix it with any
 bpy code of your own. ``pf look``, ``pf ship`` and ``pf audit`` run the same
 code on a saved .blend or .glb from the shell.
 """
+from contextlib import contextmanager, nullcontext
 import math
 import os
 from pathlib import Path
@@ -605,7 +606,7 @@ def look(out_dir, *, views=DEFAULT_VIEWS, clip_name=None, seconds=0.0, reference
 
 # ---------------------------------------------------------------- ship
 
-def ship(out_dir, name="creature", *, formats=("glb", "blend")):
+def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     """Export the scene's armature and the meshes it deforms.
 
     Every stored clip (NLA track) exports as a named glTF animation; non-deform
@@ -614,6 +615,13 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
     because the clips already hold the solved pose. Warnings flag meshes not bound to the armature,
     clips that key non-deforming bones (that motion is lost in the GLB),
     and actions that are not on an NLA track.
+
+    exact=True writes each clip's keys at their own times instead of resampling
+    on whole frames, and writes custom properties as glTF extras (an action's
+    become its clip's extras). Use it for scenes imported from a GLB (for example
+    with `pf glb import`), whose clips may be keyed between frames. Each clip track must hold
+    one unretimed strip whose action has the track's name. Drivers are refused
+    because unsampled export does not evaluate them.
     """
     formats = tuple(f.strip().lower() for f in formats)
     if not formats or any(f not in ("glb", "blend") for f in formats) or len(set(formats)) != len(formats):
@@ -646,6 +654,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
             warnings.append("track %s has no action and is left out of the GLB" % t.name)
     clips = [t.name for t in tracks]
     track_actions = {s.action for t in tracks for s in t.strips}
+    if exact:
+        _check_exact_clips(arm, tracks)
     from . import baker
     ancestors = {p.name for b in arm.data.bones if b.use_deform for p in b.parent_recursive}
     nondeform = {b.name for b in arm.data.bones if not b.use_deform and b.name not in ancestors}
@@ -694,13 +704,17 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
         for fmt in formats:
             path = str(output_paths[fmt])
             if fmt == "glb":
-                # A clip authored on frames 1..N+1 must start at zero in the GLB,
-                # without an extra frame of leading hold.
-                status = bpy.ops.export_scene.gltf(
-                    filepath=path, export_format="GLB", use_selection=True, export_yup=True,
-                    export_apply=False, export_skins=True, export_def_bones=True,
-                    export_animations=bool(tracks), export_animation_mode="NLA_TRACKS",
-                    export_anim_slide_to_zero=True, export_materials="EXPORT", export_extras=False)
+                # Preserve absolute event times in exact exports. Only the
+                # sampled builder route removes the leading frame of hold.
+                settings = _exact_export(sc, track_actions) if exact else nullcontext({})
+                with settings as filter_options:
+                    status = bpy.ops.export_scene.gltf(
+                        filepath=path, export_format="GLB", use_selection=True, export_yup=True,
+                        export_apply=False, export_skins=True, export_def_bones=True,
+                        export_animations=bool(tracks),
+                        export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
+                        export_force_sampling=not exact, export_anim_slide_to_zero=not exact,
+                        export_materials="EXPORT", export_extras=exact, **filter_options)
             else:
                 # The glTF exporter evaluates animation and can leave its last
                 # sampled pose behind. Explicitly reset before saving the copy.
@@ -727,6 +741,92 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend")):
         layer.objects.active = original_active
         layer.update()
     return {"paths": paths, "clips": clips, "warnings": warnings}
+
+
+def _check_exact_clips(arm, tracks):
+    problems = []
+    seen = {}
+    for t in tracks:
+        strips = [s for s in t.strips if s.action]
+        if len(strips) != 1:
+            problems.append("track %s holds %d strips with actions; exact export needs one" % (t.name, len(strips)))
+            continue
+        strip = strips[0]
+        action = strip.action
+        start, end = action.frame_range
+        if (not math.isclose(strip.scale, 1.0, abs_tol=1e-6)
+                or not math.isclose(strip.repeat, 1.0, abs_tol=1e-6)
+                or strip.use_reverse or strip.use_animated_time
+                or not math.isclose(strip.action_frame_start, start, abs_tol=1e-4)
+                or not math.isclose(strip.action_frame_end, end, abs_tol=1e-4)):
+            problems.append("track %s has a retimed or trimmed strip; exact export uses action keys, "
+                            "so bake the strip timing to a new action first" % t.name)
+        if action.name != t.name:
+            problems.append("track %s plays action %s; exact export names clips by action, so rename one to match"
+                            % (t.name, action.name))
+        if action in seen:
+            problems.append("tracks %s and %s share action %s" % (seen[action], t.name, action.name))
+        seen[action] = t.name
+    drivers = arm.animation_data.drivers if arm.animation_data else []
+    if len(drivers):
+        problems.append("the armature has %d drivers; exact export writes keys only, so bake the driven motion first"
+                        % len(drivers))
+    if problems:
+        raise ValueError("; ".join(problems))
+
+
+@contextmanager
+def _exact_export(scene, track_actions):
+    # The glTF exporter reads its action filter from the scene. Some versions
+    # also serialize the filter itself, including names of discarded actions.
+    try:
+        from io_scene_gltf2.blender.com.extras import BLACK_LIST
+    except ImportError:
+        # Blender 4.2 uses the original module name.
+        from io_scene_gltf2.blender.com.gltf2_blender_extras import BLACK_LIST
+    previous = _filter_actions(track_actions)
+    hidden = []
+    # Legacy imports put absolute source paths in this scene property.
+    record = scene.get("globberator_import")
+    try:
+        if record is not None:
+            del scene["globberator_import"]
+        if isinstance(BLACK_LIST, list):
+            hidden = [k for k in ("gltf_action_filter", "gltf_action_filter_active") if k not in BLACK_LIST]
+            BLACK_LIST.extend(hidden)
+        yield {"export_action_filter": True}
+    finally:
+        for key in hidden:
+            BLACK_LIST.remove(key)
+        if record is not None:
+            scene["globberator_import"] = record
+        _restore_action_filter(previous)
+
+
+def _filter_actions(track_actions):
+    """Blender excludes entries with keep=False. Refresh RNA after factory resets."""
+    from io_scene_gltf2 import GLTF2_filter_action
+    bpy.types.Scene.gltf_action_filter = bpy.props.CollectionProperty(type=GLTF2_filter_action)
+    bpy.types.Scene.gltf_action_filter_active = bpy.props.IntProperty()
+    items = bpy.data.scenes[0].gltf_action_filter
+    before = [(item.action, item.keep) for item in items]
+    listed = {item.action: item for item in items}
+    for action in bpy.data.actions:
+        item = listed.get(action)
+        if item is None:
+            item = items.add()
+            item.action = action
+        item.keep = action in track_actions
+    return before
+
+
+def _restore_action_filter(before):
+    items = bpy.data.scenes[0].gltf_action_filter
+    items.clear()
+    for action, keep in before:
+        if action is not None:
+            item = items.add()
+            item.action, item.keep = action, keep
 
 
 # ---------------------------------------------------------------- helpers

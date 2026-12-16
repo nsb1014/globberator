@@ -6,6 +6,8 @@ Globberator builds rigged, animated creatures in Blender from a reference and a 
 
 Build and reimport a complete [Beagle, moth or ray from source](examples/README.md). Each guide includes the expected clips and checks for the exported GLB.
 
+**Optional local Rust engine.** [Build and hand off a Rust recipe to Blender](docs/local-handoff.md) using the included engine and libraries. [Import and compare a single skinned GLB](docs/glb-import.md) from any source.
+
 ![Part library](preview/parts.png)
 
 ## Install

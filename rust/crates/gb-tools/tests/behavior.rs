@@ -325,6 +325,10 @@ fn explicit_joint_limits_are_checked_on_the_reimported_pose() {
 }
 
 fn inject_foot_fault(build: &BuildResult) -> Clip {
+    pulse_forefoot(build, [0.16, -0.10, 0.0])
+}
+
+fn pulse_forefoot(build: &BuildResult, offset: V3) -> Clip {
     let original = &build.clips[0];
     let mut seeded = original.clone();
     for name in ["socket_fore_L", "contact_fore_L_heel", "contact_fore_L_toe"] {
@@ -336,8 +340,7 @@ fn inject_foot_fault(build: &BuildResult) -> Clip {
             .iter()
             .map(|&t| {
                 let (worlds, _) = gb_motion::pose_at(&build.asset, Some(original), t as f64);
-                let local_offset =
-                    matrix_basis(worlds[parent]).map(|v| dot(norm(v), [0.16, -0.10, 0.0]));
+                let local_offset = matrix_basis(worlds[parent]).map(|v| dot(norm(v), offset));
                 let pulse = (2.0 * std::f64::consts::PI * t as f64 / original.duration).sin();
                 add(local, scale(local_offset, pulse.abs())).map(|x| x as f32)
             })
@@ -364,16 +367,65 @@ fn compare_contact_screens_on_exported_controls() {
         };
         let base = foot(&good);
         let changed = foot(&fault);
-        for key in ["peakHorizontalSlip", "peakGroundPenetration"] {
+        for (key, code, axis) in [
+            ("peakHorizontalSlip", "motion.stanceSlip", [1., 0., 0.]),
+            (
+                "peakGroundPenetration",
+                "motion.groundPenetration",
+                [0., -1., 0.],
+            ),
+        ] {
             let control = base[key]["ofLegLength"].as_f64().unwrap();
             let seeded = changed[key]["ofLegLength"].as_f64().unwrap();
             assert!(
                 control < 0.08 && seeded > 0.08,
                 "{case}/{key} {control} {seeded}"
             );
+            // Probe single-axis faults independently. A pulse can peak
+            // outside stance, so record both imposed and observed amplitude.
+            let length = base["legLengthM"].as_f64().unwrap();
+            let mut trials = vec![];
+            let mut last = control;
+            for fraction in [0.04, 0.10, 0.20] {
+                let clip = pulse_forefoot(build, scale(axis, fraction * length));
+                let report = measure(&export(build, clip), recipe);
+                let observed = foot(&report)[key].clone();
+                let value = observed["ofLegLength"].as_f64().unwrap();
+                assert!(value > last, "{case} {key} {fraction} {value} <= {last}");
+                last = value;
+                let flags: Vec<_> = report["findings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|f| {
+                        matches!(
+                            f["code"].as_str(),
+                            Some("motion.stanceSlip" | "motion.groundPenetration")
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    flags.len(),
+                    usize::from(value > 0.08),
+                    "{case} {key} {flags:?}"
+                );
+                if let Some(flag) = flags.first() {
+                    assert_eq!(flag["code"], code);
+                    assert_eq!(flag["foot"], "fore_L");
+                    assert_eq!(flag["frame"], observed["frame"]);
+                    assert_eq!(flag["class"], "physical");
+                    assert_eq!(flag["blocking"], false);
+                    assert_eq!(flag["reference"], Value::Null);
+                }
+                trials.push(json!({"amplitudeOfLegLength":fraction,"observed":observed,
+                    "flagged":!flags.is_empty()}));
+            }
+            assert_eq!(trials.first().unwrap()["flagged"], false);
+            assert_eq!(trials.last().unwrap()["flagged"], true);
             rows.push(
                 json!({"fixture":case,"metric":key,"foot":"fore_L","control":base[key],
-                "seeded":changed[key],"screenLegLengths":0.08,"blocking":false}),
+                "seeded":changed[key],"screenLegLengths":0.08,"blocking":false,
+                "isolatedPulses":trials}),
             );
         }
     };

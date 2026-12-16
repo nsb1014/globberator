@@ -24,8 +24,8 @@
     }
   },
   "arm_hydrostatic": {
-    "clip": "idle",
-    "duration": 6.0,
+    "clip": "curl",
+    "duration": 1.7999999523162842,
     "samples": 9,
     "weightedChainBonesBySide": [
       9,
@@ -264,8 +264,8 @@
     }
   },
   "seahorse_grasping_tail": {
-    "clip": "idle",
-    "duration": 6.0,
+    "clip": "curl",
+    "duration": 1.7999999523162842,
     "samples": 9,
     "weightedChainBonesBySide": [
       9,
@@ -288,8 +288,8 @@
     }
   },
   "tail_flexible": {
-    "clip": "idle",
-    "duration": 6.0,
+    "clip": "curl",
+    "duration": 1.7999999523162842,
     "samples": 9,
     "weightedChainBonesBySide": [
       6,
@@ -312,8 +312,8 @@
     }
   },
   "tail_segmented": {
-    "clip": "idle",
-    "duration": 6.0,
+    "clip": "curl",
+    "duration": 1.7999999523162842,
     "samples": 9,
     "weightedChainBonesBySide": [
       6,

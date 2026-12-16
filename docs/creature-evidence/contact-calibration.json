@@ -20,7 +20,45 @@
       "bone": "contact_fore_L_toe"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.008272146426236674,
+          "ofLegLength": 0.03914855046372659,
+          "frame": 0,
+          "phase": 0.0,
+          "time": 0.0,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.02068033976786889,
+          "ofLegLength": 0.09787125170338026,
+          "frame": 0,
+          "phase": 0.0,
+          "time": 0.0,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": true
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.04136066466592567,
+          "ofLegLength": 0.19574243303426472,
+          "frame": 0,
+          "phase": 0.0,
+          "time": 0.0,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": true
+      }
+    ]
   },
   {
     "fixture": "beagle",
@@ -43,7 +81,45 @@
       "bone": "contact_fore_L_toe"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.003375729018731448,
+          "ofLegLength": 0.01597588957353561,
+          "frame": 12,
+          "phase": 0.2608695652173913,
+          "time": 0.19908815363179083,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.016011113311036156,
+          "ofLegLength": 0.07577378894666217,
+          "frame": 12,
+          "phase": 0.2608695652173913,
+          "time": 0.19908815363179083,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.03707008570444721,
+          "ofLegLength": 0.1754369478146977,
+          "frame": 12,
+          "phase": 0.2608695652173913,
+          "time": 0.19908815363179083,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": true
+      }
+    ]
   },
   {
     "fixture": "four",
@@ -66,7 +142,45 @@
       "bone": "contact_fore_L_toe"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.009948137076166947,
+          "ofLegLength": 0.02828428417117469,
+          "frame": 48,
+          "phase": 1.0,
+          "time": 0.8027400970458984,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.024870330205169575,
+          "ofLegLength": 0.07071067493020546,
+          "frame": 48,
+          "phase": 1.0,
+          "time": 0.8027400970458984,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.0497406599350787,
+          "ofLegLength": 0.1414213485091628,
+          "frame": 48,
+          "phase": 1.0,
+          "time": 0.8027400970458984,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": true
+      }
+    ]
   },
   {
     "fixture": "four",
@@ -89,7 +203,45 @@
       "bone": "socket_fore_L"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.010049664966852792,
+          "ofLegLength": 0.028572945625019962,
+          "frame": 12,
+          "phase": 0.25,
+          "time": 0.2006850242614746,
+          "bone": "socket_fore_L"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.03115284218648208,
+          "ofLegLength": 0.08857294932668168,
+          "frame": 12,
+          "phase": 0.25,
+          "time": 0.2006850242614746,
+          "bone": "socket_fore_L"
+        },
+        "flagged": true
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.0663248017356707,
+          "ofLegLength": 0.18857294843501898,
+          "frame": 12,
+          "phase": 0.25,
+          "time": 0.2006850242614746,
+          "bone": "socket_fore_L"
+        },
+        "flagged": true
+      }
+    ]
   },
   {
     "fixture": "six",
@@ -112,7 +264,45 @@
       "bone": "contact_fore_L_toe"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.009061564960935381,
+          "ofLegLength": 0.026802474461864515,
+          "frame": 47,
+          "phase": 1.0,
+          "time": 0.7906342148780823,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.022652176782502073,
+          "ofLegLength": 0.06700105250428846,
+          "frame": 47,
+          "phase": 1.0,
+          "time": 0.7906342148780823,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.04530319937937866,
+          "ofLegLength": 0.13399869113571009,
+          "frame": 47,
+          "phase": 1.0,
+          "time": 0.7906342148780823,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": true
+      }
+    ]
   },
   {
     "fixture": "six",
@@ -135,7 +325,45 @@
       "bone": "contact_fore_L_toe"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.010780538040161373,
+          "ofLegLength": 0.031886886730077335,
+          "frame": 35,
+          "phase": 0.7446808510638298,
+          "time": 0.5887701600155932,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.031032191203009096,
+          "ofLegLength": 0.09178762341825021,
+          "frame": 35,
+          "phase": 0.7446808510638298,
+          "time": 0.5887701600155932,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": true
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.0647849464890456,
+          "ofLegLength": 0.1916221846084591,
+          "frame": 35,
+          "phase": 0.7446808510638298,
+          "time": 0.5887701600155932,
+          "bone": "contact_fore_L_toe"
+        },
+        "flagged": true
+      }
+    ]
   },
   {
     "fixture": "brisk",
@@ -158,7 +386,45 @@
       "bone": "contact_fore_L_heel"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.014091659129158536,
+          "ofLegLength": 0.04006503812732137,
+          "frame": 23,
+          "phase": 1.0,
+          "time": 0.38225719332695013,
+          "bone": "contact_fore_L_heel"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.03391409833818984,
+          "ofLegLength": 0.09642368088238304,
+          "frame": 23,
+          "phase": 1.0,
+          "time": 0.38225719332695013,
+          "bone": "contact_fore_L_heel"
+        },
+        "flagged": true
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.0670020066135115,
+          "ofLegLength": 0.19049835970150056,
+          "frame": 23,
+          "phase": 1.0,
+          "time": 0.38225719332695013,
+          "bone": "contact_fore_L_heel"
+        },
+        "flagged": true
+      }
+    ]
   },
   {
     "fixture": "brisk",
@@ -181,6 +447,44 @@
       "bone": "socket_fore_L"
     },
     "screenLegLengths": 0.08,
-    "blocking": false
+    "blocking": false,
+    "isolatedPulses": [
+      {
+        "amplitudeOfLegLength": 0.04,
+        "observed": {
+          "valueM": 0.00971612208563017,
+          "ofLegLength": 0.02762462519441649,
+          "frame": 17,
+          "phase": 0.7391304347826086,
+          "time": 0.2825379255025283,
+          "bone": "socket_fore_L"
+        },
+        "flagged": false
+      },
+      {
+        "amplitudeOfLegLength": 0.1,
+        "observed": {
+          "valueM": 0.030748555015234692,
+          "ofLegLength": 0.08742349057367388,
+          "frame": 17,
+          "phase": 0.7391304347826086,
+          "time": 0.2825379255025283,
+          "bone": "socket_fore_L"
+        },
+        "flagged": true
+      },
+      {
+        "amplitudeOfLegLength": 0.2,
+        "observed": {
+          "valueM": 0.06580261151955695,
+          "ofLegLength": 0.18708827081639703,
+          "frame": 17,
+          "phase": 0.7391304347826086,
+          "time": 0.2825379255025283,
+          "bone": "socket_fore_L"
+        },
+        "flagged": true
+      }
+    ]
   }
 ]

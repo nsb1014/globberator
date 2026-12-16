@@ -111,7 +111,7 @@ results per family rather than nineteen independent historical checkpoints.
 | Lengthen one pair and replan | Implemented for four and six legs | Whole body integration verifies timing and offsets change and samples contact through the revised walk. |
 | Reverse a hinge, delete a required marker, orphan a track after segment removal | Implemented for seeded dependencies | Rig invariants test local hinge reflection and missing contact, the resolver checks missing bones and chains, and the export test removes a required socket. |
 | Tail excess and a velocity seam with matching endpoints | Implemented for seeded cases | The exported Beagle faults locate the affected chain and frame. Equal pose endpoints alone cannot detect the velocity defect. |
-| Calibrate against good and faulty motion before adding blockers | Partial | The [four paired controls](contact-calibration.json) separate the seeded slip and penetration pulses. The other seeded faults use Beagle. Multiple species, reference-derived style ranges and a separating margin over the full population are unverified. New physical and plausibility screens stay advisory. The pre-existing foot gate remains in force. |
+| Calibrate against good and faulty motion before adding blockers | Partial | The [four paired controls](contact-calibration.json) separate the largest seeded slip and penetration pulses. The screen flagged five of eight isolated 10% pulses and all eight 20% pulses. The other seeded faults use Beagle. Multiple species, reference-derived style ranges and a separating margin over the full population are unverified. New physical and plausibility screens stay advisory. The pre-existing foot gate remains in force. |
 
 ## 8 · Delivery and optional editing
 

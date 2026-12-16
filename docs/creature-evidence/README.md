@@ -115,7 +115,10 @@ The [combined sweep](combined.jsonl) deduplicates the 251 native layout
 rows by family and exact control assignment. It built and rendered
 228 distinct dense GLBs during integration, with four reimported views
 over time per asset. Khronos reported zero errors and warnings on the
-successful builds. One jumping-leg and two plantigrade cases needed a
+successful builds. The sweep spans integration builds. I reran all 19
+defaults and all three retries with the final engine (5e7669d). Every
+record matched, including the coarse diagnostics. The other 206 exports
+were not rerun on that exact build. One jumping-leg and two plantigrade cases needed a
 voxel size of 75% of the original. Each row retains the coarser failure.
 A coarse mesh with too few tip-owned vertices cannot establish contact.
 The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.

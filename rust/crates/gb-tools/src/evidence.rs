@@ -121,7 +121,10 @@ fn tip_placement(layout: &Layout, id: &str, class: &str) -> Result<Value> {
         let (terminal, end) = (limb.bones.last().unwrap(), limb.joints.last().unwrap());
         let owner = if legacy {
             ensure!(
-                limb.contacts.len() == 3,
+                ["heel", "toe"].iter().all(|&name| limb
+                    .contacts
+                    .iter()
+                    .any(|(key, point)| key == name && point.iter().all(|x| x.is_finite()))),
                 "{id}: missing procedural paw contacts on {key}"
             );
             terminal

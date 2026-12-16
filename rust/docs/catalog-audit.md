@@ -14,9 +14,12 @@ controls. Each export row records the action, weighted moving channels,
 sampled surface displacement, and the maximum vertex discrepancy against the
 in-memory reference. The flexible arm and tails use `curl`, an action selected
 explicitly with `motion.include`. Its distributed bend uses the fitted chain
-and returns to its initial pose. Behavior and fit outside these fixtures still require
-measurement or visual review. Saved evidence applies to the engine and locked
-library that produced it. See [creature assembly](creature-assembly.md) for lookup.
+and returns to its initial pose. The separate `rust/tools/native_export_sweep.py`
+runner builds and renders boundary and topology cases from the matrix. Pass
+`--combined` to include the seeded control combinations. Behavior and fit
+outside these fixtures still require measurement or visual review. Saved
+evidence applies to the engine and locked library that produced it. See
+[creature assembly](creature-assembly.md) for lookup.
 
 ## Original baseline
 

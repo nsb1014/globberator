@@ -28,7 +28,13 @@ missing mesh sample is reported as unavailable.
 For MCP use `rig` with `{"action":"resolve","recipe":"walker.json"}`,
 then repeat with `limb`, `tip` and the returned `revision`. Pass `out` to
 save. The `catalog` and `motion` tools take actions `audit` and `plan`.
-Search accepts `socket` and `role`. Describe accepts an `evidence` path.
+Search accepts `socket` and `role`. Search and describe accept an `evidence`
+path. With a current matrix, try `search hoof --socket foot --evidence
+evidence.json --verified attachment`. Attachment checks use the requested
+socket class. Default export evidence applies only to the recorded host.
+See [topology edits](topology-edits.md) to add a pair, replace the core
+or repair stale tracks in one preview. Use [adaptive walking](motion-controls.md#preview-an-adaptive-walk)
+to compare new support schedules after each edit.
 An outdated audit yields untested evidence. A verified default placement on
 a proxy host says nothing about movement or the fit on your creature.
 

@@ -9,8 +9,6 @@ a reviewable game asset without opening Blender. This plan adapts the
 to the [Rust-first workflow](architecture.md). The existing Rust engine
 owns the build through game export. Blender editing remains optional.
 
-## Review and delivery
-
 ## Revision 2 decisions and stage exits
 
 The [review of revision 1](https://github.com/nsb1014/globberator/pull/55#pullrequestreview-6374312070)
@@ -99,7 +97,7 @@ equivalence to a clean build before caching a partial result.
 
 ## 3. Deliver all 15 native limb constructors
 
-Start with leg_digitigrade and its default paw. Verify an alternative foot
+Start with leg_digitigrade and its default procedural paw_digitigrade override. Verify an alternative foot
 using measured fit and support, then apply the same contract to every row.
 A family hint on a generic chain does not count as a constructor.
 

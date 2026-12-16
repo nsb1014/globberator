@@ -120,6 +120,7 @@ pub struct AnimRig {
     pub hub: usize,
     pub parts: Vec<PartInfo>,
     pub limbs: Vec<LimbInfo>,
+    pub whole_body: bool,
     pub leg_len: f64,
     pub body_len: f64,
     pub body_h: f64,
@@ -347,6 +348,7 @@ impl AnimRig {
         let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
         Ok(AnimRig {
             style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),
+            whole_body: motion["wholeBody"] == true,
             rest, parents, names, hub, parts, leg_len, body_len, body_w,
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),
             spine_radii, spine,

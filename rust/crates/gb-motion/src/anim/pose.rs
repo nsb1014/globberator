@@ -510,6 +510,31 @@ impl Animator {
         }
     }
 
+    /// Load transfer in travel space. Stance pressure fades at contact
+    /// changes so changing support sets cannot step the root discontinuously.
+    fn support_transfer(&self, inv: &X, moving: f64) -> V3 {
+        if !self.rig.whole_body || self.clip != "walk" || self.legs.len() < 3 {
+            return ZERO;
+        }
+        let mut order = self.legs.clone();
+        order.sort_by(|&a, &b| self.limb(a).key.cmp(&self.limb(b).key));
+        let (mut total, mut support, mut center) = (0., ZERO, ZERO);
+        for &i in &order {
+            let st = &self.st[i];
+            center = add(center, add(*st.rest_j.last().unwrap(), st.sole_local));
+            if st.swinging { continue; }
+            let weight = (PI * clamp(st.stance_t, 0., 1.)).sin().powi(2);
+            support = add(support, scale(inv.apply(st.foot), weight));
+            total += weight;
+        }
+        let delta = sub(scale(support, 1. / total.max(1e-8)), scale(center, 1. / order.len() as f64));
+        let gain = smoothstep(0., 0.6, total) * moving.min(1.);
+        let l = self.leg_len;
+        // Saturate smoothly for wide stances or very long wheelbases.
+        let shift = |d:f64, cap:f64, slope:f64| gain * cap * l * (slope * d / (cap * l)).tanh();
+        [shift(delta[0], 0.043, 0.19), 0., shift(delta[2], 0.018, 0.045)]
+    }
+
     pub fn pose(&mut self) {
         if self.action == "regrip" { self.pose_regrip(); return; }
         let n = self.rest.len();
@@ -565,6 +590,12 @@ impl Animator {
         }
         off[1] += 0.012 * self.rig.body_h * self.osc(2.0, 0.0) * idle_w;
         off[1] += -crouch + jump;
+        let transfer = self.support_transfer(&inv, moving);
+        let sway = transfer[0] / self.leg_len;
+        let surge = transfer[2] / self.leg_len;
+        off = add(off, transfer);
+        roll += 0.72 * sway;
+        pitch -= 0.65 * surge;
         // Authored body tracks (custom actions and loop overlays).
         pitch += self.track("body_pitch").to_radians();
         roll += self.track("body_roll").to_radians();
@@ -602,7 +633,7 @@ impl Animator {
         let fm = front.max(1) as f64;
         // Spine arch (a hump, degrees in total) and lateral bend (a C curve), spread over the spine.
         let per = 1.0 / (ns.max(2) - 1) as f64;
-        let (arch, bend) = (self.track("spine_arch").to_radians() * per, self.track("spine_bend").to_radians() * per);
+        let (arch, bend) = ((self.track("spine_arch").to_radians() + 0.8 * surge) * per, (self.track("spine_bend").to_radians() - 1.65 * sway) * per);
         let shape = |front: bool| -> M3 { let sg = if front { 1.0 } else { -1.0 }; rot(UPV, sg * bend).mul(&rot(RIGHTV, sg * arch)) };
         let look_weights: Vec<f64> = (hub + 1..ns).map(|i| ((i - hub) as f64 / fm).powi(3)).collect();
         let look_total = { let t: f64 = look_weights.iter().sum(); if t == 0.0 { 1.0 } else { t } };

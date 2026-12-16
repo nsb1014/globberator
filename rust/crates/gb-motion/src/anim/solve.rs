@@ -366,6 +366,11 @@ impl Animator {
         let flat = |v: V3| sub(v, scale(side, dot(v, side)));
         let (a, b) = (flat(rest_line), flat(line));
         let turn = if len2(a) > 1e-14 && len2(b) > 1e-14 { rot(side, follow * dot(cross(a, b), side).atan2(dot(a, b))) } else { I3 };
+        let turn = if self.rig.whole_body && self.clip == "walk" && self.legs.contains(&si) {
+            let st = &self.st[si];
+            let pressure = if st.swinging { 0. } else { (std::f64::consts::PI * clamp(st.stance_t,0.,1.)).sin().powi(2) };
+            rot(side, 0.054 * pressure * clamp(self.speed.abs()/self.walk_speed.max(0.01),0.,1.)).mul(&turn)
+        } else { turn };
         self.set(gb, X::new(turn.mul(&carried.b), carried.o));
     }
 

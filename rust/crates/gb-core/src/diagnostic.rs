@@ -33,7 +33,11 @@ impl Diagnostic {
 
 impl Display for Diagnostic {
     fn fmt(&self, out: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(out, "{} {}: {}. {}", self.code, self.path, self.message, self.fix)
+        write!(
+            out,
+            "{} {}: {}. {}",
+            self.code, self.path, self.message, self.fix
+        )
     }
 }
 

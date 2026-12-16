@@ -1,9 +1,10 @@
-//! Preview a tip change against the exact recipe and locked catalog.
+//! Preview topology edits against the exact recipe and locked catalog.
 use anyhow::{ensure, Context, Result};
+use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::Recipe;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn sorted(v: &mut Value) {
     match v {
@@ -72,20 +73,32 @@ pub(crate) fn metadata(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> 
     }
     Ok(
         json!({"version":1,"units":"m","up":"+Y","forward":"+Z","chains":chains,
-        "trunk":asset.layout.trunk.names,"contacts":asset.contacts,"eventsPath":"clips"}),
+        "trunk":asset.layout.trunk.names,"contacts":asset.contacts,"eventsPath":"clips",
+        "anatomy":asset.layout.anatomy}),
     )
 }
 
-fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
-    let mut ids = BTreeSet::new();
+fn actions(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Vec<String>> {
+    if asset.layout.spine.is_none() {
+        return Ok(gb_motion::core_body::actions(recipe));
+    }
+    let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
+    let mut actions = gb_motion::anim::Animator::new(rig).clips;
+    actions.extend(gb_motion::native::actions(recipe));
+    if ["foreleg", "hindleg"]
+        .iter()
+        .all(|role| recipe.limbs().iter().any(|l| l["role"] == *role))
+    {
+        actions.extend(["trot", "gallop", "sniff"].into_iter().map(str::to_owned));
+    }
+    actions.sort();
+    actions.dedup();
+    Ok(actions)
+}
+
+pub(crate) fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
     let mut nodes = vec![];
-    for (i, b) in asset.bones.iter().enumerate() {
-        ensure!(ids.insert(&b.name), "rig.ambiguous: {}", b.name);
-        ensure!(
-            b.parent.is_none_or(|p| p < i),
-            "rig.invalidParent: {}",
-            b.name
-        );
+    for b in &asset.bones {
         nodes.push(
             json!({"bone":b.name,"parent":b.parent.map(|p|&asset.bones[p].name),"rest":b.rest}),
         );
@@ -109,85 +122,245 @@ fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
         };
         limbs.push(
             json!({"id":id,"uid":l.uid,"role":l.role,"bones":l.bones,"owner":l.parent_bone,
-            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim}),
+            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim,
+            "terminalClass":gb_rig::layout::terminal_class(&l.resolved),"seatedSocketClass":l.tip_socket}),
         );
     }
-    let actions = if asset.layout.spine.is_none() {
-        gb_motion::core_body::actions(recipe)
-    } else {
-        let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
-        gb_motion::anim::Animator::new(rig).clips
-    };
+    let actions = actions(recipe, asset)?;
     Ok(
         json!({"schema":1,"revision":revision(recipe)?,"bones":nodes,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
-        "fits":asset.layout.fits,"contacts":asset.contacts}),
+        "fits":asset.layout.fits,"contacts":asset.contacts,"anatomy":asset.layout.anatomy}),
     )
 }
 
-pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Value> {
-    let mut candidate = recipe.clone();
-    if let Some((uid, tip, expected)) = edit {
-        ensure!(
-            expected == revision(recipe)?,
-            "rig.stale: run rig resolve again before changing {uid}"
-        );
-        let limb = candidate.0["limbs"]
-            .as_array_mut()
-            .context("rig.noLimbs")?
-            .iter_mut()
-            .find(|l| l["uid"] == uid)
-            .context("rig.unknownLimb")?;
-        let effective = gb_parts::native::resolve(limb)?;
-        let role = effective["role"].as_str().unwrap_or_default();
-        let class = if role.contains("leg") { "foot" } else { "hand" };
-        ensure!(
-            tip.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
-            "rig.invalidTip"
-        );
-        crate::evidence::require_tip(&gb_parts::library::spec(tip), class)?;
-        limb["tip"] = json!({"part":tip});
-        if class == "foot" && tip != "paw_digitigrade" {
-            limb["tip"]["contactMode"] = json!(if tip == "tarsal_hook" {
-                "anatomical"
-            } else {
-                "tipMesh"
-            });
+/// Validate binding targets before skinning and baking, reporting every orphan in
+/// one pass so that an agent can repair multiple edits at the same revision.
+pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec<Diagnostic> {
+    let parents: BTreeMap<_, _> = layout
+        .bones
+        .iter()
+        .map(|b| (b.name.as_str(), b.parent.as_deref()))
+        .collect();
+    let mut found = Vec::new();
+    let mut missing = |code, id: &str, path, message| {
+        found.push(Diagnostic::error(
+            code,
+            id,
+            path,
+            message,
+            "Remove the binding or retarget it to the resolved anatomy",
+        ));
+    };
+    let motion = recipe.get("motion");
+    for (clip, spec) in motion["clips"].as_object().into_iter().flatten() {
+        for field in ["tracks", "overlay"] {
+            for (key, track) in spec[field].as_object().into_iter().flatten() {
+                let path = format!("/motion/clips/{}/{field}/{}", pointer(clip), pointer(key));
+                if let Some((name, _)) = key
+                    .strip_prefix("bone:")
+                    .and_then(|name| name.rsplit_once('.'))
+                {
+                    if !parents.contains_key(name) {
+                        missing("rig.orphanTrack", name, path.clone(), "bone does not exist");
+                    }
+                    let mut prev = name;
+                    for (i, child) in track["chain"].as_array().into_iter().flatten().enumerate() {
+                        let Some(child) = child.as_str() else {
+                            continue;
+                        };
+                        if parents.get(child) != Some(&Some(prev)) {
+                            missing("rig.orphanTrack", child, format!("{path}/chain/{i}"),
+                                "bone is missing or is no longer a direct child of the preceding joint");
+                        }
+                        prev = child;
+                    }
+                } else if let Some((uid, channel)) = key.rsplit_once('.') {
+                    if matches!(
+                        channel,
+                        "hand" | "weight" | "swivel" | "hand_pitch" | "hand_yaw" | "hand_roll"
+                    ) {
+                        let bound = layout.limbs.iter().any(|(name, l)| {
+                            (uid == name || uid == l.uid)
+                                && (channel != "swivel" || l.joints.len() >= 3)
+                        });
+                        if !bound {
+                            missing(
+                                "rig.orphanTrack",
+                                uid,
+                                path,
+                                "limb target or required joint does not exist",
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
-    let asset = gb_rig::assemble(&candidate, &Default::default())?;
-    gb_rig::invariants::validate(&asset)?;
-    let mut result = graph(&candidate, &asset)?;
-    if let Some((uid, _, expected)) = edit {
-        let source = recipe
-            .limbs()
-            .iter()
-            .find(|l| l["uid"] == uid)
-            .context("rig.unknownLimb")?;
-        let count = if source["mirror"] == false { 1 } else { 2 };
-        ensure!(
-            asset
-                .layout
-                .limbs
-                .iter()
-                .filter(|(_, l)| l.uid == uid)
-                .count()
-                == count,
-            "rig.incompletePair: {uid}"
-        );
-        let original = gb_rig::layout(recipe)?;
-        let removed: Vec<_> = original
-            .bones
-            .iter()
-            .filter(|b| !asset.bone_index.contains_key(&b.name))
-            .map(|b| &b.name)
-            .collect();
-        let clips = gb_motion::build_clips(&asset, &candidate, None)?;
-        result["removedBones"] = json!(removed);
-        result["validatedClips"] = json!(clips.iter().map(|c| &c.name).collect::<Vec<_>>());
-        result["sourceRevision"] = json!(expected);
-        result["candidate"] = candidate.0;
+    for (name, _) in recipe.get("rig")["pivots"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
+        if !parents.contains_key(name.as_str()) {
+            missing(
+                "rig.orphanBinding",
+                name,
+                format!("/rig/pivots/{}", pointer(name)),
+                "pivot bone does not exist",
+            );
+        }
     }
+    let skin = recipe.get("skin");
+    for (i, stroke) in skin["paint"].as_array().into_iter().flatten().enumerate() {
+        for (key, name) in [
+            ("bone", &stroke["bone"]),
+            ("to", &stroke["to"]),
+            ("region/bone", &stroke["region"]["bone"]),
+            ("region/dominant", &stroke["region"]["dominant"]),
+        ] {
+            if let Some(name) = name.as_str() {
+                if !parents.contains_key(name)
+                    && !["_L", "_R"]
+                        .iter()
+                        .all(|side| parents.contains_key(format!("{name}{side}").as_str()))
+                {
+                    missing(
+                        "rig.orphanBinding",
+                        name,
+                        format!("/skin/paint/{i}/{key}"),
+                        "paint bone does not exist",
+                    );
+                }
+            }
+        }
+    }
+    for (i, region) in skin["diffusion"]["regions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if let Some(name) = region["bone"].as_str().filter(|n| !parents.contains_key(n)) {
+            missing(
+                "rig.orphanBinding",
+                name,
+                format!("/skin/diffusion/regions/{i}/bone"),
+                "diffusion bone does not exist",
+            );
+        }
+    }
+    found
+}
+
+pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Value> {
+    ensure!(
+        expected == revision(recipe)?,
+        Diagnostic::error(
+            "rig.stale",
+            recipe.name(),
+            "",
+            "recipe or catalog revision changed",
+            "Run rig resolve again before applying the edit"
+        )
+    );
+    ensure!(!ops.is_empty(), "rig.emptyEdit: supply at least one edit");
+    let (candidate, changes) = crate::ops::edit_ops(&recipe.0, ops, true)?;
+    let candidate = Recipe::from_value(candidate)?;
+    let layout = gb_rig::layout(&candidate)?;
+    let original = gb_rig::asset::draft(recipe)?;
+    let original_bones: BTreeMap<_, _> =
+        original.layout.bones.iter().map(|b| (&b.name, b)).collect();
+    let next_bones: BTreeMap<_, _> = layout.bones.iter().map(|b| (&b.name, b)).collect();
+    let added: Vec<_> = next_bones
+        .keys()
+        .filter(|b| !original_bones.contains_key(*b))
+        .collect();
+    let removed: Vec<_> = original_bones
+        .keys()
+        .filter(|b| !next_bones.contains_key(*b))
+        .collect();
+    let changed: Vec<_> = original_bones
+        .iter()
+        .filter_map(|(name, b)| {
+            let new = next_bones.get(name)?;
+            (b.parent != new.parent || b.position != new.position).then_some(name)
+        })
+        .collect();
+    let mut diagnostics = orphaned_bindings(&candidate, &layout);
+    let mut edit = json!({
+        "schema":1,"sourceRevision":expected,"revision":revision(&candidate)?,
+        "candidate":candidate.0,"changes":changes,"addedBones":added,"removedBones":removed,"changedBones":changed,
+        "invalidated":["mesh","skin","contacts","motion"],
+    });
+    if !diagnostics.is_empty() {
+        edit["anatomy"] = json!(layout.anatomy);
+        edit["applicable"] = json!(false);
+        edit["diagnostics"] = json!(diagnostics);
+        edit["pendingMeasurements"] = json!(["fitted contacts", "skin binding", "clip bake"]);
+        return Ok(edit);
+    }
+    let asset = gb_rig::assemble_layout(&candidate, &Default::default(), layout)?;
+    let mut result = graph(&candidate, &asset)?;
+    if let Err(error) = gb_game::resolve_scale(&asset, &candidate, None) {
+        diagnostics.push(Diagnostic::error(
+            "rig.scaleIncompatible",
+            candidate.name(),
+            "/scale",
+            error.to_string(),
+            "Choose a measurement supported by the new core or set metersPerUnit",
+        ));
+    }
+    let old_actions: BTreeSet<_> = actions(recipe, &original)?.into_iter().collect();
+    let new_actions: BTreeSet<_> = result["actions"]
+        .as_array()
+        .context("missing actions")?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    edit["lostActions"] = json!(old_actions.difference(&new_actions).collect::<Vec<_>>());
+    edit["addedActions"] = json!(new_actions.difference(&old_actions).collect::<Vec<_>>());
+    match gb_motion::build_clips(&asset, &candidate, None) {
+        Ok(clips) => {
+            edit["validatedClips"] = json!(clips.iter().map(|c| &c.name).collect::<Vec<_>>())
+        }
+        Err(error) => diagnostics.push(Diagnostic::error(
+            "rig.motionIncompatible",
+            candidate.name(),
+            "/motion",
+            format!("{error:#}"),
+            "Update motion.include or remap the affected clip bindings",
+        )),
+    }
+    edit["applicable"] = json!(diagnostics.is_empty());
+    edit["diagnostics"] = json!(diagnostics);
+    let pending: Vec<_> = diagnostics
+        .iter()
+        .filter_map(|d| match d.code {
+            "rig.scaleIncompatible" => Some("physical scale"),
+            "rig.motionIncompatible" => Some("clip bake"),
+            _ => None,
+        })
+        .collect();
+    edit["pendingMeasurements"] = json!(pending);
+    result
+        .as_object_mut()
+        .unwrap()
+        .append(edit.as_object_mut().unwrap());
     Ok(result)
+}
+
+pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Value> {
+    if let Some((uid, tip, expected)) = edit {
+        let operation = json!({"op":"swapTip","uid":uid,"tip":tip});
+        let result = resolve_ops(recipe, &[operation], expected).map_err(|error| {
+            let message = format!("{error:#}");
+            error.context(message)
+        })?;
+        return Ok(result);
+    }
+    let asset = gb_rig::assemble(recipe, &Default::default())?;
+    graph(recipe, &asset)
 }
 
 #[cfg(test)]
@@ -220,5 +393,134 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("rig.stale"));
+    }
+
+    #[test]
+    fn added_pair_has_stable_features_and_rebaked_motion() {
+        let mut recipe = crate::ops::new_recipe("topology", "quadruped").unwrap();
+        recipe["clay"]["voxel"] = json!(0.021);
+        recipe["motion"]["include"] = json!(["idle", "walk"]);
+        let recipe = Recipe::from_value(recipe).unwrap();
+        let mut middle = recipe.limbs()[0].clone();
+        middle["uid"] = json!("middle");
+        middle["mount"]["bind"] = json!(["r1", "r2", 0.85]);
+        let preview = resolve_ops(
+            &recipe,
+            &[json!({"op":"addPair","item":middle})],
+            &revision(&recipe).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(preview["applicable"], true, "{}", preview["diagnostics"]);
+        assert_eq!(recipe.limbs().len(), 3);
+        assert_eq!(preview["candidate"]["limbs"].as_array().unwrap().len(), 4);
+        assert_eq!(preview["validatedClips"], json!(["idle", "walk"]));
+        let graph = preview["anatomy"]["instances"].as_array().unwrap();
+        let pair: Vec<_> = graph
+            .iter()
+            .filter(|node| node["id"]["uid"] == "middle")
+            .collect();
+        assert_eq!(pair.len(), 2);
+        assert_eq!(pair[0]["id"]["side"], "left");
+        assert_eq!(pair[1]["id"]["side"], "right");
+        assert_eq!(pair[0]["features"][0]["key"], pair[1]["features"][0]["key"]);
+        assert_ne!(
+            pair[0]["features"][0]["bone"],
+            pair[1]["features"][0]["bone"]
+        );
+        assert!(preview["addedBones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b == "middle_upper_L"));
+    }
+
+    #[test]
+    fn topology_preview_reports_orphaned_track_and_chain() {
+        let mut recipe = crate::ops::new_recipe("topology", "quadruped").unwrap();
+        recipe["motion"]["clips"]["pose"] = json!({"base":"idle","overlay":{
+            "bone:fore_lower_L.rotation":[[0,0,0,0],[1,0,0,0]],
+            "bone:fore_upper_L.rotation":{"keys":[[0,0,0,0]],"chain":["fore_lower_L"]}}});
+        let recipe = Recipe::from_value(recipe).unwrap();
+        let ops = [json!({"op":"set","uid":"fore","path":"joints.1","value":"changed"})];
+        let preview = resolve_ops(&recipe, &ops, &revision(&recipe).unwrap()).unwrap();
+        assert_eq!(preview["applicable"], false);
+        let diagnostics = preview["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 2);
+        assert!(diagnostics
+            .iter()
+            .all(|d| d["code"] == "rig.orphanTrack" && d["id"] == "fore_lower_L"));
+        assert!(diagnostics
+            .iter()
+            .any(|d| d["path"] == "/motion/clips/pose/overlay/bone:fore_upper_L.rotation/chain/0"));
+        assert!(diagnostics
+            .iter()
+            .any(|d| d["path"] == "/motion/clips/pose/overlay/bone:fore_lower_L.rotation"));
+    }
+
+    #[test]
+    fn core_swap_moves_both_sockets_and_lists_changed_actions() {
+        let recipe = Recipe::from_value(json!({
+            "format":"globberator3js.recipe","name":"swap core","body":{"part":"bell_radial"},
+            "clay":{"voxel":0.018},"limbs":[{"uid":"arm","generator":"chain","role":"arm",
+                "mount":{"socket":"rim_1"},"segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}]
+        }))
+        .unwrap();
+        let next = json!({"op":"swapCore","body":{"part":"urchin_test"},"mounts":{"arm":{"socket":"plate_1"}}});
+        let preview = resolve_ops(&recipe, &[next], &revision(&recipe).unwrap()).unwrap();
+        assert_eq!(preview["applicable"], true, "{}", preview["diagnostics"]);
+        assert_eq!(preview["lostActions"], json!(["pulse"]));
+        assert_eq!(preview["validatedClips"], json!(["idle"]));
+        let pair: Vec<_> = preview["anatomy"]["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|node| node["id"]["uid"] == "arm")
+            .collect();
+        assert_eq!(pair.len(), 2);
+        assert_eq!(pair[0]["socket"], "plate_1");
+        assert_eq!(pair[1]["socket"], "plate_9");
+        assert!(pair.iter().all(|node| node["transformParent"] == "core"));
+    }
+
+    #[test]
+    fn build_rejects_cyclic_hosts_before_meshing() {
+        let mut recipe = crate::ops::new_recipe("cycle", "blank").unwrap();
+        recipe["parts"] = json!([
+            {"uid":"first","on":"second","part":"blob"},
+            {"uid":"second","on":"first","part":"blob"}
+        ]);
+        let error = gb_rig::assemble(&Recipe(recipe), &Default::default())
+            .err()
+            .unwrap();
+        let diagnostic = error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!(diagnostic.code, "rig.cycle");
+        assert_eq!(diagnostic.path, "/parts/0/on");
+    }
+
+    #[test]
+    fn authored_children_bind_to_each_resolved_limb_side() {
+        let recipe = Recipe::from_value(json!({
+            "format":"globberator3js.recipe","body":{"part":"urchin_test"},
+            "limbs":[{"uid":"arm","mount":{"socket":"plate_1"},
+                "segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}],
+            "parts":[{"uid":"detail","part":"blob","onLimb":"arm","at":0.25,
+                "params":{"bone":true,"radii":[0.02,0.02,0.02]}}]
+        }))
+        .unwrap();
+        let layout = gb_rig::layout(&recipe).unwrap();
+        let graph = json!(layout.anatomy);
+        let detail: Vec<_> = graph["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|node| node["id"]["uid"] == "detail")
+            .collect();
+        assert_eq!(detail.len(), 2);
+        for (node, side) in detail.into_iter().zip(["L", "R"]) {
+            assert_eq!(node["host"]["uid"], "arm");
+            assert_eq!(node["host"]["side"], node["id"]["side"]);
+            assert_eq!(node["transformParent"], format!("arm_0_{side}"));
+            assert_eq!(node["features"][0]["bone"], format!("detail_{side}"));
+        }
     }
 }

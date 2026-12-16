@@ -192,8 +192,7 @@ impl AnimRig {
         let motion = recipe.get("motion");
         let mut limbs = vec![];
         for (key, e) in &lay.limbs {
-            let limb = recipe.limbs().iter().find(|l| j::s(l, "uid") == Some(e.uid.as_str())).cloned().unwrap_or(Value::Null);
-            let limb = gb_parts::native::resolve(&limb)?;
+            let limb = e.resolved.as_ref().clone();
             let role = match j::s(&limb, "motion") { Some(m @ ("tail" | "fin" | "wing")) => m.to_string(), _ => anim_role(&e.role).to_string() };
             let bones: Vec<usize> = e.bones.iter().map(|n| bi(n)).collect::<Result<_>>()?;
             let joints: Vec<V3> = bones.iter().map(|&b| rest[b]).collect();
@@ -344,7 +343,10 @@ impl AnimRig {
                 jaws, u: sp.project([0.0, p[1] - ground, p[2]]) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }
-        let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).map(str::to_string);
+        let native = |id:&str| lay.limbs.iter().any(|(_,e)|e.resolved["generator"]==id);
+        let inferred = if native("wing_feathered") || native("bat_flight_wing") { Some("flight") }
+            else if native("avian_swim_flipper") { Some("paddling") } else { None };
+        let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).or(inferred).map(str::to_string);
         let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
         Ok(AnimRig {
             style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),

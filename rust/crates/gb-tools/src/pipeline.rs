@@ -152,7 +152,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         json!({"baseColor": format!("{name}_basecolor.png"), "normal": format!("{name}_normal.png"), "orm": format!("{name}_orm.png"),
                "textureSize": opts.texture, "normalConvention": "glTF / OpenGL (+Y green)", "ormChannels": "R occlusion, G roughness, B metalness"})
     };
-    let sidecar = json!({
+    let mut sidecar = json!({
         "format": "globberator3js.asset", "version": 1, "name": recipe.name(),
         "units": "meters", "up": "+Y", "forward": "+Z",
         "metersPerUnit": r(s, 6), "scaleSource": scale.source,
@@ -160,6 +160,10 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
         "sockets": sockets, "collision": collision, "clips": clip_meta,
     });
+    if opts.dense || recipe.get("rig")["exportMetadata"]==true || asset.layout.spine.is_none()
+        || recipe.limbs().iter().any(|l|j::s(l,"generator").is_some_and(|id|id!="chain")) {
+        sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset)?)?);
+    }
     let doc = gl::Document {
         scene_name: name.clone(), joints: joints(&asset), meshes, material,
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),

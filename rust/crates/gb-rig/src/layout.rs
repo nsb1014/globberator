@@ -60,6 +60,8 @@ pub enum TipContacts { TerminalMesh, Anatomical, TipMesh }
 
 #[derive(Clone, Debug)]
 pub struct LimbEntry {
+    /// Constructor output used for both the physical chain and motion.
+    pub resolved: Arc<Value>,
     pub uid: String,
     pub role: String,
     pub side: f64,
@@ -107,6 +109,30 @@ fn sides(item: &Value) -> Vec<(f64, &'static str)> {
     if item.get("mirror") == Some(&Value::Bool(false)) { vec![(1.0, "")] } else { vec![(1.0, "_L"), (-1.0, "_R")] }
 }
 
+/// Preserve recipe order whenever it already satisfies the parent graph.
+fn attachment_order(recipe:&Recipe)->Result<Vec<&Value>> {
+    let mut todo:Vec<_>=recipe.parts().iter().collect();
+    let mut done=HashSet::new();
+    let mut order=Vec::new();
+    for p in &todo {
+        if let Some(host)=json::s(p,"onLimb") {
+            if p.get("on").is_some() { bail!("rig.ambiguousHost: {}",p["uid"]); }
+            if !recipe.limbs().iter().any(|l|l["uid"]==host) { bail!("part {}: no limb {host}",p["uid"]); }
+        }
+        if let Some(host)=json::s(p,"on") {
+            if !todo.iter().any(|h|h["uid"]==host) { bail!("part {} is mounted on unknown part {host}",p["uid"]); }
+        }
+    }
+    while !todo.is_empty() {
+        let i=todo.iter().position(|p|json::s(p,"on").is_none_or(|h|done.contains(h)))
+            .ok_or_else(||anyhow!("rig.cycle: unresolved part {}",todo[0]["uid"]))?;
+        let next=todo.remove(i);
+        done.insert(json::s(next,"uid").unwrap());
+        order.push(next);
+    }
+    Ok(order)
+}
+
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
     recipe.validate()?;
     let body = recipe.get("body");
@@ -139,8 +165,13 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     for limb in recipe.limbs() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
         if !parts::LIMB_IDS.contains(&gen) { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
-        let resolved = parts::native::resolve(limb)?;
-        let limb = &resolved;
+        let resolved = Arc::new(parts::native::resolve(limb)?);
+        let limb = resolved.as_ref();
+        if let Some(tip)=limb.get("tip").filter(|v|!v.is_null()) {
+            let forward=json::v3k(tip,"forward").unwrap_or([0.,0.,1.]);
+            let up=json::v3k(tip,"up").unwrap_or([0.,1.,0.]);
+            if len(cross(forward,up)) < 1e-9 { bail!("rig.invalidFrame: {}.tip",limb["uid"]); }
+        }
         let uid = json::s(limb, "uid").unwrap();
         for (side, suffix) in sides(limb) {
             let (point,owner) = if let Some(sp) = &spine {
@@ -180,6 +211,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 primitives.extend(lo.out.primitives.iter().cloned());
             }
             let mut entry = LimbEntry {
+                resolved: resolved.clone(),
                 uid: uid.into(), role: json::s(limb, "role").unwrap_or("").into(), side, suffix: suffix.into(),
                 joints: lo.joints.clone(), bones: limb_bones, parent_bone, spine_bone,
                 contacts: vec![], tip_contacts: TipContacts::TerminalMesh, tip_bone: lo.out.anim.as_ref().map(|_|lo.terminal.clone()), tip_anim: lo.out.anim.clone(),
@@ -319,7 +351,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         }
     }
 
-    for part in recipe.parts() {
+    for part in attachment_order(recipe)? {
         let id = json::s(part, "part").unwrap_or("");
         let uid = json::s(part, "uid").unwrap();
         let on = json::s(part, "on");

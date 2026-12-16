@@ -159,7 +159,18 @@ pub fn select(
             "motion.unused: {} ({reason})",
             unused.join(", ")
         );
-        let report = json!({"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
+        let schedule = if !fallback && matches!(name.as_str(), "walk" | "run") {
+            let walk = name == "walk";
+            json!({"wholeBody":walk && rig.whole_body && probe.legs.len()>=3,
+                "frequencyHz":probe.freq(&name),"duty":probe.duty_of(&name),
+                "supports":probe.legs.iter().map(|&si|{
+                    let s=&probe.st[si];
+                    json!({"limb":probe.limb(si).key,"length":s.length,"offset":if walk{s.walk_offset}else{s.run_offset}})
+                }).collect::<Vec<_>>()})
+        } else {
+            Value::Null
+        };
+        let report = json!({"schedule":schedule,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
             "name":name,"fps":j::f_or(motion,"fps",30.),"fpsDefaulted":motion.get("fps").is_none(),
             "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,
             "diagnostics":unused.iter().map(|path|json!({"code":"motion.unused","severity":"warning","path":path,

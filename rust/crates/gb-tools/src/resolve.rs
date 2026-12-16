@@ -36,6 +36,46 @@ pub fn revision(recipe: &Recipe) -> Result<String> {
     Ok(format!("{:x}", h.finalize()))
 }
 
+/// Compact handoff in metre-space. JSON text preserves nested arrays, null
+/// limit entries and floating point precision across Blender ID properties.
+pub(crate) fn metadata(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
+    use gb_core::math::*;
+    let rig = if asset.layout.spine.is_some() {
+        Some(gb_motion::anim::AnimRig::from_asset(asset, recipe)?)
+    } else {
+        None
+    };
+    let mut chains = vec![];
+    for (key, l) in &asset.layout.limbs {
+        let model = rig
+            .as_ref()
+            .and_then(|r| r.limbs.iter().find(|m| m.key == *key));
+        let joints: Vec<_> = l
+            .bones
+            .iter()
+            .map(|b| asset.bones[asset.bone_index[b]].rest)
+            .collect();
+        let pole = if joints.len() > 2 {
+            let v = sub(joints[1], joints[0]);
+            let axis = norm(sub(*joints.last().unwrap(), joints[0]));
+            let bend = sub(v, scale(axis, dot(v, axis)));
+            (len(bend) > 1e-7).then(|| add(joints[1], scale(norm(bend), len(v))))
+        } else {
+            None
+        };
+        chains.push(
+            json!({"id":key,"uid":l.uid,"side":l.side,"bones":l.bones,"joints":joints,
+            "role":l.role,"pole":pole,"owner":l.parent_bone,
+            "axes":model.map(|m|&m.joint_axes),"limits":model.map(|m|&m.joint_limits),
+            "tipFrame":model.map(|m|m.tip_frame.0),"tip":l.tip_bone}),
+        );
+    }
+    Ok(
+        json!({"version":1,"units":"m","up":"+Y","forward":"+Z","chains":chains,
+        "trunk":asset.layout.trunk.names,"contacts":asset.contacts,"eventsPath":"clips"}),
+    )
+}
+
 fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
     let mut ids = BTreeSet::new();
     let mut nodes = vec![];
@@ -97,7 +137,8 @@ pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Valu
             .iter_mut()
             .find(|l| l["uid"] == uid)
             .context("rig.unknownLimb")?;
-        let role = limb["role"].as_str().unwrap_or_default();
+        let effective = gb_parts::native::resolve(limb)?;
+        let role = effective["role"].as_str().unwrap_or_default();
         let class = if role.contains("leg") { "foot" } else { "hand" };
         ensure!(
             tip.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),

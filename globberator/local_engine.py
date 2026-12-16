@@ -53,6 +53,9 @@ def handoff(args, argv):
     if validation["errors"] or summary["missingClips"]:
         raise glb_import.Failure(f"Invalid GLB or missing recipe clips ({validation['validator']}). See {summary['report']}")
     result = glb_import.import_glb(summary["glb"], out / "edit", args.check_rig, args.fps)
+    if args.controls:
+        from . import handoff_controls
+        result["controls"] = handoff_controls.create(summary["glb"], result["blend"], out / "controls.blend")
     print(json.dumps(dict(result, recipe=str(recipe), build=summary["report"], validation=validation), indent=2))
     return 0
 
@@ -65,6 +68,7 @@ def main(argv):
     edit.add_argument("recipe", type=Path)
     edit.add_argument("--out", required=True, type=Path)
     edit.add_argument("--fps", type=int, default=30)
+    edit.add_argument("--controls", action="store_true", help="create a separate additive FK copy after verification")
     edit.add_argument("--check-rig", type=Path, help="compare the editable rig against a game GLB")
     if not argv or argv[0] in ("--help", "-h"):
         parser.print_help()

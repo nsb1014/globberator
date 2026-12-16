@@ -2,9 +2,9 @@
 
 use anyhow::{ensure, Result};
 use gb_core::identity::{InstanceId, Side};
-use gb_parts::BoneSpec;
+use gb_parts::{BoneSpec, DirectMesh};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +21,19 @@ pub struct Instance {
     pub host: Option<InstanceId>,
     pub socket: Option<String>,
     pub transform_parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<Attachment>,
     pub features: Vec<Feature>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub direct_skin_supports: Vec<String>,
+}
+
+#[derive(Serialize, PartialEq)]
+pub struct Attachment {
+    /// Seated surface point before the part root inset, in recipe units.
+    pub point: gb_core::math::V3,
+    pub normal: gb_core::math::V3,
+    pub tangent: gb_core::math::V3,
 }
 
 #[derive(Serialize)]
@@ -38,6 +50,8 @@ impl ResolvedAnatomy {
             host: None,
             socket: None,
             transform_parent: None,
+            attachment: None,
+            direct_skin_supports: vec![],
             features: body_bones
                 .iter()
                 .map(|b| Feature {
@@ -110,9 +124,34 @@ impl ResolvedAnatomy {
             host: Some(host),
             socket,
             transform_parent: Some(parent.into()),
+            attachment: None,
+            direct_skin_supports: vec![],
             features,
         });
         Ok(())
+    }
+
+    pub(crate) fn set_direct_skin_supports(&mut self, meshes: &[DirectMesh]) {
+        let supports: BTreeSet<_> = meshes
+            .iter()
+            .flat_map(|mesh| mesh.weights.iter().flatten())
+            .filter(|(_, weight)| *weight > 0.)
+            .map(|(bone, _)| bone.clone())
+            .collect();
+        self.instances.last_mut().unwrap().direct_skin_supports = supports.into_iter().collect();
+    }
+
+    pub(crate) fn set_attachment(
+        &mut self,
+        point: gb_core::math::V3,
+        normal: gb_core::math::V3,
+        tangent: gb_core::math::V3,
+    ) {
+        self.instances.last_mut().unwrap().attachment = Some(Attachment {
+            point,
+            normal,
+            tangent,
+        });
     }
 
     pub(crate) fn validate(&self, bones: &[BoneSpec]) -> Result<()> {
@@ -143,6 +182,12 @@ impl ResolvedAnatomy {
                 ensure!(
                     bound.contains(parent.as_str()),
                     "rig.unknownParent: {parent}"
+                );
+            }
+            for bone in &i.direct_skin_supports {
+                ensure!(
+                    names.contains(bone.as_str()),
+                    "rig.unknownSkinSupport: {bone}"
                 );
             }
             let mut features = HashSet::new();

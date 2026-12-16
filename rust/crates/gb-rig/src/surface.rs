@@ -3,7 +3,10 @@
 use anyhow::{bail, Result};
 use gb_core::{json, math::V3};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 #[derive(Default)]
 pub(crate) struct Surfaces {
@@ -11,6 +14,8 @@ pub(crate) struct Surfaces {
     starts: Vec<(usize, usize)>,
     hosts: HashMap<(String, String), usize>,
     names: Vec<String>,
+    previous: Option<(String, String)>,
+    ranges: HashMap<(String, String), Range<usize>>,
     mounts: HashMap<(String, String), (V3, String)>,
     pub continuous: HashSet<String>,
 }
@@ -42,24 +47,27 @@ impl Surfaces {
             }
             Some(_) => bail!("{uid}.surface must be joined, continuous or independent"),
         };
+        let key = (uid.into(), suffix.into());
+        if let Some(previous) = self.previous.replace(key.clone()) {
+            self.ranges.get_mut(&previous).unwrap().end = start;
+        }
+        self.ranges.insert(key, start..start);
         self.hosts.insert((uid.into(), suffix.into()), shell);
         self.starts.push((start, shell));
         Ok(())
     }
 
-    /// Built-in part entries expose one shared mount. Keep the actual frames
-    /// inside an independent shell, so both sides carry their own children.
     pub fn remember(&mut self, uid: &str, suffix: &str, origin: V3, bone: &str) {
-        if self.starts.last().is_some_and(|&(_, id)| id != 0) {
-            self.mounts
-                .insert((uid.into(), suffix.into()), (origin, bone.into()));
-        }
+        self.mounts
+            .insert((uid.into(), suffix.into()), (origin, bone.into()));
+    }
+
+    pub fn range(&self, uid: &str, suffix: &str) -> Option<Range<usize>> {
+        self.ranges.get(&(uid.into(), suffix.into())).cloned()
     }
 
     pub fn mount(&self, uid: &str, suffix: &str) -> Option<&(V3, String)> {
-        [suffix, "", "_L"]
-            .iter()
-            .find_map(|&side| self.mounts.get(&(uid.into(), side.into())))
+        self.mounts.get(&(uid.into(), suffix.into()))
     }
 
     pub fn finish(self, count: usize) -> (HashSet<String>, Vec<usize>, Vec<String>) {

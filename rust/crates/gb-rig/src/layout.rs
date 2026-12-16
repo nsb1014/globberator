@@ -260,6 +260,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         primitives.push(p);
     }
 
+    let body_primitives = primitives.len();
     for (limb_index, limb) in recipe.limbs().iter().enumerate() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
         if !parts::LIMB_IDS.contains(&gen) { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
@@ -292,6 +293,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             } else { point };
             let spine_bone = owner.unwrap_or_else(||trunk.bone_at(spine.as_ref().unwrap().project(point)).to_string());
             let bone_start = bones.len();
+            let mesh_start = meshes.len();
             let mut lo = parts::limb::chain(limb, side, suffix, point, &spine_bone);
             if gen != "chain" { parts::native::sculpt(limb, &mut lo, side, suffix, cell)?; }
             // The limb hangs from its girdle when it has one.
@@ -354,6 +356,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     entry.contacts = t.contacts;
                     anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
                         &entry.spine_bone, &bones[bone_start..])?;
+                    anatomy.set_direct_skin_supports(&meshes[mesh_start..]);
                     limbs.push((format!("{uid}{suffix}"), entry));
                     continue;
                 }
@@ -447,6 +450,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     primitives.extend(t.primitives);
                     anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
                         &entry.spine_bone, &bones[bone_start..])?;
+                    anatomy.set_direct_skin_supports(&meshes[mesh_start..]);
                     limbs.push((format!("{uid}{suffix}"), entry));
                     continue;
                 }
@@ -464,6 +468,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             }
             anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
                 &entry.spine_bone, &bones[bone_start..])?;
+            anatomy.set_direct_skin_supports(&meshes[mesh_start..]);
             limbs.push((format!("{uid}{suffix}"), entry));
         }
     }
@@ -507,27 +512,35 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 None => family_inset,
             };
             let inst_scale = json::f(part, "scale", 1.0);
-            let mut first_fit: Option<Option<(V3, f64)>> = None;
+
+            let mut axial_fit = None;
             for (side, suffix) in side_list {
                 surfaces.begin(part, suffix, primitives.len())?;
                 let core_socket = if spine.is_none() && on.is_none() && on_limb.is_none() {
                     Some(crate::core_body::socket(&sockets,&mount,side)?)
                 } else { None };
-                let field_side = if core_socket.is_some() { side } else { 1. };
-                let canonical = |[x, y, z]: V3| [x * field_side, y, z];
-                // Approximate mount point, outward normal, body tangent and host bone (side +1; mirrored on placement).
+                let host = on.or(on_limb).map(|host| anatomy.host(host, Side::from_suffix(suffix))).transpose()?;
+                let host_suffix = host.as_ref().map(|h| h.side.suffix()).unwrap_or("");
+                let physical_site = core_socket.is_some() || host_suffix == "_R";
+                let canonical = |[x, y, z]: V3| [if physical_site { x * side } else { x }, y, z];
+                let reflected = |[x, y, z]: V3| [x * side, y, z];
                 let (approx, n, t, bone) = if let Some(on) = on {
-                    let h = part_entries.iter().find(|p| p.uid == on).cloned().ok_or_else(|| anyhow!("part {uid} is mounted on unknown part {on}"))?;
-                    let (origin, parent) = surfaces.mount(on, "_L").cloned().unwrap_or((h.origin, h.bone));
+                    let (origin, parent) = surfaces.mount(on, host_suffix)
+                        .ok_or_else(|| anyhow!("part {uid} is mounted on unknown part {on}"))?;
                     let off = json::v3k(part, "offset").or_else(|| json::v3k(&params, "offset")).unwrap_or([0.0; 3]);
                     let n = json::v3k(part, "normal").unwrap_or_else(|| if len(off) > 1e-9 { norm(off) } else { [0.0, 0.0, 1.0] });
-                    (add(origin, off), n, [0.0, 0.0, 1.0], parent)
-                } else if let Some(lu) = json::s(part, "onLimb") {
-                    // On a limb: a point `at` (0 root .. 1 end) along the chain, `theta` around it.
-                    let entry = limbs.iter().find(|(k, e)| e.uid == lu && (k.ends_with("_L") || e.suffix.is_empty())).map(|x| x.1.clone())
+                    (add(canonical(*origin), off), n, [0.0, 0.0, 1.0], parent.clone())
+                } else if let Some(lu) = on_limb {
+                    let (_, entry) = limbs.iter().find(|(_, e)| e.uid == lu && e.suffix == host_suffix)
                         .ok_or_else(|| anyhow!("part {uid}: no limb {lu}"))?;
-                    limb_site(&entry, json::f(part, "at", json::f(nominal, "u", 0.5)),
-                        json::f(part, "theta", json::f(nominal, "theta", 0.0)))
+                    // Resolve the polar site using the reflected physical chain, so asymmetry
+                    // introduced by core sockets stays local to that side.
+                    let angle = json::f(part, "theta", json::f(nominal, "theta", 0.0));
+                    let (point, normal, tangent, parent) = limb_site(entry,
+                        json::f(part, "at", json::f(nominal, "u", 0.5)),
+                        if physical_site { 180.0 - angle } else { angle });
+                    let offset = json::v3k(part, "offset").unwrap_or([0.0; 3]);
+                    (add(canonical(point), offset), canonical(normal), canonical(tangent), parent)
                 } else if let Some(s) = core_socket {
                     (canonical(s.point),canonical(s.normal),[0.,1.,0.],s.owner.clone())
                 } else {
@@ -540,15 +553,30 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     let b = json::s(part, "bone").map(str::to_string).unwrap_or_else(|| trunk.bone_at(spine.project(o)).to_string());
                     (o, n, f.tangent, b)
                 };
-                // The real host surface along the normal, and the host's thickness there
-                // (solved once: the mirrored copy reuses it rather than finding its twin).
-                let host_sdf = |p: V3| primitives.iter().filter(|q| !q.subtract).map(|q| q.sdf(canonical(p))).fold(f64::INFINITY, f64::min);
-                // Thickness through the host itself (a part's own clay, not the body behind it).
-                let host_only = |p: V3| primitives.iter().filter(|q| !q.subtract && (on.is_none() && part.get("onLimb").is_none() || q.bone_name() == Some(bone.as_str()))).map(|q| q.sdf(canonical(p))).fold(f64::INFINITY, f64::min);
-                let found = match &first_fit { Some(f) if core_socket.is_none() => *f, _ => {
-                    let f = surface_along(&host_sdf, approx, n).map(|(sp, t)| (sp, thickness_along(&host_only, sp, n).unwrap_or(t)));
-                    first_fit = Some(f); f
-                } };
+                // Seat against the selected host's clay. Other shells, earlier siblings,
+                // and the trunk must not intercept a child mounted on an appendage.
+                let host_primitives = match &host {
+                    Some(host) => {
+                        let range = surfaces.range(&host.uid, host_suffix)
+                            .ok_or_else(|| anyhow!("part {uid}: no clay range for {}{host_suffix}", host.uid))?;
+                        primitives.get(range)
+                            .ok_or_else(|| anyhow!("part {uid}: invalid clay range for {}{host_suffix}", host.uid))?
+                    }
+                    None if core_socket.is_some() => &primitives[..body_primitives],
+                    None => primitives.as_slice(),
+                };
+                let host_sdf = |p: V3| host_primitives.iter().filter(|q| !q.subtract)
+                    .map(|q| q.sdf(canonical(p))).fold(f64::INFINITY, f64::min);
+                let probe = || surface_along(&host_sdf, approx, n).map(|(surface, thickness)| {
+                    let own_sdf = |p: V3| host_primitives.iter().filter(|q| !q.subtract && q.bone_name() == Some(bone.as_str()))
+                        .map(|q| q.sdf(canonical(p))).fold(f64::INFINITY, f64::min);
+                    (surface, if host.is_some() { thickness_along(&own_sdf, surface, n).unwrap_or(thickness) } else {
+                        thickness_along(&host_sdf, surface, n).unwrap_or(thickness)
+                    })
+                });
+                let found = if host.is_none() && core_socket.is_none() {
+                    *axial_fit.get_or_insert_with(probe)
+                } else { probe() };
                 let (surface, thickness) = found.unwrap_or((approx, 0.0));
                 // Size: given, or `span` (greatest span as a multiple of the host thickness), or 1.
                 let mut params = params.clone();
@@ -562,21 +590,15 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 let origin = sub(surface, scale(n, inset * m0.root_radius * size));
                 let basis = parts::library::orient_basis(json::s(part, "orient").unwrap_or(&orient), n, t);
                 validate_basis(basis, uid)?;
-                // Probe in the canonical (+X) frame, but bind the reflected copy
-                // to the corresponding physical bone, not to the other limb.
-                let right_parent = if side < 0.0 && (on_limb.is_some() || on.is_some()) {
-                    bone.strip_suffix("_L").map(|prefix| format!("{prefix}_R"))
-                        .filter(|name| bones.iter().any(|b| b.name == *name))
-                } else { None };
-                let parent = right_parent.as_deref().unwrap_or(&bone);
+                let parent = bone.as_str();
                 let pl = parts::library::Placement { uid, suffix, side, origin, basis, host_bone: parent, cell, seated: None };
                 let out = parts::library::place(id, &pl, &params, json::v3k(part, "rot"), inst_scale)?;
-                if side > 0.0 {
+                if side > 0.0 || host.is_some() || core_socket.is_some() {
                     let mut notes = vec![];
                     if found.is_none() { notes.push("no host surface along the mount normal: placed at the authored point".to_string()); }
                     let r = json::nums(&data["params"]["size"]);
                     if r.len() == 3 && (json::f(&params, "size", 1.0) < r[0] || json::f(&params, "size", 1.0) > r[1]) { notes.push(format!("size outside the family's control range [{}, {}]", r[0], r[1])); }
-                    fits.push(serde_json::json!({"uid": uid, "part": id, "mount": if on.is_some() { "part" } else if part.get("onLimb").is_some() { "limb" } else { "spine" },
+                    fits.push(serde_json::json!({"uid": uid, "side": Side::from_suffix(suffix), "part": id, "mount": if on.is_some() { "part" } else if on_limb.is_some() { "limb" } else if core_socket.is_some() { "core" } else { "spine" },
                         "size": round_dp(json::f(&params, "size", 1.0), 4), "sizeFrom": size_from,
                         "spanOfHost": if thickness > 0.0 { serde_json::json!(round_dp(m0.greatest * size / thickness, 3)) } else { Value::Null },
                         "rootOfHost": if thickness > 0.0 { serde_json::json!(round_dp(2.0 * m0.root_radius * size / thickness, 3)) } else { Value::Null },
@@ -585,6 +607,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 }
                 let socket = core_socket.map(|s| s.name.clone());
                 anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, parent, &out.bones)?;
+                anatomy.set_attachment(reflected(surface), reflected(n), reflected(t));
                 bones.extend(out.bones);
                 primitives.extend(out.primitives);
                 let o = if side < 0.0 { [-origin[0], origin[1], origin[2]] } else { origin };
@@ -609,7 +632,8 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let (origin, bone, host) = if let Some(on) = on {
                 let mut h = part_entries.iter().find(|p| p.uid == on).cloned()
                     .ok_or_else(|| anyhow!("part {uid} is mounted on unknown part {on}"))?;
-                if let Some((origin, parent)) = surfaces.mount(on, suffix) {
+                let host_id = anatomy.host(on, Side::from_suffix(suffix))?;
+                if let Some((origin, parent)) = surfaces.mount(on, host_id.side.suffix()) {
                     h.origin = *origin;
                     h.bone = parent.clone();
                 }
@@ -652,6 +676,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let parent = out.bones.first().map_or(bone.as_str(), |b| b.name.as_str());
             surfaces.remember(uid, suffix, origin, parent);
             anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, &bone, &out.bones)?;
+            anatomy.set_direct_skin_supports(&out.meshes);
             bones.extend(out.bones);
             primitives.extend(out.primitives);
             meshes.extend(out.meshes);

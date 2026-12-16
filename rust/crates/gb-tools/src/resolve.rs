@@ -286,10 +286,29 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
             (b.parent != new.parent || b.position != new.position).then_some(name)
         })
         .collect();
+    let changed_attachments: Vec<_> = layout
+        .anatomy
+        .instances
+        .iter()
+        .filter_map(|new| {
+            let old = original
+                .layout
+                .anatomy
+                .instances
+                .iter()
+                .find(|old| old.id == new.id)?;
+            (old.host != new.host
+                || old.socket != new.socket
+                || old.transform_parent != new.transform_parent
+                || old.attachment != new.attachment
+                || old.direct_skin_supports != new.direct_skin_supports)
+                .then_some(&new.id)
+        })
+        .collect();
     let mut diagnostics = orphaned_bindings(&candidate, &layout);
     let mut edit = json!({
         "schema":1,"sourceRevision":expected,"revision":revision(&candidate)?,
-        "candidate":candidate.0,"changes":changes,"addedBones":added,"removedBones":removed,"changedBones":changed,
+        "candidate":candidate.0,"changes":changes,"addedBones":added,"removedBones":removed,"changedBones":changed,"changedAttachments":changed_attachments,
         "invalidated":["mesh","skin","contacts","motion"],
     });
     if !diagnostics.is_empty() {
@@ -468,6 +487,12 @@ mod tests {
         let next = json!({"op":"swapCore","body":{"part":"urchin_test"},"mounts":{"arm":{"socket":"plate_1"}}});
         let preview = resolve_ops(&recipe, &[next], &revision(&recipe).unwrap()).unwrap();
         assert_eq!(preview["applicable"], true, "{}", preview["diagnostics"]);
+        assert_eq!(
+            preview["changedAttachments"],
+            json!([
+                {"uid":"arm","side":"left"},{"uid":"arm","side":"right"}
+            ])
+        );
         assert_eq!(preview["lostActions"], json!(["pulse"]));
         assert_eq!(preview["validatedClips"], json!(["idle"]));
         let pair: Vec<_> = preview["anatomy"]["instances"]

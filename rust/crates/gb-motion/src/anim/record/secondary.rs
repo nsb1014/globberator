@@ -469,6 +469,17 @@ pub(super) fn coordinate(
             report.push(json!({"chain":ch.name, "blocked":blocked, "blend":0.0, "peakDeg":0.0, "limit":"unresolved segment"}));
             continue;
         }
+        // A secondary rotation also moves any attached appendage below it.
+        // Include those links in the same floor, stretch and pair checks.
+        let mut carried = vec![false; poser.len()];
+        for (bone, parent) in poser.parent.iter().enumerate() {
+            carried[bone] = owned.bones.contains(&bone) || parent.is_some_and(|p| carried[p]);
+        }
+        let carried_spans = obstacles
+            .iter()
+            .copied()
+            .filter(|s| carried[s.a] || carried[s.b])
+            .collect::<Vec<_>>();
         let tolerance = ch.ends.iter().copied().map(len).sum::<f64>().max(0.001) * 1e-6;
         let base = quats.to_vec();
         let mut spring = base.clone();
@@ -506,14 +517,15 @@ pub(super) fn coordinate(
                     }
                 }
                 let bounds = rotation_bounds(&base, &candidate, &owned.bones, fps);
-                limit = if bounds.peak > joint_limit + 1e-8 || bounds.chain > MAX_CHAIN_DEG {
+                let rejected = if bounds.peak > joint_limit + 1e-8 || bounds.chain > MAX_CHAIN_DEG {
                     Some("excursion")
                 } else if bounds.exceeds_speed || bounds.added_speed > MAX_ADDED_DEG_PER_SEC {
                     Some("joint speed")
                 } else if bounds.seam > MAX_ADDED_SEAM_DEG_PER_SEC {
                     Some("loop velocity")
                 } else {
-                    match check_spans(&samples, &base, &candidate, spans, &obstacles, tolerance) {
+                    match check_spans(&samples, &base, &candidate, &carried_spans, &obstacles, tolerance) {
+                        Ok(_) if bounds.peak <= 1e-8 => Some("no spring excursion"),
                         Ok((d, gap)) => {
                             blend = weight;
                             stretch = Some(d);
@@ -525,6 +537,7 @@ pub(super) fn coordinate(
                         Err(reason) => Some(reason),
                     }
                 };
+                limit = rejected;
             }
         } else {
             limit = Some("nonfinite spring result");

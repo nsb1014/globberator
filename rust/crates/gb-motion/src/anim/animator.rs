@@ -375,6 +375,28 @@ impl Animator {
         self.walk_plan.as_ref().filter(|_| self.clip == "walk" && self.run_progress == 0.)
     }
 
+    /// Follow the nearest support on the same side, or the nearest support
+    /// to a centered mount. Use the planned phase so the motion wraps exactly
+    /// and does not jump when a corrected foot lands earlier than expected.
+    pub(super) fn appendage_stride_phase(&self, si: usize) -> f64 {
+        let st = &self.st[si];
+        let mount = st.rest_j[0];
+        let support = self.legs.iter().copied().min_by(|&a, &b| {
+            let score = |leg: usize| {
+                let support = &self.st[leg];
+                (
+                    st.side * support.side < 0.0,
+                    len2(sub(mount, support.rest_j[0])),
+                )
+            };
+            let (opposite_a, distance_a) = score(a);
+            let (opposite_b, distance_b) = score(b);
+            opposite_a.cmp(&opposite_b).then(distance_a.total_cmp(&distance_b))
+        });
+        let offset = support.map_or(0.0, |leg| self.st[leg].offset);
+        TAU * (self.gait_clock + offset)
+    }
+
     // ---------------------------------------------------------- gait setup
     pub fn bend_references(jj: &[V3], l: &LimbInfo) -> Vec<Option<V3>> {
         let mut axes = vec![];

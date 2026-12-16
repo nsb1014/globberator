@@ -1,5 +1,5 @@
 use gb_core::{math::*, Recipe};
-use gb_motion::{anim::AnimRig, build_clips, pose_at, Clip};
+use gb_motion::{anim::AnimRig, build_clips, pose_at, Channel, Clip};
 use gb_rig::{assemble, AssembleOptions, Asset};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -55,6 +55,33 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
         .unwrap()["dynamics"] = json!(false);
     let base = clip(&asset, &no_tail_springs, "walk");
     let baked = clip(&asset, &recipe, "walk");
+
+    // Measure the procedural tail with springs disabled, in the baked local
+    // channel so body rotation and follow-through do not hide the stride.
+    let tail_root = tail.bones[0];
+    let rotations = base.tracks.iter().find_map(|track| match &track.channel {
+        Channel::Rotation(keys) if track.bone == tail_root => Some(keys),
+        _ => None,
+    }).unwrap();
+    let last = rotations.len() - 1;
+    assert_eq!(rotations[0], rotations[last]);
+    let q = |i: usize| rotations[i].map(f64::from);
+    let angular_step = |a, b| {
+        let d = quat_mul(quat_conj(q(a)), q(b));
+        let axis = [d[0], d[1], d[2]];
+        scale(norm(axis), (2.0 * len(axis).atan2(d[3].abs())).copysign(d[3]))
+    };
+    let fps = last as f64 / base.duration;
+    let seam = len(sub(angular_step(0, 1), angular_step(last - 1, last))) * fps;
+    let interior = (1..last)
+        .map(|i| len(sub(angular_step(i, i + 1), angular_step(i - 1, i))) * fps)
+        .fold(0.0_f64, f64::max);
+    assert!(seam <= 1.1 * interior + 1e-6, "tail velocity jump: {seam} rad/s");
+    let swing = (1..last)
+        .map(|i| len(angular_step(0, i)).to_degrees())
+        .fold(0.0_f64, f64::max);
+    assert!(swing > 2.0, "tail excursion: {swing} degrees");
+
     let follow_through = chain(&baked, &tail.key);
     let bound = |field: &str| follow_through[field].as_f64().unwrap();
     assert!(bound("peakDeg") > 0.01, "{follow_through}");

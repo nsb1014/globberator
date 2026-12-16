@@ -248,7 +248,12 @@ impl Animator {
     fn pose_ground_wing(&mut self, si: usize, moving: f64, idle_w: f64) {
         let side = if self.st[si].side == 0.0 { 1.0 } else { self.st[si].side };
         let nb = self.st[si].bones.len();
-        let settle = 0.02 * self.osc(1.0, 0.2) * idle_w + 0.03 * (TAU * self.gait_clock).sin() * moving;
+        let phase = if self.correction.active && !self.has_track("flap") {
+            self.appendage_stride_phase(si) - 0.4
+        } else {
+            TAU * self.gait_clock
+        };
+        let settle = 0.02 * self.osc(1.0, 0.2) * idle_w + 0.03 * phase.sin() * moving;
         let folds = !self.limb(si).has_states || self.state_rotations(si, if moving > 0.5 { "move" } else { "stand" }).is_some();
         let rest = if folds { self.wing_fold(si) } else { vec![I3; nb] };
         let mut rotations: Vec<M3> = rest.iter().enumerate().map(|(k, r)| if k == 0 { rot(BACKV, side * settle).mul(r) } else { *r }).collect();
@@ -724,10 +729,25 @@ impl Animator {
             if role == "tail" {
                 let bones = self.st[si].bones.clone();
                 let lift = self.track("tail_lift").to_radians() / bones.len().max(1) as f64;
+                let follows_stride = coordinated && !self.has_track("tail_lift");
+                let phase = if follows_stride {
+                    self.appendage_stride_phase(si) - 0.4
+                } else {
+                    TAU * self.tail_clock
+                };
                 for (k, &bone) in bones.iter().enumerate() {
-                    let phase = TAU * self.tail_clock - k as f64 * 0.65;
-                    let wag = phase.sin() * (0.11 + 0.09 * moving);
-                    let x = self.carry(bone, Some(rot(RIGHTV, lift).mul(&euler(0.035 * phase.cos(), wag, 0.0))));
+                    let phase = phase - k as f64 * 0.65;
+                    let (yaw, pitch) = if follows_stride {
+                        // Share the visible arc over the chain. A long tail
+                        // should curve, without adding the same wag per bone.
+                        let count = bones.len().max(1) as f64;
+                        let share = 2.0 * (k + 1) as f64 / (count * (count + 1.0));
+                        (0.36 * moving * share, 0.065 * moving * share)
+                    } else {
+                        (0.11 + 0.09 * moving, 0.035)
+                    };
+                    let wag = phase.sin() * yaw;
+                    let x = self.carry(bone, Some(rot(RIGHTV, lift).mul(&euler(pitch * phase.cos(), wag, 0.0))));
                     self.set(bone, x);
                 }
                 continue;
@@ -736,7 +756,16 @@ impl Animator {
             let l = self.st[si].length;
             let aif = ai as f64;
             let mut sway = scale([self.osc(1.0, aif), 0.5 * self.osc(2.0, aif * 2.0 + 1.5), self.osc(1.0, aif + 0.7)], 0.08 * l);
-            sway = add(sway, [0.0, 0.06 * l * self.bob_vel * 30.0, -0.15 * l * moving]);
+            if coordinated && !self.has_track("arms_up") && self.authored_hand(si).is_none() {
+                let phase = self.appendage_stride_phase(si) - 0.55;
+                sway = scale([
+                    self.st[si].side * 0.035 * phase.cos(),
+                    0.04 * (2.0 * phase).sin(),
+                    0.09 * phase.sin() - 0.15,
+                ], l * moving);
+            } else {
+                sway = add(sway, [0.0, 0.06 * l * self.bob_vel * 30.0, -0.15 * l * moving]);
+            }
             sway = add(sway, scale([self.st[si].side * 0.3, 0.6, 0.2], l * self.track("arms_up")));
             let mut t = add(self.rest_end(si), sway);
             if let Some((goal, w)) = self.authored_hand(si) { t = self.swing_toward(si, t, goal, w); }

@@ -79,6 +79,11 @@ pub fn inspect(
         }
         let chart = out.join(format!("phase-{i}.png"));
         plot.save(&chart)?;
+        let mut seams = crate::seams::Seams::new(glb, &rest)?;
+        for k in 0..=16 {
+            let time = k as f64 * d / 16.;
+            seams.observe(&glb.scene(0, Some(name), time, false)?, time)?;
+        }
         let mut tiles = vec![];
         let mut videos = vec![];
         for view in ["side", "three_quarter"] {
@@ -135,7 +140,7 @@ pub fn inspect(
             }),
         )
         .save(&sheet)?;
-        results.push(json!({"clip":name,"sheet":sheet,"phasePlot":chart,"videos":videos,"massCenterSource":mass.map(|(_,_,s)|s)}));
+        results.push(json!({"clip":name,"skinBoundaries":seams.report(),"sheet":sheet,"phasePlot":chart,"videos":videos,"massCenterSource":mass.map(|(_,_,s)|s)}));
     }
     let report = json!({"contactSheet":results[0]["sheet"],"playback":results,"behavior":crate::behavior::report(glb,recipe)?});
     std::fs::write(

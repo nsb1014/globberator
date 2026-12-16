@@ -164,3 +164,22 @@ The latter compares the lowest dominant skin vertices on each simplified
 LOD with the animated marker height. Compare the worst separation and the
 minimum surface height with the fitted leg length. A missing patch is
 reported separately. These surface observations are advisory.
+
+### Skin boundaries in an exported clip
+
+The GLB playback report includes `playback[].skinBoundaries`. At LOD 0,
+the inspector groups triangle edges by the two dominant skin joints at
+their endpoints, counts each indexed edge once and compares 17 poses
+(including both endpoints) with the unanimated mesh. The native catalog
+probe uses the same measurement at its nine reimport times.
+
+For each region, `maxLengthWeightedAbsoluteStrain` is the largest sampled
+sum of absolute length changes divided by the sum of rest lengths.
+`peak` identifies the single largest absolute change in metres with its
+signed change, time in seconds, primitive-local edge indices and length
+ratio. Review that pose alongside rest in the same view. The two maxima
+can occur at different times. Zero-length edges are counted separately.
+These are observations without a calibrated cutoff. Empty regions can
+mean a rigid asset or disconnected pieces. A shared dominant joint,
+duplicated UV vertices or separate shells can hide a join from this
+measurement.

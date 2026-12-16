@@ -166,6 +166,7 @@ pub fn probe(id: &str, kind: &str, controls: &Value) -> Result<Value> {
         }
     }
 
+    let mut seams = crate::seams::Seams::new(&glb, &glb.scene(0, None, 0., false)?)?;
     let start = glb.scene(0, Some(clip), 0., false)?;
     let initial = &start.meshes[0].positions;
     let mut reimport_error = 0_f64;
@@ -173,6 +174,7 @@ pub fn probe(id: &str, kind: &str, controls: &Value) -> Result<Value> {
     for i in 0..=8 {
         let t = duration * i as f64 / 8.;
         let exported = glb.scene(0, Some(clip), t, false)?;
+        seams.observe(&exported, t)?;
         let expected = from_asset(asset, Some(source), t, None)?;
         ensure!(
             exported.meshes.len() == 1,
@@ -223,7 +225,7 @@ pub fn probe(id: &str, kind: &str, controls: &Value) -> Result<Value> {
     }
     Ok(
         json!({"controls":controls,"fixture":recipe.0,"clip":clip,"duration":duration,"samples":9,
-        "supports":supports,"vertices":asset.vertex_count(),"validator":built.report["validation"]["validator"],
+        "skinBoundaries":seams.report(),"supports":supports,"vertices":asset.vertex_count(),"validator":built.report["validation"]["validator"],
         "maxReimportComponentErrorM":reimport_error,"loopEndpointDisplacementM":closure_error}),
     )
 }

@@ -28,12 +28,14 @@ def _single(items, what):
 def import_file(src_path, fps=30):
     """Import a skinned GLB into a fresh scene. Returns the armature and mesh objects."""
     source = Glb(src_path)
-    limit = 255 if bpy.app.version >= (5, 0, 0) else 63
+    # Blender 5 expanded action names, but the matching NLA track still
+    # holds only 63 UTF-8 bytes. Exact export requires identical names.
+    limit = 63
     for index, name in enumerate(source.animations()):
         size = len(name.encode("utf-8"))
         if size > limit:
             raise ValueError(f"Animation {index} name uses {size} UTF-8 bytes. "
-                             f"Shorten it to at most {limit} bytes for Blender {bpy.app.version_string}.")
+                             f"Shorten it to at most {limit} bytes for NLA tracks in Blender {bpy.app.version_string}.")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps, scene.render.fps_base = int(fps), 1.0

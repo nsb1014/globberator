@@ -9,13 +9,19 @@ the resulting meshes and baked animations through GLB.
 
 Run from the repository root with Rust and Cargo installed. Each
 `pf rust` invocation uses `cargo run --locked --release` with the included
-manifest. Cargo checks for source changes and builds as needed. A failed
+manifest. Cargo checks for changes and builds as needed. Download and build progress
+goes to stderr so engine JSON on stdout stays readable. A failed
 build stops the command. The default Blender commands do not need Cargo.
 
 ```sh
 python3 tools/check_rust_snapshot.py
 python3 pf.py rust help
 ```
+
+The snapshot check verifies the working copies of all listed files and
+flags additions staged or committed in Git. To include local scratch files,
+run `python3 tools/check_rust_snapshot.py --strict`. Without a Git checkout
+the check automatically uses strict mode. Generated directories stay excluded.
 
 For the optional Khronos validator, install Node and run
 `npm ci --prefix rust/tools`. The build, check and handoff JSON summaries

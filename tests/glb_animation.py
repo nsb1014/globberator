@@ -126,10 +126,21 @@ class AnimationRegressions(unittest.TestCase):
         self.assertEqual(clip["extras"]["globberator"]["events"], events)
 
     @unittest.skipIf(bpy is None, "requires Blender")
+    def test_name_at_nla_track_limit_round_trips(self):
+        from globberator import glb_import
+        from globberator.glb import Glb
+
+        name = "é" * 31 + "a"
+        write_glb(self.source, rotate=True, name=name)
+        out = self.root / "boundary"
+        glb_import.import_glb(self.source, out)
+        self.assertEqual(list(Glb(out / "roundtrip/source.glb").animations()), [name])
+
+    @unittest.skipIf(bpy is None, "requires Blender")
     def test_long_utf8_name_and_malformed_sampler_record_failures(self):
         from globberator import glb_import
 
-        limit = 255 if bpy.app.version >= (5, 0, 0) else 63
+        limit = 63
         for label, options in [("long", {"name": "é" * ((limit + 1) // 2)}),
                                ("missing_input", {"malformed": True})]:
             with self.subTest(label=label):

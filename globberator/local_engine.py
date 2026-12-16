@@ -18,7 +18,7 @@ def run_engine(argv, **options):
     cargo = shutil.which("cargo")
     if not cargo:
         raise glb_import.Failure("Install Rust with Cargo to use pf rust")
-    return subprocess.run([cargo, "run", "--quiet", "--locked", "--release",
+    return subprocess.run([cargo, "run", "--locked", "--release",
                            "--manifest-path", ROOT / "rust/Cargo.toml", "--bin", "globberator",
                            "--", *argv], **options)
 

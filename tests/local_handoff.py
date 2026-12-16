@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def pf(*args, success=True):
     run = subprocess.run([sys.executable, ROOT / "pf.py", *args], text=True,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    assert (run.returncode == 0) == success, run.stdout
-    return run.stdout
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert (run.returncode == 0) == success, run.stdout + run.stderr
+    return run.stdout if success else run.stdout + run.stderr
 
 
 def main():

@@ -24,8 +24,9 @@ The manifest contains local paths and hashes. Keep it local. Exact export
 omits the import record even for scenes saved by earlier releases.
 
 Unnamed clips use Blender's `Anim_0`, `Anim_1` naming by animation index.
-Import rejects clip names over the Blender action name limit with the
-animation index and UTF-8 byte count (63 bytes on Blender 4, 255 on Blender 5).
+Clip names must fit in 63 UTF-8 bytes so that the action and its NLA
+track have the same name, including on Blender 5. Import reports the
+animation index and byte count before Blender can truncate the name.
 Exact export preserves the time of the first key. Comparison samples elapsed
 time from each clip's own start. When a clip carries Globberator events,
 the comparison also checks its start time so shifting keys cannot silently

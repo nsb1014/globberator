@@ -9,7 +9,7 @@ use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-fn gate(name: &str, pass: bool, detail: Value) -> Value { json!({"gate": name, "pass": pass, "detail": detail}) }
+fn gate(name: &str, pass: bool, detail: Value) -> Value { json!({"gate": name, "pass": pass, "detail": detail,"class":if name.starts_with("planted"){"physical"}else{"structural"},"blocking":true}) }
 
 /// Body size for tolerances: the height, or half the longest horizontal
 /// extent for low, long bodies (a centipede is barely taller than its legs).
@@ -105,12 +105,13 @@ fn feet_gate(glb: &GlbAsset, tol_slide: f64, tol_sink: f64) -> Result<Value> {
             let rolling = markers.iter().all(|m| samples[0].contains_key(m));
             let points: Vec<String> = if rolling { markers.to_vec() } else { vec![foot.clone()] };
             let (mut slide, mut sink) = (0f64, 0f64);
+            let (mut slide_frame,mut sink_frame)=(0,0);
             // Group samples by window, anchor each point at the window's middle sample.
             let mut groups: Vec<(usize, Vec<usize>)> = vec![];
             for i in 0..=n {
                 let ph = i as f64 / n as f64;
-                if let Some(p) = samples[i].get(foot) { sink = sink.min(p[1]); }
-                for m in &points { if let Some(p) = samples[i].get(m) { sink = sink.min(p[1]); } }
+                if let Some(p) = samples[i].get(foot) { if p[1]<sink { sink=p[1]; sink_frame=i; } }
+                for m in &points { if let Some(p) = samples[i].get(m) { if p[1]<sink { sink=p[1]; sink_frame=i; } } }
                 let Some(w) = window_of(ph) else { continue };
                 match groups.last_mut() { Some(g) if g.0 == w && *g.1.last().unwrap() + 1 == i => g.1.push(i), _ => groups.push((w, vec![i])) }
             }
@@ -120,12 +121,12 @@ fn feet_gate(glb: &GlbAsset, tol_slide: f64, tol_sink: f64) -> Result<Value> {
                 for &i in idx {
                     let t = d * i as f64 / n as f64;
                     let s = points.iter().zip(&anchors).filter_map(|(m, a)| Some(len(sub(ground(*samples[i].get(m)?, t), (*a)?)))).fold(f64::INFINITY, f64::min);
-                    if s.is_finite() { slide = slide.max(s); }
+                    if s.is_finite() && s>slide { slide=s; slide_frame=i; }
                 }
             }
             let pass = slide <= tol_slide && -sink <= tol_sink;
             ok &= pass;
-            clip.insert(key.to_string(), json!({"slide": round_dp(slide, 5), "sink": round_dp(-sink, 5), "pass": pass, "rolling": rolling}));
+            clip.insert(key.to_string(), json!({"slide": round_dp(slide, 5), "sink": round_dp(-sink, 5), "pass": pass, "rolling": rolling,"units":"m","slideFrame":slide_frame,"sinkFrame":sink_frame,"intervalSeconds":d/n as f64,"class":"physical","blocking":true}));
         }
         per.insert(name, Value::Object(clip));
     }
@@ -216,7 +217,8 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
         gates.push(gate("deterministic build", same, json!({"bytes": [glb_bytes.len(), b.len()], "identical": same})));
     }
     let pass = gates.iter().all(|g| g["pass"].as_bool() == Some(true));
-    Ok(json!({"pass": pass, "gates": gates}))
+    let behavior=loaded.as_ref().ok().map(|g|crate::behavior::report(g,recipe)).transpose()?;
+    Ok(json!({"pass": pass, "gates": gates,"behavior":behavior}))
 }
 
 /// Depth, as a share of body height, from which a clipping event is graded a

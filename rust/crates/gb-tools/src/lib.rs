@@ -8,6 +8,7 @@ pub mod jsfmt;
 pub mod ops;
 pub mod render;
 pub mod gates;
+pub mod behavior;
 pub mod run;
 pub mod cmd;
 pub mod diag;

@@ -80,12 +80,19 @@ fn axis_angle(a: [V3; 3], b: [V3; 3]) -> f64 {
 }
 
 fn angular_velocity(a: [V3; 3], b: [V3; 3], dt: f64) -> V3 {
-    // Mean small-angle rotation recovered from the three basis directions.
-    let rotation = a
-        .into_iter()
-        .zip(b)
-        .fold([0.; 3], |v, (a, b)| add(v, cross(norm(a), norm(b))));
-    scale(rotation, 0.5 / dt)
+    // Delta rotation in the same coordinate frame at both ends of the interval.
+    let a = a.map(norm);
+    let b = b.map(norm);
+    let matrix = std::array::from_fn(|row| {
+        std::array::from_fn(|col| (0..3).map(|k| b[k][row] * a[k][col]).sum())
+    });
+    let [x, y, z, w] = quat_normalize(gb_motion::pose::quat_from_mat(matrix));
+    let axis = if w < 0. { [-x, -y, -z] } else { [x, y, z] };
+    let sin_half = len(axis);
+    if sin_half < 1e-9 {
+        return scale(axis, 2. / dt);
+    }
+    scale(axis, 2. * sin_half.atan2(w.abs()) / (dt * sin_half))
 }
 
 fn motion_axes(
@@ -107,6 +114,7 @@ fn motion_axes(
             axes.map(|axis| carrier.map(|v| dot(v, axis)))
         })
     };
+    let mut seam_findings = Vec::new();
     for (i, v) in report["joints"]
         .as_array_mut()
         .unwrap()
@@ -123,16 +131,37 @@ fn motion_axes(
         v["orientationClosureDegrees"] =
             json!(looping.then(|| axis_angle(first, relative_basis(last, i, root))));
         if looping {
-            let start_velocity = angular_velocity(first, relative_basis(1, i, root), dt);
-            let end_velocity = angular_velocity(
-                relative_basis(last - 1, i, root),
-                relative_basis(last, i, root),
-                dt,
-            );
-            v["angularVelocityGapDegps"] =
-                json!(len(sub(start_velocity, end_velocity)).to_degrees());
+            let velocities: Vec<_> = (0..last)
+                .map(|f| {
+                    angular_velocity(
+                        relative_basis(f, i, root),
+                        relative_basis(f + 1, i, root),
+                        dt,
+                    )
+                })
+                .collect();
+            let seam = len(sub(velocities[0], velocities[last - 1])).to_degrees();
+            let interior = velocities
+                .windows(2)
+                .map(|v| len(sub(v[0], v[1])).to_degrees())
+                .sum::<f64>()
+                / (last - 1) as f64;
+            let screen = (4. * interior).max(12. / duration);
+            v["angularVelocityGapDegps"] = json!(seam);
+            v["angularVelocityScreenDegps"] = json!(screen);
+            if seam > screen {
+                seam_findings.push(json!({"code":"motion.angularVelocitySeam",
+                    "class":"physical","blocking":false,"bone":names[i],
+                    "frame":last,"phase":1.0,"time":duration,"value":seam,"units":"deg/s",
+                    "screenDegps":screen,"interiorMeanDegps":interior,"reference":null,
+                    "view":"three_quarter"}));
+            }
         }
     }
+    report["findings"]
+        .as_array_mut()
+        .unwrap()
+        .extend(seam_findings);
     let pelvis = names.iter().position(|s| s == "pelvis").or_else(|| {
         spine
             .first()
@@ -461,7 +490,10 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
             &mut report,
         );
         let limits = limits::measure(recipe, &resolved, &rest, &transforms, d, name);
-        report["findings"].as_array_mut().unwrap().extend(limits.iter().filter(|l|l["blocking"]==true).cloned());
+        report["findings"]
+            .as_array_mut()
+            .unwrap()
+            .extend(limits.iter().filter(|l| l["blocking"] == true).cloned());
         report["jointLimits"] = json!(limits);
         chain_motion(&resolved, &names, &frames, d / n as f64, &mut report);
         let mut ground = ground::report(
@@ -480,7 +512,11 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
         report["ground"] = ground;
         for finding in report["findings"].as_array_mut().unwrap() {
             finding["clip"] = json!(name);
-            finding["severity"] = json!("warning");
+            finding["severity"] = if finding["blocking"] == true {
+                json!("error")
+            } else {
+                json!("warning")
+            };
         }
         clips.insert(name.into(), report);
     }
@@ -490,6 +526,17 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn angular_velocity_preserves_the_short_arc_and_direction() {
+        let rest = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+        for radians in [0.001, -0.5, 3.13] {
+            let rotation = quat_axis_angle([0., 1., 0.], radians);
+            let moved = rest.map(|axis| quat_rotate(rotation, axis));
+            let velocity = angular_velocity(rest, moved, 0.5);
+            assert!(len(sub(velocity, [0., 2. * radians, 0.])) < 1e-9);
+        }
+    }
+
     #[test]
     fn excessive_tail_swing_identifies_the_terminal() {
         let r = Recipe(json!({"limbs":[{"uid":"whip","role":"tail","segments":[[0,0,-1]]}]}));

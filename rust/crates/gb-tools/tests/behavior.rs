@@ -32,7 +32,7 @@ fn export_document(build: &BuildResult, clip: Clip) -> Document {
     let baseline = GlbAsset::load(&build.glb).unwrap();
     let mut extras = Map::new();
     extras.insert(
-        "walk".into(),
+        clip.name.clone(),
         baseline.glb.json["animations"][0]["extras"]["globberator"].clone(),
     );
     Document {
@@ -320,6 +320,7 @@ fn explicit_joint_limits_are_checked_on_the_reimported_pose() {
     assert_eq!(bad["gates"][1]["pass"], false);
     let fault = &bad["gates"][1]["detail"]["jointLimits"][0];
     assert_eq!(fault["code"], "motion.jointLimit");
+    assert_eq!(fault["severity"], "error");
     assert_eq!(fault["path"], format!("/limbs/{index}/bendLimits/0"));
     assert!(fault["maxExcess"].as_f64().unwrap() > 1.);
 }
@@ -472,6 +473,109 @@ fn compare_contact_screens_on_exported_controls() {
         calibrate(case, &recipe, &build);
     }
     if let Some(path) = std::env::var_os("GB_CONTACT_LEDGER") {
+        std::fs::write(path, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn angular_seam_calibration_across_exported_body_plans() {
+    let mut rows = Vec::new();
+    for (case, name, target) in [
+        ("beagle", "walk", "tail_tip"),
+        ("moth", "wingbeat", "forewing_tip_L"),
+        ("ray", "pelagic_cruise", "tail_tip"),
+    ] {
+        let owned;
+        let (recipe, build) = if case == "beagle" {
+            let (recipe, build) = walk();
+            (recipe, build)
+        } else {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples")
+                .join(case)
+                .join("recipe.json");
+            let recipe = Recipe::load(&path).unwrap();
+            owned = pipeline::build_asset(
+                &recipe,
+                &BuildOptions {
+                    clips: Some(vec![name.into()]),
+                    voxel: Some(0.018),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            (recipe, &owned)
+        };
+        let bone = *build.asset.bone_index.get(target).unwrap_or_else(|| {
+            panic!(
+                "{case}: {}",
+                json!(build.asset.bone_index.keys().collect::<Vec<_>>())
+            )
+        });
+        let check = |bytes: &[u8]| {
+            behavior::report(&GlbAsset::load(bytes).unwrap(), &recipe).unwrap()["clips"][name]
+                .clone()
+        };
+        let original = &build.clips[0];
+        let clean = check(&build.glb);
+        if case != "beagle" {
+            assert_eq!(clean["ground"]["status"], "inapplicable");
+        }
+        let mut clip = original.clone();
+        let mut angles = clip
+            .tracks
+            .iter()
+            .find_map(|tr| match &tr.channel {
+                Channel::Rotation(v) if tr.bone == bone => Some(v.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| vec![QID.map(|x| x as f32); original.times.len()]);
+        let before_end = angles.len() - 2;
+        angles[before_end] = quat_mul(
+            angles[before_end].map(f64::from),
+            quat_axis_angle([0., 1., 0.], 0.55),
+        )
+        .map(|x| x as f32);
+        set_track(&mut clip, bone, Channel::Rotation(angles));
+        let seeded = check(&export(build, clip));
+        let joint = |report: &Value| {
+            report["joints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|j| j["bone"] == target)
+                .unwrap()
+                .clone()
+        };
+        let control = joint(&clean);
+        let fault = joint(&seeded);
+        assert_eq!(control["closureM"], fault["closureM"]);
+        assert_eq!(
+            control["orientationClosureDegrees"],
+            fault["orientationClosureDegrees"]
+        );
+        assert!(
+            finding(&clean, "motion.angularVelocitySeam", target).is_none(),
+            "{case}: {control}"
+        );
+        let flag = finding(&seeded, "motion.angularVelocitySeam", target)
+            .unwrap_or_else(|| panic!("{case}: {fault}"));
+        assert_eq!(flag["blocking"], false);
+        assert_eq!(
+            flag["frame"].as_u64().unwrap() + 1,
+            seeded["samples"].as_u64().unwrap()
+        );
+        let clean_flags: Vec<_> = clean["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["code"] == "motion.angularVelocitySeam")
+            .collect();
+        rows.push(json!({"fixture":case,"clip":name,"seedRadians":0.55,
+            "control":control,"seeded":fault,"finding":flag,
+            "unmodifiedClipAngularFindings":clean_flags,"groundStatus":clean["ground"]["status"]}));
+    }
+    if let Some(path) = std::env::var_os("GB_ANGULAR_SEAM_LEDGER") {
         std::fs::write(path, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
     }
 }

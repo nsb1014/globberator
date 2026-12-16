@@ -17,7 +17,11 @@ fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
             {"uid":"detail","part":"blob","on":"shield","params":{"bone":true,"radii":[0.025,0.025,0.025],"blend":0.004}}
         ]
     })).unwrap();
-    let built = gb_tools::build_asset(&recipe, &Default::default()).unwrap();
+    let options = gb_tools::BuildOptions {
+        dense: true,
+        ..Default::default()
+    };
+    let built = gb_tools::build_asset(&recipe, &options).unwrap();
     let asset = &built.asset;
     let glb = GlbAsset::load(&built.glb).unwrap();
     let duration = glb.animation_duration("pulse").unwrap();

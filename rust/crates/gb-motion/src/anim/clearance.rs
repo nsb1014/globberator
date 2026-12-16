@@ -13,6 +13,9 @@ const SWING_SHIFT_FRACTION: f64 = 0.12;
 pub(crate) struct CorrectionFrame {
     pub active: bool,
     pub passes: usize,
+    pub swivels: Vec<f64>,
+    pub time: f64,
+    pub elapsed: f64,
     pub max_planted_error: f64,
     pub max_reach_error: f64,
     pub max_penetration: f64,
@@ -422,6 +425,76 @@ impl Animator {
             })
     }
 
+    /// Opposing knees can meet even with perfect foot separation. Rotate
+    /// the bend plane around the hip-to-ankle chord. This leaves the whole
+    /// planted terminal transform and every segment length unchanged.
+    fn separate_knees(
+        &mut self,
+        order: &[usize],
+        targets: &[Option<V3>],
+        current: &mut [Vec<Capsule>],
+        previous: Option<&[Vec<Capsule>]>,
+    ) {
+        let mut attempted = false;
+        let mut reference = self.g.clone();
+        for &si in order {
+            let bones = &self.st[si].bones;
+            if targets[si].is_none()
+                || bones.len() < 3
+                || self.has_carried_limb(si)
+                || self.limb(si).root_range.is_some()
+            {
+                continue;
+            }
+            let old = previous.unwrap_or(current);
+            let hit = self.clearance_at_limb(si, &current[si], current, old, order);
+            let prior = self.correction.swivels[si];
+            let conflict = hit.other.is_some_and(|other| {
+                targets[other].is_some() && self.st[other].side * self.st[si].side > 0.
+            });
+            let length = self.st[si].length;
+            if (!conflict || hit.swept < 1e-4 * length) && prior.abs() < 1e-6 {
+                continue;
+            }
+            let origin = self.g[bones[0]].o;
+            let axis = sub(self.g[*bones.last().unwrap()].o, origin);
+            if len(axis) < 1e-5 * length {
+                continue;
+            }
+            attempted = true;
+            reference.clone_from(&self.g);
+            let turn = |pose: &mut [X], angle: f64| {
+                let rotation = rot(axis, angle);
+                for &bone in &bones[..bones.len() - 1] {
+                    pose[bone].o = add(origin, rotation.mv(sub(reference[bone].o, origin)));
+                    pose[bone].b = rotation.mul(&reference[bone].b);
+                }
+            };
+            let mut best = (f64::INFINITY, 0.);
+            let limit = 55_f64.to_radians();
+            // A small angular change on each integration step keeps clearance
+            // corrections from snapping between opposite knee configurations.
+            let delta = (self.correction.elapsed * 12.).clamp(0., limit);
+            let release = prior - prior.clamp(-delta, delta);
+            for angle in std::iter::once(release).chain(
+                [0., 0.25, -0.25, 0.5, -0.5, 1., -1.]
+                    .map(|f| (prior + f * delta).clamp(-limit, limit)),
+            ) {
+                turn(&mut self.g, angle);
+                let proxy = self.limb_capsules(si, &self.g);
+                let trial = self.clearance_at_limb(si, &proxy, current, old, order);
+                let score = trial.score + (0.018 * length * angle).powi(2);
+                if score < best.0 {
+                    best = (score, angle);
+                }
+            }
+            turn(&mut self.g, best.1);
+            self.correction.swivels[si] = best.1;
+            current[si] = self.limb_capsules(si, &self.g);
+        }
+        self.correction.passes += usize::from(attempted);
+    }
+
     pub(crate) fn avoid_limb_interference(
         &mut self,
         order: &[usize],
@@ -445,7 +518,19 @@ impl Animator {
             .collect();
         let mut corrected = targets.to_vec();
         let mut last_pose = self.g.clone();
-        while self.correction.passes < MAX_PASSES && !swing.is_empty() {
+        self.correction.swivels.resize(self.st.len(), 0.);
+        let reserve = order.iter().any(|&i| {
+            if targets[i].is_none() {
+                return false;
+            }
+            let old = previous.as_deref().unwrap_or(&current);
+            self.correction.swivels[i].abs() > 1e-6
+                || self
+                    .clearance_at_limb(i, &current[i], &current, old, order)
+                    .other
+                    .is_some_and(|j| targets[j].is_some() && self.st[i].side * self.st[j].side > 0.)
+        });
+        while self.correction.passes + usize::from(reserve) < MAX_PASSES && !swing.is_empty() {
             let mut attempted = false;
             let mut improved = false;
             for &si in &swing {
@@ -509,6 +594,9 @@ impl Animator {
             if !improved {
                 break;
             }
+        }
+        if reserve && self.correction.passes < MAX_PASSES {
+            self.separate_knees(order, targets, &mut current, previous.as_deref());
         }
         let previous = previous.as_deref().unwrap_or(&current);
         for &si in order {

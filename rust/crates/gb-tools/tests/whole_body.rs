@@ -26,6 +26,15 @@ fn support_transfer_is_opt_in_and_repeatable() {
                 .install(|| {
                     let clip = gb_motion::build_clips(&asset, r, None).unwrap().remove(0);
                     assert_eq!(clip.name, "walk");
+                    if pairs == 3 && r.0["motion"]["wholeBody"] == true {
+                        // Opposing middle and rear knees used to overlap by
+                        // 0.165 units despite a valid footprint schedule.
+                        let c = &clip.report["wholeBodyCorrection"];
+                        assert!(c["maxKneeSwivelDeg"].as_f64().unwrap() > 0., "{c}");
+                        assert!(c["maxSweptPenetration"].as_f64().unwrap() < 0.035, "{c}");
+                        assert!(c["maxPlantedError"].as_f64().unwrap() < 1e-5, "{c}");
+                        assert!(c["passes"].as_u64().unwrap() <= 4, "{c}");
+                    }
                     let mut x = vec![];
                     for t in clip.tracks {
                         if let gb_motion::Channel::Translation(keys) = t.channel {

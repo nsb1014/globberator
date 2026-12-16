@@ -236,6 +236,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let mut travel: Vec<[f64; 4]> = vec![];
     let mut stance: Vec<Vec<bool>> = vec![];
     let coordinated_walk = looped && action_spec.is_none() && an.active_walk_plan().is_some();
+    let mut max_swivel = 0_f64;
     let mut worst_sweep = None;
     let mut correction = super::clearance::CorrectionFrame::default();
     let leg_keys: Vec<String> = an.legs.iter().map(|&si| an.limb(si).key.clone()).collect();
@@ -256,6 +257,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         if coordinated_walk {
             let step = &an.correction;
             correction.passes = correction.passes.max(step.passes);
+            for angle in &step.swivels { max_swivel = max_swivel.max(angle.abs().to_degrees()); }
             correction.max_planted_error = correction.max_planted_error.max(step.max_planted_error);
             if step.max_reach_error > correction.max_reach_error {
                 correction.max_reach_error = step.max_reach_error;
@@ -356,7 +358,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         report["secondary"] = coordinated_secondary["chains"].clone();
         report["secondarySupportCheck"] = coordinated_secondary["supportCheck"].clone();
         report["wholeBodyCorrection"] = json!({
-            "passes": correction.passes, "maxPlantedError": correction.max_planted_error,
+            "passes": correction.passes,"maxKneeSwivelDeg":max_swivel, "maxPlantedError": correction.max_planted_error,
             "maxReachError": correction.max_reach_error, "limitingLimb": correction.limiting_limb,
             "units":"recipe units", "collisionModel":"tapered limb capsules with shared proximal rest overlap",
             "sweepPair":correction.closest_pair, "sweepEndFrame":worst_sweep,

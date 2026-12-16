@@ -542,7 +542,13 @@ impl Animator {
         let coordinated = self.active_walk_plan().is_some() && self.legs.len() >= 3 && self.moving()
             && self.action.is_empty() && self.track("jump") <= 0.0;
         let previous = (coordinated && self.correction.active).then(|| self.g.clone());
-        self.correction = super::clearance::CorrectionFrame { active: coordinated, ..Default::default() };
+        self.correction = super::clearance::CorrectionFrame {
+            active: coordinated,
+            time: self.time,
+            elapsed: if previous.is_some() { self.time - self.correction.time } else { 0.1 },
+            swivels: if previous.is_some() { std::mem::take(&mut self.correction.swivels) } else { vec![] },
+            ..Default::default()
+        };
         if self.action == "regrip" { self.pose_regrip(); return; }
         let n = self.rest.len();
         self.flag = vec![false; n];

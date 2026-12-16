@@ -220,3 +220,18 @@ order for at most four passes. `wholeBodyCorrection.sweepPair` and
 `sweepEndFrame` locate the worst residual capsule overlap. The proximal
 span of a shared hip or shoulder gets its rest overlap allowance.
 These tapered proxies cannot certify clearance of every skin triangle.
+
+For dynamic candidates, the support-transfer amplitude is attenuated by
+the inverted pendulum response at stride frequency. Capture prediction
+includes both forward speed and the derivative of the proposed transfer.
+Compare the resulting estimate to `behavior.clips.walk.ground.support`
+on the actual exported file. The estimate assumes level ground, a single
+effective height and a steady gait.
+
+When knees on the same side approach, the solver reserves one of the
+four passes to adjust the bend plane about the line between the hip and
+ankle. The correction leaves the foot frame fixed. It skips limbs with
+dependent limbs or a restricted root, caps the rotation at 55 degrees and
+limits the change to 12 radians per second after initialization. Review
+`maxKneeSwivelDeg` alongside `maxSweptPenetration`. A large swivel can
+keep a foot planted while distorting the skin around a joint.

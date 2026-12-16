@@ -210,19 +210,18 @@ impl WalkPlan {
     }
 
     pub fn phase_transfer(&self, phase: f64) -> V3 {
-        let (mut loaded_center, mut load) = (ZERO, 0.);
-        for foot in &self.supports {
-            let p = (phase + foot.offset).rem_euclid(1.);
-            if p >= self.duty {
-                continue;
-            }
-            let t = p / self.duty;
-            let pressure = (PI * t).sin().powi(2);
-            let target = add(foot.footprint, [0., 0., self.stride * (0.5 - t)]);
-            loaded_center = add(loaded_center, scale(target, pressure));
-            load += pressure;
-        }
-        transfer(loaded_center, load, self.mass_center, self.leg_length)
+        let height = (self.mass_center[1] - self.body_drop).max(0.15 * self.leg_length);
+        let tau = (height * self.meters_per_unit / GRAVITY_METERS).sqrt();
+        let gain = response_gain(self.stability.dynamic, self.frequency, tau);
+        planned_transfer(
+            self.supports.iter().map(|f| (f, f.offset)),
+            phase,
+            self.duty,
+            self.stride,
+            self.mass_center,
+            self.leg_length,
+            gain,
+        )
     }
 
     pub fn to_json(&self) -> Value {
@@ -253,6 +252,41 @@ impl WalkPlan {
                 "strideLimit":f.stride_limit,"footUp":(self.duty-f.offset).rem_euclid(1.),"footDown":(-f.offset).rem_euclid(1.)})).collect::<Vec<_>>()
         })
     }
+}
+
+// Harmonic response of the inverted pendulum to a moving support center.
+// At high cadence, following every exchange with full body displacement
+// would create a lateral capture velocity beyond the feet.
+fn response_gain(dynamic: bool, frequency: f64, tau: f64) -> f64 {
+    if dynamic {
+        1. / (1. + (2. * PI * frequency * tau).powi(2))
+    } else {
+        1.
+    }
+}
+
+fn planned_transfer<'a>(
+    feet: impl Iterator<Item = (&'a WalkSupport, f64)>,
+    phase: f64,
+    duty: f64,
+    stride: f64,
+    mass: V3,
+    length: f64,
+    gain: f64,
+) -> V3 {
+    let (mut weighted, mut load) = (ZERO, 0.);
+    for (foot, offset) in feet {
+        let p = (phase + offset).rem_euclid(1.);
+        if p >= duty {
+            continue;
+        }
+        let t = p / duty;
+        let pressure = (PI * t).sin().powi(2);
+        let target = add(foot.footprint, [0., 0., stride * (0.5 - t)]);
+        weighted = add(weighted, scale(target, pressure));
+        load += pressure;
+    }
+    scale(transfer(weighted, load, mass, length), gain)
 }
 
 fn transfer(weighted: V3, load: f64, mass: V3, length: f64) -> V3 {
@@ -447,13 +481,31 @@ fn evaluate(
             out.touches = count;
             out.touch_phase = cycle;
         }
-        let com = add(mass, transfer(weighted, load, mass, length));
-        let point = [
-            com[0],
-            // Linear inverted-pendulum capture point. Include only contacts
-            // due to land within one pendulum time constant.
-            com[2] + if dynamic { speed * capture_time } else { 0. },
-        ];
+        let gain = response_gain(dynamic, frequency, capture_time);
+        let com = add(mass, scale(transfer(weighted, load, mass, length), gain));
+        let mut point = [com[0], com[2]];
+        if dynamic {
+            // Include both lateral transfer velocity and propulsion. Sample
+            // a centered derivative across the periodic phase boundary.
+            let delta = 0.5 / SAMPLES as f64;
+            let shift = |phase| {
+                planned_transfer(
+                    feet.iter().zip(offsets.iter().copied()),
+                    phase,
+                    duty,
+                    stride,
+                    mass,
+                    length,
+                    gain,
+                )
+            };
+            let velocity = scale(
+                sub(shift(cycle + delta), shift(cycle - delta)),
+                frequency / (2. * delta),
+            );
+            point[0] += velocity[0] * capture_time;
+            point[1] += (speed + velocity[2]) * capture_time;
+        }
         let margin = support_margin(point, &mut points, &mut hull, length);
         out.score += margin.max(-length).min(0.12 * length) / length;
         if margin < out.margin {

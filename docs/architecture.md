@@ -1,5 +1,8 @@
 # Architecture
 
+For proposed changes to the bundled Rust engine and Blender handoff, see
+[Composing a rig and motion from the part library](composable-creatures.md).
+
 ## Principles
 
 - **The recipe is the product.** A recipe is small, versioned, readable JSON. The same recipe always builds the same creature.

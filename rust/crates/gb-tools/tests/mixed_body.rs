@@ -15,7 +15,7 @@ fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
         "parts":[
             {"uid":"shield","part":"plate","onLimb":"arm","at":0.75,"theta":0.0,
                 "surface":"independent","params":{"size":0.5}},
-            {"uid":"detail","part":"blob","on":"shield","params":{"bone":true,"radii":[0.025,0.025,0.025],"blend":0.004}}
+            {"uid":"detail","part":"blob","on":"shield","surface":"independent","params":{"bone":true,"radii":[0.025,0.025,0.025],"blend":0.004}}
         ]
     })).unwrap();
     let options = gb_tools::BuildOptions {

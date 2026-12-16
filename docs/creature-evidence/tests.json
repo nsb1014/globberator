@@ -1,0 +1,1569 @@
+[
+  {
+    "source": "96f1950",
+    "passed": 111,
+    "ignored": 1,
+    "failed": 0,
+    "tests": [
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "mesh::tests::near_touching_blobs_are_manifold",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "mesh::tests::single_piece_cells_keep_one_vertex",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "sparse::tests::fine_grid_uses_sparse_storage_with_bounded_dimensions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "mesh::tests::noise_surface_is_manifold",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "sparse::tests::joined_groups_match_dense_and_blend_only_at_the_root",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "sparse::tests::sparse_matches_dense_across_halos_and_clipped_bricks",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::argv_mapping",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::base64",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::protocol",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::paired_preview_matches_cli_and_rejects_invalid_tip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "bake::tests::dilation_matches_snapshot_oracle",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "bvh::projection_tests::silhouette_transfer_uses_real_triangle_point_inside_the_cage",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::a_budget_cannot_delete_a_disconnected_component",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::a_rigid_joint_boundary_cannot_be_collapsed_across",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::tetrahedron_does_not_collapse_to_duplicate_faces",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::closed_cube_keeps_six_disjoint_padded_islands",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::preserves_uv_charts_winding_boundary_and_face_budget",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::flat_quad_packs_as_one_island_and_preserves_corner_identity",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::overlapping_same_winding_faces_and_flipped_uvs_are_not_valid",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::refuses_impossible_padding_and_bad_input_without_partial_atlas",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "actions_infer_duration_with_chain_delay_and_rotate_locally",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "bone_overlays_follow_the_exported_hierarchy_in_all_modes",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "default_trot_keeps_the_hock_behind_the_shank_on_shortened_legs",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "named_gallop_gathers_and_extends_independently_of_run",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "gait_bakes_moving_carriers_before_ik_and_respects_authored_flexion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "report_dispatch_before_baking_without_changing_the_walk",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "trot_head_carriage_does_not_change_the_foot_solve",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-parts/src/lib.rs",
+        "test": "library::metric_tests::projected_spans_of_translated_tilted_box",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/src/lib.rs",
+        "test": "asset::tests::draft_uses_layout_contacts_and_explicit_pivots_without_a_field",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/src/lib.rs",
+        "test": "invariants::tests::reversed_local_hinge_is_identified",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/representative_fit.rs",
+        "test": "fit_cups_and_digging_tip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/representative_fit.rs",
+        "test": "rescreen_neutral_flags",
+        "result": "ignored, requires GB_FIT_BASELINE_LOG from the pre-follow-up catalog sweep"
+      },
+      {
+        "suite": "gb-rig/tests/representative_fit.rs",
+        "test": "fit_dorsal_rail_and_lateral_socket",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "connected_skin_diffuses_with_reproducible_normalized_influences",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "continuous_clay_uses_the_host_group",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "authored_pivots_change_only_the_requested_head",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "exclude_redistributes_existing_weights_and_falls_back_for_rigid_skin",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "independent_clay_overlaps_without_sharing_vertices_or_weights",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "diffusion_uses_edges_and_primitive_seeds_before_paint",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/surface_catalog_audit.rs",
+        "test": "representative_surface_assemblies",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/surface_catalog_audit.rs",
+        "test": "surface_catalog_evaluates_and_mounts",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::tests::excessive_tail_swing_identifies_the_terminal",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::tests::seeded_velocity_seam_and_rigid_control",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "diag::clipping_tests::peak_requires_count_and_depth_at_the_same_time",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "anatomy::tests::landmark_limits_are_pinned_and_advisory_errors_are_visible",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "gates::grading_tests::only_actual_bend_limits_promote_a_rom_collision",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "inspect::tests::deformation_does_not_fill_the_sheet_when_clipping_is_present",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "diag::clipping_tests::root_clearance_is_independent_of_export_scale",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::honors_hard_constraints_even_when_they_worsen_the_weighted_goal",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::keeps_anatomy_fixed_and_rejects_a_wider_mesh_even_without_anatomy_objective",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::measures_rig_and_motion_on_the_same_asset",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::rejects_unknown_controls_invalid_bounds_and_unmeasurable_goals",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::searches_a_real_surface_and_preserves_source_and_prior_outputs",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::study_objectives_use_fixed_spec_relative_references_and_cannot_gate",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::clip_remapping_preserves_channels_and_detects_collisions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::library_chain_tip_and_surface_fit_their_slots",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::local_copy_is_editable_and_preserved",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::studies_distinguish_motion_and_reference",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "project::tests::project_standards_are_explicit_isolated_and_write_once",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::paired_edit_is_revision_bound",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_edit::tests::construction_and_pivot_have_distinct_geometry_effects",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_edit::tests::shaped_limb_controls_follow_the_chain",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_fit::tests::construction_uses_absolute_points_and_preserves_depth",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_fit::tests::orthogonal_views_average_only_shared_axes_and_report_disagreement",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "inspect::tests::inspect_walk_marks_a_measured_frame",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_inspect::tests::orthographic_size_and_overlays_ignore_depth",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_inspect::tests::inspect_indexes_pairs_and_renders_selected_bone",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_optimize::tests::protects_other_joints_and_each_metric",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_pose::tests::conflicting_mirrors_are_rejected",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_optimize::tests::mirrors_targets_and_preserves_dense_shape_without_clips",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::alpha_handles_disconnected_regions_gaps_and_horizontal_flip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::image_and_mesh_agree_after_translation_and_uniform_scaling",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::projections_match_the_inspection_cameras",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::flags_report_exact_baked_keys_and_measured_regions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::isolated_or_tiny_patches_are_ignored",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::principal_stretch_catches_area_preserving_distortion_but_ignores_rigid_motion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::aligned_off_key_pixels_and_known_displacement",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::projected_angles_keep_direction_and_allow_occlusion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::three_body_plans_preview_without_skinning",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::mandatory_keys_survive_even_when_they_are_close",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::sparse_landmarks_do_not_invent_reference_angles",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::wraps_signed_angles_and_breaks_traces_at_missing_keys",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_pose::tests::manual_pose_works_without_motion_and_on_exported_lod",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "attach_keeps_opt_in_contact_mode",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "limb_surface_is_a_child_not_a_replacement_tip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "parent_order_and_invalid_frames_are_checked_before_meshing",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "surface_defaults_and_instance_seat",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "discovery_reports_native_slot_support",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "painted_weights_reach_both_sides_and_give_a_girdle_its_skin",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "range_of_motion_runs_on_every_build",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "reference_checks_detect_the_previous_showcase_defects",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "renders_the_creature",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "showcases_pass_hard_gates",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/library_lock.rs",
+        "test": "library_matches_lock",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_cores.rs",
+        "test": "cores_export_their_own_supports",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_export.rs",
+        "test": "native_limbs_export_and_reimport",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "a_missing_fitted_contact_names_the_side_and_marker",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "digitigrade_sculpt_follows_hock_and_rejects_incompatible_tips",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "every_native_limb_control_boundary_yields_a_finite_chain",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "integrated_claw_uses_a_mirrored_grip_hinge",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "digitigrade_paw_and_hoof_walk_round_trip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "anatomical_contacts_reach_animator_and_exported_foot_sockets",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "catalog_pincer_hinges_have_mirrored_motion_and_weights_in_exported_glb",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "invalid_anatomical_contact_requests_do_not_silently_fall_back",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "legacy_paw_accepts_both_published_and_boolean_dewclaw",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "library_tip_socket_selection_and_fit",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "library_tip_stance_precedes_limb_family_but_not_explicit_stance",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "every_catalog_foot_contact_card_uses_the_placed_tip_landmarks",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "tip_mesh_contacts_use_the_real_meshed_tip_not_the_chain_end",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "non_surface_catalog_native_audit",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/whole_body.rs",
+        "test": "support_transfer_is_opt_in_and_repeatable",
+        "result": "ok"
+      }
+    ],
+    "reproduce": "cargo test --locked --release --offline --workspace"
+  },
+  {
+    "source": "a21449d",
+    "passed": 138,
+    "ignored": 1,
+    "failed": 0,
+    "tests": [
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "mesh::tests::noise_surface_is_manifold",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "mesh::tests::single_piece_cells_keep_one_vertex",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "sparse::tests::fine_grid_uses_sparse_storage_with_bounded_dimensions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "sparse::tests::joined_groups_match_dense_and_blend_only_at_the_root",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "sparse::tests::sparse_matches_dense_across_halos_and_clipped_bricks",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-clay/src/lib.rs",
+        "test": "mesh::tests::near_touching_blobs_are_manifold",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::argv_mapping",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::base64",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::protocol",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-cli/src/main.rs",
+        "test": "mcp::tests::paired_preview_matches_cli_and_rejects_invalid_tip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "bake::tests::dilation_matches_snapshot_oracle",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::a_budget_cannot_delete_a_disconnected_component",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::a_rigid_joint_boundary_cannot_be_collapsed_across",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::preserves_uv_charts_winding_boundary_and_face_budget",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "simplify::tests::tetrahedron_does_not_collapse_to_duplicate_faces",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "bvh::projection_tests::silhouette_transfer_uses_real_triangle_point_inside_the_cage",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::closed_cube_keeps_six_disjoint_padded_islands",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::flat_quad_packs_as_one_island_and_preserves_corner_identity",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::overlapping_same_winding_faces_and_flipped_uvs_are_not_valid",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-game/src/lib.rs",
+        "test": "unwrap::tests::refuses_impossible_padding_and_bad_input_without_partial_atlas",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/src/lib.rs",
+        "test": "anim::clearance::tests::crossing_between_keys_has_swept_penetration",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/src/lib.rs",
+        "test": "anim::clearance::tests::closest_finite_segments_handles_crossing_parallel_and_point_spans",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/src/lib.rs",
+        "test": "anim::clearance::tests::swept_probes_refine_a_narrow_crossing",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/src/lib.rs",
+        "test": "anim::gait::tests::walking_stability_depends_on_speed_scale_mass_and_authored_supports",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/src/lib.rs",
+        "test": "anim::record::secondary::tests::checks_length_and_floor_at_interpolated_poses",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/src/lib.rs",
+        "test": "anim::record::secondary::tests::measures_cumulative_excursion_and_speed_through_loop_seam",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/src/lib.rs",
+        "test": "anim::clearance::tests::seeded_limb_interference_is_corrected_with_fixed_supports",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "actions_infer_duration_with_chain_delay_and_rotate_locally",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "bone_overlays_follow_the_exported_hierarchy_in_all_modes",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "default_trot_keeps_the_hock_behind_the_shank_on_shortened_legs",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "gait_bakes_moving_carriers_before_ik_and_respects_authored_flexion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "named_gallop_gathers_and_extends_independently_of_run",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "trot_head_carriage_does_not_change_the_foot_solve",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/bone_tracks.rs",
+        "test": "report_dispatch_before_baking_without_changing_the_walk",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/coordinated_secondary.rs",
+        "test": "opted_in_walk_blends_tail_and_preserves_support_and_authored_channels",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/planning.rs",
+        "test": "overrides_and_dynamic_support_reach_the_recorder",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/planning.rs",
+        "test": "restyled_and_fallback_schedules_match_recording",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-motion/tests/planning.rs",
+        "test": "strict_planning_detects_nested_typos_orphans_and_infeasible_walks",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-parts/src/lib.rs",
+        "test": "library::metric_tests::projected_spans_of_translated_tilted_box",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/src/lib.rs",
+        "test": "invariants::tests::reversed_local_hinge_is_identified",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/src/lib.rs",
+        "test": "asset::tests::draft_uses_layout_contacts_and_explicit_pivots_without_a_field",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/representative_fit.rs",
+        "test": "fit_cups_and_digging_tip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/representative_fit.rs",
+        "test": "rescreen_neutral_flags",
+        "result": "ignored, requires GB_FIT_BASELINE_LOG from the pre-follow-up catalog sweep"
+      },
+      {
+        "suite": "gb-rig/tests/representative_fit.rs",
+        "test": "fit_dorsal_rail_and_lateral_socket",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "connected_skin_diffuses_with_reproducible_normalized_influences",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "continuous_clay_uses_the_host_group",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "authored_pivots_change_only_the_requested_head",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "exclude_redistributes_existing_weights_and_falls_back_for_rigid_skin",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "diffusion_uses_edges_and_primitive_seeds_before_paint",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/rig_controls.rs",
+        "test": "independent_clay_overlaps_without_sharing_vertices_or_weights",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/surface_catalog_audit.rs",
+        "test": "representative_surface_assemblies",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-rig/tests/surface_catalog_audit.rs",
+        "test": "surface_catalog_evaluates_and_mounts",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::ground::tests::support_margin_is_signed_and_handles_two_contacts",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::ground::tests::travel_compensation_is_applied_once",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::ground::tests::wrapping_stance_and_unreported_foot_are_distinct",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::tests::excessive_tail_swing_identifies_the_terminal",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::tests::seeded_velocity_seam_and_rigid_control",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "diag::clipping_tests::peak_requires_count_and_depth_at_the_same_time",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "anatomy::tests::landmark_limits_are_pinned_and_advisory_errors_are_visible",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "gates::grading_tests::only_actual_bend_limits_promote_a_rom_collision",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "inspect::tests::deformation_does_not_fill_the_sheet_when_clipping_is_present",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "diag::clipping_tests::root_clearance_is_independent_of_export_scale",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::honors_hard_constraints_even_when_they_worsen_the_weighted_goal",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::keeps_anatomy_fixed_and_rejects_a_wider_mesh_even_without_anatomy_objective",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::measures_rig_and_motion_on_the_same_asset",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::rejects_unknown_controls_invalid_bounds_and_unmeasurable_goals",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::searches_a_real_surface_and_preserves_source_and_prior_outputs",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::study_objectives_use_fixed_spec_relative_references_and_cannot_gate",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::clip_remapping_preserves_channels_and_detects_collisions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::library_chain_tip_and_surface_fit_their_slots",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::local_copy_is_editable_and_preserved",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::studies_distinguish_motion_and_reference",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "project::tests::project_standards_are_explicit_isolated_and_write_once",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::added_pair_has_stable_features_and_rebaked_motion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "inspect::tests::inspect_walk_marks_a_measured_frame",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::build_rejects_cyclic_hosts_before_meshing",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::authored_children_bind_to_each_resolved_limb_side",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::core_swap_moves_both_sockets_and_lists_changed_actions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::topology_preview_reports_orphaned_track_and_chain",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::paired_edit_is_revision_bound",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_edit::tests::shaped_limb_controls_follow_the_chain",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_fit::tests::construction_uses_absolute_points_and_preserves_depth",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_fit::tests::orthogonal_views_average_only_shared_axes_and_report_disagreement",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_edit::tests::construction_and_pivot_have_distinct_geometry_effects",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_inspect::tests::orthographic_size_and_overlays_ignore_depth",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_optimize::tests::mirrors_targets_and_preserves_dense_shape_without_clips",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_optimize::tests::protects_other_joints_and_each_metric",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_pose::tests::conflicting_mirrors_are_rejected",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_inspect::tests::inspect_indexes_pairs_and_renders_selected_bone",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::alpha_handles_disconnected_regions_gaps_and_horizontal_flip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::image_and_mesh_agree_after_translation_and_uniform_scaling",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::projections_match_the_inspection_cameras",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::flags_report_exact_baked_keys_and_measured_regions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::isolated_or_tiny_patches_are_ignored",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::principal_stretch_catches_area_preserving_distortion_but_ignores_rigid_motion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::aligned_off_key_pixels_and_known_displacement",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::projected_angles_keep_direction_and_allow_occlusion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::three_body_plans_preview_without_skinning",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::mandatory_keys_survive_even_when_they_are_close",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::sparse_landmarks_do_not_invent_reference_angles",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::wraps_signed_angles_and_breaks_traces_at_missing_keys",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "validate::tests::rejects_nonfinite_components_and_negative_normalised_weights",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_pose::tests::manual_pose_works_without_motion_and_on_exported_lod",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "explicit_joint_limits_are_checked_on_the_reimported_pose",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "exported_beagle_detects_seeded_contact_and_loop_faults",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "exported_frozen_beagle_keeps_contacts_and_rigid_control_is_clean",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "compare_contact_screens_on_exported_controls",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "attach_keeps_opt_in_contact_mode",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "limb_surface_is_a_child_not_a_replacement_tip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "parent_order_and_invalid_frames_are_checked_before_meshing",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "surface_defaults_and_instance_seat",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/catalog_attachment.rs",
+        "test": "discovery_reports_native_slot_support",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "painted_weights_reach_both_sides_and_give_a_girdle_its_skin",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "range_of_motion_runs_on_every_build",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "renders_the_creature",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "reference_checks_detect_the_previous_showcase_defects",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/gates.rs",
+        "test": "showcases_pass_hard_gates",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/library_lock.rs",
+        "test": "library_matches_lock",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_cores.rs",
+        "test": "native_core_attachment_retains_its_radial_owner",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_cores.rs",
+        "test": "cores_export_their_own_supports",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_export.rs",
+        "test": "native_limbs_export_and_reimport",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "a_missing_fitted_contact_names_the_side_and_marker",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "digitigrade_sculpt_follows_hock_and_rejects_incompatible_tips",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "every_native_limb_control_boundary_yields_a_finite_chain",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "exchanging_a_grasping_arm_tip_changes_available_actions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "integrated_claw_uses_a_mirrored_grip_hinge",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/native_limbs.rs",
+        "test": "digitigrade_paw_and_hoof_walk_round_trip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "anatomical_contacts_reach_animator_and_exported_foot_sockets",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "catalog_pincer_hinges_have_mirrored_motion_and_weights_in_exported_glb",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "invalid_anatomical_contact_requests_do_not_silently_fall_back",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "legacy_paw_accepts_both_published_and_boolean_dewclaw",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "library_tip_socket_selection_and_fit",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "library_tip_stance_precedes_limb_family_but_not_explicit_stance",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "every_catalog_foot_contact_card_uses_the_placed_tip_landmarks",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "tip_mesh_contacts_use_the_real_meshed_tip_not_the_chain_end",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/non_surface_catalog_audit.rs",
+        "test": "non_surface_catalog_native_audit",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/whole_body.rs",
+        "test": "lengthening_one_pair_replans_four_and_six_support_walks",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/whole_body.rs",
+        "test": "support_transfer_is_opt_in_and_repeatable",
+        "result": "ok"
+      }
+    ],
+    "reproduce": "cargo test --locked --release --offline --workspace --no-fail-fast"
+  },
+  {
+    "source": "e68affb",
+    "passed": 57,
+    "ignored": 0,
+    "failed": 0,
+    "tests": [
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::ground::tests::support_margin_is_signed_and_handles_two_contacts",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::ground::tests::travel_compensation_is_applied_once",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::ground::tests::wrapping_stance_and_unreported_foot_are_distinct",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::tests::excessive_tail_swing_identifies_the_terminal",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "behavior::tests::seeded_velocity_seam_and_rigid_control",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "diag::clipping_tests::peak_requires_count_and_depth_at_the_same_time",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "anatomy::tests::landmark_limits_are_pinned_and_advisory_errors_are_visible",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "gates::grading_tests::only_actual_bend_limits_promote_a_rom_collision",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "inspect::tests::deformation_does_not_fill_the_sheet_when_clipping_is_present",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "inspect::tests::exit_attribution_requires_separated_whole_triangles",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "diag::clipping_tests::root_clearance_is_independent_of_export_scale",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::honors_hard_constraints_even_when_they_worsen_the_weighted_goal",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::keeps_anatomy_fixed_and_rejects_a_wider_mesh_even_without_anatomy_objective",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::measures_rig_and_motion_on_the_same_asset",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::rejects_unknown_controls_invalid_bounds_and_unmeasurable_goals",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::searches_a_real_surface_and_preserves_source_and_prior_outputs",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "optimize::tests::study_objectives_use_fixed_spec_relative_references_and_cannot_gate",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::clip_remapping_preserves_channels_and_detects_collisions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::library_chain_tip_and_surface_fit_their_slots",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::local_copy_is_editable_and_preserved",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "presets::tests::studies_distinguish_motion_and_reference",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "project::tests::project_standards_are_explicit_isolated_and_write_once",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::added_pair_has_stable_features_and_rebaked_motion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::authored_children_bind_to_each_resolved_limb_side",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::build_rejects_cyclic_hosts_before_meshing",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::core_swap_moves_both_sockets_and_lists_changed_actions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::paired_edit_is_revision_bound",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "resolve::tests::topology_preview_reports_orphaned_track_and_chain",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_edit::tests::construction_and_pivot_have_distinct_geometry_effects",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_edit::tests::shaped_limb_controls_follow_the_chain",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_fit::tests::construction_uses_absolute_points_and_preserves_depth",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_fit::tests::orthogonal_views_average_only_shared_axes_and_report_disagreement",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "inspect::tests::inspect_walk_marks_a_measured_frame",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_inspect::tests::orthographic_size_and_overlays_ignore_depth",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_optimize::tests::mirrors_targets_and_preserves_dense_shape_without_clips",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_optimize::tests::protects_other_joints_and_each_metric",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_pose::tests::conflicting_mirrors_are_rejected",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_inspect::tests::inspect_indexes_pairs_and_renders_selected_bone",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::alpha_handles_disconnected_regions_gaps_and_horizontal_flip",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::image_and_mesh_agree_after_translation_and_uniform_scaling",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "silhouette::tests::projections_match_the_inspection_cameras",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::flags_report_exact_baked_keys_and_measured_regions",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::isolated_or_tiny_patches_are_ignored",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "strain::tests::principal_stretch_catches_area_preserving_distortion_but_ignores_rigid_motion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::aligned_off_key_pixels_and_known_displacement",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::projected_angles_keep_direction_and_allow_occlusion",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study::tests::three_body_plans_preview_without_skinning",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::mandatory_keys_survive_even_when_they_are_close",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::sparse_landmarks_do_not_invent_reference_angles",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "study_plot::tests::wraps_signed_angles_and_breaks_traces_at_missing_keys",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "validate::tests::rejects_nonfinite_components_and_negative_normalised_weights",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/src/lib.rs",
+        "test": "rig_pose::tests::manual_pose_works_without_motion_and_on_exported_lod",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "explicit_joint_limits_are_checked_on_the_reimported_pose",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "exported_beagle_detects_seeded_contact_and_loop_faults",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "exported_frozen_beagle_keeps_contacts_and_rigid_control_is_clean",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/behavior.rs",
+        "test": "compare_contact_screens_on_exported_controls",
+        "result": "ok"
+      },
+      {
+        "suite": "gb-tools/tests/foreleg_clearance.rs",
+        "test": "beagle_opposite_foreleg_patches_stay_separate",
+        "result": "ok"
+      }
+    ],
+    "reproduce": "cargo test --locked --release --offline -p gb-tools --test behavior --test foreleg_clearance --lib --no-fail-fast"
+  }
+]

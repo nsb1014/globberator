@@ -133,11 +133,14 @@ The [combined sweep](combined.jsonl) deduplicates the 251 native layout
 rows by family and exact control assignment. It built and rendered
 228 distinct dense GLBs during integration, with four reimported frames
 per asset. Khronos reported zero errors and warnings on the
-successful builds. The sweep spans integration builds. All 19 defaults
-and three retries matched on 5e7669d. A separate rerun of the other 206
-exports on that same build is in progress. The later inspector change
-only affects interpretation of diagnostic events. A fresh catalog audit
-matched every matrix field except the engine fingerprint. One jumping-leg and two plantigrade cases needed a
+successful builds. I repeated all 228 cases on 5e7669d and matched every
+record, including the three initial coarse failures. This comparison
+covers the recorded controls, clip, voxel, counts, diagnostics and
+validator results. It does not compare all 228 GLBs byte for byte.
+
+The subsequent inspector change in e68affb affects diagnostic reporting.
+A fresh catalog audit on that build matched every matrix field except
+the engine fingerprint, including the 19 native reimports. One jumping-leg and two plantigrade cases needed a
 voxel size of 75% of the original. Each row retains the coarser failure.
 A coarse mesh with too few tip-owned vertices cannot establish contact.
 The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
@@ -152,12 +155,19 @@ The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
 
 ## Verification runs
 
-The locked release workspace run at a21449d reported 138 passed and
+[Individual test results](tests.json) include the 96f1950 baseline
+(111 passed, one ignored) and the two continuation runs. Source IDs
+identify the corresponding code under test. From `rust/`, use each
+run's `reproduce` command after fetching locked dependencies.
+
+The locked release workspace run matching a21449d reported 138 passed and
 zero failures. The historical `rescreen_neutral_flags` test was skipped
 because it needs the earlier `GB_FIT_BASELINE_LOG`. The subsequent
 inspector, foreleg separation and graded calibration changes were checked
 with a separate run of the 52 gb-tools library tests, four behavior tests
-and one foreleg test. All 57 passed. These runs overlap.
+and one foreleg test on the code in e68affb. All 57 passed. These
+runs overlap. On e68affb, the walk verification script reproduced the
+walk ledger and all three coordinated game GLBs byte for byte.
 
 The CLI and MCP checks were repeated after the inspector change. The
 preview revision changed with the engine fingerprint. Both transports

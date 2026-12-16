@@ -153,7 +153,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             if gen != "chain" { parts::native::sculpt(limb, &mut lo, side, suffix, cell)?; }
             // The limb hangs from its girdle when it has one.
             let parent_bone = lo.girdle.clone().unwrap_or_else(|| spine_bone.clone());
-            let limb_bones: Vec<String> = lo.out.bones.iter().map(|b| b.name.clone()).filter(|n| Some(n) != lo.girdle.as_ref()).collect();
+            let limb_bones: Vec<String> = lo.out.bones.iter().map(|b| b.name.clone()).filter(|n| Some(n) != lo.girdle.as_ref()).take(lo.joints.len()).collect();
             bones.extend(lo.out.bones.iter().cloned());
             let limb_prims_start = primitives.len();
             surfaces.begin(limb, suffix, limb_prims_start)?;
@@ -175,7 +175,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let mut entry = LimbEntry {
                 uid: uid.into(), role: json::s(limb, "role").unwrap_or("").into(), side, suffix: suffix.into(),
                 joints: lo.joints.clone(), bones: limb_bones, parent_bone, spine_bone,
-                contacts: vec![], tip_contacts: TipContacts::TerminalMesh, tip_bone: None, tip_anim: None,
+                contacts: vec![], tip_contacts: TipContacts::TerminalMesh, tip_bone: lo.out.anim.as_ref().map(|_|lo.terminal.clone()), tip_anim: lo.out.anim.clone(),
             };
             let tip = limb.get("tip").unwrap_or(&Value::Null);
             if !tip.is_null() {

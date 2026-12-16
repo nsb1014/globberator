@@ -63,6 +63,120 @@ pub fn resolve(l: &Value) -> Result<Value> {
                 [0.006, -0.21 * a.cos(), 0.21 * a.sin()]
             ]);
         }
+        "leg_plantigrade" => {
+            let half = 0.5 * f("knee_bend_deg").to_radians();
+            let incline = f("incline_deg").to_radians();
+            let spread = (f("ankle_outset") / 0.694).asin();
+            let span = |d: f64, a: f64| {
+                [
+                    d * a.cos() * spread.sin(),
+                    -d * a.cos() * spread.cos(),
+                    d * a.sin(),
+                ]
+            };
+            v["segments"] = json!([span(0.34, incline + half), span(0.354, incline - half)]);
+        }
+        "leg_sprawling" => {
+            let a = f("sprawl_deg").to_radians();
+            v["segments"][0] = json!([0.41 * a.sin(), -0.41 * a.cos(), -0.17]);
+        }
+        "leg_jumping" => {
+            let fold = f("fold");
+            let a = (12. + 64. * fold).to_radians();
+            let b = (8. + 73. * fold).to_radians();
+            let c = (12. + 45. * fold).to_radians();
+            v["segments"] = json!([
+                scale([0.92 * a.sin(), -a.cos(), 0.392 * a.sin()], 0.34),
+                scale([0.19 * b.sin(), -b.cos(), -0.982 * b.sin()], 0.39),
+                scale([-0.22 * c.sin(), -c.cos(), 0.976 * c.sin()], 0.195)
+            ]);
+        }
+        "leg_arthropod" => {
+            let a = f("sprawl_deg").to_radians();
+            let n = f("segments") as usize - 2;
+            let mut spans = vec![
+                [0.047, -0.012, 0.008],
+                [0.43 * a.sin(), 0.39 * a.cos(), -0.055],
+                [-0.015, -0.383, 0.144],
+            ];
+            let mut radii = vec![0.061, 0.044, 0.037, 0.023];
+            for i in 1..=n {
+                spans.push(scale([-0.085, -0.17, 0.165], 1. / n as f64));
+                radii.push(0.023 - 0.009 * i as f64 / n as f64);
+            }
+            v["segments"] = json!(spans);
+            v["radii"] = json!(radii);
+        }
+        "arm_hydrostatic" => {
+            let mut spans = vec![
+                [0.096, -0.04, 0.013],
+                [0.109, -0.074, 0.016],
+                [0.129, -0.033, 0.019],
+                [0.125, 0.035, 0.024],
+            ];
+            for (i, d) in [0.095, 0.079, 0.064, 0.049, 0.035, 0.023]
+                .into_iter()
+                .enumerate()
+            {
+                let a = 0.42 + 3.10 * f("curl") * (i as f64 / 5.).powf(1.14);
+                spans.push(scale([a.cos(), a.sin(), 0.15], d));
+            }
+            let mut radii = vec![0.044 * f("taper")];
+            for s in spans.iter().rev() {
+                radii.push(radii.last().unwrap() + len(*s) * 4.965f64.to_radians().tan());
+            }
+            radii.reverse();
+            v["segments"] = json!(spans);
+            v["radii"] = json!(radii);
+        }
+        "seahorse_grasping_tail" => {
+            let mut spans = vec![[0.; 3]; 8];
+            for i in 0..32 {
+                let a = 0.14 + f("curl") * 8.7 * ((i as f64 + 0.5) / 32.).powf(2.18);
+                spans[i / 4] = add(spans[i / 4], scale([0., -a.cos(), a.sin()], 0.93 / 32.));
+            }
+            v["segments"] = json!(spans);
+        }
+        "tail_flexible" => {
+            v["radii"] = json!((0..=5)
+                .map(|i| {
+                    let t = i as f64 / 5.;
+                    let volume = 0.063
+                        * (1.
+                            + (f("taper") - 1.) * t
+                            + 0.64
+                                * f("brush")
+                                * (std::f64::consts::PI * t).sin().max(0.).powf(0.75));
+                    volume * ((1. - 0.59 * f("compress")) * (1. + 0.3 * f("compress"))).sqrt()
+                })
+                .collect::<Vec<_>>());
+        }
+        "tail_segmented" => {
+            let n = f("segments") as usize;
+            let bounds = [0., 2.2, 4.9, 7.85, 11.3, 16.95];
+            let station = |i: usize| {
+                let u = 5. * i as f64 / n as f64;
+                let j = (u as usize).min(4);
+                0.835 * (bounds[j] + (bounds[j + 1] - bounds[j]) * (u - j as f64)) / 16.95
+            };
+            v["segments"] = json!((0..n)
+                .map(|i| {
+                    let a = -0.66 + (0.93 + 2.45 * f("arch")) * (i as f64 + 0.5) / n as f64;
+                    scale([0., a.cos(), a.sin()], station(i + 1) - station(i))
+                })
+                .collect::<Vec<_>>());
+            v["radii"] = json!((0..=n)
+                .map(|i| 0.058 - 0.01 * i as f64 / n as f64)
+                .collect::<Vec<_>>());
+        }
+        "wing_feathered" => {
+            let f = f("fold");
+            v["segments"] = json!([
+                [0.16, 0.025, -0.095],
+                scale(norm([0.22 - 0.07 * f, 0.03, 0.109 - 0.12 * f]), 0.226),
+                scale(norm([0.17 - 0.02 * f, 0.004, -0.069 - 0.01 * f]), 0.139)
+            ]);
+        }
         _ => {}
     }
     let n = v["segments"].as_array().context("missing chain")?.len();
@@ -79,11 +193,15 @@ pub fn resolve(l: &Value) -> Result<Value> {
         );
     }
     if v.get("role").is_none() {
-        v["role"] = card["motion"]["role"].clone();
+        v["role"] = if id == "pincer_limb" {
+            json!("arm")
+        } else {
+            card["motion"]["role"].clone()
+        };
     }
     let socket = &card["motion"]["socket"];
     if v.get("tip").is_none() {
-        if let Some(tip) = socket["default_tip"].as_str() {
+        if let Some(tip) = socket["default_tip"].as_str().filter(|id| !id.is_empty()) {
             v["tip"] = json!({"part":tip});
         }
     }
@@ -112,7 +230,17 @@ pub fn resolve(l: &Value) -> Result<Value> {
 pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -> Result<()> {
     let id = l["generator"].as_str().context("missing generator")?;
     let data = library::load(id)?;
-    let ev = library::evaluate(&data, &j::obj(l, "params"))?;
+    let mut params = j::obj(l, "params");
+    // Apply bilateral bulk to the chela. The stored positive asymmetry
+    // sample cannot be reflected as a simple mirror of the larger claw.
+    let mut bulk = 1.;
+    if id == "pincer_limb" {
+        bulk =
+            j::f(&params, "claw_bulk", 1.2) * (1. + side * 0.24 * j::f(&params, "asymmetry", 0.));
+        params["asymmetry"] = json!(0.);
+        params["claw_bulk"] = json!(bulk);
+    }
+    let ev = library::evaluate(&data, &params)?;
     let size = j::f(l, "scale", 1.);
     let origin = lo.joints[0];
     let names: Vec<_> = lo
@@ -122,7 +250,29 @@ pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -
         .skip(usize::from(lo.girdle.is_some()))
         .map(|b| b.name.clone())
         .collect();
+    let rigid = id == "leg_arthropod";
     let points = lo.joints.clone();
+    let jaw = format!("{}_jaw{suffix}", l["uid"].as_str().unwrap());
+    if id == "pincer_limb" {
+        let spread = 0.65 + 0.35 * bulk.clamp(0.5, 2.5) / 1.2;
+        let a = norm([0.141, 0.014, 0.033]);
+        let t = 40f64.to_radians();
+        let d = [0.181, 0.014 - 0.05 * spread, 0.052];
+        let rotated = add(
+            add(scale(d, t.cos()), scale(cross(a, d), t.sin())),
+            scale(a, dot(a, d) * (1. - t.cos())),
+        );
+        let p = add([0.377, -0.006, 0.04], rotated);
+        let pivot = add(origin, scale([side * p[0], p[1], p[2]], size));
+        lo.out.bones.last_mut().unwrap().leaf = false;
+        lo.out
+            .bones
+            .push(crate::BoneSpec::new(&jaw, Some(&lo.terminal), pivot));
+        let hinge = &data["bones"][0];
+        lo.out.anim = Some(
+            json!({"frame":[[side,0,0],[0,1,0],[0,0,1]],"hinges":[{"bone":jaw,"role":"grip","axis":hinge["axis"],"angle":hinge["angle"]}]}),
+        );
+    }
     let weights = Arc::new(move |p: V3| {
         let mut nearest = (f64::INFINITY, 0, 0.);
         for (i, pair) in points.windows(2).enumerate() {
@@ -138,6 +288,9 @@ pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -
             }
         }
         let (_, i, t) = nearest;
+        if rigid {
+            return vec![(names[i].clone(), 1.)];
+        }
         let j = if t < 0.5 { i } else { i + 1 };
         let a = j.saturating_sub(1);
         let mix = smoothstep(-0.18, 0.18, t + i as f64 - j as f64);
@@ -168,6 +321,18 @@ pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -
             .blend(blend)
             .tag(&tag)
             .tone(j::fo(l, "tone"));
+        if id == "pincer_limb" {
+            if p.piece == "jaw" {
+                prim = prim.bone(&jaw);
+            } else if p.slot == "accent" {
+                prim = prim.bone(&lo.terminal);
+            }
+        }
+        if id == "tail_segmented" && i > 0 {
+            let bone =
+                &lo.out.bones[usize::from(lo.girdle.is_some()) + (i - 1).min(lo.joints.len() - 2)];
+            prim = prim.bone(&bone.name);
+        }
         prim.subtract = p.negative;
         lo.out.primitives.push(prim);
     }

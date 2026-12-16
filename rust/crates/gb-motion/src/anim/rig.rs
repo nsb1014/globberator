@@ -231,7 +231,7 @@ impl AnimRig {
                 }
             }
             joint_any.resize(joint_limits.len(), false);
-            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis").or_else(|| if limb["generator"] == "leg_digitigrade" { j::v3k(jt,"bend_axis") } else { None })).collect::<Vec<_>>(), inner)
+            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis").or_else(|| if limb.get("generator").is_some_and(|g|g!="chain") { j::v3k(jt,"bend_axis") } else { None })).collect::<Vec<_>>(), inner)
                 .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
             let mut states = HashMap::new();
             let has_states = fm.get("states").map_or(false, |s| s.is_object());

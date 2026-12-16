@@ -82,3 +82,42 @@ fn digitigrade_paw_and_hoof_walk_round_trip() {
         }
     }
 }
+
+#[test]
+fn every_native_limb_control_boundary_yields_a_finite_chain() {
+    for &id in gb_parts::LIMB_IDS.iter().filter(|&&id| id != "chain") {
+        let data = gb_parts::library::load(id).unwrap();
+        for (k, range) in data["params"].as_object().unwrap() {
+            for i in [0, 1, 2] {
+                let l = gb_parts::native::resolve(
+                    &json!({"uid":"test","generator":id,"params":{(k):range[i]}}),
+                )
+                .unwrap_or_else(|e| panic!("{id} {k} {i}: {e}"));
+                let spans = l["segments"].as_array().unwrap();
+                assert_eq!(spans.len() + 1, l["radii"].as_array().unwrap().len());
+                for span in spans {
+                    let d = gb_core::math::len(gb_core::json::v3(span).unwrap());
+                    assert!(d.is_finite() && d > 0., "{id} {k}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn integrated_claw_uses_a_mirrored_grip_hinge() {
+    let mut r = walker();
+    r.0["limbs"] = json!([{"generator":"pincer_limb","uid":"claw","mount":r.0["limbs"][0]["mount"],"params":{"asymmetry":0.8}}]);
+    r.0["motion"]["include"] = json!(["grasp"]);
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
+    for side in ["L", "R"] {
+        let index = asset.bone_index[&format!("claw_jaw_{side}")];
+        assert!(clips[0].tracks.iter().any(|tr| tr.bone == index));
+        assert!(asset
+            .skin_index
+            .iter()
+            .zip(&asset.skin_weight)
+            .any(|(&b, &w)| b as usize == index && w > 0.5));
+    }
+}

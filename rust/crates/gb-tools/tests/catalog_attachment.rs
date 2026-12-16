@@ -62,7 +62,7 @@ fn discovery_reports_native_slot_support() {
     assert!(tips.iter().any(|r|r["id"]=="foot_hoof"));
     assert!(!tips.iter().any(|r|r["id"]=="hand_pincer"));
     for (id, status) in [("kneecap","implemented"), ("foot_hoof","implemented"),
-                         ("arm_grasping","pending"), ("urchin_test","pending")] {
+                         ("arm_grasping","implemented"), ("urchin_test","pending")] {
         assert_eq!(gb_tools::ops::describe_part(id).unwrap()["generator"], status);
     }
 }

@@ -43,7 +43,11 @@ pub struct PartOut {
 }
 
 pub const BODY_IDS: &[&str] = &["spine_body", "profile_body"];
-pub const LIMB_IDS: &[&str] = &["chain","leg_digitigrade"];
+pub const LIMB_IDS: &[&str] = &[
+    "chain", "leg_digitigrade", "leg_arthropod", "leg_plantigrade", "leg_bird", "leg_sprawling",
+    "leg_jumping", "arm_grasping", "pincer_limb", "arm_hydrostatic", "tail_flexible",
+    "seahorse_grasping_tail", "tail_segmented", "wing_feathered", "bat_flight_wing", "avian_swim_flipper",
+];
 pub const TIP_IDS: &[&str] = &["paw_digitigrade"];
 pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims"];
 

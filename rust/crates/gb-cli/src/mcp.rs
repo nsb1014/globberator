@@ -18,7 +18,7 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 pub fn tools() -> Vec<Value> {
     vec![
         tool("rig", "Fit a starting skeleton to reference landmarks or refine a rest rig. Inspect shows skeleton, clay, weights and articulation. Pose exercises custom rotations. Optimize searches weights and pivots while preserving shape.", json!({
-            "action":s("resolve | inspect | fit | edit | pose | optimize"), "limb":s("limb UID for resolve"), "tip":s("replacement tip ID"), "revision":s("revision from rig resolve"), "recipe":s("recipe path"),
+            "action":s("resolve | inspect | fit | edit | pose | optimize"), "ops":s("topology edit array JSON path for revision-bound resolve"), "limb":s("limb UID for resolve"), "tip":s("replacement tip ID"), "revision":s("revision from rig resolve"), "recipe":s("recipe path"),
             "out":s("output directory, or fresh recipe file for edit"), "joints":s("comma-separated bone names"),
             "top":n("inspect joint count"), "mode":s("construct or pivot for edit"), "bone":s("exact bone name for edit"),
             "delta":s("x,y,z in recipe units for edit"), "mirror":b("edit a paired limb symmetrically"),
@@ -32,7 +32,7 @@ pub fn tools() -> Vec<Value> {
         tool("optimize", "Search bounded recipe variables against quality objectives. Review candidate.json and optimization.json.", json!({"recipe":s("recipe path"),"spec":s("optimization specification file"),"out":s("directory")}), &["recipe","spec","out"]),
         tool("new", "Start a recipe from a template (quadruped builds and animates as is).", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("quadruped | blank")}), &["out"]),
         tool("catalog", "Run the locked geometry and socket audit.", json!({"action":s("audit"),"seed":n("combined control seed")}), &["action"]),
-        tool("search", "Rank library parts for a term.", json!({"term": s("shape, function or host"), "role":s("motion role"), "socket":s("declared socket class"), "category": s("filter"), "host": s("filter"), "limit": n("max results")}), &["term"]),
+        tool("search", "Rank library parts for a term.", json!({"term": s("shape, function or host"), "role":s("motion role"), "socket":s("declared socket class"), "evidence":s("saved catalog audit JSON"), "verified":s("require verified geometry, attachment, binding, articulation, behavior or export"), "category": s("filter"), "host": s("filter"), "limit": n("max results")}), &["term"]),
         tool("describe", "Describe a recipe (uids, mounts, bones), a library part or generator (including native limbs and cores), the implemented generators, the weight-painting format (skin), or (motion) the animator's view of a recipe: clips it can play, gait numbers, limb roles and stances, dynamics chains.", json!({"recipe": s("recipe path"), "part": s("part id"), "evidence":s("saved catalog audit JSON"), "generators": b("list generators"), "skin": b("the skin.paint weight-painting format"), "motion": s("recipe path for the motion view")}), &[]),
         tool("motion", "Explain clip dispatch and unused inputs before baking.", json!({"action":s("plan"),"recipe":s("recipe path"),"clips":s("comma-separated clip names"),"strict":b("fail on unused clip inputs")}), &["action","recipe"]),
         tool("animations", "Motion library (348 studies, 15 body plans): list the studies that fit a rig with ready/reference_only/incompatible status and pose-sheet paths, or bake selected ready entries into a checked GLB.", json!({"action": s("list | bake"), "recipe": s("recipe path"), "type": s("body plan to inspect (list)"), "entry": arr("entry ids to bake, e.g. pawed_quadruped.walk"), "out": s("output dir (bake)")}), &["action", "recipe"]),
@@ -130,7 +130,7 @@ fn call(name: &str, args: &Value) -> Value {
             }
             json!({"content": content, "isError": false})
         }
-        Err(e) => json!({"content": [{"type": "text", "text": json!({"error": format!("{e:#}")}).to_string()}], "isError": true}),
+        Err(e) => json!({"content": [{"type": "text", "text": crate::error_json(&e).to_string()}], "isError": true}),
     }
 }
 
@@ -199,6 +199,22 @@ mod tests {
             if valid {assert_eq!(text,gb_tools::jsfmt::pretty(&cli.unwrap()));}
             else {assert!(text.contains("socket.incompatible") && cli.is_err());}
         }
+        let ops = path.with_extension("ops.json");
+        let out = path.with_extension("candidate.json");
+        let args = json!({"action":"resolve","recipe":path,"revision":graph["revision"],"ops":ops,"out":out});
+        for (part, valid) in [("hand_pincer", false), ("foot_hoof", true)] {
+            let edits = json!([{"op":"swapTip","uid":"fore","tip":part}]);
+            std::fs::write(&ops, edits.to_string()).unwrap();
+            let result = call("rig", &args);
+            assert_eq!(result["isError"], !valid, "{result}");
+            assert_eq!(out.exists(), valid);
+            if valid {
+                let candidate: Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+                assert_eq!(candidate["limbs"][0]["tip"]["part"], part);
+                std::fs::remove_file(&out).unwrap();
+            }
+        }
+        std::fs::remove_file(ops).unwrap();
         std::fs::remove_file(path).unwrap();
     }
     #[test]

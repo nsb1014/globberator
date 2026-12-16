@@ -48,20 +48,32 @@ pub fn resolve(l: &Value) -> Result<Value> {
     // Joint formulas follow globberator/parts/research_legs.py.
     match id {
         "leg_digitigrade" => {
-            let a = (44. - 30. * f("hock_lift")).to_radians();
-            v["segments"] = json!([
-                [
-                    0.012,
-                    -0.36 * 16f64.to_radians().cos(),
-                    0.36 * 16f64.to_radians().sin()
-                ],
-                [
-                    0.012,
-                    -0.34 * 21f64.to_radians().cos(),
-                    -0.34 * 21f64.to_radians().sin()
-                ],
-                [0.006, -0.21 * a.cos(), 0.21 * a.sin()]
-            ]);
+            if j::s(l, "role") == Some("foreleg") {
+                // The elbow trails the shoulder. The carpus leads the elbow
+                // and the short pastern slopes forward into the pad.
+                let a = (16. - 9. * f("hock_lift")).to_radians();
+                v["segments"] = json!([
+                    [0.012, -0.312, -0.149],
+                    [0., -0.325, 0.069],
+                    [0.004, -0.218 * a.cos(), 0.218 * a.sin()]
+                ]);
+                v["radii"] = json!([0.105, 0.076, 0.052, 0.039]);
+            } else {
+                let a = (44. - 30. * f("hock_lift")).to_radians();
+                v["segments"] = json!([
+                    [
+                        0.012,
+                        -0.36 * 16f64.to_radians().cos(),
+                        0.36 * 16f64.to_radians().sin()
+                    ],
+                    [
+                        0.012,
+                        -0.34 * 21f64.to_radians().cos(),
+                        -0.34 * 21f64.to_radians().sin()
+                    ],
+                    [0.006, -0.21 * a.cos(), 0.21 * a.sin()]
+                ]);
+            }
         }
         "leg_plantigrade" => {
             let half = 0.5 * f("knee_bend_deg").to_radians();
@@ -202,7 +214,11 @@ pub fn resolve(l: &Value) -> Result<Value> {
     let socket = &card["motion"]["socket"];
     if v.get("tip").is_none() {
         if let Some(tip) = socket["default_tip"].as_str().filter(|id| !id.is_empty()) {
-            v["tip"] = json!({"part":tip});
+            v["tip"] = if id == "leg_digitigrade" && tip == "paw_digitigrade" {
+                json!({"part":tip,"params":{"size":0.78}})
+            } else {
+                json!({"part":tip})
+            };
         }
     }
     if !v["tip"].is_null() {
@@ -229,6 +245,46 @@ pub fn resolve(l: &Value) -> Result<Value> {
 
 pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -> Result<()> {
     let id = l["generator"].as_str().context("missing generator")?;
+    // Continuous analytic tapers retain signed distances across the entire
+    // root blend. The sculpt's narrow-band mesh grid clamps outside three
+    // cells, producing a box outline when blended into the shoulder.
+    if id == "leg_digitigrade" {
+        let size = j::f(l, "scale", 1.);
+        let base = usize::from(lo.girdle.is_some());
+        // Blend the distal taper into the terminal even when a replacement
+        // foot has an independent root and owns the entire sole.
+        let lower = lo.out.bones[base + 2].name.clone();
+        let terminal = lo.terminal.clone();
+        let a = lo.joints[2];
+        let axis = sub(lo.joints[3], a);
+        let distal = &mut lo.out.primitives[base + 2];
+        *distal = distal.clone().weights(Arc::new(move |p| {
+            let t = smoothstep(0.76, 1.04, dot(sub(p, a), axis) / dot(axis, axis));
+            vec![(lower.clone(), 1. - t), (terminal.clone(), t)]
+        }));
+        let root = &lo.out.bones[base].name;
+        let fore = j::s(l, "role") == Some("foreleg");
+        let tag = format!("{}{suffix}", l["uid"].as_str().unwrap());
+        let p = lo.joints[0];
+        let q = lo.joints[1];
+        let start = add(
+            p,
+            scale([0., 0.025, if fore { -0.026 } else { -0.045 }], size),
+        );
+        let end = lerp3(p, q, 0.72);
+        lo.out.primitives.push(
+            gb_clay::Prim::round_cone(
+                start,
+                end,
+                if fore { 0.093 } else { 0.112 } * size,
+                0.077 * size,
+            )
+            .bone(root)
+            .blend(0.045 * size)
+            .tag(&tag),
+        );
+        return Ok(());
+    }
     let data = library::load(id)?;
     let mut params = j::obj(l, "params");
     // Apply bilateral bulk to the chela. The stored positive asymmetry

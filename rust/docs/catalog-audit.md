@@ -133,3 +133,18 @@ JSON contains all evaluated cases, socket kinds and probe counts. The
 optional output directories also contain sections and recipe/renderer
 artifacts. Without the output variables the core checks run without writing
 those artifacts.
+
+For a specific assignment, pass JSON text as `--controls` to search
+(or `controls` to MCP search) alongside the saved audit.
+
+```sh
+pf rust search hoof --socket foot --evidence audit.json --verified attachment --controls '{"size":0.4}'
+```
+
+Matching is exact, including which defaults were omitted. Use `{}` for
+the default case. The result names the sampled case and resolved variant.
+An untested intermediate value has no verified hit. A geometry boundary
+does not inherit the default export result. Socket-specific placement
+requires the matching class at the same assignment. This describes the
+reference host in the evidence. Check the actual host with rig resolve
+and inspect its animated export.

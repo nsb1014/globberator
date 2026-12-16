@@ -358,7 +358,8 @@ pub(super) fn report(
                 for k in i+1..=until.min(last) {
                     let index = if k > steps {k-steps} else {k};
                     for (foot, xz) in &supports[index] {
-                        if !supports[index-1].iter().any(|(f,_)|f == foot)
+                        if !planted.iter().any(|(f,_)|f == foot)
+                            && !supports[index-1].iter().any(|(f,_)|f == foot)
                             && !upcoming.iter().any(|(f,_,_)|f == foot) {
                             let touchdown = if k > steps {
                                 [xz[0] + advance[0], xz[1] + advance[2]]

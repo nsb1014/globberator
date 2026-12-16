@@ -28,7 +28,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   optimize RECIPE --spec SPEC.json --out DIR
   new --out RECIPE.json [--name NAME] [--template quadruped|blank]
   catalog audit [--seed N]
-  search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE]] [--role ROLE] [--category C] [--host H] [--limit N]
+  search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
   describe --part ID | --generators | --skin | --motion RECIPE.json | RECIPE.json
   animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
@@ -431,6 +431,8 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
             need(!a.pos.is_empty(), "search needs a TERM")?;
             let limit = a.num("limit")?.map(|v| v as usize).unwrap_or(15);
             let stage = a.get("verified");
+            let controls = a.get("controls").map(serde_json::from_str::<Value>).transpose()?;
+            need(controls.as_ref().is_none_or(|c| c.is_object() && a.get("evidence").is_some()), "--controls needs a JSON object and --evidence AUDIT.json")?;
             need(stage.is_none() || a.get("evidence").is_some(), "--verified STAGE requires --evidence AUDIT.json")?;
             need(stage.is_none_or(|s| matches!(s,"geometry"|"attachment"|"binding"|"articulation"|"behavior"|"export")), "unknown verification stage")?;
             let mut hits = ops::search_matching(&a.pos.join(" "), a.get("category"), a.get("host"),
@@ -440,9 +442,14 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
                 let rows = hits["results"].as_array_mut().unwrap();
                 for row in rows.iter_mut() {
                     let e = crate::evidence::lookup(&audit, row["id"].as_str().unwrap())?;
+                    let scoped = controls.as_ref().map(|c|crate::evidence::scoped(&e,c,a.get("socket")));
+                    let e = scoped.as_ref().unwrap_or(&e);
                     row["evidence"] = json!({"geometry": e["geometry"]["state"], "attachment": e["attachment"],
                         "binding":e["binding"],"articulation":e["articulation"],"behavior":e["behavior"],"export":e["export"],
                         "placements":e["placements"],"state":e["state"]});
+                    if scoped.is_some() {
+                        row["evidence"]["sample"] = json!({"controls":e["controls"],"case":e["case"],"variant":e["variant"]});
+                    }
                 }
                 if let Some(stage) = stage {
                     rows.retain(|row| {

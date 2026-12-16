@@ -501,3 +501,69 @@ pub fn audit(seed: u64) -> Result<Value> {
         "geometryCases":geometry_cases,"negativePairs":negatives,"rows":rows}),
     )
 }
+
+/// Restrict stage summaries to an exact sampled assignment. Geometry and
+/// mounting are independent probes. A terminal layout is not a tip exchange.
+pub fn scoped(row: &Value, controls: &Value, socket: Option<&str>) -> Value {
+    let controls = crate::jsfmt::normalize(controls.clone());
+    let matches = |p: &Value| crate::jsfmt::normalize(p["controls"].clone()) == controls;
+    let Some(case) = row["geometry"]["cases"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| matches(p))
+    else {
+        return json!({"state":"untested","controls":controls});
+    };
+    let placements: Vec<_> = row["placements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| {
+            matches(p)
+                && socket.is_none_or(|s| p["socket"] == s)
+                && p["state"] == "verified"
+                && (row["kind"] == "limb" || p["variant"] == case["variant"])
+        })
+        .collect();
+    let layout = socket.is_none()
+        && row["slotCases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|p| matches(p) && p["variant"] == case["variant"] && p["state"] == "verified");
+    let artifact = matches(&row["nativeExport"]);
+    let status = |key: &str, tested: bool| {
+        if tested || row[key] == "inapplicable" {
+            row[key].clone()
+        } else {
+            json!("untested")
+        }
+    };
+    json!({"controls":controls,"variant":case["variant"],"case":case["case"],"geometry":{"state":row["geometry"]["state"]},
+        "attachment":status("attachment",layout || !placements.is_empty()),"placements":placements,
+        "binding":status("binding",artifact),"articulation":status("articulation",artifact),
+        "behavior":status("behavior",artifact),"export":status("export",artifact)})
+}
+
+#[test]
+fn sampled_placement_does_not_certify_other_controls_sockets_or_exports() {
+    let row = json!({"kind":"tip","geometry":{"state":"verified","cases":[{"case":1,"controls":{"size":3},"variant":{"digits":2}}]},
+        "attachment":"verified","export":"verified","nativeExport":{"controls":{}},
+        "placements":[{"socket":"foot","state":"verified","controls":{"size":3},"variant":{"digits":2}}]});
+    let hit = scoped(&row, &json!({"size":3.0}), Some("foot"));
+    assert_eq!(hit["attachment"], "verified");
+    assert_eq!(hit["export"], "untested");
+    assert_eq!(
+        scoped(&row, &json!({"size":3}), Some("hand"))["attachment"],
+        "untested"
+    );
+    assert_eq!(
+        scoped(&row, &json!({"size":2.99}), Some("foot"))["state"],
+        "untested"
+    );
+    assert_eq!(
+        scoped(&json!({"state":"untested"}), &json!({}), None)["state"],
+        "untested"
+    );
+}

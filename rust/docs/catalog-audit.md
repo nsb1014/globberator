@@ -1,9 +1,22 @@
 # Locked part settings audit
 
 For the current 328-family matrix, run `pf rust catalog audit --seed 55`.
-The audit checks 269 default surface hosts, 47 mirrored placements for 40
-tips, 15 native limb layouts and four standalone bodies. See
-[creature assembly](creature-assembly.md) for saved evidence lookup.
+The audit checks 269 surface families on neutral hosts and all 47 tip/socket
+claims across 40 tips. Each claimed class gets a mirrored reference chain.
+Each of the 11 native terminals seats a reference tip and rejects an
+incompatible tip through the actual rig layout. The matrix records applied
+controls, selected geometry variants, topology choices, and the seed for four
+combined control cases per family. Native limbs and cores run their control
+sweeps in the actual recipe slots.
+
+The 15 limbs and four cores also build and reimport a dense GLB at default
+controls. Each export row records the action, weighted moving channels,
+sampled surface displacement, and the maximum vertex discrepancy against the
+in-memory reference. The flexible arm and tails use `curl`, an action selected
+explicitly with `motion.include`. Its distributed bend uses the fitted chain
+and returns to its initial pose. Behavior and fit outside these fixtures still require
+measurement or visual review. Saved evidence applies to the engine and locked
+library that produced it. See [creature assembly](creature-assembly.md) for lookup.
 
 ## Original baseline
 

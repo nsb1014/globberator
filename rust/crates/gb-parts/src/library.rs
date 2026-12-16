@@ -55,7 +55,7 @@ fn b64(s: &str) -> Vec<u8> {
 fn i16s(s: &str) -> Vec<i16> { b64(s).chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect() }
 
 pub struct EvalPrim { pub piece: String, pub slot: String, pub negative: bool, pub verts: Vec<V3>, pub tris: Vec<[u32; 3]> }
-pub struct Evaluated { pub prims: Vec<EvalPrim>, pub pivots: HashMap<String, V3>, pub snapped: Vec<String> }
+pub struct Evaluated { pub prims: Vec<EvalPrim>, pub pivots: HashMap<String, V3>, pub snapped: Vec<String>, pub variant: Value }
 
 /// Geometry of a part for the given controls, at size 1 in the part frame.
 pub fn evaluate(data: &Value, params: &Value) -> Result<Evaluated> {
@@ -109,7 +109,7 @@ pub fn evaluate(data: &Value, params: &Value) -> Result<Evaluated> {
         prims.push(EvalPrim { piece: json::s(p, "piece").unwrap_or("self").into(), slot: json::s(p, "slot").unwrap_or("base").into(), negative: p["negative"].as_bool() == Some(true), verts: v, tris });
     }
     let pivots = variant["pivots"].as_object().map(|o| o.iter().filter_map(|(k, v)| json::v3(v).map(|p| (k.clone(), p))).collect()).unwrap_or_default();
-    Ok(Evaluated { prims, pivots, snapped })
+    Ok(Evaluated { prims, pivots, snapped, variant: variant["assign"].clone() })
 }
 
 /// Columns x, y, z with y along `y_dir` and z close to `z_hint` (builder.frame).

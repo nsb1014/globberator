@@ -101,6 +101,27 @@ fn every_native_limb_control_boundary_yields_a_finite_chain() {
                 }
             }
         }
+        let invalid_size = data["params"]["size"][1].as_f64().unwrap() + 1.;
+        let error =
+            gb_parts::native::resolve(&json!({"generator":id,"params":{"size":invalid_size}}))
+                .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains(&format!("{id}.size outside catalog range")));
+        for control in data["discrete"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|key| key.as_str())
+        {
+            let value = data["params"][control][0].as_f64().unwrap() + 0.5;
+            let error =
+                gb_parts::native::resolve(&json!({"generator":id,"params":{control:value}}))
+                    .unwrap_err();
+            assert!(error
+                .to_string()
+                .contains(&format!("{id}.{control} needs an integer")));
+        }
     }
 }
 
@@ -120,6 +141,29 @@ fn integrated_claw_uses_a_mirrored_grip_hinge() {
             .zip(&asset.skin_weight)
             .any(|(&b, &w)| b as usize == index && w > 0.5));
     }
+}
+
+#[test]
+fn exchanging_a_grasping_arm_tip_changes_available_actions() {
+    use gb_motion::anim::{available_clips, AnimRig};
+    let mut r = walker();
+    r.0["limbs"] = json!([{"generator":"arm_grasping","uid":"arm","mount":r.0["limbs"][0]["mount"],
+        "tip":{"part":"hand_pincer"}}]);
+    r.0["motion"]["include"] = json!(["grasp"]);
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    let rig = AnimRig::from_asset(&asset, &r).unwrap();
+    assert!(available_clips(&rig).iter().any(|clip| clip == "grasp"));
+    let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
+    for side in ["L", "R"] {
+        let bone = asset.bone_index[&format!("arm_tip_jaw_{side}")];
+        assert!(clips[0].tracks.iter().any(|track| track.bone == bone));
+    }
+    r.0["limbs"][0]["tip"]["part"] = json!("hand_basic");
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    let rig = AnimRig::from_asset(&asset, &r).unwrap();
+    let actions = available_clips(&rig);
+    assert!(actions.iter().any(|clip| clip == "reach"));
+    assert!(!actions.iter().any(|clip| clip == "grasp"));
 }
 
 #[test]

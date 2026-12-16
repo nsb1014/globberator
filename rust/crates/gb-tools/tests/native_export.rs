@@ -19,6 +19,9 @@ fn native_limbs_export_and_reimport() {
             "arm_grasping" => "reach",
             "bat_flight_wing" | "wing_feathered" => "fly",
             "avian_swim_flipper" => "swim",
+            "arm_hydrostatic" | "seahorse_grasping_tail" | "tail_flexible" | "tail_segmented" => {
+                "curl"
+            }
             leg if leg.starts_with("leg_") => "walk",
             _ => "idle",
         };
@@ -89,6 +92,20 @@ fn native_limbs_export_and_reimport() {
                 })
                 .count();
             assert!(count > 0, "{id} has no weighted support");
+            if clip == "curl" {
+                assert!(
+                    b.clips[0].tracks.iter().any(|track| {
+                        l.bones
+                            .iter()
+                            .skip(1)
+                            .any(|bone| b.asset.bone_index[bone] == track.bone)
+                            && matches!(&track.channel, gb_motion::Channel::Rotation(keys)
+                            if keys.windows(2).any(|pair| pair[0] != pair[1]))
+                    }),
+                    "{id} did not animate the fitted {} chain",
+                    l.suffix
+                );
+            }
             weighted.push(count);
         }
         assert_eq!(weighted.len(), 2);

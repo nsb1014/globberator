@@ -25,7 +25,9 @@ def fixture(base, family, kind, controls):
             voxel = 0.022 * controls.get("span", 4.2) / 4.2
     else:
         clip = {"arm_grasping": "reach", "pincer_limb": "grasp", "avian_swim_flipper": "swim",
-                "bat_flight_wing": "fly", "wing_feathered": "fly"}.get(family,
+                "bat_flight_wing": "fly", "wing_feathered": "fly",
+                "arm_hydrostatic": "curl", "seahorse_grasping_tail": "curl",
+                "tail_segmented": "curl", "tail_flexible": "curl"}.get(family,
                 "walk" if family.startswith("leg_") else "idle")
         limb = {"uid": "sample", "generator": family, "params": controls,
                 "mount": base["limbs"][0]["mount"]}

@@ -155,27 +155,101 @@ pub fn assess(entry: &Value, an: &Animator, archetypes: &[String], recipe: &Reci
     e
 }
 
-fn rig_of(recipe: &Recipe) -> Result<(AnimRig, Animator)> {
-    let asset = gb_rig::assemble(recipe, &Default::default())?;
-    let rig = AnimRig::from_asset(&asset, recipe)?;
-    Ok((rig.clone(), Animator::new(rig)))
+/// Study compatibility and procedural action discovery use the same resolved
+/// host. A native core has no axial animator, even when limbs are attached.
+struct Discovery {
+    animator: Option<Animator>,
+    archetypes: Vec<String>,
+    clips: Vec<String>,
+}
+
+impl Discovery {
+    fn resolve(recipe: &Recipe) -> Result<Self> {
+        let asset = gb_rig::assemble(recipe, &Default::default())?;
+        if asset.layout.spine.is_none() {
+            let archetypes = if recipe.get("body")["part"]=="ray_continuous_pectoral_disc" {
+                vec!["fish".into()]
+            } else { vec!["radial".into()] };
+            return Ok(Self { animator:None, archetypes, clips:gb_motion::core_body::actions(recipe) });
+        }
+        let rig = AnimRig::from_asset(&asset, recipe)?;
+        let archetypes = find_archetypes(&rig,recipe);
+        let an = Animator::new(rig);
+        let mut clips = an.clips.clone();
+        clips.extend(gb_motion::native::actions(recipe));
+        Ok(Self {animator:Some(an), archetypes, clips})
+    }
+
+    fn study(&self, entry:&Value, recipe:&Recipe) -> Value {
+        if let Some(an) = &self.animator { return assess(entry,an,&self.archetypes,recipe); }
+        let mut e = entry.clone();
+        let matches = self.archetypes.iter().any(|a| entry["archetype"]==*a);
+        let (status, reason) = if !matches {
+            ("incompatible","No matching body plan on this core")
+        } else if let Some((clip,_)) = binding(entry) {
+            let clip = if clip=="bell_pulse" { "pulse".into() } else { clip };
+            e["clip"] = json!(clip);
+            e["binding"] = json!("core");
+            if self.clips.contains(&clip) {
+                ("ready","This native core owns the required supports")
+            } else { ("incompatible","This core lacks the required action") }
+        } else { ("reference_only","No native binding for this study") };
+        e["status"] = json!(status);
+        e["reason"] = json!(reason);
+        e
+    }
+
+    fn behaviors(&self, recipe:&Recipe) -> Vec<Value> {
+        let mut result=vec![];
+        let mut names=self.clips.clone();
+        for id in ["walk","run","trot","gallop","sniff","grasp","curl","bite","fly","swim","pulse","crawl"] {
+            if !names.iter().any(|n|n==id) { names.push(id.into()); }
+        }
+        for name in names {
+            let (status,reason)=match self.animator.as_ref() {
+                None if self.clips.contains(&name) => ("available","Native core action"),
+                None => ("blocked","No matching action on this core"),
+                Some(an) if matches!(name.as_str(),"walk"|"run") && an.legs.is_empty() =>
+                    ("provisional","No ground supports. Review the legless fallback."),
+                Some(an) if name=="roar" && !an.clips.iter().any(|c|c=="bite") =>
+                    ("provisional","No articulated mouth. Review the body pose."),
+                Some(an) if name=="walk" && an.walk_plan.as_ref().is_some_and(|p| p.to_json()["feasible"]==false) =>
+                    ("provisional","Support schedule is infeasible. Inspect motion plan."),
+                Some(_) if self.clips.contains(&name) => ("available","Resolved anatomy supports this action"),
+                Some(_) if matches!(name.as_str(),"trot"|"gallop"|"sniff") && quadruped(recipe) =>
+                    ("provisional","Quadruped fallback. Check chain lengths and inspect the bake."),
+                _ => ("blocked", match name.as_str() {
+                    "grasp"=>"Requires an articulated grip or digits",
+                    "bite"=>"Requires an articulated mouth",
+                    "curl"=>"Requires a native flexible arm or tail",
+                    "fly"=>"Requires a flight profile and wings",
+                    "swim"=>"Requires an axial swimming profile or paddling supports",
+                    "pulse"=>"Requires a radial bell core",
+                    "crawl"=>"Requires a crawling profile or ray supports",
+                    _=>"Requires foreleg and hindleg roles",
+                }),
+            };
+            result.push(json!({"clip":name,"status":status,"reason":reason}));
+        }
+        result
+    }
 }
 
 /// `animations list RECIPE [--type T]`.
 pub fn list(recipe: &Recipe, archetype: Option<&str>) -> Result<Value> {
     let catalog = load_catalog(&library_root())?;
-    let (rig, an) = rig_of(recipe)?;
-    let archetypes = find_archetypes(&rig, recipe);
+    let discovery = Discovery::resolve(recipe)?;
+    let archetypes = discovery.archetypes.clone();
     if let Some(a) = archetype { if !ARCHETYPES.contains(&a) { bail!("unknown creature type {a:?}; available: {}", ARCHETYPES.join(", ")); } }
     let shown: Vec<String> = match archetype { Some(a) => vec![a.to_string()], None => archetypes.clone() };
     let entries: Vec<Value> = catalog.iter().filter(|e| shown.iter().any(|s| e["archetype"] == json!(s))).map(|e| {
-        let a = assess(e, &an, &archetypes, recipe);
+        let a = discovery.study(e,recipe);
         json!({"id": a["id"], "title": a["title"], "category": a["category"], "pattern": a["pattern"], "loop": a["loop"], "seconds": a["seconds"],
                "status": a["status"], "reason": a["reason"], "clip": a.get("clip").cloned().unwrap_or(Value::Null), "binding": a.get("binding").cloned().unwrap_or(Value::Null),
                "sheet": format!("library/animations/sheets/{}/{}.png", a["archetype"].as_str().unwrap_or(""), a["action"].as_str().unwrap_or(""))})
     }).collect();
     let ready = entries.iter().filter(|e| e["status"] == "ready").count();
-    let mut out = json!({"archetypes": archetypes, "native_clips": an.clips, "ready": ready, "entries": entries,
+    let mut out = json!({"archetypes": archetypes, "native_clips": discovery.clips, "behaviors":discovery.behaviors(recipe), "ready": ready, "entries": entries,
         "note": "ready: a clip binds to the study and this rig plays it (binding native from the decks, rust from the Rust engines); reference_only: a pose sheet to author a clip from (describe --motion RECIPE, authoring); incompatible: see reason. Look at a study's sheet before you use it, and at the baked strips after. animations bake RECIPE --entry ID --out DIR bakes the selected ready clips and gate-checks the GLB."});
     if shown.is_empty() { out["message"] = json!("No body plan matched this rig's anatomy. Use --type TYPE to inspect a deck and see compatibility reasons."); }
     Ok(out)
@@ -186,15 +260,15 @@ pub fn list(recipe: &Recipe, archetype: Option<&str>) -> Result<Value> {
 pub fn bake(recipe: &Recipe, entry_ids: &[String], out: &Path) -> Result<Value> {
     if entry_ids.is_empty() { bail!("select at least one animation entry with --entry ID"); }
     let catalog = load_catalog(&library_root())?;
-    let (rig, an) = rig_of(recipe)?;
-    let archetypes = find_archetypes(&rig, recipe);
+    let discovery = Discovery::resolve(recipe)?;
+    let archetypes = discovery.archetypes.clone();
     let mut problems = vec![];
     let mut selections = vec![];
     for (i, id) in entry_ids.iter().enumerate() {
         if entry_ids[..i].contains(id) { problems.push(format!("{id}: selected more than once")); continue; }
         match catalog.iter().find(|e| e["id"] == json!(id)) {
             None => problems.push(format!("{id}: unknown animation entry")),
-            Some(e) => { let a = assess(e, &an, &archetypes, recipe); if a["status"] == "ready" { selections.push(a); } else { problems.push(format!("{id}: {}", a["reason"].as_str().unwrap_or(""))); } }
+            Some(e) => { let a = discovery.study(e,recipe); if a["status"] == "ready" { selections.push(a); } else { problems.push(format!("{id}: {}", a["reason"].as_str().unwrap_or(""))); } }
         }
     }
     if !problems.is_empty() { bail!("animation selection failed:\n{}", problems.join("\n")); }

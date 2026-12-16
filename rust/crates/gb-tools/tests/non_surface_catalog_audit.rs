@@ -223,9 +223,17 @@ fn non_surface_catalog_native_audit() {
                 // A card's default segments alone cannot remap its sampled sculpture.
                 assert!(data["variants"].as_array().unwrap().iter().all(|v| v["segments"].is_null()), "{id}");
             }
+            if gb_parts::LIMB_IDS.contains(&id) {
+                r.0["limbs"][0].as_object_mut().unwrap().remove("tip");
+                let layout = gb_rig::layout(&r).unwrap();
+                assert_eq!(layout.limbs.len(), 2);
+                assert!(layout.limbs.iter().all(|(_,l)| l.joints.len() > 1));
+                vec![json!({"native":id})]
+            } else {
             let e = gb_rig::layout(&r).err().expect("advertised slot now supported; extend audit");
             assert!(e.to_string().contains(id), "{id}: {e}");
             vec![json!({"unsupportedAs":kind,"reason":e.to_string()})]
+            }
         };
         rows.push(json!({"id":id,"kind":kind,"evaluated":evaluated,"defaultFixtures":fits}));
     }

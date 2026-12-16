@@ -26,3 +26,13 @@ keeps the procedural paw override, and records the removed bones. It rebuilds
 the rig and clips before writing. A changed recipe or library lock requires
 a fresh preview. Inspect the returned fits, contacts and action list before
 accepting the candidate. The MCP equivalents are catalog/audit and rig/resolve.
+
+## Native leg recipe
+
+On an existing mounted limb, set `"generator":"leg_digitigrade"` and
+`"params":{"hock_lift":0.6,"size":1}`. Omit segments and radii. Keep
+the UID, mount, foreleg or hindleg role and an optional matching set of
+joint names. The hock control covers 0 through 1. Omit the tip for the
+procedural digitigrade paw, use `"tip":{"part":"foot_hoof"}` for the
+catalog hoof, or set the tip to null to leave the chain bare.
+A family hint on an existing chain leaves construction unchanged.

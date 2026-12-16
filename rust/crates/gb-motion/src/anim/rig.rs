@@ -192,6 +192,7 @@ impl AnimRig {
         let mut limbs = vec![];
         for (key, e) in &lay.limbs {
             let limb = recipe.limbs().iter().find(|l| j::s(l, "uid") == Some(e.uid.as_str())).cloned().unwrap_or(Value::Null);
+            let limb = gb_parts::native::resolve(&limb)?;
             let role = match j::s(&limb, "motion") { Some(m @ ("tail" | "fin" | "wing")) => m.to_string(), _ => anim_role(&e.role).to_string() };
             let bones: Vec<usize> = e.bones.iter().map(|n| bi(n)).collect::<Result<_>>()?;
             let joints: Vec<V3> = bones.iter().map(|&b| rest[b]).collect();
@@ -230,7 +231,7 @@ impl AnimRig {
                 }
             }
             joint_any.resize(joint_limits.len(), false);
-            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis")).collect::<Vec<_>>(), inner)
+            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis").or_else(|| if limb["generator"] == "leg_digitigrade" { j::v3k(jt,"bend_axis") } else { None })).collect::<Vec<_>>(), inner)
                 .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
             let mut states = HashMap::new();
             let has_states = fm.get("states").map_or(false, |s| s.is_object());

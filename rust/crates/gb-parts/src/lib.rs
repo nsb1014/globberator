@@ -3,6 +3,7 @@
 //! meshes, bones and contact points. Specs live in library/parts/<id>.json.
 pub mod body;
 pub mod limb;
+pub mod native;
 pub mod paw;
 pub mod head;
 pub mod ear;
@@ -42,7 +43,7 @@ pub struct PartOut {
 }
 
 pub const BODY_IDS: &[&str] = &["spine_body", "profile_body"];
-pub const LIMB_IDS: &[&str] = &["chain"];
+pub const LIMB_IDS: &[&str] = &["chain","leg_digitigrade"];
 pub const TIP_IDS: &[&str] = &["paw_digitigrade"];
 pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims"];
 

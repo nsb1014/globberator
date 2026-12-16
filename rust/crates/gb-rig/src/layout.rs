@@ -136,7 +136,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let cell = json::f(recipe.get("clay"), "voxel", 0.008) * 0.75;
     for limb in recipe.limbs() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
-        if gen != "chain" { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
+        if !parts::LIMB_IDS.contains(&gen) { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
+        let resolved = parts::native::resolve(limb)?;
+        let limb = &resolved;
         let uid = json::s(limb, "uid").unwrap();
         for (side, suffix) in sides(limb) {
             let point = spine.mount_point(limb.get("mount").unwrap_or(&Value::Null), side)?.point;
@@ -147,7 +149,8 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 add(point, [side * x, y, z])
             } else { point };
             let spine_bone = trunk.bone_at(spine.project(point)).to_string();
-            let lo = parts::limb::chain(limb, side, suffix, point, &spine_bone);
+            let mut lo = parts::limb::chain(limb, side, suffix, point, &spine_bone);
+            if gen != "chain" { parts::native::sculpt(limb, &mut lo, side, suffix, cell)?; }
             // The limb hangs from its girdle when it has one.
             let parent_bone = lo.girdle.clone().unwrap_or_else(|| spine_bone.clone());
             let limb_bones: Vec<String> = lo.out.bones.iter().map(|b| b.name.clone()).filter(|n| Some(n) != lo.girdle.as_ref()).collect();

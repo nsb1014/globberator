@@ -1,0 +1,84 @@
+use gb_core::Recipe;
+use gb_render::scene::GlbAsset;
+use serde_json::json;
+
+fn walker() -> Recipe {
+    let mut r = gb_tools::ops::new_recipe("walker", "quadruped").unwrap();
+    r["clay"]["voxel"] = json!(0.016);
+    r["motion"]["include"] = json!(["walk"]);
+    for limb in r["limbs"].as_array_mut().unwrap() {
+        if limb["role"].as_str().unwrap().contains("leg") {
+            *limb = json!({"uid":limb["uid"],"role":limb["role"],"mount":limb["mount"],"generator":"leg_digitigrade","terminal":"paw"});
+        }
+    }
+    Recipe::from_value(r).unwrap()
+}
+
+#[test]
+fn digitigrade_sculpt_follows_hock_and_rejects_incompatible_tips() {
+    let mut r = walker();
+    let mut ends = vec![];
+    for lift in [0., 0.6, 1.] {
+        r.0["limbs"][0]["params"] = json!({"hock_lift":lift});
+        let layout = gb_rig::layout(&r).unwrap();
+        let left = &layout.limbs[0].1;
+        let right = &layout.limbs[1].1;
+        assert_eq!(left.joints.len(), 4);
+        assert_eq!(left.joints[3][0], -right.joints[3][0]);
+        assert!(!left.contacts.is_empty());
+        ends.push(left.joints[3][2]);
+    }
+    assert!(ends.windows(2).all(|w| w[1] < w[0]));
+    r.0["limbs"][0]["tip"] = json!({"part":"hand_pincer"});
+    assert!(gb_rig::layout(&r)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("socket.incompatible"));
+}
+
+#[test]
+fn digitigrade_paw_and_hoof_walk_round_trip() {
+    let mut r = walker();
+    for hoof in [false, true] {
+        if hoof {
+            r.0["limbs"][0]["tip"] = json!({"part":"foot_hoof"});
+        }
+        let result = gb_tools::build_asset(
+            &r,
+            &gb_tools::BuildOptions {
+                dense: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let glb = GlbAsset::load(&result.glb).unwrap();
+        assert!(glb.animation_names().iter().any(|s| s == "walk"));
+        for side in ["L", "R"] {
+            for joint in ["0", "1", "2", "paw"] {
+                let b = result.asset.bone_index[&format!("fore_{joint}_{side}")];
+                assert!(
+                    result
+                        .asset
+                        .skin_index
+                        .iter()
+                        .zip(&result.asset.skin_weight)
+                        .any(|(&k, &w)| k as usize == b && w > 0.01),
+                    "unweighted fore_{joint}_{side}"
+                );
+            }
+        }
+        for t in [0., 0.25, 0.5, 0.75, 1.] {
+            let scene = glb
+                .scene(
+                    0,
+                    Some("walk"),
+                    t * glb.animation_duration("walk").unwrap(),
+                    false,
+                )
+                .unwrap();
+            let (lo, hi) = scene.bounds();
+            assert!(lo.iter().chain(&hi).all(|x| x.is_finite()));
+        }
+    }
+}

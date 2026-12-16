@@ -1,3 +1,3 @@
-{"tip": "foot_hoof", "revision": "ad4f202bf7a80864a1b19b7bc7766782b57e8df69865a577bcbbe9bb0ad3908a", "supports": 4, "feasible": true}
+{"tip": "foot_hoof", "revision": "979bb9ac09a0ba18237fbcacc2e3f6203f05958959f0138a230881243a3e66b9", "supports": 4, "feasible": true}
 {"code": "socket.incompatible", "severity": "error", "id": "fore", "path": "/limbs/0/tip", "message": "fore needs a foot tip and cannot use hand_pincer", "fix": "Use rig resolve to check the terminal and search by socket class"}
 {"code": "rig.stale", "severity": "error", "id": "Creature", "path": "", "message": "recipe or catalog revision changed", "fix": "Run rig resolve again before applying the edit"}

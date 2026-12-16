@@ -101,7 +101,9 @@ below are fixture evidence. No cross-species reference range is assumed.
 | Pelvis-local trunk angular excursion | 0.649859° | 0° | Entire walk, feet displaced at most 0.000000027 m |
 
 The same frozen clip produces no stiffness warning under a rigid-trunk
-declaration. Run the fixture and fault checks with
+declaration. The [four-walker calibration](../../docs/creature-evidence/README.md#controls-and-faults)
+also varies the two contact axes separately. Only five of the eight
+10% input pulses produced measured errors above the 8% screen. Run the fixture and fault checks with
 `cargo test --release --locked -p gb-tools --test behavior -- --nocapture`
 from `rust/`.
 
@@ -110,9 +112,18 @@ from `rust/`.
 Treat these as leads. The detector estimates penetration from ray exits
 on the posed mesh and assigns a bone from the exit triangle. A fold inside
 a larger connected surface can send a ray out through a different region.
-If the isolated patches look separated, inspect the surrounding skin on
-the whole creature before changing the motion. The percentage on each clipping row
-is estimated depth as a fraction of the rest height.
+For each collision shown on the sheet, the dense inspector takes every
+triangle with at least one vertex dominated by the named bone. If the two
+patches have a positive gap along any axis at the peak, the sheet says
+"distant ray exit". In the event JSON, `depthInterpretation` is then
+`distantRayExit` and `patchSeparation` gives the axis, time and a lower
+bound on that gap in recipe units. Check the source patch for a local
+fold before changing the motion. Overlapping boxes are inconclusive.
+
+The original warning, severity, `depth` and `depthOfHeight` remain for
+compatibility. These values describe the sampled ray exit and its
+fraction of rest height. The annotation applies only to the indicated
+frame and patches. It does not prove continuous clearance.
 
 Read `inspect.json` for the full names, clip, `peakTime` in seconds, one-based
 row and `at` location in recipe units. Compare against neighboring frames

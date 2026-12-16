@@ -66,7 +66,10 @@ the opposite shoulder. The six-direction estimate attributes the exit
 to that shoulder. Sampling 1,024 additional directions found exits on
 the same forearm as close as 0.00550 and 0.00368 respectively. The
 reported depths overstate the local problem. The warning remains visible
-because a local fold still warrants inspection. This experiment does
+because a local fold still warrants inspection. The updated [inspector
+output](ray-exits.json) labels each of these events `distantRayExit`.
+The event records the separating axis and lower bound at the peak. The
+original depth and severity remain available to existing callers. This experiment does
 not exclude intersections elsewhere or between samples.
 
 Tracing the secondary solver's minimum gap identified the first tail
@@ -86,9 +89,24 @@ legs. The screen is 0.08 of the same leg's length.
 | Stance slip | 0.003476 | 0.317071 |
 | Ground penetration | 0 | 0.271123 |
 
-These measurements separate those seeded errors. They are advisory.
-There is no species reference, broad morphology sample or evidence that
-smaller faults separate. [Inspection](../../rust/docs/inspect.md) describes
+The same fixtures also underwent 24 single-axis tests. Each pulse moved
+the markers horizontally or down by a fraction of the leg length. The
+screen measures displacement during stance or below ground, which can be
+smaller than the imposed pulse. Every reported finding identified the
+intended foot, axis and frame. The other axis stayed quiet.
+
+| Imposed pulse | Slip warnings | Penetration warnings |
+| --- | ---: | ---: |
+| 4% | 0 of 4 | 0 of 4 |
+| 10% | 2 of 4 | 3 of 4 |
+| 20% | 4 of 4 | 4 of 4 |
+
+At 10%, the two slow templates measured 7.07% and 6.70% slip. Beagle
+measured 7.58% penetration. These three injections fell below the 8%
+screen. The larger faults separate on these fixtures, but smaller ones
+do not consistently trigger a warning. The screen remains advisory.
+No species reference or broad morphology sample is available.
+[Inspection](../../rust/docs/inspect.md) describes
 the frozen flexible trunk, rigid control, tail excursion and equal-endpoint
 velocity fault. The latter two remain advisory. Structural checks cover
 missing markers, invalid skin data, sampled authored bends and loop poses.
@@ -113,12 +131,13 @@ are recorded even though these clips do not request a loop.
 
 The [combined sweep](combined.jsonl) deduplicates the 251 native layout
 rows by family and exact control assignment. It built and rendered
-228 distinct dense GLBs during integration, with four reimported views
-over time per asset. Khronos reported zero errors and warnings on the
-successful builds. The sweep spans integration builds. I reran all 19
-defaults and all three retries with the final engine (5e7669d). Every
-record matched, including the coarse diagnostics. The other 206 exports
-were not rerun on that exact build. One jumping-leg and two plantigrade cases needed a
+228 distinct dense GLBs during integration, with four reimported frames
+per asset. Khronos reported zero errors and warnings on the
+successful builds. The sweep spans integration builds. All 19 defaults
+and three retries matched on 5e7669d. A separate rerun of the other 206
+exports on that same build is in progress. The later inspector change
+only affects interpretation of diagnostic events. A fresh catalog audit
+matched every matrix field except the engine fingerprint. One jumping-leg and two plantigrade cases needed a
 voxel size of 75% of the original. Each row retains the coarser failure.
 A coarse mesh with too few tip-owned vertices cannot establish contact.
 The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
@@ -126,9 +145,24 @@ The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
 ## Delivery evidence
 
 - [Agent edits](agent-edits.jsonl) exercise both transports against temporary files. Valid edits wrote identical recipes with four planned supports. Incompatible and stale requests produced matching errors and left no candidate.
+- The workspace showcase regression also passed with 256 px textures for Beagle and 1024 px for moth and ray, using eight ambient occlusion rays.
 - [Game delivery](delivery.json) records artifact hashes, gates, map conventions and full warning text. Beagle, moth and ray passed all five game checks at 256 px. Their engine warnings total 26, 11 and 2 respectively. Most concern rest fusion, local deformation and joint range. The template has 14 warnings. These are separate from Khronos validator results.
 - An isolated build of 96f1950 and the continuation produced the same default Beagle game GLB, SHA-256 `d2b569d1fa86930384a1ab49b54b409d2efd735af07dd413bd0f8c104c4066e6`. The dense legacy walker controls compare complete BIN chunks and clip duration and channel count. All three opt-in dense fixtures were byte-identical with one and two Rayon threads. The biped retained its legacy animation.
 - Rust-only `run init`, `candidate`, `accept` and `finish` used the four-leg mechanical fixture without a reference standard. The review covered the rest side and oblique views and eight side poses. The three-LOD GLB matched a separate checked build. The review MP4 contains 48 frames at 30 fps. The radial bell study also listed and baked `pulse` through the non-axial core and passed its game checks.
+
+## Verification runs
+
+The locked release workspace run at a21449d reported 138 passed and
+zero failures. The historical `rescreen_neutral_flags` test was skipped
+because it needs the earlier `GB_FIT_BASELINE_LOG`. The subsequent
+inspector, foreleg separation and graded calibration changes were checked
+with a separate run of the 52 gb-tools library tests, four behavior tests
+and one foreleg test. All 57 passed. These runs overlap.
+
+The CLI and MCP checks were repeated after the inspector change. The
+preview revision changed with the engine fingerprint. Both transports
+still agreed on the candidate and the two negative cases. Verified
+search accepted the regenerated matrix and excluded its predecessor.
 
 ## Reproduce from the repository root
 

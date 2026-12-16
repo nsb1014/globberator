@@ -45,6 +45,42 @@ fn review_rows(
     rows
 }
 
+/// A ray can leave a local fold through a distant part of the same skin.
+/// Include every corner of every triangle incident to each patch. A positive
+/// axis gap proves separation at this frame. Overlapping boxes prove nothing.
+fn patch_separation(
+    positions: &[f32],
+    indices: &[u32],
+    owners: &[usize],
+    bones: [usize; 2],
+) -> Option<(&'static str, f64)> {
+    let mut lo = [[f64::INFINITY; 3]; 2];
+    let mut hi = [[f64::NEG_INFINITY; 3]; 2];
+    for face in indices.chunks_exact(3) {
+        for (i, &bone) in bones.iter().enumerate() {
+            if !face.iter().any(|&v| owners[v as usize] == bone) {
+                continue;
+            }
+            for &v in face {
+                for axis in 0..3 {
+                    let x = f64::from(positions[3 * v as usize + axis]);
+                    if !x.is_finite() {
+                        return None;
+                    }
+                    lo[i][axis] = lo[i][axis].min(x);
+                    hi[i][axis] = hi[i][axis].max(x);
+                }
+            }
+        }
+    }
+    ["x", "y", "z"]
+        .into_iter()
+        .enumerate()
+        .map(|(a, name)| (name, (lo[0][a] - hi[1][a]).max(lo[1][a] - hi[0][a])))
+        .filter(|(_, gap)| gap.is_finite() && *gap > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
 /// Each row pairs the posed creature with an isolated view of the affected region.
 /// No detected events still yields a labelled rest view.
 pub fn inspect(
@@ -101,10 +137,15 @@ pub fn inspect(
         .as_u64()
         .unwrap() as usize;
         let at = [0, 1, 2].map(|k| mesh.positions[3 * v + k] as f64);
+        let separated = other
+            .filter(|_| e["kind"] == "collision")
+            .and_then(|dst| patch_separation(&mesh.positions, &mesh.indices, &owner, [src, dst]));
         let cam = camera_for("three_quarter", min, max, None, None, aspect);
         let mut overview = render(&scene.meshes, &cam, &opts);
         mark(&mut overview, &cam, at);
-        let metric = if let Some(area) = e["areaRatio"].as_f64() {
+        let metric = if separated.is_some() {
+            "distant ray exit".to_owned()
+        } else if let Some(area) = e["areaRatio"].as_f64() {
             format!("{:.1}% area", area * 100.)
         } else if let Some(stretch) = e["stretchRatio"].as_f64() {
             format!("{stretch:.2}x stretch")
@@ -180,6 +221,13 @@ pub fn inspect(
             )),
             detail,
         ));
+        if let Some((axis, gap)) = separated {
+            let look = format!("{} at {time:.4}s: inspect {bone} for a local fold. The ray exits on a separate patch.", clip.name);
+            e["look"] = json!(look);
+            e["depthInterpretation"] = json!("distantRayExit");
+            e["patchSeparation"] =
+                json!({"axis":axis,"lowerBound":gap,"units":"recipe","time":time});
+        }
         e["at"] = json!(at);
         e["row"] = json!(i + 1);
         events.push(e);
@@ -211,10 +259,10 @@ fn label(s: &str) -> String {
 // Match the perspective projection in gb_render::raster. Draw over any
 // foreground skin so the measured point is visible even when fully buried.
 fn mark(img: &mut Image, cam: &Camera, p: V3) {
-    ring(img,cam,p,[255,241,95]);
+    ring(img, cam, p, [255, 241, 95]);
 }
 
-pub(crate) fn ring(img: &mut Image, cam: &Camera, p: V3, highlight: [u8;3]) {
+pub(crate) fn ring(img: &mut Image, cam: &Camera, p: V3, highlight: [u8; 3]) {
     let fwd = norm(sub(cam.target, cam.eye));
     let right = norm(cross(fwd, [0., 1., 0.]));
     let up = cross(right, fwd);
@@ -240,6 +288,32 @@ pub(crate) fn ring(img: &mut Image, cam: &Camera, p: V3, highlight: [u8;3]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exit_attribution_requires_separated_whole_triangles() {
+        let p = [
+            0., 0., 0., 0., 1., 0., 1., 0., 1., 3., 0., 0., 3., 1., 0., 4., 0., 1.,
+        ];
+        let triangles = [0, 1, 2, 3, 4, 5];
+        let owner = [0, 0, 2, 1, 1, 1];
+        assert_eq!(
+            patch_separation(&p, &triangles, &owner, [0, 1]),
+            Some(("x", 2.0))
+        );
+        assert_eq!(
+            patch_separation(&p, &triangles, &owner, [1, 0]),
+            Some(("x", 2.0))
+        );
+        assert_eq!(patch_separation(&p, &triangles, &owner, [0, 3]), None);
+        // A third bone owns this corner. Its triangle reaches the far patch.
+        let mut touching = p;
+        touching[6] = 3.;
+        assert_eq!(
+            patch_separation(&touching, &triangles, &owner, [0, 1]),
+            None
+        );
+        assert_eq!(patch_separation(&p, &triangles, &owner, [0, 2]), None);
+    }
 
     #[test]
     fn deformation_does_not_fill_the_sheet_when_clipping_is_present() {

@@ -35,7 +35,8 @@ def fixture(base, family, kind, controls):
         size = controls.get("size", 1)
         recipe["spine"] = [{k: v * size if k in ("y", "z", "w", "h") else v
                             for k, v in station.items()} for station in base["spine"]]
-        voxel = 0.016 * size
+        # Thin bird toes need a finer grid for tip-dominated contact samples.
+        voxel = (0.011 if family == "leg_bird" else 0.016) * size
     recipe.update(clay={"voxel": voxel}, motion={"include": [clip]}, expectations={"clips": [clip]})
     return recipe, clip
 

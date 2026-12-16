@@ -198,3 +198,33 @@ fn a_child_follows_the_placed_center_of_an_unboned_blob() {
     assert_eq!(child.position, add(socket.point, [0.07, -0.03, 0.02]));
     assert_eq!(child.parent.as_deref(), Some(socket.owner.as_str()));
 }
+
+#[test]
+fn mirrored_catalog_children_share_an_unpaired_off_axis_parent() {
+    let recipe = Recipe::from_value(json!({
+        "format":"globberator3js.recipe","body":{"part":"urchin_test"},
+        "parts":[
+            {"uid":"parent","part":"blob","mount":{"socket":"plate_2"},"mirror":false,
+                "params":{"radii":[0.05,0.05,0.05],"bone":true}},
+            {"uid":"shield","part":"plate","on":"parent","normal":[1,0,0],"mirror":true}
+        ]
+    }))
+    .unwrap();
+    let layout = gb_rig::layout(&recipe).unwrap();
+    let parent = layout.bones.iter().find(|b| b.name == "parent").unwrap();
+    for (suffix, sign) in [("_L", 1.), ("_R", -1.)] {
+        let child = layout
+            .anatomy
+            .instances
+            .iter()
+            .find(|i| i.id.uid == "shield" && i.id.side.suffix() == suffix)
+            .unwrap();
+        let point = child.attachment.as_ref().unwrap().point;
+        assert_eq!(child.transform_parent.as_deref(), Some("parent"));
+        assert!(
+            len(sub(point, add(parent.position, [sign * 0.05, 0., 0.]))) < 1e-6,
+            "{suffix}: parent at {:?}, mount at {point:?}",
+            parent.position
+        );
+    }
+}

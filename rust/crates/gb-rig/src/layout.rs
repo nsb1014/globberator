@@ -521,7 +521,10 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 } else { None };
                 let host = on.or(on_limb).map(|host| anatomy.host(host, Side::from_suffix(suffix))).transpose()?;
                 let host_suffix = host.as_ref().map(|h| h.side.suffix()).unwrap_or("");
-                let physical_site = core_socket.is_some() || host_suffix == "_R";
+                // A paired child of an unpaired host reflects its orientation
+                // about that host's actual location, even on an off-axis socket.
+                let physical_site = core_socket.is_some()
+                    || (side < 0.0 && host.is_some() && host_suffix != "_L");
                 let canonical = |[x, y, z]: V3| [if physical_site { x * side } else { x }, y, z];
                 let reflected = |[x, y, z]: V3| [x * side, y, z];
                 let (approx, n, t, bone) = if let Some(on) = on {

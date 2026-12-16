@@ -673,8 +673,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 }
                 _ => return Err(parts::missing("part", id, parts::PART_IDS)),
             };
-            let parent = out.bones.first().map_or(bone.as_str(), |b| b.name.as_str());
-            surfaces.remember(uid, suffix, origin, parent);
+            let (mount, parent) = out.bones.first().map_or_else(
+                || (if id == "blob" { parts::blob::center(origin, side, &params) } else { origin }, bone.as_str()),
+                |b| (b.position, b.name.as_str()),
+            );
+            surfaces.remember(uid, suffix, mount, parent);
             anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, &bone, &out.bones)?;
             anatomy.set_direct_skin_supports(&out.meshes);
             bones.extend(out.bones);

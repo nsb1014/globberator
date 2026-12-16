@@ -180,3 +180,21 @@ fn direct_membrane_supports_are_reported_separately_from_transform_parent() {
             .all(|bone| { bone.ends_with(wing.id.side.suffix()) && bone != parent }));
     }
 }
+
+#[test]
+fn a_child_follows_the_placed_center_of_an_unboned_blob() {
+    let recipe = Recipe::from_value(json!({
+        "format":"globberator3js.recipe","body":{"part":"urchin_test"},
+        "parts":[
+            {"uid":"child","part":"blob","on":"parent","mirror":false,"params":{"bone":true}},
+            {"uid":"parent","part":"blob","mount":{"socket":"plate_1"},"mirror":false,
+                "params":{"offset":[0.07,-0.03,0.02]}}
+        ]
+    }))
+    .unwrap();
+    let layout = gb_rig::layout(&recipe).unwrap();
+    let child = layout.bones.iter().find(|b| b.name == "child").unwrap();
+    let socket = layout.sockets.iter().find(|s| s.name == "plate_1").unwrap();
+    assert_eq!(child.position, add(socket.point, [0.07, -0.03, 0.02]));
+    assert_eq!(child.parent.as_deref(), Some(socket.owner.as_str()));
+}

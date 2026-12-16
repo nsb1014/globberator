@@ -4,9 +4,13 @@ use gb_clay::Prim;
 use gb_core::{json, math::*};
 use serde_json::Value;
 
+pub fn center(origin: V3, side: f64, params: &Value) -> V3 {
+    let [x, y, z] = json::v3k(params, "offset").unwrap_or([0.0; 3]);
+    add(origin, [x * side, y, z])
+}
+
 pub fn blob(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, params: &Value) -> PartOut {
-    let o = json::v3k(params, "offset").unwrap_or([0.0; 3]);
-    let center = add(origin, [o[0] * side, o[1], o[2]]);
+    let center = center(origin, side, params);
     let radii = json::v3k(params, "radii").unwrap_or([0.1; 3]);
     let p = json::f_or(params, "pitch", 0.0) * D2R;
     let y = json::f_or(params, "yaw", 0.0) * D2R * side;

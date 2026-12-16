@@ -21,6 +21,15 @@ fn showcases_pass_hard_gates() {
         let sidecar: serde_json::Value = serde_json::from_slice(
             &std::fs::read(out.join(format!("{name}.asset.json"))).unwrap()).unwrap();
         assert_eq!(sidecar["material"]["textureSize"], opts.texture);
+        if name == "beagle" {
+            let contacts = report["game"]["deformedContacts"].as_array().unwrap();
+            for level in 0..opts.triangles.len() {
+                let walk: Vec<_> = contacts.iter().filter(|row| row["lod"] == level && row["clip"] == "walk").collect();
+                assert_eq!(walk.len(), 4);
+                assert!(walk.iter().all(|row| row["samples"].as_u64().unwrap() >= 33
+                    && row["maximumMarkerGapM"].as_f64().unwrap().is_finite()));
+            }
+        }
         let anatomy = &report["anatomy"];
         assert_eq!(anatomy["pass"], true, "{name}: {anatomy}");
         let checks = anatomy["checks"].as_array().unwrap();

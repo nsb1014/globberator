@@ -90,13 +90,18 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
 }
 
 pub fn collision_shapes(asset: &Asset, recipe: &Recipe) -> Value {
-    let trunk: Vec<usize> = spine_names(recipe).iter().filter_map(|n| asset.bone_index.get(n).copied()).collect();
+    let mut trunk: Vec<usize> = spine_names(recipe).iter().filter_map(|n| asset.bone_index.get(n).copied()).collect();
+    if trunk.is_empty() {
+        // Non-axial bodies own a central bone and zero or more rim/ray supports.
+        trunk.extend(asset.layout.trunk.bones.iter().filter_map(|b| asset.bone_index.get(&b.name).copied()));
+    }
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     for v in 0..asset.vertex_count() {
         if !trunk.contains(&dominant(asset, v)) { continue; }
         for k in 0..3 { let p = asset.positions[3 * v + k] as f64; lo[k] = lo[k].min(p); hi[k] = hi[k].max(p); }
     }
+    if !lo[0].is_finite() { (lo, hi) = asset.bounds(); }
     let r = |v: f64| round_dp(v, 4);
     let r3 = |a: V3| a.map(r);
     let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];

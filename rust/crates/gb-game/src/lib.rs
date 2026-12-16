@@ -1,6 +1,7 @@
 //! Game export: real-world scale, sockets, collision, LODs sharing one UV
 //! atlas, MikkTSpace tangents, and baked normal / base colour / ORM maps.
 pub mod meta;
+pub mod contacts;
 pub mod lod;
 pub mod tangents;
 pub mod bvh;

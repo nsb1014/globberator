@@ -1,0 +1,104 @@
+//! Recheck surfaces after LOD simplification and animation. A socket can
+//! remain planted even when the weighted sole has been simplified away.
+use crate::Lod;
+use gb_core::{json as j, math::*};
+use gb_motion::{pose_at, Clip};
+use gb_rig::{asset::tip_bones, Asset, TipContacts};
+use serde_json::{json, Value};
+
+fn posed_height(asset: &Asset, lod: &Lod, v: usize, basis: &[[f64; 9]], position: &[V3]) -> f64 {
+    let p = [0, 1, 2].map(|axis| lod.positions[3 * v + axis] as f64);
+    (4 * v..4 * v + 4)
+        .map(|k| {
+            let bone = lod.skin_index[k] as usize;
+            let d = sub(p, asset.bones[bone].rest);
+            let m = &basis[bone];
+            let y = position[bone][1] + m[1] * d[0] + m[4] * d[1] + m[7] * d[2];
+            y * lod.skin_weight[k] as f64
+        })
+        .sum()
+}
+
+pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
+    let mut reports = vec![];
+    for (key, limb) in &asset.layout.limbs {
+        if !limb.role.to_ascii_lowercase().contains("leg") {
+            continue;
+        }
+        let Some(&socket) = asset.bone_index.get(&format!("socket_{key}")) else {
+            continue;
+        };
+        let dominant = match limb.tip_contacts {
+            TipContacts::TerminalMesh => vec![asset.bone_index[limb.bones.last().unwrap()]],
+            _ => tip_bones(limb, &asset.bones, &asset.bone_index),
+        };
+        let markers: Vec<_> = ["heel", "toe"]
+            .iter()
+            .filter_map(|m| asset.bone_index.get(&format!("contact_{key}_{m}")).copied())
+            .collect();
+        let length: f64 = limb
+            .bones
+            .windows(2)
+            .map(|w| {
+                len(sub(
+                    asset.bones[asset.bone_index[&w[0]]].rest,
+                    asset.bones[asset.bone_index[&w[1]]].rest,
+                ))
+            })
+            .sum();
+        for (level, lod) in lods.iter().enumerate() {
+            let vertices: Vec<_> = (0..lod.positions.len() / 3)
+                .filter(|&v| {
+                    (4 * v..4 * v + 4).any(|k| {
+                        lod.skin_weight[k] > 0.5 && dominant.contains(&(lod.skin_index[k] as usize))
+                    })
+                })
+                .collect();
+            if vertices.len() < 3 {
+                reports.push(json!({"limb":key,"lod":level,"state":"unavailable","vertices":vertices.len(),
+                    "code":"game.missingSupport","severity":"warning","class":"physical","blocking":false,
+                    "fix":"Raise the triangle budget or inspect tip weights."}));
+                continue;
+            }
+            for clip in clips {
+                if clip.report["grounded"] == false {
+                    continue;
+                }
+                let mut times: Vec<_> = (0..=32).map(|i| i as f64 * clip.duration / 32.).collect();
+                times.extend(
+                    j::arr(&clip.report, "events")
+                        .iter()
+                        .filter(|e| e["foot"] == *key)
+                        .filter_map(|e| e["time"].as_f64()),
+                );
+                times.sort_by(f64::total_cmp);
+                times.dedup();
+                let mut gap = (0.0, 0.0);
+                let mut low = (f64::INFINITY, 0.0);
+                for &t in &times {
+                    let (basis, positions) = pose_at(asset, Some(clip), t);
+                    let height = vertices
+                        .iter()
+                        .map(|&v| posed_height(asset, lod, v, &basis, &positions))
+                        .fold(f64::INFINITY, f64::min);
+                    let anchor = markers
+                        .iter()
+                        .map(|&k| positions[k][1])
+                        .fold(positions[socket][1], f64::min);
+                    if height < low.0 {
+                        low = (height, t);
+                    }
+                    let delta = (anchor - height).abs();
+                    if delta > gap.0 {
+                        gap = (delta, t);
+                    }
+                }
+                reports.push(json!({"limb":key,"lod":level,"clip":clip.name,"state":"measured","vertices":vertices.len(),
+                    "samples":times.len(),"minimumSurfaceYM":low.0,"minimumTime":low.1,"maximumMarkerGapM":gap.0,
+                    "gapTime":gap.1,"markerGapOfLength":(length>0.).then(||gap.0/length),
+                    "class":"physical","reference":null,"blocking":false}));
+            }
+        }
+    }
+    reports
+}

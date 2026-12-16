@@ -8,6 +8,9 @@ const SWEEP_STEPS: usize = 4;
 const SWEEP_REFINEMENTS: usize = 4;
 const BODY_SHIFT_FRACTION: f64 = 0.055;
 const SWING_SHIFT_FRACTION: f64 = 0.12;
+// Start swiveling before same-side knees touch so the angular rate limit
+// allows time to separate them. The measured capsules keep their true radii.
+const KNEE_CLEARANCE_BUFFER_FRACTION: f64 = 0.04;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CorrectionFrame {
@@ -98,6 +101,8 @@ fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> 
             return Clearance::default();
         }
     }
+    let (old_p, old_q) = closest_segment_points(old_a.a, old_a.b, old_b.a, old_b.b);
+    let incoming = sub(old_p, old_q);
     let distance_at = |t: f64| {
         let (a, b) = (a.at(old_a, t), b.at(old_b, t));
         let (p, q) = closest_segment_points(a.a, a.b, b.a, b.b);
@@ -106,7 +111,23 @@ fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> 
         let normal = if distance > 1e-9 {
             scale(separation, 1.0 / distance)
         } else {
-            unit(sub(add(a.a, a.b), add(b.a, b.b)))
+            let through = unit(cross(sub(a.b, a.a), sub(b.b, b.a)));
+            if len2(through) > 1e-12 {
+                // At a crossing the closest points give no usable direction.
+                // Prefer the incoming side of the plane spanned by the axes.
+                scale(
+                    through,
+                    if dot(through, incoming) < 0.0 {
+                        -1.0
+                    } else {
+                        1.0
+                    },
+                )
+            } else if len2(incoming) > 1e-18 {
+                unit(incoming)
+            } else {
+                unit(sub(add(a.a, a.b), add(b.a, b.b)))
+            }
         };
         (distance, normal)
     };
@@ -138,7 +159,7 @@ fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> 
         }
         distance
     };
-    let mut left = (0.0, distance_at(0.0).0);
+    let mut left = (0.0, sample(0.0));
     for i in 1..=SWEEP_STEPS {
         let t = i as f64 / SWEEP_STEPS as f64;
         let right = (t, sample(t));
@@ -356,8 +377,9 @@ impl Animator {
         si: usize,
         candidate: &[Capsule],
         current: &[Vec<Capsule>],
-        previous: &[Vec<Capsule>],
+        previous: Option<&[Vec<Capsule>]>,
         order: &[usize],
+        buffer_fraction: f64,
     ) -> Clearance {
         let mut out = Clearance::default();
         for &other in order {
@@ -391,8 +413,16 @@ impl Animator {
                         let (u, v) = closest_segment_points(p, q, r, s);
                         let allowed = (a.radius + b.radius - len(sub(u, v))).max(0.);
                         proxy.radius -= allowed;
+                    } else if buffer_fraction > 0.
+                        && self.st[si].side * self.st[other].side > 0.
+                        && i < 2 * self.st[si].bones.len().saturating_sub(1)
+                        && j < 2 * self.st[other].bones.len().saturating_sub(1)
+                    {
+                        proxy.radius +=
+                            buffer_fraction * self.st[si].length.min(self.st[other].length);
                     }
-                    let hit = capsule_clearance(proxy, b, previous[si][i], previous[other][j]);
+                    let (old_a, old_b) = previous.map_or((a, b), |old| (old[si][i], old[other][j]));
+                    let hit = capsule_clearance(proxy, b, old_a, old_b);
                     if hit.swept > out.swept {
                         out.other = Some(other);
                     }
@@ -425,9 +455,21 @@ impl Animator {
             })
     }
 
-    /// Opposing knees can meet even with perfect foot separation. Rotate
-    /// the bend plane around the hip-to-ankle chord. This leaves the whole
-    /// planted terminal transform and every segment length unchanged.
+    fn swivel_limb(&mut self, si: usize, base: &[X], angle: f64) {
+        let bones = &self.st[si].bones;
+        let origin = base[bones[0]].o;
+        let axis = sub(base[*bones.last().unwrap()].o, origin);
+        let rotation = rot(axis, angle);
+        for &bone in &bones[..bones.len() - 1] {
+            self.g[bone].o = add(origin, rotation.mv(sub(base[bone].o, origin)));
+            self.g[bone].b = rotation.mul(&base[bone].b);
+        }
+    }
+
+    /// Rotate the bend plane about the fixed hip-to-ankle chord. Start every
+    /// limb at its prior correction before scoring any individual change.
+    /// Otherwise a limb is optimized against uncorrected neighbors that will
+    /// move later in the pass, even when the previous corrections still fit.
     fn separate_knees(
         &mut self,
         order: &[usize],
@@ -435,64 +477,87 @@ impl Animator {
         current: &mut [Vec<Capsule>],
         previous: Option<&[Vec<Capsule>]>,
     ) {
-        let mut attempted = false;
-        let mut reference = self.g.clone();
-        for &si in order {
-            let bones = &self.st[si].bones;
-            if targets[si].is_none()
-                || bones.len() < 3
-                || self.has_carried_limb(si)
-                || self.limb(si).root_range.is_some()
-            {
-                continue;
+        let base = self.g.clone();
+        let prior = self.correction.swivels.clone();
+        let eligible: Vec<_> = order
+            .iter()
+            .copied()
+            .filter(|&si| {
+                let bones = &self.st[si].bones;
+                targets[si].is_some()
+                    && bones.len() >= 3
+                    && !self.has_carried_limb(si)
+                    && self.limb(si).root_range.is_none()
+                    && len(sub(base[*bones.last().unwrap()].o, base[bones[0]].o))
+                        >= 1e-5 * self.st[si].length
+            })
+            .collect();
+        for &si in &eligible {
+            if prior[si] != 0. {
+                self.swivel_limb(si, &base, prior[si]);
+                current[si] = self.limb_capsules(si, &self.g);
             }
-            let old = previous.unwrap_or(current);
-            let hit = self.clearance_at_limb(si, &current[si], current, old, order);
-            let prior = self.correction.swivels[si];
-            let conflict = hit.other.is_some_and(|other| {
-                targets[other].is_some() && self.st[other].side * self.st[si].side > 0.
-            });
-            let length = self.st[si].length;
-            if (!conflict || hit.swept < 1e-4 * length) && prior.abs() < 1e-6 {
-                continue;
-            }
-            let origin = self.g[bones[0]].o;
-            let axis = sub(self.g[*bones.last().unwrap()].o, origin);
-            if len(axis) < 1e-5 * length {
-                continue;
-            }
-            attempted = true;
-            reference.clone_from(&self.g);
-            let turn = |pose: &mut [X], angle: f64| {
-                let rotation = rot(axis, angle);
-                for &bone in &bones[..bones.len() - 1] {
-                    pose[bone].o = add(origin, rotation.mv(sub(reference[bone].o, origin)));
-                    pose[bone].b = rotation.mul(&reference[bone].b);
-                }
-            };
-            let mut best = (f64::INFINITY, 0.);
-            let limit = 55_f64.to_radians();
-            // A small angular change on each integration step keeps clearance
-            // corrections from snapping between opposite knee configurations.
-            let delta = (self.correction.elapsed * 12.).clamp(0., limit);
-            let release = prior - prior.clamp(-delta, delta);
-            for angle in std::iter::once(release).chain(
-                [0., 0.25, -0.25, 0.5, -0.5, 1., -1.]
-                    .map(|f| (prior + f * delta).clamp(-limit, limit)),
-            ) {
-                turn(&mut self.g, angle);
-                let proxy = self.limb_capsules(si, &self.g);
-                let trial = self.clearance_at_limb(si, &proxy, current, old, order);
-                let score = trial.score + (0.018 * length * angle).powi(2);
-                if score < best.0 {
-                    best = (score, angle);
-                }
-            }
-            turn(&mut self.g, best.1);
-            self.correction.swivels[si] = best.1;
-            current[si] = self.limb_capsules(si, &self.g);
         }
-        self.correction.passes += usize::from(attempted);
+        let limit = 55_f64.to_radians();
+        // Each pass can improve the joint choice, but the final angle remains
+        // within one integration step of the previous pose.
+        let delta = (self.correction.elapsed * 12.).clamp(0., limit);
+        while self.correction.passes < MAX_PASSES {
+            let mut attempted = false;
+            let mut changed = false;
+            for &si in &eligible {
+                let current_angle = self.correction.swivels[si];
+                let hit = self.clearance_at_limb(
+                    si,
+                    &current[si],
+                    current,
+                    previous,
+                    order,
+                    KNEE_CLEARANCE_BUFFER_FRACTION,
+                );
+                let conflict = hit.other.is_some_and(|other| {
+                    targets[other].is_some() && self.st[other].side * self.st[si].side > 0.
+                });
+                if current_angle == 0. && (!conflict || hit.score == 0.) {
+                    continue;
+                }
+                attempted = true;
+                let min = (prior[si] - delta).max(-limit);
+                let max = (prior[si] + delta).min(limit);
+                let angle_cost = 0.0005 * self.st[si].length;
+                let penalty = |angle: f64| (angle_cost * angle).powi(2);
+                let mut best = (hit.score + penalty(current_angle), current_angle);
+                for angle in std::iter::once(0.0_f64.clamp(min, max))
+                    .chain((0..=8).map(|i| lerp(min, max, f64::from(i) / 8.)))
+                {
+                    if angle == current_angle {
+                        continue;
+                    }
+                    self.swivel_limb(si, &base, angle);
+                    let proxy = self.limb_capsules(si, &self.g);
+                    let trial = self.clearance_at_limb(
+                        si,
+                        &proxy,
+                        current,
+                        previous,
+                        order,
+                        KNEE_CLEARANCE_BUFFER_FRACTION,
+                    );
+                    let score = trial.score + penalty(angle);
+                    if score < best.0 {
+                        best = (score, angle);
+                    }
+                }
+                self.swivel_limb(si, &base, best.1);
+                self.correction.swivels[si] = best.1;
+                current[si] = self.limb_capsules(si, &self.g);
+                changed |= current_angle != best.1;
+            }
+            self.correction.passes += usize::from(attempted);
+            if !changed {
+                break;
+            }
+        }
     }
 
     pub(crate) fn avoid_limb_interference(
@@ -516,6 +581,7 @@ impl Animator {
                 targets[si].is_some() && self.st[si].swinging && !self.has_carried_limb(si)
             })
             .collect();
+        let previous = previous.as_deref();
         let mut corrected = targets.to_vec();
         let mut last_pose = self.g.clone();
         self.correction.swivels.resize(self.st.len(), 0.);
@@ -523,10 +589,16 @@ impl Animator {
             if targets[i].is_none() {
                 return false;
             }
-            let old = previous.as_deref().unwrap_or(&current);
             self.correction.swivels[i].abs() > 1e-6
                 || self
-                    .clearance_at_limb(i, &current[i], &current, old, order)
+                    .clearance_at_limb(
+                        i,
+                        &current[i],
+                        &current,
+                        previous,
+                        order,
+                        KNEE_CLEARANCE_BUFFER_FRACTION,
+                    )
                     .other
                     .is_some_and(|j| targets[j].is_some() && self.st[i].side * self.st[j].side > 0.)
         });
@@ -534,8 +606,8 @@ impl Animator {
             let mut attempted = false;
             let mut improved = false;
             for &si in &swing {
-                let previous = previous.as_deref().unwrap_or(&current);
-                let clearance = self.clearance_at_limb(si, &current[si], &current, previous, order);
+                let clearance =
+                    self.clearance_at_limb(si, &current[si], &current, previous, order, 0.);
                 let tolerance = 1e-5 * self.st[si].length;
                 if clearance.score < tolerance * tolerance {
                     continue;
@@ -555,7 +627,14 @@ impl Animator {
                 let outward = scale(RIGHTV, if side == 0.0 { 1.0 } else { side.signum() });
                 let mut away = clearance.normal;
                 away[1] = away[1].max(0.0);
-                let directions = [unit(away), outward, UPV, unit(add(outward, UPV))];
+                let directions = [
+                    unit(away),
+                    outward,
+                    UPV,
+                    unit(add(outward, UPV)),
+                    BACKV,
+                    scale(BACKV, -1.0),
+                ];
                 let step = (clearance.swept * 1.25).clamp(cap * 0.2, cap);
                 let mut score = clearance.score;
                 let mut best = goal;
@@ -574,7 +653,7 @@ impl Animator {
                     let error = len(sub(self.ankle_target(si, trial).0, self.g[end].o));
                     let candidate = self.limb_capsules(si, &self.g);
                     let clearance =
-                        self.clearance_at_limb(si, &candidate, &current, previous, order);
+                        self.clearance_at_limb(si, &candidate, &current, previous, order, 0.);
                     let trial_score =
                         clearance.score + 4.0 * (error - initial_error).max(0.0).powi(2);
                     if trial_score + tolerance * tolerance < score {
@@ -596,9 +675,8 @@ impl Animator {
             }
         }
         if reserve && self.correction.passes < MAX_PASSES {
-            self.separate_knees(order, targets, &mut current, previous.as_deref());
+            self.separate_knees(order, targets, &mut current, previous);
         }
-        let previous = previous.as_deref().unwrap_or(&current);
         for &si in order {
             let Some(target) = corrected[si] else {
                 continue;
@@ -621,7 +699,7 @@ impl Animator {
                     .max_planted_error
                     .max(len(sub(world_contact, self.st[si].plant)));
             }
-            let clearance = self.clearance_at_limb(si, &current[si], &current, previous, order);
+            let clearance = self.clearance_at_limb(si, &current[si], &current, previous, order, 0.);
             self.correction.max_penetration =
                 self.correction.max_penetration.max(clearance.penetration);
             if clearance.swept > self.correction.max_swept_penetration {
@@ -675,6 +753,24 @@ mod tests {
         assert_eq!(report.penetration, 0.0);
         assert_eq!(report.swept, 0.27);
         assert!(report.score > 0.0);
+        assert!(report.normal[0] < 0.0, "normal {:?}", report.normal);
+    }
+
+    #[test]
+    fn sweep_reports_overlap_at_fixed_start() {
+        let point = Capsule {
+            a: ZERO,
+            b: ZERO,
+            radius: 0.1,
+        };
+        let end = Capsule {
+            a: [1.0, 0.0, 0.0],
+            b: [1.0, 0.0, 0.0],
+            ..point
+        };
+        let report = capsule_clearance(end, point, point, point);
+        assert_eq!(report.penetration, 0.0);
+        assert_eq!(report.swept, 0.2);
     }
 
     #[test]
@@ -756,7 +852,8 @@ mod tests {
             .enumerate()
             .map(|(si, _)| animator.limb_capsules(si, &animator.g))
             .collect();
-        let original = animator.clearance_at_limb(swing, &before[swing], &before, &before, &order);
+        let original =
+            animator.clearance_at_limb(swing, &before[swing], &before, Some(&before), &order, 0.);
         assert!(original.score > 0.0);
         animator.correction = CorrectionFrame {
             active: true,
@@ -776,7 +873,8 @@ mod tests {
         let after: Vec<Vec<Capsule>> = (0..animator.st.len())
             .map(|si| animator.limb_capsules(si, &animator.g))
             .collect();
-        let result = animator.clearance_at_limb(swing, &after[swing], &after, &before, &order);
+        let result =
+            animator.clearance_at_limb(swing, &after[swing], &after, Some(&before), &order, 0.);
         assert!(result.score < original.score);
         for &si in &animator.legs {
             assert_eq!(animator.st[si].plant, plants_before[si]);

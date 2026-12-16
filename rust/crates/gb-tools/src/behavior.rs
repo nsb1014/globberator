@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 pub(crate) mod ground;
+mod limits;
 
 fn range(v: impl Iterator<Item = f64>) -> f64 {
     let (lo, hi) = v.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
@@ -204,6 +205,7 @@ fn motion_axes(
 }
 
 struct Chain {
+    uid: String,
     key: String,
     indices: Vec<usize>,
     length: f64,
@@ -245,6 +247,7 @@ fn chains(recipe: &Recipe, names: &[String], rest: &[V3]) -> Vec<Chain> {
                 .sum();
             if length > 1e-8 {
                 chains.push(Chain {
+                    uid: uid.into(),
                     key: format!("{uid}{side}"),
                     indices,
                     length,
@@ -457,6 +460,9 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
             flexible,
             &mut report,
         );
+        let limits = limits::measure(recipe, &resolved, &rest, &transforms, d, name);
+        report["findings"].as_array_mut().unwrap().extend(limits.iter().filter(|l|l["blocking"]==true).cloned());
+        report["jointLimits"] = json!(limits);
         chain_motion(&resolved, &names, &frames, d / n as f64, &mut report);
         let mut ground = ground::report(
             meta,

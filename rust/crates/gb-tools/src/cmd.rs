@@ -538,7 +538,7 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
             let v = write_build(&recipe, &opts, &out, a.get("name"), cmd == "check" || a.flag("check"), a.flag("textures"))?;
             if cmd == "check" {
                 let report: Value = read_json(v["report"].as_str().unwrap())?;
-                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
+                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
             }
             Ok(v)
         }

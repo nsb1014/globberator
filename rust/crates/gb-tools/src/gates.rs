@@ -283,8 +283,16 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
         let same = b == glb_bytes;
         gates.push(gate("deterministic build", same, json!({"bytes": [glb_bytes.len(), b.len()], "identical": same})));
     }
-    let pass = gates.iter().all(|g| g["pass"].as_bool() == Some(true));
     let behavior=valid_asset.map(|g|crate::behavior::report(g,recipe)).transpose()?;
+    if let Some(clips) = behavior.as_ref().and_then(|r| r["clips"].as_object()) {
+        let failures: Vec<_> = clips.values().flat_map(|c| j::arr(c, "jointLimits"))
+            .filter(|row| row["blocking"] == true).collect();
+        if !failures.is_empty() {
+            gates[1]["pass"] = json!(false);
+            gates[1]["detail"]["jointLimits"] = json!(failures);
+        }
+    }
+    let pass = gates.iter().all(|g| g["pass"].as_bool() == Some(true));
     Ok(json!({"pass": pass, "gates": gates,"behavior":behavior}))
 }
 

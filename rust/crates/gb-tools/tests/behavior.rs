@@ -315,3 +315,26 @@ fn exported_frozen_beagle_keeps_contacts_and_rigid_control_is_clean() {
     let check = gates::check(&bytes, &recipe, &json!({"errors":0}), None).unwrap();
     assert_eq!(check["gates"][2]["pass"], true, "{}", check["gates"][2]);
 }
+
+#[test]
+fn explicit_joint_limits_are_checked_on_the_reimported_pose() {
+    let (mut recipe, build) = walk();
+    let index = recipe
+        .limbs()
+        .iter()
+        .position(|l| l["uid"] == "fore")
+        .unwrap();
+    recipe.0["limbs"][index]["bendLimits"] = json!([[-180., 180.]]);
+    let run = |r: &Recipe| gates::check(&build.glb, r, &json!({"errors":0}), None).unwrap();
+    let control = run(&recipe);
+    assert_eq!(control["gates"][1]["pass"], true);
+    let limits = &control["behavior"]["clips"]["walk"]["jointLimits"];
+    assert_eq!(limits.as_array().unwrap().len(), 2);
+    recipe.0["limbs"][index]["bendLimits"] = json!([[0., 0.]]);
+    let bad = run(&recipe);
+    assert_eq!(bad["gates"][1]["pass"], false);
+    let fault = &bad["gates"][1]["detail"]["jointLimits"][0];
+    assert_eq!(fault["code"], "motion.jointLimit");
+    assert_eq!(fault["path"], format!("/limbs/{index}/bendLimits/0"));
+    assert!(fault["maxExcess"].as_f64().unwrap() > 1.);
+}

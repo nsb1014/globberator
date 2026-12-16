@@ -129,3 +129,22 @@ A continuous surface intentionally shares the host's skin. For appendages
 with a clay join, the fusion check uses the same root axis and `rootReach`
 in recipe and export units. ROM collision warnings at a limited joint
 apply only to its bend limits. Side and twist probes are informational.
+
+### Inspect exported bends and simplified feet
+
+For explicit `limbs[i].bendLimits[j]` pairs, `behavior.clips[clip].jointLimits`
+measures the angle between consecutive spans at the reimport samples.
+The rest plane travels with the incoming bone. A straight rest chain
+without a usable bend plane allows either sign. A sampled excursion more
+than 0.1 degree beyond both applicable bounds fails the clip gate and
+reports the bone, path and worst instant. This numerical allowance covers
+serialization and reconstruction noise. Family suggestions and individual
+gait tuning fields are separate from these authored constraints. Between
+samples and for axial twist, review the deformation directly.
+
+`check` includes the behavior report and `deformedContacts` in its JSON.
+In a build report look under `gates.behavior` and `game.deformedContacts`.
+The latter compares the lowest dominant skin vertices on each simplified
+LOD with the animated marker height. Compare the worst separation and the
+minimum surface height with the fitted leg length. A missing patch is
+reported separately. These surface observations are advisory.

@@ -58,6 +58,13 @@ fn m_dir(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] 
 /// A loaded GLB: node hierarchy, skin, meshes and animations.
 pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, names: Vec<String>, tex_cache: std::sync::Mutex<std::collections::HashMap<u64, Option<Arc<Textures>>>> }
 
+/// A named node's world-space transform. The basis columns include scale.
+pub struct JointTransform {
+    pub name: String,
+    pub position: V3,
+    pub basis: [V3; 3],
+}
+
 impl GlbAsset {
     pub fn load(bytes: &[u8]) -> Result<Self> {
         let glb = Glb::parse(bytes)?;
@@ -132,6 +139,15 @@ impl GlbAsset {
     pub fn joint_positions(&self, anim: Option<&str>, t: f64) -> Result<Vec<(String, V3)>> {
         let w = self.worlds(&self.locals(anim, t)?);
         Ok(self.names.iter().zip(&w).map(|(n, m)| (n.clone(), [m[12], m[13], m[14]])).collect())
+    }
+
+    pub fn joint_transforms(&self, anim: Option<&str>, t: f64) -> Result<Vec<JointTransform>> {
+        let worlds = self.worlds(&self.locals(anim, t)?);
+        Ok(self.names.iter().zip(&worlds).map(|(name, m)| JointTransform {
+            name: name.clone(),
+            position: [m[12], m[13], m[14]],
+            basis: [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]],
+        }).collect())
     }
 
     /// Skinned scene of one mesh node (by LOD index among mesh nodes) at time t.

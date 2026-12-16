@@ -1,0 +1,410 @@
+use gb_core::{json as j, math::*};
+use gb_render::scene::JointTransform;
+use serde_json::{json, Value};
+
+pub(crate) struct GroundFrame {
+    root_motion: bool,
+    speed: f64,
+    travel: Vec<[f64; 4]>,
+}
+
+impl GroundFrame {
+    pub(crate) fn new(meta: &Value) -> Self {
+        Self {
+            root_motion: meta["rootMotion"] == true,
+            speed: j::f(meta, "speed", 0.0),
+            travel: j::arr(meta, "travel")
+                .iter()
+                .filter_map(|row| {
+                    let numbers = j::nums(row);
+                    numbers.try_into().ok()
+                })
+                .collect(),
+        }
+    }
+
+    pub(crate) fn point(&self, p: V3, t: f64, duration: f64) -> V3 {
+        if self.root_motion {
+            return p;
+        }
+        if self.travel.len() < 2 {
+            return add(p, [0.0, 0.0, self.speed * t]);
+        }
+        let x = clamp(t / duration.max(1e-9), 0.0, 1.0) * (self.travel.len() - 1) as f64;
+        let i = (x.floor() as usize).min(self.travel.len() - 2);
+        let f = x - i as f64;
+        let r: [f64; 4] = std::array::from_fn(|k| {
+            self.travel[i][k] + (self.travel[i + 1][k] - self.travel[i][k]) * f
+        });
+        let (s, c) = r[3].to_radians().sin_cos();
+        [
+            c * p[0] + s * p[2] + r[0],
+            p[1] + r[1],
+            -s * p[0] + c * p[2] + r[2],
+        ]
+    }
+
+    fn source(&self) -> &'static str {
+        if self.root_motion {
+            "exported root transform"
+        } else if self.travel.len() >= 2 {
+            "exported travel and yaw"
+        } else {
+            "exported forward speed"
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Stance,
+    Swing,
+    Unknown,
+}
+
+fn phases(meta: &Value, key: &str, steps: usize) -> Vec<Phase> {
+    let events = j::arr(meta, "events");
+    let mut marks: Vec<_> = events
+        .iter()
+        .filter(|e| e["foot"] == key)
+        .filter_map(|e| {
+            let phase = e["phase"].as_f64()?;
+            let state = match e["type"].as_str()? {
+                "footup" => Phase::Swing,
+                "footdown" => Phase::Stance,
+                _ => return None,
+            };
+            (0.0..=1.0).contains(&phase).then_some((phase, state))
+        })
+        .collect();
+    if marks.is_empty() {
+        // Other feet can have explicit events while this one never changes
+        // state. The export alone cannot distinguish always up from down.
+        let phase = if events
+            .iter()
+            .any(|e| matches!(e["type"].as_str(), Some("footup" | "footdown")))
+            || j::f(meta, "speed", 0.0).abs() > 1e-8
+        {
+            Phase::Unknown
+        } else {
+            Phase::Stance
+        };
+        return vec![phase; steps + 1];
+    }
+    marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let initial = if meta["loop"] == false {
+        match marks[0].1 {
+            Phase::Stance => Phase::Swing,
+            _ => Phase::Stance,
+        }
+    } else {
+        marks.last().unwrap().1
+    };
+    (0..=steps)
+        .map(|i| {
+            let p = i as f64 / steps as f64;
+            let at = marks.partition_point(|(phase, _)| *phase <= p);
+            if at == 0 {
+                initial
+            } else {
+                marks[at - 1].1
+            }
+        })
+        .collect()
+}
+
+pub(super) struct Foot {
+    pub key: String,
+    pub sole: usize,
+    pub rolling: Option<[usize; 2]>,
+    pub length: f64,
+}
+
+type Xz = [f64; 2];
+
+fn turn(a: Xz, b: Xz, c: Xz) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+fn hull(mut points: Vec<Xz>) -> Vec<Xz> {
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    points.dedup();
+    if points.len() < 3 {
+        return points;
+    }
+    let half = |seq: &mut dyn Iterator<Item = &Xz>| {
+        let mut boundary = Vec::new();
+        for &p in seq {
+            while boundary.len() >= 2
+                && turn(
+                    boundary[boundary.len() - 2],
+                    boundary[boundary.len() - 1],
+                    p,
+                ) <= 0.0
+            {
+                boundary.pop();
+            }
+            boundary.push(p);
+        }
+        boundary.pop();
+        boundary
+    };
+    let mut polygon = half(&mut points.iter());
+    polygon.extend(half(&mut points.iter().rev()));
+    polygon
+}
+
+fn planar_distance(a: V3, b: V3) -> f64 {
+    (a[0] - b[0]).hypot(a[2] - b[2])
+}
+
+fn segment_distance(p: Xz, a: Xz, b: Xz) -> f64 {
+    let v = [b[0] - a[0], b[1] - a[1]];
+    let u = [p[0] - a[0], p[1] - a[1]];
+    let f = ((u[0] * v[0] + u[1] * v[1]) / (v[0] * v[0] + v[1] * v[1])).clamp(0.0, 1.0);
+    (u[0] - f * v[0]).hypot(u[1] - f * v[1])
+}
+
+fn margin(p: Xz, hull: &[Xz]) -> Option<f64> {
+    match hull {
+        [] => None,
+        [a] => Some(-(p[0] - a[0]).hypot(p[1] - a[1])),
+        [a, b] => Some(-segment_distance(p, *a, *b)),
+        _ => {
+            let mut inside = true;
+            let mut nearest = f64::INFINITY;
+            for (&a, &b) in hull.iter().zip(hull.iter().cycle().skip(1)) {
+                inside &= turn(a, b, p) >= 0.0;
+                nearest = nearest.min(segment_distance(p, a, b));
+            }
+            Some(if inside { nearest } else { -nearest })
+        }
+    }
+}
+
+fn point_record(value: f64, frame: usize, label: &str, length: f64, dt: f64, n: usize) -> Value {
+    json!({"valueM":value,"ofLegLength":value/length,"frame":frame,"phase":frame as f64/n as f64,
+        "time":frame as f64*dt,"bone":label})
+}
+
+pub(super) fn report(
+    meta: &Value,
+    rest: &[JointTransform],
+    frames: &[Vec<JointTransform>],
+    duration: f64,
+    feet: &[Foot],
+    mass_center: Option<(usize, V3, &str)>,
+    slow_walk: bool,
+) -> Value {
+    if meta["grounded"] == false || feet.is_empty() {
+        return json!({"status":"inapplicable","reason": if feet.is_empty() {"no fitted foot markers"} else {"clip is airborne or aquatic"}});
+    }
+    let steps = frames.len() - 1;
+    let dt = duration / steps as f64;
+    let ground = GroundFrame::new(meta);
+    let mut supports = vec![Vec::new(); frames.len()];
+    let mut rows = Vec::with_capacity(feet.len());
+    let mut findings = Vec::new();
+    for foot in feet {
+        let phase = phases(meta, &foot.key, steps);
+        let contacts: &[usize] = if let Some(ref p) = foot.rolling {
+            p
+        } else {
+            std::slice::from_ref(&foot.sole)
+        };
+        let point = |frame: usize, k: usize| {
+            ground.point(frames[frame][k].position, frame as f64 * dt, duration)
+        };
+        let lowest = |frame: usize, candidates: &[usize]| {
+            candidates
+                .iter()
+                .map(|&k| (point(frame, k), k))
+                .min_by(|a, b| a.0[1].total_cmp(&b.0[1]))
+                .unwrap()
+        };
+        let record = |v, i, k: usize| point_record(v, i, &rest[k].name, foot.length, dt, steps);
+        let mut stance_count = 0;
+        let mut slip: Option<(f64, usize, usize)> = None;
+        let mut penetration = (0.0, 0, foot.sole);
+        let mut low_swing = None;
+        let mut high_swing = None;
+        for (i, state) in phase.iter().enumerate() {
+            let check = contacts.iter().copied().chain([foot.sole]);
+            for k in check {
+                let y = point(i, k)[1];
+                if -y > penetration.0 {
+                    penetration = (-y, i, k);
+                }
+            }
+            let (p, k) = lowest(i, contacts);
+            match state {
+                Phase::Stance => {
+                    stance_count += 1;
+                    supports[i].push((&foot.key, [p[0], p[2]]));
+                }
+                Phase::Swing => {
+                    if low_swing.is_none_or(|(y, _, _)| p[1] < y) {
+                        low_swing = Some((p[1], i, k));
+                    }
+                    if high_swing.is_none_or(|(y, _, _)| p[1] > y) {
+                        high_swing = Some((p[1], i, k));
+                    }
+                }
+                Phase::Unknown => {}
+            }
+        }
+        // Each contiguous run gets a separate mid-stance anchor. Trim
+        // touchdown/lift-off interpolation without trimming a clip boundary.
+        let trim = (steps as f64 * 0.02).ceil() as usize;
+        for run in (0..phase.len()).collect::<Vec<_>>().chunk_by(|&a, &b| {
+            matches!(phase[a], Phase::Stance) == matches!(phase[b], Phase::Stance)
+        }) {
+            let start = run[0];
+            let end = *run.last().unwrap();
+            if !matches!(phase[start], Phase::Stance) || end - start < 2 {
+                continue;
+            }
+            let lo = start + if start == 0 { 0 } else { trim };
+            let hi = end.saturating_sub(if end == steps { 0 } else { trim });
+            if lo >= hi {
+                continue;
+            }
+            let anchor = (lo + hi) / 2;
+            for i in lo..=hi {
+                let (dist, k) = contacts
+                    .iter()
+                    .map(|&k| (planar_distance(point(i, k), point(anchor, k)), k))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .unwrap();
+                if slip.is_none_or(|(peak, _, _)| dist > peak) {
+                    slip = Some((dist, i, k));
+                }
+            }
+        }
+        let slip = slip.map(|(v, i, k)| record(v, i, k));
+        let penetration = record(penetration.0, penetration.1, penetration.2);
+        let min_clearance = low_swing.map(|(v, i, k)| record(v, i, k));
+        let peak_clearance = high_swing.map(|(v, i, k)| record(v, i, k));
+        for (code, sample, limit, view) in [
+            ("motion.stanceSlip", slip.as_ref(), 0.08, "three_quarter"),
+            ("motion.groundPenetration", Some(&penetration), 0.08, "side"),
+        ] {
+            if let Some(sample) = sample.filter(|s| j::f(s, "ofLegLength", 0.0) > limit) {
+                let mut finding = sample.clone();
+                finding["code"] = json!(code);
+                finding["class"] = json!("physical");
+                finding["blocking"] = json!(false);
+                finding["units"] = json!("m");
+                finding["reference"] = Value::Null;
+                finding["view"] = json!(view);
+                finding["foot"] = json!(foot.key);
+                finding["screenAtOfLegLength"] = json!(limit);
+                findings.push(finding);
+            }
+        }
+        rows.push(json!({"foot":foot.key,"legLengthM":foot.length,"stanceSamples":stance_count,
+            "schedule": if phase.iter().all(|s| matches!(s, Phase::Unknown)) {"unknown"}
+                else if j::arr(meta, "events").iter().any(|e| e["foot"] == foot.key) {"exported events"}
+                else {"stationary assumption"},
+            "markers":contacts.iter().map(|&k| &rest[k].name).collect::<Vec<_>>(),
+            "peakHorizontalSlip":slip,"peakGroundPenetration":penetration,
+            "minSwingClearance":min_clearance,"peakSwingClearance":peak_clearance}));
+    }
+
+    let leg_length = feet.iter().map(|f| f.length).sum::<f64>() / feet.len() as f64;
+    let support = mass_center.filter(|_| slow_walk).map(|(carrier, offset, source)| {
+        let dynamic = meta["stabilityCriterion"] == "predictedCaptureRegion";
+        let trajectory: Vec<_> = frames.iter().enumerate().map(|(i, frame)| {
+            let joint = &frame[carrier];
+            let carried = joint.basis.iter().zip(offset).fold(joint.position, |p, (&axis, weight)| add(p, scale(axis, weight)));
+            ground.point(carried, i as f64 * dt, duration)
+        }).collect();
+        let mut worst: Option<(f64, usize)> = None;
+        let mut empty = 0;
+        let samples: Vec<_> = supports.iter().enumerate().map(|(i, planted)| {
+            let p = trajectory[i];
+            let mut target = [p[0], p[2]];
+            let mut points: Vec<_> = planted.iter().map(|(_, xz)| *xz).collect();
+            let mut upcoming = Vec::new();
+            let mut complete = true;
+            let capture_time = dynamic.then(|| (p[1].max(0.0) / 9.80665).sqrt());
+            if let Some(horizon) = capture_time {
+                // Estimate capture from measured travel-space velocity,
+                // then include only landings inside this clip's horizon.
+                let lo = i.saturating_sub(1);
+                let hi = (i + 1).min(steps);
+                let velocity = scale(sub(trajectory[hi], trajectory[lo]), 1.0 / ((hi-lo) as f64*dt));
+                target = [p[0] + velocity[0]*horizon, p[2] + velocity[2]*horizon];
+                let until = i.saturating_add((horizon/dt).floor() as usize);
+                complete = until <= steps;
+                for k in i+1..=until.min(steps) {
+                    for (foot, xz) in &supports[k] {
+                        if !supports[k-1].iter().any(|(f,_)|f == foot)
+                            && !upcoming.iter().any(|(f,_)|f == foot) {
+                            upcoming.push((*foot,k));
+                            points.push(*xz);
+                        }
+                    }
+                }
+            }
+            let hull = hull(points);
+            let m = complete.then(|| margin(target, &hull)).flatten();
+            empty += usize::from(planted.is_empty());
+            if let Some(m) = m {
+                if worst.is_none_or(|(low, _)| m < low) { worst = Some((m, i)); }
+            }
+            json!({"frame":i,"phase":i as f64 / steps as f64,"time":i as f64 * dt,
+                "projectedCenterM":[p[0],p[2]],"feet":planted.iter().map(|(foot, _)| *foot).collect::<Vec<_>>(),
+                "capturePointM":dynamic.then_some(target),"captureHorizonSeconds":capture_time,"horizonComplete":complete,
+                "upcomingFootfalls":upcoming.iter().map(|(foot,frame)| json!({"foot":foot,"frame":frame})).collect::<Vec<_>>(),
+                "hullM":hull,"marginM":m,"marginOfLegLength":m.map(|v|v/leg_length)})
+        }).collect();
+        json!({"status":"estimated","source":source,"criterion":if dynamic {"predictedCaptureRegion"} else {"slowSupportRegion"},
+            "meanLegLengthM":leg_length,"airborneOrUnknownSamples":empty,
+            "worstMargin":worst.map(|(m,i)|point_record(m,i,&rest[carrier].name,leg_length,dt,steps)),
+            "samples":samples,"reference":null,"blocking":false})
+    });
+    json!({"status":"measured","space":"travel-compensated ground plane","travelSource":ground.source(),
+        "feet":rows,"support":support.unwrap_or_else(||json!({"status":"unavailable","reason":
+            if slow_walk {"no mass center or carrier"} else {"no static support bound for this action"}})),
+        "findings":findings})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrapping_stance_and_unreported_foot_are_distinct() {
+        let meta = json!({"speed":0.3,"events":[
+            {"foot":"leg_L","type":"footup","phase":0.2},
+            {"foot":"leg_L","type":"footdown","phase":0.8}
+        ]});
+        let known = phases(&meta, "leg_L", 10);
+        assert!(matches!(known[0], Phase::Stance));
+        assert!(matches!(known[5], Phase::Swing));
+        assert!(matches!(known[9], Phase::Stance));
+        assert!(phases(&meta, "leg_R", 10)
+            .iter()
+            .all(|p| matches!(p, Phase::Unknown)));
+    }
+
+    #[test]
+    fn support_margin_is_signed_and_handles_two_contacts() {
+        let triangle = hull(vec![[0., 0.], [2., 0.], [0., 2.]]);
+        assert_eq!(margin([0.5, 0.5], &triangle), Some(0.5));
+        assert_eq!(margin([-0.5, 0.5], &triangle), Some(-0.5));
+        assert_eq!(margin([0., 0.5], &[[0., 0.], [2., 0.]]), Some(-0.5));
+        assert_eq!(margin([0., 0.], &[]), None);
+    }
+
+    #[test]
+    fn travel_compensation_is_applied_once() {
+        let meta = json!({"speed": 0.4, "travel":[[0.,0.,0.,0.],[1.,0.,2.,90.]]});
+        let p = GroundFrame::new(&meta).point([0., 0., 1.], 1., 1.);
+        assert!(len(sub(p, [2., 0., 2.])) < 1e-10);
+        let mut baked = meta;
+        baked["rootMotion"] = json!(true);
+        assert_eq!(GroundFrame::new(&baked).point(p, 1., 1.), p);
+    }
+}

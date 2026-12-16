@@ -35,6 +35,71 @@ vertex near the patch center. Inspect its neighbors and weight blends too.
 The diagnostics cover the dense mesh at keys. Check interpolation and game
 LODs separately. A fold under a tucked paw can be intentional.
 
+## Measurements on the shipped GLB
+
+`check` includes `gates.behavior.clips` in the build report. It samples the
+reimported poses at approximately 60 Hz, including both ends of each clip.
+Frame numbers are zero-based positions in that sample grid, with seconds
+and phase supplied for findings. Position, acceleration, loop seams and
+chain motion are measured relative to the root. Torso travel uses the mean
+fitted leg length when legs exist. Pelvis-local spine measures remove the
+pelvis transform, so whole-body sway does not hide a frozen spine. A frozen
+trunk finding requires an explicit flexible-trunk declaration.
+
+`ground.feet` measures horizontal stance drift relative to a mid-stance
+anchor, depth below the export floor, and the lowest and highest swing
+clearance. The values come from exported sole, heel and toe markers.
+Rolling feet use the heel or toe with the smaller stance drift. The
+in-place clips use recorded travel and yaw, or forward speed when the
+clip has no travel curve. Root-motion clips use their exported positions.
+Slip excludes two percent of a cycle around changes in contact, with
+separate anchors for stance runs split by the clip boundary. Feet without
+events in a traveling clip have unknown phase. The legacy foot gate keeps
+its original tolerance and stance/slip calculation.
+
+`ground.support.samples` includes each walk frame's scheduled support
+contacts, horizontal hull and signed margin. The centre comes from the
+authored mass centre when supplied, otherwise from a uniform-density rest
+LOD0 volume estimate carried by the pelvis. This proxy does not integrate
+segment masses in each posed frame. On a coordinated walk with a dynamic
+stability criterion, the margin uses the measured centre's capture point
+and observed footfalls within the capture horizon. A horizon extending
+past the sampled clip end has no reported margin. Point and line supports
+have zero area, so their margins are zero on the point or line and
+negative away from it.
+
+Loop position, orientation and scale closure are structural gate checks.
+The joint location allowance is 0.1% of the asset's gate height and the
+basis-direction allowance is 0.1 degrees. World basis lengths may change
+by at most 0.001 across a looping seam. Velocity seams and foot mechanics
+remain review findings alongside the five gates. Slip and penetration
+screening uses 0.08 leg lengths, with no anatomy-specific reference
+range. A seam is flagged when its sampled velocity gap exceeds four
+times the mean interior velocity change and 0.04 normalization lengths
+per cycle. These screens do not override the existing delivery gates.
+Use the exact clip, frame and view in each finding to review it.
+The GLB validity gate reports missing or ambiguous declared sockets and
+socket nodes parented to a different bone than their exported metadata
+specifies.
+
+The exported-Beagle regression bakes the example's stock walk and changes
+one set of tracks at a time before reimporting each variant. Its sample
+grid has 46 intervals across 0.7632 seconds. The clean and seeded values
+below are fixture evidence. No cross-species reference range is assumed.
+
+| Measurement | Clean | Seeded | Location |
+| --- | ---: | ---: | --- |
+| Fore-left horizontal slip | 0.000031 leg lengths | 0.741092 leg lengths (0.156594 m) | Toe, frame 0 |
+| Fore-left ground penetration | 0 | 0.447774 leg lengths (0.094615 m) | Toe, frame 12 |
+| Tail-tip velocity gap | 0.125732 m/s | 3.548607 m/s | Frame 46, closure below 0.000001 m |
+| Tail excursion | 0.177998 chain lengths | 1.900853 chain lengths | Tail tip, frame 22 |
+| Pelvis-local trunk angular excursion | 0.649859° | 0° | Entire walk, feet displaced at most 0.000000027 m |
+
+The same frozen clip produces no stiffness warning under a rigid-trunk
+declaration. Run the fixture and fault checks with
+`cargo test --release --locked -p gb-tools --test behavior -- --nocapture`
+from `rust/`.
+
 ## Clipping
 
 Treat these as leads. The detector estimates penetration from ray exits

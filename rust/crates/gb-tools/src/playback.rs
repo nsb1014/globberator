@@ -42,6 +42,18 @@ pub fn inspect(
     };
     let rest = glb.scene(0, None, 0., false)?;
     let (lo, hi) = rest.bounds();
+    let joints = glb.joint_transforms(None, 0.)?;
+    let trunk = gb_core::json::arr(recipe.get("rig"), "spine")
+        .first()
+        .and_then(|b| b["name"].as_str())
+        .unwrap_or("pelvis");
+    let carrier = joints
+        .iter()
+        .position(|j| j.name == trunk)
+        .or_else(|| joints.iter().position(|j| j.name == "root"));
+    let mass = crate::behavior::rest_mass_center(glb, recipe)?
+        .zip(carrier)
+        .map(|((p, source), j)| (j, sub(p, joints[j].position), source));
     for (i, name) in names.iter().enumerate() {
         let d = source.duration(name)?;
         let meta = &glb.glb.json["scenes"][0]["extras"]["globberator"]["clips"][name];
@@ -75,23 +87,17 @@ pub fn inspect(
                 let phase = k as f64 / 4.;
                 let scene = glb.scene(0, Some(name), phase * d, false)?;
                 let mut img = render(&scene.meshes, &cam, &opts);
-                let mut center = [0.; 3];
-                let mut count = 0;
-                for p in scene
-                    .meshes
-                    .iter()
-                    .flat_map(|m| m.positions.chunks_exact(3))
-                {
-                    center = add(center, [p[0] as f64, p[1] as f64, p[2] as f64]);
-                    count += 1;
-                }
-                if count > 0 {
-                    crate::inspect::ring(
-                        &mut img,
-                        &cam,
-                        scale(center, 1. / count as f64),
-                        [255, 206, 55],
-                    );
+                if let Some((index, offset, _)) = mass {
+                    let pose = glb.joint_transforms(Some(name), phase * d)?;
+                    let joint = &pose[index];
+                    let center = joint
+                        .basis
+                        .iter()
+                        .zip(offset)
+                        .fold(joint.position, |p, (&axis, weight)| {
+                            add(p, scale(axis, weight))
+                        });
+                    crate::inspect::ring(&mut img, &cam, center, [255, 206, 55]);
                 }
                 for foot in &feet {
                     if planted(events, foot, phase) {
@@ -122,10 +128,14 @@ pub fn inspect(
         contact_sheet(
             &tiles,
             4,
-            Some("Mint: stance socket    Gold: vertex centroid (mass proxy)"),
+            Some(if mass.is_some() {
+                "Mint = stance socket    Gold = estimated mass center"
+            } else {
+                "Mint = stance socket    Mass center unavailable"
+            }),
         )
         .save(&sheet)?;
-        results.push(json!({"clip":name,"sheet":sheet,"phasePlot":chart,"videos":videos}));
+        results.push(json!({"clip":name,"sheet":sheet,"phasePlot":chart,"videos":videos,"massCenterSource":mass.map(|(_,_,s)|s)}));
     }
     let report = json!({"contactSheet":results[0]["sheet"],"playback":results,"behavior":crate::behavior::report(glb,recipe)?});
     std::fs::write(

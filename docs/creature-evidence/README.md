@@ -8,6 +8,10 @@ The [reviewed plan](../rust-creature-implementation-plan.md) and the audit
 distinguish working operations from the physical and visual claims still
 under review.
 
+The continuation from 7ba1c9f is under review on [PR #55](https://github.com/nsb1014/globberator/pull/55).
+See the [visual review](visual-review.md) for reimported flight, swimming,
+pulse, grasp and six-leg motion, including a visible thigh crease.
+
 ## What changed on the walkers
 
 [The walk ledger](walks.jsonl) includes the old controls and the new
@@ -25,28 +29,58 @@ decision. No animal reference was supplied for this mechanical fixture.
 
 | Template | Speed, m/s | Fewest planned supports | Worst observed margin, mm | Peak stance drift, mm | Peak swept capsule overlap, mm |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Four legs | 0.326 | 3 | −0.21 | 0.027 | <0.001 |
-| Six legs | 0.413 | 4 | +2.58 | 0.150 | 4.67 |
-| Brisk four legs | 0.704 | 2 | +51.67 | 1.222 | 0.71 |
+| Four legs | 0.326 | 3 | +0.36 | 0.027 | <0.001 |
+| Six legs | 0.413 | 4 | +2.58 | 0.152 | <0.001 |
+| Brisk four legs | 0.704 | 2 | +19.09 | 1.222 | <0.001 |
 
 Observed margins come from travel-compensated exported markers. The slow
-walk uses the support hull. The brisk walk uses the predicted capture
-point, measured center velocity and upcoming touchdowns. These proxies
-answer different questions. The planner accounts for foot width, so its
-positive planned margin can coexist with the small negative marker margin
-above. The brisk run initially reached −42.19 mm. Accounting for transfer
-velocity and damping the transfer at high cadence improved the same
-fixture. Its final 24 observations include wraparound at the loop boundary.
+walk uses the support hull. Weighting lateral transfer during sparse loading
+raised the four-leg minimum from −0.21 mm at 7ba1c9f to +0.36 mm. This is
+a small margin. The fitted skin can differ from its markers by about 5 mm.
 
-On six legs, footprint planning alone missed crossing middle and rear
-knees. Allowing the bend plane to rotate about the hip-to-ankle line
-reduced the swept residual from 0.16453 to 0.00965 recipe units. The
-solver hit the 55° swivel cap. Review knee shape and skin distortion at
-the reported frame. This is a residual proxy overlap. Marker planting does
-not establish clearance of the deformed mesh. In the two slow walks,
-peak skin-to-marker separation across the three LODs was about 5 mm.
+The brisk walk uses measured center velocity and upcoming touchdowns.
+Each upcoming patch contributes less the longer it takes to arrive, in
+both planning and the independent GLB analysis. The earlier +51.67 mm
+estimate counted future contacts at full weight. These measures differ.
+The new estimate covers 24 samples including wraparound. Neither criterion
+establishes stability on terrain, under friction limits or after a push.
 
-### Checking the Beagle warnings
+The solver starts each correction from the previous knee swivels. A
+same-side approach buffer affects candidate scoring while reported overlap
+uses the original radii. The six-leg peak fell from 4.67 mm to less than
+0.001 mm within the existing four passes. This still reaches 55° of swivel.
+Opposite knees can now use the correction when they collide, which addresses
+the 0.71 mm brisk hind-leg residual. The [six-leg phase plot](phases-six.png)
+and [support sheet](support-six.png) show the imported sequence. Small
+capsule residuals can coexist with substantial skin stretch.
+
+### Skin and posture experiments
+
+[Eight game exports](skin-trials.jsonl) isolate two ways to reduce the
+visible crease. Each row records the exact recipe patch, GLB hash and worst
+boundary. At 17 poses, each pair of dominant bones is scored by summing
+absolute edge-length changes and dividing by its total rest edge length.
+The maximum is over regions and poses. A value of 1 means the absolute
+changes total the original length. Changing weights can also change the set
+of edges. Compare these figures with the images and contact metrics.
+
+| Choice | Four legs, peak strain | Six legs, peak strain | Observed cost |
+| --- | ---: | ---: | --- |
+| Coordinated template | 1.628 | 4.592 | The six-leg peak spans nine edges across the hind roots. |
+| Higher stance | 1.402 | 4.385 | Six-leg speed falls from 0.413 to 0.410 m/s. |
+| Diffuse weights throughout | 0.664 | 1.557 | Four-leg marker margin falls to −0.73 mm. Six-leg swept overlap rises to 8.19 mm. |
+| Diffuse at trunk and upper limbs with higher stance | 0.597 | 1.302 | Four-leg margin falls to −1.64 mm. Six-leg swept overlap reaches 7.93 mm. |
+
+All eight passed the five game gates. The two smoothing trials would be
+poor choices on mechanical grounds despite the lower strain. For the
+[four-leg study](posture-four.png), setting `motion.style.settle` to
+−0.045 reduces planned drop from 53 to 35 mm at the same speed. The
+[six-leg study](posture-six.png) uses −0.015 and reduces drop from 68
+to 63 mm. Both retain positive sampled marker margins and sub-millimetre
+proxy overlap. The bend remains visible, especially on the middle leg.
+These are alternatives for the specific templates. Defaults are unchanged.
+
+### Checking the Beagle warnings at 7ba1c9f
 
 With `motion.wholeBody` enabled, dense `inspect` reports four vertices
 per event on opposite forelegs. A [separation test](../../rust/crates/gb-tools/tests/foreleg_clearance.rs)
@@ -111,6 +145,15 @@ the frozen flexible trunk, rigid control, tail excursion and equal-endpoint
 velocity fault. The latter two remain advisory. Structural checks cover
 missing markers, invalid skin data, sampled authored bends and loop poses.
 
+The [angular seam experiment](angular-seam-calibration.json) rotates the
+penultimate key by 0.55 radians with closed endpoint poses. The measured
+angular velocity gap in degrees per second went from 267 to 1,228 on
+Beagle's tail tip, 83 to 944 on the moth's left forewing tip and 0 to 945
+on the ray's tail tip. The three seeded joints were flagged. Eight other
+paw and contact nodes on the unmodified Beagle also triggered warnings.
+Treat this as an advisory screen for review. It has no calibrated population
+false-positive rate.
+
 ## Catalog coverage
 
 The [compressed matrix](catalog.json.gz) records 3,882 geometry cases for
@@ -138,14 +181,53 @@ record, including the three initial coarse failures. This comparison
 covers the recorded controls, clip, voxel, counts, diagnostics and
 validator results. It does not compare all 228 GLBs byte for byte.
 
-The subsequent inspector change in e68affb affects diagnostic reporting.
+The earlier inspector change in e68affb affects diagnostic reporting.
 A fresh catalog audit on that build matched every matrix field except
 the engine fingerprint, including the 19 native reimports. One jumping-leg and two plantigrade cases needed a
 voxel size of 75% of the original. Each row retains the coarser failure.
 A coarse mesh with too few tip-owned vertices cannot establish contact.
 The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
 
+The [native game runs](native-game.jsonl) use default family controls on
+reference hosts and no external editor. The verifier checked skin and UV
+accessor counts and embedded base color, metallic-roughness and normal
+images. It rendered four frames at each of three distinct levels per
+family. Khronos reported zero errors or warnings on all 19 selected builds.
+This is separate from the five-gate showcase test.
+
+Eighteen fit a 256 px atlas. The urchin needed 512 px for 3,320 charts.
+The default lower levels both stopped at 10,556 triangles. The verifier
+keeps both observations and requests 20,000, 15,278 and 10,556 triangles
+for a distinct middle level. These are retries in the verification tool.
+The exporter still honors explicit atlas and LOD requests and can fall
+short of simplification targets. See the [runner](../../rust/tools/verify_native_game.py).
+
+Boundary sampling found substantial motion on some fixtures. For example,
+the segmented tail has edges between the head and a tail segment on its
+reference host. A successful reimport can expose a bad fusion. The rigid
+urchin has no cross-owner edge to score. Its empty region list cannot
+establish seam quality.
+
 ## Delivery evidence
+
+[Checked deliveries](delivery-checks.json) include the full six-leg flags
+and the three 256 px showcase hashes. The Rust run used a six-leg mechanical
+walk brief with no reference or standard. I reviewed the rest views and
+eight walk poses before accepting the candidate for this regression.
+The [game GLB](six-leg/creature.glb) matches the independent checked build.
+The [review MP4](six-leg/review.mp4) decoded all 47 frames at 30 fps.
+See the [contact sheet](six-leg/contact_sheet.png) and [recipe](six-leg/recipe.json).
+There are 11 rest fusion, seven range and two deformation warnings, plus
+17 informational findings. The crouch, close projections and upper-leg
+folds still need visual review. No species or production approval is implied.
+
+The 256 px Beagle, moth and ray checks matched the earlier hashes with zero
+Khronos errors or warnings. Beagle used the build before the axial offset
+correction, which did not change its output. The reviewer independently
+confirmed compatibility through 6515683. The later opposite-knee correction
+only applies to coordinated walks.
+
+### Earlier runs through 7ba1c9f
 
 - [Agent edits](agent-edits.jsonl) exercise both transports against temporary files. Valid edits wrote identical recipes with four planned supports. Incompatible and stale requests produced matching errors and left no candidate.
 - The workspace showcase regression also passed with 256 px textures for Beagle and 1024 px for moth and ray, using eight ambient occlusion rays.
@@ -153,14 +235,21 @@ The [earlier 149-case sweep](boundaries.jsonl) used cce12bc.
 - An isolated build of 96f1950 and the continuation produced the same default Beagle game GLB, SHA-256 `d2b569d1fa86930384a1ab49b54b409d2efd735af07dd413bd0f8c104c4066e6`. The dense legacy walker controls compare complete BIN chunks and clip duration and channel count. All three opt-in dense fixtures were byte-identical with one and two Rayon threads. The biped retained its legacy animation.
 - Rust-only `run init`, `candidate`, `accept` and `finish` used the four-leg mechanical fixture without a reference standard. The review covered the rest side and oblique views and eight side poses. The three-LOD GLB matched a separate checked build. The review MP4 contains 48 frames at 30 fps. The radial bell study also listed and baked `pulse` through the non-axial core and passed its game checks.
 
+The current skin trials and the six-leg delivery used engine code at
+08236fb. Both coordinated slow game GLBs matched byte for byte on 965c241.
+The native probes span that opposite-knee change and use no coordinated
+walk. Earlier results above are identified by their source revisions.
+
 ## Verification runs
 
 [Individual test results](tests.json) include the 96f1950 baseline
-(111 passed, one ignored) and the two continuation runs. Source IDs
+(111 passed, one ignored) and the continuation runs. Source IDs
 identify the corresponding code under test. From `rust/`, use each
 run's `reproduce` command after fetching locked dependencies.
 
-The locked release workspace run matching a21449d reported 138 passed and
+The full 965c241 workspace run is in progress.
+
+The earlier locked release workspace run matching a21449d reported 138 passed and
 zero failures. The historical `rescreen_neutral_flags` test was skipped
 because it needs the earlier `GB_FIT_BASELINE_LOG`. The subsequent
 inspector, foreleg separation and graded calibration changes were checked
@@ -185,12 +274,15 @@ out=$(mktemp -d)
 bin=rust/target/release/globberator
 npm ci --prefix rust/tools
 (cd rust && cargo build --release --locked)
-(cd rust && GB_NATIVE_EXPORT_LEDGER="$out/native.json" GB_CONTACT_LEDGER="$out/calibration.json" cargo test --release --locked --workspace)
+(cd rust && GB_NATIVE_EXPORT_LEDGER="$out/native.json" GB_CONTACT_LEDGER="$out/calibration.json" GB_ANGULAR_SEAM_LEDGER="$out/angular.json" cargo test --locked --release --workspace --no-fail-fast)
 "$bin" catalog audit --seed 55 > "$out/catalog.json"
 "$bin" search hoof --socket foot --evidence "$out/catalog.json" --verified attachment
 python3 rust/tools/native_export_sweep.py "$bin" "$out/catalog.json" --combined > "$out/combined.jsonl"
-python3 rust/tools/verify_agent_edits.py "$bin"
+python3 rust/tools/verify_native_game.py "$bin" "$out/catalog.json" > "$out/native-game.jsonl"
+python3 rust/tools/verify_agent_edits.py "$bin" --audit "$out/catalog.json"
 python3 rust/tools/verify_walks.py "$bin" "$out/controls" > "$out/walks.jsonl"
+python3 rust/tools/compare_walks.py "$bin" "$out/controls" "$out/adaptive.mp4"
+python3 rust/tools/compare_walk_skin.py "$bin" "$out/controls" "$out/trials" > "$out/skin-trials.jsonl"
 "$bin" inspect "$out/controls/enabled-2.json" --glb "$out/controls/game-2/creature.glb" --clips walk --video --out "$out/review"
 ```
 

@@ -53,6 +53,30 @@ intermediate joint. Wings, tails, free-motion poses (flight and swimming)
 and regrip use their own posing logic. Use direct bone controls for those
 poses. Unsupported limb channels return an error naming the affected track.
 
+## Secondary motion on coordinated walks
+
+Set `motion.wholeBody` to `true` to use coordinated walking on a rig with
+three or more walking legs. It applies to `walk` and clips based on `walk`.
+The gait owns its supports, and the procedural pose owns the arms and folded
+wings. Direct bone overlays reserve their affected bones and their ancestors
+so a spring cannot move the keyed pose. `tail_lift`, `flap` and matching limb
+overlays reserve the corresponding appendage channels.
+
+The existing `dynamics` settings still choose spring chains. Tails use
+springs by default. Other limb and chained `prims` parts opt in with a
+`dynamics` object. The baker tests one blend for the entire chain and cycle,
+then reduces it if the result exceeds rotation, speed, length or clearance
+bounds. The cumulative angular deviation across the chain is capped at 30
+degrees. Added joint speed is capped at 150 degrees per second. At keys and
+midpoints, the check compares segment lengths and checks against the floor
+and bone capsules for nearby limbs and the trunk. Existing overlaps at
+mounts can remain. Use the exported deformation check for surface clearance.
+
+The clip report lists channel owners, accepted blend, and observed bounds
+under `secondary`. `secondarySupportCheck` records contact changes after
+springs. `wholeBodyCorrection` reports the walk solver's reach, contact and
+clearance measurements before the overlays and spring pass.
+
 ## Showcase motion
 
 Review the actual named clip in each exported GLB. The beagle also exports
@@ -151,3 +175,88 @@ joint. Angles and phase lags are degrees. Body `pitch` uses degrees and
 `heave` uses recipe units. Optionally supply a `tail` UID with `tailPitch`
 and `tailYaw` per segment. The showcase uses 124 intervals at 30 fps.
 Keep at least 24 samples per stroke. Plain swim clips retain the paddle motion.
+
+## Check dispatch before recording
+
+Run `globberator motion plan RECIPE --clips walk` or use the MCP tool
+`motion` with action `plan`. This assembles the rig but records no frames.
+Use `--strict` to reject unused clip fields. Normal builds keep the legacy
+selection and include the decision in each clip's report under `dispatch`.
+
+For example, `{"walk":{"period":1}}` under `motion.clips` leaves the stock
+animator in charge and reports `/motion/clips/walk/period`. Use a base and
+style for a restyled walk. An authored track selects the animator too.
+Fallback gait controls only apply when the quadruped engine is selected.
+The report covers clip-level fields and direct style names. Accepted fields
+may have no visible effect on a particular rig. Use the baked report for
+actual timing, footfall events and speed in metres per second.
+
+### Preview an adaptive walk
+
+On an axial creature with three or more ground supports, set
+`motion.wholeBody` to `true` and include `walk`. Two-legged walks keep
+their existing solver. `motion.walkSpeed` requests a positive forward
+speed in grounded recipe units per second. To move at 0.7 m/s on a rig
+scaled to 0.5 m per unit, request 1.4. `motion.massCenter` overrides the
+uniform-density mesh estimate with a grounded [x, y, z] in recipe units.
+Use `motion plan` after changing the scale, stance, mass or supports.
+
+Review `schedule.footfallOrder`, the per-limb phases, duty, requested
+and selected speeds, effective reach, limiting limb and `stability`.
+The planner searches deterministic candidate orders, duty values and
+strides. It scores footprint overlap and support at contact changes and
+throughout the cycle. The slow screen requires three supports. At a
+squared Froude speed v²/(gh) of 0.12 or above the planner checks a
+predicted capture point against current and impending contacts and
+requires two supports. Both screens approximate balance on level ground.
+They use the resolved scale to convert gravity. Compare them to the
+independent exported marker observations from `check`. The two support
+polygons can differ because the planner models foot width.
+
+`--strict` rejects an infeasible plan. Otherwise the plan warns and
+remains reviewable. Look at `controls` for style sources, overrides,
+duty and speed adjustments. Numerical corrections run in stable limb
+order for at most four passes. `wholeBodyCorrection.sweepPair` and
+`sweepEndFrame` locate the worst residual capsule overlap. The proximal
+span of a shared hip or shoulder gets its rest overlap allowance.
+These tapered proxies cannot certify clearance of every skin triangle.
+
+For dynamic candidates, the support-transfer amplitude is attenuated by
+the inverted pendulum response at stride frequency. Capture prediction
+includes both forward speed and the derivative of the proposed transfer.
+Compare the resulting estimate to `behavior.clips.walk.ground.support`
+on the actual exported file. The estimate assumes level ground, a single
+effective height and a steady gait.
+
+When knees on the same side approach, the solver reserves one of the
+four passes to adjust the bend plane about the line between the hip and
+ankle. The correction leaves the foot frame fixed. It skips limbs with
+dependent limbs or a restricted root, caps the rotation at 55 degrees and
+limits the change to 12 radians per second after initialization. Review
+`maxKneeSwivelDeg` alongside `maxSweptPenetration`. A large swivel can
+keep a foot planted while distorting the skin around a joint.
+
+To pin one leg while leaving the remaining sequence to the planner,
+use e.g. `"style":{"offsets":{"fore_L":{"walk":0.18}}}` inside
+`motion`. Values are fractions of a cycle added to the gait clock.
+The planner keeps the authored offsets, searches cyclic orders consistent
+with them and distributes free legs between successive anchors using
+footprint spacing and reach. A UID applies to both sides unless a side
+key takes precedence. `motion plan --strict` also reports invalid style
+values that would otherwise fall back to an inherited setting.
+
+During slow load transfer, feet near mid-stance have more influence than
+feet about to lift. When their combined pressure falls below two fully
+loaded feet, lateral response increases smoothly, still bounded by 6% of
+leg length. Dynamic walks instead discount future contacts by
+`exp(-delay / captureTime)`, where capture time is the square root of
+height over gravity. The resulting region assumes the current contacts
+can remain loaded until touchdown. Inspect each exported sample's
+`captureWeight` and `horizonComplete` before relying on the worst margin.
+
+Knee correction starts from the previous pose's swivels. For same-side
+leg spans it can begin at a gap of 4% of the shorter leg's length.
+The report uses unexpanded capsule radii. Tails get a distributed
+phase lag along the chain. Free appendages and grounded wing settling
+follow nearby support timing. Review these poses visually, particularly
+on long appendages where a small local rotation moves distant children.

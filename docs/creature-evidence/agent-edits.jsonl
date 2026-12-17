@@ -1,0 +1,5 @@
+{"controls": "{\"size\": 0.4}", "verifiedHoofAttachment": true}
+{"controls": "{\"size\": 0.400001}", "verifiedHoofAttachment": false}
+{"tip": "foot_hoof", "revision": "3473a1a41f870a5bbf6d98df36c42532256ad863e482525b27a2383168212eac", "supports": 4, "feasible": true}
+{"code": "socket.incompatible", "severity": "error", "id": "fore", "path": "/limbs/0/tip", "message": "fore needs a foot tip and cannot use hand_pincer", "fix": "Use rig resolve to check the terminal and search by socket class"}
+{"code": "rig.stale", "severity": "error", "id": "Creature", "path": "", "message": "recipe or catalog revision changed", "fix": "Run rig resolve again before applying the edit"}

@@ -10,7 +10,11 @@ Open `inspect.png`. Each row shows the whole posed animal and a close-up
 at the same time. A ring marks a sample on the affected surface,
 even when another surface hides it. The close-up hides unrelated triangles.
 Pink marks a patch of compressed or stretched triangles.
-Orange marks the first bone's region, blue the region it entered. Red marks
+Orange marks the first bone's region. Blue marks the estimated exit
+surface. A ray from a local fold can travel through the body and exit on
+a distant bone. Check the posed patches before moving a limb based on
+that attribution. The [Beagle measurements](../../docs/creature-evidence/README.md#checking-the-beagle-warnings)
+show how to test for a gap. Red marks
 the first region's vertices below the rest floor for ground events.
 Colors follow dominant skin weights and can interpolate at triangle edges.
 
@@ -35,14 +39,91 @@ vertex near the patch center. Inspect its neighbors and weight blends too.
 The diagnostics cover the dense mesh at keys. Check interpolation and game
 LODs separately. A fold under a tucked paw can be intentional.
 
+## Measurements on the shipped GLB
+
+`check` includes `gates.behavior.clips` in the build report. It samples the
+reimported poses at approximately 60 Hz, including both ends of each clip.
+Frame numbers are zero-based positions in that sample grid, with seconds
+and phase supplied for findings. Position, acceleration, loop seams and
+chain motion are measured relative to the root. Torso travel uses the mean
+fitted leg length when legs exist. Pelvis-local spine measures remove the
+pelvis transform, so whole-body sway does not hide a frozen spine. A frozen
+trunk finding requires an explicit flexible-trunk declaration.
+
+`ground.feet` measures horizontal stance drift relative to a mid-stance
+anchor, depth below the export floor, and the lowest and highest swing
+clearance. The values come from exported sole, heel and toe markers.
+Rolling feet use the heel or toe with the smaller stance drift. The
+in-place clips use recorded travel and yaw, or forward speed when the
+clip has no travel curve. Root-motion clips use their exported positions.
+Slip excludes two percent of a cycle around changes in contact, with
+separate anchors for stance runs split by the clip boundary. Feet without
+events in a traveling clip have unknown phase. The legacy foot gate keeps
+its original tolerance and stance/slip calculation.
+
+`ground.support.samples` includes each walk frame's scheduled support
+contacts, horizontal hull and signed margin. The centre comes from the
+authored mass centre when supplied, otherwise from a uniform-density rest
+LOD0 volume estimate carried by the pelvis. This proxy does not integrate
+segment masses in each posed frame. On a coordinated walk with a dynamic
+stability criterion, the margin uses the measured centre's capture point
+and observed footfalls within the capture horizon. For a closed straight walk, upcoming
+landings can wrap once into the next cycle with the measured travel
+offset. A partial horizon on a non-repeating clip has no reported margin. Point and line supports
+have zero area, so their margins are zero on the point or line and
+negative away from it.
+
+Loop position, orientation and scale closure are structural gate checks.
+The joint location allowance is 0.1% of the asset's gate height and the
+basis-direction allowance is 0.1 degrees. World basis lengths may change
+by at most 0.001 across a looping seam. Velocity seams and foot mechanics
+remain review findings alongside the five gates. Slip and penetration
+screening uses 0.08 leg lengths, with no anatomy-specific reference
+range. A seam is flagged when its sampled velocity gap exceeds four
+times the mean interior velocity change and 0.04 normalization lengths
+per cycle. These screens do not override the existing delivery gates.
+Use the exact clip, frame and view in each finding to review it.
+The GLB validity gate reports missing or ambiguous declared sockets and
+socket nodes parented to a different bone than their exported metadata
+specifies.
+
+The exported-Beagle regression bakes the example's stock walk and changes
+one set of tracks at a time before reimporting each variant. Its sample
+grid has 46 intervals across 0.7632 seconds. The clean and seeded values
+below are fixture evidence. No cross-species reference range is assumed.
+
+| Measurement | Clean | Seeded | Location |
+| --- | ---: | ---: | --- |
+| Fore-left horizontal slip | 0.000031 leg lengths | 0.741092 leg lengths (0.156594 m) | Toe, frame 0 |
+| Fore-left ground penetration | 0 | 0.447774 leg lengths (0.094615 m) | Toe, frame 12 |
+| Tail-tip velocity gap | 0.125732 m/s | 3.548607 m/s | Frame 46, closure below 0.000001 m |
+| Tail excursion | 0.177998 chain lengths | 1.900853 chain lengths | Tail tip, frame 22 |
+| Pelvis-local trunk angular excursion | 0.649859° | 0° | Entire walk, feet displaced at most 0.000000027 m |
+
+The same frozen clip produces no stiffness warning under a rigid-trunk
+declaration. The [four-walker calibration](../../docs/creature-evidence/README.md#controls-and-faults)
+also varies the two contact axes separately. Only five of the eight
+10% input pulses produced measured errors above the 8% screen. Run the fixture and fault checks with
+`cargo test --release --locked -p gb-tools --test behavior -- --nocapture`
+from `rust/`.
+
 ## Clipping
 
 Treat these as leads. The detector estimates penetration from ray exits
 on the posed mesh and assigns a bone from the exit triangle. A fold inside
 a larger connected surface can send a ray out through a different region.
-If the isolated patches look separated, inspect the surrounding skin on
-the whole creature before changing the motion. The percentage on each clipping row
-is estimated depth as a fraction of the rest height.
+For each collision shown on the sheet, the dense inspector takes every
+triangle with at least one vertex dominated by the named bone. If the two
+patches have a positive gap along any axis at the peak, the sheet says
+"distant ray exit". In the event JSON, `depthInterpretation` is then
+`distantRayExit` and `patchSeparation` gives the axis, time and a lower
+bound on that gap in recipe units. Check the source patch for a local
+fold before changing the motion. Overlapping boxes are inconclusive.
+
+The original warning, severity, `depth` and `depthOfHeight` remain for
+compatibility. These values describe the sampled ray exit and its
+fraction of rest height. The annotation applies only to the indicated
+frame and patches. It does not prove continuous clearance.
 
 Read `inspect.json` for the full names, clip, `peakTime` in seconds, one-based
 row and `at` location in recipe units. Compare against neighboring frames
@@ -64,3 +145,41 @@ A continuous surface intentionally shares the host's skin. For appendages
 with a clay join, the fusion check uses the same root axis and `rootReach`
 in recipe and export units. ROM collision warnings at a limited joint
 apply only to its bend limits. Side and twist probes are informational.
+
+### Inspect exported bends and simplified feet
+
+For explicit `limbs[i].bendLimits[j]` pairs, `behavior.clips[clip].jointLimits`
+measures the angle between consecutive spans at the reimport samples.
+The rest plane travels with the incoming bone. A straight rest chain
+without a usable bend plane allows either sign. A sampled excursion more
+than 0.1 degree beyond both applicable bounds fails the clip gate and
+reports the bone, path and worst instant. This numerical allowance covers
+serialization and reconstruction noise. Family suggestions and individual
+gait tuning fields are separate from these authored constraints. Between
+samples and for axial twist, review the deformation directly.
+
+`check` includes the behavior report and `deformedContacts` in its JSON.
+In a build report look under `gates.behavior` and `game.deformedContacts`.
+The latter compares the lowest dominant skin vertices on each simplified
+LOD with the animated marker height. Compare the worst separation and the
+minimum surface height with the fitted leg length. A missing patch is
+reported separately. These surface observations are advisory.
+
+### Skin boundaries in an exported clip
+
+The GLB playback report includes `playback[].skinBoundaries`. At LOD 0,
+the inspector groups triangle edges by the two dominant skin joints at
+their endpoints, counts each indexed edge once and compares 17 poses
+(including both endpoints) with the unanimated mesh. The native catalog
+probe uses the same measurement at its nine reimport times.
+
+For each region, `maxLengthWeightedAbsoluteStrain` is the largest sampled
+sum of absolute length changes divided by the sum of rest lengths.
+`peak` identifies the single largest absolute change in metres with its
+signed change, time in seconds, primitive-local edge indices and length
+ratio. Review that pose alongside rest in the same view. The two maxima
+can occur at different times. Zero-length edges are counted separately.
+These are observations without a calibrated cutoff. Empty regions can
+mean a rigid asset or disconnected pieces. A shared dominant joint,
+duplicated UV vertices or separate shells can hide a join from this
+measurement.

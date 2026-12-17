@@ -7,6 +7,8 @@ pub mod math;
 pub mod pchip;
 pub mod recipe;
 pub mod json;
+pub mod diagnostic;
+pub mod identity;
 
 pub use math::*;
 pub use pchip::{linspace, Pchip};

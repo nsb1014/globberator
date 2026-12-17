@@ -24,6 +24,8 @@ pub struct LimbInfo {
     pub side: f64,
     pub u: f64,
     pub sole_local: V3,
+    /// Conservative radius of the contact patch in the ground plane.
+    pub support_radius: f64,
     pub parent_bone: usize,
     pub radii: Vec<f64>,
     pub contacts: Option<Contacts>,
@@ -87,25 +89,62 @@ impl Default for Style {
 }
 impl Style {
     /// Overlay a JSON style ({stride, lift, frequency, bob, settle, duty: {walk, run}, offsets: {limb: phase | {walk, run}}}).
-    pub fn with(mut self, v: &Value) -> Style {
-        if !v.is_object() { return self; }
-        self.stride = j::f(v, "stride", self.stride);
-        self.lift = j::f(v, "lift", self.lift);
-        self.frequency = j::f(v, "frequency", self.frequency);
-        self.bob = j::f(v, "bob", self.bob);
-        self.settle = j::f(v, "settle", self.settle);
-        if let Some(d) = v.get("duty") {
-            if let Some(x) = d.as_f64() { self.duty_walk = Some(x); self.duty_run = Some(x); }
-            if let Some(x) = j::fo(d, "walk") { self.duty_walk = Some(x); }
-            if let Some(x) = j::fo(d, "run") { self.duty_run = Some(x); }
-        }
-        if let Some(o) = v.get("offsets").and_then(Value::as_object) {
-            for (k, x) in o {
-                let e = if let Some(p) = x.as_f64() { (Some(p), Some(p)) } else { (j::fo(x, "walk"), j::fo(x, "run")) };
-                self.offsets.insert(k.clone(), e);
-            }
+    pub fn with(self, v: &Value) -> Style {
+        self.read(v, |_, _| {})
+    }
+
+    /// Report each supplied leaf at the point of conversion, including
+    /// unrecognized names and values that fall back to inherited settings.
+    pub(crate) fn read(mut self, v: &Value, mut record: impl FnMut(&[&str], bool)) -> Style {
+        let Some(fields) = v.as_object() else {
+            if !v.is_null() { record(&[], false); }
+            return self;
+        };
+        for (key, value) in fields {
+            let target = match key.as_str() {
+                "stride" => &mut self.stride,
+                "lift" => &mut self.lift,
+                "frequency" => &mut self.frequency,
+                "bob" => &mut self.bob,
+                "settle" => &mut self.settle,
+                "duty" => {
+                    let (walk, run) = phase_pair(value, |field, ok| match field {
+                        Some(k) => record(&[key, k], ok),
+                        None => record(&[key], ok),
+                    });
+                    self.duty_walk = walk.or(self.duty_walk);
+                    self.duty_run = run.or(self.duty_run);
+                    continue;
+                }
+                "offsets" if value.is_object() => {
+                    for (limb, phase) in value.as_object().unwrap() {
+                        let pair = phase_pair(phase, |field, ok| match field {
+                            Some(k) => record(&[key, limb, k], ok),
+                            None => record(&[key, limb], ok),
+                        });
+                        self.offsets.insert(limb.clone(), pair);
+                    }
+                    continue;
+                }
+                _ => { record(&[key], false); continue; }
+            };
+            record(&[key], value.is_number());
+            if let Some(x) = value.as_f64() { *target = x; }
         }
         self
+    }
+}
+
+fn phase_pair(value: &Value, mut record: impl FnMut(Option<&str>, bool)) -> (Option<f64>, Option<f64>) {
+    if let Some(fields) = value.as_object() {
+        for (k, v) in fields {
+            record(Some(k), matches!(k.as_str(), "walk" | "run") && v.is_number());
+        }
+        (j::fo(value, "walk"), j::fo(value, "run"))
+    } else {
+        let both = value.as_f64();
+        record(None, both.is_some());
+        (both, both)
     }
 }
 
@@ -120,6 +159,11 @@ pub struct AnimRig {
     pub hub: usize,
     pub parts: Vec<PartInfo>,
     pub limbs: Vec<LimbInfo>,
+    pub whole_body: bool,
+    pub mass: super::gait::MassEstimate,
+    pub requested_walk_speed: Option<f64>,
+    pub meters_per_unit: f64,
+    pub rigid_trunk: bool,
     pub leg_len: f64,
     pub body_len: f64,
     pub body_h: f64,
@@ -178,7 +222,7 @@ impl AnimRig {
         let lay = &asset.layout;
         let spine_names = &lay.trunk.names;
         let spine: Vec<usize> = spine_names.iter().map(|n| bi(n)).collect::<Result<_>>()?;
-        let sp = &lay.spine;
+        let sp = lay.spine.as_ref().ok_or_else(||anyhow!("axial animator requires spine"))?;
         let ground = asset.ground;
         let station_of = |name: &str| -> usize {
             let st = j::arr(recipe.get("rig"), "spine").iter().find(|s| j::s(s, "name") == Some(name)).and_then(|s| j::s(s, "station")).unwrap_or("");
@@ -191,7 +235,7 @@ impl AnimRig {
         let motion = recipe.get("motion");
         let mut limbs = vec![];
         for (key, e) in &lay.limbs {
-            let limb = recipe.limbs().iter().find(|l| j::s(l, "uid") == Some(e.uid.as_str())).cloned().unwrap_or(Value::Null);
+            let limb = e.resolved.as_ref().clone();
             let role = match j::s(&limb, "motion") { Some(m @ ("tail" | "fin" | "wing")) => m.to_string(), _ => anim_role(&e.role).to_string() };
             let bones: Vec<usize> = e.bones.iter().map(|n| bi(n)).collect::<Result<_>>()?;
             let joints: Vec<V3> = bones.iter().map(|&b| rest[b]).collect();
@@ -230,7 +274,7 @@ impl AnimRig {
                 }
             }
             joint_any.resize(joint_limits.len(), false);
-            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis")).collect::<Vec<_>>(), inner)
+            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis").or_else(|| if limb.get("generator").is_some_and(|g|g!="chain") { j::v3k(jt,"bend_axis") } else { None })).collect::<Vec<_>>(), inner)
                 .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
             let mut states = HashMap::new();
             let has_states = fm.get("states").map_or(false, |s| s.is_object());
@@ -269,6 +313,14 @@ impl AnimRig {
                 for k in 0..4 { if asset.skin_weight[4 * v + k] > w { w = asset.skin_weight[4 * v + k]; best = asset.skin_index[4 * v + k] as usize; } }
                 sampled_bones.contains(&best) && w > 0.5
             }).map(|v| sub([asset.positions[3 * v] as f64, asset.positions[3 * v + 1] as f64, asset.positions[3 * v + 2] as f64], end)).collect();
+            let support_radius = if tip_points.is_empty() {
+                0.5 * rlast
+            } else {
+                let low = tip_points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+                let band = tip_points.iter().filter(|p| p[1] <= low + 0.018 * length);
+                let (min, max) = band.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+                (0.5 * (max - min)).max(0.12 * rlast)
+            }.max(0.002 * length);
             let pad_roll_surface = if e.tip_contacts != TipContacts::Anatomical && stance.as_deref() == Some("digitigrade") && !tip_points.is_empty() && role == "leg" {
                 let mut support = std::collections::BTreeSet::new();
                 for a in (-24..=24).step_by(2) {
@@ -291,7 +343,7 @@ impl AnimRig {
             let mut spine_bone = parent_bone;
             while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
             limbs.push(LimbInfo {
-                uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local,
+                uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
                 tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, family: fam, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
@@ -342,10 +394,23 @@ impl AnimRig {
                 jaws, u: sp.project([0.0, p[1] - ground, p[2]]) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }
-        let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).map(str::to_string);
+        let native = |id:&str| lay.limbs.iter().any(|(_,e)|e.resolved["generator"]==id);
+        let inferred = if native("wing_feathered") || native("bat_flight_wing") { Some("flight") }
+            else if native("avian_swim_flipper") { Some("paddling") } else { None };
+        let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).or(inferred).map(str::to_string);
         let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
+        let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
+        let meters_per_unit = if motion["wholeBody"] == true {
+            gb_rig::scale::resolve_scale(asset, recipe, None).ok()
+                .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.).unwrap_or(1.)
+        } else { 1. };
         Ok(AnimRig {
             style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),
+            whole_body: motion["wholeBody"] == true,
+            mass,
+            requested_walk_speed: j::fo(motion, "walkSpeed").filter(|v| v.is_finite() && *v > 0.),
+            meters_per_unit,
+            rigid_trunk: motion["trunkFlexibility"]=="rigid",
             rest, parents, names, hub, parts, leg_len, body_len, body_w,
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),
             spine_radii, spine,

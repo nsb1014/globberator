@@ -1,9 +1,12 @@
-"""Globberator command line (runs inside Blender or with the `bpy` Python module).
+"""Globberator command line.
 
-    python3 pf.py <command> [args]          # pip install bpy numpy scipy pillow
+    python3 pf.py rust <command> [args]     # the Rust engine, the default builder
+    python3 pf.py <command> [args]          # Blender commands: pip install bpy numpy scipy pillow
     blender -b -P pf.py -- <command> [args]
 
-See AGENTS.md for the current Globberator build, review and export workflow.
+See AGENTS.md for the build, review, handoff and export workflow. The other
+commands drive Blender: the handoff stage, GLB tools and the optional Blender
+builder (docs/blender-builder.md).
 Run `python3 pf.py <command> --help` for a command's options.
 """
 import argparse
@@ -801,8 +804,8 @@ def _motion_options(s, terrain_clips=False):
 
 
 def _recipe_commands(sub):
-    s = sub.add_parser("new", help="start a blank recipe",
-                       description="Create a Globberator recipe for the Blender workflow in AGENTS.md. "
+    s = sub.add_parser("new", help="start a blank Blender-builder recipe (Rust: pf rust new)",
+                       description="Create a recipe for the optional Blender builder (docs/blender-builder.md). "
                                    "The format field identifies the on-disk recipe schema.")
     s.add_argument("--out", required=True)
     s.add_argument("--name", default="Creature")
@@ -992,7 +995,7 @@ def build_parser():
     s = sub.add_parser("test", help="run the test suite (source checkout)")
     s.add_argument("--fast", action="store_true")
     s = sub.add_parser("rust", add_help=False,
-                       help="run this checkout's optional Rust engine or hand off a dense rig (pf rust --help)")
+                       help="run the Rust engine, the default builder, or hand off a dense rig to Blender (pf rust --help)")
     s.add_argument("rust_args", nargs=argparse.REMAINDER)
     s = sub.add_parser("glb", add_help=False,
                        help="open a skinned GLB as an editable scene, compare GLBs (pf glb --help, docs/glb-import.md)")

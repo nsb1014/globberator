@@ -351,6 +351,8 @@ pub fn inspect(
         "claySheet":save("clay.png",&clay,3,"Rest clay   /   Orthographic   /   Equal scale")?,
         "weightSheet":save("weights.png",&weights,3,"Bone weights     Blue 0   Green 0.5   Red 1    /    Front   Side   Top")?,
         "articulationSheet":save("articulation.png",&articulation,7,"Rest    /    Bend    /    Side    /    Twist     -     Single joint sweep in degrees")?,
+        "anatomy":asset.layout.anatomy, "fittedContacts":asset.report["fittedContacts"],
+        "contacts":asset.contacts.iter().cloned().collect::<std::collections::BTreeMap<_,_>>(),
         "groundShift":asset.ground,"units":"recipe","joints":index,"mirrorPairs":pairs,"selected":details,
         "axes":{"x":"left","y":"up","z":"forward"},
         "orthographic":{"center":sub(center,[0.,asset.ground,0.]),"extent":extent},

@@ -60,6 +60,11 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
     let t0 = std::time::Instant::now();
     let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None })?;
+    if opts.anim {
+        if let Some(problem) = crate::resolve::orphaned_bindings(recipe, &asset.layout).into_iter().next() {
+            return Err(problem.into());
+        }
+    }
     if recipe.0.get("anatomy").is_some() {
         let anatomy = crate::anatomy::validate(recipe, &asset)?;
         asset.report["anatomy"] = anatomy;
@@ -69,7 +74,14 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let t_rom = std::time::Instant::now();
     let (_, _, mut rom) = crate::rom::sweep(&asset, recipe, &crate::diag::appendages(recipe, &asset));
     rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
-    let mut clips = if opts.anim { gb_motion::build_clips(&asset, recipe, opts.clips.as_deref())? } else { vec![] };
+    // Planning and export must agree on metres even with a build-time scale override.
+    let mut motion_recipe;
+    let plan_recipe = if let Some(scale) = &opts.scale {
+        motion_recipe = recipe.clone();
+        motion_recipe.0["scale"] = scale.clone();
+        &motion_recipe
+    } else { recipe };
+    let mut clips = if opts.anim { gb_motion::build_clips(&asset, plan_recipe, opts.clips.as_deref())? } else { vec![] };
     let t_motion = t0.elapsed().as_millis() as u64;
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
     let s = scale.meters_per_unit;
@@ -93,6 +105,10 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             "rootMotion": root_motion,
             "events": rp.get("events").cloned().unwrap_or(json!([])),
         });
+        if rp["dispatch"]["schedule"]["wholeBody"] == true {
+            m["base"] = rp["base"].clone();
+            m["stabilityCriterion"] = rp["dispatch"]["schedule"]["stability"]["criterion"].clone();
+        }
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());
@@ -139,6 +155,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let mut tex_report = json!({"size": maps.size});
         for (k, v) in maps.stats.as_object().unwrap() { tex_report[k] = v.clone(); }
         game_report = json!({"lods": summary, "atlas": atlas.info, "texture": tex_report, "splitTangents": split, "timings": {"lod": t_lod, "unwrap": atlas.unwrap_ms, "bake": t_bake}});
+        game_report["deformedContacts"] = json!(gb_game::contacts::measure(&asset, &lods, &out_clips));
         let meshes = lods.iter().enumerate().map(|(i, l)| gl::MeshData {
             name: format!("{name}_LOD{i}"), positions: l.positions.clone(), normals: l.normals.clone(), uvs: Some(l.uvs.clone()),
             tangents: Some(l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(), colors: None,
@@ -152,7 +169,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         json!({"baseColor": format!("{name}_basecolor.png"), "normal": format!("{name}_normal.png"), "orm": format!("{name}_orm.png"),
                "textureSize": opts.texture, "normalConvention": "glTF / OpenGL (+Y green)", "ormChannels": "R occlusion, G roughness, B metalness"})
     };
-    let sidecar = json!({
+    let mut sidecar = json!({
         "format": "globberator3js.asset", "version": 1, "name": recipe.name(),
         "units": "meters", "up": "+Y", "forward": "+Z",
         "metersPerUnit": r(s, 6), "scaleSource": scale.source,
@@ -160,6 +177,9 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
         "sockets": sockets, "collision": collision, "clips": clip_meta,
     });
+    if opts.dense || recipe.get("rig")["exportMetadata"]==true {
+        sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
+    }
     let doc = gl::Document {
         scene_name: name.clone(), joints: joints(&asset), meshes, material,
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),

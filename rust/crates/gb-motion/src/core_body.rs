@@ -1,0 +1,86 @@
+//! Native core actions use the support axes authored by the body constructor.
+use crate::{Channel, Clip, Track};
+use anyhow::{ensure, Result};
+use gb_core::{json as j, math::*, Recipe};
+use gb_rig::Asset;
+use serde_json::{json, Value};
+use std::f64::consts::TAU;
+pub fn actions(r: &Recipe) -> Vec<String> {
+    let mut names = vec!["idle".into()];
+    match j::s(r.get("body"), "part") {
+        Some("bell_radial") => names.push("pulse".into()),
+        Some("sea_star_rayed_core") => names.push("crawl".into()),
+        Some("ray_continuous_pectoral_disc") => names.push("swim".into()),
+        _ => {}
+    }
+    names
+}
+pub fn plan(r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Value>> {
+    let m = r.get("motion");
+    let available = actions(r);
+    let names = if let Some(a) = only {
+        a.to_vec()
+    } else if let Some(a) = m.get("include") {
+        serde_json::from_value(a.clone())?
+    } else {
+        available.clone()
+    };
+    let fps = j::f(m, "fps", 30.);
+    ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
+    names.iter().map(|name|{
+ ensure!(available.contains(name),"unsupported core action {name}");
+ let unused:Vec<_>=m["clips"][name].as_object().into_iter().flat_map(|o|o.keys()).map(|k|format!("/motion/clips/{name}/{k}")).collect();
+ ensure!(!strict||unused.is_empty(),"motion.unused {unused:?}");
+ Ok(json!({"engine":"core","name":name,"fps":fps,"unused":unused,"duration":if name=="idle"{3.}else{1.6}}))
+ }).collect()
+}
+pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
+    plan(r, only, false)?
+        .into_iter()
+        .map(|dispatch| {
+            let name = dispatch["name"].as_str().unwrap().to_string();
+            let duration = dispatch["duration"].as_f64().unwrap();
+            let n = (duration * dispatch["fps"].as_f64().unwrap())
+                .round()
+                .max(4.) as usize;
+            let times = (0..=n)
+                .map(|i| (duration * i as f64 / n as f64) as f32)
+                .collect();
+            let mut tracks = vec![];
+            let mut rotate = |id: &str, axis: V3, angle: f64, phase: f64| {
+                let keys = (0..=n)
+                    .map(|i| {
+                        quat_axis_angle(
+                            axis,
+                            angle * ((TAU * (i % n) as f64 / n as f64 + phase).sin() - phase.sin()),
+                        )
+                        .map(|x| x as f32)
+                    })
+                    .collect();
+                tracks.push(Track {
+                    bone: asset.bone_index[id],
+                    channel: Channel::Rotation(keys),
+                });
+            };
+            if name == "idle" {
+                rotate("core", [0., 1., 0.], 0.018, 0.)
+            } else {
+                for (i, s) in asset.layout.sockets.iter().enumerate() {
+                    let (angle, phase) = match name.as_str() {
+                        "crawl" => (0.12, TAU * i as f64 / 5.),
+                        "pulse" => (0.25, 0.),
+                        _ => (0.34, 0.),
+                    };
+                    rotate(&s.owner, cross(s.normal, [0., 1., 0.]), angle, phase);
+                }
+            }
+            Ok(Clip {
+                name,
+                duration,
+                times,
+                tracks,
+                report: json!({"engine":"core","dispatch":dispatch,"loop":true}),
+            })
+        })
+        .collect()
+}

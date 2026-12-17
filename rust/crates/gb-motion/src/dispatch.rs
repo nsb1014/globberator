@@ -1,0 +1,494 @@
+//! Plan the same clip selection used by the recorder, without sampling frames.
+use crate::anim::{animator, record, AnimRig, Animator};
+use anyhow::{ensure, Result};
+use gb_core::{json as j, Recipe};
+use gb_rig::Asset;
+use serde_json::{json, Value};
+
+pub struct Selection {
+    pub name: String,
+    pub custom: Option<Value>,
+    pub fallback: bool,
+    pub report: Value,
+}
+
+fn pointer(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
+struct Inputs<'a> {
+    prefix: String,
+    spec: &'a Value,
+    read: serde_json::Map<String, Value>,
+}
+impl Inputs<'_> {
+    fn take(&mut self, fields: &[&str]) {
+        for &key in fields {
+            if let Some(value) = self.spec.get(key) {
+                self.read.insert(key.to_owned(), value.clone());
+            }
+        }
+    }
+    fn unused(&self, probe: &Animator, gait: bool) -> Vec<String> {
+        let mut paths = vec![];
+        if let Some(fields) = self.spec.as_object() {
+            for (key, value) in fields {
+                let path = format!("{}/{}", self.prefix, pointer(key));
+                if !self.read.contains_key(key) {
+                    paths.push(path);
+                } else {
+                    check_fields(probe, gait, key, value, &path, &mut paths);
+                }
+            }
+        } else if !self.spec.is_null() {
+            paths.push(self.prefix.clone());
+        }
+        paths.sort();
+        paths
+    }
+}
+
+// Mirror the nested controls accepted by gait_pose and
+// Articulation::read. Track and fin-wave payloads have their own parsers.
+fn check_fields(
+    probe: &Animator,
+    gait: bool,
+    parent: &str,
+    value: &Value,
+    path: &str,
+    unused: &mut Vec<String>,
+) {
+    if parent == "style" {
+        crate::anim::rig::Style::default().read(value, |parts, ok| {
+            let known_limb = parts.first() != Some(&"offsets")
+                || parts.get(1).is_none_or(|key| {
+                    probe.legs.iter().any(|&i| {
+                        let limb = probe.limb(i);
+                        limb.uid == *key || limb.key == *key
+                    })
+                });
+            if !ok || !known_limb {
+                let n = if known_limb { parts.len() } else { 2 };
+                let mut full = path.to_owned();
+                for part in &parts[..n] {
+                    full.push('/');
+                    full.push_str(&pointer(part));
+                }
+                unused.push(full);
+            }
+        });
+        return;
+    }
+    let Some(fields) = value.as_object() else {
+        return;
+    };
+    for (field, child) in fields {
+        let next = format!("{path}/{}", pointer(field));
+        let known = match parent {
+            "offsets" => {
+                child.is_number() && probe.legs.iter().any(|&si| probe.limb(si).key == *field)
+            }
+            "legs" => matches!(field.as_str(), "foreleg" | "hindleg"),
+            "foreleg" | "hindleg" => matches!(
+                field.as_str(),
+                "girdleCycle"
+                    | "bendLimits"
+                    | "pasternEnd"
+                    | "pasternCycle"
+                    | "pasternFollow"
+                    | "pasternBias"
+                    | "lift"
+                    | "foldEnd"
+                    | "pastern"
+                    | "curl"
+                    | "reach"
+                    | "reachStart"
+                    | "reachPastern"
+                    | "center"
+            ),
+            "pitch" | "flex" => matches!(field.as_str(), "phase" | "amp"),
+            "bob" | "headNod" => {
+                matches!(field.as_str(), "amp" | "phase" | "harmonic")
+                    || (parent == "headNod" && field == "bias")
+            }
+            "breath" => matches!(field.as_str(), "period" | "lift" | "pitch"),
+            "look" => matches!(field.as_str(), "yaw" | "pitch"),
+            "tail" if gait => matches!(field.as_str(), "wag" | "lift" | "harmonic"),
+            "tail" => matches!(field.as_str(), "wag" | "rate"),
+            _ => return,
+        };
+        if !known {
+            unused.push(next);
+        } else if parent == "legs" {
+            check_fields(probe, gait, field, child, &next, unused);
+        }
+    }
+}
+
+fn animator_schedule(probe: &Animator, base: &str) -> Value {
+    if !matches!(base, "walk" | "run") || probe.legs.is_empty() {
+        return Value::Null;
+    }
+    let walk = base == "walk";
+    let duty = probe.duty_of(base);
+    let speed = if walk {
+        probe.walk_speed
+    } else {
+        probe.run_speed
+    };
+    let offset = |si: usize| {
+        if walk {
+            probe.st[si].walk_offset
+        } else {
+            probe.st[si].run_offset
+        }
+    };
+    let (min_count, at) = (0..120)
+        .map(|i| {
+            let phase = i as f64 / 120.;
+            (
+                probe
+                    .legs
+                    .iter()
+                    .filter(|&&si| (phase + offset(si)).rem_euclid(1.) < duty)
+                    .count(),
+                i,
+            )
+        })
+        .min()
+        .unwrap();
+    let limiting = probe
+        .legs
+        .iter()
+        .min_by(|&&a, &&b| probe.st[a].reach.total_cmp(&probe.st[b].reach))
+        .map(|&si| &probe.limb(si).key);
+    let mut schedule = json!({"speed":speed,"stride":speed*duty/probe.freq(base),
+        "minimumSupportCount":min_count,"minimumSupportPhase":at as f64/120.,
+        "unsupportedWalk":walk && probe.legs.len()>=3 && min_count==0, "wholeBody":false,
+        "frequencyHz":probe.freq(base),"duty":duty,
+        "supports":probe.legs.iter().map(|&si|json!({"limb":probe.limb(si).key,
+            "length":probe.st[si].length,"offset":offset(si)})).collect::<Vec<_>>()});
+    if let Some(plan) = probe.walk_plan.as_ref().filter(|_| walk) {
+        schedule = plan.to_json();
+    }
+    schedule["shortestReach"] = json!(limiting);
+    schedule["massCenter"] = probe.rig.mass.to_json();
+    schedule["units"] = json!("grounded recipe units");
+    schedule
+}
+
+pub fn select(
+    asset: &Asset,
+    recipe: &Recipe,
+    only: Option<&[String]>,
+    strict: bool,
+) -> Result<(AnimRig, Vec<Selection>)> {
+    let rig = AnimRig::from_asset(asset, recipe)?;
+    let probe = Animator::new(rig.clone());
+    let motion = recipe.get("motion");
+    let specs = &motion["clips"];
+    let authored = |v: &Value| v.get("base").is_some() || v.get("tracks").is_some();
+    let names: Vec<String> = if let Some(names) = only {
+        names.to_vec()
+    } else if let Some(names) = motion["include"].as_array() {
+        names
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    } else {
+        probe
+            .clips
+            .iter()
+            .filter(|c| !matches!(c.as_str(), "regrip" | "hand_feed"))
+            .cloned()
+            .chain(
+                specs
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(k, v)| authored(v) && !probe.clips.contains(k))
+                    .map(|(k, _)| k.clone()),
+            )
+            .collect()
+    };
+    let quadruped = ["foreleg", "hindleg"].iter().all(|role| {
+        recipe
+            .limbs()
+            .iter()
+            .any(|l| j::s(l, "role") == Some(*role))
+    });
+    let mut selections = vec![];
+    let fps = j::f_or(motion, "fps", 30.);
+    ensure!(
+        fps.is_finite() && fps > 0.,
+        "motion.fps: expected a positive sampling rate"
+    );
+    let parents: Vec<_> = asset.bones.iter().map(|b| b.parent).collect();
+    let fallback_specs = super::quadruped::clip_specs(recipe);
+    for name in names {
+        let raw = &specs[&name];
+        let generated =
+            name == "curl" && !authored(raw) && crate::native::actions(recipe).contains(&name);
+        let custom = authored(raw) || generated;
+        let fallback = !custom && !probe.can_play(&name);
+        ensure!(
+            !fallback || (quadruped && matches!(name.as_str(), "trot" | "gallop" | "sniff")),
+            "no clip {name:?} for this rig; available: {}",
+            probe.clips.join(", ")
+        );
+        let source = if fallback && name == "gallop" && specs.get("gallop").is_none() {
+            "run"
+        } else {
+            &name
+        };
+        let generated_spec;
+        let spec = if generated {
+            generated_spec = crate::native::curl_spec(asset, recipe)?;
+            &generated_spec
+        } else {
+            &specs[source]
+        };
+        let mut inputs = Inputs {
+            prefix: format!("/motion/clips/{}", pointer(source)),
+            spec,
+            read: Default::default(),
+        };
+        let reason = if fallback {
+            inputs.take(&["type", "tail"]);
+            let resolved = &fallback_specs;
+            match resolved[&name]["type"].as_str() {
+                Some("gait") => inputs.take(&[
+                    "period", "stride", "duty", "lift", "drop", "legs", "offsets", "bob", "roll",
+                    "yaw", "headNod", "pitch", "flex",
+                ]),
+                Some("sniff") => inputs.take(&[
+                    "duration",
+                    "dips",
+                    "lower",
+                    "trunkPitch",
+                    "chestPitch",
+                    "headPitch",
+                    "sniffAmp",
+                    "sniffRate",
+                    "noseHeight",
+                    "maxNeck",
+                ]),
+                Some("idle") => inputs.take(&["duration", "breath", "sway", "look"]),
+                _ => {}
+            }
+            "quadruped fallback"
+        } else if custom {
+            inputs.take(&["style", "overlay", "finWave"]);
+            if spec.get("base").is_some() {
+                inputs.take(&["base", "tracks"]); // keep conflicting tracks for the recorder's validation
+                "authored base"
+            } else {
+                inputs.take(&["tracks", "from", "length", "loop"]);
+                if generated {
+                    "native curl"
+                } else {
+                    "authored tracks"
+                }
+            }
+        } else {
+            "stock animator"
+        };
+        let base = j::s(spec, "base").unwrap_or(&name);
+        let tracks = custom && spec.get("base").is_none();
+        let styled;
+        let active = if custom {
+            let mut resolved = rig.clone();
+            resolved.style = resolved.style.with(&spec["style"]);
+            styled = Animator::new(resolved);
+            &styled
+        } else {
+            &probe
+        };
+        let last = if custom {
+            record::validate_tracks(&rig, &parents, &name, spec)?
+        } else {
+            0.
+        };
+        ensure!(
+            fallback || tracks || active.can_play(base),
+            "motion.unavailable: {name} needs base clip {base:?}"
+        );
+        let resolved = fallback_specs.get(&name);
+        let gait = fallback && resolved.is_some_and(|v| v["type"] == "gait");
+        let mut unused = inputs.unused(active, gait);
+        if !fallback {
+            check_fields(
+                active,
+                false,
+                "style",
+                &motion["style"],
+                "/motion/style",
+                &mut unused,
+            );
+            if base == "walk"
+                && !tracks
+                && motion.get("walkSpeed").is_some()
+                && (active.walk_plan.is_none() || rig.requested_walk_speed.is_none())
+            {
+                unused.push("/motion/walkSpeed".into());
+            }
+        }
+        if generated && !raw.is_null() {
+            unused.extend(
+                raw.as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(k, _)| format!("{}/{}", inputs.prefix, pointer(k))),
+            );
+        }
+        unused.sort();
+        unused.dedup();
+        ensure!(
+            !strict || unused.is_empty(),
+            "motion.unused: {} ({reason})",
+            unused.join(", ")
+        );
+        let mut schedule = Value::Null;
+        let mut defaults = vec![];
+        let duration = if fallback {
+            let v = &fallback_specs[&name];
+            defaults.extend(
+                v.as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(k, _)| spec.get(*k).is_none())
+                    .map(|(k, _)| k.clone()),
+            );
+            if gait {
+                let period = j::f(v, "period", 0.6);
+                let duty = j::f(v, "duty", 0.6);
+                let stride = j::f(v, "stride", 0.5);
+                ensure!(
+                    period > 0. && duty > 0. && duty < 1.,
+                    "motion.invalidGait: {name} needs period > 0 and duty between 0 and 1"
+                );
+                let rate = fps
+                    * (super::quadruped::MIN_CYCLE_KEYS / (period * fps))
+                        .ceil()
+                        .max(1.);
+                schedule = json!({"period":period,"frequencyHz":1./period,"speed":stride/(duty*period),
+                    "stride":stride,"duty":duty,"offsets":v["offsets"],"samplingHz":rate,"units":"grounded recipe units"});
+                Some((period * rate).round().max(2.) / rate)
+            } else {
+                let duration = match j::s(v, "type") {
+                    Some("idle") => j::f(v, "duration", 4.),
+                    Some("sniff") => {
+                        ensure!(
+                            v["dips"].as_array().is_some_and(|rows| !rows.is_empty()
+                                && rows.iter().all(|row| row
+                                    .as_array()
+                                    .is_some_and(|r| r.len() >= 2
+                                        && r[0].is_number()
+                                        && r[1].is_number()))),
+                            "motion.invalidDips: {name} needs [start,end] intervals"
+                        );
+                        j::f(v, "duration", 3.6)
+                    }
+                    _ => anyhow::bail!("motion.unknownType: {name}"),
+                };
+                Some((duration * fps).round().max(2.) / fps)
+            }
+        } else if tracks {
+            if spec.get("length").is_none() {
+                defaults.push("length".to_owned());
+            }
+            Some(j::f(spec, "length", last.max(0.1)))
+        } else if base == "idle" {
+            Some(animator::IDLE_LOOP)
+        } else if animator::GROUND_CLIPS.contains(&base) || animator::is_free(base) {
+            ensure!(
+                active.rig.style.frequency > 0.,
+                "motion.frequency: {name} needs positive frequency"
+            );
+            schedule = animator_schedule(active, base);
+            if let Some(freq) = schedule["frequencyHz"].as_f64() {
+                Some(1. / freq)
+            } else {
+                let mut preview = Animator::new(active.rig.clone());
+                preview.play(base);
+                Some(preview.cycle_length())
+            }
+        } else {
+            animator::actions().get(base).map(|action| action.length)
+        };
+        if let Some(seconds) = duration {
+            ensure!(
+                seconds.is_finite() && seconds > 0.,
+                "motion.clips.{name}.length: expected positive duration"
+            );
+            ensure!(seconds*fps*rig.names.len() as f64 <= 8_000_000., "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
+        }
+        let mut diagnostics:Vec<_> = unused.iter().map(|path|json!({"code":"motion.unused","severity":"warning","path":path,
+            "next":"Remove this field or use a supported base clip with style or overlay controls."})).collect();
+        if schedule["unsupportedWalk"] == true {
+            let limb = schedule
+                .get("limitingLimb")
+                .unwrap_or(&schedule["shortestReach"]);
+            ensure!(!strict, "motion.infeasible: {name}, limiting limb {limb}");
+            diagnostics.push(json!({"code":"motion.infeasible","severity":"warning","id":limb,"path":inputs.prefix,
+                "next":"Reduce walk speed or revise support placement and stance offsets."}));
+        }
+        let mut controls = serde_json::Map::new();
+        if !fallback && !tracks && matches!(base, "walk" | "run") {
+            let style = &active.rig.style;
+            for (key, value) in [
+                ("frequency", style.frequency),
+                ("stride", style.stride),
+                ("lift", style.lift),
+                ("settle", style.settle),
+                ("bob", style.bob),
+            ] {
+                let local = custom.then(|| j::fo(&spec["style"], key)).flatten();
+                let inherited = j::fo(&motion["style"], key);
+                let source = if local.is_some() {
+                    format!("{}/style/{key}", inputs.prefix)
+                } else if inherited.is_some() {
+                    format!("/motion/style/{key}")
+                } else {
+                    "default".into()
+                };
+                controls.insert(
+                    key.into(),
+                    json!({"source":source,"value":value,
+                    "overrides":local.and(inherited)}),
+                );
+            }
+            let duty = if base == "walk" {
+                style.duty_walk
+            } else {
+                style.duty_run
+            };
+            let effective = schedule["duty"].as_f64();
+            controls.insert(
+                "duty".into(),
+                json!({"authored":duty,"value":effective,
+                "clamped":duty.is_some() && duty!=effective && effective.is_some()}),
+            );
+            if base == "walk" && active.walk_plan.is_some() {
+                controls.insert(
+                    "walkSpeed".into(),
+                    json!({"authored":rig.requested_walk_speed,
+                    "value":schedule["speed"],"clamped":schedule["speedReduced"]}),
+                );
+            }
+        }
+        let report = json!({"schedule":schedule,"controls":controls,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
+            "name":name,"fps":fps,"fpsDefaulted":j::fo(motion,"fps").is_none_or(|x|x==0.),
+            "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,
+            "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,
+            "diagnostics":diagnostics});
+        selections.push(Selection {
+            name,
+            custom: custom.then(|| Value::Object(inputs.read)),
+            fallback,
+            report,
+        });
+    }
+    Ok((rig, selections))
+}

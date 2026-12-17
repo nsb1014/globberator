@@ -1,15 +1,15 @@
 //! Recipe tools for the agent loop. Pure and deterministic: JSON in, JSON out.
 use crate::jsfmt::to_precision;
 use crate::library::load_specs;
-use anyhow::{anyhow, bail, Result};
-use gb_core::{json as j, math::*, Recipe, Spine};
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use gb_core::{diagnostic::Diagnostic, json as j, math::*, Recipe, Spine};
 use gb_parts::{BODY_IDS, LIMB_IDS, PART_IDS, TIP_IDS};
 use gb_rig::layout;
 use serde_json::{json, Map, Value};
 
 // Status means "usable in the card's advertised recipe slot", not merely
-// "has evaluable geometry". The 19 core/limb sculpts aren't body/chain constructors.
-fn catalog_generator(spec: &Value) -> &'static str {
+// "has evaluable geometry".
+pub(crate) fn catalog_generator(spec: &Value) -> &'static str {
     let id = j::s(spec, "id").unwrap_or("");
     match j::s(&spec["attach"], "kind") {
         Some("surface" | "tip") if gb_parts::library::exists(id) => "implemented",
@@ -36,10 +36,17 @@ fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 pub fn search_parts(term: &str, category: Option<&str>, host: Option<&str>, limit: usize) -> Result<Value> {
+    search_matching(term,category,host,limit,None,None)
+}
+
+pub fn search_matching(term:&str, category:Option<&str>, host:Option<&str>, limit:usize, socket:Option<&str>, role:Option<&str>) -> Result<Value> {
     let specs = load_specs()?;
     let q = words(&json!(term));
     let mut hits: Vec<(f64, String, Value)> = vec![];
     for s in &specs {
+        let sockets = crate::evidence::sockets(s);
+        if socket.is_some_and(|k| !sockets.contains(&k)) { continue; }
+        if role.is_some() && j::s(&s["motion"],"role") != role { continue; }
         if category.is_some() && j::s(s, "category") != category { continue; }
         let attach = s.get("attach").cloned().unwrap_or(Value::Null);
         if host.is_some() && j::s(&attach, "host") != host { continue; }
@@ -63,7 +70,7 @@ pub fn search_parts(term: &str, category: Option<&str>, host: Option<&str>, limi
             hits.push((score, id.clone(), json!({
                 "id": id, "score": score, "summary": s.get("summary").cloned().unwrap_or(Value::Null), "category": s.get("category").cloned().unwrap_or(Value::Null),
                 "function": s.get("function").cloned().unwrap_or(Value::Null), "attach": att,
-                "generator": catalog_generator(s),
+                "generator": catalog_generator(s), "declaredSockets":crate::evidence::sockets(s), "role":s["motion"]["role"],
             })));
         }
     }
@@ -204,7 +211,7 @@ pub fn describe_part(id: &str) -> Result<Value> {
         "check": "render RECIPE --views part:UID frames it; diagnostics.partFits gives its size, span, root, seat shift and shape ratios against the design ranges, with the fix for an extreme ratio. The close-up and the reference decide: a part right in every number can still be the wrong part"});
     Ok(json!({
         "id": id,
-        "generator": catalog_generator(s),
+        "generator": catalog_generator(s), "declaredSockets":crate::evidence::sockets(s), "role":s["motion"]["role"],
         "summary": g("summary"), "purpose": g("purpose"), "category": g("category"), "function": g("function"),
         "construction": g("construction"), "attach": g("attach"), "controls": controls,
         "motion": g("motion"), "hinges": g("hinges"), "chain": g("chain"),
@@ -219,7 +226,9 @@ fn r4(v: f64) -> f64 { round_dp(v, 4) }
 
 pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
     let lay = layout(recipe)?;
-    let spine = &lay.spine;
+    let Some(spine) = &lay.spine else {
+        return Ok(json!({"name":recipe.name(),"body":recipe.get("body"),"sockets":lay.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),"items":[recipe.limbs(),recipe.parts()]}))
+    };
     let u_for = |bind: &Value| -> Result<f64> {
         let a = spine.arc_of(bind[0].as_str().unwrap_or(""))?;
         let b = spine.arc_of(bind[1].as_str().unwrap_or(""))?;
@@ -324,6 +333,13 @@ fn scale_value(v: &Value, f: f64) -> Value {
 
 /// Apply ops in order to a copy; the result is validated and laid out.
 pub fn apply_ops(recipe: &Value, ops: &[Value]) -> Result<(Value, Vec<Value>)> {
+    let (next, changes) = edit_ops(recipe, ops, false)?;
+    layout(&Recipe::from_value(next.clone())?)?;
+    Ok((next, changes))
+}
+
+/// Resolve-only topology operations join the legacy edits in a single candidate.
+pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) -> Result<(Value, Vec<Value>)> {
     let mut next = recipe.clone();
     let mut changes = vec![];
     for (n, op) in ops.iter().enumerate() {
@@ -349,20 +365,73 @@ pub fn apply_ops(recipe: &Value, ops: &[Value]) -> Result<(Value, Vec<Value>)> {
                     set_at(target, &keys, value.clone())?;
                     changes.push(json!({"op": name, "uid": uid, "path": path, "before": before.unwrap_or(Value::Null), "after": value}));
                 }
-                "add" => {
-                    let key = j::s(op, "to").unwrap_or("");
+                "add" | "addPair" => {
+                    let key = if name == "addPair" {
+                        ensure!(revision_checked, "rig.revisionRequired: preview addPair with rig resolve");
+                        "limbs"
+                    } else {
+                        j::s(op, "to").unwrap_or("")
+                    };
                     if !["parts", "limbs", "spine"].contains(&key) { bail!("add needs \"to\": parts, limbs or spine"); }
                     if next.get(key).map_or(true, |v| !v.is_array()) { next[key] = json!([]); }
                     let arr = next[key].as_array_mut().unwrap();
                     let at = op.get("index").and_then(Value::as_u64).map(|i| i as usize).unwrap_or(arr.len()).min(arr.len());
-                    let item = op.get("item").cloned().unwrap_or(Value::Null);
+                    let mut item = op.get("item").cloned().unwrap_or(Value::Null);
+                    if name == "addPair" {
+                        let limb = item.as_object_mut().context("addPair needs a limb item")?;
+                        ensure!(limb.get("mirror").is_none_or(|v| v == true),
+                            "addPair requires mirror true");
+                        limb.insert("mirror".into(), json!(true));
+                    }
                     arr.insert(at, item.clone());
-                    changes.push(json!({"op": "add", "to": key, "uid": item.get("uid").or(item.get("id")).cloned().unwrap_or(Value::Null), "index": at}));
+                    changes.push(json!({"op": name, "to": key, "uid": item.get("uid").or(item.get("id")).cloned().unwrap_or(Value::Null), "index": at}));
+                }
+                "swapTip" => {
+                    ensure!(revision_checked, "rig.revisionRequired: preview swapTip with rig resolve");
+                    let uid = j::s(op, "uid").context("swapTip needs a limb uid")?;
+                    let tip = j::s(op, "tip").context("swapTip needs a tip family ID")?;
+                    let before = swap_tip(&mut next, uid, tip)?;
+                    changes.push(json!({"op": name, "uid": uid, "before": before, "after": tip}));
+                }
+                "swapCore" => {
+                    ensure!(revision_checked, "rig.revisionRequired: preview swapCore with rig resolve");
+                    let body = op.get("body").context("swapCore needs a body object")?;
+                    let id = j::s(body, "part").context("swapCore body needs part")?;
+                    ensure!(BODY_IDS.contains(&id), "unknown core {id}");
+                    let before = next["body"].clone();
+                    let axial = matches!(id, "spine_body" | "profile_body");
+                    next["body"] = body.clone();
+                    if axial {
+                        if let Some(spine) = op.get("spine") {
+                            next["spine"] = spine.clone();
+                        }
+                        if let Some(chain) = op.get("rigSpine") {
+                            next["rig"]["spine"] = chain.clone();
+                        }
+                        ensure!(next["spine"].as_array().is_some_and(|s| s.len() >= 2),
+                            "rig.missingSpine: swapCore to {id} needs at least two spine stations");
+                    } else {
+                        next.as_object_mut().context("recipe must be an object")?.remove("spine");
+                        if let Some(rig) = next.get_mut("rig").and_then(Value::as_object_mut) {
+                            rig.remove("spine");
+                        }
+                    }
+                    if let Some(mounts) = op.get("mounts") {
+                        for (uid, mount) in mounts.as_object().context("mounts must map UIDs to mounts")? {
+                            let (key, i) = find_item(&mut next, uid)?;
+                            ensure!(key != "spine" && mount.is_object(), "invalid mount for {uid}");
+                            let item = &mut next[key][i];
+                            ensure!(item["on"].is_null() && item["onLimb"].is_null(),
+                                "{uid} is not mounted directly on the core");
+                            item["mount"] = mount.clone();
+                        }
+                    }
+                    changes.push(json!({"op": name, "before": before, "after": body, "mounts": op["mounts"]}));
                 }
                 "remove" => {
                     let uid = j::s(op, "uid").unwrap_or("");
                     let (key, i) = find_item(&mut next, uid)?;
-                    let deps: Vec<String> = j::arr(&next, "parts").iter().filter(|p| j::s(p, "on") == Some(uid)).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
+                    let deps: Vec<String> = j::arr(&next, "parts").iter().filter(|p| j::s(p, "on") == Some(uid) || j::s(p, "onLimb") == Some(uid)).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
                     if !deps.is_empty() { bail!("parts {} are mounted on {uid}; remove or move them first", deps.join(", ")); }
                     next[key].as_array_mut().unwrap().remove(i);
                     changes.push(json!({"op": "remove", "uid": uid}));
@@ -374,7 +443,11 @@ pub fn apply_ops(recipe: &Value, ops: &[Value]) -> Result<(Value, Vec<Value>)> {
                     if next[key][i].get("uid").is_none() { bail!("rename applies to limbs and parts"); }
                     next[key][i]["uid"] = to.clone();
                     if let Some(parts) = next.get_mut("parts").and_then(Value::as_array_mut) {
-                        for p in parts { if j::s(p, "on") == Some(uid.as_str()) { p["on"] = to.clone(); } }
+                        for p in parts {
+                            for field in ["on", "onLimb"] {
+                                if j::s(p, field) == Some(uid.as_str()) { p[field] = to.clone(); }
+                            }
+                        }
                     }
                     changes.push(json!({"op": "rename", "uid": uid, "to": to}));
                 }
@@ -382,11 +455,30 @@ pub fn apply_ops(recipe: &Value, ops: &[Value]) -> Result<(Value, Vec<Value>)> {
             }
             Ok(())
         })();
-        res.map_err(|e| anyhow!("op {n} ({name}): {e}"))?;
+        res.with_context(|| format!("op {n} ({name})"))?;
     }
-    let r = Recipe::from_value(next.clone())?;
-    layout(&r)?;
     Ok((next, changes))
+}
+
+fn swap_tip(recipe: &mut Value, uid: &str, tip: &str) -> Result<Value> {
+    ensure!(!tip.is_empty() && tip.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'), "rig.invalidTip");
+    let (index, limb) = recipe["limbs"].as_array_mut().context("rig.noLimbs")?
+        .iter_mut().enumerate().find(|(_, l)| l["uid"] == uid)
+        .ok_or_else(|| Diagnostic::error("rig.unknownLimb", uid, "/limbs",
+            format!("No limb named {uid}"), "Select a UID from rig resolve"))?;
+    let incompatible = |message: String| Diagnostic::error(
+        "socket.incompatible", uid, format!("/limbs/{index}/tip"), message,
+        "Use rig resolve to check the terminal and search by socket class");
+    let class = gb_rig::layout::terminal_class(limb)
+        .ok_or_else(|| incompatible(format!("{uid} has no terminal socket class")))?;
+    crate::evidence::require_tip(&gb_parts::library::spec(tip), &class)
+        .map_err(|_| incompatible(format!("{uid} needs a {class} tip and cannot use {tip}")))?;
+    let before = limb["tip"].clone();
+    limb["tip"] = json!({"part":tip});
+    if class == "foot" && tip != "paw_digitigrade" {
+        limb["tip"]["contactMode"] = json!(if tip == "tarsal_hook" { "anatomical" } else { "tipMesh" });
+    }
+    Ok(before)
 }
 
 pub fn bind_for_u(recipe: &Recipe, u: f64) -> Result<Value> {
@@ -423,7 +515,8 @@ pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, V
         }
     }
     let uid = j::s(&item, "uid").ok_or_else(|| anyhow!("shape needs a uid (or pass --uid)"))?.to_string();
-    let is_limb = item.get("segments").is_some_and(Value::is_array);
+    let is_limb = item.get("segments").is_some_and(Value::is_array)
+        || j::s(&item, "generator").is_some_and(|g| LIMB_IDS.contains(&g));
     let obj = item.as_object_mut().ok_or_else(|| anyhow!("shape must be an object"))?;
     if let Some(on) = &w.on {
         if is_limb { bail!("limbs mount on the spine, not on parts"); }
@@ -458,7 +551,7 @@ pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, V
 
 pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     let lay = layout(recipe)?;
-    let spine: &Spine = &lay.spine;
+    let spine: &Spine = lay.spine.as_ref().ok_or_else(||anyhow!("surface query requires axial spine"))?;
     let g = |bind: &Value| -> f64 { let f = spine.frame_at(bind).unwrap(); dot(sub(p, f.center), f.tangent) };
     let st = &spine.stations;
     let mut bind: Option<Value> = None;

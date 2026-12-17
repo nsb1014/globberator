@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  motion plan RECIPE [--clips a,b] [--strict]
+  rig resolve RECIPE [--limb UID --tip ID --revision SHA [--out NEW.json]]
+  rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
   rig fit RECIPE --spec FIT.json --out DIR
   rig edit RECIPE --mode construct|pivot --bone NAME --delta x,y,z [--mirror] --out NEXT.json
@@ -20,11 +23,12 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   preset list [--project DIR]
   preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR]
   preset apply RECIPE PRESET --out FILE [--uid UID]
-  inspect RECIPE --out DIR [--clips a,b] [--top 4]
+  inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
   new --out RECIPE.json [--name NAME] [--template quadruped|blank]
-  search TERM [--category C] [--host H] [--limit N]
+  catalog audit [--seed N]
+  search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
   describe --part ID | --generators | --skin | --motion RECIPE.json | RECIPE.json
   animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
@@ -188,12 +192,49 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
+        "motion" => {
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan RECIPE [--clips a,b] [--strict]")?;
+            let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+            let asset = gb_rig::assemble(&recipe, &Default::default())?;
+            if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }
+            let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
+            let (_, mut plans) = gb_motion::dispatch::select(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
+            for plan in &mut plans {
+                if let Some(speed) = plan.report["schedule"]["speed"].as_f64() {
+                    plan.report["schedule"]["speedMetersPerSecond"] = json!(speed * scale);
+                }
+            }
+            Ok(json!({"metersPerUnit":scale,"clips": plans.into_iter().map(|p| p.report).collect::<Vec<_>>()}))
+        }
         "rig" => {
             need(
                 a.pos.len() == 2,
-                "rig inspect|fit|edit|pose|optimize RECIPE --out PATH",
+                "rig resolve|inspect|fit|edit|pose|optimize RECIPE --out PATH",
             )?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+            if a.pos[0]=="resolve" {
+                let result = match (a.get("ops"), a.get("limb"), a.get("tip"), a.get("revision")) {
+                    (None, None, None, None) => crate::resolve::resolve(&recipe, None)?,
+                    (None, Some(uid), Some(tip), Some(rev)) => crate::resolve::resolve(&recipe, Some((uid,tip,rev)))?,
+                    (Some(path), None, None, Some(rev)) => {
+                        let ops = read_json(path)?;
+                        crate::resolve::resolve_ops(&recipe, ops.as_array().context("rig.ops: expected an array of edits")?, rev)?
+                    }
+                    _ => bail!("rig.edit: use --ops FILE or --limb UID --tip ID with --revision SHA"),
+                };
+                if let Some(out)=a.get("out"){
+                    if result["applicable"] == false {
+                        bail!("rig.invalidEdit: {}", result["diagnostics"]);
+                    }
+                    let candidate=result.get("candidate").context("--out requires a validated change")?;
+                    use std::io::Write;
+                    let source=Recipe::load(Path::new(&a.pos[1]))?;
+                    need(crate::resolve::revision(&source)?==result["sourceRevision"],"rig.stale: re-run resolve")?;
+                    let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(out)?;
+                    writeln!(file,"{}",crate::jsfmt::pretty(candidate))?;
+                }
+                return Ok(result);
+            }
             let out = Path::new(a.get("out").context("rig needs --out PATH")?);
             match a.pos[0].as_str() {
                 "inspect" => crate::rig_inspect::inspect(
@@ -254,6 +295,7 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
 
         "inspect" => {
             need(a.pos.len() == 1, "inspect needs RECIPE")?;
+            if let Some(glb)=a.get("glb"){ return crate::playback::inspect(&Recipe::load(Path::new(&a.pos[0]))?,Path::new(glb),Path::new(a.get("out").context("inspect needs --out DIR")?),a.list("clips"),a.flag("video")); }
             let recipe = Recipe::load(Path::new(&a.pos[0]))?;
             let top = a
                 .get("top")
@@ -381,18 +423,61 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
             let uids: Vec<Value> = r["limbs"].as_array().unwrap().iter().chain(r["parts"].as_array().unwrap()).map(|x| x["uid"].clone()).collect();
             Ok(json!({"recipe": out, "template": t, "uids": uids}))
         }
+        "catalog" => {
+            need(a.pos == ["audit"], "catalog audit [--seed N]")?;
+            crate::evidence::audit(a.get("seed").unwrap_or("55").parse()?)
+        }
         "search" => {
             need(!a.pos.is_empty(), "search needs a TERM")?;
-            ops::search_parts(&a.pos.join(" "), a.get("category"), a.get("host"), a.num("limit")?.map(|v| v as usize).unwrap_or(15))
+            let limit = a.num("limit")?.map(|v| v as usize).unwrap_or(15);
+            let stage = a.get("verified");
+            let controls = a.get("controls").map(serde_json::from_str::<Value>).transpose()?;
+            need(controls.as_ref().is_none_or(|c| c.is_object() && a.get("evidence").is_some()), "--controls needs a JSON object and --evidence AUDIT.json")?;
+            need(stage.is_none() || a.get("evidence").is_some(), "--verified STAGE requires --evidence AUDIT.json")?;
+            need(stage.is_none_or(|s| matches!(s,"geometry"|"attachment"|"binding"|"articulation"|"behavior"|"export")), "unknown verification stage")?;
+            let mut hits = ops::search_matching(&a.pos.join(" "), a.get("category"), a.get("host"),
+                if stage.is_some() { usize::MAX } else { limit }, a.get("socket"), a.get("role"))?;
+            if let Some(path) = a.get("evidence") {
+                let audit = read_json(path)?;
+                let rows = hits["results"].as_array_mut().unwrap();
+                for row in rows.iter_mut() {
+                    let e = crate::evidence::lookup(&audit, row["id"].as_str().unwrap())?;
+                    let scoped = controls.as_ref().map(|c|crate::evidence::scoped(&e,c,a.get("socket")));
+                    let e = scoped.as_ref().unwrap_or(&e);
+                    row["evidence"] = json!({"geometry": e["geometry"]["state"], "attachment": e["attachment"],
+                        "binding":e["binding"],"articulation":e["articulation"],"behavior":e["behavior"],"export":e["export"],
+                        "placements":e["placements"],"state":e["state"]});
+                    if scoped.is_some() {
+                        row["evidence"]["sample"] = json!({"controls":e["controls"],"case":e["case"],"variant":e["variant"]});
+                    }
+                }
+                if let Some(stage) = stage {
+                    rows.retain(|row| {
+                        let e = &row["evidence"];
+                        let verified = e[stage] == "verified" || e[stage]["state"] == "verified";
+                        verified && (stage != "attachment" || a.get("socket").is_none_or(|class|
+                            e["placements"].as_array().into_iter().flatten().any(|p| p["socket"] == class && p["state"] == "verified")))
+                    });
+                    let count = rows.len();
+                    rows.truncate(limit);
+                    hits["count"] = json!(count);
+                }
+            }
+            Ok(hits)
         }
         "describe" => {
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
-            if let Some(p) = a.get("part") { return ops::describe_part(p); }
+            if let Some(p) = a.get("part") {
+                let mut card=ops::describe_part(p)?;
+                if let Some(path)=a.get("evidence"){card["evidence"]=crate::evidence::lookup(&read_json(path)?,p)?;}
+                return Ok(card);
+            }
             if let Some(r) = a.get("motion") {
                 // The animator's view: body plan, gait numbers and the clips this rig can play.
                 let recipe = Recipe::load(Path::new(r))?;
                 let asset = gb_rig::assemble(&recipe, &Default::default())?;
+                if asset.layout.spine.is_none() {return Ok(json!({"engine":"core","clips":gb_motion::core_body::actions(&recipe)}));}
                 let rig = gb_motion::anim::AnimRig::from_asset(&asset, &recipe)?;
                 if let Some(clip) = a.get("debug-clip") {
                     let fps = json::f_or(recipe.get("motion"), "fps", 30.0);
@@ -460,7 +545,7 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
             let v = write_build(&recipe, &opts, &out, a.get("name"), cmd == "check" || a.flag("check"), a.flag("textures"))?;
             if cmd == "check" {
                 let report: Value = read_json(v["report"].as_str().unwrap())?;
-                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
+                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
             }
             Ok(v)
         }

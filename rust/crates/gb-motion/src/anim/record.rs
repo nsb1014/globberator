@@ -13,6 +13,8 @@ use crate::pose::Poser;
 use gb_core::math::*;
 use serde_json::{json, Value};
 
+mod secondary;
+
 /// Minimum keys per locomotion cycle, so linear playback between keys keeps planted feet still.
 pub const MIN_CYCLE_KEYS: usize = 64;
 
@@ -94,6 +96,17 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
     Ok(bones)
 }
 
+fn last_key(tracks: &std::collections::HashMap<String, Vec<(f64, f64)>>, bones: &[BoneTrack]) -> f64 {
+    let last = tracks.values().flat_map(|keys| keys.iter().map(|key| key.0)).fold(0.0, f64::max);
+    bones.iter().filter(|b| !b.phase).map(BoneTrack::end_time).fold(last, f64::max)
+}
+
+/// Check clip tracks before baking, and return the last timed key in seconds.
+pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<f64> {
+    let bones = check_tracks(rig, parents, clip, spec)?;
+    Ok(last_key(&parse_tracks(&spec["tracks"]), &bones))
+}
+
 /// Bake one clip. `parents` is the asset hierarchy the tracks are written against.
 /// `custom` is the clip's recipe spec when it is authored (motion.clips.NAME).
 pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], poser: &Poser, chains: &[Chain], custom: Option<&Value>) -> anyhow::Result<Recorded> {
@@ -108,8 +121,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         if let Some(b) = j::s(spec, "base") { base = b.to_string(); }
         else if spec.get("tracks").is_some() {
             let tracks = parse_tracks(&spec["tracks"]);
-            let last = tracks.values().flat_map(|k| k.iter().map(|x| x.0)).fold(0.0, f64::max);
-            let last = bone_tracks.iter().filter(|b| !b.phase).map(BoneTrack::end_time).fold(last, f64::max);
+            let last = last_key(&tracks, &bone_tracks);
             let length = j::f(spec, "length", last.max(0.1));
             anyhow::ensure!(length.is_finite() && length > 0., "motion.clips.{name}.length: expected positive duration");
             // Each frame retains full local TRS for every bone until baking.
@@ -223,6 +235,10 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let mut scales: Vec<Vec<V3>> = vec![];
     let mut travel: Vec<[f64; 4]> = vec![];
     let mut stance: Vec<Vec<bool>> = vec![];
+    let coordinated_walk = looped && action_spec.is_none() && an.active_walk_plan().is_some();
+    let mut max_swivel = 0_f64;
+    let mut worst_sweep = None;
+    let mut correction = super::clearance::CorrectionFrame::default();
     let leg_keys: Vec<String> = an.legs.iter().map(|&si| an.limb(si).key.clone()).collect();
     let mut f = 0usize;
     let mut done_at: Option<usize> = None;
@@ -238,6 +254,24 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             let sole = an.world.apply(an.contact(si));
             !an.st[si].swinging && sole[1] < 0.01 * an.st[si].length
         }).collect());
+        if coordinated_walk {
+            let step = &an.correction;
+            correction.passes = correction.passes.max(step.passes);
+            for angle in &step.swivels { max_swivel = max_swivel.max(angle.abs().to_degrees()); }
+            correction.max_planted_error = correction.max_planted_error.max(step.max_planted_error);
+            if step.max_reach_error > correction.max_reach_error {
+                correction.max_reach_error = step.max_reach_error;
+                correction.limiting_limb.clone_from(&step.limiting_limb);
+            }
+            correction.max_penetration = correction.max_penetration.max(step.max_penetration);
+            if step.max_swept_penetration > correction.max_swept_penetration {
+                correction.max_swept_penetration = step.max_swept_penetration;
+                correction.closest_pair.clone_from(&step.closest_pair);
+                worst_sweep = Some(f);
+            }
+            correction.max_body_shift = correction.max_body_shift.max(step.max_body_shift);
+            correction.max_swing_shift = correction.max_swing_shift.max(step.max_swing_shift);
+        }
         if turning {
             if done_at.is_none() && an.motion_done() { done_at = Some(f); }
             if f >= (12.0 * fps) as usize || done_at.map_or(false, |d| f - d >= (0.25 * fps).round() as usize) { break; }
@@ -257,7 +291,13 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let speed = if ty == "locomotion" || is_free(bname) { an.speed } else { 0.0 };
     // Secondary follow-through on looping clips (frames wrap).
     let mut secondary = vec![];
-    if looped && !chains.is_empty() {
+    let mut coordinated_secondary = Value::Null;
+    if coordinated_walk {
+        coordinated_secondary = secondary::coordinate(
+            &an.rig, poser, &bone_tracks, an.overlay.as_ref(), chains, &mut quats,
+            &trans, &scales, &stance, &leg_keys, frames as f64 / duration, speed,
+        );
+    } else if looped && !chains.is_empty() {
         let mut lq: Vec<Vec<Quat>> = quats.clone();
         secondary = simulate_frames(poser, &mut lq, &trans, chains, frames as f64 / duration, speed);
         quats = lq;
@@ -307,13 +347,25 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }
     }
     events.sort_by(|a, b| a["time"].as_f64().partial_cmp(&b["time"].as_f64()).unwrap().then_with(|| a["foot"].as_str().cmp(&b["foot"].as_str())));
-    let report = json!({
+    let mut report = json!({
         "name": name, "duration": duration, "frames": frames + 1, "loop": looped, "speed": speed, "type": ty,
         "engine": "animator", "events": events, "grounded": !is_free(bname), "base": bname, "authored": custom.is_some(), "drop": an.walk_settle, "clamped": 0, "maxReach": Value::Null,
         "travel": if looped && ty == "locomotion" && !variant { Value::Null } else { json!(travel.iter().map(|t| t.map(|x| round_dp(x, 6))).collect::<Vec<_>>()) },
         "gait": {"walkSpeed": an.walk_speed, "runSpeed": an.run_speed, "duty": an.duty, "legs": an.legs.len(), "humanoid": an.humanoid},
         "secondary": secondary.iter().map(|(c, d)| json!({"chain": c, "peakDeg": (d * 100.0).round() / 100.0})).collect::<Vec<_>>(),
     });
+    if coordinated_walk {
+        report["secondary"] = coordinated_secondary["chains"].clone();
+        report["secondarySupportCheck"] = coordinated_secondary["supportCheck"].clone();
+        report["wholeBodyCorrection"] = json!({
+            "passes": correction.passes,"maxKneeSwivelDeg":max_swivel, "maxPlantedError": correction.max_planted_error,
+            "maxReachError": correction.max_reach_error, "limitingLimb": correction.limiting_limb,
+            "units":"recipe units", "collisionModel":"tapered limb capsules with shared proximal rest overlap",
+            "sweepPair":correction.closest_pair, "sweepEndFrame":worst_sweep,
+            "maxPenetration": correction.max_penetration, "maxSweptPenetration": correction.max_swept_penetration,
+            "maxBodyShift": correction.max_body_shift, "maxSwingShift": correction.max_swing_shift,
+        });
+    }
     Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report }, travel })
 }
 

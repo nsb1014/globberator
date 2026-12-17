@@ -1,6 +1,31 @@
 # Locked part settings audit
 
-This page records the original baseline audit. For follow-up work, see the
+For the current 328-family matrix, run `pf rust catalog audit --seed 55`.
+The audit checks 269 surface families on neutral hosts and all 47 tip/socket
+claims across 40 tips. Each claimed class gets a mirrored reference chain.
+There are 472 mirrored placements across the sampled controls for these
+47 distinct claims. The 11 native terminal probes bring the placement
+row count to 483. Each native terminal seats a reference tip and rejects an
+incompatible tip through the actual rig layout. The matrix records applied
+controls, selected geometry variants, topology choices, and the seed for four
+combined control cases per family. Native limbs and cores run their control
+sweeps in the actual recipe slots.
+
+The 15 limbs and four cores also build and reimport a dense GLB at default
+controls. Each export row records the action, weighted moving channels,
+sampled surface displacement, and the maximum vertex discrepancy against the
+in-memory reference. The flexible arm and tails use `curl`, an action selected
+explicitly with `motion.include`. Its distributed bend uses the fitted chain
+and returns to its initial pose. The separate `rust/tools/native_export_sweep.py`
+runner builds and renders boundary and topology cases from the matrix. Pass
+`--combined` to include the seeded control combinations. Behavior and fit
+outside these fixtures still require measurement or visual review. Saved
+evidence applies to the engine and locked library that produced it. See
+[creature assembly](creature-assembly.md) for lookup.
+
+## Original baseline
+
+This section records the earlier baseline audit. For follow-up work, see the
 [representative fit study](fit-follow-up.md) and
 [native tip rigging](native-tip-rig.md).
 
@@ -53,8 +78,7 @@ the cards. A size-1 evaluator alone cannot test instance scaling.
   evidence for changing the family's authored inset. No locked library data
   changed in this audit.
 
-The 19 unimplemented slots are enumerated with the actual native error in the
-ledger. Limb `family` can provide motion metadata; it doesn't replace chain
+The original audit recorded 19 rejected native slots. The updated ledger records their default layouts. Limb `family` can provide motion metadata; it doesn't replace chain
 geometry. Some catalog tips publish anatomical contacts or hinges that the
 generic tip path doesn't transfer to its motion rig. The checks here do not
 certify these capabilities, every control combination, or every species/pose.
@@ -84,9 +108,7 @@ certify these capabilities, every control combination, or every species/pose.
   covariance axes and sort the three projected spans, as 37 cards specify.
   Axis-aligned metrics are unchanged. These are pre-union measurements, not
   measurements of the final visible silhouette after mounting or subtraction.
-- Search and describe report support for the card's native slot: 309
-  implemented and 19 pending. A present sculpt file alone is not native
-  generator support.
+- Search and describe now report native slots for all 328 cards. The audit tests default placement separately from the control sweep.
 
 ## Reproduce and inspect
 
@@ -111,3 +133,18 @@ JSON contains all evaluated cases, socket kinds and probe counts. The
 optional output directories also contain sections and recipe/renderer
 artifacts. Without the output variables the core checks run without writing
 those artifacts.
+
+For a specific assignment, pass JSON text as `--controls` to search
+(or `controls` to MCP search) alongside the saved audit.
+
+```sh
+pf rust search hoof --socket foot --evidence audit.json --verified attachment --controls '{"size":0.4}'
+```
+
+Matching is exact, including which defaults were omitted. Use `{}` for
+the default case. The result names the sampled case and resolved variant.
+An untested intermediate value has no verified hit. A geometry boundary
+does not inherit the default export result. Socket-specific placement
+requires the matching class at the same assignment. This describes the
+reference host in the evidence. Check the actual host with rig resolve
+and inspect its animated export.

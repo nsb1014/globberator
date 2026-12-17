@@ -9,7 +9,16 @@ pub fn structural(bytes: &[u8]) -> Vec<String> {
     let mut issues = vec![];
     let glb = match Glb::parse(bytes) { Ok(g) => g, Err(e) => return vec![e.to_string()] };
     let acc = glb.json["accessors"].as_array().map(|a| a.len()).unwrap_or(0);
-    for i in 0..acc { if let Err(e) = glb.read(i) { issues.push(format!("accessor {i}: {e}")); } }
+    for i in 0..acc {
+        match glb.read(i) {
+            Ok((values, components)) => {
+                if let Some(k) = values.iter().position(|v| !v.is_finite()) {
+                    issues.push(format!("accessor {i}: nonfinite value at element {}, component {}", k / components, k % components));
+                }
+            }
+            Err(e) => issues.push(format!("accessor {i}: {e}")),
+        }
+    }
     for (mi, m) in glb.json["meshes"].as_array().into_iter().flatten().enumerate() {
         for p in m["primitives"].as_array().into_iter().flatten() {
             let n = p["attributes"]["POSITION"].as_u64().map(|a| glb.json["accessors"][a as usize]["count"].as_u64().unwrap_or(0)).unwrap_or(0);
@@ -21,12 +30,52 @@ pub fn structural(bytes: &[u8]) -> Vec<String> {
             }
             if let Some(wa) = p["attributes"]["WEIGHTS_0"].as_u64() {
                 if let Ok((w, _)) = glb.read(wa as usize) {
+                    if let Some(k) = w.iter().position(|v| *v < 0.0) {
+                        issues.push(format!("mesh {mi}: negative skin weight at vertex {}, influence {}", k / 4, k % 4));
+                    }
                     if w.chunks(4).any(|c| (c.iter().sum::<f64>() - 1.0).abs() > 2e-3) { issues.push(format!("mesh {mi}: weights not normalised")); }
                 }
             }
         }
     }
     issues
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gb_gltf::{Document, Joint, Material, MeshData};
+
+    fn triangle() -> Document {
+        Document {
+            scene_name: "validator fixture".into(),
+            joints: vec![Joint { name: "root".into(), parent: None, rest: [0.0; 3] }],
+            meshes: vec![MeshData {
+                name: "Triangle".into(),
+                positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.],
+                normals: [0., 0., 1.].repeat(3),
+                joints: vec![0; 12],
+                weights: [1., 0., 0., 0.].repeat(3),
+                indices: vec![0, 1, 2],
+                ..Default::default()
+            }],
+            material: Material::Clay { name: "Clay".into(), roughness: 0.85 },
+            animations: vec![],
+            scene_extras: None,
+        }
+    }
+
+    #[test]
+    fn rejects_nonfinite_components_and_negative_normalised_weights() {
+        let mut doc = triangle();
+        assert!(structural(&doc.to_glb().unwrap()).is_empty());
+        doc.meshes[0].normals[5] = f32::NAN;
+        doc.meshes[0].weights[4..8].copy_from_slice(&[-0.25, 1.25, 0., 0.]);
+        let issues = structural(&doc.to_glb().unwrap());
+        assert!(issues.iter().any(|e| e.contains("nonfinite value at element 1, component 2")), "{issues:?}");
+        assert!(issues.iter().any(|e| e.contains("negative skin weight at vertex 1, influence 0")), "{issues:?}");
+        assert!(!issues.iter().any(|e| e.contains("not normalised")), "{issues:?}");
+    }
 }
 
 fn tools_dir() -> Option<PathBuf> {

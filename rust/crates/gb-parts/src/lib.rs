@@ -3,6 +3,7 @@
 //! meshes, bones and contact points. Specs live in library/parts/<id>.json.
 pub mod body;
 pub mod limb;
+pub mod native;
 pub mod paw;
 pub mod head;
 pub mod ear;
@@ -41,8 +42,12 @@ pub struct PartOut {
     pub anim: Option<serde_json::Value>,
 }
 
-pub const BODY_IDS: &[&str] = &["spine_body", "profile_body"];
-pub const LIMB_IDS: &[&str] = &["chain"];
+pub const BODY_IDS: &[&str] = &["spine_body", "profile_body", "bell_radial","sea_star_rayed_core","urchin_test","ray_continuous_pectoral_disc"];
+pub const LIMB_IDS: &[&str] = &[
+    "chain", "leg_digitigrade", "leg_arthropod", "leg_plantigrade", "leg_bird", "leg_sprawling",
+    "leg_jumping", "arm_grasping", "pincer_limb", "arm_hydrostatic", "tail_flexible",
+    "seahorse_grasping_tail", "tail_segmented", "wing_feathered", "bat_flight_wing", "avian_swim_flipper",
+];
 pub const TIP_IDS: &[&str] = &["paw_digitigrade"];
 pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims"];
 

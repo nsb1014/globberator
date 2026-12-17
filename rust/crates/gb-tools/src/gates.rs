@@ -4,12 +4,13 @@
 //!   1. valid GLB   2. requested clips exist and loop   3. planted feet neither
 //!   slide nor sink   4. no detached or missing geometry   5. deterministic build
 use anyhow::Result;
+use crate::behavior::ground::GroundFrame;
 use gb_core::{json as j, math::*, Recipe};
-use gb_render::scene::GlbAsset;
+use gb_render::scene::{GlbAsset, JointTransform};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-fn gate(name: &str, pass: bool, detail: Value) -> Value { json!({"gate": name, "pass": pass, "detail": detail}) }
+fn gate(name: &str, pass: bool, detail: Value) -> Value { json!({"gate": name, "pass": pass, "detail": detail,"class":if name.starts_with("planted"){"physical"}else{"structural"},"blocking":true}) }
 
 /// Body size for tolerances: the height, or half the longest horizontal
 /// extent for low, long bodies (a centipede is barely taller than its legs).
@@ -21,26 +22,50 @@ fn height(glb: &GlbAsset) -> Result<f64> {
 
 /// Gate 2: expected clips present; looping clips end where they start (relative to root).
 fn clips_gate(glb: &GlbAsset, expected: &[String], tol: f64) -> Result<Value> {
+    // Floating-point roundoff is several orders smaller than these allowances.
+    // Pose closure checks terminal rotations as well as joint locations.
+    const ORIENTATION_TOLERANCE_DEGREES: f64 = 0.1;
+    const SCALE_TOLERANCE: f64 = 1e-3;
     let names = glb.animation_names();
     let missing: Vec<&String> = expected.iter().filter(|n| !names.contains(n)).collect();
     let mut loops = serde_json::Map::new();
     let mut ok = missing.is_empty();
     let anims = glb.glb.json["animations"].as_array().cloned().unwrap_or_default();
+    // Mesh nodes are scene roots and stay still when the skeleton encodes
+    // travel. Only skeleton nodes can participate in root-relative closure.
+    let mesh_nodes: HashSet<_> = glb.mesh_nodes().iter().map(|(i,_)| *i).collect();
     for n in &names {
         // One-shot actions (extras loop: false) need not close.
         let looping = anims.iter().find(|a| a["name"].as_str() == Some(n)).map_or(true, |a| a["extras"]["globberator"]["loop"].as_bool() != Some(false));
         if !looping { loops.insert(n.clone(), json!({"loop": false, "pass": true})); continue; }
         let d = glb.animation_duration(n).unwrap_or(0.0);
-        let a = glb.joint_positions(Some(n), 0.0)?;
-        let b = glb.joint_positions(Some(n), d)?;
-        let root = |v: &[(String, V3)]| v.iter().find(|(k, _)| k == "root").map(|x| x.1).unwrap_or([0.0; 3]);
+        let a = glb.joint_transforms(Some(n), 0.0)?;
+        let b = glb.joint_transforms(Some(n), d)?;
+        let root = |v: &[JointTransform]| v.iter().find(|x| x.name == "root").map(|x| x.position).unwrap_or([0.0; 3]);
         let (ra, rb) = (root(&a), root(&b));
-        let gap = a.iter().zip(&b).map(|((_, p), (_, q))| len(sub(sub(*p, ra), sub(*q, rb)))).fold(0.0, f64::max);
-        let loop_ok = gap <= tol;
+        let joints = || a.iter().zip(&b).enumerate().filter(|(i,_)| !mesh_nodes.contains(i)).map(|(_,pair)| pair);
+        let (bone, gap) = joints().map(|(p, q)| (&p.name, len(sub(sub(p.position, ra), sub(q.position, rb)))))
+            .max_by(|a,b|a.1.total_cmp(&b.1)).map_or(("",0.0), |(n,v)|(n.as_str(),v));
+        let mut rotation = ("", 0.0f64);
+        let mut axis_scale = ("", 0.0f64);
+        for (p,q) in joints() {
+            for (u,v) in p.basis.into_iter().zip(q.basis) {
+                let change = (len(u) - len(v)).abs();
+                if change > axis_scale.1 { axis_scale = (&p.name,change); }
+                if len(u) > 1e-8 && len(v) > 1e-8 {
+                    let diff = dot(norm(u), norm(v)).clamp(-1.0, 1.0).acos().to_degrees();
+                    if diff > rotation.1 { rotation = (&p.name,diff); }
+                }
+            }
+        }
+        let loop_ok = gap <= tol && rotation.1 <= ORIENTATION_TOLERANCE_DEGREES && axis_scale.1 <= SCALE_TOLERANCE;
         ok &= loop_ok;
-        loops.insert(n.clone(), json!({"duration": round_dp(d, 6), "loopGap": round_dp(gap, 6), "pass": loop_ok}));
+        loops.insert(n.clone(), json!({"duration": round_dp(d, 6), "loopGap": round_dp(gap, 6), "loopGapBone":bone,
+            "orientationGapDegrees":rotation.1,"orientationGapBone":rotation.0,"axisScaleGap":axis_scale.1,"axisScaleGapBone":axis_scale.0,
+            "class":"structural","blocking":true,"pass": loop_ok}));
     }
-    Ok(gate("clips exist and loop", ok, json!({"expected": expected, "missing": missing, "clips": loops, "tolerance": tol})))
+    Ok(gate("clips exist and loop", ok, json!({"expected": expected, "missing": missing, "clips": loops, "tolerance": tol,
+        "orientationToleranceDegrees":ORIENTATION_TOLERANCE_DEGREES,"axisScaleTolerance":SCALE_TOLERANCE})))
 }
 
 /// Gate 3: during stance a foot stays put in the moving ground frame and
@@ -58,25 +83,11 @@ fn feet_gate(glb: &GlbAsset, tol_slide: f64, tol_sink: f64) -> Result<Value> {
         let name = a["name"].as_str().unwrap_or("").to_string();
         let meta = &a["extras"]["globberator"];
         let d = glb.animation_duration(&name).unwrap_or(0.0);
-        let speed = j::f(meta, "speed", 0.0);
-        let root_motion = meta["rootMotion"].as_bool().unwrap_or(false);
         let events = meta["events"].as_array().cloned().unwrap_or_default();
-        // Recorded travel (x, y, z, yaw) for clips whose speed changes; else steady `speed`.
-        let travel: Vec<[f64; 4]> = meta["travel"].as_array().map(|t| t.iter().filter_map(|r| { let v = j::nums(r); (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]]) }).collect()).unwrap_or_default();
+        let travel = GroundFrame::new(meta);
         let n = ((d * 60.0).round() as usize).max(8);
         let samples: Vec<HashMap<String, V3>> = (0..=n).map(|i| glb.joint_positions(Some(&name), d * i as f64 / n as f64).map(|v| v.into_iter().collect())).collect::<Result<_>>()?;
-        let ground = |p: V3, t: f64| -> V3 {
-            if root_motion { return p; }
-            if travel.len() >= 2 {
-                let x = clamp(t / d.max(1e-9), 0.0, 1.0) * (travel.len() - 1) as f64;
-                let i = (x.floor() as usize).min(travel.len() - 2);
-                let f = x - i as f64;
-                let r: Vec<f64> = (0..4).map(|k| travel[i][k] + (travel[i + 1][k] - travel[i][k]) * f).collect();
-                let (s, c) = r[3].to_radians().sin_cos();
-                return [c * p[0] + s * p[2] + r[0], p[1] + r[1], -s * p[0] + c * p[2] + r[2]];
-            }
-            add(p, [0.0, 0.0, speed * t])
-        };
+        let ground = |p: V3, t: f64| travel.point(p, t, d);
         let mut clip = serde_json::Map::new();
         if meta["grounded"].as_bool() == Some(false) { per.insert(name, json!({"grounded": false})); continue; }
         for foot in &feet {
@@ -105,12 +116,13 @@ fn feet_gate(glb: &GlbAsset, tol_slide: f64, tol_sink: f64) -> Result<Value> {
             let rolling = markers.iter().all(|m| samples[0].contains_key(m));
             let points: Vec<String> = if rolling { markers.to_vec() } else { vec![foot.clone()] };
             let (mut slide, mut sink) = (0f64, 0f64);
+            let (mut slide_frame,mut sink_frame)=(0,0);
             // Group samples by window, anchor each point at the window's middle sample.
             let mut groups: Vec<(usize, Vec<usize>)> = vec![];
             for i in 0..=n {
                 let ph = i as f64 / n as f64;
-                if let Some(p) = samples[i].get(foot) { sink = sink.min(p[1]); }
-                for m in &points { if let Some(p) = samples[i].get(m) { sink = sink.min(p[1]); } }
+                if let Some(p) = samples[i].get(foot) { if p[1]<sink { sink=p[1]; sink_frame=i; } }
+                for m in &points { if let Some(p) = samples[i].get(m) { if p[1]<sink { sink=p[1]; sink_frame=i; } } }
                 let Some(w) = window_of(ph) else { continue };
                 match groups.last_mut() { Some(g) if g.0 == w && *g.1.last().unwrap() + 1 == i => g.1.push(i), _ => groups.push((w, vec![i])) }
             }
@@ -120,12 +132,14 @@ fn feet_gate(glb: &GlbAsset, tol_slide: f64, tol_sink: f64) -> Result<Value> {
                 for &i in idx {
                     let t = d * i as f64 / n as f64;
                     let s = points.iter().zip(&anchors).filter_map(|(m, a)| Some(len(sub(ground(*samples[i].get(m)?, t), (*a)?)))).fold(f64::INFINITY, f64::min);
-                    if s.is_finite() { slide = slide.max(s); }
+                    if s.is_finite() && s>slide { slide=s; slide_frame=i; }
                 }
             }
             let pass = slide <= tol_slide && -sink <= tol_sink;
             ok &= pass;
-            clip.insert(key.to_string(), json!({"slide": round_dp(slide, 5), "sink": round_dp(-sink, 5), "pass": pass, "rolling": rolling}));
+            clip.insert(key.to_string(), json!({"slide": round_dp(slide, 5), "sink": round_dp(-sink, 5), "pass": pass, "rolling": rolling,
+                "units":"m","slideFrame":slide_frame,"sinkFrame":sink_frame,"slideTime":d*slide_frame as f64/n as f64,
+                "sinkTime":d*sink_frame as f64/n as f64,"intervalSeconds":d/n as f64,"class":"physical","blocking":true}));
         }
         per.insert(name, Value::Object(clip));
     }
@@ -196,17 +210,71 @@ fn geometry_gate(glb: &GlbAsset, recipe: &Recipe, touch: f64) -> Result<Value> {
     Ok(gate("no detached or missing geometry", ok, json!({"lods": lods, "missingParts": missing, "touchDistance": touch})))
 }
 
+fn socket_findings(glb: &GlbAsset) -> Vec<Value> {
+    let json = &glb.glb.json;
+    let nodes = j::arr(json, "nodes");
+    let scene = json["scene"].as_u64().unwrap_or(0) as usize;
+    let metadata = &json["scenes"][scene]["extras"]["globberator"];
+    let mut findings = Vec::new();
+    for socket in j::arr(metadata, "sockets") {
+        let (Some(name), Some(host)) = (j::s(socket, "name"), j::s(socket, "bone")) else { continue };
+        let mut matching = nodes.iter().enumerate().filter(|(_,n)|n["name"] == name);
+        let node = matching.next().map(|(i,_)|i);
+        let problem = if node.is_none() {
+            Some("export.missingSocket")
+        } else if matching.next().is_some() {
+            Some("export.ambiguousSocket")
+        } else if !nodes.iter().any(|p|p["name"] == host &&
+            j::arr(p,"children").iter().any(|c| c.as_u64().map(|i|i as usize) == node)) {
+            Some("export.socketHost")
+        } else {
+            None
+        };
+        if let Some(code) = problem {
+            findings.push(json!({"code":code,"bone":name,"expectedParent":host,"class":"structural","blocking":true}));
+        }
+    }
+    findings
+}
+
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
 pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
     let mut gates = vec![];
     let loaded = GlbAsset::load(glb_bytes);
     let errors = validation["errors"].as_u64().unwrap_or(1);
-    gates.push(gate("valid GLB", errors == 0 && loaded.is_ok(), json!({"validator": validation["validator"], "errors": errors, "warnings": validation["warnings"], "messages": validation["messages"], "imports": loaded.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "ok".into())})));
-    if let Ok(glb) = &loaded {
+    let required_sockets = loaded.as_ref().map(socket_findings).unwrap_or_default();
+    gates.push(gate("valid GLB", errors == 0 && loaded.is_ok() && required_sockets.is_empty(), json!({"validator": validation["validator"], "errors": errors, "warnings": validation["warnings"], "messages": validation["messages"], "imports": loaded.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "ok".into()), "findings": required_sockets})));
+    let valid_asset = loaded.as_ref().ok().filter(|_| errors == 0);
+    if let Some(glb) = valid_asset {
         let h = height(glb)?;
         let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
         gates.push(clips_gate(glb, &expected, h * 1e-3)?);
-        gates.push(feet_gate(glb, h * 0.01, h * 0.01)?);
+        let mut feet=feet_gate(glb,h*0.01,h*0.01)?;
+        let rest:HashMap<_,_>=glb.joint_positions(None,0.)?.into_iter().collect();
+        if let Some(per)=feet["detail"]["clips"].as_object_mut(){
+            for limb in recipe.limbs(){
+                let Ok(l)=gb_parts::native::resolve(limb) else {continue};
+                if !j::s(&l,"role").unwrap_or("").contains("leg"){continue;}
+                let uid=j::s(&l,"uid").unwrap_or("");
+                let segs=j::arr(&l,"segments");
+                for suffix in ["","_L","_R"]{
+                    let key=format!("{uid}{suffix}");
+                    let names=(0..segs.len()).map(|i|l["joints"][i].as_str().map(String::from).unwrap_or_else(||i.to_string()))
+                        .chain(std::iter::once(j::s(&l,"terminal").unwrap_or("end").to_string()));
+                    let Some(points)=names.map(|n|rest.get(&format!("{uid}_{n}{suffix}")).copied()).collect::<Option<Vec<_>>>()else{continue};
+                    let length:f64=points.windows(2).map(|p|len(sub(p[1],p[0]))).sum();
+                    if length<1e-8{continue;}
+                    for clip in per.values_mut(){
+                        if let Some(row)=clip.get_mut(&key){
+                            row["legLengthM"]=json!(length);
+                            row["slideOfLeg"]=json!(j::f(row,"slide",0.)/length);
+                            row["sinkOfLeg"]=json!(j::f(row,"sink",0.)/length);
+                        }
+                    }
+                }
+            }
+        }
+        gates.push(feet);
         let voxel = j::f(recipe.get("clay"), "voxel", 0.008);
         let mpu = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
         gates.push(geometry_gate(glb, recipe, voxel * mpu * 3.0)?);
@@ -215,8 +283,17 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
         let same = b == glb_bytes;
         gates.push(gate("deterministic build", same, json!({"bytes": [glb_bytes.len(), b.len()], "identical": same})));
     }
+    let behavior=valid_asset.map(|g|crate::behavior::report(g,recipe)).transpose()?;
+    if let Some(clips) = behavior.as_ref().and_then(|r| r["clips"].as_object()) {
+        let failures: Vec<_> = clips.values().flat_map(|c| j::arr(c, "jointLimits"))
+            .filter(|row| row["blocking"] == true).collect();
+        if !failures.is_empty() {
+            gates[1]["pass"] = json!(false);
+            gates[1]["detail"]["jointLimits"] = json!(failures);
+        }
+    }
     let pass = gates.iter().all(|g| g["pass"].as_bool() == Some(true));
-    Ok(json!({"pass": pass, "gates": gates}))
+    Ok(json!({"pass": pass, "gates": gates,"behavior":behavior}))
 }
 
 /// Depth, as a share of body height, from which a clipping event is graded a
@@ -258,7 +335,7 @@ pub fn rom_flags(rom: &Value) -> Vec<Value> {
         let mut what = vec![];
         if vol.abs() >= ROM_INFO_VOLUME { what.push(format!("{} {:.0}% of the volume it moves at {}", if vol > 0.0 { "loses" } else { "gains" }, vol.abs() * 100.0, j["worst"]["pose"].as_str().unwrap_or(""))); }
         if fold >= ROM_INFO_FOLD { what.push(format!("folds {:.0}% of its blended surface at {}", fold * 100.0, j["worstFold"]["pose"].as_str().unwrap_or(""))); }
-        Some(json!({"severity": if warn { "warning" } else { "info" }, "source": "rom", "bone": bone, "parent": j["parent"],
+        Some(json!({"severity": if warn { "warning" } else { "info" }, "class":"physical","blocking":false,"source": "rom", "bone": bone, "parent": j["parent"],
             "volume": -vol, "folded": fold, "cause": cause, "look": format!("rom: {bone} {}{} (globberator rom RECIPE --joints {bone})", what.join("; "), cause.map(|c| format!(" — {c}")).unwrap_or_default())}))
     }).collect();
     // A range that runs a part into a neighbour: a warning when the animator
@@ -275,7 +352,7 @@ pub fn rom_flags(rom: &Value) -> Vec<Value> {
         let bone = j["bone"].as_str().unwrap_or("");
         let into = c["into"].as_str().unwrap_or("");
         let pose = c["pose"].as_str().unwrap_or("");
-        flags.push(json!({"severity": if warning(c) { "warning" } else { "info" }, "source": "rom", "kind": "collision", "bone": bone, "parent": j["parent"],
+        flags.push(json!({"severity": if warning(c) { "warning" } else { "info" }, "class":"physical","blocking":false,"source": "rom", "kind": "collision", "bone": bone, "parent": j["parent"],
             "into": into, "pose": pose, "depthOfHeight": c["depthOfHeight"],
             "cause": if limited(c) { "the joint's own limits run it into a part it does not touch at rest: narrow the limits for the anatomy, or move or reshape the parts" }
                 else { "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion" },
@@ -294,6 +371,8 @@ pub fn clipping_flags(clipping: &Value) -> Vec<Value> {
             let deep = e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH;
             f["severity"] = json!(if deep { "warning" } else { "info" });
             f["source"] = json!("clipping");
+            f["class"] = json!("physical");
+            f["blocking"] = json!(false);
             f["clip"] = json!(name);
             let into = e["into"].as_str().map(|b| format!(" into {b}")).unwrap_or_else(|| " below the ground".into());
             f["look"] = json!(format!("{name} at {:.4}s: {}{into}", e["peakTime"].as_f64().unwrap_or(0.0), e["bone"].as_str().unwrap_or("")));
@@ -311,6 +390,8 @@ pub fn rest_flags(fusion: &Value) -> Vec<Value> {
         let far = f["reachOfHeight"].as_f64().unwrap_or(0.0) >= REST_WARN_REACH;
         f["severity"] = json!(if far { "warning" } else { "info" });
         f["source"] = json!("restFusion");
+        f["class"] = json!("structural");
+        f["blocking"] = json!(false);
         f["look"] = json!(format!("rest pose: {} fused with {} near {}", f["bone"].as_str().unwrap_or(""), f["with"].as_str().unwrap_or(""), f["at"]));
         f["cause"] = json!("skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)");
         f

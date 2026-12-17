@@ -131,7 +131,7 @@ impl Measurements<'_> {
                 let denom = match (baseline.as_str(), reference) {
                     ("joints", Some(pair)) => span(pair)?,
                     ("spine", None) => {
-                        let stations = &a.layout.spine.stations;
+                        let stations = &a.layout.spine.as_ref().context("missing spine")?.stations;
                         (stations.last().context("missing spine")?.z - stations[0].z).abs()
                     }
                     ("withers", None) => self

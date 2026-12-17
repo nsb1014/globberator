@@ -1,0 +1,362 @@
+{
+  "arm_grasping": {
+    "clip": "reach",
+    "duration": 1.7999999523162842,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      3,
+      3
+    ],
+    "vertices": 10752,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "arm_grasping",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "arm_hydrostatic": {
+    "clip": "curl",
+    "duration": 1.7999999523162842,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      9,
+      9
+    ],
+    "vertices": 11650,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "arm_hydrostatic",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "avian_swim_flipper": {
+    "clip": "swim",
+    "duration": 1.2000000476837158,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      3,
+      3
+    ],
+    "vertices": 10308,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "avian_swim_flipper",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "bat_flight_wing": {
+    "clip": "fly",
+    "duration": 0.800000011920929,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      5,
+      5
+    ],
+    "vertices": 14784,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "bat_flight_wing",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "leg_arthropod": {
+    "clip": "walk",
+    "duration": 0.6052930355072021,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      5,
+      5
+    ],
+    "vertices": 12374,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "leg_arthropod",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "leg_bird": {
+    "clip": "walk",
+    "duration": 0.7698439359664917,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      4,
+      4
+    ],
+    "vertices": 12718,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "leg_bird",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "leg_digitigrade": {
+    "clip": "walk",
+    "duration": 0.8688435554504395,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      4,
+      4
+    ],
+    "vertices": 13858,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "leg_digitigrade",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "leg_jumping": {
+    "clip": "walk",
+    "duration": 0.5465865731239319,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      4,
+      4
+    ],
+    "vertices": 14098,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "leg_jumping",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "leg_plantigrade": {
+    "clip": "walk",
+    "duration": 0.7647172808647156,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      3,
+      3
+    ],
+    "vertices": 11502,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "leg_plantigrade",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "leg_sprawling": {
+    "clip": "walk",
+    "duration": 0.8479690551757812,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      3,
+      3
+    ],
+    "vertices": 13336,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "leg_sprawling",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "pincer_limb": {
+    "clip": "grasp",
+    "duration": 1.7999999523162842,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      5,
+      5
+    ],
+    "vertices": 12888,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "pincer_limb",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "seahorse_grasping_tail": {
+    "clip": "curl",
+    "duration": 1.7999999523162842,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      9,
+      8
+    ],
+    "vertices": 11222,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "seahorse_grasping_tail",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "tail_flexible": {
+    "clip": "curl",
+    "duration": 1.7999999523162842,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      6,
+      6
+    ],
+    "vertices": 10048,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "tail_flexible",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "tail_segmented": {
+    "clip": "curl",
+    "duration": 1.7999999523162842,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      6,
+      6
+    ],
+    "vertices": 11326,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "tail_segmented",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  },
+  "wing_feathered": {
+    "clip": "fly",
+    "duration": 0.800000011920929,
+    "samples": 9,
+    "weightedChainBonesBySide": [
+      4,
+      4
+    ],
+    "vertices": 14238,
+    "validator": "Khronos glTF Validator 2.0.0-dev.3.10",
+    "fixture": {
+      "uid": "sample",
+      "generator": "wing_feathered",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -27,
+        "depth": 0.8
+      }
+    }
+  }
+}

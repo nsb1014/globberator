@@ -1,9 +1,9 @@
 # From a local Rust recipe to Blender
 
-The default `pf build` and editor still use the Blender builder. The optional
-[Rust workspace](../rust/README.md) ships here with its own parts, motion
-studies and recipes. The two builders use different recipe formats. Exchange
-the resulting meshes and baked animations through GLB.
+The [Rust engine](../rust/README.md) is the default builder. Hand its output
+to Blender for detail work and animation cleanup. The optional
+[Blender builder](blender-builder.md) uses a different recipe format. The
+two exchange meshes and baked animations only as GLB.
 
 ## Set up the local engine
 
@@ -11,17 +11,11 @@ Run from the repository root with Rust and Cargo installed. Each
 `pf rust` invocation uses `cargo run --locked --release` with the included
 manifest. Cargo checks for changes and builds as needed. Download and build progress
 goes to stderr so engine JSON on stdout stays readable. A failed
-build stops the command. The default Blender commands do not need Cargo.
+build stops the command. The Blender commands do not need Cargo.
 
 ```sh
-python3 tools/check_rust_snapshot.py
 python3 pf.py rust help
 ```
-
-The snapshot check verifies the working copies of all listed files and
-flags additions staged or committed in Git. To include local scratch files,
-run `python3 tools/check_rust_snapshot.py --strict`. Without a Git checkout
-the check automatically uses strict mode. Generated directories stay excluded.
 
 For the optional Khronos validator, install Node and run
 `npm ci --prefix rust/tools`. The build, check and handoff JSON summaries
@@ -66,3 +60,55 @@ importing the single dense mesh. It does not regenerate detail levels from
 Blender edits. Use `pf rust check` separately for the engine's delivery
 gates and inspect the JSON `pass` field. Passing the round trip alone says
 nothing about how lifelike the movement looks.
+
+## Optional additive limb controls
+
+Use `python3 pf.py rust handoff RECIPE --out NEW_DIR --controls` for a
+separate `controls.blend`. This requires articulated limb chains. Import
+and verification save the baseline in `edit/` before controls are created.
+The controls use local additive FK rotations on non-deforming bones.
+They leave the imported actions on the deform bones and start at zero.
+The copy is saved only after comparing all joint transforms and a subset
+of mesh landmarks at rest and at nine times per imported NLA track.
+A temporary visual bake also checks each integer frame of every track
+against its neutral-control pose and deformed landmarks. The handoff
+reports the maximum difference per track and discards the temporary
+actions before saving the editable copy.
+Keep Blender-specific edits in this copy. Re-export and check the edited
+motion separately. The Rust game GLB retains the original baked animation.
+
+Dense exports and game recipes with `rig.exportMetadata`
+enabled carry version 1 rig metadata as JSON text in scene
+`extras.globberator.rigJson`. Coordinates are in metres with +Y up and +Z
+forward. Chain IDs map to ordered bone names, joint positions, pole points,
+parents, axes and limits where available. Contact timing lives in the
+sibling clips map. Text preserves precision and nested arrays across Blender
+custom properties. Unsupported or inconsistent metadata stops control
+creation. Plain import remains available.
+
+### Export an FK edit
+
+Key the FK rotations in the imported clip action. Keep the original strip
+timing and quaternion channels. Exit NLA tweak mode before saving. Exact
+export refuses keyed FK handles because it mutes constraints. Bake a new
+copy first.
+
+```sh
+python3 pf.py rust bake-controls edited.blend --out baked.blend
+python3 pf.py ship baked.blend --exact --out export
+python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
+```
+
+The bake compares evaluated deform matrices and sampled mesh landmarks
+before and after removing the handles. It checks every clip at integer
+frames, original key times and the midpoint between consecutive samples.
+Edited rotations use intervals of at most one eighth of a frame. A nonfinite
+result or an absolute difference above 0.0001 stops the save. The JSON
+report gives the sample count and largest difference per clip.
+
+The baker samples the edited deform rotations on the original keys and
+integer frames, then removes the handles and their constraints from the
+new file. Keep the control scene for subsequent edits. Only the baked
+copy and the GLB shipped from it include the transferred changes. Check
+the comparison for the expected clip differences. The two-clip regression
+in `tests/fk_handoff.py` changes one forepaw in walk while preserving idle.

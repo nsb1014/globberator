@@ -6,6 +6,7 @@
 //! bone i's posed transform with identity rest rotations.
 use super::m3::*;
 use super::rig::*;
+use super::gait::{WalkPlan, WalkSupport};
 use gb_core::math::*;
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
@@ -115,7 +116,7 @@ pub fn available_clips(rig: &AnimRig) -> Vec<String> {
     if arms && mouth && rig.gait_humanoid { clips.push("hand_feed"); }
     if legs { clips.extend(["landing", "startle", "scan", "walk_halt"]); }
     if legs && mouth { clips.push("peck"); }
-    if mouth && profile.map_or(false, |p| water_motion(p).is_some()) { clips.push("suction_feed"); }
+    if mouth && matches!(profile, Some("axial_vertical" | "axial_lateral")) { clips.push("suction_feed"); }
     if rig.parts.iter().any(|p| p.part == "cervical_rib_hood") { clips.push("display"); }
     if profile == Some("flight") && membrane_glider(rig) { clips.push("glide"); }
     if rig.bell_center.is_some() { clips.push("bell_pulse"); }
@@ -222,6 +223,8 @@ pub struct Animator {
     pub air_height: Option<f64>,
     pub humanoid: bool,
     pub walk_speed: f64,
+    pub walk_plan: Option<WalkPlan>,
+    pub(crate) correction: super::clearance::CorrectionFrame,
     pub run_speed: f64,
     pub step_boost: f64,
     pub walk_settle: f64,
@@ -297,6 +300,7 @@ impl Animator {
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
             gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0, slither_phase: 0.0,
             bob_vel: 0.0, prev_bob: 0.0, air_height: None, humanoid: false, walk_speed: 0.0, run_speed: 0.0, step_boost: 1.0,
+            walk_plan: None, correction: Default::default(),
             walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV, turn_goal: None, turned: 0.0, variant: String::new(), path: None,
             path_index: 0, path_speed: 0.0, path_done: false, motion_time: 0.0, motion_basis: I3, reach_target: None, reach_arm: None,
             grip_pose: vec![], ground_pitch: 0.0, ground_roll: 0.0, setup_done: false, custom: HashMap::new(), overlay: None, fin_wave: None,
@@ -335,6 +339,9 @@ impl Animator {
         }
         a.humanoid = a.legs.len() == 2 && a.upright();
         a.setup_gait();
+        if a.rig.whole_body && a.legs.len() >= 3 {
+            a.setup_adaptive_walk();
+        }
         for ai in a.arms.clone() {
             a.st[ai].run_hinge = None;
             if a.st[ai].lengths.len() == 2 {
@@ -352,7 +359,10 @@ impl Animator {
             });
         }
         let extra = a.rig.style.settle * a.leg_len;
-        a.walk_settle = a.standing_clearance("walk") + extra;
+        a.walk_settle = a.walk_plan.as_ref().map_or_else(
+            || a.standing_clearance("walk") + extra,
+            |plan| plan.body_drop,
+        );
         a.run_settle = a.standing_clearance("run") + extra;
         a.setup_done = true;
         a.reset();
@@ -360,6 +370,32 @@ impl Animator {
     }
 
     pub fn limb(&self, si: usize) -> &LimbInfo { &self.rig.limbs[self.st[si].l] }
+
+    pub fn active_walk_plan(&self) -> Option<&WalkPlan> {
+        self.walk_plan.as_ref().filter(|_| self.clip == "walk" && self.run_progress == 0.)
+    }
+
+    /// Follow the nearest support on the same side, or the nearest support
+    /// to a centered mount. Use the planned phase so the motion wraps exactly
+    /// and does not jump when a corrected foot lands earlier than expected.
+    pub(super) fn appendage_stride_phase(&self, si: usize) -> f64 {
+        let st = &self.st[si];
+        let mount = st.rest_j[0];
+        let support = self.legs.iter().copied().min_by(|&a, &b| {
+            let score = |leg: usize| {
+                let support = &self.st[leg];
+                (
+                    st.side * support.side < 0.0,
+                    len2(sub(mount, support.rest_j[0])),
+                )
+            };
+            let (opposite_a, distance_a) = score(a);
+            let (opposite_b, distance_b) = score(b);
+            opposite_a.cmp(&opposite_b).then(distance_a.total_cmp(&distance_b))
+        });
+        let offset = support.map_or(0.0, |leg| self.st[leg].offset);
+        TAU * (self.gait_clock + offset)
+    }
 
     // ---------------------------------------------------------- gait setup
     pub fn bend_references(jj: &[V3], l: &LimbInfo) -> Vec<Option<V3>> {
@@ -557,6 +593,58 @@ impl Animator {
         self.run_speed = strides[1].1 * self.freq("run") / self.duty_of("run");
     }
 
+    fn setup_adaptive_walk(&mut self) {
+        let length = self.leg_len;
+        let frequency = self.freq("walk").max(0.01);
+        let speed = self.rig.requested_walk_speed.unwrap_or(self.walk_speed).max(1e-6 * length);
+        let drop = (self.standing_clearance("walk") + (self.rig.style.settle + 0.045) * length)
+            .clamp(0., MAX_PELVIS_DROP * length);
+        let supports = self.legs.iter().map(|&si| {
+            let st = &self.st[si];
+            let limb = self.limb(si);
+            let root = st.rest_j[0];
+            let end = *st.rest_j.last().unwrap();
+            // This is Animator::home at nominal forward travel speed.
+            let footprint = [end[0] + st.sole_local[0], 0., root[2] + st.sole_local[2] + st.footprint_shift];
+            let reach = 0.95 * st.reach;
+            let mut half_stride = f64::INFINITY;
+            let mut reachable = true;
+            for i in 0..17 {
+                let t = i as f64 / 16.;
+                let (pitch, pivot) = self.foot_roll(si, Some(t), Some("walk"));
+                let adjustment = sub(pivot, self.foot_basis(si, pitch).mv(pivot));
+                let hip = sub(root, [0., drop, 0.]);
+                let ankle = sub(add(sub(footprint, st.sole_local), adjustment), hip);
+                let room = (reach.powi(2) - ankle[0].powi(2) - ankle[1].powi(2)).max(0.).sqrt();
+                let fraction = 1. - 2. * t;
+                reachable &= ankle[2].abs() <= room + 1e-8;
+                if fraction.abs() > 1e-6 {
+                    let limit = (room - ankle[2] * f64::signum(fraction)) / fraction.abs();
+                    half_stride = half_stride.min(limit);
+                }
+            }
+            WalkSupport {
+                limb: limb.key.clone(), index: si, length: st.length, reach: st.reach,
+                footprint, support_radius: limb.support_radius,
+                stride_limit: if reachable { (2. * half_stride).max(0.) } else { 0. },
+                authored_offset: self.rig.style.offsets.get(&limb.key).or_else(|| self.rig.style.offsets.get(&limb.uid))
+                    .and_then(|(walk, _)| *walk).map(|offset| offset.rem_euclid(1.)),
+                offset: st.walk_offset,
+            }
+        }).collect();
+        let plan = WalkPlan::plan(
+            supports, self.rig.mass.point, length, frequency, speed,
+            self.rig.style.duty_walk, drop, self.rig.meters_per_unit, self.lift_height(),
+        );
+        for support in &plan.supports {
+            let st = &mut self.st[support.index];
+            st.walk_offset = support.offset;
+            st.offset = support.offset;
+        }
+        self.walk_speed = plan.speed;
+        self.walk_plan = Some(plan);
+    }
+
     fn stance_ankles(&self, si: usize, profile: &str) -> Vec<(f64, V3)> {
         let st = &self.st[si];
         let (root, end) = (st.rest_j[0], *st.rest_j.last().unwrap());
@@ -650,6 +738,9 @@ impl Animator {
 
     pub fn duty_of(&self, p: &str) -> f64 {
         if p == "crawl" { return 0.75f64.max(self.duty_of("walk")); }
+        if p == "walk" {
+            if let Some(plan) = &self.walk_plan { return plan.duty; }
+        }
         match p { "walk" => if let Some(d) = self.rig.style.duty_walk { return d; }, "run" => if let Some(d) = self.rig.style.duty_run { return d; }, _ => {} }
         let n = self.legs.len();
         if n == 1 { return if p == "walk" { 0.45 } else { 0.35 }; }
@@ -657,7 +748,12 @@ impl Animator {
         if n == 2 { 0.6 } else if n == 4 { 0.75 } else if n <= 4 { 0.65 } else { 0.55 }
     }
 
-    pub fn freq(&self, p: &str) -> f64 { self.natural_freq(p) * self.rig.style.frequency }
+    pub fn freq(&self, p: &str) -> f64 {
+        if p == "walk" {
+            if let Some(plan) = &self.walk_plan { return plan.frequency; }
+        }
+        self.natural_freq(p) * self.rig.style.frequency
+    }
 
     fn natural_freq(&self, p: &str) -> f64 {
         if p == "crawl" { return 0.67 * self.natural_freq("walk"); }
@@ -850,6 +946,11 @@ impl Animator {
     }
 
     fn step_freq(&self) -> f64 {
+        if let Some(plan) = self.active_walk_plan() {
+            if self.move_dir == BACKV && self.turn.abs() < 1e-8 && (self.speed - plan.speed).abs() < 1e-8 {
+                return plan.frequency;
+            }
+        }
         let (f, rf) = self.gait_reference();
         let across = (self.speed * self.move_dir[0]).abs();
         let along = (self.speed * self.move_dir[2]).abs();
@@ -925,7 +1026,10 @@ impl Animator {
     pub fn advance_to(&mut self, t: f64, dt: f64) { while self.time < t - 1e-6 { self.step(dt.min(t - self.time)); } }
 
     // -------------------------------------------------------------- update
-    pub fn moving(&self) -> bool { self.speed.abs() > 0.02 || self.turn.abs() > 0.05 }
+    pub fn moving(&self) -> bool {
+        let threshold = if self.active_walk_plan().is_some() { 0.00001 * self.leg_len } else { 0.02 };
+        self.speed.abs() > threshold || self.turn.abs() > 0.05
+    }
 
     pub fn step(&mut self, dt: f64) {
         self.time += dt;
@@ -1073,6 +1177,9 @@ impl Animator {
         self.transition_step(dt);
         self.ease_step_rate(dt);
         let mv = self.moving();
+        let planned = self.active_walk_plan().is_some_and(|plan| {
+            self.move_dir == BACKV && self.turn.abs() < 1e-8 && (self.speed - plan.speed).abs() < 1e-8
+        });
         if mv { self.gait_clock += self.gait_freq * dt; }
         let duty = self.duty;
         let changing = mv && previous_duty != duty;
@@ -1089,12 +1196,12 @@ impl Animator {
                 let home = self.rest_footprint(si, 0.0);
                 let drift = len(sub(self.st[si].plant, home));
                 let mut lift = (mv && crossed) || (!mv && drift > 0.12 * self.leg_len && !self.neighbor_swinging(si));
-                if mv && !lift && self.st[si].side != 0.0 && !self.neighbor_swinging(si) {
+                if mv && !planned && !lift && self.st[si].side != 0.0 && !self.neighbor_swinging(si) {
                     let width = self.stance_half_width();
                     let outward = scale(self.world.b.mv(RIGHTV), self.st[si].side);
                     lift = width.map_or(false, |w| dot(sub(home, self.st[si].plant), outward) > 0.75 * STANCE_SHARE * w);
                 }
-                if mv && !lift && !self.neighbor_swinging(si) { lift = self.out_of_reach(si, posed_world); }
+                if mv && !planned && !lift && !self.neighbor_swinging(si) { lift = self.out_of_reach(si, posed_world); }
                 if lift {
                     let lh = self.lift_height();
                     let st = &mut self.st[si];

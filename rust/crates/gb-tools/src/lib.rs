@@ -3,10 +3,12 @@
 pub mod pipeline;
 pub mod validate;
 pub mod library;
+pub mod evidence;
 pub mod jsfmt;
 pub mod ops;
 pub mod render;
 pub mod gates;
+pub mod behavior;
 pub mod run;
 pub mod cmd;
 pub mod diag;
@@ -19,6 +21,7 @@ pub mod rom;
 pub mod project;
 pub mod presets;
 pub mod inspect;
+pub mod playback;
 pub mod optimize;
 
 pub use pipeline::{build_asset, BuildOptions, BuildResult};
@@ -29,3 +32,6 @@ mod strain;
 pub mod study;
 mod study_plot;
 pub mod rig_fit;
+
+pub mod resolve;
+mod seams;

@@ -1,63 +1,184 @@
 # Build and animate with Globberator
 
-Use the user's reference and intent to build a neutral-clay asset. When a [local workspace](docs/workspace.md) is set, use its project for the build. Keep editable inputs in `work/`, review and export directories in `scratch/`, and named handoffs in `saved/`. Otherwise use the build directory the user selected. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
+Build each creature with the Rust engine in [`rust/`](rust/README.md), from a
+Rust recipe up to a verified handoff. Hand off to Blender for detail work and
+animation cleanup. The [Blender builder](docs/blender-builder.md) stays
+available as an option, for assets it built and for Blender recipes. The two
+builders use different recipe formats, so don't mix their recipes or commands.
 
-`pf` stands for `python3 pf.py` from the active checkout, or `blender -b --python-exit-code 1 -P pf.py --` when Python lacks `bpy`. Replace uppercase placeholders with paths or IDs for the current build.
+Use the user's reference and intent to build a neutral-clay asset. Keep each
+iteration in a run folder that you choose, for example `work/RUN`. The engine
+keeps project references and presets under `.globberator/` in the project
+directory. Set it with `--project DIR` or `GLOBBERATOR_PROJECT`. Use the
+examples in `rust/examples/` and fixtures in `tests/` only as references or for
+testing. A previous render serves as a design reference only when the user
+selects it.
+
+`pf` stands for `python3 pf.py` from the active checkout. `pf rust COMMAND`
+runs the engine in this checkout through Cargo, which builds it when the
+source has changed. The engine needs Rust and Cargo but no Blender. The
+handoff, `pf glb` and `pf ship` need Blender: run them as
+`blender -b --python-exit-code 1 -P pf.py -- COMMAND` when Python lacks `bpy`.
+Run `pf rust help` for every engine command. Replace uppercase placeholders
+with paths or IDs for the current build.
 
 ## Start with the input you have
 
 | Task | Start here | Done when |
 | --- | --- | --- |
-| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. In a workspace, start with `pf project new ID`. For a standalone recipe, use `pf new --out RECIPE`. | The blockout reads from two views and the exported asset matches the brief. For animation, inspect deformation and play the expected clips after reimport. |
-| Edit a fitted part | Find the instance UID. Use `pf part RECIPE --uid UID --out DIR` to inspect it in isolation if needed. Preserve the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
-| Add or revise motion | Run `pf animations list CREATURE.blend` on the completed rig and use its matching accepted review to bake the action. | The affected action plays after reimport with the intended movement, contacts and transition or loop. |
-| One-shot humanoid from a brief | Run `pf character BRIEF.json --out DIR`. See the [one-shot workflow](docs/ai-loop.md#one-shot-characters). Use it only for upright humanoids; build other creatures from `pf new`. | The preview and export satisfy the brief. Use the emitted recipe to resolve missing features or clips, and flag anything still pending. |
+| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Start a recipe with `pf rust new --out RECIPE --template quadruped` (or `blank`), then a run with `pf rust run init RUN --recipe RECIPE --brief TEXT --reference IMAGE`. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
+| Assemble limbs or swap tips | Follow [creature assembly](rust/docs/creature-assembly.md). Search by socket, resolve the host and preview the paired change with its revision. | Confirm both sides, contacts and actions. Use `motion plan` and inspect the reimported GLB. |
+| Edit a fitted part | Find the instance UID with `pf rust describe RECIPE`. Render it with `pf rust render RECIPE --views part:UID --out DIR`. Revise it with `pf rust apply RECIPE OPS.json --out NEXT`, keeping the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
+| Add or revise motion | Run `pf rust animations list RECIPE` and bake ready studies with `pf rust animations bake`. For clip-specific changes, use [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop. |
+| Detail work or animation cleanup | Hand off with `pf rust handoff RECIPE --out DIR`. Edit a copy of the saved scene in Blender and export it with `pf ship SCENE.blend --exact`. See [the Blender stage](#finish-in-blender). | The untouched baseline verified before editing. The edited export keeps the rig and clip list, and only the intended surfaces and keys changed. |
+| Asset built with the Blender builder, or a one-shot humanoid | Follow the [Blender builder](docs/blender-builder.md). | As that guide describes. |
 
-For a standard animated creature GLB, list the expected clips before building. Include idle, characteristic locomotion at supported speeds, feeding where applicable, and actions suited to the brief and anatomy. A feeding sequence follows how food reaches the mouth, including transfer from a grasping appendage when needed. Static assets and single-action studies can have a narrower scope.
+For a standard animated creature GLB, list the expected clips before building.
+Include idle, characteristic locomotion at supported speeds, feeding where
+applicable, and actions suited to the brief and anatomy. A feeding sequence
+follows how food reaches the mouth, including transfer from a grasping
+appendage when needed. Static assets and single-action studies can have a
+narrower scope.
 
-Use the [stage checkpoint map](docs/asset-checkpoints.md) for the requested output and changed region. Before authoring each action, save the motion sources, supported expectations and unknowns with the build.
-
-Choose [output tests](tests/README.md#checking-a-finished-asset) for defining landmarks, contacts, moving surfaces and deliberate shape changes. Use motion references to establish joint direction, timing and range under load and during recovery. Keep adapted tests and tolerances with the build.
+Before authoring each action, save the motion sources, supported expectations
+and unknowns with the run. Choose [output tests](tests/README.md#checking-a-finished-asset)
+for defining landmarks, contacts, moving surfaces and deliberate shape changes.
+Use motion references to establish joint direction, timing and range under
+load and during recovery. Keep adapted tests and tolerances with the build.
+[From observations to an animated asset](rust/docs/research.md) shows how to
+turn references into controls.
 
 ## Check the blockout
 
-Before building, measure a few visible spans that define the target’s proportions. Use identifiable endpoints and express each span as a ratio to a stable dimension visible in the same view. Treat hidden dimensions as estimates. Block out the body and limbs against those landmarks with `pf apply RECIPE OPS.json --out NEXT.json`. Before detailing the rig, render the reference angle and a complementary view. For a side reference, for example, use `pf render RECIPE --views side,front --out BLOCKOUT_DIR`. Check the silhouette in the matched view and the spacing and orientation in the other. Correct the major forms here. When revising an existing asset, focus this check on the changed feature and its host.
+Before building, measure a few visible spans that define the target's
+proportions. Use identifiable endpoints and express each span as a ratio to a
+stable dimension visible in the same view. Treat hidden dimensions as
+estimates. [Measure the reference](rust/docs/reference-measure.md) with
+`pf rust reference measure --spec SPEC.json` and record required ratios as
+[anatomy checks](rust/docs/anatomy.md) in the recipe.
+
+Block out the body and limbs against those landmarks with
+`pf rust apply RECIPE OPS.json --out NEXT.json`. Before detailing the rig,
+render the reference angle and a complementary view. For a side reference, for
+example, use `pf rust render RECIPE --views side,front --out BLOCKOUT_DIR`.
+Check the silhouette in the matched view and the spacing and orientation in
+the other. Run `pf rust anatomy validate RECIPE --views side,front,top` to
+compare the profiles and proportions. Correct the major forms here. When
+revising an existing asset, focus this check on the changed feature and its
+host.
+
+Build and check the skeleton before motion. Follow the [rig workflow](rust/docs/rig-workflow.md):
+`pf rust rig inspect` to map joints and skin ownership, `rig fit` from measured
+landmarks, and `rig edit` to move joints or pivots.
 
 ## Fit each feature
 
-Search by shape, function or host with `pf search TERM` when you need a part. Inspect the closest candidates with `pf describe --part ID`. Use their proportions, mount, controls and motion to choose a fit.
+Search by shape, function or host with `pf rust search TERM` when you need a
+part. Inspect the closest candidates with `pf rust describe --part ID`. Use
+their proportions, mount, controls and motion to choose a fit.
 
-- **Use a stock part** when its form and articulation match the target. Locate the mount with `pf surface RECIPE X Y Z` and attach the shape with `pf attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`. For a limb tip, add `--on LIMB_UID`.
-- **Adapt an instance** when placement, scale or shape controls can reach the target. Preserve its UID when revising it so attached features follow. Inspect normalization warnings and the mounted silhouette.
-- **Build locally** when the available shapes or motion fall short. Use a local shape or authored limb chain on the creature's rig. For a new sculpt or driver, follow the [build-local part guide](docs/recipes-and-parts.md#build-local-parts-and-motion). Use the same review and export steps for all three paths.
+- **Use a stock part** when its form and articulation match the target. Locate
+  the mount with `pf rust surface RECIPE X Y Z` and attach the shape with
+  `pf rust attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`. For a
+  limb tip, use `--on-limb LIMB_UID`. To mount on another part, use
+  `--on PART_UID`.
+- **Adapt an instance** when placement, scale or shape controls can reach the
+  target. Preserve its UID when revising it so attached features follow.
+  Reuse a fitted part, limb or motion from another recipe with
+  [presets](rust/docs/presets.md).
+- **Build locally** when the available shapes or motion fall short. Author the
+  limb chain or shape in the recipe, choose how it meets the body with
+  [surface controls](rust/docs/rig-controls.md), and check which tip
+  families have native rigging in [native tip rigging](rust/docs/native-tip-rig.md).
 
-After fitting, render the assembled asset in the reference pose and view. Remeasure the same ratios using the same endpoints and correct visible proportion errors. Inspect the joins from the complementary view for the intended continuity or separation.
+After fitting, render the assembled asset in the reference pose and view.
+Remeasure the same ratios using the same endpoints and correct visible
+proportion errors. Inspect the joins from the complementary view for the
+intended continuity or separation.
 
-For independent motion, preview one mounted joint at rest and at its extremes before mirroring or baking. Check that the intended surface moves relative to its parent and stays attached.
+For independent motion, exercise one mounted joint at rest and at its extremes
+with [`pf rust rig pose`](rust/docs/rig-pose.md) before mirroring or adding
+clips. `pf rust rom RECIPE --out DIR` bends, side-bends and twists every joint
+alone. Check that the intended surface moves relative to its parent and stays
+attached.
 
 ## Review the fitted asset
 
-Run `pf review RECIPE --out REVIEW_DIR` on the final recipe. It renders front, side, three-quarter and head views. Add the reference-matched angle and close-ups needed to judge defining features. For substantial shape or motion work, use an independent vision reviewer when available. Supply the intent, references and current views or playback, and ask which feature, view or frame supports each finding. Otherwise inspect the renders directly.
+Record each iteration as a candidate:
+`pf rust run candidate RUN RECIPE --note "what changed and why" --ref-view side`.
+Add `--rig-only` while the rig is still changing. Each candidate keeps its
+recipe, renders and report. Add the reference-matched angle and close-ups
+needed to judge defining features with `--views`. Check animated deformation
+and clipping with [`pf rust inspect RECIPE --clips a,b --out DIR`](rust/docs/inspect.md).
 
-Check findings against the reference, fix significant mismatches and rerender affected views. Regenerate the review set after a recipe or private-source change. Workspace review fingerprints the recipe and `work/src/`. For standalone recipes, the review hash covers the normalized recipe only. After inspecting the current set, run `pf review RECIPE --out REVIEW_DIR --accept "what you inspected"`. Record unresolved findings.
+For substantial shape or motion work, use an independent vision reviewer when
+available. Supply the intent, references and current views or playback, and
+ask which feature, view or frame supports each finding. Otherwise inspect the
+renders directly.
+
+Check findings against the reference, fix significant mismatches and record a
+new candidate. After inspecting the current candidate, run
+`pf rust run accept RUN --note "what you inspected"`, or `pf rust run reject RUN
+--note TEXT` to return to the last accepted one. Record unresolved findings.
 
 ## Export what was requested
 
 | Deliverable | Command |
 | --- | --- |
-| Static model or editable rig | `pf build RECIPE --no-anim --out DIR --formats glb,blend` |
-| GLB with selected library actions | `pf animations list RECIPE` to see compatible studies. Use `pf animations bake RECIPE --entry ID --review REVIEW_DIR/review.json --out DIR`, repeating `--entry` for each selection. A completed Globberator `.blend` can replace the recipe in both commands. |
-| Standard animated GLB and editable rig | `pf build RECIPE --review REVIEW_DIR/review.json --out DIR --formats glb,blend`. Add directional loops, turns, paths, terrain or reach targets when requested. See [motion options](docs/animation.md). |
+| Reviewed delivery: game GLB, gates, review MP4 and contact sheet | `pf rust run finish RUN`. The MP4 needs ffmpeg. |
+| Game GLB with detail levels | `pf rust build RECIPE --out DIR`. Add `--lods`, `--texture`, `--clips` or `--root-motion` as requested. |
+| Static model | `pf rust build RECIPE --no-anim --out DIR` |
+| Gate check of a recipe | `pf rust check RECIPE --out DIR`. Inspect the JSON `pass` field. |
+| Editable Blender rig | `pf rust handoff RECIPE --out DIR`. Add `--check-rig GAME.glb` to compare it with a game export. |
 
-Select studies marked `ready`. A `reference_only` study supplies poses for authoring. Check the rig's `native_clips` for playable motions even when no deck matches. If a selected bake flags contact or deformation, inspect the finding before using `--accept-review`.
+Select library studies marked `ready`. Compare the built clip list with the
+expected behaviors. Author missing actions with direct bone controls, and
+preserve the baseline clips when adding custom motion.
 
-Compare the native clip list with the expected behaviors. Use the build-local motion workflow for missing actions and preserve the baseline clips when adding custom motion.
+## Finish in Blender
+
+The handoff builds a dense single-mesh GLB, opens it as a Blender scene, saves
+`DIR/edit/creature.blend`, re-exports the untouched scene and compares it with
+the source. See the [handoff guide](docs/local-handoff.md) and
+[GLB import](docs/glb-import.md) for what is checked.
+
+1. Run `pf glb verify DIR/edit` before editing. Work in a copy of the saved
+   scene.
+2. Sculpt surface detail or clean up the baked clips. Keep one strip per clip
+   track, with the action named after the track, and no drivers on the
+   armature.
+3. For additive controls use `pf rust handoff RECIPE --out DIR --controls`.
+   Edit the clip actions in `DIR/controls.blend`. Save the edits in a copy.
+   Run `pf rust bake-controls EDITED.blend --out BAKED.blend` and ship
+   `BAKED.blend`. For direct edits on the original deform bones, ship the
+   edited scene directly. Use `pf ship SCENE.blend --exact --out EXPORT`.
+4. Compare with `pf glb compare DIR/edit/source/creature.glb EXPORT/SCENE.glb`.
+   Expect differences only in the edited surfaces or clips. Inspect each
+   reported difference against the intended change.
+
+Blender edits don't update the Rust recipe, the game detail levels or baked
+textures. When a delivery needs both, flag which files carry the Blender work.
 
 ## Check the delivered output
 
-Use the completion condition for the current task. For a local edit, inspect the changed feature on its host in the export. For an animated delivery, apply the relevant checks below.
+Use the completion condition for the current task. For a local edit, inspect
+the changed feature on its host in the export. For an animated delivery, apply
+the relevant checks below.
 
-1. Open the exact deliverables in a clean session. Verify the requested parts, attachments and clay material. For an animated GLB, compare the imported clip names with the expected list and play each expected clip. For video, decode the final edit and inspect its frames.
-2. Compare the rest pose and extreme poses at the same scale from side and oblique views. Inspect the silhouette, defining proportions, joint thickness and both sides of continuous joins. Check for gaps, pinching or detached details on the deformed mesh, accounting for intended openings and articulated plates.
-3. Sample contact changes, maximum bends, clip endpoints and poses between keys. Check bend direction, body height, recovery clearance and planted surface drift in world space. For independent motion, track a weighted point relative to its parent. Watch loops and transitions at normal speed, accounting for intended root travel.
-4. Identify each failure by artifact, action, frame and view. Fix and repeat affected checks, then report any unresolved behavior or missing evidence with the deliverables.
+1. Open the exact deliverables in a clean session. Verify the requested parts,
+   attachments and clay material. For an animated GLB, compare the imported
+   clip names with the expected list and play each expected clip. For video,
+   decode the final edit and inspect its frames.
+2. Compare the rest pose and extreme poses at the same scale from side and
+   oblique views. Inspect the silhouette, defining proportions, joint
+   thickness and both sides of continuous joins. Check for gaps, pinching or
+   detached details on the deformed mesh, accounting for intended openings and
+   articulated plates.
+3. Sample contact changes, maximum bends, clip endpoints and poses between
+   keys. Check bend direction, body height, recovery clearance and planted
+   surface drift in world space. For independent motion, track a weighted
+   point relative to its parent. Watch loops and transitions at normal speed,
+   accounting for intended root travel.
+4. Identify each failure by artifact, action, frame and view. Fix and repeat
+   affected checks, then report any unresolved behavior or missing evidence
+   with the deliverables.

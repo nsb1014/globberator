@@ -3,9 +3,31 @@
 use gb_core::Recipe;
 use std::path::PathBuf;
 
+#[path = "../examples/three_playback.rs"]
+mod playback;
+
 fn showcase(name: &str) -> Recipe {
     Recipe::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples").join(name).join("recipe.json")).unwrap()
+}
+
+#[test]
+fn static_gate_check_does_not_require_deformation_clips() {
+    use serde_json::json;
+    let mut recipe = showcase("beagle");
+    recipe.0["expectations"]["clips"] = json!([]);
+    recipe.0["expectations"]["deformations"] = json!([{
+        "clip":"walk", "bone":"fore_lower_L", "kind":"compression",
+        "region":{"center":[0,0,0],"radius":0.1}, "limit":0.3
+    }]);
+    let opts = gb_tools::BuildOptions { anim: false, texture: 128, ao_rays: 4, ..Default::default() };
+    let out = std::env::temp_dir().join(format!("gb-static-deformations-{}", std::process::id()));
+    let result = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static"), true, false).unwrap();
+    let report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["gates"]["pass"], true, "{}", report["gates"]);
+    assert_eq!(report["diagnostics"]["declaredDeformations"]["events"], json!([]));
+    let _ = std::fs::remove_dir_all(out);
 }
 
 #[test]
@@ -16,6 +38,14 @@ fn showcases_pass_hard_gates() {
         let out = scratch.join(name);
         let v = gb_tools::cmd::write_build(&showcase(name), &opts, &out, Some(name), true, false)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
+        // Keep the Rust-only suite usable without optional Node tooling.
+        if PathBuf::from(playback::TOOLS).join("node_modules/three/package.json").is_file() {
+            let path = PathBuf::from(v["glb"].as_str().unwrap());
+            playback::check(&path).unwrap();
+            if name == "beagle" { playback::check_rejection(&path).unwrap(); }
+        } else {
+            eprintln!("Skipping Three.js playback: npm ci --prefix rust/tools --include=dev");
+        }
         let report: serde_json::Value = serde_json::from_slice(
             &std::fs::read(v["report"].as_str().unwrap()).unwrap()).unwrap();
         let sidecar: serde_json::Value = serde_json::from_slice(

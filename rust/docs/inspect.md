@@ -27,17 +27,81 @@ area stays constant. The scan skips thin rest slivers and patches smaller
 than four triangles or 0.005% of the retained rest surface. The patch
 metric is the median weighted by rest area. At or below 0.3× area or at
 or above 2.5× stretch the flag is a warning. These are review heuristics.
-They never reject a clip or determine anatomical correctness.
+They do not reject a clip by default or determine anatomical correctness.
 
 Look for `source: "deformation"` in the flags or read
 `diagnostics.deformation.events` in the build report. The older aggregate
-summaries use six poses. Each clip contributes at most one patch per kind,
+summaries use six poses. Each clip contributes at most one undeclared patch per kind,
 prioritizing warnings, then distortion and affected area. The zero-based
 `frame` and `peakTime` locate it. Compare `at` to `restAt` in recipe units
 for inspect and metres for builds. The named bone dominates one sampled
 vertex near the patch center. Inspect its neighbors and weight blends too.
 The diagnostics cover the dense mesh at keys. Check interpolation and game
 LODs separately. A fold under a tucked paw can be intentional.
+
+## Declare intentional deformations
+
+Use a measured finding from `inspect` to define a narrow exception in the
+recipe. Example values only:
+
+```json
+{
+  "expectations": {
+    "deformations": [
+      {"clip":"tuck","bone":"paw_L","kind":"fold",
+       "region":{"center":[0.1,0.04,0.2],"radius":0.025},"limit":0.008}
+    ]
+  }
+}
+```
+
+Match the **exact** clip and bone names and a rest-space sphere around the
+finding's `restAt` in **assembled recipe units** (use the inspector, not
+the scaled export coordinates). Use a positive radius. For strain, the
+patch anchor must lie inside the sphere; for a fold, the median-depth
+vertex must lie inside. Where rules overlap the lowest matching limit wins.
+A rule permits a finding; it does not require one.
+
+* `compression`: maximum fractional area loss, `1 - areaRatio`, from 0
+  up to but not including 1. A limit of 0.30 permits 30% area loss.
+* `stretch`: maximum principal stretch ratio, at least 1.
+  For both strain kinds the area-weighted patch median and minimum
+  patch size still apply. Tighter limits are checked separately even
+  below the ordinary distortion thresholds.
+* `fold`: maximum median **ray-exit depth in metres** (nonnegative),
+  not a measurement of crease thickness. Only apparent collisions
+  with proven patch separation at the sample qualify. The clipping
+  cadence and minimum three vertices still apply, but a matched fold
+  is checked even below the ordinary one-voxel cutoff. A true contact,
+  inconclusive separation or ground penetration cannot be excused.
+
+Within-limit peaks stay visible as `severity: "expected"`. Exceeding the
+limit produces `severity: "error"`, `blocking: true` and fails the physical
+gate in `check`, `build --check` and `run finish`. The original measurements
+remain alongside `declaration` (rule index, kind, measured value, limit and
+pass). See `declaredDeformations` in inspect JSON and
+`diagnostics.declaredDeformations` in check JSON. They retain matched
+peaks separately from other findings, even when the sheet's `--top`
+budget or ordinary event cap would exclude them. The sheet spends its
+rows on blocking findings first, ranked by how many times they exceed
+their declared limit; over-zero measurements against a zero limit go
+first. Only selected clips are measured; use a full check before delivery.
+
+## Whole-mesh ground clearance
+
+Gate 3 includes `detail.wholeMeshGround` alongside the socket check.
+For every grounded animation, replay the actual GLB at the union of
+sampler keys and at each adjacent midpoint, including the final key.
+Check every mesh LOD, even without feet or sockets. Use world Y = 0 in
+metres with the same travel correction as the foot check. A sample fails
+when at least three distinct posed vertex positions are **more than
+0.003 m** below the floor at the same time on one LOD. This tolerates
+millimetre-scale sole and simplification noise; duplicated seam vertices
+do not constitute a patch by themselves. Report the worst third-deepest
+penetration (`thirdDepthM`), time, below-floor count and deepest depth
+at that time per clip/LOD. Explicitly non-grounded clips are skipped.
+This is a sampled check, not proof of continuous clearance. The dense
+inspector's existing ground heuristic is a separate review aid.
 
 ## Measurements on the shipped GLB
 
@@ -120,7 +184,7 @@ patches have a positive gap along any axis at the peak, the sheet says
 bound on that gap in recipe units. Check the source patch for a local
 fold before changing the motion. Overlapping boxes are inconclusive.
 
-The original warning, severity, `depth` and `depthOfHeight` remain for
+For undeclared findings, the original severity, `depth` and `depthOfHeight` remain for
 compatibility. These values describe the sampled ray exit and its
 fraction of rest height. The annotation applies only to the indicated
 frame and patches. It does not prove continuous clearance.
@@ -135,7 +199,7 @@ qualifies when a single frame has at least three affected vertices and a
 median penetration of at least one clay voxel. `peakTime`, `peakVertices`
 and `depth` describe the qualifying frame with greatest median depth. Ties
 favor more affected vertices. `from` and `to` bound qualifying frames and
-can include gaps. Each clip retains up to 12 of its deepest events.
+can include gaps. Each clip retains up to 12 ordinary events plus declared peaks.
 `eventCount` counts those retained events across clips before the top-row
 selection. In the full clipping diagnostics, each collision or ground
 summary's `maxDepthOfHeight` uses all qualifying pairs before that cap.

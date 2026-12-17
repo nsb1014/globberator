@@ -140,23 +140,37 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
     if check {
         let again = crate::build_asset(recipe, opts)?;
-        let gates = crate::gates::check(&res.glb, recipe, &res.report["validation"], Some(&again.glb))?;
+        let mut gates = crate::gates::check(&res.glb, recipe, &res.report["validation"], Some(&again.glb))?;
         let mut diag = crate::gates::diagnostics(&res.report);
         let t = std::time::Instant::now();
         diag["restFusion"] = crate::diag::rest_fusion_scaled(&res.asset, &crate::diag::appendages(recipe, &res.asset), res.report["metersPerUnit"].as_f64().unwrap_or(1.0));
         diag["deformation"] = crate::diag::deformation(&res.asset, &res.clips, 6);
-        let voxel = res.asset.report["voxel"].as_f64().unwrap_or(0.0) * res.sidecar["metersPerUnit"].as_f64().unwrap_or(1.0);
-        diag["clipping"] = crate::diag::clipping(&res.asset, &res.clips, 15.0, 6, voxel);
+        let mpu = res.report["metersPerUnit"].as_f64().unwrap_or(1.0);
+        let voxel = res.asset.report["voxel"].as_f64().unwrap_or(0.0) * mpu;
+        // Static builds deliberately omit all clips, just like a clip subset
+        // omits some. Still validate declaration structure and bone names.
+        let subset = !opts.anim || opts.clips.is_some();
+        let rules = crate::deformations::Rules::read(recipe, &res.asset, &res.clips, subset, mpu, 1.)?;
+        diag["clipping"] = crate::diag::clipping_with_rules(&res.asset, &res.clips, 15.0, 6, voxel, &rules);
         // Flags: quality findings to review, warnings first.
         if let Some(v) = report.get("anatomy") { diag["anatomy"] = v.clone(); }
         diag["rom"] = res.report["rom"].clone();
         let mut flags = crate::gates::rest_flags(&diag["restFusion"]);
         flags.extend(crate::gates::rom_flags(&diag["rom"]));
         flags.extend(crate::gates::clipping_flags(&diag["clipping"]));
-        let strain: Vec<_> = crate::strain::find(&res.asset, &res.clips).into_iter().map(|f| f.flag).collect();
+        let strain: Vec<_> = crate::strain::find(&res.asset, &res.clips, &rules).into_iter().map(|f| f.flag).collect();
         diag["deformation"]["events"] = json!(strain);
         flags.extend(strain);
-        flags.sort_by_key(|f| f["severity"] != "warning");
+        flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
+        let declared = crate::deformations::summary(flags.iter());
+        if let Some(physical) = gates["gates"].as_array_mut().unwrap().iter_mut().find(|g| g["class"] == "physical") {
+            physical["detail"]["declaredDeformations"] = declared.clone();
+            if declared["pass"] == false {
+                physical["pass"] = json!(false);
+                gates["pass"] = json!(false);
+            }
+        }
+        diag["declaredDeformations"] = declared;
         diag["lodSilhouettes"] = crate::diag::lod_silhouettes(&res.lods);
         diag["proportions"] = crate::diag::proportions(&res.asset);
         diag["thinFeatures"] = res.asset.report["thinFeatures"].clone();

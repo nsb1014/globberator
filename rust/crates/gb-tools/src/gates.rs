@@ -1,9 +1,10 @@
 //! The five hard gates (pass/fail: a working file), flags (quality findings
-//! to review, graded warning or info, never failing) and diagnostics (numbers,
+//! to review unless a declared limit is violated) and diagnostics (numbers,
 //! no thresholds). Gates are measured on the exported GLB as an engine loads it.
 //!   1. valid GLB   2. requested clips exist and loop   3. planted feet neither
-//!   slide nor sink   4. no detached or missing geometry   5. deterministic build
+//!   slide nor sink; whole-mesh ground and declared limits   4. no detached or missing geometry   5. deterministic build
 use anyhow::Result;
+mod floor;
 use crate::behavior::ground::GroundFrame;
 use gb_core::{json as j, math::*, Recipe};
 use gb_render::scene::{GlbAsset, JointTransform};
@@ -274,6 +275,9 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
                 }
             }
         }
+        let floor = floor::measure(glb)?;
+        if floor["pass"] == false { feet["pass"] = json!(false); }
+        feet["detail"]["wholeMeshGround"] = floor;
         gates.push(feet);
         let voxel = j::f(recipe.get("clay"), "voxel", 0.008);
         let mpu = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
@@ -369,10 +373,12 @@ pub fn clipping_flags(clipping: &Value) -> Vec<Value> {
         for e in c["events"].as_array().into_iter().flatten() {
             let mut f = e.clone();
             let deep = e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH;
-            f["severity"] = json!(if deep { "warning" } else { "info" });
+            if f.get("declaration").is_none() {
+                f["severity"] = json!(if deep { "warning" } else { "info" });
+                f["blocking"] = json!(false);
+            }
             f["source"] = json!("clipping");
             f["class"] = json!("physical");
-            f["blocking"] = json!(false);
             f["clip"] = json!(name);
             let into = e["into"].as_str().map(|b| format!(" into {b}")).unwrap_or_else(|| " below the ground".into());
             f["look"] = json!(format!("{name} at {:.4}s: {}{into}", e["peakTime"].as_f64().unwrap_or(0.0), e["bone"].as_str().unwrap_or("")));

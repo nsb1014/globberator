@@ -1,11 +1,12 @@
 //! Local distortion of actual animation keys, independent of clipping and
 //! joint sweeps. Keep one patch per kind per clip so a single crease crossing
 //! many bones or persisting for an entire stride doesn't flood the report.
+use crate::deformations::Rules;
 use gb_core::math::*;
 use gb_motion::{pose_at, skin_vertices, Clip};
 use gb_rig::Asset;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const MIN_FACES: usize = 4;
 const MIN_SHARE: f64 = 0.00005;
@@ -88,7 +89,7 @@ struct Hit {
     area: f64,
 }
 
-fn hits(rest: &[Rest], pos: &[f32], idx: &[u32]) -> [Vec<Hit>; 2] {
+fn hits(rest: &[Rest], pos: &[f32], idx: &[u32], compression: f64, stretch: f64) -> [Vec<Hit>; 2] {
     let mut found = [vec![], vec![]];
     for r in rest {
         let [a, b, c] = triangle(idx, r.face).map(|v| point(pos, v));
@@ -103,12 +104,12 @@ fn hits(rest: &[Rest], pos: &[f32], idx: &[u32]) -> [Vec<Hit>; 2] {
             area: r.area,
             ratio,
         };
-        if det < COMPRESSION * COMPRESSION {
+        if det < compression * compression {
             found[0].push(hit(det.sqrt()));
         }
-        if trace > STRETCH * STRETCH {
+        if trace > stretch * stretch {
             let largest = 0.5 * (trace + (trace * trace - 4. * det).max(0.).sqrt());
-            if largest > STRETCH * STRETCH {
+            if largest > stretch * stretch {
                 found[1].push(hit(largest.sqrt()));
             }
         }
@@ -132,7 +133,7 @@ fn edges([a, b, c]: [u32; 3]) -> [(u32, u32); 3] {
 }
 
 fn observe(
-    best: &mut Option<Peak>,
+    mut emit: impl FnMut(Peak),
     kind: Kind,
     frame: usize,
     hits: &[Hit],
@@ -190,12 +191,6 @@ fn observe(
         }
         let warning = kind.warning(ratio);
         let score = (1. - ratio).abs() * share.sqrt();
-        if best
-            .as_ref()
-            .is_some_and(|b| (b.warning, b.score) >= (warning, score))
-        {
-            continue;
-        }
         // Mark a real vertex near the patch centroid, even on a curved limb.
         let mut sum = [0.; 3];
         for h in &patch {
@@ -211,7 +206,7 @@ fn observe(
                 len(sub(point(pos, a), center)).total_cmp(&len(sub(point(pos, b), center)))
             })
             .unwrap();
-        *best = Some(Peak {
+        emit(Peak {
             warning,
             score,
             ratio,
@@ -224,7 +219,7 @@ fn observe(
     }
 }
 
-pub(crate) fn find(asset: &Asset, clips: &[Clip]) -> Vec<Finding> {
+pub(crate) fn find(asset: &Asset, clips: &[Clip], rules: &Rules) -> Vec<Finding> {
     let mut out = vec![];
     if clips.is_empty() {
         return out;
@@ -234,27 +229,60 @@ pub(crate) fn find(asset: &Asset, clips: &[Clip]) -> Vec<Finding> {
     let owner = crate::diag::dominant_bone(asset);
     let kinds = [Kind::Compression, Kind::Stretch];
     for clip in clips {
-        let mut best = [None, None];
+        // Keep unmatched findings independently. A large accepted patch
+        // must not hide a different patch or a smaller limit violation.
+        let mut best: BTreeMap<(usize, Option<usize>), Peak> = BTreeMap::new();
+        // Preserve default diagnostics and test stricter limits separately:
+        // changing one region must not grow/merge ordinary warning patches.
+        let mut thresholds = vec![(COMPRESSION, STRETCH, None)];
+        for limit in rules.stricter(&clip.name, "compression", 1. - COMPRESSION) {
+            thresholds.push((1. - limit, f64::INFINITY, Some(limit)));
+        }
+        for limit in rules.stricter(&clip.name, "stretch", STRETCH) {
+            thresholds.push((0., limit, Some(limit)));
+        }
         for (frame, &time) in clip.times.iter().enumerate() {
             let (q, p) = pose_at(asset, Some(clip), time as f64);
             let (positions, _) = skin_vertices(asset, &q, &p);
-            let affected = hits(&rest, &positions, &asset.indices);
-            for i in 0..2 {
-                observe(
-                    &mut best[i],
-                    kinds[i],
-                    frame,
-                    &affected[i],
-                    total,
-                    &positions,
-                    &asset.indices,
-                );
+            for &(compression, stretch, strict) in &thresholds {
+                let affected = hits(&rest, &positions, &asset.indices, compression, stretch);
+                for i in 0..2 {
+                    observe(
+                        |p| {
+                            let bone = &asset.bones[owner[p.anchor as usize]].name;
+                            let rule = rules.matching(
+                                &clip.name,
+                                bone,
+                                kinds[i].name(),
+                                point(&asset.positions, p.anchor),
+                            );
+                            if strict.is_some() && rule.map(|k| rules.limit(k)) != strict {
+                                return;
+                            }
+                            let key = (i, rule);
+                            if let Some(b) = best.get(&key) {
+                                if rule.is_some() {
+                                    if (1. - b.ratio).abs() >= (1. - p.ratio).abs() {
+                                        return;
+                                    }
+                                } else if (b.warning, b.score) >= (p.warning, p.score) {
+                                    return;
+                                }
+                            }
+                            best.insert(key, p);
+                        },
+                        kinds[i],
+                        frame,
+                        &affected[i],
+                        total,
+                        &positions,
+                        &asset.indices,
+                    );
+                }
             }
         }
-        for (kind, peak) in kinds.into_iter().zip(best) {
-            let Some(p) = peak else {
-                continue;
-            };
+        for ((i, rule), p) in best {
+            let kind = kinds[i];
             let t = clip.times[p.frame] as f64;
             let bone = &asset.bones[owner[p.anchor as usize]].name;
             let metric = match kind {
@@ -269,6 +297,16 @@ pub(crate) fn find(asset: &Asset, clips: &[Clip]) -> Vec<Finding> {
                 "look":format!("{} at {t:.4}s: {bone} {}, {metric} {:.3} over {} triangles",clip.name,kind.name(),p.ratio,p.faces.len())
             });
             flag[metric] = json!(p.ratio);
+            if let Some(index) = rule {
+                rules.mark(
+                    &mut flag,
+                    index,
+                    match kind {
+                        Kind::Compression => 1. - p.ratio,
+                        Kind::Stretch => p.ratio,
+                    },
+                );
+            }
             out.push(Finding {
                 flag,
                 faces: p.faces,
@@ -288,9 +326,11 @@ mod tests {
         let idx = [0, 1, 2];
         let rest = rest_faces(&[0., 0., 0., 1., 0., 0., 1., 1., 0.], &idx);
         let rigid = [3., 2., 0., 3., 2., 1., 3., 3., 1.];
-        assert!(hits(&rest, &rigid, &idx).iter().all(Vec::is_empty));
+        assert!(hits(&rest, &rigid, &idx, COMPRESSION, STRETCH)
+            .iter()
+            .all(Vec::is_empty));
         let posed = [0., 0., 0., 2., 0., 0., 2., 0.5, 0.];
-        let [compressed, stretched] = hits(&rest, &posed, &idx);
+        let [compressed, stretched] = hits(&rest, &posed, &idx, COMPRESSION, STRETCH);
         assert!(compressed.is_empty());
         assert!((stretched[0].ratio - 2.).abs() < 1e-6);
     }
@@ -308,7 +348,7 @@ mod tests {
         let pos = [0.; 21];
         let disconnected = [0, 1, 2, 2, 1, 3, 3, 4, 5, 5, 4, 6];
         observe(
-            &mut best,
+            |p| best = Some(p),
             Kind::Compression,
             0,
             &hits,
@@ -319,7 +359,7 @@ mod tests {
         assert!(best.is_none());
         let connected = [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5];
         observe(
-            &mut best,
+            |p| best = Some(p),
             Kind::Compression,
             0,
             &hits,
@@ -328,7 +368,15 @@ mod tests {
             &connected,
         );
         assert!(best.is_none());
-        observe(&mut best, Kind::Compression, 0, &hits, 4., &pos, &connected);
+        observe(
+            |p| best = Some(p),
+            Kind::Compression,
+            0,
+            &hits,
+            4.,
+            &pos,
+            &connected,
+        );
         assert!(best.unwrap().warning);
     }
 
@@ -354,7 +402,7 @@ mod tests {
             }],
             report: json!({}),
         };
-        let found = find(&asset, &[clip]);
+        let found = find(&asset, std::slice::from_ref(&clip), &Rules::empty());
         assert_eq!(found.len(), 2);
         let c = &found[0].flag;
         assert_eq!(c["kind"], "compression");
@@ -370,5 +418,49 @@ mod tests {
         assert_eq!(s["kind"], "stretch");
         assert_eq!(s["frame"], 2);
         assert!((s["stretchRatio"].as_f64().unwrap() - 3.).abs() < 1e-4);
+
+        let mut scoped = recipe.clone();
+        let declaration = json!({"kind":"compression","bone":c["bone"],"clip":"pulse","region":{"center":c["restAt"],"radius":0.01},"limit":0.85});
+        scoped.0["expectations"]["deformations"] = json!([declaration]);
+        let clips = std::slice::from_ref(&clip);
+        let read = |r: &gb_core::Recipe| Rules::read(r, &asset, clips, false, 1., 1.);
+        let marked = find(&asset, clips, &read(&scoped).unwrap());
+        assert_eq!(marked[0].flag["severity"], "expected");
+        assert_eq!(marked[1].flag["severity"], "warning");
+        let summary =
+            |events: &[Finding]| crate::deformations::summary(events.iter().map(|f| &f.flag));
+        assert_eq!(summary(&marked)["pass"], true);
+        scoped.0["expectations"]["deformations"][0]["limit"] = json!(0.8);
+        let blocked = find(&asset, clips, &read(&scoped).unwrap());
+        assert_eq!(blocked[0].flag["severity"], "error");
+        assert_eq!(summary(&blocked)["pass"], false);
+        let shallow = Clip {
+            name: "pulse".into(),
+            duration: 1.,
+            times: vec![0., 1.],
+            tracks: vec![Track {
+                bone: 0,
+                channel: Channel::Scale(vec![[1.; 3], [0.8; 3]]),
+            }],
+            report: json!({}),
+        };
+        scoped.0["expectations"]["deformations"][0]["limit"] = json!(0.30);
+        let strict = find(&asset, &[shallow], &read(&scoped).unwrap());
+        assert_eq!(summary(&strict)["pass"], false);
+        scoped.0["expectations"]["deformations"][0]["region"]["center"] = json!([11., 12., 13.]);
+        let elsewhere = find(&asset, clips, &read(&scoped).unwrap());
+        assert_eq!(elsewhere[0].flag["severity"], "warning");
+        for (key, value) in [
+            ("kind", json!("ground")),
+            ("limit", json!(1.)),
+            ("kind", json!("collision")),
+            ("region", json!({})),
+            ("bone", json!("*")),
+            ("clip", json!("not-an-action")),
+        ] {
+            let mut bad = scoped.clone();
+            bad.0["expectations"]["deformations"][0][key] = value;
+            assert!(read(&bad).is_err());
+        }
     }
 }

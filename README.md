@@ -52,7 +52,7 @@ python3 pf.py rust run accept out/asset/run --note "YOUR INSPECTION NOTE"
 python3 pf.py rust run finish out/asset/run
 ```
 
-`out/asset/run/final` holds the GLB, `review.mp4` and a contact sheet. The command reports whether the five delivery gates passed. Open the GLB in a fresh scene to check the hooves and play the baked clips. To continue in Blender, run `python3 pf.py rust handoff out/asset/fitted.json --out out/asset/blender`.
+`out/asset/run/final` holds the GLB, `review.mp4` and a contact sheet. The command reports whether the delivery gates passed, including whole-mesh ground clearance on each game LOD for grounded clips. Open the GLB in a fresh scene to check the hooves and play the baked clips. For a headless Three.js comparison against the Rust sampler, see the [playback check](tests/README.md#rust-engine-and-blender-handoff). To continue in Blender, run `python3 pf.py rust handoff out/asset/fitted.json --out out/asset/blender`.
 
 ## Documentation
 

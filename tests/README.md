@@ -84,6 +84,19 @@ Run `blender -b -t 2 --factory-startup --python-exit-code 1 -P tests/blender/wor
 
 ## Rust engine and Blender handoff
 
+Check real Three.js playback on one or more exported Rust game GLBs, using
+Node without a GPU or Blender. From the repository root:
+
+```sh
+npm ci --prefix rust/tools --include=dev
+cargo run --locked --release --manifest-path rust/Cargo.toml -p gb-tools \
+  --example three_playback -- creature.glb
+```
+
+Pass multiple GLB paths to check them together. This compares joint and
+skinned-vertex positions against Rust playback, not the artistic intent of
+the motion or engine-specific constraints.
+
 Run `python3 -m unittest tests.test_local_engine` to check launcher
 failure handling without compiling the engine.
 

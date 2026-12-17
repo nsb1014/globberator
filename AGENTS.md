@@ -110,6 +110,11 @@ Add `--rig-only` while the rig is still changing. Each candidate keeps its
 recipe, renders and report. Add the reference-matched angle and close-ups
 needed to judge defining features with `--views`. Check animated deformation
 and clipping with [`pf rust inspect RECIPE --clips a,b --out DIR`](rust/docs/inspect.md).
+The delivery gate checks the full surface of every exported game LOD in
+grounded clips, not just the foot markers. Inspect the reported clip, time,
+LOD, and depth if it fails. Declare intended deformation only for the specific
+bone, region, and action you reviewed; it stays visible in the report and
+does not waive ground clearance.
 
 For substantial shape or motion work, use an independent vision reviewer when
 available. Supply the intent, references and current views or playback, and

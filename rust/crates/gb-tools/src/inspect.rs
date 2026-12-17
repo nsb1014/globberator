@@ -41,14 +41,18 @@ fn review_rows(
         })
         .collect();
     rows.extend(patches.into_iter().take(quota));
-    rows.sort_by_key(|e| e.flag["severity"] != "warning");
+    rows.sort_by_key(|e| match e.flag["severity"].as_str() {
+        Some("error") => 0,
+        Some("warning") => 1,
+        _ => 2,
+    });
     rows
 }
 
 /// A ray can leave a local fold through a distant part of the same skin.
 /// Include every corner of every triangle incident to each patch. A positive
 /// axis gap proves separation at this frame. Overlapping boxes prove nothing.
-fn patch_separation(
+pub(crate) fn patch_separation(
     positions: &[f32],
     indices: &[u32],
     owners: &[usize],
@@ -98,12 +102,17 @@ pub fn inspect(
         "inspect needs a nonempty clip selection"
     );
     let asset = gb_rig::assemble(recipe, &Default::default())?;
+    let subset = clips.is_some();
     let clips = gb_motion::build_clips(&asset, recipe, clips.as_deref())?;
     ensure!(!clips.is_empty(), "no clips to inspect");
     let voxel = asset.report["voxel"].as_f64().unwrap();
-    let clipping = diag::clipping(&asset, &clips, 15.0, 6, voxel);
+    let mpu = gb_game::resolve_scale(&asset, recipe, None)?.meters_per_unit;
+    let rules = crate::deformations::Rules::read(recipe, &asset, &clips, subset, 1., mpu)?;
+    let clipping = diag::clipping_with_rules(&asset, &clips, 15.0, 6, voxel, &rules);
     let collisions = gates::clipping_flags(&clipping);
-    let patches = strain::find(&asset, &clips);
+    let patches = strain::find(&asset, &clips, &rules);
+    let declared =
+        crate::deformations::summary(collisions.iter().chain(patches.iter().map(|p| &p.flag)));
     let count = collisions.len() + patches.len();
     let rows = review_rows(collisions, patches, top);
     let mut events = vec![];
@@ -243,7 +252,7 @@ pub fn inspect(
     std::fs::create_dir_all(out)?;
     let file = out.join("inspect.png");
     contact_sheet(&tiles, 2, Some(title)).save(&file)?;
-    let result = json!({"contactSheet": file, "events":events, "eventCount": count,
+    let result = json!({"declaredDeformations":declared,"contactSheet": file, "events":events, "eventCount": count,
         "clips":clips.iter().map(|c| &c.name).collect::<Vec<_>>(), "units":"recipe"});
     std::fs::write(
         out.join("inspect.json"),

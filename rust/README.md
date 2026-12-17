@@ -29,3 +29,37 @@ the optional [Blender builder](../docs/blender-builder.md)'s recipes.
 Rust 1.93 reports future incompatibility in `nalgebra 0.26.2` in
 `gb-parts` and through `mikktspace`. Before upgrading Rust, check `cargo report future-incompatibilities`
 and test upgrades against the part generation, mesh and bake fixtures.
+
+### Independent Three.js playback test
+
+From the repository root, install the pinned development dependency and
+check one or more animated game GLBs built with `python3 pf.py rust build`:
+
+```sh
+npm ci --prefix rust/tools --include=dev
+cargo run --locked --release --manifest-path rust/Cargo.toml -p gb-tools --example three_playback -- /path/to/asset.glb
+```
+
+This command needs Node 20+ but no GPU, browser or other checkout. It fails
+if the runtime is missing, playback fails, or a sampled world position
+differs by more than 0.0001 m (0.1 mm, above ordinary float rounding).
+It compares the Rust renderer with Three.js GLTFLoader, AnimationMixer
+and CPU skinning on the **same file**. It replaces only texture decoding.
+The supported input is the Rust export layout: one shared skin, one
+primitive per mesh, uniquely named animations.
+
+Every clip is tested at up to 32 evenly distributed intervals (start key
+and true midpoint), plus its final key without wrapping. Every LOD is
+checked at every sample, including every joint and up to 128 evenly
+spaced vertex indices per LOD. Each JSON result reports the clip names,
+LOD count, time sample count and maximum error. This is playback parity,
+not a check of artistic quality, GPU rendering or anatomical joint limits.
+
+With the development dependency installed, the existing Rust showcase
+test also runs this check on its temporary exports and verifies that a
+deliberate 1 cm skinned-vertex error is rejected. Otherwise the Rust suite
+remains Node-independent for this check. To run that test explicitly:
+
+```sh
+cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates showcases_pass_hard_gates -- --nocapture
+```

@@ -2,6 +2,7 @@
 //! deformed mesh, LOD silhouette difference, and proportion ratios. They help
 //! locate a problem already seen in a render; none of them passes or fails.
 use gb_core::math::*;
+use crate::deformations::Rules;
 use gb_game::{bvh::Bvh, lod::Lod};
 use gb_motion::{pose_at, skin_vertices, Clip};
 use gb_rig::Asset;
@@ -496,6 +497,10 @@ impl ClipEvent {
 /// shallower than `voxel` (the clay resolution, in asset units) cannot show and
 /// are left out. Samples `rate` times per second of clip (at least `min_frames`).
 pub fn clipping(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64) -> Value {
+    clipping_with_rules(asset, clips, rate, min_frames, voxel, &Rules::empty())
+}
+
+pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
     let owner = dominant_bone(asset);
     let nb = asset.bones.len();
     let name = |b: usize| asset.bones[b].name.clone();
@@ -533,7 +538,7 @@ pub fn clipping(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vox
         let grounded = c.report["grounded"].as_bool().unwrap_or(true);
         // kind -> (max vertices in one frame, time of it, deepest)
         let mut summary: BTreeMap<&str, (usize, f64, f64)> = BTreeMap::new();
-        let mut events: BTreeMap<(&str, usize, usize), ClipEvent> = BTreeMap::new();
+        let mut events: BTreeMap<(&str, usize, usize, Option<usize>), ClipEvent> = BTreeMap::new();
         for i in 0..frames {
             let t = c.duration * i as f64 / frames as f64;
             let (wq, wp) = pose_at(asset, Some(c), t);
@@ -560,7 +565,16 @@ pub fn clipping(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vox
                 s.0 += ds.len();
                 s.1 = s.1.max(ds[ds.len() / 2].0);
                 if k == "collision" || k == "ground" {
-                    events.entry((k, a, b)).or_default().observe(t, ds, voxel);
+                    // Never excuse a real collision. Require proof of separation at
+                    // this sample before grouping a ray-exit fold by declaration.
+                    let rule = if k == "collision" && ds.len() >= 3 {
+                        let v = ds[ds.len() / 2].1;
+                        rules.fold(&c.name, &asset.bones[a].name, vtx(&asset.positions, v), || {
+                            crate::inspect::patch_separation(&pos, &asset.indices, &owner, [a, b]).is_some()
+                        })
+                    } else { None };
+                    // A declared limit can be stricter than the ordinary voxel filter.
+                    events.entry((k, a, b, rule)).or_default().observe(t, ds, if rule.is_some() { 0. } else { voxel });
                 }
             }
             for (k, (n, d)) in per_kind {
@@ -575,19 +589,29 @@ pub fn clipping(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vox
         }
         // Optimize against every qualifying event before limiting the report.
         for k in ["collision", "ground"] {
-            let depth = events.iter().filter(|((kind, _, _), _)| *kind == k)
+            let depth = events.iter().filter(|((kind, _, _, _), _)| *kind == k)
                 .map(|(_, p)| p.median).fold(0.0, f64::max);
             entry[k]["maxDepthOfHeight"] = json!(depth / height);
         }
-        let mut ev: Vec<Value> = events.iter().filter(|(_, p)| p.count > 0).map(|(&(k, a, b), p)| {
+        let mut ev: Vec<Value> = events.iter().filter(|(_, p)| p.count > 0).map(|(&(k, a, b, rule), p)| {
             let mut e = json!({"kind": k, "bone": name(a), "from": p.from, "to": p.to, "peakVertices": p.count,
                 "peakTime": p.time,
                 "medianVertex": p.vertex, "depth": r(p.median), "depthOfHeight": r(p.median / height), "deepestVertex": r(p.deepest)});
             if k == "collision" { e["into"] = json!(name(b)); }
+            e["restAt"] = json!(vtx(&asset.positions, p.vertex));
+            if let Some(i) = rule {
+                e["depthInterpretation"] = json!("distantRayExit");
+                rules.mark(&mut e, i, p.median * rules.meters_per_unit);
+            }
             e
         }).collect();
         ev.sort_by(|x, y| y["depthOfHeight"].as_f64().unwrap().total_cmp(&x["depthOfHeight"].as_f64().unwrap()));
-        ev.truncate(12);
+        let mut ordinary = 0;
+        ev.retain(|e| {
+            if e.get("declaration").is_some() { return true; }
+            ordinary += 1;
+            ordinary <= 12
+        });
         entry.insert("events".into(), json!(ev));
         entry.insert("frames".into(), json!(frames));
         out.insert(c.name.clone(), Value::Object(entry));

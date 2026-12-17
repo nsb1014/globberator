@@ -3,6 +3,9 @@
 use gb_core::Recipe;
 use std::path::PathBuf;
 
+#[path = "../examples/three_playback.rs"]
+mod playback;
+
 fn showcase(name: &str) -> Recipe {
     Recipe::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples").join(name).join("recipe.json")).unwrap()
@@ -16,6 +19,14 @@ fn showcases_pass_hard_gates() {
         let out = scratch.join(name);
         let v = gb_tools::cmd::write_build(&showcase(name), &opts, &out, Some(name), true, false)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
+        // Keep the Rust-only suite usable without optional Node tooling.
+        if PathBuf::from(playback::TOOLS).join("node_modules/three/package.json").is_file() {
+            let path = PathBuf::from(v["glb"].as_str().unwrap());
+            playback::check(&path).unwrap();
+            if name == "beagle" { playback::check_rejection(&path).unwrap(); }
+        } else {
+            eprintln!("Skipping Three.js playback: npm ci --prefix rust/tools --include=dev");
+        }
         let report: serde_json::Value = serde_json::from_slice(
             &std::fs::read(v["report"].as_str().unwrap()).unwrap()).unwrap();
         let sidecar: serde_json::Value = serde_json::from_slice(

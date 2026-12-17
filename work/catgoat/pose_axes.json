@@ -1,0 +1,10 @@
+{"views":["side"],"poses":[
+ {"name":"fu_x+40","mirror":true,"rotations":{"fore_upper_L":[40,0,0]}},
+ {"name":"fu_x-40","mirror":true,"rotations":{"fore_upper_L":[-40,0,0]}},
+ {"name":"fl_x+40","mirror":true,"rotations":{"fore_lower_L":[40,0,0]}},
+ {"name":"hu_x+40","mirror":true,"rotations":{"hind_upper_L":[40,0,0]}},
+ {"name":"neck_x+30","rotations":{"neck1":[30,0,0]}},
+ {"name":"tail0_x+30","rotations":{"tail_0":[30,0,0]}},
+ {"name":"ear_z+30","mirror":true,"rotations":{"ear_L":[0,0,30]}},
+ {"name":"ear_x+30","mirror":true,"rotations":{"ear_L":[30,0,0]}}
+]}

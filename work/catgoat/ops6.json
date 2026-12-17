@@ -1,0 +1,6 @@
+[
+ {"op":"set","uid":"fore","path":"tip","value":{"part":"paw_digitigrade","params":{"size":1.0},"forward":[0,0,1],"up":[0,1,0]}},
+ {"op":"set","uid":"hind","path":"tip","value":{"part":"paw_digitigrade","params":{"size":1.02},"forward":[0,0,1],"up":[0,1,0]}},
+ {"op":"set","uid":"hind","path":"mount.theta","value":-20},
+ {"op":"set","uid":"hind","path":"segments","value":[[0.03,-0.18,0.04],[0.006,-0.13,-0.17],[0.0,-0.15,0.0]]}
+]

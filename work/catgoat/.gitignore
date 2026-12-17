@@ -1,0 +1,9 @@
+# Scratch renders, sweeps and check builds: regenerate from the recipes.
+blk*/
+b6/
+b8/
+chk*/
+sweep_*/
+pose_axes/
+run/candidates/000/renders/
+run/candidates/001/renders/

@@ -1,0 +1,6 @@
+[
+ {"op":"set","uid":"horn","path":"params.pitch","value":22},
+ {"op":"set","uid":"tail","path":"segments","value":[[0,0.03,-0.12],[0,-0.025,-0.12],[0,-0.04,-0.12],[0,-0.02,-0.12],[0,0.025,-0.11],[0,0.05,-0.08]]},
+ {"op":"set","uid":"snout","path":"params.offset","value":[0,-0.04,0.17]},
+ {"op":"set","uid":"nose","path":"params.offset","value":[0,-0.012,0.222]}
+]

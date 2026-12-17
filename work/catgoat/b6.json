@@ -1,0 +1,750 @@
+{
+  "glb": "work/catgoat/b6/horned_cat.glb",
+  "lods": [
+    20000,
+    8000,
+    3000
+  ],
+  "bones": 55,
+  "clips": {
+    "idle": 0,
+    "walk": 0.193
+  },
+  "metersPerUnit": 0.372249,
+  "validation": {
+    "validator": "structural only (Khronos validator unavailable: npm ci --prefix rust/tools)",
+    "errors": 0,
+    "warnings": 0
+  },
+  "missingClips": [
+    "trot",
+    "gallop",
+    "sniff"
+  ],
+  "seconds": 8.144,
+  "anatomy": {
+    "pass": true,
+    "cost": 0.254417683980823,
+    "checks": [
+      {
+        "name": "horn tip span over eye spacing",
+        "source": "ref/front_measure.json on the user's reference (near-front, slightly elevated, crouching juvenile): horn_tip_span 2.20",
+        "confidence": "estimated",
+        "target": 2.2,
+        "tolerance": 0.45,
+        "required": true,
+        "actual": 2.203068786526164,
+        "pass": true
+      },
+      {
+        "name": "horn base span over eye spacing",
+        "source": "ref/front_measure.json on the user's reference (near-front, slightly elevated, crouching juvenile): horn_base_span 1.26",
+        "confidence": "estimated",
+        "target": 1.26,
+        "tolerance": 0.3,
+        "required": true,
+        "actual": 1.1857205524898622,
+        "pass": true
+      }
+    ]
+  },
+  "gates": {
+    "pass": false,
+    "failed": [
+      "clips exist and loop"
+    ]
+  },
+  "flags": [
+    {
+      "bone": "ear_L",
+      "with": "horn_L",
+      "vertices": 139,
+      "reach": 0.092,
+      "reachOfHeight": 0.1999,
+      "at": [
+        0.0964,
+        0.4073,
+        0.0775
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: ear_L fused with horn_L near [0.0964,0.4073,0.0775]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "ear_R",
+      "with": "horn_R",
+      "vertices": 136,
+      "reach": 0.0915,
+      "reachOfHeight": 0.1988,
+      "at": [
+        -0.0961,
+        0.4067,
+        0.0775
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: ear_R fused with horn_R near [-0.0961,0.4067,0.0775]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "spine1",
+      "with": "hind_upper_L",
+      "vertices": 36,
+      "reach": 0.0723,
+      "reachOfHeight": 0.1572,
+      "at": [
+        0.033,
+        0.1396,
+        -0.1288
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine1 fused with hind_upper_L near [0.033,0.1396,-0.1288]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "spine1",
+      "with": "hind_upper_R",
+      "vertices": 34,
+      "reach": 0.0722,
+      "reachOfHeight": 0.157,
+      "at": [
+        -0.0326,
+        0.1396,
+        -0.1288
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine1 fused with hind_upper_R near [-0.0326,0.1396,-0.1288]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "pelvis",
+      "with": "hind_upper_L",
+      "vertices": 145,
+      "reach": 0.0716,
+      "reachOfHeight": 0.1555,
+      "at": [
+        0.0203,
+        0.1357,
+        -0.1361
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: pelvis fused with hind_upper_L near [0.0203,0.1357,-0.1361]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "pelvis",
+      "with": "hind_upper_R",
+      "vertices": 140,
+      "reach": 0.0714,
+      "reachOfHeight": 0.1551,
+      "at": [
+        -0.02,
+        0.1358,
+        -0.1362
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: pelvis fused with hind_upper_R near [-0.02,0.1358,-0.1362]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "spine2",
+      "with": "fore_upper_R",
+      "vertices": 84,
+      "reach": 0.0635,
+      "reachOfHeight": 0.138,
+      "at": [
+        -0.0444,
+        0.1427,
+        -0.0001
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine2 fused with fore_upper_R near [-0.0444,0.1427,-0.0001]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "spine2",
+      "with": "fore_upper_L",
+      "vertices": 86,
+      "reach": 0.0627,
+      "reachOfHeight": 0.1363,
+      "at": [
+        0.0358,
+        0.1398,
+        0.0036
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine2 fused with fore_upper_L near [0.0358,0.1398,0.0036]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "chest",
+      "with": "fore_upper_R",
+      "vertices": 42,
+      "reach": 0.0572,
+      "reachOfHeight": 0.1242,
+      "at": [
+        -0.0474,
+        0.1541,
+        0.069
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: chest fused with fore_upper_R near [-0.0474,0.1541,0.069]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "chest",
+      "with": "fore_upper_L",
+      "vertices": 40,
+      "reach": 0.0571,
+      "reachOfHeight": 0.1241,
+      "at": [
+        0.0451,
+        0.1537,
+        0.0695
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: chest fused with fore_upper_L near [0.0451,0.1537,0.0695]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "hind_upper_L",
+      "parent": "pelvis",
+      "volume": -0.066,
+      "folded": 0.164,
+      "cause": null,
+      "look": "rom: hind_upper_L folds 16% of its blended surface at bend- (globberator rom RECIPE --joints hind_upper_L)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "hind_upper_R",
+      "parent": "pelvis",
+      "volume": -0.066,
+      "folded": 0.163,
+      "cause": null,
+      "look": "rom: hind_upper_R folds 16% of its blended surface at bend- (globberator rom RECIPE --joints hind_upper_R)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "fore_upper_L",
+      "parent": "chest",
+      "volume": -0.065,
+      "folded": 0.165,
+      "cause": null,
+      "look": "rom: fore_upper_L folds 16% of its blended surface at bend+ (globberator rom RECIPE --joints fore_upper_L)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "fore_upper_R",
+      "parent": "chest",
+      "volume": -0.064,
+      "folded": 0.161,
+      "cause": null,
+      "look": "rom: fore_upper_R folds 16% of its blended surface at bend+ (globberator rom RECIPE --joints fore_upper_R)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "tail_0",
+      "parent": "pelvis",
+      "volume": -0.035,
+      "folded": 0.102,
+      "cause": null,
+      "look": "rom: tail_0 folds 10% of its blended surface at bend+ (globberator rom RECIPE --joints tail_0)"
+    },
+    {
+      "source": "deformation",
+      "kind": "compression",
+      "severity": "warning",
+      "clip": "walk",
+      "bone": "spine2",
+      "frame": 30,
+      "peakTime": 0.3060111701488495,
+      "from": 0.3060111701488495,
+      "to": 0.3060111701488495,
+      "anchorVertex": 33175,
+      "at": [
+        -0.03257223963737488,
+        0.12178942561149597,
+        -0.006205288227647543
+      ],
+      "restAt": [
+        -0.032290324568748474,
+        0.14087945222854614,
+        0.003263371530920267
+      ],
+      "triangles": 14,
+      "restAreaShare": 0.00011272404729070557,
+      "look": "walk at 0.3060s: spine2 compression, areaRatio 0.271 over 14 triangles",
+      "areaRatio": 0.27147902364724963
+    },
+    {
+      "source": "deformation",
+      "kind": "stretch",
+      "severity": "warning",
+      "clip": "walk",
+      "bone": "pelvis",
+      "frame": 25,
+      "peakTime": 0.25500932335853577,
+      "from": 0.25500932335853577,
+      "to": 0.25500932335853577,
+      "anchorVertex": 13538,
+      "at": [
+        -0.006022842600941658,
+        0.1403246968984604,
+        -0.18366767466068268
+      ],
+      "restAt": [
+        -0.0026826802641153336,
+        0.1567382961511612,
+        -0.19631946086883545
+      ],
+      "triangles": 2652,
+      "restAreaShare": 0.017817837177053802,
+      "look": "walk at 0.2550s: pelvis stretch, stretchRatio 2.642 over 2652 triangles",
+      "stretchRatio": 2.6415979798121563
+    },
+    {
+      "bone": "head",
+      "with": "eye_L",
+      "vertices": 58,
+      "reach": 0.0413,
+      "reachOfHeight": 0.0897,
+      "at": [
+        0.0003,
+        0.3574,
+        0.1975
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: head fused with eye_L near [0.0003,0.3574,0.1975]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "head",
+      "with": "eye_R",
+      "vertices": 55,
+      "reach": 0.0404,
+      "reachOfHeight": 0.0879,
+      "at": [
+        -0.0027,
+        0.36,
+        0.1965
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: head fused with eye_R near [-0.0027,0.36,0.1965]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "eye_L",
+      "with": "eye_R",
+      "vertices": 21,
+      "reach": 0.0393,
+      "reachOfHeight": 0.0855,
+      "at": [
+        0.0003,
+        0.3513,
+        0.2
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: eye_L fused with eye_R near [0.0003,0.3513,0.2]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "pelvis",
+      "with": "tail_0",
+      "vertices": 92,
+      "reach": 0.036,
+      "reachOfHeight": 0.0782,
+      "at": [
+        0.0003,
+        0.235,
+        -0.2559
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: pelvis fused with tail_0 near [0.0003,0.235,-0.2559]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "head",
+      "with": "whisker_pads",
+      "vertices": 39,
+      "reach": 0.0265,
+      "reachOfHeight": 0.0576,
+      "at": [
+        -0.0207,
+        0.2877,
+        0.1897
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: head fused with whisker_pads near [-0.0207,0.2877,0.1897]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "horn_R",
+      "parent": "head",
+      "volume": -0.327,
+      "folded": 0.034,
+      "cause": "one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches",
+      "look": "rom: horn_R loses 33% of the volume it moves at bend- — one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints horn_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "horn_L",
+      "parent": "head",
+      "volume": -0.305,
+      "folded": 0.035,
+      "cause": "one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches",
+      "look": "rom: horn_L loses 30% of the volume it moves at bend- — one side swells as the other collapses, and no pivot near the joint would keep the volume: the skin it bends is lopsided, the limb lying in or along the body. If the animal's limb stands free there, re-pose or reshape it. If its upper limb is enclosed in the body (a quadruped's upper arm or thigh), rig for that instead: rootReach out to where it comes free, a girdle to carry the root, and skin.paint to share the skin over it (describe --part chain, describe --skin); the default sweep can swing a root past the animal's range, so judge the strip at the angles the animal reaches (globberator rom RECIPE --joints horn_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_lower_L",
+      "parent": "hind_upper_L",
+      "into": "hind_paw_R",
+      "pose": "side-",
+      "depthOfHeight": 0.0089,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_lower_L at side- passes into hind_paw_R, 0.9% of the height deep (globberator rom RECIPE --joints hind_lower_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_lower_R",
+      "parent": "hind_upper_R",
+      "into": "hind_paw_L",
+      "pose": "side+",
+      "depthOfHeight": 0.0085,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_lower_R at side+ passes into hind_paw_L, 0.9% of the height deep (globberator rom RECIPE --joints hind_lower_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_upper_L",
+      "parent": "pelvis",
+      "into": "spine2",
+      "pose": "bend+",
+      "depthOfHeight": 0.1043,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_upper_L at bend+ passes into spine2, 10.4% of the height deep (globberator rom RECIPE --joints hind_upper_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_upper_R",
+      "parent": "pelvis",
+      "into": "spine2",
+      "pose": "bend+",
+      "depthOfHeight": 0.1033,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_upper_R at bend+ passes into spine2, 10.3% of the height deep (globberator rom RECIPE --joints hind_upper_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "fore_upper_L",
+      "parent": "chest",
+      "into": "spine2",
+      "pose": "bend-",
+      "depthOfHeight": 0.0498,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: fore_upper_L at bend- passes into spine2, 5.0% of the height deep (globberator rom RECIPE --joints fore_upper_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "fore_upper_R",
+      "parent": "chest",
+      "into": "spine2",
+      "pose": "bend-",
+      "depthOfHeight": 0.049,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: fore_upper_R at bend- passes into spine2, 4.9% of the height deep (globberator rom RECIPE --joints fore_upper_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "tail_0",
+      "parent": "pelvis",
+      "into": "pelvis",
+      "pose": "bend-",
+      "depthOfHeight": 0.0125,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: tail_0 at bend- passes into pelvis, 1.2% of the height deep (globberator rom RECIPE --joints tail_0)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "chest",
+      "parent": "spine2",
+      "into": "spine2",
+      "pose": "twist+",
+      "depthOfHeight": 0.0551,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: chest at twist+ passes into spine2, 5.5% of the height deep (globberator rom RECIPE --joints chest)"
+    },
+    {
+      "kind": "collision",
+      "bone": "spine1",
+      "from": 0,
+      "to": 0.5875414572123872,
+      "peakVertices": 195,
+      "peakTime": 0.5875414572123872,
+      "medianVertex": 25993,
+      "depth": 0.0085,
+      "depthOfHeight": 0.0184,
+      "deepestVertex": 0.0217,
+      "into": "hind_lower_L",
+      "restAt": [
+        0.04474641755223274,
+        0.1480957269668579,
+        -0.0863862857222557
+      ],
+      "severity": "info",
+      "blocking": false,
+      "source": "clipping",
+      "class": "physical",
+      "clip": "walk",
+      "look": "walk at 0.5875s: spine1 into hind_lower_L"
+    },
+    {
+      "kind": "collision",
+      "bone": "spine1",
+      "from": 0,
+      "to": 0.5875414572123872,
+      "peakVertices": 187,
+      "peakTime": 0.3264119206735484,
+      "medianVertex": 23134,
+      "depth": 0.0083,
+      "depthOfHeight": 0.018,
+      "deepestVertex": 0.0243,
+      "into": "hind_lower_R",
+      "restAt": [
+        -0.023582743480801582,
+        0.13921669125556946,
+        -0.12503983080387115
+      ],
+      "severity": "info",
+      "blocking": false,
+      "source": "clipping",
+      "class": "physical",
+      "clip": "walk",
+      "look": "walk at 0.3264s: spine1 into hind_lower_R"
+    },
+    {
+      "kind": "collision",
+      "bone": "spine2",
+      "from": 0.19584715240412903,
+      "to": 0.39169430480825806,
+      "peakVertices": 77,
+      "peakTime": 0.3264119206735484,
+      "medianVertex": 29444,
+      "depth": 0.0061,
+      "depthOfHeight": 0.0132,
+      "deepestVertex": 0.0154,
+      "into": "fore_lower_L",
+      "restAt": [
+        0.04899135231971741,
+        0.1505395770072937,
+        -0.03864736109972
+      ],
+      "severity": "info",
+      "blocking": false,
+      "source": "clipping",
+      "class": "physical",
+      "clip": "walk",
+      "look": "walk at 0.3264s: spine2 into fore_lower_L"
+    },
+    {
+      "kind": "collision",
+      "bone": "spine2",
+      "from": 0,
+      "to": 0.5875414572123872,
+      "peakVertices": 91,
+      "peakTime": 0,
+      "medianVertex": 31598,
+      "depth": 0.0055,
+      "depthOfHeight": 0.012,
+      "deepestVertex": 0.0189,
+      "into": "fore_lower_R",
+      "restAt": [
+        -0.03914647921919823,
+        0.14477109909057617,
+        -0.008878548629581928
+      ],
+      "severity": "info",
+      "blocking": false,
+      "source": "clipping",
+      "class": "physical",
+      "clip": "walk",
+      "look": "walk at 0.0000s: spine2 into fore_lower_R"
+    },
+    {
+      "kind": "collision",
+      "bone": "pelvis",
+      "from": 0.5875414572123872,
+      "to": 0.5875414572123872,
+      "peakVertices": 3,
+      "peakTime": 0.5875414572123872,
+      "medianVertex": 22574,
+      "depth": 0.0054,
+      "depthOfHeight": 0.0118,
+      "deepestVertex": 0.0182,
+      "into": "hind_lower_L",
+      "restAt": [
+        0.02191823720932007,
+        0.13848286867141724,
+        -0.13020607829093933
+      ],
+      "severity": "info",
+      "blocking": false,
+      "source": "clipping",
+      "class": "physical",
+      "clip": "walk",
+      "look": "walk at 0.5875s: pelvis into hind_lower_L"
+    },
+    {
+      "source": "deformation",
+      "kind": "compression",
+      "severity": "info",
+      "clip": "idle",
+      "bone": "fore_upper_R",
+      "frame": 160,
+      "peakTime": 5.333333492279053,
+      "from": 5.333333492279053,
+      "to": 5.333333492279053,
+      "anchorVertex": 34243,
+      "at": [
+        -0.07110589742660522,
+        0.16171641647815704,
+        0.004423519596457481
+      ],
+      "restAt": [
+        -0.07202158123254776,
+        0.17525236308574677,
+        0.00823929812759161
+      ],
+      "triangles": 111,
+      "restAreaShare": 0.0007376862469879808,
+      "look": "idle at 5.3333s: fore_upper_R compression, areaRatio 0.342 over 111 triangles",
+      "areaRatio": 0.34156817904255
+    },
+    {
+      "source": "deformation",
+      "kind": "stretch",
+      "severity": "info",
+      "clip": "idle",
+      "bone": "fore_upper_R",
+      "frame": 67,
+      "peakTime": 2.2333333492279053,
+      "from": 2.2333333492279053,
+      "to": 2.2333333492279053,
+      "anchorVertex": 42794,
+      "at": [
+        -0.0411103256046772,
+        0.12351783365011215,
+        0.03925805166363716
+      ],
+      "restAt": [
+        -0.03759874403476715,
+        0.1442813277244568,
+        0.05483262985944748
+      ],
+      "triangles": 373,
+      "restAreaShare": 0.0025231194274926965,
+      "look": "idle at 2.2333s: fore_upper_R stretch, stretchRatio 2.028 over 373 triangles",
+      "stretchRatio": 2.0284854716962233
+    }
+  ],
+  "report": "work/catgoat/b6/horned_cat.report.json"
+}

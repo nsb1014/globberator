@@ -1,0 +1,124 @@
+{
+ "image": "reference.png",
+ "view": "front",
+ "mask": {
+  "mode": "light",
+  "threshold": 110
+ },
+ "landmarks": {
+  "eye_R": [
+   320,
+   357
+  ],
+  "eye_L": [
+   447,
+   357
+  ],
+  "nose": [
+   402,
+   425
+  ],
+  "chin": [
+   400,
+   470
+  ],
+  "crown": [
+   372,
+   160
+  ],
+  "cheek_R": [
+   218,
+   340
+  ],
+  "cheek_L": [
+   500,
+   340
+  ],
+  "ear_tip_R": [
+   80,
+   212
+  ],
+  "ear_tip_L": [
+   570,
+   215
+  ],
+  "horn_base_R": [
+   285,
+   225
+  ],
+  "horn_tip_R": [
+   168,
+   15
+  ],
+  "horn_base_L": [
+   445,
+   232
+  ],
+  "horn_tip_L": [
+   447,
+   22
+  ],
+  "horn_outer_R": [
+   128,
+   80
+  ],
+  "horn_outer_L": [
+   540,
+   140
+  ],
+  "forepaw_R_in": [
+   175,
+   640
+  ],
+  "forepaw_R_out": [
+   325,
+   640
+  ]
+ },
+ "baseline": [
+  "eye_R",
+  "eye_L"
+ ],
+ "ratios": {
+  "head_width": [
+   "cheek_R",
+   "cheek_L"
+  ],
+  "head_height": [
+   "crown",
+   "chin"
+  ],
+  "eye_to_nose": [
+   "eye_L",
+   "nose"
+  ],
+  "ear_span": [
+   "ear_tip_R",
+   "ear_tip_L"
+  ],
+  "horn_tip_span": [
+   "horn_tip_R",
+   "horn_tip_L"
+  ],
+  "horn_max_span": [
+   "horn_outer_R",
+   "horn_outer_L"
+  ],
+  "horn_length_R": [
+   "horn_base_R",
+   "horn_tip_R"
+  ],
+  "horn_length_L": [
+   "horn_base_L",
+   "horn_tip_L"
+  ],
+  "horn_base_span": [
+   "horn_base_R",
+   "horn_base_L"
+  ],
+  "forepaw_width": [
+   "forepaw_R_in",
+   "forepaw_R_out"
+  ]
+ }
+}

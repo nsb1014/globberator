@@ -1,0 +1,5579 @@
+{
+  "anatomy": {
+    "pass": true,
+    "cost": 0.25648084725309084,
+    "checks": [
+      {
+        "name": "horn tip span over eye spacing",
+        "source": "ref/front_measure.json on the user's reference (near-front, slightly elevated, crouching juvenile): horn_tip_span 2.20",
+        "confidence": "estimated",
+        "target": 2.2,
+        "tolerance": 0.45,
+        "required": true,
+        "actual": 2.199159131510331,
+        "pass": true
+      },
+      {
+        "name": "horn base span over eye spacing",
+        "source": "ref/front_measure.json on the user's reference (near-front, slightly elevated, crouching juvenile): horn_base_span 1.26",
+        "confidence": "estimated",
+        "target": 1.26,
+        "tolerance": 0.3,
+        "required": true,
+        "actual": 1.1836163248171856,
+        "pass": true
+      }
+    ]
+  },
+  "describe": {
+    "name": "horned_cat",
+    "scale": {
+      "measure": "withers",
+      "meters": 0.3
+    },
+    "spine": [
+      {
+        "id": "r0",
+        "y": 0.47,
+        "z": -0.6,
+        "w": 0.1,
+        "h": 0.12,
+        "u": 0
+      },
+      {
+        "id": "r1",
+        "y": 0.49,
+        "z": -0.52,
+        "w": 0.16,
+        "h": 0.18,
+        "u": 0.076
+      },
+      {
+        "id": "r2",
+        "y": 0.49,
+        "z": -0.34,
+        "w": 0.205,
+        "h": 0.215,
+        "u": 0.2419
+      },
+      {
+        "id": "r3",
+        "y": 0.48,
+        "z": -0.15,
+        "w": 0.205,
+        "h": 0.215,
+        "u": 0.4173
+      },
+      {
+        "id": "r4",
+        "y": 0.49,
+        "z": 0.03,
+        "w": 0.205,
+        "h": 0.215,
+        "u": 0.5834
+      },
+      {
+        "id": "r5",
+        "y": 0.52,
+        "z": 0.17,
+        "w": 0.19,
+        "h": 0.216,
+        "u": 0.7154
+      },
+      {
+        "id": "r6",
+        "y": 0.6,
+        "z": 0.26,
+        "w": 0.163,
+        "h": 0.168,
+        "u": 0.8264
+      },
+      {
+        "id": "r7",
+        "y": 0.69,
+        "z": 0.31,
+        "w": 0.144,
+        "h": 0.138,
+        "u": 0.9213
+      },
+      {
+        "id": "r8",
+        "y": 0.77,
+        "z": 0.34,
+        "w": 0.138,
+        "h": 0.12,
+        "u": 1
+      }
+    ],
+    "rig": [
+      {
+        "name": "pelvis",
+        "station": "r1"
+      },
+      {
+        "name": "spine1",
+        "station": "r2"
+      },
+      {
+        "name": "spine2",
+        "station": "r3"
+      },
+      {
+        "name": "chest",
+        "station": "r4"
+      },
+      {
+        "name": "neck1",
+        "station": "r6"
+      },
+      {
+        "name": "neck2",
+        "station": "r7"
+      },
+      {
+        "name": "head",
+        "station": "r8"
+      }
+    ],
+    "body": "spine_body",
+    "items": [
+      {
+        "uid": "fore",
+        "kind": "limb",
+        "role": "foreleg",
+        "mirror": true,
+        "mount": {
+          "bind": [
+            "r4",
+            "r5",
+            0.5
+          ],
+          "theta": -30,
+          "depth": 0.8
+        },
+        "u": 0.6494,
+        "tip": "paw_digitigrade",
+        "bones": [
+          "fore_upper_L",
+          "fore_lower_L",
+          "fore_pastern_L",
+          "fore_paw_L",
+          "fore_upper_R",
+          "fore_lower_R",
+          "fore_pastern_R",
+          "fore_paw_R"
+        ]
+      },
+      {
+        "uid": "hind",
+        "kind": "limb",
+        "role": "hindleg",
+        "mirror": true,
+        "mount": {
+          "bind": [
+            "r1",
+            "r2",
+            0.25
+          ],
+          "theta": -20,
+          "depth": 0.55
+        },
+        "u": 0.1175,
+        "tip": "paw_digitigrade",
+        "bones": [
+          "hind_upper_L",
+          "hind_lower_L",
+          "hind_pastern_L",
+          "hind_paw_L",
+          "hind_upper_R",
+          "hind_lower_R",
+          "hind_pastern_R",
+          "hind_paw_R"
+        ]
+      },
+      {
+        "uid": "tail",
+        "kind": "limb",
+        "role": "tail",
+        "mirror": false,
+        "mount": {
+          "bind": [
+            "r0",
+            "r1",
+            0.4
+          ],
+          "theta": 90,
+          "depth": 0.7
+        },
+        "u": 0.0304,
+        "tip": null,
+        "bones": [
+          "tail_0",
+          "tail_1",
+          "tail_2",
+          "tail_3",
+          "tail_4",
+          "tail_5",
+          "tail_tip"
+        ]
+      },
+      {
+        "uid": "head",
+        "kind": "part",
+        "part": "blob",
+        "on": null,
+        "mount": {
+          "bind": [
+            "r7",
+            "r8",
+            1
+          ],
+          "theta": 0,
+          "depth": 0
+        },
+        "u": 1,
+        "origin": [
+          0,
+          0.77,
+          0.34
+        ],
+        "bone": "head"
+      },
+      {
+        "uid": "cheeks",
+        "kind": "part",
+        "part": "blob",
+        "on": "head",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.77,
+          0.34
+        ],
+        "bone": "head"
+      },
+      {
+        "uid": "snout",
+        "kind": "part",
+        "part": "blob",
+        "on": "head",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.77,
+          0.34
+        ],
+        "bone": "head"
+      },
+      {
+        "uid": "chin",
+        "kind": "part",
+        "part": "blob",
+        "on": "head",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.77,
+          0.34
+        ],
+        "bone": "head"
+      },
+      {
+        "uid": "nose",
+        "kind": "part",
+        "part": "blob",
+        "on": "head",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.77,
+          0.34
+        ],
+        "bone": "head"
+      },
+      {
+        "uid": "eye",
+        "kind": "part",
+        "part": "eye_camera",
+        "on": "head",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0.0705,
+          0.8039,
+          0.4959
+        ],
+        "bone": "eye_L"
+      },
+      {
+        "uid": "ear",
+        "kind": "part",
+        "part": "ear_pinna",
+        "on": "head",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0.0777,
+          0.7927,
+          0.3141
+        ],
+        "bone": "ear_L"
+      },
+      {
+        "uid": "horn",
+        "kind": "part",
+        "part": "prims",
+        "on": "head",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.77,
+          0.34
+        ],
+        "bone": "head"
+      },
+      {
+        "uid": "tspike0",
+        "kind": "part",
+        "part": "prims",
+        "on": null,
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.6052,
+          -0.7154
+        ],
+        "bone": "tail_1"
+      },
+      {
+        "uid": "tspike1",
+        "kind": "part",
+        "part": "prims",
+        "on": null,
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.5872,
+          -0.8018
+        ],
+        "bone": "tail_1"
+      },
+      {
+        "uid": "tspike2",
+        "kind": "part",
+        "part": "prims",
+        "on": null,
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.5614,
+          -0.8882
+        ],
+        "bone": "tail_2"
+      },
+      {
+        "uid": "tspike3",
+        "kind": "part",
+        "part": "prims",
+        "on": null,
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.5374,
+          -0.9746
+        ],
+        "bone": "tail_3"
+      },
+      {
+        "uid": "tspike4",
+        "kind": "part",
+        "part": "prims",
+        "on": null,
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.523,
+          -1.061
+        ],
+        "bone": "tail_3"
+      },
+      {
+        "uid": "tspike5",
+        "kind": "part",
+        "part": "prims",
+        "on": null,
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.5392,
+          -1.1406
+        ],
+        "bone": "tail_4"
+      },
+      {
+        "uid": "tspike6",
+        "kind": "part",
+        "part": "prims",
+        "on": null,
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.5672,
+          -1.2078
+        ],
+        "bone": "tail_5"
+      },
+      {
+        "uid": "whisker_pads",
+        "kind": "part",
+        "part": "bilateral_mystacial_pads",
+        "on": "snout",
+        "mount": null,
+        "u": null,
+        "origin": [
+          0,
+          0.7293,
+          0.5434
+        ],
+        "bone": "whisker_pads"
+      }
+    ],
+    "bones": [
+      "root",
+      "pelvis",
+      "spine1",
+      "spine2",
+      "chest",
+      "neck1",
+      "neck2",
+      "head",
+      "fore_upper_L",
+      "fore_lower_L",
+      "fore_pastern_L",
+      "fore_paw_L",
+      "fore_upper_R",
+      "fore_lower_R",
+      "fore_pastern_R",
+      "fore_paw_R",
+      "hind_upper_L",
+      "hind_lower_L",
+      "hind_pastern_L",
+      "hind_paw_L",
+      "hind_upper_R",
+      "hind_lower_R",
+      "hind_pastern_R",
+      "hind_paw_R",
+      "tail_0",
+      "tail_1",
+      "tail_2",
+      "tail_3",
+      "tail_4",
+      "tail_5",
+      "tail_tip",
+      "eye_L",
+      "eye_R",
+      "ear_L",
+      "ear_R",
+      "horn_L",
+      "horn_end_L",
+      "horn_R",
+      "horn_end_R",
+      "whisker_pads"
+    ],
+    "primitives": 103,
+    "clips": [
+      "idle",
+      "walk",
+      "trot",
+      "gallop",
+      "sniff",
+      "eat",
+      "lie",
+      "pounce",
+      "headbutt"
+    ],
+    "generators": {
+      "body": [
+        "bell_radial",
+        "profile_body",
+        "ray_continuous_pectoral_disc",
+        "sea_star_rayed_core",
+        "spine_body",
+        "urchin_test"
+      ],
+      "limb": [
+        "arm_grasping",
+        "arm_hydrostatic",
+        "avian_swim_flipper",
+        "bat_flight_wing",
+        "chain",
+        "leg_arthropod",
+        "leg_bird",
+        "leg_digitigrade",
+        "leg_jumping",
+        "leg_plantigrade",
+        "leg_sprawling",
+        "pincer_limb",
+        "seahorse_grasping_tail",
+        "tail_flexible",
+        "tail_segmented",
+        "wing_feathered"
+      ],
+      "tip": [
+        "paw_digitigrade"
+      ],
+      "part": [
+        "blob",
+        "drop_ear",
+        "prims",
+        "profile_head"
+      ]
+    }
+  },
+  "clips": [
+    {
+      "name": "idle",
+      "duration": 6,
+      "frames": 181,
+      "loop": true,
+      "speed": 0,
+      "type": "idle",
+      "engine": "animator",
+      "events": [],
+      "grounded": true,
+      "base": "idle",
+      "authored": false,
+      "drop": 0.046947332333790504,
+      "clamped": 0,
+      "maxReach": null,
+      "travel": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "gait": {
+        "walkSpeed": 0.518513439805387,
+        "runSpeed": 1.4730495449016674,
+        "duty": 0.75,
+        "legs": 4,
+        "humanoid": false
+      },
+      "secondary": [
+        {
+          "chain": "tail",
+          "peakDeg": 6.18
+        }
+      ],
+      "dispatch": {
+        "schedule": null,
+        "controls": {},
+        "engine": "animator",
+        "reason": "stock animator",
+        "name": "idle",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "idle",
+        "duration": 6,
+        "defaults": [],
+        "source": "/motion/clips/idle",
+        "selectedFields": [],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "walk",
+      "duration": 0.6528159024702559,
+      "frames": 65,
+      "loop": true,
+      "speed": 0.518513439805387,
+      "type": "locomotion",
+      "engine": "animator",
+      "events": [
+        {
+          "time": 0.163204,
+          "phase": 0.25,
+          "type": "footdown",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0.163204,
+          "phase": 0.25,
+          "type": "footup",
+          "foot": "hind_R"
+        },
+        {
+          "time": 0.326408,
+          "phase": 0.5,
+          "type": "footup",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.326408,
+          "phase": 0.5,
+          "type": "footdown",
+          "foot": "hind_R"
+        },
+        {
+          "time": 0.489612,
+          "phase": 0.75,
+          "type": "footdown",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.489612,
+          "phase": 0.75,
+          "type": "footup",
+          "foot": "hind_L"
+        },
+        {
+          "time": 0.652816,
+          "phase": 0,
+          "type": "footup",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0.652816,
+          "phase": 0,
+          "type": "footdown",
+          "foot": "hind_L"
+        }
+      ],
+      "grounded": true,
+      "base": "walk",
+      "authored": false,
+      "drop": 0.046947332333790504,
+      "clamped": 0,
+      "maxReach": null,
+      "travel": null,
+      "gait": {
+        "walkSpeed": 0.518513439805387,
+        "runSpeed": 1.4730495449016674,
+        "duty": 0.75,
+        "legs": 4,
+        "humanoid": false
+      },
+      "secondary": [
+        {
+          "chain": "tail",
+          "peakDeg": 10
+        }
+      ],
+      "dispatch": {
+        "schedule": {
+          "speed": 0.518513439805387,
+          "stride": 0.2538703643621328,
+          "minimumSupportCount": 3,
+          "minimumSupportPhase": 0,
+          "unsupportedWalk": false,
+          "wholeBody": false,
+          "frequencyHz": 1.531825429215188,
+          "duty": 0.75,
+          "supports": [
+            {
+              "limb": "fore_L",
+              "length": 0.4708954205667449,
+              "offset": 0.25
+            },
+            {
+              "limb": "fore_R",
+              "length": 0.470902719722669,
+              "offset": 0.75
+            },
+            {
+              "limb": "hind_L",
+              "length": 0.5604337381036497,
+              "offset": 0
+            },
+            {
+              "limb": "hind_R",
+              "length": 0.5604241577943209,
+              "offset": 0.5
+            }
+          ],
+          "shortestReach": "fore_L",
+          "massCenter": {
+            "point": [
+              -3.4360427745337013e-7,
+              0.6030705378490177,
+              -0.06988645275354538
+            ],
+            "volume": 0.19638267284197244,
+            "source": "inferred uniform density"
+          },
+          "units": "grounded recipe units"
+        },
+        "controls": {
+          "frequency": {
+            "source": "default",
+            "value": 1,
+            "overrides": null
+          },
+          "stride": {
+            "source": "default",
+            "value": 1,
+            "overrides": null
+          },
+          "lift": {
+            "source": "default",
+            "value": 1,
+            "overrides": null
+          },
+          "settle": {
+            "source": "default",
+            "value": 0,
+            "overrides": null
+          },
+          "bob": {
+            "source": "default",
+            "value": 1,
+            "overrides": null
+          },
+          "duty": {
+            "authored": null,
+            "value": 0.75,
+            "clamped": false
+          }
+        },
+        "engine": "animator",
+        "reason": "stock animator",
+        "name": "walk",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "walk",
+        "duration": 0.6528159024702559,
+        "defaults": [],
+        "source": "/motion/clips/walk",
+        "selectedFields": [],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "trot",
+      "duration": 0.4,
+      "frames": 25,
+      "loop": true,
+      "speed": 1.9999999999999998,
+      "clamped": 2,
+      "maxReach": 1.0003010776003842,
+      "legs": {
+        "fore_L": {
+          "stanceError": 1.7402657376242655e-16,
+          "minSole": -8.326672684688674e-17,
+          "drift": 0
+        },
+        "fore_R": {
+          "stanceError": 3.1646225226420963e-16,
+          "minSole": -9.71445146547012e-17,
+          "drift": 0
+        },
+        "hind_L": {
+          "stanceError": 2.237726045655905e-16,
+          "minSole": -1.3877787807814457e-16,
+          "drift": 0
+        },
+        "hind_R": {
+          "stanceError": 1.3877787807814457e-16,
+          "minSole": -5.551115123125783e-17,
+          "drift": 0
+        }
+      },
+      "secondary": [
+        {
+          "chain": "tail",
+          "peakDeg": 10
+        }
+      ],
+      "drop": 0.028058063343236808,
+      "type": "locomotion",
+      "gait": {
+        "period": 0.4,
+        "duty": 0.45,
+        "offsets": {
+          "hind_L": 0,
+          "fore_R": 0,
+          "hind_R": 0.5,
+          "fore_L": 0.5
+        },
+        "stride": 0.36
+      },
+      "events": [
+        {
+          "time": 0,
+          "phase": 0,
+          "type": "footdown",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0,
+          "phase": 0,
+          "type": "footdown",
+          "foot": "hind_L"
+        },
+        {
+          "time": 0.18,
+          "phase": 0.45,
+          "type": "footup",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0.18,
+          "phase": 0.45,
+          "type": "footup",
+          "foot": "hind_L"
+        },
+        {
+          "time": 0.2,
+          "phase": 0.5,
+          "type": "footdown",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.2,
+          "phase": 0.5,
+          "type": "footdown",
+          "foot": "hind_R"
+        },
+        {
+          "time": 0.38,
+          "phase": 0.95,
+          "type": "footup",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.38,
+          "phase": 0.95,
+          "type": "footup",
+          "foot": "hind_R"
+        }
+      ],
+      "engine": "quadruped",
+      "dispatch": {
+        "schedule": {
+          "period": 0.4,
+          "frequencyHz": 2.5,
+          "speed": 1.9999999999999998,
+          "stride": 0.36,
+          "duty": 0.45,
+          "offsets": {
+            "hind_L": 0,
+            "fore_R": 0,
+            "hind_R": 0.5,
+            "fore_L": 0.5
+          },
+          "samplingHz": 60,
+          "units": "grounded recipe units"
+        },
+        "controls": {},
+        "engine": "quadruped",
+        "reason": "quadruped fallback",
+        "name": "trot",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "trot",
+        "duration": 0.4,
+        "defaults": [
+          "type",
+          "period",
+          "duty",
+          "stride",
+          "lift",
+          "offsets",
+          "bob",
+          "roll",
+          "yaw",
+          "headNod",
+          "tail",
+          "legs"
+        ],
+        "source": "/motion/clips/trot",
+        "selectedFields": [],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "gallop",
+      "duration": 0.3,
+      "frames": 28,
+      "loop": true,
+      "speed": 5.476190476190476,
+      "clamped": 13,
+      "maxReach": 1.0863765122266582,
+      "legs": {
+        "fore_L": {
+          "stanceError": 1.962615573354719e-16,
+          "minSole": -6.938893903907228e-17,
+          "drift": 0
+        },
+        "fore_R": {
+          "stanceError": 2.0206364052201326e-16,
+          "minSole": -1.1102230246251565e-16,
+          "drift": 0
+        },
+        "hind_L": {
+          "stanceError": 1.3877787807814457e-16,
+          "minSole": -1.3877787807814457e-17,
+          "drift": 0
+        },
+        "hind_R": {
+          "stanceError": 2.633125101432526e-16,
+          "minSole": -8.326672684688674e-17,
+          "drift": 0
+        }
+      },
+      "secondary": [
+        {
+          "chain": "tail",
+          "peakDeg": 10
+        }
+      ],
+      "drop": 0.07983039156300979,
+      "type": "locomotion",
+      "gait": {
+        "period": 0.3,
+        "duty": 0.28,
+        "offsets": {
+          "hind_L": 0,
+          "hind_R": 0.1,
+          "fore_L": 0.5,
+          "fore_R": 0.6
+        },
+        "stride": 0.46
+      },
+      "events": [
+        {
+          "time": 0,
+          "phase": 0,
+          "type": "footdown",
+          "foot": "hind_L"
+        },
+        {
+          "time": 0.054,
+          "phase": 0.18,
+          "type": "footup",
+          "foot": "hind_R"
+        },
+        {
+          "time": 0.084,
+          "phase": 0.28,
+          "type": "footup",
+          "foot": "hind_L"
+        },
+        {
+          "time": 0.12,
+          "phase": 0.4,
+          "type": "footdown",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0.15,
+          "phase": 0.5,
+          "type": "footdown",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.204,
+          "phase": 0.68,
+          "type": "footup",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0.234,
+          "phase": 0.78,
+          "type": "footup",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.27,
+          "phase": 0.9,
+          "type": "footdown",
+          "foot": "hind_R"
+        }
+      ],
+      "engine": "quadruped",
+      "dispatch": {
+        "schedule": {
+          "period": 0.3,
+          "frequencyHz": 3.3333333333333335,
+          "speed": 5.476190476190476,
+          "stride": 0.46,
+          "duty": 0.28,
+          "offsets": {
+            "hind_L": 0,
+            "hind_R": 0.1,
+            "fore_L": 0.5,
+            "fore_R": 0.6
+          },
+          "samplingHz": 90,
+          "units": "grounded recipe units"
+        },
+        "controls": {},
+        "engine": "quadruped",
+        "reason": "quadruped fallback",
+        "name": "gallop",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "gallop",
+        "duration": 0.3,
+        "defaults": [
+          "type",
+          "period",
+          "duty",
+          "stride",
+          "lift",
+          "offsets",
+          "bob",
+          "pitch",
+          "flex",
+          "headNod",
+          "tail",
+          "legs"
+        ],
+        "source": "/motion/clips/run",
+        "selectedFields": [],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "sniff",
+      "duration": 3.6,
+      "frames": 109,
+      "loop": true,
+      "speed": 0,
+      "clamped": 0,
+      "maxReach": 0.9711098479496315,
+      "legs": {
+        "fore_L": {
+          "stanceError": 1.5515838457795457e-16,
+          "minSole": -1.3877787807814457e-16,
+          "drift": 1.5515838457795457e-16
+        },
+        "fore_R": {
+          "stanceError": 1.5011122659325205e-16,
+          "minSole": -1.3877787807814457e-16,
+          "drift": 1.4946834900704541e-16
+        },
+        "hind_L": {
+          "stanceError": 1.2719202621569003e-16,
+          "minSole": -6.938893903907228e-17,
+          "drift": 1.2719202621569003e-16
+        },
+        "hind_R": {
+          "stanceError": 1.4488835837920476e-16,
+          "minSole": -5.551115123125783e-17,
+          "drift": 1.4946834900704541e-16
+        }
+      },
+      "secondary": [
+        {
+          "chain": "tail",
+          "peakDeg": 10
+        }
+      ],
+      "neckReach": 60,
+      "type": "action",
+      "events": [
+        {
+          "time": 0.936,
+          "phase": 0.26,
+          "type": "sniff"
+        },
+        {
+          "time": 2.664,
+          "phase": 0.74,
+          "type": "sniff"
+        }
+      ],
+      "noseHeight": 0.27785490928551293,
+      "engine": "quadruped",
+      "dispatch": {
+        "schedule": null,
+        "controls": {},
+        "engine": "quadruped",
+        "reason": "quadruped fallback",
+        "name": "sniff",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "sniff",
+        "duration": 3.6,
+        "defaults": [
+          "type",
+          "duration",
+          "dips",
+          "noseHeight",
+          "lower",
+          "trunkPitch",
+          "chestPitch",
+          "headPitch",
+          "maxNeck",
+          "sniffRate",
+          "sniffAmp",
+          "tail"
+        ],
+        "source": "/motion/clips/sniff",
+        "selectedFields": [],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "eat",
+      "duration": 6,
+      "frames": 181,
+      "loop": true,
+      "speed": 0,
+      "type": "idle",
+      "engine": "animator",
+      "events": [],
+      "grounded": true,
+      "base": "idle",
+      "authored": true,
+      "drop": 0.046947332333790504,
+      "clamped": 0,
+      "maxReach": null,
+      "travel": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "gait": {
+        "walkSpeed": 0.518513439805387,
+        "runSpeed": 1.4730495449016674,
+        "duty": 0.75,
+        "legs": 4,
+        "humanoid": false
+      },
+      "secondary": [
+        {
+          "chain": "tail",
+          "peakDeg": 6.23
+        }
+      ],
+      "dispatch": {
+        "schedule": null,
+        "controls": {},
+        "engine": "animator",
+        "reason": "authored base",
+        "name": "eat",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "idle",
+        "duration": 6,
+        "defaults": [],
+        "source": "/motion/clips/eat",
+        "selectedFields": [
+          "overlay",
+          "base"
+        ],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "lie",
+      "duration": 6,
+      "frames": 181,
+      "loop": true,
+      "speed": 0,
+      "type": "idle",
+      "engine": "animator",
+      "events": [],
+      "grounded": true,
+      "base": "idle",
+      "authored": true,
+      "drop": 0.046947332333790504,
+      "clamped": 0,
+      "maxReach": null,
+      "travel": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "gait": {
+        "walkSpeed": 0.518513439805387,
+        "runSpeed": 1.4730495449016674,
+        "duty": 0.75,
+        "legs": 4,
+        "humanoid": false
+      },
+      "secondary": [
+        {
+          "chain": "tail",
+          "peakDeg": 7.09
+        }
+      ],
+      "dispatch": {
+        "schedule": null,
+        "controls": {},
+        "engine": "animator",
+        "reason": "authored base",
+        "name": "lie",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "idle",
+        "duration": 6,
+        "defaults": [],
+        "source": "/motion/clips/lie",
+        "selectedFields": [
+          "overlay",
+          "base"
+        ],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "pounce",
+      "duration": 1.1,
+      "frames": 34,
+      "loop": false,
+      "speed": 0,
+      "type": "action",
+      "engine": "animator",
+      "events": [
+        {
+          "time": 0.533333,
+          "phase": 0.484848,
+          "type": "footup",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.533333,
+          "phase": 0.484848,
+          "type": "footup",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0.566667,
+          "phase": 0.515152,
+          "type": "footup",
+          "foot": "hind_L"
+        },
+        {
+          "time": 0.566667,
+          "phase": 0.515152,
+          "type": "footup",
+          "foot": "hind_R"
+        },
+        {
+          "time": 0.833333,
+          "phase": 0.757576,
+          "type": "footdown",
+          "foot": "fore_L"
+        },
+        {
+          "time": 0.833333,
+          "phase": 0.757576,
+          "type": "footdown",
+          "foot": "fore_R"
+        },
+        {
+          "time": 0.833333,
+          "phase": 0.757576,
+          "type": "footdown",
+          "foot": "hind_L"
+        },
+        {
+          "time": 0.833333,
+          "phase": 0.757576,
+          "type": "footdown",
+          "foot": "hind_R"
+        }
+      ],
+      "grounded": true,
+      "base": "pounce",
+      "authored": true,
+      "drop": 0.046947332333790504,
+      "clamped": 0,
+      "maxReach": null,
+      "travel": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "gait": {
+        "walkSpeed": 0.518513439805387,
+        "runSpeed": 1.4730495449016674,
+        "duty": 0.75,
+        "legs": 4,
+        "humanoid": false
+      },
+      "secondary": [],
+      "dispatch": {
+        "schedule": null,
+        "controls": {},
+        "engine": "animator",
+        "reason": "authored tracks",
+        "name": "pounce",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "pounce",
+        "duration": 1.1,
+        "defaults": [],
+        "source": "/motion/clips/pounce",
+        "selectedFields": [
+          "tracks",
+          "length",
+          "loop"
+        ],
+        "unused": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "headbutt",
+      "duration": 1.2,
+      "frames": 37,
+      "loop": false,
+      "speed": 0,
+      "type": "action",
+      "engine": "animator",
+      "events": [],
+      "grounded": true,
+      "base": "headbutt",
+      "authored": true,
+      "drop": 0.046947332333790504,
+      "clamped": 0,
+      "maxReach": null,
+      "travel": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "gait": {
+        "walkSpeed": 0.518513439805387,
+        "runSpeed": 1.4730495449016674,
+        "duty": 0.75,
+        "legs": 4,
+        "humanoid": false
+      },
+      "secondary": [],
+      "dispatch": {
+        "schedule": null,
+        "controls": {},
+        "engine": "animator",
+        "reason": "authored tracks",
+        "name": "headbutt",
+        "fps": 30,
+        "fpsDefaulted": false,
+        "base": "headbutt",
+        "duration": 1.2,
+        "defaults": [],
+        "source": "/motion/clips/headbutt",
+        "selectedFields": [
+          "tracks",
+          "length",
+          "loop"
+        ],
+        "unused": [],
+        "diagnostics": []
+      }
+    }
+  ],
+  "proportions": {
+    "bodyLength": 1.0616,
+    "ratios": {
+      "withers_height": {
+        "ratio": 0.7701,
+        "span": 0.8175,
+        "measure": "ground to top of trunk"
+      },
+      "body_depth": {
+        "ratio": 0.4287,
+        "span": 0.4551,
+        "measure": "top to bottom of trunk"
+      },
+      "head_length": {
+        "ratio": 0.34,
+        "span": 0.361,
+        "measure": "back of skull to nose tip"
+      },
+      "neck_length": {
+        "ratio": 0.177,
+        "span": 0.1879,
+        "measure": "neck base to skull joint"
+      },
+      "foreleg_height": {
+        "ratio": 0.3978,
+        "span": 0.4223,
+        "measure": "ground to shoulder/hip joint"
+      },
+      "foreleg_length": {
+        "ratio": 0.432,
+        "span": 0.4586,
+        "measure": "sum of leg segments"
+      },
+      "hindleg_height": {
+        "ratio": 0.4282,
+        "span": 0.4545,
+        "measure": "ground to shoulder/hip joint"
+      },
+      "hindleg_length": {
+        "ratio": 0.5189,
+        "span": 0.5509,
+        "measure": "sum of leg segments"
+      },
+      "tail_length": {
+        "ratio": 0.6609,
+        "span": 0.7016,
+        "measure": "sum of tail segments"
+      },
+      "ear_length": {
+        "ratio": 0.4026,
+        "span": 0.4274,
+        "measure": "longest extent of one ear"
+      }
+    },
+    "note": "Each ratio is span / body length. Measure the same spans on the reference (same endpoints, same view) and compare by eye; no thresholds."
+  },
+  "proportionsVsReference": {},
+  "restPose": [
+    {
+      "bone": "spine1",
+      "with": "hind_upper_L",
+      "vertices": 36,
+      "reach": 0.196,
+      "reachOfHeight": 0.1572,
+      "at": [
+        0.089,
+        0.3817,
+        -0.3468
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine1 fused with hind_upper_L near [0.089,0.3817,-0.3468]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "pelvis",
+      "with": "hind_upper_R",
+      "vertices": 143,
+      "reach": 0.195,
+      "reachOfHeight": 0.1564,
+      "at": [
+        -0.0626,
+        0.3729,
+        -0.3605
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: pelvis fused with hind_upper_R near [-0.0626,0.3729,-0.3605]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "spine1",
+      "with": "hind_upper_R",
+      "vertices": 37,
+      "reach": 0.1942,
+      "reachOfHeight": 0.1558,
+      "at": [
+        -0.079,
+        0.3802,
+        -0.3499
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine1 fused with hind_upper_R near [-0.079,0.3802,-0.3499]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "pelvis",
+      "with": "hind_upper_L",
+      "vertices": 147,
+      "reach": 0.1922,
+      "reachOfHeight": 0.1542,
+      "at": [
+        0.0488,
+        0.3787,
+        -0.352
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: pelvis fused with hind_upper_L near [0.0488,0.3787,-0.352]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "spine2",
+      "with": "fore_upper_L",
+      "vertices": 90,
+      "reach": 0.1708,
+      "reachOfHeight": 0.137,
+      "at": [
+        0.1129,
+        0.3894,
+        0.0011
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine2 fused with fore_upper_L near [0.1129,0.3894,0.0011]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "spine2",
+      "with": "fore_upper_R",
+      "vertices": 89,
+      "reach": 0.1703,
+      "reachOfHeight": 0.1366,
+      "at": [
+        -0.1114,
+        0.3894,
+        0.0017
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: spine2 fused with fore_upper_R near [-0.1114,0.3894,0.0017]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "chest",
+      "with": "fore_upper_R",
+      "vertices": 40,
+      "reach": 0.1539,
+      "reachOfHeight": 0.1234,
+      "at": [
+        -0.1301,
+        0.4258,
+        0.1878
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: chest fused with fore_upper_R near [-0.1301,0.4258,0.1878]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "chest",
+      "with": "fore_upper_L",
+      "vertices": 39,
+      "reach": 0.1537,
+      "reachOfHeight": 0.1233,
+      "at": [
+        0.1259,
+        0.425,
+        0.1887
+      ],
+      "severity": "warning",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: chest fused with fore_upper_L near [0.1259,0.425,0.1887]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "head",
+      "with": "eye_R",
+      "vertices": 59,
+      "reach": 0.1107,
+      "reachOfHeight": 0.0888,
+      "at": [
+        0.0007,
+        0.9672,
+        0.5313
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: head fused with eye_R near [0.0007,0.9672,0.5313]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "head",
+      "with": "eye_L",
+      "vertices": 59,
+      "reach": 0.1102,
+      "reachOfHeight": 0.0884,
+      "at": [
+        0.0007,
+        0.9672,
+        0.5313
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: head fused with eye_L near [0.0007,0.9672,0.5313]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "eye_L",
+      "with": "eye_R",
+      "vertices": 18,
+      "reach": 0.1049,
+      "reachOfHeight": 0.0841,
+      "at": [
+        0.0009,
+        0.9491,
+        0.5388
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: eye_L fused with eye_R near [0.0009,0.9491,0.5388]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "pelvis",
+      "with": "tail_0",
+      "vertices": 85,
+      "reach": 0.0979,
+      "reachOfHeight": 0.0786,
+      "at": [
+        0.0008,
+        0.6507,
+        -0.6893
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: pelvis fused with tail_0 near [0.0008,0.6507,-0.6893]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    },
+    {
+      "bone": "head",
+      "with": "whisker_pads",
+      "vertices": 44,
+      "reach": 0.072,
+      "reachOfHeight": 0.0578,
+      "at": [
+        0.0575,
+        0.7807,
+        0.5116
+      ],
+      "severity": "info",
+      "source": "restFusion",
+      "class": "structural",
+      "blocking": false,
+      "look": "rest pose: head fused with whisker_pads near [0.0575,0.7807,0.5116]",
+      "cause": "skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)"
+    }
+  ],
+  "rom": [
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "hind_upper_R",
+      "parent": "pelvis",
+      "volume": -0.063,
+      "folded": 0.164,
+      "cause": null,
+      "look": "rom: hind_upper_R folds 16% of its blended surface at bend- (globberator rom RECIPE --joints hind_upper_R)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "hind_upper_L",
+      "parent": "pelvis",
+      "volume": -0.063,
+      "folded": 0.162,
+      "cause": null,
+      "look": "rom: hind_upper_L folds 16% of its blended surface at bend- (globberator rom RECIPE --joints hind_upper_L)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "fore_upper_L",
+      "parent": "chest",
+      "volume": -0.061,
+      "folded": 0.16,
+      "cause": null,
+      "look": "rom: fore_upper_L folds 16% of its blended surface at bend+ (globberator rom RECIPE --joints fore_upper_L)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "fore_upper_R",
+      "parent": "chest",
+      "volume": -0.06,
+      "folded": 0.161,
+      "cause": null,
+      "look": "rom: fore_upper_R folds 16% of its blended surface at bend+ (globberator rom RECIPE --joints fore_upper_R)"
+    },
+    {
+      "severity": "warning",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "bone": "tail_0",
+      "parent": "pelvis",
+      "volume": -0.035,
+      "folded": 0.106,
+      "cause": null,
+      "look": "rom: tail_0 folds 11% of its blended surface at bend+ (globberator rom RECIPE --joints tail_0)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_lower_R",
+      "parent": "hind_upper_R",
+      "into": "hind_paw_L",
+      "pose": "side+",
+      "depthOfHeight": 0.0124,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_lower_R at side+ passes into hind_paw_L, 1.2% of the height deep (globberator rom RECIPE --joints hind_lower_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_lower_L",
+      "parent": "hind_upper_L",
+      "into": "hind_paw_R",
+      "pose": "side-",
+      "depthOfHeight": 0.012,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_lower_L at side- passes into hind_paw_R, 1.2% of the height deep (globberator rom RECIPE --joints hind_lower_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_upper_R",
+      "parent": "pelvis",
+      "into": "spine2",
+      "pose": "bend+",
+      "depthOfHeight": 0.1068,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_upper_R at bend+ passes into spine2, 10.7% of the height deep (globberator rom RECIPE --joints hind_upper_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "hind_upper_L",
+      "parent": "pelvis",
+      "into": "spine2",
+      "pose": "bend+",
+      "depthOfHeight": 0.1064,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: hind_upper_L at bend+ passes into spine2, 10.6% of the height deep (globberator rom RECIPE --joints hind_upper_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "fore_upper_L",
+      "parent": "chest",
+      "into": "spine2",
+      "pose": "bend-",
+      "depthOfHeight": 0.0529,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: fore_upper_L at bend- passes into spine2, 5.3% of the height deep (globberator rom RECIPE --joints fore_upper_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "fore_upper_R",
+      "parent": "chest",
+      "into": "spine2",
+      "pose": "bend-",
+      "depthOfHeight": 0.0491,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: fore_upper_R at bend- passes into spine2, 4.9% of the height deep (globberator rom RECIPE --joints fore_upper_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "tail_0",
+      "parent": "pelvis",
+      "into": "pelvis",
+      "pose": "bend-",
+      "depthOfHeight": 0.014,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: tail_0 at bend- passes into pelvis, 1.4% of the height deep (globberator rom RECIPE --joints tail_0)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "ear_R",
+      "parent": "head",
+      "into": "horn_R",
+      "pose": "side+",
+      "depthOfHeight": 0.0136,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: ear_R at side+ passes into horn_R, 1.4% of the height deep (globberator rom RECIPE --joints ear_R)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "ear_L",
+      "parent": "head",
+      "into": "horn_L",
+      "pose": "side-",
+      "depthOfHeight": 0.0126,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: ear_L at side- passes into horn_L, 1.3% of the height deep (globberator rom RECIPE --joints ear_L)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "spine1",
+      "parent": "pelvis",
+      "into": "spine1",
+      "pose": "bend-",
+      "depthOfHeight": 0.0062,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: spine1 at bend- passes into spine1, 0.6% of the height deep (globberator rom RECIPE --joints spine1)"
+    },
+    {
+      "severity": "info",
+      "class": "physical",
+      "blocking": false,
+      "source": "rom",
+      "kind": "collision",
+      "bone": "chest",
+      "parent": "spine2",
+      "into": "spine2",
+      "pose": "twist+",
+      "depthOfHeight": 0.0579,
+      "cause": "a test pose reaches a separate part. Check whether any clip reaches this pose before changing the shape or motion",
+      "look": "rom: chest at twist+ passes into spine2, 5.8% of the height deep (globberator rom RECIPE --joints chest)"
+    }
+  ],
+  "romStrips": [
+    "work/catgoat/run/candidates/001/renders/rom/rom_chest.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_ear_L.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_ear_R.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_fore_upper_L.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_fore_upper_R.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_hind_lower_L.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_hind_lower_R.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_hind_upper_L.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_hind_upper_R.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_spine1.png",
+    "work/catgoat/run/candidates/001/renders/rom/rom_tail_0.png"
+  ]
+}

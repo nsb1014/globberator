@@ -147,7 +147,10 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         diag["deformation"] = crate::diag::deformation(&res.asset, &res.clips, 6);
         let mpu = res.report["metersPerUnit"].as_f64().unwrap_or(1.0);
         let voxel = res.asset.report["voxel"].as_f64().unwrap_or(0.0) * mpu;
-        let rules = crate::deformations::Rules::read(recipe, &res.asset, &res.clips, opts.clips.is_some(), mpu, 1.)?;
+        // Static builds deliberately omit all clips, just like a clip subset
+        // omits some. Still validate declaration structure and bone names.
+        let subset = !opts.anim || opts.clips.is_some();
+        let rules = crate::deformations::Rules::read(recipe, &res.asset, &res.clips, subset, mpu, 1.)?;
         diag["clipping"] = crate::diag::clipping_with_rules(&res.asset, &res.clips, 15.0, 6, voxel, &rules);
         // Flags: quality findings to review, warnings first.
         if let Some(v) = report.get("anatomy") { diag["anatomy"] = v.clone(); }

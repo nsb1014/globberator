@@ -25,13 +25,19 @@ pub fn plan(r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Val
     } else {
         available.clone()
     };
+    // An aquatic core floats for both its active stroke and its idle pose.
+    // Other core families retain the normal ground check.
+    let grounded = !matches!(
+        j::s(r.get("body"), "part"),
+        Some("bell_radial" | "ray_continuous_pectoral_disc")
+    );
     let fps = j::f(m, "fps", 30.);
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
     names.iter().map(|name|{
  ensure!(available.contains(name),"unsupported core action {name}");
  let unused:Vec<_>=m["clips"][name].as_object().into_iter().flat_map(|o|o.keys()).map(|k|format!("/motion/clips/{name}/{k}")).collect();
  ensure!(!strict||unused.is_empty(),"motion.unused {unused:?}");
- Ok(json!({"engine":"core","name":name,"fps":fps,"unused":unused,"duration":if name=="idle"{3.}else{1.6}}))
+ Ok(json!({"engine":"core","name":name,"grounded":grounded,"fps":fps,"unused":unused,"duration":if name=="idle"{3.}else{1.6}}))
  }).collect()
 }
 pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
@@ -74,12 +80,13 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
                     rotate(&s.owner, cross(s.normal, [0., 1., 0.]), angle, phase);
                 }
             }
+            let grounded = dispatch["grounded"].as_bool().unwrap();
             Ok(Clip {
                 name,
                 duration,
                 times,
                 tracks,
-                report: json!({"engine":"core","dispatch":dispatch,"loop":true}),
+                report: json!({"engine":"core","dispatch":dispatch,"loop":true,"grounded":grounded}),
             })
         })
         .collect()

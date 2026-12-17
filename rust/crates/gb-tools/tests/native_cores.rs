@@ -71,6 +71,23 @@ fn cores_export_their_own_supports() {
                 s.owner
             );
         }
+        let floating = matches!(action, "swim" | "pulse");
+        let checked = gb_tools::gates::check(&b.glb, &r, &json!({"errors":0}), None).unwrap();
+        let rows = checked["gates"][2]["detail"]["wholeMeshGround"]["clips"]
+            .as_array().expect("whole-mesh ground rows");
+        for name in glb.animation_names() {
+            let matching: Vec<_> = rows.iter().filter(|row| row["clip"] == name).collect();
+            let meta = &glb.glb.json["scenes"][0]["extras"]["globberator"]["clips"][&name];
+            if floating {
+                assert_eq!(matching.len(), 1, "{id} {name}: {rows:?}");
+                assert_eq!(matching[0]["grounded"], false, "{id} {name}");
+                assert_eq!(meta["grounded"], false, "{id} {name}");
+            } else {
+                assert_eq!(matching.len(), glb.mesh_nodes().len(), "{id} {name}: {rows:?}");
+                assert!(matching.iter().all(|row| row["grounded"] == true), "{id} {name}");
+                assert_ne!(meta["grounded"], false, "{id} {name}");
+            }
+        }
         let duration = glb.animation_duration(action).unwrap();
         for t in [0., 0.25, 0.5, 0.75, 1.] {
             let (a, b) = glb

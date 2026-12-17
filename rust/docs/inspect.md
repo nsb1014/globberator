@@ -82,8 +82,10 @@ remain alongside `declaration` (rule index, kind, measured value, limit and
 pass). See `declaredDeformations` in inspect JSON and
 `diagnostics.declaredDeformations` in check JSON. They retain matched
 peaks separately from other findings, even when the sheet's `--top`
-budget or ordinary event cap would exclude them. Only selected clips
-are measured; use a full check before delivery.
+budget or ordinary event cap would exclude them. The sheet spends its
+rows on blocking findings first, ranked by how many times they exceed
+their declared limit; over-zero measurements against a zero limit go
+first. Only selected clips are measured; use a full check before delivery.
 
 ## Whole-mesh ground clearance
 

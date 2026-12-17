@@ -7,8 +7,8 @@ use gb_render::{camera_for, contact_sheet, from_asset, render, Camera, Image, Op
 use serde_json::{json, Value};
 use std::path::Path;
 
-// Preserve the highest-ranked clip event and reserve at most half the
-// review rows for deformation if clipping could fill the sheet by itself.
+// Give blocking declarations first claim on the total row budget. Divide
+// the remaining rows as before, preserving both kinds of advisory feedback.
 fn review_rows(
     mut clipping: Vec<Value>,
     mut patches: Vec<strain::Finding>,
@@ -29,24 +29,39 @@ fn review_rows(
         };
         rank(b).partial_cmp(&rank(a)).unwrap()
     });
-    let quota = (top / 2)
-        .max(top.saturating_sub(clipping.len()))
-        .min(patches.len());
-    let mut rows: Vec<_> = clipping
+    let (mut blockers, clipping): (Vec<_>, Vec<_>) = clipping
         .into_iter()
-        .take(top - quota)
-        .map(|flag| strain::Finding {
-            flag,
-            faces: vec![],
-        })
-        .collect();
+        .map(|flag| strain::Finding { flag, faces: vec![] })
+        .partition(|r| r.flag["blocking"] == true);
+    let (blocking_patches, patches): (Vec<_>, Vec<_>) =
+        patches.into_iter().partition(|r| r.flag["blocking"] == true);
+    blockers.extend(blocking_patches);
+
+    // The measurements have different units. Rank by the factor over the
+    // declared limit instead; a positive measurement against zero ranks first.
+    // Stable ties keep the same within-category order as the advisory rows.
+    let overrun = |f: &strain::Finding| -> f64 {
+        let d = &f.flag["declaration"];
+        match (d["measured"].as_f64(), d["limit"].as_f64()) {
+            (Some(measured), Some(limit)) if limit > 0. => measured / limit,
+            _ => f64::INFINITY,
+        }
+    };
+    blockers.sort_by(|a, b| overrun(b).total_cmp(&overrun(a)));
+    blockers.truncate(top);
+    let remaining = top - blockers.len();
+    let quota = (remaining / 2)
+        .max(remaining.saturating_sub(clipping.len()))
+        .min(patches.len());
+    let mut rows: Vec<_> = clipping.into_iter().take(remaining - quota).collect();
     rows.extend(patches.into_iter().take(quota));
     rows.sort_by_key(|e| match e.flag["severity"].as_str() {
         Some("error") => 0,
         Some("warning") => 1,
         _ => 2,
     });
-    rows
+    blockers.extend(rows);
+    blockers
 }
 
 /// A ray can leave a local fold through a distant part of the same skin.
@@ -338,6 +353,55 @@ mod tests {
             assert_eq!(rows.len(), top);
             assert_eq!(rows.iter().filter(|r| !r.faces.is_empty()).count(), top / 2);
         }
+    }
+
+    fn fold(name: &str, depth: f64, blocking: bool) -> Value {
+        let mut row = json!({"kind":"fold","id":name,"depthOfHeight":depth,"severity":"warning"});
+        if blocking {
+            row["severity"] = json!("error");
+            row["blocking"] = json!(true);
+            row["declaration"] = json!({"limit":0.001,"measured":0.002,"pass":false});
+        }
+        row
+    }
+
+    fn patch(name: &str, area: f64, blocking: bool) -> strain::Finding {
+        let mut flag = json!({"kind":"stretch","id":name,"restAreaShare":area,"severity":"warning"});
+        if blocking {
+            flag["severity"] = json!("error");
+            flag["blocking"] = json!(true);
+            flag["declaration"] = json!({"limit":2.0,"measured":6.0,"pass":false});
+        }
+        strain::Finding { flag, faces: vec![1] }
+    }
+
+    #[test]
+    fn blocking_deformations_win_before_category_quotas() {
+        let make = || (
+            vec![fold("ordinary collision", 0.5, false), fold("shallow fold", 0.0001, true)],
+            vec![patch("ordinary strain", 0.5, false), patch("small strain", 0.001, true)],
+        );
+        let (folds, patches) = make();
+        let rows = review_rows(folds, patches, 1);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].flag["id"], "small strain");
+        assert_eq!(rows[0].faces, vec![1]);
+
+        let (folds, patches) = make();
+        let rows = review_rows(folds, patches, 3);
+        let ids: Vec<_> = rows.iter().map(|r| r.flag["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["small strain", "shallow fold", "ordinary collision"]);
+    }
+
+    #[test]
+    fn blockers_can_consume_more_than_their_old_category_quota() {
+        let rows = review_rows(
+            vec![fold("warning", 0.5, false)],
+            vec![patch("first", 0.01, true), patch("second", 0.001, true)],
+            2,
+        );
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.flag["blocking"] == true));
     }
 
     #[test]

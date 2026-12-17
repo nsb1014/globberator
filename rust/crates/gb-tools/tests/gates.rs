@@ -12,6 +12,25 @@ fn showcase(name: &str) -> Recipe {
 }
 
 #[test]
+fn static_gate_check_does_not_require_deformation_clips() {
+    use serde_json::json;
+    let mut recipe = showcase("beagle");
+    recipe.0["expectations"]["clips"] = json!([]);
+    recipe.0["expectations"]["deformations"] = json!([{
+        "clip":"walk", "bone":"fore_lower_L", "kind":"compression",
+        "region":{"center":[0,0,0],"radius":0.1}, "limit":0.3
+    }]);
+    let opts = gb_tools::BuildOptions { anim: false, texture: 128, ao_rays: 4, ..Default::default() };
+    let out = std::env::temp_dir().join(format!("gb-static-deformations-{}", std::process::id()));
+    let result = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static"), true, false).unwrap();
+    let report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["gates"]["pass"], true, "{}", report["gates"]);
+    assert_eq!(report["diagnostics"]["declaredDeformations"]["events"], json!([]));
+    let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
 fn showcases_pass_hard_gates() {
     let scratch = std::env::temp_dir().join(format!("gb-gates-{}", std::process::id()));
     for (name, texture) in [("beagle", 256), ("moth", 1024), ("ray", 1024)] {

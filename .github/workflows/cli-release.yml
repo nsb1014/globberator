@@ -20,7 +20,7 @@ jobs:
         shell: bash
         working-directory: rust
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build and package
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then export PATH="/c/mingw64/bin:$PATH"; fi
@@ -31,7 +31,7 @@ jobs:
         run: |
           mkdir ../test
           if [[ "$RUNNER_OS" == Windows ]]; then
-            unzip -q target/dist/*.zip -d ../test
+            python -m zipfile -e target/dist/*.zip ../test
           else
             tar xf target/dist/*.tar.gz -C ../test
           fi
@@ -47,7 +47,7 @@ jobs:
           grep -q '"tools"' tools.json
           "$app" build scout.json --out game
           test -s game/scout.glb
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.os }}
           path: rust/target/dist/*
@@ -58,7 +58,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           merge-multiple: true
       - name: Publish verified archives

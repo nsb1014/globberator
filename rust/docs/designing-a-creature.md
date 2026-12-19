@@ -12,6 +12,25 @@ Changing the feet alone would leave the shoulder height and stride unresolved.
 Use a fitting template when it saves work. Choose `blank` when you would
 have to undo most of the anatomy.
 
+## The blank template
+
+`new` writes `blank` when no `--template` is given. Pass the flag anyway,
+because earlier engines default to `quadruped`. The blank has two
+spine stations, `r0` at the rear and `r1` at the front, carrying the
+bones `pelvis` and `chest`. These names are ordinary identifiers that you
+can rename or replace. It has no limbs, parts or face.
+
+The blank also sets `"motion": {"include": []}`, so it builds with no
+animation clips. Add motion explicitly. Set `motion.include` to the clips
+you want, or set `motion` as the example below does. Recipes without
+`motion.include`, including those made from earlier blanks, keep the
+engine's stock clip selection.
+
+To replace the trunk with a native core, preview `swapCore` with
+`rig resolve --ops OPS.json --revision SHA`, as
+[topology edits](topology-edits.md) describes. The swap removes the
+stations and the `pelvis` and `chest` bones.
+
 ## Worked example — a reed swimmer
 
 The brief asks for a limbless swimmer with a broad, flat prow that slips

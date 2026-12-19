@@ -16,10 +16,12 @@ serves as a design reference only when the user selects it.
 
 For a [new design](rust/docs/designing-a-creature.md), use the brief to
 choose the silhouette, stance and movement. Reuse parts, generators, rig
-structures and motion techniques wherever they fit. The default
-`quadruped` includes digitigrade paws, a snout and a tail. Choose it when
-those proportions and joints help, or use `blank` for a minimal spine and
-body. A request for four legs alone leaves the anatomy open.
+structures and motion techniques wherever they fit. The default `blank`
+is a minimal trunk with no limbs, parts or clips. `quadruped` includes
+digitigrade paws, a snout, a tail and stock clips. Choose it when those
+proportions and joints help. Always pass `--template` so older engines
+make the same choice. A request for four legs alone leaves the anatomy
+open.
 
 The Beagle, moth and ray in [rust/examples](rust/examples) are finished
 showcases. Study how they solve specific problems such as shoulder binding.

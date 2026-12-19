@@ -5,6 +5,7 @@
 //! `{bind: [stationA, stationB, t], theta, depth}`: the point at t between two
 //! stations pushed out toward angle theta (0 = left side, 90 = top, -90 =
 //! belly) by `depth` of the local radius.
+use crate::diagnostic::Diagnostic;
 use crate::json;
 use crate::math::*;
 use anyhow::{anyhow, bail, Result};
@@ -12,6 +13,46 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 pub const FORMAT: &str = "globberator3js.recipe";
+
+/// Newest recipe `version` this engine reads. Version 2, which honours
+/// station `x` and `roll` and rejects unknown fields, arrives in phase 2 of
+/// docs/construction-roadmap.md.
+pub const SUPPORTED_VERSION: u64 = 1;
+
+/// Top-level recipe keys some engine stage reads.
+pub const TOP_LEVEL_KEYS: [&str; 16] = ["format", "version", "name", "notes", "clay", "scale", "spine",
+    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets"];
+
+/// Spine station keys the frame evaluator reads.
+pub const STATION_KEYS: [&str; 5] = ["id", "y", "z", "w", "h"];
+
+/// Input the engine accepts but does not use, as warnings with JSON Pointer
+/// paths. Reporting never changes how the recipe builds.
+pub fn ignored_fields(v: &Value) -> Vec<Diagnostic> {
+    let mut out = vec![];
+    let name = json::s(v, "name").unwrap_or("recipe").to_string();
+    for key in v.as_object().into_iter().flat_map(|o| o.keys()) {
+        if !TOP_LEVEL_KEYS.contains(&key.as_str()) {
+            out.push(Diagnostic::warning("recipe.ignoredField", name.clone(), format!("/{}", crate::diagnostic::pointer(key)),
+                format!("top-level field {key:?} is not read by this engine"),
+                format!("Remove it, or check the spelling against: {}", TOP_LEVEL_KEYS.join(", "))));
+        }
+    }
+    for (i, s) in json::arr(v, "spine").iter().enumerate() {
+        let id = json::s(s, "id").unwrap_or("").to_string();
+        for key in s.as_object().into_iter().flat_map(|o| o.keys()) {
+            if STATION_KEYS.contains(&key.as_str()) { continue; }
+            let fix = match key.as_str() {
+                "x" | "roll" => format!("Station {key} is ignored in a version {SUPPORTED_VERSION} recipe and is not applied; \
+                    the version 2 recipe format will honour it. Move the trunk with y and z, or remove the field"),
+                _ => format!("Remove it; stations read only {}", STATION_KEYS.join(", ")),
+            };
+            out.push(Diagnostic::warning("recipe.ignoredField", id.clone(), format!("/spine/{i}/{}", crate::diagnostic::pointer(key)),
+                format!("station {id} field {key:?} is ignored"), fix));
+        }
+    }
+    out
+}
 
 /// A recipe is kept as JSON so tools can edit any field; typed views are
 /// built on demand.
@@ -35,12 +76,32 @@ impl Recipe {
 
     pub fn validate(&self) -> Result<()> {
         if json::s(&self.0, "format") != Some(FORMAT) { bail!("expected a {FORMAT} recipe"); }
+        if let Some(v) = self.0.get("version") {
+            if !v.as_u64().is_some_and(|n| (1..=SUPPORTED_VERSION).contains(&n)) {
+                return Err(Diagnostic::error("recipe.unsupportedVersion", self.name(), "/version",
+                    format!("recipe version {v} is not supported; this engine reads version {SUPPORTED_VERSION}"),
+                    format!("Use an engine that supports version {v}, or write \"version\": {SUPPORTED_VERSION} \
+                        and remove fields that need a newer version")).into());
+            }
+        }
         let spine = json::arr(&self.0, "spine");
         if spine.len() < 2 && !(self.get("spine").is_null() && self.get("body")["part"].is_string()) { bail!("recipe needs at least two spine stations"); }
         let mut ids = HashSet::new();
-        for s in spine {
+        for (i, s) in spine.iter().enumerate() {
             let id = json::s(s, "id").unwrap_or("");
             if !ids.insert(id.to_string()) { bail!("duplicate spine station {id}"); }
+            // Present values must be usable. Absent ones keep their legacy default.
+            for key in ["y", "z", "w", "h"] {
+                let Some(v) = s.get(key) else { continue };
+                let radius = matches!(key, "w" | "h");
+                let ok = v.as_f64().is_some_and(|x| x.is_finite() && (!radius || x > 0.0));
+                if !ok {
+                    let need = if radius { "a finite number greater than 0" } else { "a finite number" };
+                    return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/{key}"),
+                        format!("station {id} {key} is {v}, expected {need}"),
+                        format!("Set /spine/{i}/{key} to {need}, for example {}", if radius { "0.15" } else { "0.5" })).into());
+                }
+            }
         }
         let mut uids = HashSet::new();
         for item in self.limbs().iter().chain(self.parts()) {

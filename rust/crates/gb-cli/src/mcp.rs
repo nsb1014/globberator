@@ -30,10 +30,10 @@ pub fn tools() -> Vec<Value> {
         tool("inspect", "Render selected clipping frames with affected regions highlighted.", json!({"recipe":s("recipe path"),"out":s("directory"),"clips":s("clip names separated by commas"),"top":n("maximum events"),"glb":s("inspect exported support and motion"),"video":b("render normal speed playback")}), &["recipe","out"]),
         tool("study", "Preview skeleton motion, trajectories and projected angles against optional observations.", json!({"recipe":s("recipe path"),"spec":s("study JSON path"),"out":s("directory"),"draft":b("use layout without meshing, with approximate grounding and pivots")}), &["recipe","spec","out"]),
         tool("optimize", "Search bounded recipe variables against quality objectives. Review candidate.json and optimization.json.", json!({"recipe":s("recipe path"),"spec":s("optimization specification file"),"out":s("directory")}), &["recipe","spec","out"]),
-        tool("new", "Start a new recipe. Choose anatomy from the brief and check the silhouette before detailing. Use finished showcases for technique or requested variants.", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("quadruped (default, digitigrade paws, snout and tail) | blank (minimal spine and body)")}), &["out"]),
+        tool("new", "Start a new recipe. Choose anatomy from the brief and check the silhouette before detailing. Use finished showcases for technique or requested variants.", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("blank (default: two-station trunk, bones pelvis and chest, no limbs, parts or clips) | quadruped (digitigrade paws, snout, tail and stock clips)")}), &["out"]),
         tool("catalog", "Run the locked geometry and socket audit.", json!({"action":s("audit"),"seed":n("combined control seed")}), &["action"]),
         tool("search", "Rank library parts for a term.", json!({"term": s("shape, function or host"), "role":s("motion role"), "socket":s("declared socket class"), "evidence":s("saved catalog audit JSON"), "controls":s("exact sampled control assignment as JSON text, requires evidence"), "verified":s("require verified geometry, attachment, binding, articulation, behavior or export"), "category": s("filter"), "host": s("filter"), "limit": n("max results")}), &["term"]),
-        tool("describe", "Describe a recipe (uids, mounts, bones), a library part or generator (including native limbs and cores), the implemented generators, the weight-painting format (skin), or (motion) the animator's view of a recipe: clips it can play, gait numbers, limb roles and stances, dynamics chains.", json!({"recipe": s("recipe path"), "part": s("part id"), "evidence":s("saved catalog audit JSON"), "generators": b("list generators"), "skin": b("the skin.paint weight-painting format"), "motion": s("recipe path for the motion view")}), &[]),
+        tool("describe", "Describe a recipe (uids, mounts, bones), a library part or generator (including native limbs and cores), the implemented generators, the weight-painting format (skin), or (motion) the animator's view of a recipe: clips it can play, gait numbers, limb roles and stances, dynamics chains.", json!({"recipe": s("recipe path"), "part": s("part id"), "evidence":s("saved catalog audit JSON"), "generators": b("list generators"), "skin": b("the skin.paint weight-painting format"), "examples": b("smallest runnable chain, primitive and mount examples for a fresh blank"), "motion": s("recipe path for the motion view")}), &[]),
         tool("motion", "Explain clip dispatch and unused inputs before baking.", json!({"action":s("plan"),"recipe":s("recipe path"),"clips":s("comma-separated clip names"),"strict":b("fail on unused clip inputs")}), &["action","recipe"]),
         tool("animations", "Motion library (348 studies, 15 body plans): list the studies that fit a rig with ready/reference_only/incompatible status and pose-sheet paths, or bake selected ready entries into a checked GLB.", json!({"action": s("list | bake"), "recipe": s("recipe path"), "type": s("body plan to inspect (list)"), "entry": arr("entry ids to bake, e.g. pawed_quadruped.walk"), "out": s("output dir (bake)")}), &["action", "recipe"]),
         tool("surface", "Spine mount (u, bind, theta, depth) and nearest clay for a recipe-space point.", json!({"recipe": s("recipe path"), "x": n("x"), "y": n("y"), "z": n("z")}), &["recipe", "x", "y", "z"]),
@@ -221,6 +221,24 @@ mod tests {
         }
         std::fs::remove_file(ops).unwrap();
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn new_defaults_to_the_same_blank_as_the_cli() {
+        let dir = std::env::temp_dir().join(format!("gb-mcp-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, c) = (dir.join("a.json"), dir.join("b.json"), dir.join("c.json"));
+        let default = call("new", &json!({"out": a}));
+        let explicit = call("new", &json!({"out": b, "template": "blank"}));
+        assert_eq!(default["isError"], false);
+        assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        let cli = gb_tools::cmd::dispatch(&["new".into(), "--out".into(), c.display().to_string()]).unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&c).unwrap());
+        let text: Value = serde_json::from_str(default["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!((text["template"].clone(), text["defaulted"].clone()), (json!("blank"), json!(true)));
+        assert_eq!(text["note"], cli["note"]);
+        let text: Value = serde_json::from_str(explicit["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(text.get("defaulted").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn argv_mapping() {

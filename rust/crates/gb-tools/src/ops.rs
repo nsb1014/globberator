@@ -79,6 +79,42 @@ pub fn search_matching(term:&str, category:Option<&str>, host:Option<&str>, limi
     Ok(json!({"term": term, "count": count, "results": hits.into_iter().take(limit).map(|h| h.2).collect::<Vec<_>>()}))
 }
 
+/// The smallest runnable construction examples. Each one is an `apply` ops
+/// list for a fresh blank (`new --template blank`) and builds on its own.
+pub fn describe_examples() -> Value {
+    json!({
+        "use": "Save one example's ops as OPS.json, then: new --template blank --out base.json; apply base.json OPS.json --out next.json; render next.json --views side,top --out views",
+        "examples": [
+            {"id": "limb_chain",
+             "summary": "A mirrored two-segment chain limb mounted on the trunk's side: bones fin_0, fin_1 and fin_end on each side.",
+             "fields": "describe --part chain",
+             "bones": ["fin_0_L", "fin_1_L", "fin_end_L", "fin_0_R", "fin_1_R", "fin_end_R"],
+             "ops": [{"op": "add", "to": "limbs", "item": {
+                 "uid": "fin", "generator": "chain", "role": "fin",
+                 "mount": {"bind": ["r0", "r1", 0.6], "theta": -10, "depth": 0.9},
+                 "segments": [[0.12, -0.03, 0.0], [0.1, -0.02, -0.03]],
+                 "radii": [0.035, 0.025, 0.012]}}]},
+            {"id": "primitive_chain",
+             "summary": "A jointed primitive part on top of the trunk: one cone along a three-joint chain, bones sail, sail_1 and sail_end.",
+             "fields": "describe --part prims",
+             "bones": ["sail", "sail_1", "sail_end"],
+             "ops": [{"op": "add", "to": "parts", "item": {
+                 "uid": "sail", "part": "prims",
+                 "mount": {"bind": ["r0", "r1", 0.5], "theta": 90, "depth": 0.15},
+                 "params": {"chain": [[0, 0, 0], [0, 0.12, 0], [0, 0.22, 0]],
+                            "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}}}]},
+            {"id": "spine_mount",
+             "summary": "A single blob placed with a spine mount: bind picks the point between two stations, theta the angle around the trunk (0 side, 90 top, -90 belly) and depth the fraction of the local radius.",
+             "fields": "describe --part blob",
+             "bones": [],
+             "ops": [{"op": "add", "to": "parts", "item": {
+                 "uid": "hump", "part": "blob",
+                 "mount": {"bind": ["r0", "r1", 0.4], "theta": 90, "depth": 0.8},
+                 "params": {"radii": [0.08, 0.06, 0.12]}}}]}
+        ]
+    })
+}
+
 /// Cards for the built-in generators, which are not in the part library.
 fn generator_card(id: &str) -> Option<Value> {
     let placement = json!({
@@ -268,6 +304,10 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
         "generators": generator_list(),
     }))
 }
+
+/// Template `new` writes when none is named. The blank template selects no
+/// clips (`motion.include: []`), so a new project carries no assumed motion.
+pub const DEFAULT_TEMPLATE: &str = "blank";
 
 pub fn new_recipe(name: &str, template: &str) -> Result<Value> {
     let text = match template {

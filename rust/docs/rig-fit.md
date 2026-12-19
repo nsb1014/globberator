@@ -1,6 +1,6 @@
 # Build a starting rig from measured landmarks
 
-Choose the hierarchy first. Start with `globberator new` or a local recipe
+Choose the hierarchy first. Start with `globberator new --template TEMPLATE` or a local recipe
 with the right joints and parent relationships. Check the joint names in
 a [draft study](research.md). If a joint is missing or an extra hinge
 causes a bend, edit the chain before fitting. Moving points cannot fix

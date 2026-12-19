@@ -26,12 +26,12 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
-  new --out RECIPE.json [--name NAME] [--template quadruped|blank]
-    Choose by anatomy. quadruped (default) includes digitigrade paws, snout and tail.
-    blank starts with a minimal spine and body.
+  new --out RECIPE.json [--name NAME] [--template blank|quadruped]
+    Choose by anatomy. blank (default) is a two-station trunk with bones pelvis and chest,
+    no limbs, parts or clips. quadruped includes digitigrade paws, snout, tail and stock clips.
   catalog audit [--seed N]
   search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
-  describe --part ID | --generators | --skin | --motion RECIPE.json | RECIPE.json
+  describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
   animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
   surface RECIPE.json X Y Z
@@ -205,6 +205,39 @@ fn source(a: &Args, with_clips: bool) -> Result<Source> {
 }
 
 pub fn dispatch(argv: &[String]) -> Result<Value> {
+    let mut result = run_command(argv)?;
+    if let Some(path) = argv.split_first().and_then(|(cmd, rest)| warned_recipe(cmd, &Args::parse(rest))) {
+        attach_warnings(&mut result, &path);
+    }
+    Ok(result)
+}
+
+/// The recipe a command reads (or, for apply, writes) whose ignored input
+/// is reported alongside the result.
+fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
+    let first = a.pos.first().cloned();
+    match cmd {
+        "build" | "check" => first,
+        "render" if a.get("glb").is_none() => first,
+        "describe" if a.get("part").is_none() && !a.flag("generators") && !a.flag("skin") && !a.flag("examples") => first.or_else(|| a.get("motion").map(String::from)),
+        "rig" if a.pos.first().map(String::as_str) == Some("resolve") => a.pos.get(1).cloned(),
+        "apply" => a.get("out").map(String::from),
+        _ => None,
+    }
+}
+
+/// Add `warnings` for fields the engine accepts but does not use. Warnings
+/// never change the result, the files written or the exit status.
+fn attach_warnings(result: &mut Value, path: &str) {
+    let Ok(raw) = read_json(path) else { return };
+    let found = gb_core::recipe::ignored_fields(&raw);
+    if found.is_empty() { return; }
+    if let Some(o) = result.as_object_mut() {
+        o.insert("warnings".into(), json!(found));
+    }
+}
+
+fn run_command(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
@@ -433,11 +466,17 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
 
         "new" => {
             let out = a.get("out").ok_or_else(|| anyhow!("new needs --out RECIPE.json"))?;
-            let t = a.get("template").unwrap_or("quadruped");
+            let t = a.get("template").unwrap_or(ops::DEFAULT_TEMPLATE);
             let r = ops::new_recipe(a.get("name").unwrap_or("Creature"), t)?;
             write_recipe(out, &r)?;
             let uids: Vec<Value> = r["limbs"].as_array().unwrap().iter().chain(r["parts"].as_array().unwrap()).map(|x| x["uid"].clone()).collect();
-            Ok(json!({"recipe": out, "template": t, "uids": uids}))
+            let mut res = json!({"recipe": out, "template": t, "uids": uids});
+            if a.get("template").is_none() {
+                res["defaulted"] = json!(true);
+                res["note"] = json!(format!("no --template given: wrote {t}, which has no limbs, parts or clips. \
+                    Earlier versions defaulted to quadruped; pass --template quadruped for that anatomy."));
+            }
+            Ok(res)
         }
         "catalog" => {
             need(a.pos == ["audit"], "catalog audit [--seed N]")?;
@@ -484,6 +523,7 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
         "describe" => {
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
+            if a.flag("examples") { return Ok(ops::describe_examples()); }
             if let Some(p) = a.get("part") {
                 let mut card=ops::describe_part(p)?;
                 if let Some(path)=a.get("evidence"){card["evidence"]=crate::evidence::lookup(&read_json(path)?,p)?;}

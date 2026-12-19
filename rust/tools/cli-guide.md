@@ -20,8 +20,9 @@ count alone gives little guidance about body shape or gait.
 
 Work in a writable project directory. Run `globberator help` for commands.
 Choose a template explicitly when creating a recipe. The default
-`quadruped` has digitigrade paws, a snout and a tail. Use `blank` for
-a minimal spine and body. This example explores feet for a grazing animal.
+`blank` is a minimal trunk with no limbs, parts or clips. `quadruped` has
+digitigrade paws, a snout, a tail and stock clips. This example explores
+feet for a grazing animal.
 
 ```sh
 globberator new --template blank --out base.json

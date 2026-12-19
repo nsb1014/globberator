@@ -166,7 +166,8 @@ Both fins lift together. Each successive section trails its parent. In front
 view the tips should finish the previous stroke as the roots reverse. In top
 view the disc should narrow as the fins rise without sweeping back like oars.
 
-Use the [ray recipe](../examples/ray/recipe.json) as a template. A `swim`
+Study the `finWave` settings in the [ray showcase](../examples/ray/recipe.json)
+and fit the stroke to your own fin chain. A `swim`
 base on a paddling rig can opt into `finWave`. Its `limb` names a paired fin.
 Supply one angle per segment from root to tip, excluding the terminal bone.
 `bend` sets lift, `harmonic` shapes the stroke at twice the frequency and

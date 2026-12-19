@@ -2,7 +2,9 @@
 
 Run from the repository root. Rust resolves the recipe, builds the skinned
 mesh and exports the game GLB. The CLI and MCP use the same dispatcher.
-Start with a small change and keep the original recipe for comparison.
+This exercise edits a pawed rig to demonstrate socket fitting. Keep the
+original recipe for comparison. For a new animal, [choose the body and
+joint layout](designing-a-creature.md) before fitting tips.
 
 ## Find a host and try a paired change
 

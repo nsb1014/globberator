@@ -10,9 +10,13 @@ From this directory, run
 ```sh
 cargo build --locked --release
 ./target/release/globberator help
-./target/release/globberator build examples/beagle/recipe.json --out out/game
+./target/release/globberator search hoof
 cargo test --locked --release --workspace
 ```
+
+For a new asset, follow [Design a creature from a brief](docs/designing-a-creature.md).
+To reproduce a finished showcase and check your installation, run
+`./target/release/globberator build examples/beagle/recipe.json --out out/game`.
 
 Cargo downloads crates on first build. The [catalog](library/README.md),
 examples and engine tests live here. Install the optional Khronos validator

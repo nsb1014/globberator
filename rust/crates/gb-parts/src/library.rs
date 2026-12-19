@@ -16,6 +16,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub fn root() -> PathBuf {
     std::env::var_os("GLOBBERATOR_LIBRARY").map(PathBuf::from)
+        .or_else(|| std::env::var_os("GLOBBERATOR_HOME").map(|p| PathBuf::from(p).join("library")))
+        .or_else(|| {
+            let dir = std::env::current_exe().ok()?.parent()?.join("library");
+            dir.is_dir().then_some(dir)
+        })
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library"))
 }
 

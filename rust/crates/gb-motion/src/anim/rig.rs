@@ -204,7 +204,7 @@ fn limit_pair(v: &Value) -> Option<(f64, f64)> {
 
 /// Motion data from a library part spec (library/parts/ID.json), if present.
 fn library_motion(id: &str) -> Value {
-    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library/parts").join(format!("{id}.json"));
+    let p = gb_parts::library::root().join("parts").join(format!("{id}.json"));
     std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).map(|v| v["motion"].clone()).unwrap_or(Value::Null)
 }
 

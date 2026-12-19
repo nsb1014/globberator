@@ -63,3 +63,24 @@ remains Node-independent for this check. To run that test explicitly:
 ```sh
 cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates showcases_pass_hard_gates -- --nocapture
 ```
+
+## Portable CLI releases
+
+From this directory, build each target with Rust, Python 3 and the MinGW-w64
+x64 linker installed on Linux. Use a clean checkout so the examples contain
+only tracked files.
+
+```sh
+rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
+for target in x86_64-unknown-linux-musl x86_64-pc-windows-gnu; do
+    CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --locked --release --target "$target" &&
+        python3 tools/package_cli.py "$target" || exit 1
+done
+(cd target/dist && sha256sum *.tar.gz *.zip > checksums.txt)
+```
+
+Extract each archive on its target OS. From outside the checkout, follow the
+bundled AGENTS.md with a fresh working directory and both GLOBBERATOR_HOME
+and GLOBBERATOR_LIBRARY unset. Verify that search finds foot_hoof, animations
+list includes pawed_quadruped, and build writes a playable GLB. Check the
+stdio MCP server with a tools/list request before publishing.

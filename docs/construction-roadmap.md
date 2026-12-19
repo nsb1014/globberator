@@ -63,25 +63,64 @@ Each numbered work item is a candidate pull request. Land the tests and
 interface for a feature with its first implementation. Split a large change
 at a point where the previous recipe path still works. The ranges are rough
 single-engineer planning estimates including tests. Re-estimate after the
-first geometry and constraint prototypes. The total is 23–42 engineer-weeks
-if performed sequentially.
+first geometry and constraint prototypes. The total is 24–43 engineer-weeks
+if performed sequentially, excluding the phase 5 research checkpoint.
 
 | Milestone | Deliverable | Depends on | Weeks |
 | --- | --- | --- | --- |
-| [1 · v0.2](#phase-1) | Blank-first authoring and baseline fixtures | Current main | 1–2 |
+| [1 · v0.2](#phase-1) | Motion-free blank default, legacy controls and warn-only diagnostics | Current main | 2–3 |
 | [2 · v0.3](#phase-2) | 3D spines and cross-sections | 1 | 2–4 |
 | [3 · v0.4](#phase-3) | Skeleton, constraints and limb branches | 1, frame contract from 2 | 3–5 |
 | [4 · v0.5](#phase-4) | Volumes, reusable parts and attachments | 2–3 | 3–5 |
-| [5 · v0.6](#phase-5) | Local sculpting and weight preservation | 4 | 4–7 |
+| [5 · v0.6](#phase-5) | Local sculpting and weight preservation. Fine detail is a research checkpoint | 4 | 4–7 |
 | [6 · v0.7](#phase-6) | Visual comparison and review | 1 for masks, 3–5 for attribution | 2–4 |
 | [7 · v0.8](#phase-7) | Motion composition and deformation repair | 3–4, review metrics from 6 | 4–7 |
-| [8 · v0.9](#phase-8) | Independent construction trials | Baseline in 1, full run after 7 | 2–4 |
+| [8 · v0.9](#phase-8) | Independent construction trials | Frozen rules in 1, full run after 7 | 2–4 |
 | [9 · v1.0](#phase-9) | Compatibility, performance and distribution | 8 | 2–4 |
 
-The first useful checkpoint is a blank-to-export build after phase 4 with a
-curved trunk, independently authored skeleton, two different limb chains and
-a fitted feature. Repeat that build after phase 5 with a local contour edit.
+The first useful checkpoint is the [swimmer integration slice](#integration-slice)
+after phase 4. Repeat that build after phase 5 with a local contour edit.
 Review and motion work can begin earlier using the existing mesh and rig.
+
+**Required for the core prototype.** Phases 1–4, phase 5 items 1–3 and 5,
+and phases 6–9. Phase 5 item 4 (fine detail that survives retessellation)
+is a research checkpoint. Its fallback is a normal-map bake plus the
+[Blender handoff](local-handoff.md). A failed checkpoint does not block
+later phases, and the release claim excludes it.
+
+<a id="integration-slice"></a>
+### Swimmer integration slice (phases 2–4)
+
+One recipe carries through three phases. Each phase extends the previous
+phase's fixture instead of starting a new one. This slice is the exit test
+that gates the next phase. Broader profile, seam and IK work keeps its own
+tests inside the phase and does not gate the slice.
+
+| After | Edit to the same swimmer | Must hold on the exported game GLB |
+| --- | --- | --- |
+| Phase 2 | Move station `mid` 0.35 recipe units along +X in a version 2 recipe | The `bend` joint's world bind position moves +0.35 in X. The sail's mount point moves by the same delta in the transported local frame. The top-view decoded mask changes. The `swim` clip still exports |
+| Phase 3 | Branch a two-tip fin chain from `bend`, then repeat the station move | Both tips follow the station delta. Paired fins stay opposite in the local lateral axis, not world X |
+| Phase 4 | Span a thin membrane between the two fin tips | The membrane roots stay seated at rest, fold and extension on every exported game LOD, with the `swim` clip playing |
+
+**Units and space.** Express distances in recipe units, as stored in the
+recipe. Assert world-space bind positions, computed from the exported
+GLB's inverse bind matrices, and the resolver's world rest positions.
+Assert both, because the existing `rig resolve` `rest` field is
+root-relative. Assert local-frame deltas through the shared frame
+evaluator. Use 1e-5 recipe units for resolver values and 1e-4 for
+decoded GLB matrices.
+
+**What survives an edit.** Station IDs, bone export names, part and limb
+UIDs, socket IDs and clip names stay unchanged. Bones unaffected by an
+edit keep their world rest transforms within the tolerance. Bones
+affected by a station move change by exactly the authored delta. The
+resolver reports any other change as a diagnostic.
+
+**Consumers covered.** Body lofts, mounts, surface queries, paired mounts,
+skeleton placement, motion rigs (`gb-motion` `quadruped.rs`, `pose.rs`,
+`anim/rig.rs`), playback (`gb-tools/src/playback.rs`), behaviour
+(`gb-tools/src/behavior.rs`), mirroring (`gb-rig/src/layout.rs` side
+sign, paint mirroring, `rig inspect` pairs) and debug overlays.
 
 ### Shared engineering contracts
 
@@ -96,11 +135,16 @@ Review and motion work can begin earlier using the existing mesh and rig.
   `gb-gltf` and `gb-render` where the output contract changes. Start with
   modules. Extract crates only when dependencies and test boundaries justify it.
 - **Compatibility.** Preserve the current reader and existing authored recipes.
-  Introduce a versioned representation for incompatible fields. Convert old
-  input in memory, retain the old evaluation path for unchanged controls and
-  write migrations only to an explicit new destination. Reject ambiguous
-  mixtures and unsupported versions with the field path and a repair example.
-  Keep a copy of the source and allow replay with the previous binary.
+  Recipes declare `"version": 1` today. `"version": 2` is the opt-in
+  boundary, introduced in phase 2. Only a version 2 recipe rejects unknown
+  fields and honours new construction fields such as station `x` and `roll`.
+  A version 1 recipe keeps its current geometry and playback even when it
+  contains those fields: they are reported as ignored and never applied.
+  Moving to version 2 is an explicit migration written to a new destination
+  that states which ignored fields it now applies. Convert old input in
+  memory and retain the old evaluation path for unchanged controls. Reject
+  unsupported versions at `/version` with a repair example. Keep a copy of
+  the source and allow replay with the previous binary.
 - **Edits.** Extend [revision-checked operations](../rust/docs/topology-edits.md).
   Resolve and validate a candidate before writing it. A failed batch leaves
   the original untouched. Give every derived result an engine build, library
@@ -118,45 +162,112 @@ Review and motion work can begin earlier using the existing mesh and rig.
   in a short acceptance table alongside the tests.
 
 <a id="phase-1"></a>
-## Phase 1 · Blank-first construction and discovery
+## Phase 1 · Motion-free blank default and legacy controls
 
-**Goal.** An unqualified new project should carry no animal-specific decisions.
-Start in [the dispatcher](../rust/crates/gb-tools/src/cmd.rs),
-[recipe operations](../rust/crates/gb-tools/src/ops.rs) and
+**Goal.** A newly generated project carries no animal-specific anatomy or
+motion. Existing recipes and explicit `--template quadruped` behave exactly
+as before. Start in [the dispatcher](../rust/crates/gb-tools/src/cmd.rs),
+[recipe operations](../rust/crates/gb-tools/src/ops.rs),
+[templates](../rust/crates/gb-tools/templates) and
 [MCP definitions](../rust/crates/gb-cli/src/mcp.rs).
 
-1. **Capture current behaviour.** Inventory callers of `new` in the CLI, MCP,
-   Python wrapper, tutorials, tests and release smoke jobs. Freeze representative
-   resolved bone trees, joint positions, fitted contacts, clip names and sampled
-   poses. Record which callers depend on the implicit quadruped. Save a passing
-   control for each of the three showcases and a native core with no spine.
-2. **Make intent explicit.** Default `new` to the current minimal `blank`
-   document. Document its two stations and existing pelvis/chest labels.
-   Treat those labels as editable identifiers. Allow replacing the trunk
-   with a supported core without keeping phantom bones. Retain explicit
-   `--template quadruped` for existing users and tests. Announce the changed
-   default and show the exact flag to preserve previous behaviour.
-3. **Expose capabilities.** Extend `describe` and catalog search to return
-   accepted fields, coordinate systems, defaults, bounds, applicable hosts,
-   required contacts and supported operations. Distinguish catalog metadata
-   from measured fit and export evidence. Include a smallest valid example
-   for a chain, primitive and mount, each usable independently.
-4. **Detect discarded intent.** Add path-aware validation before resolving
-   edits. For legacy recipes warn on unused construction fields such as
-   station `x`. New strict inputs reject unknown fields. Preserve extension
-   metadata separately. A draft can contain unfinished geometry with named
-   diagnostics. A final export cannot contain dangling bindings.
-5. **Establish benchmarks now.** Store the phase 8 briefs, source permissions,
-   measurement definitions and holdouts before tuning geometry. Capture
-   time, manual interventions and first-pass failures for a representative
-   subset, including one unconventional body.
+Phase 1 is a runnable checkpoint. It adds no CI, packaging, strict schema
+or catalog-wide metadata. Each check below runs from a repository
+checkout with Cargo.
 
-**Exit tests.** CLI and MCP produce equal blank recipes with no limbs, tips,
-face or assumed motion. An explicit quadruped still resolves the original
-paired contacts. A stale edit, invalid field and missing host each return a
-specific diagnostic without modifying the source. A new agent can reproduce
-the [blank swimmer exercise](../rust/docs/designing-a-creature.md) from the
-packaged documentation. The catalog lock and legacy motion controls pass.
+1. **Capture current behaviour.** Pin small JSON fixtures under
+   `rust/crates/gb-tools/tests/fixtures/`:
+   - the explicit quadruped's generated recipe, resolved bone names and
+     parents, fitted contacts and built clip names
+   - a standalone native core with no spine, as the core control
+   - a six-leg recipe's selected clips, animation deck and dispatch
+     reasons, as the baseline phase 7 must improve on
+   - a recipe made from the old blank, which builds `idle`, `walk`, `run`
+     and `roar` today
+
+   The three showcases stay covered by `showcases_pass_hard_gates`. Only a
+   few callers rely on the implicit default: the default at `cmd.rs:436`,
+   the help text, the MCP `template` description and `rust/docs/rig-fit.md`.
+   Every repository script and test already passes `--template`.
+2. **Make the default blank and motion-free.** `new` without `--template`
+   writes `blank`. The blank template, whether chosen by default or
+   explicitly, adds `"motion": {"include": []}`. The existing dispatcher
+   already treats an explicit empty `include` as no clips, so the built GLB
+   has no animations. Recipes without `motion.include` keep their current
+   playback, including recipes made from the old blank. Explicit
+   `--template quadruped` output stays byte-identical. When the flag is
+   omitted, the `new` response adds `"defaulted": true` and a `note` naming
+   `--template quadruped`. Update help, the MCP schema and the documentation
+   together, and make every documented `new` command pass `--template`.
+   Document the blank's two stations and its `pelvis` and `chest` labels as
+   editable identifiers. Adding motion is an explicit edit, such as an
+   authored `motion.locomotion` and `include`.
+3. **Replace the trunk with a core.** Use the existing `swapCore`
+   operation through `rig resolve --ops OPS.json --revision SHA`
+   ([topology edits](../rust/docs/topology-edits.md)). Swapping the blank's
+   `spine_body` for a native core removes `spine`, `rig.spine` and the
+   `pelvis` and `chest` bones, leaving no phantom bones. Test it from the
+   default blank and keep the standalone native core as a separate control.
+4. **Report ignored input without changing it.** When a recipe loads for
+   `build`, `check`, `render`, `rig resolve`, `apply` and `describe RECIPE`,
+   return `warnings` entries with a JSON Pointer `path`, a `code`, a message
+   and a repair hint. Cover unknown top-level keys and station keys other
+   than `id`, `y`, `z`, `w` and `h`, such as `/spine/1/x`, as
+   `recipe.ignoredField`. Warnings never change geometry, playback, output
+   files or the exit status. Reject a `version` newer than the engine
+   supports at `/version`. Strict rejection and station `x` and `roll` wait
+   for the version 2 boundary in phase 2.
+5. **Show the smallest runnable examples.** Add three examples to `describe`:
+   a limb chain, a jointed primitive chain and a spine mount. Each applies
+   to a fresh blank independently, and the tests build each one.
+   Exhaustive per-family fields, bounds, hosts and fit evidence move to
+   [phase 4](#phase-4) item 5.
+6. **Freeze the benchmark rules.** Commit the [phase 8 protocol](#phase-8),
+   brief manifests, source permissions, measurement definitions and
+   acceptance criteria before tuning geometry. Record baselines only under
+   the frozen rules. Keep the final holdout briefs out of the repository.
+
+**Exit tests.** A new test target, `cargo test --manifest-path rust/Cargo.toml
+--locked --release -p gb-tools --test blank_default`, drives the shared
+command handler that the CLI and MCP both use:
+
+- **Default parity.** `new --out A` and `new --template blank --out B`
+  write identical recipes. The MCP `new` tool with and without `template`
+  produces the same file. The recipe has no limbs or parts and has
+  `motion.include` set to `[]`. `cargo test -p gb-cli` covers the MCP
+  argument mapping.
+- **Exported proof.** Parse the exported GLB from the default blank. It has
+  zero animations and one skin. The blank plus an authored axial swim
+  exports exactly one `swim` animation.
+- **Legacy control.** `--template quadruped` matches its pinned recipe,
+  bones, contacts and clip names. The old-blank fixture still builds
+  `idle`, `walk`, `run` and `roar`. The native core and six-leg fixtures
+  match their captures.
+- **Core swap.** `swapCore` from the default blank to a native core
+  previews and writes a recipe with no `pelvis` or `chest` bone.
+- **Atomic failure.** Hash the source before and after each of these, and
+  confirm no output file is written:
+  - a stale edit: `rig resolve --ops OPS.json --revision WRONG --out
+    NEXT.json` returns `rig.stale`
+  - an invalid field: `apply` setting a negative station `w` returns the
+    field path
+  - a missing host: `attach --on MISSING` names the missing UID
+- **Ignored field.** A version 1 recipe with station `x: 0.35` reports
+  `/spine/1/x`. Its resolved graph and decoded top-view mask equal the
+  control's.
+- **Regression.** The four baseline commands in
+  [verification](#verification-and-handoff-between-phases) pass. A new
+  agent can follow the [blank swimmer exercise](../rust/docs/designing-a-creature.md)
+  from the repository documentation.
+
+**Deferred from phase 1:**
+
+| Item | Moves to |
+| --- | --- |
+| CI workflow and packaged docs | Phase 9, or a separately scoped tooling PR |
+| Strict validation, station `x` and `roll`, migration | Phase 2 (version 2) |
+| Exhaustive catalog capability metadata | Phase 4 item 5 |
+| Six-leg gait without the old path | Phase 7 |
 
 <a id="phase-2"></a>
 ## Phase 2 · Three-dimensional spines and section profiles
@@ -164,11 +275,14 @@ packaged documentation. The catalog lock and legacy motion controls pass.
 **Goal.** A local station edit moves the trunk, its mounts, the corresponding
 bones and the measured silhouette by the same authored amount.
 
-1. **Station data.** Add optional lateral position and roll, preserving the
-   existing Y-up, +Z-forward convention, units and half-width/half-height
-   semantics. Specify a single rotation unit at the recipe boundary. Reject
-   duplicate IDs, non-finite coordinates, coincident neighbours and zero or
-   negative radii. Map legacy stations to zero lateral offset and roll.
+1. **Station data.** Add optional lateral position `x` and `roll` under
+   `"version": 2`, preserving the existing Y-up, +Z-forward convention, units
+   and half-width/half-height semantics. Use degrees at the recipe
+   boundary, as `theta` does. Reject duplicate IDs, non-finite coordinates,
+   coincident neighbours, zero or negative radii and unknown fields in a
+   version 2 recipe. A version 1 recipe keeps ignoring `x` and `roll`, with
+   the phase 1 warning. Add `migrate RECIPE --to 2 --out NEW.json`, which
+   writes a new file and lists each previously ignored field it now applies.
 2. **Curve and frame evaluation.** Interpolate XYZ against cumulative distance.
    Derive tangents and parallel-transport a lateral axis from a declared or
    deterministic initial frame. Apply interpolated roll around the tangent.
@@ -182,20 +296,24 @@ bones and the measured silhouette by the same authored amount.
    Require simple closed contours for the first implementation.
 4. **Migrate consumers.** Route body lofts, angle/depth mounts, surface queries,
    paired offsets, skeleton placement, fit, scale and debug overlays through
-   the same frame evaluator. Distinguish axial length from projected forward
-   span in measurements. Preserve the existing traced profile path and
-   explain which controls it owns.
+   the same frame evaluator. Motion rigs, playback, behaviour checks and
+   mirroring also read the trunk, and they must use it too (see the
+   [integration slice](#integration-slice)). Replace the hard-coded lateral
+   axis in `Spine::frame_at` and `gb-parts/src/body.rs`. Apply the pair side
+   sign to the transported lateral axis, not world X. Attach a `grep`
+   inventory of remaining world-X assumptions to the PR. Distinguish axial
+   length from projected forward span in measurements. Preserve the existing
+   traced profile path and explain which controls it owns.
 5. **Inspection.** Draw centreline, station IDs, local axes, section boundaries
    and mount normals in the rig report. Expose station samples by ID and
    arc fraction so an agent can diagnose a flipped mount without guessing.
 
-**Exit tests.** Build a straight control, vertical section, sideways S-bend,
-rolled asymmetric body and tight turn. Move the centre of a three-station
-spine laterally by 0.35 recipe units. Verify the evaluated centre and bound
-joint change by 0.35 within numeric tolerance, the top silhouette changes,
-and paired mounts remain opposite in the local frame. Check continuity
+**Exit tests.** The phase 2 row of the [integration slice](#integration-slice)
+gates phase 3. Inside the phase, build a straight control, vertical section,
+sideways S-bend, rolled asymmetric body and tight turn. Check continuity
 through the inflection. A folded profile fails with a station ID. Legacy
-fixtures retain their measured spans and bind transforms.
+version 1 fixtures, including one that carries an ignored `x`, retain their
+measured spans and bind transforms. Migrating twice produces the same file.
 
 <a id="phase-3"></a>
 ## Phase 3 · Skeleton authoring, branching limbs and constraints
@@ -238,12 +356,13 @@ cover it. Extend [rig layout](../rust/crates/gb-rig/src/layout.rs),
    constraints in the editable project and report what an exported runtime
    can reproduce.
 
-**Exit tests.** Branch a fin chain from the phase 2 middle joint. Split its
-tip in two and move the trunk again. Both tips follow correctly. Reparent
-one branch and verify rest preservation. Mirror a limb with an asymmetric
-bend limit, exercise both extreme poses, and verify an unreachable target
-produces a finite bounded solution. A cyclic edit and orphaned clip fail
-atomically. A normal quadruped and a spineless core retain their old rigs.
+**Exit tests.** The phase 3 row of the [integration slice](#integration-slice)
+gates phase 4, with IDs and rest transforms preserved as it specifies.
+Inside the phase, reparent one branch and verify rest preservation. Mirror
+a limb with an asymmetric bend limit, exercise both extreme poses, and
+verify an unreachable target produces a finite bounded solution. A cyclic
+edit and orphaned clip fail atomically. A normal quadruped and a spineless
+core retain their old rigs.
 
 <a id="phase-4"></a>
 ## Phase 4 · Volumes, individual parts and surface connections
@@ -288,12 +407,12 @@ and maintain plausible connections when that hierarchy moves.
    Check seams after posing and after each LOD reduction. Report shared
    skin extending beyond a declared root region.
 
-**Exit tests.** Give the branched swimmer a thin membrane. Demonstrate that
-the roots stay seated at rest, fold and extension on every declared LOD.
-Create lean and heavy trunks with identical joint transforms. Swap a tip on
-one pair and confirm neighbouring limbs are unchanged. Intentionally cross
-the membrane rails, detach a tip and fuse a free limb to its neighbour.
-Identify the correct failing attachment in each case. Repeat the
+**Exit tests.** The phase 4 row of the [integration slice](#integration-slice)
+is the first core-prototype checkpoint. Inside the phase, create lean and
+heavy trunks with identical joint transforms. Swap a tip on one pair and
+confirm neighbouring limbs are unchanged. Intentionally cross the membrane
+rails, detach a tip and fuse a free limb to its neighbour. Identify the
+correct failing attachment in each case. Repeat the
 [catalog audit](../rust/docs/catalog-audit.md) for affected families and
 run all 328 before expanding the supported matrix.
 
@@ -317,7 +436,11 @@ small reviewable edits. Preserve the authored skeleton and unedited regions.
    twist and taper to the field or construction layer. Bound the affected
    region, update field sampling bounds and re-evaluate affected attachments.
    Keep a slow full rebuild as the reference for any incremental update.
-4. **Fine detail.** Add pinch, crease, scrape, projection and localized
+4. **Fine detail (research checkpoint).** Time-box a spike before committing
+   to this item. Its kill criterion: if edits cannot keep their anatomical
+   region through a tessellation change on the swimmer, ship a normal-map
+   bake plus the Blender handoff instead, and exclude the feature from the
+   release claim. Add pinch, crease, scrape, projection and localized
    displacement after meshing where necessary. Use stable region and
    surface coordinates so edits survive retessellation. Recompute normals,
    tangent space, UV-dependent bakes and weights where needed. Report
@@ -328,7 +451,8 @@ small reviewable edits. Preserve the authored skeleton and unedited regions.
    Return the affected bounds, IDs and suggested smaller edit. Keep the
    last good candidate until a replacement passes review.
 
-**Exit tests.** Raise a small ridge on one side of the swimmer, carve a
+**Exit tests.** Items 1–3 and 5 gate phase 6. Item 4 reports its checkpoint
+result separately. Raise a small ridge on one side of the swimmer, carve a
 groove beside it and smooth the transition while protecting the membrane.
 Repeat on a mirrored face with two recessed orbits and a unilateral scar.
 Verify no displacement beyond the mask and its declared transition band
@@ -435,7 +559,8 @@ available actions. Keep specialized solvers for cases they already handle well.
    as distinct findings.
 
 **Exit tests.** Animate the curved swimmer with an axial wave and folded fin
-tips. Produce a staggered six-leg gait without calling a four-leg fallback.
+tips. Produce a staggered six-leg gait without calling a four-leg fallback, and
+compare it with the six-leg capture from phase 1.
 On one rig, author two visibly different strides and verify measured timing.
 Seed a slipping support, double root displacement, reversed joint axis,
 conflicting tracks and a between-key crossing. Each must identify the
@@ -467,23 +592,31 @@ Separate tests of the engine from tests of the instructions an agent receives.
 
 ### Trial protocol
 
-1. **Freeze inputs.** For each brief store a small manifest with required
-   features, action list, reference roles, permitted tools, camera setup,
-   scale and declared tolerances. Include a text-only case. Reserve unseen
-   variants with changed proportions or joint counts. Use only redistributable
-   fixtures in public tests.
+1. **Freeze rules and inputs before any baseline.** Pin the agent model and
+   version, reasoning effort, permitted tools, wall-clock and attempt limits,
+   engine revision and library lock. For each brief store a small manifest
+   with required features, an action list, reference roles, camera setup,
+   scale, and acceptance criteria derived from the brief with declared
+   tolerances. Include a text-only case. Use only redistributable fixtures in
+   public tests. A rule change starts a new baseline, and its results are
+   never compared with the old one.
 2. **Run two tracks.** Deterministic engineering fixtures exercise individual
-   operations and known faults in CI. In separate trials a fresh agent gets
-   the packaged guide, public interface, brief and references. Exclude
+   operations and known faults with the repository test commands. In
+   separate trials a fresh agent gets the repository guide, public
+   interface, brief and references. Exclude
    completed recipes and previous trial outputs from its starting context.
    Allow reusable components and ordinary recipe edits. Record the first
    geometry choice and the agent's reason. A copied showcase, per-subject
    engine patch or external geometry script marks that trial as assisted.
-3. **Measure progress.** Record build and review time separately, attempts,
-   crashes, unsupported controls, external interventions, mesh and joint
-   counts, peak memory, export size, LODs, reference discrepancies, contact
-   errors and unresolved warnings. Compare the same brief and environment
-   across revisions. Keep raw failures in the denominator.
+3. **Score the exact export.** Verify required features and actions in the
+   delivered GLB, decoded and played back independently of the editable
+   recipe. Score the first unattended run before any human feedback.
+   Report corrected or assisted runs in a separate column. Count failures,
+   crashes and timeouts in the denominator. Also record build and review
+   time, attempts, unsupported controls, external interventions, mesh and
+   joint counts, peak memory, export size, LODs, reference discrepancies,
+   contact errors and unresolved warnings. Compare the same brief and
+   environment across revisions.
 4. **Review independently.** Give another reviewer the brief, unlabelled
    clay turntable, aligned reference views and playback at the intended
    camera distance. Ask which features identify the subject, where weight
@@ -493,14 +626,19 @@ Separate tests of the engine from tests of the instructions an agent receives.
 5. **Generalise fixes.** Reduce each failure to a minimal synthetic fixture.
    Classify it as missing capability, wrong default, poor discoverability,
    invalid geometry, motion defect, export loss or reviewer disagreement.
-   Retest the original and an unrelated subject after the fix. Keep failure
-   cases separate from default authoring inputs.
+   Retest the original and an unrelated subject after the fix. A rerun of a
+   known failure is a regression test, not a holdout. Keep failure cases
+   separate from default authoring inputs.
+6. **Hold out for claims.** Final claims use fresh briefs that stay
+   unrevealed until all tuning is finished. Each covers the challenges of
+   a matrix row, with changed proportions or joint counts. Run each once
+   under the frozen rules.
 
 **Exit tests.** Publish a row for every brief with the source revision, tool
 versions, reproducible evidence, assistance used and unresolved findings.
-Every case in the claimed support set must have an unassisted build and
-independent review of its required actions. Rerun at least one held-out
-variant per distinct construction challenge. A single successful demonstration
+Every case in the claimed support set must have an unassisted first-run
+build and independent review of its required actions in the exported GLB.
+Score at least one fresh holdout per distinct construction challenge. A single successful demonstration
 does not establish general coverage. If a row stays blocked, list it explicitly
 in the support matrix and narrow the release claim.
 
@@ -567,9 +705,11 @@ cargo test --manifest-path rust/Cargo.toml --locked --release --workspace
 ```
 
 Run targeted unit tests on each change. Run the full workspace and affected
-catalog sweeps before a phase closes. Add independent playback, negative
-controls and archive tests to CI as each public interface lands. Keep
-expensive cross-platform trials separate from quick edit tests.
+catalog sweeps before a phase closes. Main has no CI workflow; the only
+workflow is the release job on the `v0.1.1` tag. Until phase 9 reconciles
+release tooling, or a separately scoped PR adds CI, these commands are the
+gate and each PR records their output. Keep expensive cross-platform trials
+separate from quick edit tests.
 
 | Property | How to decide | Evidence to retain |
 | --- | --- | --- |
@@ -636,18 +776,20 @@ PY
 ```
 
 At baseline the control exports a swim clip and the two rest positions
-match across variants. The top renders are identical. During phase 1
-expect a diagnostic on the unsupported input. In phase 2 run the offset
-case through the new station representation and assert the joint delta,
-the evaluated mount and the changed silhouette independently. Compare
+match across variants. The top renders are identical. The `rest` values
+are root-relative, not parent-relative or world positions. During phase 1
+expect a `recipe.ignoredField` warning at `/spine/1/x` with unchanged
+output. In phase 2 set `"version": 2`
+on the offset case. Assert the world bind delta, the evaluated mount and the
+changed silhouette independently, as the integration slice specifies. Compare
 decoded mask pixels for the long-term test so PNG encoder changes cannot
 masquerade as a geometric correction.
 
 ### First implementation PR
 
-Start with phase 1 items 1 and 2. Pin the current implicit output as the
-explicit quadruped control, update intentional callers, then change the
-shared default and document migration. Test the CLI, MCP and wrapper with
-and without a template flag. Keep geometry algorithms untouched so any
-unexpected change is easy to isolate. Follow with unused-field diagnostics
-and the sideways-station regression before beginning the frame evaluator.
+Start with phase 1 items 1–3. Pin the current outputs as legacy controls,
+then switch the shared default to the motion-free blank and document it.
+Test the CLI and MCP with and without a template flag, and parse the
+exported GLB. Keep geometry algorithms untouched so any unexpected change
+is easy to isolate. Follow with warn-only diagnostics, the examples and the
+frozen benchmark rules before beginning the frame evaluator.

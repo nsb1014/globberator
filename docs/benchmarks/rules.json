@@ -3,8 +3,8 @@
   "version": 1,
   "status": "frozen before any baseline; a change starts a new baseline series",
   "agent": {
-    "model": "PIN BEFORE THE FIRST BASELINE: exact model identifier",
-    "effort": "PIN BEFORE THE FIRST BASELINE: exact reasoning effort setting",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
     "context": "repository guides (AGENTS.md, rust/docs), the public CLI or MCP interface, the brief manifest and its reference files only",
     "excluded": [
       "rust/examples recipes and their outputs",
@@ -13,7 +13,12 @@
     ]
   },
   "tools": {
-    "allowed": ["globberator CLI or MCP", "python3 pf.py rust", "file reads and writes in the run folder", "image viewing of renders the agent produced"],
+    "allowed": [
+      "globberator CLI or MCP",
+      "python3 pf.py rust",
+      "file reads and writes in the run folder",
+      "image viewing of renders the agent produced"
+    ],
     "assisted_if_used": [
       "copying or adapting a showcase recipe",
       "an engine change made for the subject",

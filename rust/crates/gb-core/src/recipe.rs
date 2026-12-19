@@ -26,6 +26,30 @@ pub const TOP_LEVEL_KEYS: [&str; 16] = ["format", "version", "name", "notes", "c
 /// Spine station keys the frame evaluator reads.
 pub const STATION_KEYS: [&str; 5] = ["id", "y", "z", "w", "h"];
 
+/// Reject a station coordinate or radius that an edit sets to an unusable
+/// value. Loading never applies this check: a version 1 recipe keeps every
+/// value the earlier reader accepted, including an explicit zero radius.
+/// Only values the edit changed or added are checked, so an unrelated edit to
+/// such a recipe still succeeds.
+pub fn check_station_edit(before: &Value, after: &Value) -> Result<()> {
+    let old: HashMap<&str, &Value> = json::arr(before, "spine").iter()
+        .filter_map(|s| Some((json::s(s, "id")?, s))).collect();
+    for (i, s) in json::arr(after, "spine").iter().enumerate() {
+        let id = json::s(s, "id").unwrap_or("");
+        for key in ["y", "z", "w", "h"] {
+            let Some(v) = s.get(key) else { continue };
+            if old.get(id).and_then(|o| o.get(key)) == Some(v) { continue; }
+            let radius = matches!(key, "w" | "h");
+            if v.as_f64().is_some_and(|x| x.is_finite() && (!radius || x > 0.0)) { continue; }
+            let need = if radius { "a finite number greater than 0" } else { "a finite number" };
+            return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/{key}"),
+                format!("this edit sets station {id} {key} to {v}, expected {need}"),
+                format!("Set /spine/{i}/{key} to {need}, for example {}", if radius { "0.15" } else { "0.5" })).into());
+        }
+    }
+    Ok(())
+}
+
 /// Input the engine accepts but does not use, as warnings with JSON Pointer
 /// paths. Reporting never changes how the recipe builds.
 pub fn ignored_fields(v: &Value) -> Vec<Diagnostic> {
@@ -87,21 +111,9 @@ impl Recipe {
         let spine = json::arr(&self.0, "spine");
         if spine.len() < 2 && !(self.get("spine").is_null() && self.get("body")["part"].is_string()) { bail!("recipe needs at least two spine stations"); }
         let mut ids = HashSet::new();
-        for (i, s) in spine.iter().enumerate() {
+        for s in spine {
             let id = json::s(s, "id").unwrap_or("");
             if !ids.insert(id.to_string()) { bail!("duplicate spine station {id}"); }
-            // Present values must be usable. Absent ones keep their legacy default.
-            for key in ["y", "z", "w", "h"] {
-                let Some(v) = s.get(key) else { continue };
-                let radius = matches!(key, "w" | "h");
-                let ok = v.as_f64().is_some_and(|x| x.is_finite() && (!radius || x > 0.0));
-                if !ok {
-                    let need = if radius { "a finite number greater than 0" } else { "a finite number" };
-                    return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/{key}"),
-                        format!("station {id} {key} is {v}, expected {need}"),
-                        format!("Set /spine/{i}/{key} to {need}, for example {}", if radius { "0.15" } else { "0.5" })).into());
-                }
-            }
         }
         let mut uids = HashSet::new();
         for item in self.limbs().iter().chain(self.parts()) {

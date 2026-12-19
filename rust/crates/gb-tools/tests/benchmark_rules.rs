@@ -14,6 +14,10 @@ fn rules_pin_scoring_limits_and_assistance() {
     let r = docs("rules.json");
     assert_eq!(r["format"], "globberator.benchmark-rules");
     for key in ["model", "effort", "context", "excluded"] { assert!(!r["agent"][key].is_null(), "agent.{key}"); }
+    // The initial series is frozen to this agent configuration.
+    assert_eq!(r["agent"]["model"], "gpt-6.3-astra");
+    assert_eq!(r["agent"]["effort"], "medium");
+    assert_no_placeholders("", &r);
     assert!(r["limits"]["wall_clock_minutes"].as_u64().unwrap() > 0);
     assert_eq!(r["limits"]["attempts"], 1);
     assert_eq!(r["limits"]["timeout_scores_as"], "fail");
@@ -23,9 +27,35 @@ fn rules_pin_scoring_limits_and_assistance() {
     assert!(r["tools"]["assisted_if_used"].as_array().unwrap().len() >= 4);
 }
 
+/// Fail on any empty or placeholder string, so an unfinished value cannot
+/// pass as a frozen rule.
+fn assert_no_placeholders(path: &str, v: &serde_json::Value) {
+    match v {
+        serde_json::Value::String(s) => {
+            let upper = s.to_uppercase();
+            assert!(!s.trim().is_empty(), "{path} is empty");
+            for marker in ["PIN BEFORE", "PLACEHOLDER", "TODO", "TBD", "FIXME", "FILL IN", "<", "XXX"] {
+                assert!(!upper.contains(marker), "{path} holds a placeholder: {s:?}");
+            }
+        }
+        serde_json::Value::Array(a) => for (i, x) in a.iter().enumerate() { assert_no_placeholders(&format!("{path}/{i}"), x) },
+        serde_json::Value::Object(o) => for (k, x) in o { assert_no_placeholders(&format!("{path}/{k}"), x) },
+        _ => {}
+    }
+}
+
+#[test]
+fn placeholder_check_rejects_unpinned_values() {
+    for bad in ["", "  ", "PIN BEFORE THE FIRST BASELINE: exact model identifier", "TBD"] {
+        let r = std::panic::catch_unwind(|| assert_no_placeholders("/agent/model", &serde_json::json!(bad)));
+        assert!(r.is_err(), "{bad:?} passed");
+    }
+}
+
 #[test]
 fn briefs_cover_the_roadmap_matrix() {
     let b = docs("briefs.json");
+    assert_no_placeholders("", &b);
     let briefs = b["briefs"].as_array().unwrap();
     let ids: Vec<&str> = briefs.iter().map(|x| x["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["cat", "elephant", "horse", "frog", "crocodile", "snake", "bat", "octopus", "spider",

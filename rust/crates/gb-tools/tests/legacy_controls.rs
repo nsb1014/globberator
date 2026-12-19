@@ -2,25 +2,30 @@
 //! quadruped template produce today, so changing the default template for
 //! new projects cannot change them.
 //!
-//! Recipe fixtures are written once and never re-blessed: they stand for
-//! recipes users already have. `GB_BLESS_FIXTURES=1` rewrites only
-//! `legacy/expect.json`, for an intentional, reviewed change.
+//! A missing fixture or expectation fails the test: nothing is regenerated
+//! silently. `GB_BLESS_FIXTURES=1` creates missing recipe fixtures (existing
+//! ones are never rewritten, since they stand for recipes users already have)
+//! and rewrites `legacy/expect.json`, for an intentional, reviewed change.
 mod common;
 use common::*;
 use serde_json::{json, Value};
 use std::path::Path;
 
 const CONTACT_TOLERANCE: f64 = 1e-5;
-const CONTROLS: [&str; 4] = ["quadruped", "old_blank", "native_core", "six_leg"];
+const CONTROLS: [&str; 5] = ["quadruped", "old_blank", "native_core", "six_leg", "zero_radius"];
 
 fn legacy(name: &str) -> std::path::PathBuf {
     fixture_dir().join("legacy").join(name)
 }
 
-/// Create a recipe fixture the first time only. Later runs use the stored file.
+/// Require every recipe fixture. Only an explicit bless creates a missing one.
 fn ensure_recipes(tmp: &Path) {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| create_recipes(tmp));
+    ONCE.call_once(|| if blessing() { create_recipes(tmp) });
+    for name in CONTROLS {
+        let path = legacy(&format!("{name}.recipe.json"));
+        assert!(path.exists(), "missing legacy fixture {}; set GB_BLESS_FIXTURES=1 only to create it deliberately", path.display());
+    }
 }
 
 fn create_recipes(tmp: &Path) {
@@ -49,6 +54,16 @@ fn create_recipes(tmp: &Path) {
             "role": "foreleg", "mount": {"bind": ["r1", "r2", 0.85], "theta": -27, "depth": 0.8}}}]));
         cli(&["rig", "resolve", quadruped.to_str().unwrap(), "--ops", ops.to_str().unwrap(),
             "--revision", graph["revision"].as_str().unwrap(), "--out", six.to_str().unwrap()]).unwrap();
+    }
+    let zero = legacy("zero_radius.recipe.json");
+    if !zero.exists() {
+        // An explicit zero radius at a pointed tail station, which the
+        // version 1 reader has always accepted.
+        let mut v = read_json(&old_blank);
+        v["name"] = json!("Zero radius");
+        v["spine"].as_array_mut().unwrap().insert(0, json!({"id": "tip", "y": 0.5, "z": -0.9, "w": 0, "h": 0}));
+        v["rig"]["spine"].as_array_mut().unwrap().insert(0, json!({"name": "tail_tip", "station": "tip"}));
+        write_json(&zero, &v);
     }
 }
 
@@ -111,9 +126,10 @@ fn legacy_controls_resolve_plan_and_export_as_pinned() {
         CONTROLS.iter().map(|n| (n.to_string(), observe(n, &tmp))).collect();
     let observed = Value::Object(observed);
     let expect = legacy("expect.json");
-    if blessing() || !expect.exists() {
+    if blessing() {
         write_json(&expect, &observed);
     }
+    assert!(expect.exists(), "missing {}; set GB_BLESS_FIXTURES=1 only to create it deliberately", expect.display());
     assert_close("", &observed, &read_json(&expect));
 
     // Named properties the roadmap relies on, stated directly.
@@ -124,4 +140,8 @@ fn legacy_controls_resolve_plan_and_export_as_pinned() {
     // Phase 7 must replace this: six legs still reach the quadruped fallback.
     assert!(e["six_leg"]["plan"].as_array().unwrap().iter().any(|c| c[2] == "quadruped fallback"));
     assert_eq!(e["six_leg"]["archetypes"], json!(["hexapod"]));
+    // Captured with the engine before phase 1 (38a27c6): a version 1 recipe
+    // with an explicit zero radius still loads, resolves and exports.
+    assert_eq!(e["zero_radius"]["bones"], json!([["root", null], ["tail_tip", "root"], ["pelvis", "tail_tip"], ["chest", "pelvis"]]));
+    assert_eq!(e["zero_radius"]["exportedClips"], json!(["idle", "walk", "run", "roar"]));
 }

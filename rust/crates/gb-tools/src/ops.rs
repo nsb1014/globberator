@@ -497,6 +497,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
         })();
         res.with_context(|| format!("op {n} ({name})"))?;
     }
+    gb_core::recipe::check_station_edit(recipe, &next)?;
     Ok((next, changes))
 }
 

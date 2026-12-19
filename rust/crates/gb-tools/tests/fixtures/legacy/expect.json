@@ -666,5 +666,58 @@
       "sniff"
     ],
     "skins": 1
+  },
+  "zero_radius": {
+    "bones": [
+      [
+        "root",
+        null
+      ],
+      [
+        "tail_tip",
+        "root"
+      ],
+      [
+        "pelvis",
+        "tail_tip"
+      ],
+      [
+        "chest",
+        "pelvis"
+      ]
+    ],
+    "contacts": [],
+    "plan": [
+      [
+        "idle",
+        "animator",
+        "stock animator"
+      ],
+      [
+        "walk",
+        "animator",
+        "stock animator"
+      ],
+      [
+        "run",
+        "animator",
+        "stock animator"
+      ],
+      [
+        "roar",
+        "animator",
+        "stock animator"
+      ]
+    ],
+    "archetypes": [
+      "serpentine"
+    ],
+    "exportedClips": [
+      "idle",
+      "walk",
+      "run",
+      "roar"
+    ],
+    "skins": 1
   }
 }

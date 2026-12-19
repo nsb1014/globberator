@@ -214,3 +214,26 @@ fn describe_examples_each_apply_to_a_fresh_blank_and_build() {
         assert_eq!(glb_animations(&glb), Vec::<String>::new(), "{id}: an example added clips");
     }
 }
+
+#[test]
+fn zero_radius_is_kept_on_load_but_rejected_as_a_new_edit() {
+    let tmp = scratch("blank-zero");
+    let legacy = fixture_dir().join("legacy/zero_radius.recipe.json");
+    let source = tmp.join("zero.json");
+    std::fs::copy(&legacy, &source).unwrap();
+    let s = source.to_str().unwrap();
+    // The version 1 reader accepted the explicit zero, so loading still does.
+    cli(&["rig", "resolve", s]).unwrap();
+    // An unrelated edit leaves the existing zero untouched and succeeds.
+    let rename = tmp.join("rename.json");
+    write_json(&rename, &json!([{"op": "set", "path": "name", "value": "Renamed"}]));
+    let renamed = tmp.join("renamed.json");
+    cli(&["apply", s, rename.to_str().unwrap(), "--out", renamed.to_str().unwrap()]).unwrap();
+    assert_eq!(read_json(&renamed)["spine"][0]["w"], 0);
+    // Setting a new zero radius is rejected with its path, atomically.
+    let zero = tmp.join("set-zero.json");
+    write_json(&zero, &json!([{"op": "set", "path": "spine.2.h", "value": 0}]));
+    let out = tmp.join("next.json");
+    let d = fails_atomically(&source, &out, &["apply", s, zero.to_str().unwrap(), "--out", out.to_str().unwrap()]);
+    assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("recipe.invalidField"), Some("/spine/2/h")));
+}

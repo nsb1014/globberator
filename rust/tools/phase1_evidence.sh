@@ -41,7 +41,7 @@ echo "blank + authored swim: $(clips "$(build swim.json swim)")"
 echo "## Legacy parity"
 "$G" new --template quadruped --out quadruped.json >/dev/null
 cmp quadruped.json "$FIX/quadruped.recipe.json" && echo "explicit quadruped == pinned fixture (byte-identical)"
-for n in quadruped old_blank native_core six_leg; do
+for n in quadruped old_blank native_core six_leg zero_radius; do
   echo "$n: $(clips "$(build "$FIX/$n.recipe.json" "legacy_$n")")"
 done
 "$G" motion plan "$FIX/six_leg.recipe.json" | field '[(c["name"], c["reason"]) for c in d["clips"]]'
@@ -62,6 +62,13 @@ echo '[{"op":"set","path":"spine.0.w","value":-1}]' > neg.json
 attempt apply default.json neg.json --out next.json
 echo '{"uid":"fin","part":"prims","params":{"chain":[[0,0,0],[0,0.1,0]],"shapes":[{"type":"cone","a":[0,0,0],"b":[0,0.1,0],"r":[0.03,0.01]}]}}' > fin.json
 attempt attach default.json fin.json --on MISSING --out next.json
+cp "$FIX/zero_radius.recipe.json" zero.json
+echo '[{"op":"set","path":"spine.2.h","value":0}]' > zero_edit.json
+before=$(sha zero.json)
+if "$G" apply zero.json zero_edit.json --out next.json 2>err.json >/dev/null; then echo "UNEXPECTED SUCCESS: new zero radius"; exit 1; fi
+printf 'zero-radius recipe %s -> %s, next.json exists: %s, ' "$before" "$(sha zero.json)" "$([ -e next.json ] && echo yes || echo no)"
+field '{k: d["diagnostic"][k] for k in ("code","path")}' < err.json
+echo "zero-radius recipe loads: $("$G" rig resolve zero.json | field '[b["bone"] for b in d["bones"]]')"
 
 echo "## Ignored station x (version 1)"
 "$G" rig resolve swim_x.json | field 'd["warnings"]'

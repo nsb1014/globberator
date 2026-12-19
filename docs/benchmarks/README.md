@@ -5,10 +5,9 @@ construction roadmap](../construction-roadmap.md#phase-8) before any
 baseline is recorded. A baseline recorded under different rules is a
 different series, and its results are never compared with this one.
 
-- [`rules.json`](rules.json) pins the agent context, tools, limits and
-  scoring. The two `PIN BEFORE THE FIRST BASELINE` values, the agent model
-  and its effort setting, are filled in once by the maintainer who records
-  the first baseline. From then on they change only with a new series.
+- [`rules.json`](rules.json) pins the agent model (`gpt-6.3-astra`) and
+  effort setting (`medium`) for the initial series, along with the context,
+  tools, limits and scoring. Changing any of them starts a new series.
 - [`briefs.json`](briefs.json) holds the 12 briefs from the roadmap's
   benchmark matrix. Each brief has its required features, actions, camera
   views, scale and acceptance measurements with tolerances.

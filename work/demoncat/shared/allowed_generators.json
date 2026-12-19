@@ -1,0 +1,37 @@
+{
+  "body": [
+    "bell_radial",
+    "profile_body",
+    "ray_continuous_pectoral_disc",
+    "sea_star_rayed_core",
+    "spine_body",
+    "urchin_test"
+  ],
+  "limb": [
+    "arm_grasping",
+    "arm_hydrostatic",
+    "avian_swim_flipper",
+    "bat_flight_wing",
+    "chain",
+    "leg_arthropod",
+    "leg_bird",
+    "leg_digitigrade",
+    "leg_jumping",
+    "leg_plantigrade",
+    "leg_sprawling",
+    "pincer_limb",
+    "seahorse_grasping_tail",
+    "tail_flexible",
+    "tail_segmented",
+    "wing_feathered"
+  ],
+  "tip": [
+    "paw_digitigrade"
+  ],
+  "part": [
+    "blob",
+    "drop_ear",
+    "prims",
+    "profile_head"
+  ]
+}

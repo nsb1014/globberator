@@ -1,0 +1,21 @@
+# Keep the experiment record; build outputs stay local (rebuild with `pf rust run finish`).
+/library/*
+/generator/*
+!/library/LOG.md
+!/library/results.json
+!/library/run/
+!/generator/LOG.md
+!/generator/results.json
+!/generator/run/
+/library/run/*
+/generator/run/*
+!/library/run/final/
+!/generator/run/final/
+/library/run/final/*
+/generator/run/final/*
+!/library/run/final/recipe.json
+!/library/run/final/contact_sheet.png
+!/generator/run/final/recipe.json
+!/generator/run/final/contact_sheet.png
+# Third-party reference artwork stays local.
+/shared/reference.png

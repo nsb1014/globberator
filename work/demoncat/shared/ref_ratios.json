@@ -1,0 +1,14 @@
+{
+ "source": "reference.png, three-quarter front, crouched; baseline = eye centre to eye centre; perspective foreshortened, all estimated",
+ "baseline": "interocular",
+ "ratios": {
+  "crown_to_chin": 2.5005599372940455,
+  "ear_length_R": 1.4204224723651762,
+  "ear_span": 3.9208162415497108,
+  "eye_to_nose": 0.5627361726422072,
+  "forepaw_width": 1.24,
+  "head_width": 2.32,
+  "horn_length_L": 1.6019987515600629,
+  "horn_length_R": 1.7674207195798062
+ }
+}

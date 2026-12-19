@@ -1,0 +1,990 @@
+{
+  "format": "globberator3js.recipe",
+  "version": 1,
+  "name": "DemonCat",
+  "notes": "Demon cat, library arm. Kitten (snow leopard/jaguar) proxy; side/top/rear inferred.",
+  "clay": {
+    "voxel": 0.006,
+    "smoothing": 3,
+    "weightFalloff": 0.012
+  },
+  "scale": {
+    "measure": "withers",
+    "meters": 0.32
+  },
+  "spine": [
+    {
+      "id": "r0",
+      "y": 0.37,
+      "z": -0.4465,
+      "w": 0.09,
+      "h": 0.1,
+      "u": 0
+    },
+    {
+      "id": "r1",
+      "y": 0.345,
+      "z": -0.3705,
+      "w": 0.15,
+      "h": 0.155,
+      "u": 0.0917
+    },
+    {
+      "id": "r2",
+      "y": 0.33,
+      "z": -0.2185,
+      "w": 0.17,
+      "h": 0.16,
+      "u": 0.2668
+    },
+    {
+      "id": "r3",
+      "y": 0.33,
+      "z": -0.057,
+      "w": 0.175,
+      "h": 0.165,
+      "u": 0.4519
+    },
+    {
+      "id": "r4",
+      "y": 0.34,
+      "z": 0.0855,
+      "w": 0.175,
+      "h": 0.175,
+      "u": 0.6156
+    },
+    {
+      "id": "r5",
+      "y": 0.365,
+      "z": 0.19,
+      "w": 0.16,
+      "h": 0.165,
+      "u": 0.7388
+    },
+    {
+      "id": "r6",
+      "y": 0.41,
+      "z": 0.28,
+      "w": 0.12,
+      "h": 0.13,
+      "u": 0.8541
+    },
+    {
+      "id": "r7",
+      "y": 0.46,
+      "z": 0.33,
+      "w": 0.11,
+      "h": 0.11,
+      "u": 0.9352
+    },
+    {
+      "id": "r8",
+      "y": 0.5,
+      "z": 0.37,
+      "w": 0.1,
+      "h": 0.1,
+      "u": 1
+    }
+  ],
+  "rig": {
+    "spine": [
+      {
+        "name": "pelvis",
+        "station": "r1"
+      },
+      {
+        "name": "spine1",
+        "station": "r2"
+      },
+      {
+        "name": "spine2",
+        "station": "r3"
+      },
+      {
+        "name": "chest",
+        "station": "r4"
+      },
+      {
+        "name": "neck1",
+        "station": "r6"
+      },
+      {
+        "name": "neck2",
+        "station": "r7"
+      },
+      {
+        "name": "head",
+        "station": "r8"
+      }
+    ]
+  },
+  "body": {
+    "part": "spine_body",
+    "params": {
+      "samples": 64,
+      "blend": 0.06
+    }
+  },
+  "limbs": [
+    {
+      "uid": "fore",
+      "role": "foreleg",
+      "mount": {
+        "bind": [
+          "r4",
+          "r5",
+          0.6
+        ],
+        "theta": -25,
+        "depth": 0.85
+      },
+      "joints": [
+        "upper",
+        "lower",
+        "pastern"
+      ],
+      "terminal": "paw",
+      "segments": [
+        [
+          0,
+          -0.108,
+          -0.025
+        ],
+        [
+          0,
+          -0.098,
+          0.025
+        ],
+        [
+          0,
+          -0.03,
+          0.015
+        ]
+      ],
+      "radii": [
+        0.08,
+        0.066,
+        0.056,
+        0.05
+      ],
+      "rootBlend": 0.07,
+      "tip": {
+        "part": "paw_padded",
+        "contactMode": "tipMesh",
+        "params": {
+          "size": 1.12,
+          "spread": 0.5
+        }
+      }
+    },
+    {
+      "uid": "hind",
+      "role": "hindleg",
+      "mount": {
+        "bind": [
+          "r1",
+          "r2",
+          0.2
+        ],
+        "theta": -15,
+        "depth": 0.6
+      },
+      "joints": [
+        "upper",
+        "lower",
+        "pastern"
+      ],
+      "terminal": "paw",
+      "segments": [
+        [
+          0,
+          -0.104,
+          0.076
+        ],
+        [
+          0,
+          -0.085,
+          -0.095
+        ],
+        [
+          0,
+          -0.075,
+          0
+        ]
+      ],
+      "radii": [
+        0.1,
+        0.068,
+        0.045,
+        0.04
+      ],
+      "rootBlend": 0.07,
+      "tip": {
+        "part": "paw_padded",
+        "contactMode": "tipMesh",
+        "params": {
+          "size": 0.9
+        }
+      }
+    },
+    {
+      "uid": "tail",
+      "role": "tail",
+      "mirror": false,
+      "mount": {
+        "bind": [
+          "r0",
+          "r1",
+          0.5
+        ],
+        "theta": 90,
+        "depth": 0.6
+      },
+      "terminal": "tip",
+      "rootBlend": 0.04,
+      "segments": [
+        [
+          0,
+          -0.02,
+          -0.16
+        ],
+        [
+          0,
+          -0.045,
+          -0.16
+        ],
+        [
+          0,
+          -0.025,
+          -0.16
+        ],
+        [
+          0,
+          0.01,
+          -0.16
+        ],
+        [
+          0,
+          0.045,
+          -0.15
+        ],
+        [
+          0,
+          0.065,
+          -0.12
+        ]
+      ],
+      "radii": [
+        0.066,
+        0.06,
+        0.055,
+        0.05,
+        0.045,
+        0.038,
+        0.026
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "uid": "head",
+      "part": "blob",
+      "mount": {
+        "bind": [
+          "r7",
+          "r8",
+          1
+        ],
+        "theta": 0,
+        "depth": 0
+      },
+      "bone": "head",
+      "params": {
+        "radii": [
+          0.1725,
+          0.1898,
+          0.1552
+        ],
+        "offset": [
+          0,
+          0.069,
+          0.0805
+        ],
+        "blend": 0.05
+      }
+    },
+    {
+      "uid": "ruff",
+      "part": "blob",
+      "on": "head",
+      "params": {
+        "radii": [
+          0.092,
+          0.115,
+          0.092
+        ],
+        "offset": [
+          0.115,
+          -0.046,
+          0.0575
+        ],
+        "blend": 0.05
+      }
+    },
+    {
+      "uid": "bib",
+      "part": "blob",
+      "mount": {
+        "bind": [
+          "r5",
+          "r6",
+          0.5
+        ],
+        "theta": -90,
+        "depth": 0.6
+      },
+      "mirror": false,
+      "params": {
+        "radii": [
+          0.12,
+          0.11,
+          0.09
+        ],
+        "offset": [
+          0,
+          0,
+          0.03
+        ],
+        "blend": 0.06
+      }
+    },
+    {
+      "uid": "snout",
+      "part": "blob",
+      "on": "head",
+      "mirror": false,
+      "params": {
+        "radii": [
+          0.0747,
+          0.0552,
+          0.0575
+        ],
+        "offset": [
+          0,
+          -0.0115,
+          0.1955
+        ],
+        "blend": 0.04
+      }
+    },
+    {
+      "uid": "chin",
+      "part": "blob",
+      "on": "head",
+      "mirror": false,
+      "params": {
+        "radii": [
+          0.069,
+          0.0575,
+          0.0633
+        ],
+        "offset": [
+          0,
+          -0.0862,
+          0.1495
+        ],
+        "blend": 0.04
+      }
+    },
+    {
+      "uid": "whiskerpad",
+      "part": "bilateral_mystacial_pads",
+      "on": "snout",
+      "mirror": false,
+      "offset": [
+        0,
+        -0.023,
+        0.23
+      ],
+      "normal": [
+        0,
+        -0.2,
+        1
+      ],
+      "params": {
+        "size": 0.805
+      }
+    },
+    {
+      "uid": "nose",
+      "part": "nose_pad",
+      "on": "snout",
+      "mirror": false,
+      "offset": [
+        0,
+        0.0345,
+        0.23
+      ],
+      "normal": [
+        0,
+        0.4,
+        1
+      ],
+      "params": {
+        "size": 0.4025
+      }
+    },
+    {
+      "uid": "eye",
+      "part": "eye_camera",
+      "on": "head",
+      "offset": [
+        0.0747,
+        0.0747,
+        0.184
+      ],
+      "normal": [
+        0.22,
+        0.1,
+        1
+      ],
+      "inset": 0.7,
+      "params": {
+        "size": 1.0005,
+        "facing_deg": 5,
+        "bulge": 0.8
+      }
+    },
+    {
+      "uid": "ear",
+      "part": "ear_pinna",
+      "on": "head",
+      "offset": [
+        0.138,
+        0.069,
+        0.069
+      ],
+      "normal": [
+        1,
+        0.4,
+        0
+      ],
+      "rot": [
+        0,
+        0,
+        -50
+      ],
+      "params": {
+        "size": 0.9418,
+        "point": 0.75,
+        "cup": 0.5
+      }
+    },
+    {
+      "uid": "horn",
+      "part": "horn_sweep",
+      "on": "head",
+      "offset": [
+        0.0978,
+        0.184,
+        0.092
+      ],
+      "normal": [
+        1.2,
+        1,
+        -0.6
+      ],
+      "rot": [
+        0,
+        -90,
+        0
+      ],
+      "params": {
+        "size": 0.5566,
+        "splay": 0,
+        "sweep": 0.5,
+        "lift": 0.5,
+        "width": 0.28,
+        "taper": 0.6,
+        "hook": 0.9
+      }
+    },
+    {
+      "uid": "tspike0",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.36,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.52,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    },
+    {
+      "uid": "tspike1",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.44,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.49,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    },
+    {
+      "uid": "tspike2",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.52,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.46,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    },
+    {
+      "uid": "tspike3",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.6,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.43,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    },
+    {
+      "uid": "tspike4",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.68,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.4,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    },
+    {
+      "uid": "tspike5",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.76,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.37,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    },
+    {
+      "uid": "tspike6",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.84,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.34,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    },
+    {
+      "uid": "tspike7",
+      "part": "horn_sweep",
+      "onLimb": "tail",
+      "at": 0.92,
+      "theta": 90,
+      "rot": [
+        -60,
+        0,
+        0
+      ],
+      "params": {
+        "size": 0.31,
+        "splay": 0,
+        "sweep": 0,
+        "lift": 0,
+        "width": 0.2,
+        "taper": 0.9,
+        "hook": 0
+      }
+    }
+  ],
+  "expectations": {
+    "clips": [
+      "idle",
+      "walk",
+      "run",
+      "hop",
+      "landing",
+      "startle",
+      "scan",
+      "feed"
+    ]
+  },
+  "motion": {
+    "fps": 30,
+    "include": [
+      "idle",
+      "walk",
+      "run",
+      "hop",
+      "landing",
+      "startle",
+      "scan",
+      "feed"
+    ],
+    "clips": {
+      "feed": {
+        "tracks": {
+          "bone:neck1.rotation": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0.9,
+              24,
+              0,
+              0
+            ],
+            [
+              2.8,
+              24,
+              0,
+              0
+            ],
+            [
+              3.8,
+              0,
+              0,
+              0
+            ]
+          ],
+          "bone:neck2.rotation": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0.9,
+              28,
+              0,
+              0
+            ],
+            [
+              1.2,
+              30,
+              0,
+              0
+            ],
+            [
+              1.4,
+              28,
+              0,
+              0
+            ],
+            [
+              1.6,
+              30,
+              0,
+              0
+            ],
+            [
+              1.8,
+              28,
+              0,
+              0
+            ],
+            [
+              2,
+              30,
+              0,
+              0
+            ],
+            [
+              2.2,
+              28,
+              0,
+              0
+            ],
+            [
+              2.4,
+              30,
+              0,
+              0
+            ],
+            [
+              2.6,
+              28,
+              0,
+              0
+            ],
+            [
+              2.8,
+              28,
+              0,
+              0
+            ],
+            [
+              3.8,
+              0,
+              0,
+              0
+            ]
+          ],
+          "bone:head.rotation": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0.9,
+              28,
+              0,
+              0
+            ],
+            [
+              1.2,
+              35,
+              0,
+              0
+            ],
+            [
+              1.4,
+              28,
+              0,
+              0
+            ],
+            [
+              1.6,
+              35,
+              0,
+              0
+            ],
+            [
+              1.8,
+              28,
+              0,
+              0
+            ],
+            [
+              2,
+              35,
+              0,
+              0
+            ],
+            [
+              2.2,
+              28,
+              0,
+              0
+            ],
+            [
+              2.4,
+              35,
+              0,
+              0
+            ],
+            [
+              2.6,
+              28,
+              0,
+              0
+            ],
+            [
+              2.8,
+              28,
+              0,
+              0
+            ],
+            [
+              3.8,
+              0,
+              0,
+              0
+            ]
+          ],
+          "bone:neck2.translation": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0.9,
+              0,
+              0,
+              0.035
+            ],
+            [
+              2.8,
+              0,
+              0,
+              0.035
+            ],
+            [
+              3.8,
+              0,
+              0,
+              0
+            ]
+          ],
+          "bone:neck1.translation": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0.9,
+              0,
+              -0.02,
+              0.04
+            ],
+            [
+              2.8,
+              0,
+              -0.02,
+              0.04
+            ],
+            [
+              3.8,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "length": 4.2,
+        "loop": false
+      }
+    }
+  },
+  "anatomy": {
+    "checks": [
+      {
+        "name": "two forelegs",
+        "metric": "limb_count",
+        "role": "foreleg",
+        "target": 2,
+        "tolerance": 0.5,
+        "source": "brief: quadruped kitten",
+        "confidence": "measured"
+      },
+      {
+        "name": "two hindlegs",
+        "metric": "limb_count",
+        "role": "hindleg",
+        "target": 2,
+        "tolerance": 0.5,
+        "source": "brief: quadruped kitten",
+        "confidence": "design"
+      },
+      {
+        "name": "one tail",
+        "metric": "limb_count",
+        "role": "tail",
+        "target": 1,
+        "tolerance": 0.5,
+        "source": "brief: long thick tail",
+        "confidence": "measured"
+      },
+      {
+        "name": "tail at least trunk length",
+        "metric": "landmark_ratio",
+        "axis": "z",
+        "bones": [
+          "tail_0",
+          "tail_tip"
+        ],
+        "baseline": "joints",
+        "reference": [
+          "pelvis",
+          "chest"
+        ],
+        "target": 1.9,
+        "tolerance": 0.6,
+        "required": false,
+        "source": "brief: tail ~1.1 trunk lengths (kitten proxy, inferred); pelvis-chest joint span is shorter than shoulder-rump",
+        "confidence": "design"
+      }
+    ]
+  }
+}

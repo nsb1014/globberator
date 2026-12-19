@@ -1,0 +1,148 @@
+{
+ "arm": "library",
+ "start": "2026-12-19T13:55:22Z",
+ "end": "2026-12-19T14:23:01Z",
+ "minutes_elapsed": 27.6,
+ "clock_note": "Timestamps are from `date -u` in the sandbox, as recorded in LOG.md.",
+ "candidates": 4,
+ "accepted": 1,
+ "rejected": 0,
+ "accepted_candidate": "003",
+ "final_recipe": "work/demoncat/library/run/candidates/003/recipe.json (also run/final/recipe.json, source c04.json)",
+ "final_glb": "work/demoncat/library/run/final/demoncat.glb",
+ "contact_sheet": "work/demoncat/library/run/final/contact_sheet.png",
+ "review_mp4": "work/demoncat/library/run/final/review.mp4",
+ "gates": {
+  "pass": true,
+  "failed": [],
+  "detail": "valid GLB, clips exist and loop, planted feet / whole-mesh ground (all LODs, all clips), no detached geometry, deterministic build: all pass. Khronos validator unavailable (structural validation only). Anatomy checks (limb counts, tail ratio) pass."
+ },
+ "warnings_unresolved": [
+  "walk 0.25 s / run 0.00 s: fore_upper_L shoulder skin stretch 2.6x over ~1600 triangles (diffusion and rootReach tried, no fix)",
+  "feed 2.03 s: neck1 local stretch 4.4x over 159 triangles (neck translation)",
+  "feed 0.43 s: head compression areaRatio 0.29 over 458 triangles",
+  "run 0.05 s: fore_lower_L into fore_lower_R (inspect: distant ray exit, likely forelegs crossing briefly)",
+  "spine1 compression ~0.29 in run/hop/landing/startle",
+  "hop is low amplitude (short legs); run is a crouched trot from the library trot study"
+ ],
+ "clips_expected": [
+  "idle",
+  "walk",
+  "run",
+  "hop",
+  "landing",
+  "startle",
+  "scan",
+  "feed"
+ ],
+ "clips_exported": [
+  "idle",
+  "walk",
+  "run",
+  "hop",
+  "landing",
+  "startle",
+  "scan",
+  "feed"
+ ],
+ "clip_sources": {
+  "idle": "library study pawed_quadruped.standing (native binding)",
+  "walk": "library study pawed_quadruped.walk",
+  "run": "library study pawed_quadruped.trot",
+  "hop": "native clip",
+  "landing": "native clip",
+  "startle": "native clip",
+  "scan": "native clip",
+  "feed": "authored direct bone tracks (neck1/neck2/head rotation + neck1 translation), forepaws untouched"
+ },
+ "stock_parts_used": {
+  "eye_camera": "pair, large forward eyes",
+  "nose_pad": "small cat nose",
+  "bilateral_mystacial_pads": "cat whisker pads / short muzzle",
+  "ear_pinna": "pair, flared with rot [0,0,-50]",
+  "horn_sweep": "pair of lyre horns (rot [0,-90,0] + hook 0.9) and 8 instances as the tail spike row (onLimb tail)",
+  "paw_padded": "fore and hind tips, contactMode tipMesh"
+ },
+ "generators_used": {
+  "spine_body": "trunk",
+  "chain": "fore, hind, tail limbs",
+  "blob": "head, cheek ruff, snout, chin, chest bib (no stock cat cranium in catalog)"
+ },
+ "reference_ratios": {
+  "head_width": 2.32,
+  "crown_to_chin": 2.5,
+  "eye_to_nose": 0.56,
+  "ear_span": 3.92,
+  "ear_length": 1.42,
+  "horn_length": "1.60-1.77",
+  "forepaw_width": 1.24
+ },
+ "remeasure_geometric_rest_mesh": {
+  "method": "final GLB rest mesh: eye bones as eye centres, x-extents of head/face-dominant vertices, ear/horn tip to seat, midline crown to chin (measure.py)",
+  "ratios": {
+   "head_width": 2.36,
+   "ear_span": 4.13,
+   "ear_length": 1.43,
+   "horn_length_chord": 1.82,
+   "crown_to_chin": 2.41,
+   "eye_to_nose": 0.53,
+   "forepaw_width": 1.23
+  },
+  "body": {
+   "trunk/HW": 2.28,
+   "withers(trunk top)/HW": 1.41,
+   "tail_zspan/trunk": 1.02
+  },
+  "body_targets": {
+   "trunk/HW": 2.2,
+   "withers/HW": 1.3,
+   "tail/trunk": 1.1
+  }
+ },
+ "remeasure_three_quarter_render": {
+  "image": "work/demoncat/library/final_measure/tq_grid.png (crop of final_measure/tq/three_quarter.png)",
+  "interocular_px": 188,
+  "ratios": {
+   "head_width": 2.0,
+   "crown_to_chin": 2.32,
+   "eye_to_nose": 0.76,
+   "ear_span": 2.94,
+   "ear_length_near": 1.0,
+   "ear_length_far": 0.55,
+   "horn_length_far": 1.2,
+   "horn_length_near": 1.45,
+   "forepaw_width": 1.17
+  },
+  "note": "Engine three_quarter camera is higher and more lateral than the photo, and ears/horns sweep back away from it, so ear and horn spans read short; far eye partly occluded. Hand-picked pixels, about +/-5%."
+ },
+ "remeasure_front_render": {
+  "image": "work/demoncat/library/final_measure/front_grid.png",
+  "interocular_px": 155,
+  "ratios": {
+   "head_width": 2.04,
+   "crown_to_chin": 1.88,
+   "eye_to_nose": 0.61,
+   "ear_span": 3.57,
+   "ear_length": 0.85,
+   "horn_length": 1.1,
+   "forepaw_width": 1.0
+  },
+  "note": "Ears and horns lean back so the front view foreshortens them; crown-to-chin is short because the head is level, not tilted down as in the photo."
+ },
+ "self_assessment": {
+  "1_big_kitten_head": "Reads: large round head, cheek ruff, short muzzle, small nose, big forward eyes. The eye_camera lids leave a raised almond rim, so the eyes look cartoon-goggly, not deep-set like the photo (front and head views).",
+  "2_horns": "Reads well from the front as a thick-rooted lyre (up, out, tips curving in). Smooth: horn_sweep has no ridges, and the brief asks for ridged horns. In side view they look nearly straight.",
+  "3_ears": "Large, triangular, flared near horizontal, matches the ratios. In the three_quarter view the near ear partly hides behind the horn and reads smaller than in the photo. Ears do not animate.",
+  "4_forelegs_paws": "Broad paws with four visible toes, width about 1.2 IO. Legs are stocky but plain cylinders; no fur bulk at the wrist.",
+  "5_spiked_tail": "Long, thick, at least trunk length, with one dorsal row of 8 backward spikes on the distal two-thirds. Spikes are small at full-body scale and smooth cones.",
+  "body": "Kitten trunk reads somewhat long and tubular in side view (weasel-like); the photo's fluffy bulk is missing. Top view: narrow trunk.",
+  "worst_defects": [
+   "walk 0.25 s and run 0.00 s, three_quarter: shoulder skin stretch 2.6x (fore_upper_L)",
+   "feed 2.03 s, side: neck1 skin stretch 4.4x at the nape",
+   "front/head views at rest: eye lid rims read as goggles",
+   "horns without ridges, all views",
+   "hop, side: jump barely leaves the ground",
+   "run, side: body stays crouched low throughout"
+  ]
+ }
+}

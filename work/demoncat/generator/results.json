@@ -1,0 +1,155 @@
+{
+ "arm": "generator-only",
+ "start": "2026-12-19T13:55:22Z",
+ "end": "2026-12-19T14:27:40Z",
+ "minutes_elapsed": 32.3,
+ "candidates": 8,
+ "accepted": 2,
+ "rejected": 1,
+ "candidate_outcomes": {
+  "000": "blockout, superseded",
+  "001": "rejected (interocular landmark drift)",
+  "002": "superseded",
+  "003": "accepted",
+  "004": "superseded",
+  "005": "superseded",
+  "006": "superseded",
+  "007": "accepted (final)"
+ },
+ "final_recipe": "work/demoncat/generator/run/candidates/007/recipe.json (copy: run/final/recipe.json; generator script tools/build.py -> r25.json)",
+ "final_glb": "work/demoncat/generator/run/final/demoncat.glb",
+ "contact_sheet": "work/demoncat/generator/run/final/contact_sheet.png",
+ "review_mp4": "work/demoncat/generator/run/final/review.mp4",
+ "gates": {
+  "pass": true,
+  "failed": [],
+  "anatomy_pass": true,
+  "warnings_remaining": [
+   "rest-fusion of hind/fore upper legs with belly and tail root (structural warnings, non-blocking)",
+   "armpit/flank crease compression ~0.30 area: walk 0.08s spine2, run 0.30s hind_upper_L, startle 0.13s fore_upper_R",
+   "feed 2.80s chest (dorsal withers strip) stretch 2.87x over 121 triangles",
+   "small head compression at ear root: scan 0.67s, feed 1.47s",
+   "rom tail_0 bend- -60 folds 13% (pose not reached by clips)"
+  ]
+ },
+ "clips_expected": [
+  "idle",
+  "walk",
+  "run",
+  "hop",
+  "landing",
+  "startle",
+  "scan",
+  "feed"
+ ],
+ "clips_exported": [
+  "idle",
+  "walk",
+  "run",
+  "hop",
+  "landing",
+  "startle",
+  "scan",
+  "feed"
+ ],
+ "clip_sources": {
+  "idle/walk/hop/landing/startle/scan": "stock native (pawed_quadruped ready)",
+  "run": "stock run restyled (stride 1.45, lift 1.3, bob 1.3)",
+  "feed": "authored action 3.6 s: crouch/body_pitch/head_pitch tracks + direct bone keys bone:neck1.rotation (chain neck2), bone:neck1.translation, bone:head.rotation (4 bobs); forepaws planted"
+ },
+ "generators_used": {
+  "trunk": "spine_body",
+  "legs": "chain + paw_digitigrade",
+  "tail": "chain",
+  "tail_spikes": "prims (9 cones, onLimb tail)",
+  "head": "blob (cranium, ruff, muzzle, whisker pads, chin, nose, brow, crown fluff, eyeballs) + prims (ruff tufts, eyelids)",
+  "horns": "prims loft + 2-joint chain",
+  "ears": "prims loft + subtract ellipsoid + 2-joint chain",
+  "chest_fluff": "blob"
+ },
+ "allowed_ids_check": {
+  "recipe": "run/candidates/007/recipe.json",
+  "ids_by_kind": {
+   "body": [
+    "spine_body"
+   ],
+   "limb": [
+    "chain"
+   ],
+   "tip": [
+    "paw_digitigrade"
+   ],
+   "part": [
+    "blob",
+    "prims"
+   ]
+  },
+  "all_part_keys_scanned": 27,
+  "violations": [],
+  "pass": true
+ },
+ "ratio_remeasurement": {
+  "method": "Orthographic projection of the bind-pose dense mesh along the review camera directions; landmarks from dominant skin bones: eye_L/eye_R joints (baseline), head-bone skin for cheek band, crown/chin/nose on the midline, ear/horn root joints to farthest ear/horn vertex, fore_paw_L skin extent. Reference is a crouched, head-tilted, perspective photo.",
+  "target": {
+   "crown_to_chin": 2.5005599372940455,
+   "ear_length_R": 1.4204224723651762,
+   "ear_span": 3.9208162415497108,
+   "eye_to_nose": 0.5627361726422072,
+   "forepaw_width": 1.24,
+   "head_width": 2.32,
+   "horn_length_L": 1.6019987515600629,
+   "horn_length_R": 1.7674207195798062
+  },
+  "front": {
+   "interocular_units": 0.10663009434938431,
+   "head_width": 2.408,
+   "crown_to_chin": 2.139,
+   "eye_to_nose": 0.489,
+   "ear_span": 4.084,
+   "ear_length_L": 1.449,
+   "ear_length_R": 1.451,
+   "horn_length_L": 1.652,
+   "horn_length_R": 1.652,
+   "forepaw_width": 1.079
+  },
+  "three_quarter": {
+   "interocular_units": 0.08261976325788306,
+   "head_width": 2.782,
+   "crown_to_chin": 2.799,
+   "eye_to_nose": 0.77,
+   "ear_span": 4.084,
+   "ear_length_L": 1.308,
+   "ear_length_R": 1.659,
+   "horn_length_L": 2.083,
+   "horn_length_R": 2.157,
+   "forepaw_width": 1.598
+  },
+  "ref_like_yaw20_elev25": {
+   "interocular_units": 0.10026517651546399,
+   "head_width": 2.506,
+   "crown_to_chin": 2.268,
+   "eye_to_nose": 0.644,
+   "ear_span": 4.084,
+   "ear_length_L": 1.339,
+   "ear_length_R": 1.53,
+   "horn_length_L": 1.706,
+   "horn_length_R": 1.777,
+   "forepaw_width": 1.234
+  }
+ },
+ "self_assessment": {
+  "1_big_kitten_head": "Reads as large and round (head width 2.41 io front vs 2.32). Weakest feature: blob face reads puppy/plush rather than feline; cheek ruff is a soft bulge, not a fur ruff; crown-to-chin short in front view (2.14 vs 2.50, the reference is tilted and seen from above).",
+  "2_horns": "Best feature: lyre sweep out then back in reads in front view, ridged, thick root, length 1.65 io front / 1.71-1.78 ref-like. Root blends with a faint wrinkle on the skull.",
+  "3_ears": "Large, broad, flared sideways with a cupped front face; ear length 1.45 io, span 4.08 (target 3.92). In the three_quarter view they hide partly behind the horns and head, so they read less than in the reference.",
+  "4_forelegs_paws": "Stocky legs and broad toed paws (1.08 io front, 1.23 ref-like). Toes are shallow lobes, no claws.",
+  "5_tail_spikes": "Long thick J-curved tail (1.22 units, ~1.25 trunk) with a single backward-leaning spike row on the distal two-thirds; spikes are rigid per segment and read clearly in side view.",
+  "worst_defects": [
+   "feed 2.8 s three_quarter/top: stretched dorsal strip over the withers (2.87x, warning)",
+   "run 0.14 s and 0.33 s side: tail tip whips nearly vertical (spring counterbalance, exaggerated)",
+   "walk side: short-legged shuffle with little body travel (stock walk, motionFit: legs 18% of body length)",
+   "walk 0.08 s / run 0.30 s / startle 0.13 s: armpit/flank crease compression ~0.30",
+   "head close-up: eyes are dark glossy ellipsoids under lid blobs, closer to a cartoon than the reference's almond eyes",
+   "rest pose is standing, not the reference crouch; trunk/legs/hind anatomy inferred (no side/rear view)"
+  ]
+ }
+}

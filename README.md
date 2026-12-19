@@ -58,6 +58,7 @@ python3 pf.py rust run finish out/asset/run
 
 ## Documentation
 
+- [General-purpose animal construction roadmap](docs/construction-roadmap.md) — proposed milestones and acceptance tests
 - [Rust engine](rust/README.md) · [Rig workflow](rust/docs/rig-workflow.md) · [Motion controls](rust/docs/motion-controls.md) · [Blender handoff](docs/local-handoff.md)
 - Blender builder: [Agent workflow](docs/blender-builder.md) · [Recipes, parts and custom geometry](docs/recipes-and-parts.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md) · [Image-to-creature AI loop](docs/ai-loop.md)
 - [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Library research](research/README.md)

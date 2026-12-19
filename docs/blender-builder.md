@@ -6,7 +6,7 @@ route to revise an asset that was built with the Blender builder, or when
 you choose a Blender recipe over a Rust recipe. The two builders use
 different recipe formats.
 
-Use the user's reference and intent to build a neutral-clay asset. When a [local workspace](workspace.md) is set, use its project for the build. Keep editable inputs in `work/`, review and export directories in `scratch/`, and named handoffs in `saved/`. Otherwise use the build directory the user selected. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
+Use the user's reference and intent to build a neutral-clay asset. When a [local workspace](workspace.md) is set, use its project for the build. Keep editable inputs in `work/`, review and export directories in `scratch/`, and named handoffs in `saved/`. Otherwise use the build directory the user selected. For a new creature, follow the [starting point guidance](../AGENTS.md#choose-a-starting-point) and use the Blender commands below. The fitted examples demonstrate completed assets. Use fixtures in `tests/` only for testing. A previous render serves as a design reference only when the user selects it.
 
 `pf` stands for `python3 pf.py` from the active checkout, or `blender -b --python-exit-code 1 -P pf.py --` when Python lacks `bpy`. Replace uppercase placeholders with paths or IDs for the current build.
 

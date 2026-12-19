@@ -45,9 +45,9 @@ Use the draft to question joint placement and bend direction. Repeat without
 
 ## Compare the projected motion
 
-Copy the closest study into the project and replace the bone names, clip
-and observations for the new rig. Run from the repository root to inspect
-the three supplied studies.
+Adapt the closest `study.json` measurement setup to your own recipe.
+Replace the bone names, clip and observations for the new rig. Run from
+the repository root to inspect the three supplied studies.
 
 ```sh
 for name in beagle moth ray; do

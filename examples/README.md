@@ -4,7 +4,7 @@ These guides use the optional [Blender builder](../docs/blender-builder.md).
 The default Rust engine builds the same three creatures from
 [`rust/examples`](../rust/examples).
 
-Choose an example and run its Bash commands from the repository root. Each starts with a fitted JSON recipe, locally authored parts and motion, and its own temporary copy of the framework. The output is an editable Blender rig and a GLB you can reopen in an empty scene. The model API is optional and these commands run offline.
+To reproduce a completed showcase, choose an example and run its Bash commands from the repository root. Each starts with a fitted JSON recipe, locally authored parts and motion, and its own temporary copy of the framework. The output is an editable Blender rig and a GLB you can reopen in an empty scene. The model API is optional and these commands run offline.
 
 | Example | What the agent builds | Expected GLB clips |
 | --- | --- | --- |

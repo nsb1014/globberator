@@ -27,6 +27,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
   new --out RECIPE.json [--name NAME] [--template quadruped|blank]
+    Choose by anatomy. quadruped (default) includes digitigrade paws, snout and tail.
+    blank starts with a minimal spine and body.
   catalog audit [--seed N]
   search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
   describe --part ID | --generators | --skin | --motion RECIPE.json | RECIPE.json

@@ -4,7 +4,9 @@ Globberator builds rigged, animated creatures from a reference and a library of 
 
 **Start with the [agent workflow](AGENTS.md)** for a new creature, a part edit, or motion on an existing rig.
 
-Build the [Beagle, moth and ray recipes](rust/examples) with the engine. The [Blender builder](docs/blender-builder.md) remains available as an option, for assets it built and for Blender recipes. Its [examples](examples/README.md) build the same three creatures in Blender. [Import and compare a single skinned GLB](docs/glb-import.md) from any source.
+For original work, follow [Design a creature from a brief](rust/docs/designing-a-creature.md). The [Beagle, moth and ray](rust/examples) are completed showcases you can rebuild to study fitting, rigging and animation.
+
+The [Blender builder](docs/blender-builder.md) remains available as an option, for assets it built and for Blender recipes. Its [examples](examples/README.md) build the same three creatures in Blender. [Import and compare a single skinned GLB](docs/glb-import.md) from any source.
 
 ![Part library](preview/parts.png)
 
@@ -28,7 +30,7 @@ The editor is in the 3D viewport sidebar, under the **Globberator** tab. For hea
 
 The [toolkit and GLB review commands](docs/glb-toolkit.md) can preview, ship and audit an animated GLB from a Blender scene without a recipe.
 
-## Basic tutorial: fit stock hooves
+## Editing exercise — fit stock hooves
 
 This example replaces the feet of the quadruped template with a stock hoof and delivers a reviewed GLB.
 

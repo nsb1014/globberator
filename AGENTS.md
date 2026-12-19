@@ -9,10 +9,24 @@ builders use different recipe formats, so don't mix their recipes or commands.
 Use the user's reference and intent to build a neutral-clay asset. Keep each
 iteration in a run folder that you choose, for example `work/RUN`. The engine
 keeps project references and presets under `.globberator/` in the project
-directory. Set it with `--project DIR` or `GLOBBERATOR_PROJECT`. Use the
-examples in `rust/examples/` and fixtures in `tests/` only as references or for
-testing. A previous render serves as a design reference only when the user
-selects it.
+directory. Set it with `--project DIR` or `GLOBBERATOR_PROJECT`. A previous render
+serves as a design reference only when the user selects it.
+
+## Choose a starting point
+
+For a [new design](rust/docs/designing-a-creature.md), use the brief to
+choose the silhouette, stance and movement. Reuse parts, generators, rig
+structures and motion techniques wherever they fit. The default
+`quadruped` includes digitigrade paws, a snout and a tail. Choose it when
+those proportions and joints help, or use `blank` for a minimal spine and
+body. A request for four legs alone leaves the anatomy open.
+
+The Beagle, moth and ray in [rust/examples](rust/examples) are finished
+showcases. Study how they solve specific problems such as shoulder binding.
+Use a complete recipe as the base when continuing an existing asset,
+reproducing a showcase or making a requested variant. For an original
+creature, build its own recipe around the target anatomy. Keep test
+fixtures for testing.
 
 `pf` stands for `python3 pf.py` from the active checkout. `pf rust COMMAND`
 runs the engine in this checkout through Cargo, which builds it when the
@@ -26,7 +40,7 @@ with paths or IDs for the current build.
 
 | Task | Start here | Done when |
 | --- | --- | --- |
-| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Start a recipe with `pf rust new --out RECIPE --template quadruped` (or `blank`), then a run with `pf rust run init RUN --recipe RECIPE --brief TEXT --reference IMAGE`. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
+| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Choose `blank` or `quadruped` as above. Run `pf rust new --out RECIPE --template TEMPLATE`, then `pf rust run init RUN --recipe RECIPE --brief TEXT`. Add `--reference IMAGE` when supplied. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
 | Assemble limbs or swap tips | Follow [creature assembly](rust/docs/creature-assembly.md). Search by socket, resolve the host and preview the paired change with its revision. | Confirm both sides, contacts and actions. Use `motion plan` and inspect the reimported GLB. |
 | Edit a fitted part | Find the instance UID with `pf rust describe RECIPE`. Render it with `pf rust render RECIPE --views part:UID --out DIR`. Revise it with `pf rust apply RECIPE OPS.json --out NEXT`, keeping the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
 | Add or revise motion | Run `pf rust animations list RECIPE` and bake ready studies with `pf rust animations bake`. For clip-specific changes, use [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop. |
@@ -63,9 +77,10 @@ render the reference angle and a complementary view. For a side reference, for
 example, use `pf rust render RECIPE --views side,front --out BLOCKOUT_DIR`.
 Check the silhouette in the matched view and the spacing and orientation in
 the other. Run `pf rust anatomy validate RECIPE --views side,front,top` to
-compare the profiles and proportions. Correct the major forms here. When
-revising an existing asset, focus this check on the changed feature and its
-host.
+compare the profiles and proportions. Ask which features make the
+creature recognisable in plain clay. Revise any inherited features that
+work against the brief. When revising an existing asset, focus this check
+on the changed feature and its host.
 
 Build and check the skeleton before motion. Follow the [rig workflow](rust/docs/rig-workflow.md):
 `pf rust rig inspect` to map joints and skin ownership, `rig fit` from measured

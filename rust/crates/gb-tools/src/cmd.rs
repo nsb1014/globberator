@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  preview MODEL.glb --out VIEWER.html
   motion plan RECIPE [--clips a,b] [--strict]
   rig resolve RECIPE [--limb UID --tip ID --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
@@ -208,6 +209,11 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
+        "preview" => {
+            need(a.pos.len() == 1, "preview MODEL.glb --out VIEWER.html")?;
+            let out = a.get("out").context("preview needs --out VIEWER.html")?;
+            crate::preview::write(Path::new(&a.pos[0]), Path::new(out))
+        }
         "motion" => {
             need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan RECIPE [--clips a,b] [--strict]")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;

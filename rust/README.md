@@ -67,3 +67,13 @@ remains Node-independent for this check. To run that test explicitly:
 ```sh
 cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates showcases_pass_hard_gates -- --nocapture
 ```
+
+## Offline viewer
+
+Run `npm ci --prefix tools` and `npm run viewer --prefix tools` from this
+directory to build viewer.html. Open it directly to inspect a self-contained
+GLB, or run `./target/release/globberator preview model.glb --out review.html`
+to embed the model. The CLI and viewer work offline after packaging.
+See [the standalone agent guide](tools/cli-guide.md#inspect-or-share-a-glb)
+for supported controls. The viewer recognises Globberator's `_LOD0`,
+`_LOD1` and similar node suffixes. Browsers need JavaScript and WebGL 2.

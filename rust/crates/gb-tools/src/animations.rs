@@ -26,7 +26,7 @@ const RUST_BINDINGS: [(&str, &str); 12] = [
     ("pawed_quadruped.gallop", "gallop"), ("hoofed_quadruped.gallop", "gallop"), ("hoofed_quadruped.planted_turn", "turn_left_90"),
 ];
 
-pub fn library_root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library/animations") }
+pub fn library_root() -> PathBuf { gb_parts::library::root().join("animations") }
 
 fn slug(s: &str) -> bool {
     let mut parts = s.split('_');

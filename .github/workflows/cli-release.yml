@@ -1,0 +1,81 @@
+name: CLI prerelease
+on:
+  push:
+    branches: [release/cli-v0.1.1]
+    paths: [.github/workflows/cli-release.yml]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: windows-2022
+            target: x86_64-pc-windows-gnu
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build offline viewer
+        run: |
+          npm ci --prefix tools
+          npm run viewer --prefix tools
+      - name: Build and package
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then export PATH="/c/mingw64/bin:$PATH"; fi
+          rustup target add ${{ matrix.target }}
+          CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --locked --release --target ${{ matrix.target }}
+          python tools/package_cli.py ${{ matrix.target }}
+      - name: Test extracted archive
+        run: |
+          mkdir ../test
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -m zipfile -e target/dist/*.zip ../test
+          else
+            tar xf target/dist/*.tar.gz -C ../test
+          fi
+          cd ../test
+          app=$(echo globberator-*/globberator*)
+          "$app" --version
+          "$app" search hoof > search.json
+          grep -q foot_hoof search.json
+          "$app" new --name Scout --template quadruped --out scout.json
+          "$app" animations list scout.json > animations.json
+          grep -q pawed_quadruped animations.json
+          echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "$app" mcp > tools.json
+          grep -q '"tools"' tools.json
+          "$app" build scout.json --out game
+          test -s game/scout.glb
+          "$app" preview game/scout.glb --out sample.html
+          python ../rust/tools/test_preview.py globberator-*/viewer.html game/scout.glb sample.html
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cp globberator-*/viewer.html ../rust/target/dist/viewer.html
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.os }}
+          path: rust/target/dist/*
+          compression-level: 0
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+      - name: Publish verified archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum *.tar.gz *.zip viewer.html > checksums.txt
+          gh release create v0.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Globberator v0.1.1 — Linux and Windows CLI" \
+            --notes 'Download viewer.html for standalone offline GLB inspection, or extract the entire x64 archive and run `globberator preview model.glb --out preview.html` to embed a model. Keep viewer.html and library beside the executable. WebGL 2 required. Includes the updated agent guide and MCP preview tool. Unsigned builds. Verify with checksums.txt.' \
+            *.tar.gz *.zip viewer.html checksums.txt

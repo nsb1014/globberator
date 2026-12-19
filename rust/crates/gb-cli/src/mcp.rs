@@ -1,6 +1,7 @@
 //! MCP server over stdio (JSON-RPC 2.0, one message per line). Tools mirror
 //! the CLI commands; results are JSON text, and renders attach their contact
 //! sheet as an image so the agent sees it directly.
+use gb_tools::preview::b64;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
@@ -30,6 +31,7 @@ pub fn tools() -> Vec<Value> {
         tool("inspect", "Render selected clipping frames with affected regions highlighted.", json!({"recipe":s("recipe path"),"out":s("directory"),"clips":s("clip names separated by commas"),"top":n("maximum events"),"glb":s("inspect exported support and motion"),"video":b("render normal speed playback")}), &["recipe","out"]),
         tool("study", "Preview skeleton motion, trajectories and projected angles against optional observations.", json!({"recipe":s("recipe path"),"spec":s("study JSON path"),"out":s("directory"),"draft":b("use layout without meshing, with approximate grounding and pivots")}), &["recipe","spec","out"]),
         tool("optimize", "Search bounded recipe variables against quality objectives. Review candidate.json and optimization.json.", json!({"recipe":s("recipe path"),"spec":s("optimization specification file"),"out":s("directory")}), &["recipe","spec","out"]),
+        tool("preview", "Write a self-contained offline HTML viewer for a GLB.", json!({"glb":s("input GLB path"), "out":s("new HTML path")}), &["glb","out"]),
         tool("new", "Start a new recipe. Choose anatomy from the brief and check the silhouette before detailing. Use finished showcases for technique or requested variants.", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("quadruped (default, digitigrade paws, snout and tail) | blank (minimal spine and body)")}), &["out"]),
         tool("catalog", "Run the locked geometry and socket audit.", json!({"action":s("audit"),"seed":n("combined control seed")}), &["action"]),
         tool("search", "Rank library parts for a term.", json!({"term": s("shape, function or host"), "role":s("motion role"), "socket":s("declared socket class"), "evidence":s("saved catalog audit JSON"), "controls":s("exact sampled control assignment as JSON text, requires evidence"), "verified":s("require verified geometry, attachment, binding, articulation, behavior or export"), "category": s("filter"), "host": s("filter"), "limit": n("max results")}), &["term"]),
@@ -65,6 +67,7 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
     let mut argv = vec![name.to_string()];
     let mut used: Vec<&str> = vec![];
     match name {
+        "preview" => { argv.push(g("glb").unwrap_or_default()); used.push("glb"); }
         "reference" => {
             argv.push(g("action").unwrap_or_default());
             if let Some(n) = g("name") { argv.push(n); }
@@ -100,16 +103,6 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
         }
     }
     argv
-}
-
-fn b64(data: &[u8]) -> String {
-    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for c in data.chunks(3) {
-        let v = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 { if i <= c.len() { out.push(T[(v >> (18 - 6 * i) & 63) as usize] as char) } else { out.push('=') } }
-    }
-    out
 }
 
 fn call(name: &str, args: &Value) -> Value {
@@ -224,6 +217,7 @@ mod tests {
     }
     #[test]
     fn argv_mapping() {
+        assert_eq!(to_argv("preview",&json!({"glb":"a.glb","out":"v.html"})),["preview","a.glb","--out","v.html"]);
         assert_eq!(to_argv("anatomy",&json!({"action":"validate","recipe":"r","views":"top"})),["anatomy","validate","r","--views","top"]);
         assert_eq!(to_argv("reference",&json!({"action":"measure","spec":"m"})),["reference","measure","--spec","m"]);
         assert_eq!(to_argv("rig",&json!({"action":"edit","recipe":"r","mode":"pivot","mirror":true,"delta":"0,0,1"})),["rig","edit","r","--mode","pivot","--mirror","--delta","0,0,1"]);

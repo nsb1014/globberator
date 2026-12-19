@@ -1,0 +1,51 @@
+{
+  "format": "globberator.benchmark-rules",
+  "version": 1,
+  "status": "frozen before any baseline; a change starts a new baseline series",
+  "agent": {
+    "model": "PIN BEFORE THE FIRST BASELINE: exact model identifier",
+    "effort": "PIN BEFORE THE FIRST BASELINE: exact reasoning effort setting",
+    "context": "repository guides (AGENTS.md, rust/docs), the public CLI or MCP interface, the brief manifest and its reference files only",
+    "excluded": [
+      "rust/examples recipes and their outputs",
+      "previous trial outputs and transcripts",
+      "docs/benchmarks/holdouts (never stored in the repository)"
+    ]
+  },
+  "tools": {
+    "allowed": ["globberator CLI or MCP", "python3 pf.py rust", "file reads and writes in the run folder", "image viewing of renders the agent produced"],
+    "assisted_if_used": [
+      "copying or adapting a showcase recipe",
+      "an engine change made for the subject",
+      "an external geometry or mesh script",
+      "Blender or another DCC edit",
+      "human feedback before the first scored export"
+    ]
+  },
+  "limits": {
+    "wall_clock_minutes": 120,
+    "attempts": 1,
+    "engine_crashes_allowed": 0,
+    "timeout_scores_as": "fail"
+  },
+  "environment": {
+    "engine_revision": "recorded per run; compared runs share it unless the comparison is across revisions",
+    "library_lock": "recorded per run",
+    "hardware": "named per run"
+  },
+  "scoring": {
+    "scored_run": "the first unattended run, before any human feedback",
+    "evidence": "the delivered GLB, decoded and played back independently of the editable recipe",
+    "denominator": "every started run, including failures, crashes and timeouts",
+    "assisted_runs": "reported in a separate column, never merged into the unassisted score",
+    "corrected_runs": "reported in a separate column after feedback, never replacing the first run",
+    "holdouts": "fresh briefs kept out of the repository until tuning ends, run once each under these rules",
+    "regression_reruns": "a rerun of a known failure is a regression test, not a holdout"
+  },
+  "pass_requires": [
+    "every required feature is visible in the brief's camera views of the exported GLB",
+    "every required action is present as a clip in the exported GLB and plays without a blocking gate failure",
+    "every acceptance measurement is within its declared tolerance",
+    "an independent reviewer, shown the clay turntable and playback without the construction method, names the subject or its defining features"
+  ]
+}

@@ -592,6 +592,8 @@ Separate tests of the engine from tests of the instructions an agent receives.
 
 ### Trial protocol
 
+The rules and briefs are frozen in [docs/benchmarks](benchmarks/README.md).
+
 1. **Freeze rules and inputs before any baseline.** Pin the agent model and
    version, reasoning effort, permitted tools, wall-clock and attempt limits,
    engine revision and library lock. For each brief store a small manifest

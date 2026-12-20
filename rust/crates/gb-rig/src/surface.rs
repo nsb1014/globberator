@@ -57,6 +57,13 @@ impl Surfaces {
         Ok(())
     }
 
+    /// End the open instance's range at `end`, before reading ranges.
+    pub fn close(&mut self, end: usize) {
+        if let Some(previous) = self.previous.take() {
+            if let Some(r) = self.ranges.get_mut(&previous) { r.end = end; }
+        }
+    }
+
     pub fn remember(&mut self, uid: &str, suffix: &str, origin: V3, bone: &str) {
         self.mounts
             .insert((uid.into(), suffix.into()), (origin, bone.into()));
@@ -68,6 +75,17 @@ impl Surfaces {
 
     pub fn mount(&self, uid: &str, suffix: &str) -> Option<&(V3, String)> {
         self.mounts.get(&(uid.into(), suffix.into()))
+    }
+
+    /// The instance (uid and side suffix) each primitive was generated for,
+    /// where one was recorded.
+    pub fn owners(&self, count: usize) -> Vec<Option<String>> {
+        let mut out = vec![None; count];
+        for ((uid, suffix), r) in &self.ranges {
+            let end = if Some((uid.clone(), suffix.clone())) == self.previous { count } else { r.end.min(count) };
+            for o in out.iter_mut().take(end).skip(r.start) { *o = Some(format!("{uid}{suffix}")); }
+        }
+        out
     }
 
     pub fn finish(self, count: usize) -> (HashSet<String>, Vec<usize>, Vec<String>) {

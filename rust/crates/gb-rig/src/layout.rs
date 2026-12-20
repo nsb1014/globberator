@@ -110,6 +110,14 @@ pub struct Layout {
     pub(crate) independent: Vec<String>,
     /// Authored joint trees (`skeleton.joints`), placed.
     pub skeleton: crate::skeleton::Skeleton,
+    /// Membranes spanned between anchor rails, with their meshes' indices.
+    pub membranes: Vec<crate::features::MembraneEntry>,
+    /// Source regions: the instances (uid and side suffix) the surface is
+    /// attributed to, `body` first.
+    pub regions: Vec<String>,
+    /// Region of each primitive and of each direct mesh, as indices into `regions`.
+    pub prim_region: Vec<u32>,
+    pub mesh_region: Vec<u32>,
 }
 
 /// How a spine-mounted limb or procedural part sits in its mount frame.
@@ -645,6 +653,8 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     for part in ordered_parts {
         let id = json::s(part, "part").unwrap_or("");
         let uid = json::s(part, "uid").unwrap();
+        // Membranes resolve their anchors once every joint is placed.
+        if crate::features::LATE.contains(&id) { continue; }
         if strict && id == "prims" && part["params"].get("joints").is_some() {
             deferred.push((part, recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap()));
             continue;
@@ -921,6 +931,8 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             anatomy.record(&uid, side, "skeleton", host.as_deref(), None, &parent, &tree)?;
         }
         bones.extend(new_bones);
+        // The trees' clay is no part's: close the last part's range first.
+        surfaces.close(primitives.len());
         primitives.extend(crate::skeleton::clay(&skeleton, recipe));
         for j in &skeleton.joints {
             contacts.extend(j.contacts.iter().cloned());
@@ -940,6 +952,35 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         primitives.extend(out.0);
     }
 
+    // Late features: anchored on the finished skeleton, sockets and clay.
+    let mut membranes = vec![];
+    let late = crate::features::order(recipe.parts())?;
+    if !late.is_empty() {
+        surfaces.close(primitives.len());
+        let all_sockets: Vec<crate::core_body::Socket> = sockets.iter().chain(sockets_out.iter()).cloned().collect();
+        for index in late {
+            let part = &recipe.parts()[index];
+            let uid = json::s(part, "uid").unwrap();
+            for suffix in crate::features::sides(part) {
+                let surface = |host: &str, side: &str| -> Option<Vec<Prim>> {
+                    if host == "body" { return Some(primitives[..body_primitives].to_vec()); }
+                    if let Some(r) = surfaces.range(host, side).filter(|r| !r.is_empty()) { return primitives.get(r).map(|p| p.to_vec()); }
+                    let tag = format!("{host}{side}");
+                    let tagged: Vec<Prim> = primitives.iter().filter(|q| q.tag == tag).cloned().collect();
+                    (!tagged.is_empty()).then_some(tagged)
+                };
+                let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &all_sockets, surface: &surface };
+                let (mesh, entry) = crate::features::membrane(&ctx, part, index, suffix, meshes.len())?;
+                let first = &entry.rails[0][0];
+                let host = anatomy.instances.iter().find(|i| i.kind != "body" && i.features.iter().any(|f| f.bone == first.bone)).map(|i| i.id.uid.clone());
+                anatomy.record(uid, Side::from_suffix(suffix), "part", host.as_deref(), None, &first.bone, &[])?;
+                anatomy.set_direct_skin_supports(std::slice::from_ref(&mesh));
+                meshes.push(mesh);
+                membranes.push(entry);
+            }
+        }
+    }
+
     let mut names = HashSet::new();
     for b in &bones {
         if names.contains(&b.name) { bail!("rig.ambiguous: duplicate bone {}", b.name); }
@@ -948,11 +989,26 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         names.insert(b.name.clone());
     }
     anatomy.validate(&bones)?;
+    // Source regions: the instance each primitive and mesh came from. The
+    // trunk and anything generated outside an instance is the body; an
+    // authored tree's clay is its tree.
+    let owners = surfaces.owners(primitives.len());
+    let mut regions = vec!["body".to_string()];
+    let mut region_of = |name: &str| -> u32 {
+        match regions.iter().position(|r| r == name) { Some(i) => i as u32, None => { regions.push(name.to_string()); (regions.len() - 1) as u32 } }
+    };
+    let tree_roots: HashSet<String> = skeleton.joints.iter().map(|j| j.root.clone()).collect();
+    let prim_region: Vec<u32> = primitives.iter().zip(&owners).map(|(q, o)| match o {
+        Some(o) => region_of(o),
+        None if tree_roots.contains(&q.tag) => region_of(&q.tag),
+        None => 0,
+    }).collect();
+    let mesh_region: Vec<u32> = meshes.iter().map(|m| if m.tag.is_empty() { 0 } else { region_of(&m.tag) }).collect();
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
     let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
     let mut sockets = sockets;
     sockets.extend(sockets_out);
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, regions, prim_region, mesh_region })
 }
 
 /// Group the clay by appendage and say where each joins the body.

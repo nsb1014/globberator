@@ -6,7 +6,9 @@ use anyhow::{anyhow, Result};
 use rayon::prelude::*;
 use std::collections::HashMap;
 
-pub struct Skin { pub index: Vec<u16>, pub weight: Vec<f32>, pub tones: Vec<f64> }
+pub struct Skin { pub index: Vec<u16>, pub weight: Vec<f32>, pub tones: Vec<f64>,
+    /// Per vertex, the primitive whose surface is nearest (its source region).
+    pub nearest: Vec<u32> }
 
 /// Keep the 4 largest weights (stable by first appearance on ties), normalised.
 pub fn write_influences(acc: &[(String, f64)], bone_index: &HashMap<String, usize>, idx: &mut [u16], wt: &mut [f32]) -> Result<()> {
@@ -36,15 +38,17 @@ fn accumulate(acc: &mut Vec<(String, f64)>, name: &str, w: f64) {
 pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: &HashMap<String, usize>, falloff: f64, seam: f64, tone_falloff: f64) -> Result<Skin> {
     let n = positions.len() / 3;
     let reach = 8.0 * falloff;
-    let per: Vec<Result<([u16; 4], [f32; 4], f64)>> = (0..n).into_par_iter().map(|v| {
+    let per: Vec<Result<([u16; 4], [f32; 4], f64, u32)>> = (0..n).into_par_iter().map(|v| {
         let p = [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64];
         let mut d = vec![f64::INFINITY; prims.len()];
         let mut dmin = f64::INFINITY;
         let mut group = 0;
+        let (mut nearest, mut dnear) = (0u32, f64::INFINITY);
         for (i, q) in prims.iter().enumerate() {
             if !q.bounds.contains(p, reach) { continue; }
             d[i] = q.sdf(p);
             if d[i] < dmin { dmin = d[i]; if !q.subtract { group = q.group; } }
+            if !q.subtract && d[i].abs() < dnear { dnear = d[i].abs(); nearest = i as u32; }
         }
         let share = |g: u32| -> f64 {
             if g == 0 { return 1.0; }
@@ -74,14 +78,15 @@ pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: 
         let mut idx = [0u16; 4];
         let mut wt = [0f32; 4];
         write_influences(&acc, bone_index, &mut idx, &mut wt)?;
-        Ok((idx, wt, if tw > 0.0 { ts / tw } else { CLAY_TONE }))
+        Ok((idx, wt, if tw > 0.0 { ts / tw } else { CLAY_TONE }, nearest))
     }).collect();
-    let mut skin = Skin { index: Vec::with_capacity(n * 4), weight: Vec::with_capacity(n * 4), tones: Vec::with_capacity(n) };
+    let mut skin = Skin { index: Vec::with_capacity(n * 4), weight: Vec::with_capacity(n * 4), tones: Vec::with_capacity(n), nearest: Vec::with_capacity(n) };
     for r in per {
-        let (i, w, t) = r?;
+        let (i, w, t, k) = r?;
         skin.index.extend_from_slice(&i);
         skin.weight.extend_from_slice(&w);
         skin.tones.push(t);
+        skin.nearest.push(k);
     }
     Ok(skin)
 }

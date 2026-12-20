@@ -83,6 +83,8 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     } else { recipe };
     let mut clips = if opts.anim { gb_motion::build_clips(&asset, plan_recipe, opts.clips.as_deref())? } else { vec![] };
     let t_motion = t0.elapsed().as_millis() as u64;
+    // Membranes on the unscaled skin, at rest and through every clip.
+    let membranes = crate::membranes::report(&asset, &clips);
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
     let s = scale.meters_per_unit;
     let ground_units = asset.ground;
@@ -128,13 +130,16 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let mut lods_out = vec![];
     let (meshes, material, lods_summary) = if opts.dense {
         let m = gl::MeshData { name: name.clone(), positions: asset.positions.clone(), normals: asset.normals.clone(), colors: Some(asset.colors.clone()),
-            joints: asset.skin_index.clone(), weights: asset.skin_weight.clone(), indices: asset.indices.clone(), ..Default::default() };
+            joints: asset.skin_index.clone(), weights: asset.skin_weight.clone(), indices: asset.indices.clone(),
+            regions: regions_of(&asset, None), ..Default::default() };
         (vec![m], gl::Material::Clay { name: "Globberator Clay".into(), roughness: 0.85 },
          json!([{"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()}]))
     } else {
         let tl = std::time::Instant::now();
         // Normals of the scaled dense mesh (direction unchanged by uniform scale).
-        let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight };
+        let locked = locked_vertices(&asset);
+        let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
+            locked: locked.as_deref() };
         let (mut lods, atlas) = gb_game::build_lods(&dense, &opts.triangles, opts.texture as u32)?;
         let mut split = vec![];
         for l in &mut lods {
@@ -159,6 +164,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let meshes = lods.iter().enumerate().map(|(i, l)| gl::MeshData {
             name: format!("{name}_LOD{i}"), positions: l.positions.clone(), normals: l.normals.clone(), uvs: Some(l.uvs.clone()),
             tangents: Some(l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(), colors: None,
+            regions: regions_of(&asset, Some(&l.source)),
         }).collect();
         lods_out = lods;
         (meshes, gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }, json!(summary))
@@ -176,6 +182,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "lods": lods_summary, "material": material_info,
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
         "sockets": sockets, "collision": collision, "clips": clip_meta,
+        "regions": asset.regions,
     });
     if opts.dense || recipe.get("rig")["exportMetadata"]==true {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
@@ -190,6 +197,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     let mut report = asset.report.clone();
     report["rom"] = rom;
+    if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     report["metersPerUnit"] = json!(s);
     report["skinnedBones"] = json!(skinned_bones);
     report["contacts"] = Value::Object(asset.contacts.iter().map(|(k, p)| (k.clone(), json!(p))).collect());
@@ -205,4 +213,28 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     report["timings"]["motion"] = json!(t_motion);
     report["timings"]["build"] = json!(t0.elapsed().as_millis() as u64);
     Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out })
+}
+
+/// Each exported vertex's source region: the dense vertex's, or for a LOD
+/// the region of the dense vertex it was kept from.
+fn regions_of(asset: &gb_rig::Asset, source: Option<&[u32]>) -> Option<Vec<u16>> {
+    if asset.region.len() != asset.vertex_count() { return None; }
+    Some(match source {
+        None => asset.region.iter().map(|&r| r as u16).collect(),
+        Some(s) => s.iter().map(|&v| asset.region[v as usize] as u16).collect(),
+    })
+}
+
+/// Dense vertices every LOD keeps: each membrane's rail anchors, on both
+/// faces of the slab, so its roots stay seated however far it simplifies.
+fn locked_vertices(asset: &gb_rig::Asset) -> Option<Vec<bool>> {
+    let lay = &asset.layout;
+    if lay.membranes.is_empty() || asset.mesh_start.len() != lay.meshes.len() { return None; }
+    let mut out = vec![false; asset.vertex_count()];
+    for m in &lay.membranes {
+        let start = asset.mesh_start[m.mesh];
+        let n = (m.columns + 1) * (m.rows + 1);
+        for &k in &m.roots { for v in [start + k, start + n + k] { if v < out.len() { out[v] = true; } } }
+    }
+    Some(out)
 }

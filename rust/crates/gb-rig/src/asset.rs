@@ -25,6 +25,11 @@ pub struct Asset {
     pub layout: Layout,
     pub report: Value,
     pub ground: f64,
+    /// Source regions (see `Layout::regions`) and each vertex's region.
+    pub regions: Vec<String>,
+    pub region: Vec<u32>,
+    /// First vertex of each of the layout's direct meshes.
+    pub mesh_start: Vec<usize>,
 }
 
 impl Asset {
@@ -231,7 +236,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     Ok(Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        layout: lay, report, ground,
+        regions: lay.regions.clone(), region: vec![], mesh_start: vec![], layout: lay, report, ground,
     })
 }
 
@@ -255,9 +260,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let diffusion = recipe.get("skin").get("diffusion")
         .map(|v| crate::diffusion::Diffusion::parse(v, &bone_index)).transpose()?;
     let mut fields = vec![vec![]; lay.independent.len() + 1];
-    for (&id, prim) in lay.shells.iter().zip(&lay.primitives) {
+    let mut field_regions: Vec<Vec<u32>> = vec![vec![]; lay.independent.len() + 1];
+    for ((&id, prim), &r) in lay.shells.iter().zip(&lay.primitives).zip(&lay.prim_region) {
         fields[id].push(prim.clone());
+        field_regions[id].push(r);
     }
+    let mut region: Vec<u32> = vec![];
     let (mut positions, mut indices) = (vec![], vec![]);
     let (mut skin_index, mut skin_weight, mut tones) = (vec![], vec![], vec![]);
     let mut field_time = t0.elapsed();
@@ -266,6 +274,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let mut shells = vec![];
     for (id, field) in fields.iter().enumerate() {
         let prims = if lay.independent.is_empty() { &lay.primitives } else { field };
+        let prim_regions = if lay.independent.is_empty() { &lay.prim_region } else { &field_regions[id] };
         if id == 0 && prims.is_empty() && !lay.independent.is_empty() { continue; }
         let start = std::time::Instant::now();
         let mut grid = Grid::new(primitive_bounds(prims, voxel), voxel)?;
@@ -291,9 +300,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         skin_index.extend(skin.index);
         skin_weight.extend(skin.weight);
         tones.extend(skin.tones);
+        region.extend(skin.nearest.iter().map(|&k| prim_regions.get(k as usize).copied().unwrap_or(0)));
     }
-    for m in &lay.meshes {
+    let mut mesh_start = vec![];
+    for (mi, m) in lay.meshes.iter().enumerate() {
         let vo = (positions.len() / 3) as u32;
+        mesh_start.push(vo as usize);
+        region.extend(std::iter::repeat(lay.mesh_region.get(mi).copied().unwrap_or(0)).take(m.positions.len() / 3));
         let n = m.positions.len() / 3;
         positions.extend_from_slice(&m.positions);
         for v in 0..n {
@@ -384,7 +397,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, layout: lay, report, ground,
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground,
     };
     crate::invariants::validate(&asset)?;
     Ok(asset)

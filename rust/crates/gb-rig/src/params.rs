@@ -7,7 +7,7 @@
 //! `blend` and `tone`; `prims` tips and stock presets against the prims keys
 //! and each shape's keys; `paw_digitigrade` against `size` and `dewclaw`), and
 //! part params (library parts as library tips; `prims` parts as prims tips plus
-//! `joints`). `blob` params and the structural keys around these blocks are
+//! `joints`; `membrane` parts against the membrane keys and each anchor's). `blob` params and the structural keys around these blocks are
 //! checked in `gb_core::recipe`. Not inventoried here: `body.params`,
 //! `motion`, `skin`, `anatomy`, `expectations` and `rig`, and the inside of a
 //! catalog control's own value.
@@ -103,6 +103,19 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
         let path = format!("/parts/{i}/params");
         if id == "prims" {
             prims(&mut out, &part["params"], &["joints"], &path, uid, "prims");
+        } else if id == "membrane" {
+            check(&mut out, &part["params"], &strings(&crate::features::MEMBRANE_KEYS), &path, uid, "membrane", true);
+            for (r, rail) in part["params"]["rails"].as_array().into_iter().flatten().enumerate() {
+                for (k, a) in rail.as_array().into_iter().flatten().enumerate() {
+                    let mut at = format!("{path}/rails/{r}/{k}");
+                    let mut cur = Some(a);
+                    while let Some(x) = cur.filter(|x| x.is_object()) {
+                        check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor", true);
+                        at.push_str("/from");
+                        cur = x.get("from");
+                    }
+                }
+            }
         } else if id != "blob" && parts::library::exists(id) {
             library(&mut out, &part["params"], id, &path, uid);
         }

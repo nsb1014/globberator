@@ -10,6 +10,8 @@ mod diffusion;
 pub mod layout;
 pub mod skeleton;
 pub mod params;
+pub mod anchor;
+pub mod features;
 pub mod core_body;
 pub mod invariants;
 pub mod graph;

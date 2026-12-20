@@ -39,4 +39,5 @@ pub mod rig_fit;
 pub mod resolve;
 pub mod topology;
 pub mod reach;
+pub mod membranes;
 mod seams;

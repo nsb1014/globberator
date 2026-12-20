@@ -261,7 +261,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
         "rig" => {
             need(
                 a.pos.len() == 2,
-                "rig resolve|inspect|fit|edit|pose|optimize RECIPE --out PATH",
+                "rig resolve|reach|inspect|fit|edit|pose|optimize RECIPE --out PATH",
             )?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             if a.pos[0]=="resolve" {
@@ -286,6 +286,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     writeln!(file,"{}",crate::jsfmt::pretty(candidate))?;
                 }
                 return Ok(result);
+            }
+            if a.pos[0] == "reach" {
+                let spec = read_json(a.get("spec").context("rig reach needs --spec REACH.json")?)?;
+                return crate::reach::reach(&recipe, &spec);
             }
             let out = Path::new(a.get("out").context("rig needs --out PATH")?);
             match a.pos[0].as_str() {

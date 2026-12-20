@@ -101,43 +101,62 @@ fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
 /// Rewrite live references to joints: clip tracks and chains, pivots, skin
 /// paint and diffusion, and the joints a prims part follows. Returns the
 /// rewritten pointers.
-pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>) -> Vec<String> {
+pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replace: bool) -> Result<Vec<String>> {
     let mut changed = vec![];
     let rename = |s: &str| map.get(s).cloned();
+    // Rename the keys of one object in place. Two keys landing on one name
+    // is refused; a renamed key landing on an untouched one is refused unless
+    // `replace` says the renamed entry wins.
+    let rekey = |obj: &mut serde_json::Map<String, Value>, at: &str, key_of: &dyn Fn(&str) -> Option<String>, changed: &mut Vec<String>| -> Result<()> {
+        let plan: Vec<(String, String)> = obj.keys().map(|k| (k.clone(), key_of(k).unwrap_or_else(|| k.clone()))).collect();
+        let mut landed: BTreeMap<&str, &str> = BTreeMap::new();
+        for (from, to) in &plan {
+            if from == to { continue; }
+            if let Some(other) = landed.insert(to.as_str(), from.as_str()) {
+                bail!(Diagnostic::error("rig.remapCollision", to, format!("{at}/{}", gb_core::diagnostic::pointer(from)),
+                    format!("{other} and {from} would both become {to}"), "Remap them to different bones"));
+            }
+        }
+        for (from, to) in &plan {
+            if from == to { continue; }
+            if plan.iter().any(|(f, t)| f == to && t == to) && !replace {
+                bail!(Diagnostic::error("rig.remapCollision", to, format!("{at}/{}", gb_core::diagnostic::pointer(from)),
+                    format!("{to} already exists; renaming {from} would overwrite it"), "Remap to a free bone, remove the existing entry, or pass replace: true"));
+            }
+        }
+        let old = std::mem::take(obj);
+        let mut kept = serde_json::Map::new();
+        for (k, v) in old {
+            let to = plan.iter().find(|(f, _)| *f == k).map(|(_, t)| t.clone()).unwrap();
+            if to != k { changed.push(format!("{at}/{}", gb_core::diagnostic::pointer(&k))); kept.insert(to, v); }
+            else if !kept.contains_key(&k) { kept.insert(k, v); }
+        }
+        *obj = kept;
+        Ok(())
+    };
     if let Some(clips) = next.pointer_mut("/motion/clips").and_then(Value::as_object_mut) {
         for (clip, spec) in clips.iter_mut() {
             for field in ["tracks", "overlay"] {
                 let Some(tracks) = spec.get_mut(field).and_then(Value::as_object_mut) else { continue };
-                let keys: Vec<String> = tracks.keys().cloned().collect();
-                for key in keys {
-                    let mut track = tracks.remove(&key).unwrap();
-                    let mut new_key = key.clone();
-                    if let Some((name, ch)) = key.strip_prefix("bone:").and_then(|k| k.rsplit_once('.')) {
-                        if let Some(to) = rename(name) { new_key = format!("bone:{to}.{ch}"); }
-                    }
+                let at = format!("/motion/clips/{}/{field}", gb_core::diagnostic::pointer(clip));
+                for (key, track) in tracks.iter_mut() {
                     if let Some(chain) = track.get_mut("chain").and_then(Value::as_array_mut) {
                         for (i, c) in chain.iter_mut().enumerate() {
                             if let Some(to) = c.as_str().and_then(rename) {
                                 *c = json!(to);
-                                changed.push(format!("/motion/clips/{clip}/{field}/{new_key}/chain/{i}"));
+                                changed.push(format!("{at}/{}/chain/{i}", gb_core::diagnostic::pointer(key)));
                             }
                         }
                     }
-                    if new_key != key { changed.push(format!("/motion/clips/{clip}/{field}/{key}")); }
-                    tracks.insert(new_key, track);
                 }
+                let key_of = |k: &str| k.strip_prefix("bone:").and_then(|k| k.rsplit_once('.'))
+                    .and_then(|(name, ch)| rename(name).map(|to| format!("bone:{to}.{ch}")));
+                rekey(tracks, &at, &key_of, &mut changed)?;
             }
         }
     }
     if let Some(pivots) = next.pointer_mut("/rig/pivots").and_then(Value::as_object_mut) {
-        let keys: Vec<String> = pivots.keys().cloned().collect();
-        for key in keys {
-            if let Some(to) = rename(&key) {
-                let v = pivots.remove(&key).unwrap();
-                pivots.insert(to, v);
-                changed.push(format!("/rig/pivots/{key}"));
-            }
-        }
+        rekey(pivots, "/rig/pivots", &|k: &str| rename(k), &mut changed)?;
     }
     for (i, stroke) in next.pointer_mut("/skin/paint").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         for (path, ptr) in [("bone", "/bone"), ("to", "/to"), ("region/bone", "/region/bone"), ("region/dominant", "/region/dominant")] {
@@ -154,7 +173,7 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>) -> Vec
             if let Some(to) = v.as_str().and_then(rename) { *v = json!(to); changed.push(format!("/parts/{i}/params/joints/{k}")); }
         }
     }
-    changed
+    Ok(changed)
 }
 
 fn remap_arg(op: &Value) -> Result<BTreeMap<String, String>> {
@@ -307,7 +326,10 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
         other => bail!("unknown topology op {other}"),
     }
     let map = remap_arg(op)?;
-    if !map.is_empty() { change["remapped"] = json!(remap_references(next, &map)); change["remap"] = json!(map); }
+    if !map.is_empty() {
+        change["remapped"] = json!(remap_references(next, &map, op["replace"] == true)?);
+        change["remap"] = json!(map);
+    }
     Ok(change)
 }
 

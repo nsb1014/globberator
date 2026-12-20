@@ -34,8 +34,10 @@ const CONSTRAINT_KEYS: [&str; 7] = ["type", "axis", "min", "max", "cone", "twist
 pub enum Constraint {
     /// No rotation.
     Fixed,
-    /// Rotation about one local axis, signed by the right-hand rule.
-    Hinge { axis: V3, min: f64, max: f64 },
+    /// Rotation about one local axis, signed by the right-hand rule. The
+    /// limits are measured from a reference pose `reference` degrees before
+    /// rest, so rest itself sits at `reference` within [min, max].
+    Hinge { axis: V3, min: f64, max: f64, reference: f64 },
     /// Swing within a cone about the local bone axis, and a twist range about it.
     Swing { axis: V3, cone: f64, twist: [f64; 2] },
 }
@@ -115,6 +117,18 @@ pub fn rotated(axes: [V3; 3], deg: V3) -> [V3; 3] {
     IDENTITY.map(|e| apply(&axes, local(e)))
 }
 
+/// The right copy's limit, in its own (x-flipped, reflected) frame, so that
+/// its motion mirrors the left copy's: a hinge keeps its limits about
+/// (x, -y, -z); a swing's cone points along (-x, y, z) and its twist range
+/// is negated.
+pub fn mirror_constraint(c: &Constraint) -> Constraint {
+    match c {
+        Constraint::Fixed => Constraint::Fixed,
+        Constraint::Hinge { axis, min, max, reference } => Constraint::Hinge { axis: [axis[0], -axis[1], -axis[2]], min: *min, max: *max, reference: *reference },
+        Constraint::Swing { axis, cone, twist } => Constraint::Swing { axis: [-axis[0], axis[1], axis[2]], cone: *cone, twist: [-twist[1], -twist[0]] },
+    }
+}
+
 /// Reflect a point across the plane through `o` with unit normal `n`.
 pub fn reflect(p: V3, o: V3, n: V3) -> V3 { sub(p, scale(n, 2.0 * dot(sub(p, o), n))) }
 fn reflect_dir(v: V3, n: V3) -> V3 { sub(v, scale(n, 2.0 * dot(v, n))) }
@@ -181,9 +195,17 @@ pub fn constraint(v: &Value, id: &str, path: &str) -> Result<Constraint> {
             if min > max {
                 return Err(err("rig.invalidLimit", id, format!("{path}/min"), format!("min {min} exceeds max {max}"), "Swap min and max"));
             }
-            Ok(Constraint::Hinge { axis: axis([1.0, 0.0, 0.0])?, min, max })
+            let reference = num("reference", 0.0)?;
+            if reference < min || reference > max {
+                return Err(err("rig.invalidLimit", id, format!("{path}/reference"), format!("rest at {reference} lies outside [{min}, {max}]"),
+                    "Choose a reference inside the limits"));
+            }
+            Ok(Constraint::Hinge { axis: axis([1.0, 0.0, 0.0])?, min, max, reference })
         }
         "swing" => {
+            if v.get("reference").is_some() {
+                return Err(err("rig.invalidLimit", id, format!("{path}/reference"), "a swing is measured from rest".into(), "Remove reference"));
+            }
             let cone = num("cone", 45.0)?;
             let tw = match v.get("twist") { Some(t) => {
                 let t = json::nums(t);
@@ -377,6 +399,7 @@ impl Place<'_> {
                     let [x, y, z] = j.axes.map(|v| reflect_dir(v, plane_n));
                     r.axes = [scale(x, -1.0), y, z];
                     r.at = [-j.at[0], j.at[1], j.at[2]];
+                    r.constraint = j.constraint.as_ref().map(mirror_constraint);
                     r.contacts = j.contacts.iter().map(|(k, p)| (k.replacen(&j.name, &r.name, 1), reflect(*p, plane_o, plane_n))).collect();
                     r.mirrored = true;
                     right.push(r);

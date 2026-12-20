@@ -38,4 +38,5 @@ pub mod rig_fit;
 
 pub mod resolve;
 pub mod topology;
+pub mod reach;
 mod seams;

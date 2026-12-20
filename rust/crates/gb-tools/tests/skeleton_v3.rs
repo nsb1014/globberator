@@ -45,6 +45,12 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
                 "mount": {"bind": ["r0", "r1", 0.8], "theta": -27, "depth": 0.8}, "params": {"lenght": 1}});
         }), "/limbs/0/params/lenght"),
     ];
+    // A recognised generator parameter and a v1 control still load.
+    let mut ok = base();
+    ok["limbs"][0] = json!({"uid": "fore", "generator": "leg_digitigrade", "role": "foreleg",
+        "mount": {"bind": ["r0", "r1", 0.8], "theta": -27, "depth": 0.8}, "params": {"hock_lift": 0.4, "size": 0.9}});
+    let p = save(&tmp, "known_params.json", &ok);
+    cli(&["rig", "resolve", p.to_str().unwrap()]).unwrap_or_else(|e| panic!("known generator params: {e:#}"));
     for (name, edit, path) in cases {
         let mut r = base();
         edit(&mut r);
@@ -381,6 +387,8 @@ fn invalid_joint_trees_fail_at_their_pointer() {
         ("generated name", Box::new(|j| { j.push(json!({"id": "s", "name": "sail_1", "parent": "chest"})); }), "rig.contradiction", "/skeleton/joints/4/id"),
         ("zero axis", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 0]}); }), "rig.invalidFrame", "/skeleton/joints/3/constraint/axis"),
         ("inverted limit", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": 30, "max": -10}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/min"),
+        ("reference outside", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": -15, "max": 40, "reference": 50}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
+        ("swing reference", Box::new(|j| { j[3]["constraint"] = json!({"type": "swing", "cone": 30, "reference": 5}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
         ("duplicate id", Box::new(|j| { j[1]["id"] = json!("fin_b"); }), "rig.ambiguous", "/skeleton/joints/1/id"),
         ("duplicate after mirror", Box::new(|j| { j.push(json!({"id": "other", "name": "fin_L", "parent": "chest"})); }), "rig.ambiguous", "/skeleton/joints/4"),
         ("duplicate after repeat", Box::new(|j| {
@@ -609,4 +617,329 @@ fn cyclic_edits_and_orphaned_clips_fail_atomically() {
     assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
     rests_close("crest_tip removed", &resolver_rest(&src), &resolver_rest(&lifted), &["crest_tip"]);
     assert_eq!(digest(&src), digest0, "a preview changed its source");
+}
+
+/// Review finding on 7639074: a remap must not overwrite a live entry that
+/// already uses the destination name, in clip tracks or pivots.
+#[test]
+fn remap_refuses_to_overwrite_an_occupied_destination() {
+    let tmp = scratch("v3-remap");
+    let mut r = editable();
+    r["motion"]["clips"]["flap"]["overlay"]["bone:fin_mid_L.rotation"] = json!([[0, 0, 5, 0], [1, 0, 0, 0]]);
+    let src = save(&tmp, "two_tracks.json", &r);
+    let out = tmp.join("next.json");
+    let remove = json!([{"op": "removeJoint", "joint": "fin_a", "remap": {"fin_a_L": "fin_mid_L"}}]);
+    let err = preview(&src, &remove, Some(&out)).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("rig.remapCollision", "/motion/clips/flap/overlay/bone:fin_a_L.rotation"));
+    assert!(!out.exists());
+    // An explicit replace lets the remapped track win, leaving one entry.
+    let mut ops = remove.clone();
+    ops[0]["replace"] = json!(true);
+    let p = preview(&src, &ops, Some(&out)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    let overlay = read_json(&out)["motion"]["clips"]["flap"]["overlay"].clone();
+    assert_eq!(overlay.as_object().unwrap().len(), 1, "{overlay}");
+    assert_eq!(overlay["bone:fin_mid_L.rotation"], json!([[0, 0, 0, 0], [0.5, 0, 0, 20], [1, 0, 0, 0]]));
+
+    // Pivots use the same rule.
+    let mut r = editable();
+    let rest = resolver_rest(&save(&tmp, "plain.json", &r));
+    r["rig"]["pivots"] = json!({"fin_a_L": rest["fin_a_L"], "fin_mid_L": rest["fin_mid_L"]});
+    let src = save(&tmp, "two_pivots.json", &r);
+    let out = tmp.join("pivots.json");
+    let err = preview(&src, &remove, Some(&out)).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("rig.remapCollision", "/rig/pivots/fin_a_L"));
+    assert!(!out.exists());
+    // Two sources landing on one free name collide too.
+    let both = json!([{"op": "removeJoint", "joint": "fin_b", "remap": {"fin_b_L": "fin_L", "fin_b_R": "fin_L"}}]);
+    let mut r = editable();
+    r["motion"]["clips"]["flap"]["overlay"] = json!({"bone:fin_b_L.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]], "bone:fin_b_R.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]});
+    let src = save(&tmp, "two_sources.json", &r);
+    let err = preview(&src, &both, None).unwrap_err();
+    assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().code, "rig.remapCollision");
+}
+
+/// Poses of one hinge at the given angles, through `rig reach`: the
+/// positions of every bone and the bone keys that bake each pose.
+fn hinge_poses(recipe: &Path, joints: &[&str], angles: &[Value]) -> Vec<(std::collections::BTreeMap<String, V3>, Value)> {
+    angles.iter().map(|a| {
+        let spec = save(recipe.parent().unwrap(), "angles.json", &json!({"angles": joints.iter().map(|j| (j.to_string(), a.clone())).collect::<serde_json::Map<_, _>>()}));
+        let r = cli(&["rig", "reach", recipe.to_str().unwrap(), "--spec", spec.to_str().unwrap()]).unwrap();
+        let pos = r["positions"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), [0, 1, 2].map(|i| v[i].as_f64().unwrap()))).collect();
+        (pos, r["tracks"].clone())
+    }).collect()
+}
+
+/// A clip that steps through baked poses, one key per pose, `dt` apart.
+fn baked_clip(poses: &[(std::collections::BTreeMap<String, V3>, Value)], dt: f64) -> Value {
+    let mut tracks = serde_json::Map::new();
+    let keys: std::collections::BTreeSet<String> = poses.iter().flat_map(|(_, t)| t.as_object().unwrap().keys().cloned()).collect();
+    for key in keys {
+        let rows: Vec<Value> = poses.iter().enumerate().map(|(k, (_, t))| {
+            let e = t.get(&key).cloned().unwrap_or(json!([0, 0, 0]));
+            json!([k as f64 * dt, e[0], e[1], e[2]])
+        }).collect();
+        tracks.insert(key, json!(rows));
+    }
+    json!({"tracks": tracks, "length": dt * (poses.len() - 1) as f64})
+}
+
+/// Review regression: a hinge under a rotated parent, reparented without
+/// keepLocal, keeps its world rest, its authoring axes and so its limit
+/// poses; the baked poses reimport with the same child and tip trajectory.
+#[test]
+fn reparented_hinge_keeps_frames_and_bakes_the_same_limit_poses() {
+    let tmp = scratch("v3-reparent-hinge");
+    let src = save(&tmp, "src.json", &editable());
+    let moved = tmp.join("moved.json");
+    let p = preview(&src, &json!([{"op": "reparent", "joint": "crest_tip", "parent": "bend"}]), Some(&moved)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    rests_close("rest", &resolver_rest(&src), &resolver_rest(&moved), &[]);
+    let frame = |p: &Path| joints_view(p).iter().find(|j| j["name"] == "crest_tip").unwrap()["authored"]["frame"].clone();
+    let axes = |f: &Value| -> [V3; 3] { [0, 1, 2].map(|k| [0, 1, 2].map(|i| f[k][i].as_f64().unwrap())) };
+    let (fa, fb) = (axes(&frame(&src)), axes(&frame(&moved)));
+    for k in 0..3 { assert_close(&format!("authoring axis {k}"), fb[k], fa[k], 1e-9); }
+
+    // The asymmetric limit [-15, 40] about the local x axis gives the same
+    // poses before and after; requests past it clamp.
+    let angles = [json!("min"), json!(0), json!(12), json!(25), json!("max"), json!(70)];
+    let before = hinge_poses(&src, &["crest_tip"], &angles);
+    let after = hinge_poses(&moved, &["crest_tip"], &angles);
+    for (k, ((a, _), (b, _))) in before.iter().zip(&after).enumerate() {
+        for bone in ["crest_tip", "crest_end"] { assert_close(&format!("{bone} pose {k}"), b[bone], a[bone], 1e-9); }
+    }
+    assert_close("70 clamps to max", after[5].0["crest_end"], after[4].0["crest_end"], 1e-12);
+    // The tip swings on a circle about the hinge's world axis.
+    let (hinge, pivot) = (fa[0], after[0].0["crest_tip"]);
+    let radial = |p: V3| { let d = sub(p, pivot); (dot(d, hinge), len(sub(d, scale(hinge, dot(d, hinge))))) };
+    let (h0, r0) = radial(after[0].0["crest_end"]);
+    for (pos, _) in &after { let (h, r) = radial(pos["crest_end"]); assert!((h - h0).abs() < 1e-9 && (r - r0).abs() < 1e-9); }
+    // min and max sit 55 degrees apart about that axis.
+    let (u, v) = (sub(after[0].0["crest_end"], pivot), sub(after[4].0["crest_end"], pivot));
+    let (u, v) = (sub(u, scale(hinge, dot(u, hinge))), sub(v, scale(hinge, dot(v, hinge))));
+    assert!((dot(hinge, cross(u, v)).atan2(dot(u, v)).to_degrees() - 55.0).abs() < 1e-6);
+
+    // Bake the poses into a clip on the reparented recipe, reimport, and
+    // check the trajectory key by key.
+    let mut r = read_json(&moved);
+    r["motion"]["include"] = json!(["swim", "flap", "limits"]);
+    r["motion"]["clips"]["limits"] = baked_clip(&after[..5], 0.25);
+    let baked = save(&tmp, "baked.json", &r);
+    let glb = build(&baked, &tmp.join("glb"));
+    assert!(glb_animations(&glb).contains(&"limits".to_string()));
+    // Every clip also poses the trunk, so the trajectory is read in the
+    // animated frame of the hinge's new parent, bend.
+    for (k, (pos, _)) in after[..5].iter().enumerate() {
+        let pose = glb_world_at(&glb, Some("limits"), k as f64 * 0.25);
+        let (b, axes) = pose["bend"];
+        for bone in ["crest_tip", "crest_end"] {
+            assert_close(&format!("reimported {bone} key {k}"), local_of(&axes, sub(pose[bone].0, b)), sub(pos[bone], pos["bend"]), GLB);
+        }
+    }
+}
+
+/// Phase 3 exit: mirror a limb with an asymmetric bend limit and exercise
+/// both extremes. The right copy's limit is mirrored with its frame, so the
+/// pair poses as mirror images, in the resolver and after reimport.
+#[test]
+fn mirrored_asymmetric_hinge_poses_mirror_images_at_both_extremes() {
+    let tmp = scratch("v3-mirror-hinge");
+    let mut r = finned(Some(DX));
+    r["skeleton"]["joints"].as_array_mut().unwrap().extend([
+        json!({"id": "arm", "parent": "bend", "station": "mid", "at": [0.12, 0.06, 0.12], "rotate": [10, 20, -15], "mirror": true, "radius": 0.02}),
+        json!({"id": "arm_tip", "parent": "arm", "at": [0.1, 0, 0], "radius": 0.014,
+            "constraint": {"type": "hinge", "axis": [0, 0.3, 1], "min": -15, "max": 40}}),
+        json!({"id": "arm_end", "parent": "arm_tip", "at": [0.08, 0.01, 0.02], "radius": 0.008}),
+    ]);
+    r["motion"]["include"] = json!(["swim"]);
+    let src = save(&tmp, "src.json", &r);
+    let st = stations(DX);
+    let (c, mid) = reference_frame(&st, len(sub(st[1], st[0])));
+    let g = sub(resolver_rest(&src)["pelvis"], [0.0, 0.5, -0.5]);
+    let poses = hinge_poses(&src, &["arm_tip_L", "arm_tip_R"], &[json!("min"), json!(0), json!("max")]);
+    for (k, (pos, _)) in poses.iter().enumerate() {
+        // Against the independent frame, so within the resolver tolerance.
+        assert_close(&format!("arm_end pair, pose {k}"), pos["arm_end_R"], reflect(pos["arm_end_L"], add(c, g), mid[0]), RESOLVER);
+    }
+    // The extremes differ: the limit is asymmetric.
+    let rest = poses[1].0["arm_end_L"];
+    let (lo, hi) = (len(sub(poses[0].0["arm_end_L"], rest)), len(sub(poses[2].0["arm_end_L"], rest)));
+    assert!(hi > 2.0 * lo, "max should swing further than min: {lo} vs {hi}");
+    // Baked and reimported.
+    let mut r = read_json(&src);
+    r["motion"]["include"] = json!(["swim", "extremes"]);
+    r["motion"]["clips"] = json!({"extremes": baked_clip(&poses, 0.5)});
+    let baked = save(&tmp, "baked.json", &r);
+    let glb = build(&baked, &tmp.join("glb"));
+    for (k, (pos, _)) in poses.iter().enumerate() {
+        let pose = glb_world_at(&glb, Some("extremes"), k as f64 * 0.5);
+        let (b, axes) = pose["bend"];
+        let rel = |bone: &str| local_of(&axes, sub(pose[bone].0, b));
+        for bone in ["arm_end_L", "arm_end_R"] { assert_close(&format!("reimported {bone} pose {k}"), rel(bone), sub(pos[bone], pos["bend"]), GLB); }
+        // The pair stays mirrored across bend's lateral axis as it moves.
+        assert_close(&format!("reimported pair pose {k}"), rel("arm_end_R"), reflect(rel("arm_end_L"), sub(add(c, g), pos["bend"]), mid[0]), GLB);
+    }
+}
+
+/// The station-plus-parent convention: a station-bound joint takes both its
+/// origin and its axes from the station's transported frame; its parent only
+/// supplies the hierarchy. So a station move is applied once, whether the
+/// parent moves with the station (fin on bend) or not (keel on pelvis).
+#[test]
+fn station_binding_supplies_origin_and_axes_once() {
+    let tmp = scratch("v3-station");
+    let with_keel = |x: Option<f64>| {
+        let mut r = finned(x);
+        r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id": "keel", "parent": "pelvis", "station": "mid", "at": [0.02, -0.1, 0.01]}));
+        r
+    };
+    let mut seen = vec![];
+    for x in [0.0, DX] {
+        let p = save(&tmp, &format!("x{x}.json"), &with_keel(Some(x)));
+        let rest = resolver_rest(&p);
+        let g = sub(rest["pelvis"], [0.0, 0.5, -0.5]);
+        let st = stations(x);
+        let (c, mid) = reference_frame(&st, len(sub(st[1], st[0])));
+        assert_close(&format!("keel at x={x}"), rest["keel"], add(add(c, in_frame(&mid, [0.02, -0.1, 0.01])), g), RESOLVER);
+        // fin's parent bend already sits on mid: its offset from bend is the
+        // authored one in the mid frame, not that plus the station delta.
+        assert_close(&format!("fin_L from bend at x={x}"), sub(rest["fin_L"], rest["bend"]), in_frame(&mid, [0.14, -0.04, 0.0]), RESOLVER);
+        seen.push((sub(rest["keel"], g), sub(rest["pelvis"], g), c));
+    }
+    let ((k0, p0, c0), (k1, p1, c1)) = (seen[0], seen[1]);
+    // pelvis does not move with mid; keel moves with mid's centre and turn only.
+    assert_close("pelvis stays", sub(p1, p0), [0.0; 3], RESOLVER);
+    assert!(len(sub(sub(k1, k0), sub(c1, c0))) < 0.05, "keel moved by more than the station");
+}
+
+fn reach(recipe: &Path, spec: &Value) -> anyhow::Result<Value> {
+    let p = save(recipe.parent().unwrap(), "reach.json", spec);
+    cli(&["rig", "reach", recipe.to_str().unwrap(), "--spec", p.to_str().unwrap()])
+}
+
+fn finite(v: &Value) -> bool {
+    match v { Value::Number(n) => n.as_f64().is_some_and(f64::is_finite), Value::Array(a) => a.iter().all(finite),
+        Value::Object(o) => o.values().all(finite), _ => true }
+}
+
+/// Phase 3 item 4: two-link and bounded iterative solves report residual,
+/// active limits, convergence and iterations; an unreachable target gives a
+/// finite, bounded answer; existing limb bend limits hold; dependency loops
+/// are refused.
+#[test]
+fn reach_solves_within_limits_and_bounds_unreachable_targets() {
+    let tmp = scratch("v3-reach");
+    let src = save(&tmp, "src.json", &editable());
+    let rest = resolver_rest(&src);
+
+    // Two-link: crest -> crest_tip (hinge [-15, 40]) -> crest_end, aimed at
+    // a pose the hinge can reach.
+    let posed = &hinge_poses(&src, &["crest_tip"], &[json!(22)])[0].0;
+    let r = reach(&src, &json!({"from": "crest", "to": "crest_end", "target": posed["crest_end"]})).unwrap();
+    let s = &r["solves"][0];
+    assert_eq!((s["solver"].as_str(), s["converged"].as_bool(), s["iterations"].as_u64()), (Some("twoLink"), Some(true), Some(0)), "{s}");
+    assert!(s["residual"].as_f64().unwrap() < 1e-9, "{s}");
+    assert_eq!(s["activeLimits"], json!([]));
+    let deg = s["joints"][1]["degrees"].as_f64().unwrap();
+    assert!((-15.0..=40.0).contains(&deg), "{deg}");
+    // A target closer than the hinge can fold ends on its max, reported.
+    let near = add(rest["crest"], scale(sub(rest["crest_tip"], rest["crest"]), 0.2));
+    let s = &reach(&src, &json!({"from": "crest", "to": "crest_end", "target": near})).unwrap()["solves"][0];
+    assert_eq!(s["converged"], false);
+    // The bound that folds the chain shortest is the one it ends on.
+    let ends = hinge_poses(&src, &["crest_tip"], &[json!("min"), json!("max")]);
+    let fold = |k: usize| len(sub(ends[k].0["crest_end"], ends[k].0["crest"]));
+    let (bound, deg) = if fold(0) < fold(1) { ("min", -15.0) } else { ("max", 40.0) };
+    assert_eq!(s["activeLimits"], json!([{"joint": "crest_tip", "limit": bound, "source": "constraint"}]), "{s}");
+    assert!((s["joints"][1]["degrees"].as_f64().unwrap() - deg).abs() < 1e-9);
+
+    // Unreachable: both solvers stop with a finite pose, straight at the
+    // target, with the residual the chain's shortfall.
+    let far = add(rest["crest"], [3.0, 2.0, -1.0]);
+    for solver in ["twoLink", "iterative"] {
+        let r = reach(&src, &json!({"from": "crest", "to": "crest_end", "target": far, "solver": solver, "iterations": 40})).unwrap();
+        let s = &r["solves"][0];
+        assert!(finite(&r), "{solver}: non-finite output");
+        assert_eq!((s["reachable"].as_bool(), s["converged"].as_bool()), (Some(false), Some(false)), "{solver}");
+        assert!(s["iterations"].as_u64().unwrap() <= 40);
+        let span = len(sub(rest["crest_tip"], rest["crest"])) + len(sub(rest["crest_end"], rest["crest_tip"]));
+        let gap = len(sub(far, rest["crest"])) - span;
+        let residual = s["residual"].as_f64().unwrap();
+        assert!(residual >= gap - 1e-9 && residual <= gap + 0.01, "{solver}: residual {residual}, shortfall {gap}");
+    }
+
+    // Bounded iteration on a longer chain: a fixed joint, a swing and a hinge.
+    let mut r = editable();
+    r["skeleton"]["joints"].as_array_mut().unwrap().extend([
+        json!({"id": "tail0", "parent": "pelvis", "at": [0, 0.02, -0.12], "constraint": {"type": "swing", "axis": [0, 0, -1], "cone": 35, "twist": [-10, 10]}}),
+        json!({"id": "tail1", "parent": "tail0", "at": [0, 0, -0.1], "constraint": {"type": "fixed"}}),
+        json!({"id": "tail2", "parent": "tail1", "at": [0, 0, -0.1], "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -30, "max": 30}}),
+        json!({"id": "tail3", "parent": "tail2", "at": [0, 0, -0.08]}),
+    ]);
+    let tail = save(&tmp, "tail.json", &r);
+    let rt = resolver_rest(&tail);
+    // A pose the chain can take: tail2 at 15 degrees, then the whole tail
+    // swung 15 degrees about world up from tail0 (inside the 35 degree cone).
+    let bent = &hinge_poses(&tail, &["tail2"], &[json!(15)])[0].0;
+    let (a, v) = (15f64.to_radians(), sub(bent["tail3"], rt["tail0"]));
+    let target = add(rt["tail0"], [v[0] * a.cos() + v[2] * a.sin(), v[1], -v[0] * a.sin() + v[2] * a.cos()]);
+    let r = reach(&tail, &json!({"from": "tail0", "to": "tail3", "target": target})).unwrap();
+    let s = &r["solves"][0];
+    assert_eq!((s["solver"].as_str(), s["converged"].as_bool()), (Some("iterative"), Some(true)), "{s}");
+    assert!(s["residual"].as_f64().unwrap() <= 1e-5 && s["iterations"].as_u64().unwrap() <= 64, "{s}");
+    // The fixed joint keeps tail1 -> tail2 rigid with tail0's turn.
+    let p: std::collections::BTreeMap<String, V3> = r["positions"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), [0, 1, 2].map(|i| v[i].as_f64().unwrap()))).collect();
+    let (d0, d1) = (norm(sub(p["tail1"], p["tail0"])), norm(sub(p["tail2"], p["tail1"])));
+    assert!(len(sub(d0, d1)) < 1e-9, "the fixed joint bent");
+    // The swing stays within its cone about the rest bone direction (its local -z).
+    let swing = dot(d0, norm(sub(rt["tail1"], rt["tail0"]))).clamp(-1.0, 1.0).acos().to_degrees();
+    assert!(swing <= 35.0 + 1e-6, "swing {swing}");
+    assert!((-30.0..=30.0).contains(&s["joints"][2]["degrees"].as_f64().unwrap()));
+    // Past the cone, the swing limit is reported.
+    let behind = add(rt["tail0"], [0.0, 0.3, 0.0]);
+    let s = &reach(&tail, &json!({"from": "tail0", "to": "tail3", "target": behind}))
+        .unwrap()["solves"][0];
+    assert!(s["activeLimits"].as_array().unwrap().iter().any(|a| a["joint"] == "tail0" && a["limit"] == "cone"), "{s}");
+
+    // Existing limb bend limits: a quadruped foreleg keeps bendLimits.
+    let mut q = gb_tools::ops::new_recipe("Reach", "quadruped").unwrap();
+    q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
+    let quad = save(&tmp, "quad.json", &q);
+    let qr = resolver_rest(&quad);
+    let r = reach(&quad, &json!({"from": "fore_upper_L", "to": "fore_paw_L", "target": add(qr["fore_upper_L"], [0.05, 0.1, 0.0])})).unwrap();
+    let s = &r["solves"][0];
+    for (k, range) in [(1, [-10.0, 30.0]), (2, [-40.0, 10.0])] {
+        let jt = &s["joints"][k];
+        assert_eq!(jt["source"], "bendLimits");
+        let got: Vec<f64> = jt["range"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        assert!((got[0] - range[0]).abs() < 1e-9 && (got[1] - range[1]).abs() < 1e-9, "{jt}");
+        let d = jt["degrees"].as_f64().unwrap();
+        assert!(d >= range[0] - 1e-9 && d <= range[1] + 1e-9, "{jt}");
+    }
+    assert!(!s["activeLimits"].as_array().unwrap().is_empty(), "folding the leg to the shoulder should end on a limit: {s}");
+    assert!(finite(&r));
+
+    // Dependency loops: a chain aimed at its own descendant, and two solves
+    // that each move the other's target.
+    let err = reach(&src, &json!({"from": "fin_L", "to": "fin_a_L", "target": "fin_b_L"})).unwrap_err();
+    assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().code, "rig.cycle");
+    let err = reach(&src, &json!({"solves": [
+        {"from": "crest", "to": "crest_end", "target": "fin_a_R"},
+        {"from": "fin_R", "to": "fin_a_R", "target": "crest_end"}]})).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code, "rig.cycle", "{err:#}");
+    // Without the loop the dependent solve runs second and aims at the moved tip.
+    let r = reach(&src, &json!({"solves": [
+        {"from": "crest", "to": "crest_end", "target": "fin_a_R"},
+        {"from": "fin_R", "to": "fin_a_R", "target": add(rest["fin_a_R"], [0.0, 0.03, 0.02])}]})).unwrap();
+    assert_eq!(r["order"], json!([1, 0]));
+    let aimed = r["solves"][0]["target"].clone();
+    assert_eq!(aimed, r["solves"][1]["end"], "the crest aims at the fin tip where the fin solve left it");
+    // One joint driven twice is a contradiction.
+    let err = reach(&src, &json!({"solves": [
+        {"from": "fin_L", "to": "fin_a_L", "target": [0.5, 0.3, 0.1]},
+        {"from": "fin_mid_L", "to": "fin_b_L", "target": [0.5, 0.3, 0.0]}]})).unwrap_err();
+    assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().code, "rig.contradiction");
 }

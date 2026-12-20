@@ -1026,3 +1026,61 @@ fn library_tips_children_and_capability_frames_mirror_locally() {
     let glb = build(&src, &tmp.join("glb"));
     assert_eq!(glb_animations(&glb), ["swim"]);
 }
+
+/// Phase 3 item 6: a skeleton-only draft with axes and limit arcs, and a
+/// report of what an exported runtime reproduces.
+#[test]
+fn inspect_draws_limits_and_reports_the_runtime_boundary() {
+    let tmp = scratch("v3-inspect");
+    let mut r = finned(Some(DX));
+    r["skeleton"]["joints"].as_array_mut().unwrap().extend([
+        json!({"id": "arm", "parent": "bend", "station": "mid", "at": [0.12, 0.06, 0.12], "rotate": [10, 20, -15], "mirror": true, "radius": 0.02}),
+        json!({"id": "arm_tip", "parent": "arm", "at": [0.1, 0, 0], "radius": 0.014,
+            "constraint": {"type": "hinge", "axis": [0, 0.3, 1], "min": -15, "max": 40, "reference": 10}}),
+        json!({"id": "arm_end", "parent": "arm_tip", "at": [0.08, 0.01, 0.02], "radius": 0.008,
+            "constraint": {"type": "swing", "axis": [1, 0, 0], "cone": 30, "twist": [-5, 25]}}),
+    ]);
+    let src = save(&tmp, "src.json", &r);
+    let recipe = gb_core::Recipe::load(&src).unwrap();
+    let report = gb_tools::rig_inspect::inspect(&recipe, &tmp.join("inspect"), None, 2).unwrap();
+    assert!(Path::new(report["limitSheet"].as_str().unwrap()).is_file());
+    let limits = report["limits"].as_array().unwrap();
+    let row = |joint: &str| limits.iter().find(|l| l["joint"] == joint).unwrap_or_else(|| panic!("no limit row {joint}"));
+    // Degrees from rest: the authored range shifted by its reference.
+    for side in ["L", "R"] {
+        let h = row(&format!("arm_tip_{side}"));
+        assert_eq!((h["kind"].as_str(), h["min"].as_f64(), h["max"].as_f64(), h["restBend"].as_f64(), h["source"].as_str()),
+            (Some("hinge"), Some(-25.0), Some(30.0), Some(10.0), Some("constraint")));
+    }
+    // The right swing is mirrored: twist negated and swapped.
+    assert_eq!(row("arm_end_L")["twist"], json!([-5.0, 25.0]));
+    assert_eq!(row("arm_end_R")["twist"], json!([-25.0, 5.0]));
+    // Hinge axes are local mirrors across the station's lateral axis.
+    let spine = gb_rig::layout(&recipe).unwrap().spine.clone().unwrap();
+    let n = gb_rig::layout::mount_axes(Some(&spine), &json!({"bind": ["mid", "mid", 0.0]})).unwrap().unwrap()[0];
+    let axis = |s: &str| { let a = &row(s)["axis"]; [a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), a[2].as_f64().unwrap()] };
+    let l = axis("arm_tip_L");
+    // An axial vector reflects to minus its mirror image.
+    assert_close("mirrored hinge axis", axis("arm_tip_R"), scale(sub(l, scale(n, 2.0 * dot(l, n))), -1.0), 1e-9);
+    // The runtime boundary: the GLB carries positions, parents, weights and
+    // clips; frames, limits and station bindings stay in the recipe.
+    let rt = &report["runtime"];
+    assert!(rt["reproduces"].as_array().unwrap().iter().any(|v| v == "parent indices"));
+    assert!(rt["recipeOnly"].as_array().unwrap().iter().any(|v| v == "joint limits"));
+    let kept = |joint: &str| rt["joints"].as_array().unwrap().iter().find(|j| j["joint"] == joint).map(|j| j["recipeOnly"].clone());
+    assert_eq!(kept("fin_L"), Some(json!(["frame", "station"])));
+    assert_eq!(kept("arm_tip_R"), Some(json!(["frame", "constraint"])));
+    // A generated limb reports its bend limits, in degrees from rest.
+    let mut q = gb_tools::ops::new_recipe("Quad", "quadruped").unwrap();
+    q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
+    let quad = save(&tmp, "quad.json", &q);
+    let report = gb_tools::rig_inspect::inspect(&gb_core::Recipe::load(&quad).unwrap(), &tmp.join("quad"), None, 1).unwrap();
+    let rows = report["limits"].as_array().unwrap();
+    assert!(!rows.is_empty() && rows.iter().all(|r| r["source"] == "bendLimits" && r["kind"] == "hinge"), "{rows:?}");
+    for side in ["L", "R"] {
+        let h = rows.iter().find(|r| r["joint"] == format!("fore_lower_{side}")).unwrap_or_else(|| panic!("{rows:?}"));
+        let (lo, hi, rest) = (h["min"].as_f64().unwrap(), h["max"].as_f64().unwrap(), h["restBend"].as_f64().unwrap());
+        assert!((lo + rest + 10.0).abs() < 1e-6 && (hi + rest - 30.0).abs() < 1e-6, "{h}");
+    }
+    assert!(report["runtime"]["joints"].as_array().unwrap().is_empty());
+}

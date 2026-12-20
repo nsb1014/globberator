@@ -224,7 +224,7 @@ import json
 p = json.load(open('tail_rest.json'))['positions']
 json.dump({'from': 'tail0', 'to': 'tail3', 'target': add(p['tail0'], [0, 2.0, 2.0])}, open('far.json', 'w'))
 "
-"$G" rig reach tail.json --spec far.json | field '{k: d["solves"][0][k] for k in ("solver","residual","converged","reachable","iterations")} | {"activeLimits": d["solves"][0]["activeLimits"], "finite": all(abs(x) < 1e6 for p in d["positions"].values() for x in p)}'
+"$G" rig reach tail.json --spec far.json | field '{k: d["solves"][0][k] for k in ("solver","residual","converged","reachable","proof","withinSpan","iterations")} | {"activeLimits": d["solves"][0]["activeLimits"], "finite": all(abs(x) < 1e6 for p in d["positions"].values() for x in p)}'
 
 echo "## Atomic failures"
 python3 -I - <<'PY'
@@ -329,6 +329,41 @@ if "$G" rig resolve deform.json --ops deform_op.json --revision "$RD" --out defo
 echo "without remap, wrote deform_next.json: $([ -e deform_next.json ] && echo yes || echo no)"
 "$G" rig resolve deform.json --ops deform_remap.json --revision "$RD" --out deform_next.json | field '{"applicable": d["applicable"], "remapped": d["changes"][0]["remapped"]}'
 echo "remapped bone: $(field 'd["expectations"]["deformations"][0]["bone"]' < deform_next.json)"
+
+echo "## Review fixes on 23db526"
+echo "### A remap applies before the candidate is laid out again (cargo test --test skeleton_v3 removing_a_joint_a_part_follows_applies_the_remap_first)"
+python3 -I - <<'PY'
+import json
+r = json.load(open("offset.json"))
+r["parts"].append({"uid": "web", "part": "prims", "params": {"joints": ["fin_L", "fin_mid_L", "fin_a_L"],
+    "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.2, -0.07, 0.05], "r": [0.02, 0.01]}]}})
+json.dump(r, open("web.json", "w"), indent=1)
+json.dump([{"op": "removeJoint", "joint": "fin_mid"}], open("web_op.json", "w"))
+json.dump([{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_b_L"}}], open("web_remap.json", "w"))
+PY
+RW=$("$G" rig resolve web.json | field 'd["revision"]' | tr -d '"')
+fails web_next.json rig resolve web.json --ops web_op.json --revision "$RW" --out web_next.json
+"$G" rig resolve web.json --ops web_remap.json --revision "$RW" --out web_next.json | field '{"applicable": d["applicable"], "remapped": d["changes"][0]["remapped"], "moved": d["changes"][0].get("moved")}'
+echo "part joints: $(field 'd["parts"][1]["params"]["joints"]' < web_next.json)"
+printf 'written recipe builds: '; build web_next.json web_build
+echo "### Reach: proven, unreachable and inconclusive solves"
+"$G" rig reach arm.json --spec pose_rest.json > arm_rest.json
+echo '{"angles": {"arm_tip_L": 20}}' > arm_20.json; "$G" rig reach arm.json --spec arm_20.json > arm_posed.json
+echo '{"angles": {"tail1": 10, "tail2": 10}}' > tail_10.json; "$G" rig reach tail.json --spec tail_10.json > tail_posed.json
+py "
+import json
+p = json.load(open('arm_rest.json'))['positions']; q = json.load(open('arm_posed.json'))['positions']
+t = json.load(open('tail_posed.json'))['positions']
+arm = lambda target, solver: {'from': 'arm_L', 'to': 'arm_end_L', 'target': target, 'solver': solver}
+d = sub(p['arm_tip_L'], p['arm_L'])
+for n, s in (('reachable', arm(q['arm_end_L'], 'auto')), ('near', arm(add(p['arm_L'], scale(d, 0.2)), 'auto')),
+             ('near_iterative', arm(add(p['arm_L'], scale(d, 0.2)), 'iterative')), ('far', arm(add(p['arm_L'], scale(d, 10.0)), 'auto')),
+             ('short_budget', {'from': 'tail0', 'to': 'tail3', 'target': t['tail3'], 'iterations': 1})):
+    json.dump(s, open('solve_%s.json' % n, 'w'))
+"
+for n in reachable near near_iterative far short_budget; do
+  printf '%s: ' $n; "$G" rig reach $( [ $n = short_budget ] && echo tail.json || echo arm.json ) --spec solve_$n.json | field '{k: d["solves"][0][k] for k in ("solver","converged","reachable","proof","withinSpan","distance","reachRange","residual","iterations")}'
+done
 
 echo "## Skeleton-only draft and runtime report"
 "$G" rig inspect arm.json --out inspect --top 1 | field '{"limitSheet": d["limitSheet"].split("/")[-1], "limits": [(l["joint"], l["kind"], l.get("min"), l.get("max")) for l in d["limits"]], "reproduces": d["runtime"]["reproduces"], "recipeOnly": d["runtime"]["recipeOnly"]}'

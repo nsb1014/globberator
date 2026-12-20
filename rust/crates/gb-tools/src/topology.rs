@@ -332,6 +332,14 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
         }
         other => bail!("unknown topology op {other}"),
     }
+    // Remap before the candidate is laid out again: a part that follows a
+    // removed joint only lays out once it names the surviving one. The
+    // caller writes nothing when anything below fails.
+    let map = remap_arg(op)?;
+    if !map.is_empty() {
+        change["remapped"] = json!(remap_references(next, &map, op["replace"] == true)?);
+        change["remap"] = json!(map);
+    }
     // A world-preserving edit keeps every surviving joint where it was, on
     // both sides: preserving the measured copy is not enough when the new
     // parent mirrors the tree across a different plane.
@@ -361,11 +369,6 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
             }
             change["moved"] = json!(moved);
         }
-    }
-    let map = remap_arg(op)?;
-    if !map.is_empty() {
-        change["remapped"] = json!(remap_references(next, &map, op["replace"] == true)?);
-        change["remap"] = json!(map);
     }
     Ok(change)
 }

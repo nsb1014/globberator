@@ -16,7 +16,9 @@
 //! that chooses the bend plane. Every other chain is solved by bounded
 //! damped least squares, projecting each step onto the joint's limits.
 //! Both report the residual, the limits they ended on, whether they
-//! converged and how many iterations they took. Solves run in dependency
+//! converged and how many iterations they took, and whether the target is
+//! reachable: proven by the solve, proven out of the chain's reach range,
+//! or inconclusive (see [`reach_range`]). Solves run in dependency
 //! order: a solve whose target, pole or chain root is moved by another runs
 //! after it, and a loop is refused.
 use anyhow::{Context, Result};
@@ -519,6 +521,10 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         let end = p[*s.chain.last().unwrap()];
         let residual = len(sub(end, target));
         let span: f64 = s.chain.windows(2).map(|x| len(sub(body.rest[x[1]], body.rest[x[0]]))).sum();
+        let distance = len(sub(target, p[s.chain[0]]));
+        let range = reach_range(&body, &s.chain);
+        let converged = residual <= s.tolerance;
+        let (reachable, proof) = feasibility(&range, distance, converged, s.tolerance, matches!(body.limits[s.chain[0]], Limit::Free));
         let mut seen = BTreeSet::new();
         let active: Vec<Value> = active.into_iter().filter(|a| seen.insert(*a))
             .map(|(i, l)| json!({"joint": body.names[i], "limit": l, "source": body.sources[i]})).collect();
@@ -534,14 +540,75 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         let finite = residual.is_finite() && p.iter().all(|x| x.iter().all(|c| c.is_finite()));
         ensure_finite(finite, &s.path)?;
         results[k] = json!({"solver": solver, "chain": s.chain.iter().map(|&i| &body.names[i]).collect::<Vec<_>>(),
-            "target": target, "pole": pole, "end": end, "residual": residual, "converged": residual <= s.tolerance,
-            "reachable": len(sub(target, p[s.chain[0]])) <= span + s.tolerance,
+            "target": target, "pole": pole, "end": end, "residual": residual, "converged": converged,
+            "reachable": reachable, "proof": proof,
+            "distance": distance, "reachRange": {"min": range.min, "max": range.max, "exact": range.exact},
+            "withinSpan": distance <= span + s.tolerance,
             "iterations": iterations, "activeLimits": active, "joints": joints});
     }
     let (p, _) = pose.world(&body);
     Ok(json!({"schema": 1, "angles": angles, "solves": results, "order": order,
         "positions": body.names.iter().zip(&p).map(|(n, x)| (n.clone(), json!(x))).collect::<serde_json::Map<_, _>>(),
         "tracks": tracks(&body, &pose)}))
+}
+
+/// The distances from a chain's root that its end can take under the
+/// chain's bone lengths and limits. The root's own rotation never changes
+/// the distance, and a fixed joint merges the segments either side of it.
+/// With one moving joint left between root and end the range is exact: a
+/// free joint folds from |a - b| to a + b, and a hinge sweeps
+/// |a + R(axis, t) b| over its limits, whose extremes are at a limit or at
+/// a stationary angle. Otherwise it is the bound every chain of those links
+/// obeys, however its joints are limited: at most the sum of the links, and
+/// at least the longest link less the others.
+#[derive(Clone, Copy, Debug)]
+pub struct ReachRange { pub min: f64, pub max: f64, pub exact: bool }
+
+pub fn reach_range(body: &Body, chain: &[usize]) -> ReachRange {
+    let (root, end) = (chain[0], chain[chain.len() - 1]);
+    let mut pivots = vec![root];
+    pivots.extend(chain[1..chain.len() - 1].iter().copied().filter(|&i| !matches!(body.limits[i], Limit::Fixed)));
+    pivots.push(end);
+    let links: Vec<V3> = pivots.windows(2).map(|w| sub(body.rest[w[1]], body.rest[w[0]])).collect();
+    let lens: Vec<f64> = links.iter().map(|v| len(*v)).collect();
+    let total: f64 = lens.iter().sum();
+    let longest = lens.iter().copied().fold(0.0, f64::max);
+    let bound = ReachRange { min: (2.0 * longest - total).max(0.0), max: total, exact: false };
+    match (links.len(), body.limits.get(pivots[1])) {
+        (1, _) => ReachRange { min: lens[0], max: lens[0], exact: true },
+        (2, Some(Limit::Free)) => ReachRange { exact: true, ..bound },
+        (2, Some(Limit::Hinge { axis, min, max, .. })) => {
+            let (a, b) = (links[0], links[1]);
+            let along = scale(*axis, dot(*axis, b));
+            let across = sub(b, along);
+            // |a + R b|^2 = k + 2 (bc cos t + bs sin t).
+            let k = dot(a, a) + dot(b, b) + 2.0 * dot(a, along);
+            let (bc, bs) = (dot(a, across), dot(a, cross(*axis, across)));
+            let at = |t: f64| (k + 2.0 * (bc * t.cos() + bs * t.sin())).max(0.0).sqrt();
+            let phase = bs.atan2(bc);
+            let mut ds = vec![at(*min), at(*max)];
+            for n in -4..=4 {
+                let t = phase + n as f64 * PI;
+                if t > *min && t < *max { ds.push(at(t)); }
+            }
+            ReachRange { min: ds.iter().copied().fold(f64::INFINITY, f64::min), max: ds.iter().copied().fold(0.0, f64::max), exact: true }
+        }
+        _ => bound,
+    }
+}
+
+/// Whether a target is reachable, and what shows it. `true` when the solve
+/// reached it ("solved"), or when a free root can point an exact range's
+/// distance anywhere ("withinRange"); `false` when the target's distance
+/// lies outside the range the chain can take ("beyondReach" or
+/// "insideFold"); otherwise `null`: the solve stopped short without a proof
+/// either way.
+fn feasibility(range: &ReachRange, distance: f64, converged: bool, tol: f64, free_root: bool) -> (Value, Value) {
+    if converged { return (json!(true), json!("solved")); }
+    if distance > range.max + tol { return (json!(false), json!("beyondReach")); }
+    if distance < range.min - tol { return (json!(false), json!("insideFold")); }
+    if range.exact && free_root { return (json!(true), json!("withinRange")); }
+    (Value::Null, Value::Null)
 }
 
 /// Degrees (x, y, z) that a direct bone `rotation` key composes as

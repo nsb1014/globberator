@@ -881,6 +881,7 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
     let s = &r["solves"][0];
     assert_eq!((s["solver"].as_str(), s["converged"].as_bool(), s["iterations"].as_u64()), (Some("twoLink"), Some(true), Some(0)), "{s}");
     assert!(s["residual"].as_f64().unwrap() < 1e-9, "{s}");
+    assert_eq!((&s["reachable"], &s["proof"], &s["withinSpan"]), (&json!(true), &json!("solved"), &json!(true)), "{s}");
     assert_eq!(s["activeLimits"], json!([]));
     let deg = s["joints"][1]["degrees"].as_f64().unwrap();
     assert!((-15.0..=40.0).contains(&deg), "{deg}");
@@ -894,6 +895,24 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
     let (bound, deg) = if fold(0) < fold(1) { ("min", -15.0) } else { ("max", 40.0) };
     assert_eq!(s["activeLimits"], json!([{"joint": "crest_tip", "limit": bound, "source": "constraint"}]), "{s}");
     assert!((s["joints"][1]["degrees"].as_f64().unwrap() - deg).abs() < 1e-9);
+    // It is provably unreachable, though well inside the span: the hinge
+    // cannot fold the end closer than its exact reach range allows, and the
+    // free root then leaves exactly that gap as the residual.
+    let range = &s["reachRange"];
+    let (lo, hi) = (range["min"].as_f64().unwrap(), range["max"].as_f64().unwrap());
+    let distance = s["distance"].as_f64().unwrap();
+    assert_eq!((&s["reachable"], &s["proof"], &range["exact"], &s["withinSpan"]), (&json!(false), &json!("insideFold"), &json!(true), &json!(true)), "{s}");
+    assert!((distance - len(sub(near, rest["crest"]))).abs() < 1e-12);
+    assert!((lo - fold(0).min(fold(1))).abs() < 1e-9, "range min {lo}, folds {} {}", fold(0), fold(1));
+    assert!((s["residual"].as_f64().unwrap() - (lo - distance)).abs() < 1e-9, "{s}");
+    // The exact range matches the hinge swept over its limits.
+    let sweep: Vec<Value> = (0..=110).map(|k| json!(-15.0 + 0.5 * k as f64)).collect();
+    let ds: Vec<f64> = hinge_poses(&src, &["crest_tip"], &sweep).iter().map(|(p, _)| len(sub(p["crest_end"], p["crest"]))).collect();
+    let (slo, shi) = (ds.iter().copied().fold(f64::INFINITY, f64::min), ds.iter().copied().fold(0.0, f64::max));
+    assert!(lo <= slo + 1e-12 && slo - lo < 1e-4 && hi >= shi - 1e-12 && hi - shi < 1e-4, "range [{lo}, {hi}], swept [{slo}, {shi}]");
+    // The iterative solver reaches the same proof.
+    let s = &reach(&src, &json!({"from": "crest", "to": "crest_end", "target": near, "solver": "iterative"})).unwrap()["solves"][0];
+    assert_eq!((&s["converged"], &s["reachable"], &s["proof"]), (&json!(false), &json!(false), &json!("insideFold")), "{s}");
 
     // Unreachable: both solvers stop with a finite pose, straight at the
     // target, with the residual the chain's shortfall.
@@ -903,6 +922,7 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
         let s = &r["solves"][0];
         assert!(finite(&r), "{solver}: non-finite output");
         assert_eq!((s["reachable"].as_bool(), s["converged"].as_bool()), (Some(false), Some(false)), "{solver}");
+        assert_eq!((&s["proof"], &s["withinSpan"]), (&json!("beyondReach"), &json!(false)), "{solver}");
         assert!(s["iterations"].as_u64().unwrap() <= 40);
         let span = len(sub(rest["crest_tip"], rest["crest"])) + len(sub(rest["crest_end"], rest["crest_tip"]));
         let gap = len(sub(far, rest["crest"])) - span;
@@ -937,6 +957,12 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
     let swing = dot(d0, norm(sub(rt["tail1"], rt["tail0"]))).clamp(-1.0, 1.0).acos().to_degrees();
     assert!(swing <= 35.0 + 1e-6, "swing {swing}");
     assert!((-30.0..=30.0).contains(&s["joints"][2]["degrees"].as_f64().unwrap()));
+    assert_eq!((&s["reachable"], &s["proof"]), (&json!(true), &json!("solved")), "{s}");
+    // The same reachable target with one iteration stops short. Nothing
+    // proves it either way (the swing root cannot point anywhere), so it is
+    // inconclusive, not unreachable.
+    let s = &reach(&tail, &json!({"from": "tail0", "to": "tail3", "target": target, "iterations": 1})).unwrap()["solves"][0];
+    assert_eq!((&s["converged"], &s["reachable"], &s["proof"], &s["iterations"]), (&json!(false), &Value::Null, &Value::Null, &json!(1)), "{s}");
     // Past the cone, the swing limit is reported.
     let behind = add(rt["tail0"], [0.0, 0.3, 0.0]);
     let s = &reach(&tail, &json!({"from": "tail0", "to": "tail3", "target": behind}))
@@ -1239,4 +1265,43 @@ fn removing_a_joint_named_by_a_deformation_needs_a_remap() {
     let checked = cli(&["check", out.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap(), "--voxel", "0.016", "--lods", "3000", "--no-anim"])
         .unwrap_or_else(|e| panic!("remapped recipe: {e:#}"));
     assert!(checked.get("pass").is_some(), "{checked}");
+}
+
+/// Review of phase 3: an explicit remap is applied before the candidate is
+/// laid out again. A part that follows a removed intermediate joint lays out
+/// once the remap names a surviving one, and the written recipe builds;
+/// without the remap nothing is written.
+#[test]
+fn removing_a_joint_a_part_follows_applies_the_remap_first() {
+    let tmp = scratch("v3-part-remap");
+    let mut r = editable();
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "web", "part": "prims",
+        "params": {"joints": ["fin_L", "fin_mid_L", "fin_a_L"], "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.2, -0.07, 0.05], "r": [0.02, 0.01]}]}}));
+    let src = save(&tmp, "src.json", &r);
+    build(&src, &tmp.join("src"));
+    let digest0 = digest(&src);
+    let out = tmp.join("next.json");
+
+    // Without a remap the part names a joint that is gone: refused at its
+    // pointer, nothing written.
+    let remove = json!([{"op": "removeJoint", "joint": "fin_mid"}]);
+    let err = preview(&src, &remove, Some(&out)).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("rig.unknownParent", "/parts/1/params/joints/1"), "{err:#}");
+    assert!(!out.exists());
+    assert_eq!(digest(&src), digest0);
+
+    // With a remap onto a distinct surviving joint the part follows fin_b_L,
+    // both sides keep their rest, and the written recipe builds.
+    let p = preview(&src, &json!([{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_b_L"}}]), Some(&out)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    assert_eq!(p["changes"][0]["remapped"], json!(["/parts/1/params/joints/1"]));
+    assert!(p["changes"][0].get("moved").is_none(), "{}", p["changes"][0]);
+    let written = read_json(&out);
+    assert_eq!(written["parts"][1]["params"]["joints"], json!(["fin_L", "fin_b_L", "fin_a_L"]));
+    assert!(!written["skeleton"]["joints"].to_string().contains("fin_mid"));
+    let glb = build(&out, &tmp.join("next"));
+    let binds = glb_bind_positions(&glb);
+    for k in ["fin_L", "fin_b_L", "fin_a_L", "fin_b_R"] { assert!(binds.contains_key(k), "{k} not in the build"); }
+    assert!(!binds.contains_key("fin_mid_L"));
 }

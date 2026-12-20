@@ -143,6 +143,10 @@ follows, and `expectations.deformations` bones:
 ```
 
 Without it the preview reports them as orphaned and the edit is not applied.
+A `prims` part whose `params.joints` names the removed joint fails with
+`rig.unknownParent` at that pointer. The remap is applied before the edited
+recipe is laid out and its rest is checked, so a part that names a surviving
+joint through the remap lays out and builds.
 A remap that sends two names onto one, or onto a track or pivot that already
 exists, fails with `rig.remapCollision`; add `"replace": true` to overwrite the
 existing entry. A cyclic or orphaning edit writes nothing.
@@ -174,10 +178,29 @@ at their limits, and solves reach targets inside every limit.
   another runs after it. A loop fails with `rig.cycle`; a joint driven by two
   solves fails with `rig.contradiction`.
 
-Every solve reports its `residual`, `converged`, `reachable`, `iterations`,
-`activeLimits` and joint angles. An unreachable target returns a finite
-pose that stays within every limit and reaches as close as it can, with
-`reachable: false`. The result's `tracks` are `bone:NAME.rotation` keys for
+Every solve reports its `residual`, `converged`, `iterations`,
+`activeLimits` and joint angles, and whether the target is reachable. A
+solve that stops short returns a finite pose that stays within every limit
+and reaches as close as it can. `reachable` says what is proven:
+
+| `reachable` | `proof` | Meaning |
+| --- | --- | --- |
+| `true` | `solved` | The solve reached the target within `tolerance`. |
+| `true` | `withinRange` | The solve stopped short, but a free root can point the exact `reachRange` anywhere, so a pose exists. |
+| `false` | `beyondReach` | The target's `distance` from the chain's root is more than `reachRange.max`. |
+| `false` | `insideFold` | The target is closer than the limits let the chain fold: `distance` is less than `reachRange.min`. |
+| `null` | `null` | Inconclusive: the iterative solve stopped short and nothing proves the target out of reach. Raise `iterations`, or check the active limits. |
+
+`reachRange` is the span of distances from the chain's root that its end
+can take. A fixed joint merges the segments either side of it. With one
+moving joint left between root and end the range is `exact`: a free joint
+folds from the difference of the two segments to their sum, and a hinge
+sweeps its limits. Otherwise it is a bound that every chain with those
+segment lengths obeys. `withinSpan` is the plain check that `distance` is
+no more than the summed bone lengths. It does not prove reachability: a
+target inside the span can still be closer than a hinge can fold.
+
+The result's `tracks` are `bone:NAME.rotation` keys for
 [direct bone controls](motion-controls.md), so a solved pose can be keyed
 into a clip.
 

@@ -151,16 +151,21 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
         let mut faults = vec![];
         for v in views {
             let own: Vec<usize> = (0..v.region.len()).filter(|&k| v.region[k] as u32 == c.region).collect();
-            // The target's surface: triangles touching a target vertex and
-            // none of this instance's.
+            // The target's surface: its own triangles, and the target
+            // corners of triangles it shares with a third region (as points),
+            // none of this instance's. A long triangle that merely touches
+            // the target on a reduced LOD is not the target's surface.
             let mut other: Vec<usize> = vec![];
             let mut faces: Vec<[usize; 3]> = vec![];
             let mut shared = 0usize;
             for t in v.indices.chunks(3) {
                 let mine = t.iter().any(|&k| v.region[k as usize] as u32 == c.region);
-                let theirs = t.iter().any(|&k| target_set.contains(&v.region[k as usize]));
+                let target = |k: &u32| target_set.contains(&v.region[*k as usize]);
+                let theirs = t.iter().any(target);
                 if mine && theirs { shared += 1; }
-                if theirs && !mine { faces.push([t[0] as usize, t[1] as usize, t[2] as usize]); }
+                if !theirs || mine { continue; }
+                if t.iter().all(target) { faces.push([t[0] as usize, t[1] as usize, t[2] as usize]); }
+                else { for k in t.iter().filter(|k| target(k)) { faces.push([*k as usize; 3]); } }
             }
             for f in &faces { other.extend_from_slice(f); }
             other.sort_unstable();

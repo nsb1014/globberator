@@ -79,11 +79,12 @@ pub fn signed_distance(p: &[P2], q: P2) -> f64 {
     if inside(p, q) { -best } else { best }
 }
 
-/// Where the ray from the origin along `dir` (any length) leaves the closed
-/// counter-clockwise polygon: the distance along the unit direction and the
-/// outward unit normal of the edge it crosses. A canonical contour is
-/// star-shaped about the origin, so the ray leaves it once; the farthest
-/// crossing is taken otherwise.
+/// Where the ray from the origin along `dir` (any length) last leaves the
+/// closed counter-clockwise polygon: the distance along the unit direction
+/// to the outermost crossing, and the outward unit normal of the edge it
+/// crosses there. Canonical form fixes the winding and the seam, not the
+/// shape: a simple concave contour can cross the ray more than once, and
+/// the outermost crossing is the one returned.
 pub fn ray(p: &[P2], dir: P2) -> Option<(f64, P2)> {
     let l = len2(dir);
     if l < 1e-12 { return None; }

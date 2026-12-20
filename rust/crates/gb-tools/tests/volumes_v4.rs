@@ -321,3 +321,155 @@ fn volume_faults_fail_at_their_pointer_and_thin_profiles_warn() {
     let w: Vec<(&str, &str)> = res["warnings"].as_array().unwrap().iter().map(|w| (w["code"].as_str().unwrap(), w["path"].as_str().unwrap())).collect();
     assert_eq!(w, [("volume.belowResolution", "/parts/1/params/depth")]);
 }
+
+fn preview(recipe: &Path, ops: &Value, out: Option<&Path>) -> anyhow::Result<Value> {
+    let rev = cli(&["rig", "resolve", recipe.to_str().unwrap()]).unwrap()["revision"].as_str().unwrap().to_string();
+    let ops_path = recipe.with_extension(format!("ops{}.json", std::process::id()));
+    write_json(&ops_path, ops);
+    let mut args = vec!["rig", "resolve", recipe.to_str().unwrap(), "--ops", ops_path.to_str().unwrap(), "--revision", rev.as_str()];
+    if let Some(o) = out { args.extend(["--out", o.to_str().unwrap()]); }
+    cli(&args)
+}
+
+/// Volume anchors are topology references like membrane rails: a remap
+/// rewrites both the direct and the projected (`from`) form, a removal
+/// without one is refused before anything is written, and a host edit that
+/// moves a swept volume's anchors is listed in the preview.
+#[test]
+fn volume_anchors_follow_remaps_and_report_displacement() {
+    let tmp = scratch("v4-volume-anchors");
+    let mut r = profiled(0.35);
+    // A brace from the body, projected from fin_b, through fin_mid to fin_b.
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "brace", "part": "volume", "mirror": true, "params": {
+        "anchors": [{"surface": "body", "from": {"joint": "fin_b"}}, {"joint": "fin_mid"}, {"joint": "fin_b"}],
+        "width": 0.014, "depth": 0.01, "blend": 0.01}}));
+    let src = save(&tmp, "src.json", &r);
+    layout_of(&src);
+
+    // Removing fin_b without a remap fails at the first anchor naming it,
+    // and writes nothing.
+    let out = tmp.join("unmapped.json");
+    let err = preview(&src, &json!([{"op": "removeJoint", "joint": "fin_b"}]), Some(&out)).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("rig.unknownAnchor", "/parts/3/params/anchors/0/from/joint"));
+    assert!(!out.exists());
+
+    // Remapped onto fin_a, both forms are rewritten and the result builds.
+    let out = tmp.join("remapped.json");
+    let p = preview(&src, &json!([{"op": "removeJoint", "joint": "fin_b", "remap": {"fin_b_L": "fin_a_L", "fin_b_R": "fin_a_R"}}]), Some(&out)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    let anchors = read_json(&out)["parts"][3]["params"]["anchors"].clone();
+    assert_eq!(anchors, json!([{"surface": "body", "from": {"joint": "fin_a"}}, {"joint": "fin_mid"}, {"joint": "fin_a"}]));
+    let lay = layout_of(&out);
+    for s in ["_L", "_R"] {
+        let v = lay.volumes.iter().find(|v| v.name == format!("brace{s}")).unwrap();
+        assert_eq!(v.anchors[2].bone, format!("fin_a{s}"));
+        assert!(len(sub(v.anchors[2].point, joint(&lay, &format!("fin_a{s}")).0)) < 1e-9);
+    }
+    let res = cli(&["build", out.to_str().unwrap(), "--out", tmp.join("glb").to_str().unwrap()]).unwrap();
+    assert_eq!(res["validation"]["errors"], 0, "{res}");
+    eprintln!("evidence: volume remap fin_b -> fin_a rewrote {}", anchors);
+
+    // keep: local moves fin_b out along fin_a. The brace's anchors on fin_b
+    // are displaced; the finray (fin, fin_mid, fin_a) is not.
+    let p = preview(&src, &json!([{"op": "reparent", "joint": "fin_b", "parent": "fin_a", "keep": "local"}]), None).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    let moved: Vec<(String, f64)> = p["displacedAnchors"].as_array().unwrap().iter()
+        .map(|x| (format!("{}{}", x["volume"].as_str().unwrap_or_else(|| panic!("{x}")), x["anchor"].as_str().unwrap()), x["distance"].as_f64().unwrap())).collect();
+    let names: Vec<&str> = moved.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["brace_L/parts/3/params/anchors/0", "brace_L/parts/3/params/anchors/2",
+        "brace_R/parts/3/params/anchors/0", "brace_R/parts/3/params/anchors/2"], "{moved:?}");
+    assert!(moved.iter().all(|(_, d)| *d > 0.01), "{moved:?}");
+    let anchored = p["changes"][0]["reach"]["attachments"]["anchored"].as_array().unwrap();
+    assert!(anchored.iter().any(|a| a["feature"] == "volume" && a["name"] == "brace_L" && a["anchor"] == "/parts/3/params/anchors/2"), "{anchored:?}");
+    eprintln!("evidence: volume displacement {moved:?}");
+    // A world-keeping reparent displaces nothing.
+    let p = preview(&src, &json!([{"op": "reparent", "joint": "fin_b", "parent": "fin_a"}]), None).unwrap();
+    assert_eq!(p["displacedAnchors"], json!([]), "{}", p["displacedAnchors"]);
+}
+
+/// Mounts and surface queries on a custom contour follow the contour, not
+/// its bounding superellipse: the keel's edge midpoint (0.11, 0.12) is
+/// depth 1, a depth-1 mount sits on the loft with the edge's normal, and a
+/// surface query remounts at the queried point. Ellipse and superellipse
+/// stations keep their section mapping.
+#[test]
+fn contour_mounts_and_surface_queries_follow_the_contour() {
+    let tmp = scratch("v4-contour-mount");
+    let src = save(&tmp, "keel.json", &keeled(&KEEL));
+    let (body, spine) = body_sdf(&src);
+    let bind = json!(["r0", "mid", 1.0]);
+    let f = spine.frame_at(&bind).unwrap();
+    assert!(f.contour.is_some());
+    let at = |lat: f64, up: f64| add(f.center, add(scale(f.lateral, lat), scale(f.up, up)));
+
+    // The surface query at the edge midpoint: depth 1 on the contour.
+    let q = at(0.11, 0.12);
+    let res = cli(&["surface", src.to_str().unwrap(), &q[0].to_string(), &q[1].to_string(), &q[2].to_string()]).unwrap();
+    let mount = &res["mount"];
+    let depth = mount["depth"].as_f64().unwrap();
+    let theta = mount["theta"].as_f64().unwrap();
+    assert!((depth - 1.0).abs() < 1e-3, "edge midpoint reports depth {depth}");
+    assert!((theta - 0.12f64.atan2(0.11).to_degrees()).abs() < 1e-3, "theta {theta}");
+    // Remounting the answer returns the queried point.
+    let back = spine.mount_point(mount, 1.0).unwrap().point;
+    assert!(len(sub(back, q)) < 1e-5, "remounts {:.2e} from the query", len(sub(back, q)));
+    eprintln!("evidence: contour surface query at edge midpoint (0.11, 0.12): depth {depth:.6}, theta {theta:.4}, round trip {:.1e}", len(sub(back, q)));
+
+    // Round trips at other points, inside and outside, on both sides.
+    let mut worst = 0f64;
+    for (lat, up) in [(0.05, 0.1), (-0.12, -0.05), (0.2, 0.02), (-0.03, 0.26), (0.07, -0.14)] {
+        let q = at(lat, up);
+        let res = cli(&["surface", src.to_str().unwrap(), &q[0].to_string(), &q[1].to_string(), &q[2].to_string()]).unwrap();
+        let side = if lat < 0.0 { -1.0 } else { 1.0 };
+        worst = worst.max(len(sub(spine.mount_point(&res["mount"], side).unwrap().point, q)));
+    }
+    assert!(worst < 1e-5, "surface round trip off by {worst:.2e}");
+
+    // A depth-1 mount anywhere round the station lies on the loft, and its
+    // normal is the contour edge's.
+    let mut off = 0f64;
+    for theta in [-80.0, -45.0, -10.0, 0.0, 30.0, 47.5, 70.0, 89.0] {
+        for side in [1.0, -1.0] {
+            let m = json!({"bind": bind, "theta": theta, "depth": 1.0});
+            let p = spine.mount_point(&m, side).unwrap().point;
+            off = off.max(body.sdf(p).abs());
+            // The normal is perpendicular to the contour there: stepping
+            // along the surface tangent in the section stays on the surface.
+            let n = f.normal(f64::to_radians(theta), side);
+            assert!(dot(n, f.tangent).abs() < 1e-9);
+            let t = cross(f.tangent, n);
+            for h in [-0.004, 0.004] { off = off.max(body.sdf(add(p, scale(t, h))).abs()); }
+            assert!(body.sdf(add(p, scale(n, 0.01))) > 0.005, "normal at {theta} on {side} does not point out");
+        }
+    }
+    assert!(off < 0.004, "a depth-1 mount is {off:.4} off the loft");
+    let edge = { let l = 0.24f64.hypot(0.1); [0.24 / l, 0.1 / l] };
+    let n = f.normal(f64::to_radians(47.5), 1.0);
+    let want = norm(add(scale(f.lateral, edge[0]), scale(f.up, edge[1])));
+    assert!(len(sub(n, want)) < 1e-6, "the normal at the edge is {n:?}, want {want:?}");
+    eprintln!("evidence: contour depth-1 mounts lie within {off:.5} of the loft; normal on edge (0.16,0)-(0.06,0.24) matches to 1e-6");
+
+    // A part mounted at depth 1 seats on the edge.
+    let mut r = keeled(&KEEL);
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "stud", "part": "prims", "mirror": false,
+        "mount": {"bind": bind, "theta": 47.5, "depth": 1.0},
+        "params": {"chain": CHAIN, "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.03, 0], "r": [0.01, 0.005]}]}}));
+    let stud = save(&tmp, "stud.json", &r);
+    let lay = layout_of(&stud);
+    let b = lay.bones.iter().find(|b| b.name == "stud").unwrap_or_else(|| panic!("{:?}", lay.bones.iter().map(|b| &b.name).collect::<Vec<_>>()));
+    let d = body.sdf(b.position);
+    assert!(d.abs() < 0.004, "stud root is {d:.4} off the loft");
+
+    // Ellipse and superellipse stations keep their section mapping.
+    let plain = save(&tmp, "plain.json", &swimmer());
+    let (_, sp) = body_sdf(&plain);
+    let f = sp.frame_at(&bind).unwrap();
+    assert!(f.contour.is_none());
+    let sec = f.section.clone().unwrap();
+    for (theta, depth) in [(20.0, 1.0), (-60.0, 0.7)] {
+        let p = sp.mount_point(&json!({"bind": bind, "theta": theta, "depth": depth}), 1.0).unwrap().point;
+        let (lat, up) = gb_core::curve::section_point(&sec, theta, depth, 1.0);
+        assert!(len(sub(p, add(f.center, add(scale(f.lateral, lat), scale(f.up, up))))) < 1e-12);
+    }
+}

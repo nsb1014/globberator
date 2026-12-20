@@ -704,7 +704,14 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     &format!("Name a joint's socket label ({})", { let mut b: Vec<&str> = joint_sockets.iter().map(|s| s.base.as_str()).collect(); b.dedup(); if b.is_empty() { "none authored".to_string() } else { b.join(", ") } })).into()),
                 _ => None,
             };
-            if joint_socket.is_some() { socketed = true; }
+            if let Some(n) = joint_socket {
+                socketed = true;
+                // The same class rule as swapTip and attach --socket.
+                if let Err(class) = parts::library::socket_fit(id, n) {
+                    return Err(Diagnostic::error("socket.incompatible", uid, format!("/parts/{part_index}/part"),
+                        format!("{uid} sits on socket {n} and needs {class}, not {id}"), "Search by socket class for a compatible tip").into());
+                }
+            }
             let paired_limb = on_limb.is_some_and(|lu| limbs.iter().any(|(_, e)| e.uid == lu && e.side < 0.0));
             let pair = if let Some(n) = joint_socket {
                 joint_sockets.iter().any(|s| s.base == n && s.name.ends_with("_L")) && part.get("mirror") != Some(&Value::Bool(false))
@@ -1199,20 +1206,25 @@ fn thickness_along(sdf: &dyn Fn(V3) -> f64, surface: V3, n: V3) -> Option<f64> {
     Some(depth)
 }
 
-/// A socket on an authored joint: at the joint, facing away from its parent.
+/// A socket on an authored joint: at the joint, facing along the joint's
+/// `facing` (its own +z by default), with its own y as up.
 #[derive(Clone, Debug)]
 pub(crate) struct JointSocket { pub base: String, pub name: String, pub owner: String, pub point: V3, pub normal: V3, pub up: V3, pub radius: f64,
     /// The joint's local axes in world space (this side's copy).
     pub axes: [V3; 3] }
 
-pub(crate) fn joint_sockets_of(skeleton: &crate::skeleton::Skeleton, bones: &[BoneSpec]) -> Vec<JointSocket> {
+pub(crate) fn joint_sockets_of(skeleton: &crate::skeleton::Skeleton, _bones: &[BoneSpec]) -> Vec<JointSocket> {
+    // The frame comes from the joint alone, never from where its parent
+    // sits: a reparent that keeps world rest keeps the socket and what it
+    // seats.
     skeleton.joints.iter().filter_map(|j| {
         let base = j.socket.clone()?;
-        let from = bones.iter().find(|b| b.name == j.parent).map(|b| b.position)
-            .or_else(|| skeleton.joints.iter().find(|p| p.name == j.parent).map(|p| p.position)).unwrap_or(j.position);
-        let d = sub(j.position, from);
+        let f = j.facing;
+        let normal = norm(add(add(scale(j.axes[0], f[0]), scale(j.axes[1], f[1])), scale(j.axes[2], f[2])));
+        let y = sub(j.axes[1], scale(normal, dot(j.axes[1], normal)));
+        let up = if len(y) > 1e-6 { norm(y) } else { norm(sub(j.axes[2], scale(normal, dot(j.axes[2], normal)))) };
         Some(JointSocket { name: format!("{base}{}", j.side.suffix()), base, owner: j.name.clone(), point: j.position,
-            normal: if len(d) > 1e-9 { norm(d) } else { j.axes[2] }, up: j.axes[1], radius: j.radius.unwrap_or(0.0), axes: j.axes })
+            normal, up, radius: j.radius.unwrap_or(0.0), axes: j.axes })
     }).collect()
 }
 

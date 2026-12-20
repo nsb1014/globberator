@@ -359,16 +359,42 @@ pub struct Frame {
     pub center: V3, pub tangent: V3, pub lateral: V3, pub up: V3, pub w: f64, pub h: f64,
     /// The version 2 section, with independent extents. None in version 1.
     pub section: Option<Section>,
+    /// The canonical contour here, in (lateral, up), when the trunk lofts
+    /// through custom contours. Mounts and surface queries then follow it
+    /// rather than the section's bounding extents.
+    pub contour: Option<Vec<crate::contour::P2>>,
 }
 impl Frame {
     /// Outward unit normal of the section at `theta` radians on `side`.
     pub fn normal(&self, theta: f64, side: f64) -> V3 {
         let (s, c) = (theta.sin(), theta.cos());
+        if let Some((_, n)) = self.contour.as_ref().and_then(|p| crate::contour::ray(p, [c * side, s])) {
+            return norm(add(scale(self.lateral, n[0]), scale(self.up, n[1])));
+        }
         let (a, b) = match &self.section {
             Some(sec) => crate::curve::section_normal(sec, s, c, side),
             None => (side * c / self.w.max(1e-9), s / self.h.max(1e-9)),
         };
         norm(add(scale(self.lateral, a), scale(self.up, b)))
+    }
+    /// On a contour: the point at `depth` along the ray at `theta_deg`
+    /// (polar, from +lateral toward +up, lateral mirrored by `side`), as
+    /// (lateral, up). Depth 1 is on the contour.
+    pub fn contour_point(&self, theta_deg: f64, depth: f64, side: f64) -> Option<(f64, f64)> {
+        let (s, c) = theta_deg.to_radians().sin_cos();
+        let dir = [c * side, s];
+        let (r, _) = crate::contour::ray(self.contour.as_ref()?, dir)?;
+        Some((dir[0] * r * depth, dir[1] * r * depth))
+    }
+    /// The inverse of [`Frame::contour_point`]: side, theta (degrees, -90 to
+    /// 90) and depth of a point at (`lat`, `up`), on a contour.
+    pub fn contour_inverse(&self, lat: f64, up: f64) -> Option<(f64, f64, f64)> {
+        let p = self.contour.as_ref()?;
+        let side = if lat < 0.0 { -1.0 } else { 1.0 };
+        let d = lat.hypot(up);
+        if d < 1e-12 { return Some((side, 0.0, 0.0)); }
+        let (r, _) = crate::contour::ray(p, [lat, up])?;
+        Some((side, up.atan2(lat.abs()).to_degrees(), d / r))
     }
     /// Half-width and half-height on the side a mount at `theta` degrees faces.
     pub fn radii(&self, theta_deg: f64, side: f64) -> (f64, f64) {
@@ -424,7 +450,7 @@ impl Spine {
         let c = self.curve.as_ref()?;
         let (center, tangent, lateral, up) = c.frame(s);
         let sec = c.section(s);
-        Some(Frame { center, tangent, lateral, up, w: 0.5 * (sec.left + sec.right), h: 0.5 * (sec.dorsal + sec.ventral), section: Some(sec) })
+        Some(Frame { center, tangent, lateral, up, w: 0.5 * (sec.left + sec.right), h: 0.5 * (sec.dorsal + sec.ventral), section: Some(sec), contour: c.contour(s) })
     }
     pub fn length(&self) -> f64 { *self.arc.last().unwrap() }
 
@@ -462,12 +488,16 @@ impl Spine {
         let tangent = norm([0.0, lerp(ta[1], tb[1], t), lerp(ta[2], tb[2], t)]);
         let lateral = [1.0, 0.0, 0.0];
         let up = norm(cross(tangent, lateral));
-        Ok(Frame { center, tangent, lateral, up, w: lerp(a.w, bb.w, t), h: lerp(a.h, bb.h, t), section: None })
+        Ok(Frame { center, tangent, lateral, up, w: lerp(a.w, bb.w, t), h: lerp(a.h, bb.h, t), section: None, contour: None })
     }
     pub fn mount_point(&self, mount: &Value, side: f64) -> Result<MountPoint> {
         let f = self.frame_at(mount.get("bind").unwrap_or(&Value::Null))?;
         let theta = json::f(mount, "theta", 0.0) * std::f64::consts::PI / 180.0;
         let depth = json::f(mount, "depth", 0.0);
+        if let Some(lat_up) = f.contour_point(json::f(mount, "theta", 0.0), depth, side) {
+            let off = add(scale(f.lateral, lat_up.0), scale(f.up, lat_up.1));
+            return Ok(MountPoint { point: add(f.center, off), frame: f });
+        }
         if let Some(sec) = &f.section {
             // The side sign mirrors the transported lateral axis, never world X.
             let (lat, up) = crate::curve::section_point(sec, json::f(mount, "theta", 0.0), depth, side);

@@ -48,6 +48,30 @@ pub fn spec(id: &str) -> Value {
     std::fs::read_to_string(root().join("parts").join(format!("{id}.json"))).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
 }
 
+/// The socket kinds a library card seats on: its `attach.socket_kinds` and
+/// its motion socket's kind.
+pub fn socket_kinds(card: &Value) -> Vec<String> {
+    card["attach"]["socket_kinds"].as_array().into_iter().flatten().filter_map(Value::as_str)
+        .chain(card["motion"]["socket"]["kind"].as_str()).map(String::from).collect()
+}
+
+/// Socket classes that library tips declare (hand, foot, ...).
+pub fn tip_classes() -> std::collections::BTreeSet<String> {
+    static CLASSES: std::sync::OnceLock<std::collections::BTreeSet<String>> = std::sync::OnceLock::new();
+    CLASSES.get_or_init(|| ids().into_iter().map(|id| spec(&id)).filter(|c| c["attach"]["kind"] == "tip")
+        .flat_map(|c| socket_kinds(&c)).collect()).clone()
+}
+
+/// Whether part `id` may sit on a socket labelled `label`. A label that
+/// names a tip class (hand, foot, ...) takes only a tip of that class; any
+/// other label is free. Every entry path checks this: layout of an authored
+/// mount, `attach --socket` and swapTip. Returns the class it needs on refusal.
+pub fn socket_fit(id: &str, label: &str) -> std::result::Result<(), String> {
+    if !tip_classes().contains(label) { return Ok(()); }
+    let card = spec(id);
+    if card["attach"]["kind"] == "tip" && socket_kinds(&card).iter().any(|k| k == label) { Ok(()) } else { Err(format!("a {label} tip")) }
+}
+
 fn b64(s: &str) -> Vec<u8> {
     let val = |c: u8| -> u32 { match c { b'A'..=b'Z' => (c - b'A') as u32, b'a'..=b'z' => (c - b'a' + 26) as u32, b'0'..=b'9' => (c - b'0' + 52) as u32, b'+' => 62, b'/' => 63, _ => 0 } };
     let bytes: Vec<u8> = s.bytes().filter(|&c| c != b'=').collect();

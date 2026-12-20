@@ -198,9 +198,10 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     assert_eq!(m["pass"], false, "{m}");
     assert_eq!(m["rest"]["faults"], json!([]), "{m}");
     let faults = m["clips"]["spread"]["faults"].as_array().unwrap();
-    assert!(!faults.is_empty(), "{m}");
+    let grid = ["membrane.crossedRails", "membrane.collapsedSpan", "membrane.invertedFace"];
+    assert!(faults.iter().any(|f| grid.contains(&f["code"].as_str().unwrap())), "{m}");
     for f in faults {
-        assert!(["membrane.crossedRails", "membrane.collapsedSpan", "membrane.invertedFace"].contains(&f["code"].as_str().unwrap()), "{f}");
+        assert!(grid.contains(&f["code"].as_str().unwrap()) || f["code"] == "membrane.rootGap", "{f}");
         let t = f["time"].as_f64().unwrap();
         assert!(t > 0.0 && t < 1.5, "{f}");
     }
@@ -210,6 +211,51 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     let check = cli(&["check", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
     assert_eq!(check["pass"], false, "{check}");
     assert!(check.to_string().contains("membrane"), "{check}");
+}
+
+/// An intact sheet that pulls away from its anchors fails on its root gap,
+/// naming the anchor, clip and time, in metres, while its grid stays clean.
+/// Here every fin branch bone's weight moves onto `bend`, so the web and
+/// the branch clay ride the trunk rigidly while the branch joints, and the
+/// anchors on them, fold and extend. The unpainted swimmer is the passing
+/// control.
+#[test]
+fn a_sheet_pulled_off_its_anchors_fails_on_its_root_gap() {
+    let tmp = scratch("v4-membrane-detached");
+    let control = with_spread(&tmp, "control.json", &mut webbed(), 22.0);
+    let (_, ok) = build_lods(&control, &tmp.join("control"));
+    for m in ok["membranes"].as_array().unwrap() {
+        assert_eq!(m["pass"], true, "{m}");
+        let (gap, allowed) = (m["maxRootGap"].as_f64().unwrap(), m["rootGapTolerance"].as_f64().unwrap());
+        assert_eq!(allowed, 0.008, "half the 0.016 voxel, in metres");
+        assert!(gap < allowed, "{m}");
+        eprintln!("evidence: membrane {} control root gap {gap} against {allowed}", m["name"]);
+    }
+
+    let mut r = webbed();
+    let strokes: Vec<Value> = ["fin_mid", "fin_a", "fin_b", "fin_a_tip", "fin_b_tip"].iter()
+        .map(|b| json!({"op": "transfer", "bone": b, "to": "bend"})).collect();
+    r["skin"] = json!({"paint": strokes});
+    let recipe = with_spread(&tmp, "detached.json", &mut r, 22.0);
+    let (_, report) = build_lods(&recipe, &tmp.join("out"));
+    for m in report["membranes"].as_array().unwrap() {
+        assert_eq!(m["pass"], false, "{m}");
+        assert_eq!(m["rest"]["faults"], json!([]), "seated at rest: {m}");
+        assert_eq!(m["clips"]["swim"]["faults"], json!([]), "the branches ride bend in swim: {m}");
+        let faults = m["clips"]["spread"]["faults"].as_array().unwrap();
+        assert_eq!(faults.len(), 1, "only the gap, the sheet is intact: {m}");
+        let f = &faults[0];
+        assert_eq!(f["code"], "membrane.rootGap");
+        assert_eq!(f["clip"], "spread");
+        assert!(f["anchor"].as_str().unwrap().starts_with("/parts/1/params/rails/"), "{f}");
+        let (t, gap) = (f["time"].as_f64().unwrap(), f["value"].as_f64().unwrap());
+        assert!(t > 0.0 && t < 1.5 && gap > f["allowed"].as_f64().unwrap(), "{f}");
+        eprintln!("evidence: membrane {} pulled off: rootGap {gap} at {} t={t} (allowed {})", m["name"], f["anchor"], f["allowed"]);
+    }
+    assert_eq!(report["connections"]["failed"], json!(["web_L", "web_R"]));
+    let check = cli(&["check", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
+    let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "membranes").unwrap();
+    assert_eq!(gate["pass"], false, "{gate}");
 }
 
 /// The code and pointer of a failing build, and proof it wrote nothing.
@@ -295,7 +341,7 @@ fn reflect(p: V3, o: V3, n: V3) -> V3 { sub(p, scale(n, 2.0 * dot(sub(p, o), n))
 fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     let tmp = scratch("v4-socket");
     let mut r = finned();
-    for j in r["skeleton"]["joints"].as_array_mut().unwrap() { if j["id"] == "fin_a_tip" { j["socket"] = json!("hand"); } }
+    for j in r["skeleton"]["joints"].as_array_mut().unwrap() { if j["id"] == "fin_a_tip" { j["socket"] = json!("hand"); j["facing"] = json!([0.08, 0, 0.03]); } }
     let src = save(&tmp, "src.json", &r);
     let shape = save(&tmp, "claw.json", &json!({"uid": "claw", "part": "hand_pincer", "span": 4}));
     let seated = tmp.join("seated.json");
@@ -347,6 +393,65 @@ fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     }
     assert_eq!(p["changedBones"], json!(["fin_a_L", "fin_a_R"]));
     build(&out, &tmp.join("glb2"));
+
+    // Reparent the socket's own joint onto fin_b, which is off the line
+    // from fin_a, in the same mirrored tree. The socket's frame is the
+    // joint's own, so its world axes and the seated claw do not change.
+    let moved = tmp.join("socket-reparented.json");
+    let p = preview(&seated, &json!([{"op": "reparent", "joint": "fin_a_tip", "parent": "fin_b"}]), Some(&moved)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    let (a, b) = (gb_rig::layout(&gb_core::Recipe::load(&seated).unwrap()).unwrap(), gb_rig::layout(&gb_core::Recipe::load(&moved).unwrap()).unwrap());
+    for s in ["_L", "_R"] {
+        let owner = format!("fin_a_tip{s}");
+        let (ja, jb) = (a.skeleton.get(&owner).unwrap(), b.skeleton.get(&owner).unwrap());
+        assert_eq!(jb.parent, format!("fin_b{s}"));
+        let line = |l: &gb_rig::Layout, p: &str| norm(sub(l.skeleton.get(&owner).unwrap().position, l.skeleton.get(p).unwrap().position));
+        assert!(dot(line(&a, &format!("fin_a{s}")), line(&b, &format!("fin_b{s}"))) < 0.99, "fin_b{s} is collinear with the old parent");
+        assert!(len(sub(ja.position, jb.position)) < 1e-6, "{owner} moved");
+        for k in 0..3 { assert!(len(sub(ja.axes[k], jb.axes[k])) < 1e-6, "{owner} axis {k} turned {:?} -> {:?}", ja.axes[k], jb.axes[k]); }
+        let socket = |l: &gb_rig::Layout| l.sockets.iter().find(|x| x.name == format!("hand{s}")).unwrap().clone();
+        let (sa, sb) = (socket(&a), socket(&b));
+        assert!(len(sub(sa.point, sb.point)) < 1e-6 && len(sub(sa.normal, sb.normal)) < 1e-6, "hand{s} socket turned {:?} -> {:?}", sa.normal, sb.normal);
+        // The facing is in the joint's frame: [0.08, 0, 0.03] normalised,
+        // with x mirrored on the right copy as `at` is.
+        let f = norm([if s == "_L" { 0.08 } else { -0.08 }, 0.0, 0.03]);
+        let want = norm(add(add(scale(ja.axes[0], f[0]), scale(ja.axes[1], f[1])), scale(ja.axes[2], f[2])));
+        assert!(len(sub(sa.normal, want)) < 1e-9, "hand{s} faces {:?}, the joint's facing is {want:?}", sa.normal);
+        let claw = format!("claw{s}");
+        let bone = |l: &gb_rig::Layout| l.bones.iter().find(|x| x.name == claw).unwrap().clone();
+        let (ba, bb) = (bone(&a), bone(&b));
+        assert!(len(sub(ba.position, bb.position)) < 1e-6, "{claw} moved");
+        assert_eq!(bb.parent.as_deref(), Some(owner.as_str()));
+        // The seated clay: the same field at points around the claw.
+        let field = |l: &gb_rig::Layout, q: V3| l.primitives.iter().filter(|x| x.bone_name() == Some(claw.as_str()) && !x.subtract).map(|x| x.sdf(q)).fold(f64::INFINITY, f64::min);
+        let mut worst = 0.0f64;
+        for i in 0..125 {
+            let q = add(ba.position, [((i % 5) as f64 - 2.0) * 0.01, ((i / 5 % 5) as f64 - 2.0) * 0.01, ((i / 25) as f64 - 2.0) * 0.01]);
+            worst = worst.max((field(&a, q) - field(&b, q)).abs());
+        }
+        assert!(worst < 1e-6, "{claw}'s clay changed by {worst:.2e}");
+        eprintln!("evidence: socket reparent {owner} -> fin_b{s}: joint {:.1e}, normal {:.1e}, claw bone {:.1e}, claw field {worst:.1e}",
+            len(sub(ja.position, jb.position)), len(sub(sa.normal, sb.normal)), len(sub(ba.position, bb.position)));
+    }
+    build(&moved, &tmp.join("glb3"));
+
+    // The class rule holds on every entry path: attach --socket and an
+    // authored mount refuse a foot on the hand socket, as swapTip does.
+    let foot = save(&tmp, "foot.json", &json!({"uid": "claw", "part": "bat_hindfoot", "span": 4}));
+    let err = cli(&["attach", src.to_str().unwrap(), foot.to_str().unwrap(), "--socket", "hand", "--out", tmp.join("foot-out.json").to_str().unwrap()]).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("socket.incompatible", "/parts/1/part"));
+    assert!(!tmp.join("foot-out.json").exists());
+    let mut authored = rec.clone();
+    authored["parts"][1]["part"] = json!("bat_hindfoot");
+    let (code, path) = refused(&authored, &tmp, "authored-foot");
+    assert_eq!((code.as_str(), path.as_str()), ("socket.incompatible", "/parts/1/part"));
+    // A label that names no class takes any part.
+    let mut free = rec.clone();
+    free["skeleton"]["joints"].as_array_mut().unwrap().iter_mut().filter(|j| j["id"] == "fin_a_tip").for_each(|j| j["socket"] = json!("grip"));
+    free["parts"][1]["mount"]["socket"] = json!("grip");
+    free["parts"][1]["part"] = json!("bat_hindfoot");
+    gb_rig::layout(&gb_core::Recipe::from_value(free).unwrap()).unwrap();
 
     // A socket label nobody carries fails at the mount, naming the labels.
     let mut bad = rec.clone();

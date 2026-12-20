@@ -392,7 +392,7 @@ pub fn slice_swimmer() -> Value {
         {"id": "fin_mid", "parent": "fin", "at": [0.12, 0, 0], "radius": 0.022},
         {"id": "fin_a", "parent": "fin_mid", "at": [0.1, 0, 0.05], "radius": 0.012, "constraint": hinge},
         {"id": "fin_b", "parent": "fin_mid", "at": [0.1, 0, -0.06], "radius": 0.012, "constraint": hinge},
-        {"id": "fin_a_tip", "parent": "fin_a", "at": [0.08, 0, 0.03], "radius": 0.008, "socket": "claw"},
+        {"id": "fin_a_tip", "parent": "fin_a", "at": [0.08, 0, 0.03], "radius": 0.008, "socket": "claw", "facing": [0.08, 0, 0.03]},
         {"id": "fin_b_tip", "parent": "fin_b", "at": [0.08, 0, -0.04], "radius": 0.008}
     ]});
     r["parts"] = json!([

@@ -187,8 +187,9 @@ pub struct Fault { pub code: &'static str, pub column: usize, pub row: Option<us
 
 /// Crossed rails, inverted faces and collapsed spans of a posed mid-surface
 /// grid. A column whose width, measured across the patch and signed by the
-/// patch's mean normal, turns negative means the rails crossed; a face whose
-/// signed area turns negative while its column does not is inverted; a span
+/// patch's mean normal, turns negative means the rails crossed; a cell either
+/// of whose two emitted triangles turns over while its column does not is
+/// inverted; a span
 /// shorter than `min_span` has collapsed.
 pub fn check(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault> {
     let at = |c: usize, r: usize| p[r * (columns + 1) + c];
@@ -212,7 +213,11 @@ pub fn check(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault>
     }
     for r in 0..rows { for c in 0..columns {
         if crossed[c] || crossed[c + 1] { continue; }
-        let s = dot(cross(sub(at(c + 1, r + 1), at(c, r)), sub(at(c, r + 1), at(c + 1, r))), m);
+        // Each emitted triangle on its own, as `mesh` splits the cell
+        // (a, b, cc) and (a, cc, d): a quad's total area can stay positive
+        // while one of its two triangles turns over.
+        let (a, b, cc, d) = (at(c, r), at(c + 1, r), at(c + 1, r + 1), at(c, r + 1));
+        let s = dot(cross(sub(b, a), sub(cc, a)), m).min(dot(cross(sub(cc, a), sub(d, a)), m));
         if s < 0.0 { out.push(Fault { code: "membrane.invertedFace", column: c, row: Some(r), value: s }); }
     } }
     out
@@ -247,6 +252,21 @@ mod tests {
         let y: Vec<f32> = m.positions.chunks_exact(3).map(|p| p[1]).collect();
         let (lo, hi) = (y.iter().copied().fold(f32::INFINITY, f32::min), y.iter().copied().fold(f32::NEG_INFINITY, f32::max));
         assert!(((hi - lo) as f64 - 0.01).abs() < 1e-6);
+    }
+
+    /// One cell whose quad area and rails stay positive while one of the two
+    /// triangles `mesh` emits turns over.
+    #[test]
+    fn a_single_flipped_triangle_is_an_inverted_face() {
+        // Grid order (c, r): a = (0,0), b = (1,0), d = (0,1), cc = (1,1).
+        let (a, b, d, cc) = ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-0.2, 0.8, 0.0]);
+        let quad = cross(sub(cc, a), sub(d, b));
+        assert!(quad[2] > 0.0, "the quad's signed area stays positive");
+        assert!(cross(sub(b, a), sub(cc, a))[2] > 0.0 && cross(sub(cc, a), sub(d, a))[2] < 0.0);
+        let f = check(1, 1, &[a, b, d, cc], 0.02);
+        assert_eq!(f.iter().map(|x| (x.code, x.column, x.row)).collect::<Vec<_>>(), [("membrane.invertedFace", 0, Some(0))], "{f:?}");
+        // The same cell unflipped is clean.
+        assert!(check(1, 1, &[a, b, d, [1.0, 1.0, 0.0]], 0.02).is_empty());
     }
 
     #[test]

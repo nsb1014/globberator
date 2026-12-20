@@ -83,10 +83,12 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     } else { recipe };
     let mut clips = if opts.anim { gb_motion::build_clips(&asset, plan_recipe, opts.clips.as_deref())? } else { vec![] };
     let t_motion = t0.elapsed().as_millis() as u64;
-    // Membranes on the unscaled skin, at rest and through every clip.
-    let membranes = crate::membranes::report(&asset, &clips);
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
     let s = scale.meters_per_unit;
+    // Membranes on the unscaled skin, at rest and through every clip,
+    // reported in metres.
+    let voxel = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008));
+    let membranes = crate::membranes::report(&asset, &clips, voxel, s);
     let ground_units = asset.ground;
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();

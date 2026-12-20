@@ -56,6 +56,18 @@ crosses itself fails with `spine.selfCrossingContour`, naming the two edges
 that meet. Nothing is written in either case. A version 1 recipe ignores
 `contour` with a warning at its pointer.
 
+When the trunk has contours, a mount's `theta` and `depth`, the mount
+normal and `surface` queries follow the contour rather than its bounding
+extents. `theta` is the angle of a ray from the curve, from +u toward +v
+(u mirrored on the right). Depth 1 is where that ray leaves the contour, and
+the normal is that edge's outward normal. A `surface` query inverts the same
+mapping, so its answer remounts at the queried point. On the keel above, the
+edge midpoint (0.11, 0.12) reports depth 1. This applies at every station
+of such a trunk, because the loft samples them all as contours: at an
+ellipse station there, `theta` is the polar angle rather than the ellipse's
+parametric angle. A trunk without contours keeps the ellipse and
+superellipse mapping.
+
 ## How the frame is evaluated
 
 Positions, extents and roll are interpolated against the cumulative chord

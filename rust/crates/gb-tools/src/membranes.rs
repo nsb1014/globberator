@@ -1,6 +1,8 @@
 //! Membranes checked on the skin as built and at sampled clip poses: rails
 //! crossing, faces turning over, spans collapsing, and roots pulling away
-//! from their anchors. The free-edge bow (how far the tip edge between the
+//! from their anchors (`membrane.rootGap`, beyond half a clay voxel or half
+//! the sheet's thickness, whichever is larger). Distances are reported in
+//! metres. The free-edge bow (how far the tip edge between the
 //! rails strays from the straight chord between its corners, as a share of
 //! that chord) is measured alongside, for review.
 use gb_core::math::*;
@@ -52,8 +54,28 @@ fn bow(columns: usize, rows: usize, grid: &[V3]) -> f64 {
     (0..=rows).map(|r| { let d = sub(at(r), a); len(sub(d, scale(u, dot(d, u)))) }).fold(0.0, f64::max) / l
 }
 
+/// Distance from `p` to row `row` of the grid, as a polyline.
+fn rail_distance(grid: &[V3], columns: usize, row: usize, p: V3) -> f64 {
+    let at = |c: usize| grid[row * (columns + 1) + c];
+    (0..columns).map(|c| {
+        let (a, b) = (at(c), at(c + 1));
+        let ab = sub(b, a);
+        let l2 = dot(ab, ab);
+        let t = if l2 > 0.0 { (dot(sub(p, a), ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        len(sub(p, add(a, scale(ab, t))))
+    }).fold(f64::INFINITY, f64::min)
+}
+
+/// How far a membrane root may sit from its anchor, in recipe units: half a
+/// clay voxel, or half the sheet's thickness if that is larger. Within it
+/// the anchor stays inside the sheet's clay neighbourhood; beyond it the
+/// sheet has pulled away even if it is intact.
+pub fn root_tolerance(voxel: f64, thickness: f64) -> f64 { (0.5 * voxel).max(0.5 * thickness) }
+
 /// Every membrane's faults at rest and at sampled poses of every clip.
-pub fn report(asset: &Asset, clips: &[Clip]) -> Value {
+/// `voxel` is the clay voxel in recipe units; `s` converts recipe units to
+/// metres for the report.
+pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
     let lay = &asset.layout;
     if lay.membranes.is_empty() || asset.mesh_start.len() != lay.meshes.len() { return json!([]); }
     let mut out = vec![];
@@ -64,50 +86,69 @@ pub fn report(asset: &Asset, clips: &[Clip]) -> Value {
         // Rest anchor points in the asset's grounded space.
         let rest_anchor: Vec<V3> = anchors.iter().map(|a| add(a.point, [0.0, asset.ground, 0.0])).collect();
         let bone: Vec<Option<usize>> = anchors.iter().map(|a| asset.bone_index.get(&a.bone).copied()).collect();
-        let sample = |clip: Option<&Clip>, t: f64| -> (Vec<gb_parts::membrane::Fault>, f64, f64) {
+        let tolerance = root_tolerance(voxel, m.thickness);
+        // Faults, the largest root gap with the anchor it belongs to, and the bow.
+        let sample = |clip: Option<&Clip>, t: f64| -> (Vec<gb_parts::membrane::Fault>, (f64, usize), f64) {
             let (wm, wp) = pose_at(asset, clip, t);
             let grid: Vec<V3> = (0..n).map(|k| scale(add(skin(asset, &wm, &wp, start + k), skin(asset, &wm, &wp, start + n + k)), 0.5)).collect();
             let faults = gb_parts::membrane::check(m.columns, m.rows, &grid, 2.0 * m.thickness);
-            let gap = m.roots.iter().zip(&rest_anchor).zip(&bone).filter_map(|((&k, &p), b)| b.map(|b| len(sub(grid[k], moved(asset, &wm, &wp, b, p))))).fold(0.0, f64::max);
+            // The gap from each anchor, moved with its bone, to its rail as
+            // exported (the grid's first or last row), so the column spacing
+            // does not count as a gap.
+            let gap = m.roots.iter().zip(&rest_anchor).zip(&bone).enumerate()
+                .filter_map(|(i, ((&k, &p), b))| b.map(|b| (rail_distance(&grid, m.columns, k / (m.columns + 1), moved(asset, &wm, &wp, b, p)), i)))
+                .fold((0.0, 0), |a, x| if x.0 > a.0 { x } else { a });
             (faults, gap, bow(m.columns, m.rows, &grid))
         };
-        let (rest_faults, rest_gap, rest_bow) = sample(None, 0.0);
+        let gap_fault = |gap: (f64, usize), clip: Option<&str>, t: Option<f64>| -> Option<Value> {
+            if gap.0 <= tolerance { return None; }
+            let mut v = json!({"code": "membrane.rootGap", "anchor": anchors[gap.1].path, "value": r(gap.0 * s), "allowed": r(tolerance * s)});
+            if let Some(c) = clip { v["clip"] = json!(c); }
+            if let Some(t) = t { v["time"] = json!(r(t)); }
+            Some(v)
+        };
+        let (rest_faults, rest_gap_at, rest_bow) = sample(None, 0.0);
+        let rest_gap = rest_gap_at.0;
+        let mut rest_fault_json: Vec<Value> = vec![];
         let fault_json = |f: &gb_parts::membrane::Fault, t: Option<f64>| {
             let mut v = json!({"code": f.code, "column": f.column, "value": r(f.value)});
             if let Some(row) = f.row { v["row"] = json!(row); }
             if let Some(t) = t { v["time"] = json!(r(t)); }
             v
         };
+        rest_fault_json.extend(rest_faults.iter().map(|f| fault_json(f, None)));
+        rest_fault_json.extend(gap_fault(rest_gap_at, None, None));
         let mut per_clip = serde_json::Map::new();
-        let mut total = rest_faults.len();
+        let mut total = rest_fault_json.len();
         let mut worst_gap = rest_gap;
         let mut worst_bow = rest_bow;
         for c in clips {
             let mut faults = vec![];
-            let mut gap: f64 = 0.0;
+            let mut gap = (0.0f64, 0usize, 0.0f64);
             let mut bent: f64 = 0.0;
             let ts = times(c, 16);
             for &t in &ts {
                 let (f, g, b) = sample(Some(c), t);
-                gap = gap.max(g);
+                if g.0 > gap.0 { gap = (g.0, g.1, t); }
                 bent = bent.max(b);
                 // The first sample of each fault code and column is enough to find it.
                 for x in f {
                     if !faults.iter().any(|(y, _): &(gb_parts::membrane::Fault, f64)| y.code == x.code && y.column == x.column) { faults.push((x, t)); }
                 }
             }
-            total += faults.len();
-            worst_gap = worst_gap.max(gap);
+            let mut listed: Vec<Value> = faults.iter().map(|(f, t)| fault_json(f, Some(*t))).collect();
+            listed.extend(gap_fault((gap.0, gap.1), Some(&c.name), Some(gap.2)));
+            total += listed.len();
+            worst_gap = worst_gap.max(gap.0);
             worst_bow = worst_bow.max(bent);
-            per_clip.insert(c.name.clone(), json!({"samples": ts.len(), "maxRootGap": r(gap), "maxBow": r(bent),
-                "faults": faults.iter().map(|(f, t)| fault_json(f, Some(*t))).collect::<Vec<_>>()}));
+            per_clip.insert(c.name.clone(), json!({"samples": ts.len(), "maxRootGap": r(gap.0 * s), "maxBow": r(bent), "faults": listed}));
         }
         out.push(json!({
             "name": m.name, "uid": m.uid, "path": format!("/parts/{}", m.source),
             "grid": [m.columns, m.rows], "thickness": m.thickness,
             "anchors": anchors.iter().map(|a| json!({"path": a.path, "kind": a.kind, "target": a.target, "bone": a.bone})).collect::<Vec<_>>(),
-            "rest": {"maxRootGap": r(rest_gap), "bow": r(rest_bow), "faults": rest_faults.iter().map(|f| fault_json(f, None)).collect::<Vec<_>>()},
-            "clips": per_clip, "faults": total, "maxRootGap": r(worst_gap), "maxBow": r(worst_bow),
+            "rest": {"maxRootGap": r(rest_gap * s), "bow": r(rest_bow), "faults": rest_fault_json},
+            "clips": per_clip, "faults": total, "maxRootGap": r(worst_gap * s), "rootGapTolerance": r(tolerance * s), "maxBow": r(worst_bow),
             "pass": total == 0,
         }));
     }

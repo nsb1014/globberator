@@ -79,6 +79,32 @@ pub fn signed_distance(p: &[P2], q: P2) -> f64 {
     if inside(p, q) { -best } else { best }
 }
 
+/// Where the ray from the origin along `dir` (any length) leaves the closed
+/// counter-clockwise polygon: the distance along the unit direction and the
+/// outward unit normal of the edge it crosses. A canonical contour is
+/// star-shaped about the origin, so the ray leaves it once; the farthest
+/// crossing is taken otherwise.
+pub fn ray(p: &[P2], dir: P2) -> Option<(f64, P2)> {
+    let l = len2(dir);
+    if l < 1e-12 { return None; }
+    let d = [dir[0] / l, dir[1] / l];
+    let n = p.len();
+    let mut best: Option<(f64, P2)> = None;
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        let e = sub2(b, a);
+        // Solve a + e u = d r for r >= 0, u in [0, 1].
+        let den = d[0] * e[1] - d[1] * e[0];
+        if den.abs() < 1e-15 { continue; }
+        let r = (a[0] * e[1] - a[1] * e[0]) / den;
+        let u = (a[0] * d[1] - a[1] * d[0]) / den;
+        if r < 0.0 || !(-1e-12..=1.0 + 1e-12).contains(&u) { continue; }
+        let el = len2(e);
+        if best.is_none_or(|(br, _)| r > br) { best = Some((r, [e[1] / el, -e[0] / el])); }
+    }
+    best
+}
+
 /// `n` points evenly by arc length round the closed polygon, from point 0.
 pub fn resample(p: &[P2], n: usize) -> Vec<P2> {
     let m = p.len();

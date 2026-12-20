@@ -558,23 +558,15 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
     Ok((next, changes))
 }
 
-/// Socket classes a library tip declares (hand, foot, ...).
-fn tip_classes() -> std::collections::BTreeSet<String> {
-    gb_parts::library::ids().into_iter().map(|id| gb_parts::library::spec(&id))
-        .filter(|c| c["attach"]["kind"] == "tip")
-        .flat_map(|c| crate::evidence::sockets(&c).into_iter().map(String::from).collect::<Vec<_>>()).collect()
-}
-
 /// Swap the part seated on an authored joint's socket. The socket's label is
 /// its class when it names a tip class; any other label takes any tip.
 fn swap_seated(recipe: &mut Value, uid: &str, tip: &str) -> Option<Result<Value>> {
     let (index, part) = recipe["parts"].as_array_mut()?.iter_mut().enumerate()
         .find(|(_, p)| p["uid"] == uid && p["mount"]["socket"].is_string())?;
     let label = part["mount"]["socket"].as_str().unwrap().to_string();
-    let card = gb_parts::library::spec(tip);
-    let ok = if tip_classes().contains(&label) { crate::evidence::require_tip(&card, &label).is_ok() } else { card["attach"]["kind"] == "tip" };
-    if !ok {
-        let class = if tip_classes().contains(&label) { format!("a {label} tip") } else { "a library tip".into() };
+    let fit = gb_parts::library::socket_fit(tip, &label)
+        .and_then(|_| if gb_parts::library::spec(tip)["attach"]["kind"] == "tip" { Ok(()) } else { Err("a library tip".into()) });
+    if let Err(class) = fit {
         return Some(Err(Diagnostic::error("socket.incompatible", uid, format!("/parts/{index}/part"),
             format!("{uid} sits on socket {label} and needs {class}, not {tip}"), "Search by socket class for a compatible tip").into()));
     }
@@ -720,9 +712,13 @@ pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     // the transported lateral axis, with that side's extents.
     // The same section model mounts use, inverted, so the answer remounts
     // at the queried point on a superellipse or asymmetric section too.
-    let (side, theta, depth) = match &f.section {
-        Some(sec) => gb_core::curve::section_inverse(sec, dot(d, f.lateral), dot(d, f.up)),
-        None => {
+    // On a custom contour, the contour itself: the same ray mapping that
+    // mounts use, so depth 1 is the lofted surface.
+    let contour = f.contour_inverse(dot(d, f.lateral), dot(d, f.up));
+    let (side, theta, depth) = match (&f.section, contour) {
+        (_, Some(c)) => c,
+        (Some(sec), None) => gb_core::curve::section_inverse(sec, dot(d, f.lateral), dot(d, f.up)),
+        (None, None) => {
             let side = if p[0] < 0.0 { -1.0 } else { 1.0 };
             let (lat, up) = ((d[0] * f.lateral[0]) * side / f.w, dot(d, f.up) / f.h);
             (side, up.atan2(lat) * 180.0 / std::f64::consts::PI, hypot2(lat, up))

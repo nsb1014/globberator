@@ -88,8 +88,11 @@ work against the brief. When revising an existing asset, focus this check
 on the changed feature and its host.
 
 Build and check the skeleton before motion. Follow the [rig workflow](rust/docs/rig-workflow.md):
-`pf rust rig inspect` to map joints and skin ownership, `rig fit` from measured
-landmarks, and `rig edit` to move joints or pivots.
+`pf rust rig inspect` to map joints, limits and skin ownership, `rig fit` from
+measured landmarks, and `rig edit` to move joints or pivots. In a version 2
+recipe, author branched or station-bound joints with limits as
+[joint trees](rust/docs/skeleton.md), and check limits and reach targets with
+`pf rust rig reach RECIPE --spec SPEC.json`.
 
 ## Fit each feature
 

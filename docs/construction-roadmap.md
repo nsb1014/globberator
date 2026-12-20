@@ -380,6 +380,18 @@ verify an unreachable target produces a finite bounded solution. A cyclic
 edit and orphaned clip fail atomically. A normal quadruped and a spineless
 core retain their old rigs.
 
+Phase 3 resolved the phase 2 deferrals of strict nested fields and local
+frames for library tips, children and capability frames
+([evidence](construction-evidence/phase-3.md)).
+
+**Deferred from phase 3:**
+
+| Item | Moves to | Acceptance evidence |
+| --- | --- | --- |
+| Swept section profiles along an authored branch, and an authored girdle (item 5) | Phase 4 item 2, with sampled width/depth profiles | A mirrored authored branch with a sampled profile and a girdle builds both sides as local mirrors, and its clay follows a station move with the joints |
+| Sockets on authored joints that `attach`, `swapTip` and search can target (item 5) | Phase 4 item 1, anchor contract | A library tip seated on an authored joint's socket follows a reparent with world rest preserved, and its preview names the socket |
+| Contact patches with area on authored branches (item 5) | Phase 7 item 1, with support groups | A patch on an authored foot plants in a reimported gait clip with bounded drift |
+
 <a id="phase-4"></a>
 ## Phase 4 · Volumes, individual parts and surface connections
 

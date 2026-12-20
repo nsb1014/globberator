@@ -29,7 +29,9 @@ engine's stock clip selection.
 Stations in a version 1 recipe stay on the midline. To bend the trunk
 sideways, roll its section or give each side its own extent, set
 `"version": 2` or run `migrate`, as [trunk frames](trunk-frames.md)
-describes.
+describes. A version 2 recipe can also declare its own branched,
+mirrored or station-bound joints with limits, as
+[joint trees](skeleton.md) describes.
 
 To replace the trunk with a native core, preview `swapCore` with
 `rig resolve --ops OPS.json --revision SHA`, as

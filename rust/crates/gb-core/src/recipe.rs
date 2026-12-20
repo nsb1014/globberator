@@ -32,6 +32,25 @@ pub const STRICT_VERSION: u64 = 2;
 pub const TOP_LEVEL_KEYS: [&str; 16] = ["format", "version", "name", "notes", "clay", "scale", "spine",
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets"];
 
+/// Top-level fields of a version 2 recipe: the version 1 set plus the
+/// authored `skeleton`.
+pub const TOP_LEVEL_KEYS_V2: [&str; 17] = ["format", "version", "name", "notes", "clay", "scale", "spine",
+    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton"];
+
+/// Fields a version 2 limb may carry.
+pub const LIMB_KEYS: [&str; 28] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
+    "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
+    "shapes", "shapeBlend", "tone", "blend", "family", "dynamics", "motion", "motionCap", "bendLimits", "stance", "params"];
+/// Fields a version 2 part may carry.
+pub const PART_KEYS: [&str; 17] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
+    "mirror", "normal", "orient", "params", "rot", "scale", "span"];
+/// Fields of a spine or core mount.
+pub const MOUNT_KEYS: [&str; 5] = ["bind", "theta", "depth", "frame", "socket"];
+/// Fields of a limb tip.
+pub const TIP_KEYS: [&str; 7] = ["part", "params", "forward", "up", "rot", "fit", "contactMode"];
+/// `params` of a `blob` part.
+pub const BLOB_PARAM_KEYS: [&str; 9] = ["offset", "radii", "pitch", "yaw", "roll", "bone", "tag", "blend", "tone"];
+
 /// Spine station keys the version 1 frame evaluator reads.
 pub const STATION_KEYS: [&str; 5] = ["id", "y", "z", "w", "h"];
 
@@ -164,12 +183,13 @@ impl Recipe {
     fn validate_strict(&self) -> Result<()> {
         let name = self.name().to_string();
         for key in self.0.as_object().into_iter().flat_map(|o| o.keys()) {
-            if !TOP_LEVEL_KEYS.contains(&key.as_str()) {
+            if !TOP_LEVEL_KEYS_V2.contains(&key.as_str()) {
                 return Err(Diagnostic::error("recipe.unknownField", name, format!("/{}", crate::diagnostic::pointer(key)),
                     format!("top-level field {key:?} is not part of a version 2 recipe"),
-                    format!("Remove it, or check the spelling against: {}", TOP_LEVEL_KEYS.join(", "))).into());
+                    format!("Remove it, or check the spelling against: {}", TOP_LEVEL_KEYS_V2.join(", "))).into());
             }
         }
+        self.validate_nested()?;
         for (i, s) in json::arr(&self.0, "spine").iter().enumerate() {
             let id = json::s(s, "id").unwrap_or("").to_string();
             if id.is_empty() {
@@ -191,6 +211,36 @@ impl Recipe {
             if self.get("body")["part"] == "spine_body" {
                 if let Some(d) = spine.curve.as_ref().and_then(Curve::foldover).filter(|d| d.severity == "error") { return Err(d.into()); }
             }
+        }
+        Ok(())
+    }
+
+    /// Reject unknown fields inside limbs, parts, mounts, tips and the
+    /// params of parts whose fields are fixed here. Library and native
+    /// generator controls are checked against their catalog cards in layout.
+    fn validate_nested(&self) -> Result<()> {
+        fn check(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Result<()> {
+            let Some(o) = v.as_object() else { return Ok(()) };
+            for key in o.keys() {
+                if !allowed.contains(&key.as_str()) {
+                    return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", crate::diagnostic::pointer(key)),
+                        format!("{what} field {key:?} is not part of a version 2 recipe"),
+                        format!("Remove it, or check the spelling against: {}", allowed.join(", "))).into());
+                }
+            }
+            Ok(())
+        }
+        for (i, l) in self.limbs().iter().enumerate() {
+            let id = json::s(l, "uid").unwrap_or("");
+            check(l, &LIMB_KEYS, &format!("/limbs/{i}"), id, "limb")?;
+            check(&l["mount"], &MOUNT_KEYS, &format!("/limbs/{i}/mount"), id, "mount")?;
+            check(&l["tip"], &TIP_KEYS, &format!("/limbs/{i}/tip"), id, "tip")?;
+        }
+        for (i, p) in self.parts().iter().enumerate() {
+            let id = json::s(p, "uid").unwrap_or("");
+            check(p, &PART_KEYS, &format!("/parts/{i}"), id, "part")?;
+            check(&p["mount"], &MOUNT_KEYS, &format!("/parts/{i}/mount"), id, "mount")?;
+            if p["part"] == "blob" { check(&p["params"], &BLOB_PARAM_KEYS, &format!("/parts/{i}/params"), id, "blob param")?; }
         }
         Ok(())
     }

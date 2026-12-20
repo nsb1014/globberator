@@ -173,6 +173,20 @@ fn mount_bone(trunk: &Trunk, spine: &Spine, mount: &Value, point: V3) -> Result<
     Ok(trunk.bone_at(s).to_string())
 }
 
+/// A version 2 item's `params` may only name its catalog card's controls.
+fn catalog_params(item: &Value, controls: &Value, extra: &[&str], path: &str, id: &str) -> Result<()> {
+    let uid = json::s(item, "uid").unwrap_or("");
+    for key in item["params"].as_object().into_iter().flat_map(|o| o.keys()) {
+        if !extra.contains(&key.as_str()) && controls.get(key).is_none() {
+            let mut known: Vec<String> = controls.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+            known.extend(extra.iter().map(|s| s.to_string()));
+            return Err(Diagnostic::error("recipe.unknownField", uid, format!("{path}/{}", gb_core::diagnostic::pointer(key)),
+                format!("{id} has no control {key:?}"), format!("Remove it, or use one of: {}", known.join(", "))).into());
+        }
+    }
+    Ok(())
+}
+
 fn sides(item: &Value) -> Vec<(f64, &'static str)> {
     if item.get("mirror") == Some(&Value::Bool(false)) { vec![(1.0, "")] } else { vec![(1.0, "_L"), (-1.0, "_R")] }
 }
@@ -309,6 +323,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let mut limbs = vec![];
     let mut part_entries: Vec<PartEntry> = vec![];
     let mut fits: Vec<Value> = vec![];
+    let strict = recipe.version() >= gb_core::recipe::STRICT_VERSION;
 
     if let Some(spine) = spine.as_ref().filter(|_| !body.is_null()) {
         let id = json::s(body, "part").unwrap_or("");
@@ -327,6 +342,10 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     for (limb_index, limb) in recipe.limbs().iter().enumerate() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
         if !parts::LIMB_IDS.contains(&gen) { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
+        if strict && gen != "chain" {
+            let controls = parts::library::load(gen)?["params"].clone();
+            catalog_params(limb, &controls, &[], &format!("/limbs/{limb_index}/params"), gen)?;
+        }
         let resolved = Arc::new(parts::native::resolve(limb)?);
         let limb = resolved.as_ref();
         validate_chain(limb, limb_index)?;
@@ -563,6 +582,10 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             // A library part: mounted on the spine surface (mirrored off the
             // midline) or on a host part, oriented by its family's orient mode.
             let data = parts::library::load(id)?;
+            if strict {
+                let i = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap();
+                catalog_params(part, &data["params"], &["size", "blend", "tone"], &format!("/parts/{i}/params"), id)?;
+            }
             let orient = json::s(&data, "orient").unwrap_or("surface").to_string();
             let spec = parts::library::spec(id);
             let attach = &spec["attach"];

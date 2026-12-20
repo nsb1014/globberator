@@ -259,6 +259,11 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let joins: Vec<gb_clay::Join> = lay.joins.iter().map(|j| gb_clay::Join { floor: 2.0 * voxel, ..j.clone() }).collect();
     let diffusion = recipe.get("skin").get("diffusion")
         .map(|v| crate::diffusion::Diffusion::parse(v, &bone_index)).transpose()?;
+    // Which regions may share weights: each instance with its host, and the
+    // authored weld and overlap targets. Clear connections never do.
+    let connected = json::s(recipe.get("skin"), "transfer") == Some("connected");
+    let graph = crate::connect::region_graph(&lay, recipe);
+    let mut lost: Vec<(u32, u32, u32, f32)> = vec![];
     let mut fields = vec![vec![]; lay.independent.len() + 1];
     let mut field_regions: Vec<Vec<u32>> = vec![vec![]; lay.independent.len() + 1];
     for ((&id, prim), &r) in lay.shells.iter().zip(&lay.primitives).zip(&lay.prim_region) {
@@ -290,11 +295,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             if mesh.indices.is_empty() { anyhow::bail!("independent surface {name} has no triangles, check its shapes or decrease the voxel size"); }
             shells.push(json!({"name": name, "grid": grid.dims, "vertices": mesh.positions.len()/3, "triangles": mesh.indices.len()/3}));
         }
-        let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2)?;
+        let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
+        let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
         if let Some(d) = &diffusion {
-            d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin)?;
+            d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, Some(&transfer))?;
         }
         let offset = (positions.len() / 3) as u32;
+        lost.extend(skin.lost.iter().map(|&(v, a, b, w)| (v + offset, a, b, w)));
         positions.extend(mesh.positions);
         indices.extend(mesh.indices.into_iter().map(|i| i + offset));
         skin_index.extend(skin.index);
@@ -395,6 +402,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         "timings": {"field": field_time.as_millis() as u64, "mesh": mesh_time.as_millis() as u64, "total": t0.elapsed().as_millis() as u64},
     });
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
+    report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
         bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground,
@@ -456,4 +464,61 @@ mod tests {
         recipe.0["rig"]["pivots"]["root"] = json!([0,0,0]);
         assert!(draft(&recipe).is_err());
     }
+}
+
+
+/// Influence that crossed between regions the connection graph does not
+/// link, and appendage weights found on other surfaces past each clay
+/// join's root (`reach + k` along its first bone, where the clay stops
+/// blending). Surfaces that hang from the appendage, such as a web anchored
+/// on its joints, are its own. Shares below 1% are left out of `lost`.
+#[allow(clippy::too_many_arguments)]
+fn skin_transfer(lay: &Layout, graph: &[Vec<bool>], ground: f64, bones: &[Bone], bone_index: &HashMap<String, usize>, positions: &[f32], region: &[u32],
+    skin_index: &[u16], skin_weight: &[f32], lost: &[(u32, u32, u32, f32)], connected: bool) -> Value {
+    let name = |r: u32| lay.regions.get(r as usize).cloned().unwrap_or_else(|| r.to_string());
+    let mut by: std::collections::BTreeMap<(u32, u32), (std::collections::BTreeSet<u32>, f32, f64)> = Default::default();
+    for &(v, a, b, w) in lost.iter().filter(|l| l.3 >= 0.01) {
+        let e = by.entry((a, b)).or_default();
+        e.0.insert(v);
+        e.1 = e.1.max(w);
+        e.2 += w as f64;
+    }
+    let lost: Vec<Value> = by.into_iter().map(|((a, b), (vs, max, sum))| json!({
+        "region": name(a), "from": name(b), "vertices": vs.len(),
+        "maxShare": (max as f64 * 1e4).round() / 1e4, "meanShare": (sum / vs.len() as f64 * 1e4).round() / 1e4,
+    })).collect();
+    // Bones that belong to each appendage: its first bone and descendants.
+    let hosts = crate::connect::hosts(lay);
+    let mut beyond = vec![];
+    for (j, first) in lay.joins.iter().zip(&lay.join_bones) {
+        let Some(&root) = bone_index.get(first) else { continue };
+        debug_assert_eq!(bones[root].name, *first);
+        let mut own = vec![false; bones.len()];
+        for i in 0..bones.len() {
+            let mut at = Some(i);
+            while let Some(k) = at { if k == root { own[i] = true; break; } at = bones[k].parent; }
+        }
+        let homes: std::collections::BTreeSet<u32> = lay.primitives.iter().zip(&lay.prim_region)
+            .filter(|(q, _)| q.group == j.group).map(|(_, &r)| r).collect();
+        let host: std::collections::BTreeSet<u32> = homes.iter().filter_map(|&h| hosts.get(h as usize).copied().flatten()).collect();
+        let theirs = |r: u32| homes.contains(&r)
+            || (!host.contains(&r) && homes.iter().any(|&h| graph.get(h as usize).and_then(|g| g.get(r as usize)).copied().unwrap_or(false)));
+        let (mut count, mut max) = (0usize, 0f32);
+        let mut on: std::collections::BTreeSet<u32> = Default::default();
+        for v in 0..positions.len() / 3 {
+            if theirs(region[v]) { continue; }
+            let p = &positions[3 * v..3 * v + 3];
+            // Positions are grounded; the joins are in layout space.
+            let t = (p[0] as f64 - j.root[0]) * j.axis[0] + (p[1] as f64 - ground - j.root[1]) * j.axis[1] + (p[2] as f64 - j.root[2]) * j.axis[2];
+            if t <= j.reach + j.k { continue; }
+            let w: f32 = (0..4).filter(|&k| own.get(skin_index[4 * v + k] as usize).copied().unwrap_or(false))
+                .map(|k| skin_weight[4 * v + k]).sum();
+            if w >= 0.05 { count += 1; max = max.max(w); on.insert(region[v]); }
+        }
+        if count > 0 {
+            beyond.push(json!({"bone": first, "regions": on.into_iter().map(name).collect::<Vec<_>>(),
+                "vertices": count, "maxWeight": (max as f64 * 1e4).round() / 1e4}));
+        }
+    }
+    json!({"mode": if connected { "connected" } else { "proximity" }, "pruned": connected, "lost": lost, "beyondRoot": beyond})
 }

@@ -37,7 +37,7 @@ Give one connection or a list of them:
 
 | `mode` | Holds when | Fails with |
 | --- | --- | --- |
-| `weld` | The item and its target share triangles on every LOD: the field union joined them. | `attachment.detached` |
+| `weld` | The item and its target share triangles on every LOD, and the seam between them does not tear in sampled clip poses. | `attachment.detached`, or `attachment.seamStretch` with the clip and time |
 | `overlap` | A separate shell stays within one voxel of its target's surface at rest and at sampled clip poses. | `attachment.detached`, with the clip and time of the worst frame |
 | `clear` | The two share no triangles and stay at least `gap` apart (default one voxel) at rest and at sampled clip poses. | `attachment.fused`, or `attachment.tooClose` with the clip and time |
 
@@ -57,9 +57,43 @@ triangles, distances and faults. `check` adds the blocking `connections` gate
 when any connection is authored. Membrane rails appear as `seam` rows taken
 from the membranes report. The membranes gate covers them.
 
+A declared weld's seam edges each join one of the item's vertices to one of
+its target's. In every sampled clip pose each seam edge's stretch is divided by
+the stretch of the target edges beside it, so a body that stretches as it
+bends does not count as a tear. The weld fails above 4 times or below a
+quarter. Each LOD row reports `seamEdges`, `maxSeamStretch` (raw),
+`maxSeamOpening` (metres) and `seamTear` (the lowest and highest relative
+ratio). A part reweighted to the wrong bone still shares triangles at rest but
+fails here in motion.
+
 Renaming an instance rewrites each `connect.to` that names it. Removing one
 that a connection names is refused until that connection changes. Bounded
 sliding attachments are not supported yet.
+
+## Keep weights within connected regions
+
+Automatic skinning lets every nearby primitive pull a vertex, so a limb set
+close beside another can take its weight even when `clear` keeps them apart.
+Set `skin.transfer` to `"connected"` to keep each export region's weights on
+bones of regions the connection graph links: each instance with its host, and
+the authored `weld` and `overlap` targets. `clear` targets are never linked.
+Both the initial solve and `skin.diffusion` respect the graph, so weight
+cannot hop from one appendage across the body to another. `skin.paint` runs
+afterwards and can still assign any weight on purpose. The default,
+`"proximity"`, leaves the weights as they were.
+
+```json
+{"skin": {"transfer": "connected"}}
+```
+
+Either way the report's `skinTransfer` lists the influence that crosses
+unconnected regions: per owning `region` and source region `from`, the
+vertices affected and their largest and mean share of weight. With
+`"connected"` it was pruned (`pruned: true`); otherwise it shows what would
+be. `beyondRoot` lists, per clay join, the vertices of other surfaces that
+carry at least 5% weight from the appendage's bones past the join's root
+(`rootReach` along the first bone plus the blend radius). Surfaces that hang
+from the appendage, such as a web on its joints, count as its own.
 
 ## Refine the weights
 

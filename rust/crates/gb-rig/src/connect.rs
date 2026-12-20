@@ -57,6 +57,13 @@ pub fn validate(recipe: &Recipe) -> Result<()> {
     let known = |t: &str| t == "body"
         || limbs.iter().chain(parts.iter()).any(|i| json::s(i, "uid") == Some(t))
         || joints.contains(&t);
+    if let Some(t) = recipe.get("skin").get("transfer") {
+        if !matches!(t.as_str(), Some("proximity" | "connected")) {
+            return Err(Diagnostic::error("recipe.invalidField", "", "/skin/transfer".to_string(),
+                format!("skin.transfer must be \"proximity\" or \"connected\", not {t}"),
+                "Use \"connected\" to keep weights within connected regions").into());
+        }
+    }
     let groups: [(&str, &[Value]); 2] = [("limbs", limbs), ("parts", parts)];
     for (group, items) in groups {
         for (i, item) in items.iter().enumerate() {
@@ -108,4 +115,114 @@ pub fn validate(recipe: &Recipe) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// One connection resolved against the layout's export regions.
+#[derive(Clone, Debug)]
+pub struct Planned {
+    /// Instance name (UID with side suffix).
+    pub name: String,
+    pub uid: String,
+    /// Pointer of the authored connection, or of the item when implied.
+    pub path: String,
+    /// `limb`, `mount`, `socket` or `seam`.
+    pub kind: &'static str,
+    pub spec: Spec,
+    pub region: u32,
+    /// Target region names and indices.
+    pub targets: Vec<(String, u32)>,
+}
+
+fn region_index(lay: &crate::layout::Layout, name: &str) -> Option<u32> { lay.regions.iter().position(|r| r == name).map(|i| i as u32) }
+
+/// The regions a target UID names for an instance on `suffix`'s side: that
+/// side's copy, or for an unpaired instance every copy.
+fn target_regions(lay: &crate::layout::Layout, t: &str, suffix: &str) -> Vec<String> {
+    if t == "body" { return vec!["body".into()]; }
+    let mut names: Vec<String> = lay.skeleton.joints.iter().filter(|j| j.id == t).map(|j| j.root.clone()).collect();
+    names.extend([t.to_string(), format!("{t}_L"), format!("{t}_R")]);
+    names.retain(|n| region_index(lay, n).is_some());
+    names.sort();
+    names.dedup();
+    let own: Vec<String> = names.iter().filter(|n| !suffix.is_empty() && n.ends_with(suffix)).cloned().collect();
+    if !own.is_empty() { own } else { names }
+}
+
+/// The export region of an anatomy instance, if it has one.
+fn instance_region(lay: &crate::layout::Layout, inst: &crate::graph::Instance) -> Option<(String, u32)> {
+    let name = if inst.id.uid == "@body" { "body".to_string() } else { format!("{}{}", inst.id.uid, inst.id.side.suffix()) };
+    let region = lay.volumes.iter().find(|v| v.name == name).map(|v| v.region.clone()).unwrap_or(name);
+    region_index(lay, &region).map(|i| (region, i))
+}
+
+/// The region an instance hangs from: its recorded host, else (a socket on
+/// an authored joint, a joint tree) the instance whose bone it hangs from,
+/// else the body.
+fn host_region(lay: &crate::layout::Layout, inst: &crate::graph::Instance) -> (String, u32) {
+    let instances = &lay.anatomy.instances;
+    inst.host.as_ref().filter(|h| h.uid != "@body")
+        .and_then(|h| instances.iter().find(|o| &o.id == h))
+        .or_else(|| {
+            let bone = inst.transform_parent.as_deref()?;
+            instances.iter().filter(|o| o.id != inst.id && o.kind != "body").find(|o| o.features.iter().any(|f| f.bone == bone))
+        })
+        .and_then(|o| instance_region(lay, o))
+        .unwrap_or(("body".into(), 0))
+}
+
+/// Every limb's and part's connections (membranes excepted: their rails
+/// are checked by the membranes report).
+pub fn plan(lay: &crate::layout::Layout, recipe: &Recipe) -> Vec<Planned> {
+    let mut out = vec![];
+    for inst in lay.anatomy.instances.iter().filter(|i| i.kind == "limb" || i.kind == "part") {
+        let uid = inst.id.uid.as_str();
+        let suffix = inst.id.side.suffix();
+        let (item, path, is_limb) = if let Some(i) = recipe.limbs().iter().position(|l| l["uid"] == uid) {
+            (&recipe.limbs()[i], format!("/limbs/{i}"), true)
+        } else if let Some(i) = recipe.parts().iter().position(|p| p["uid"] == uid) {
+            (&recipe.parts()[i], format!("/parts/{i}"), false)
+        } else { continue };
+        let part = item["part"].as_str().unwrap_or("");
+        if part == "membrane" { continue; }
+        let Some((region_name, region)) = instance_region(lay, inst) else { continue };
+        let host = host_region(lay, inst).0;
+        let kind = if part == "volume" { "seam" } else if item["mount"]["socket"].is_string() && inst.socket.is_some() && !is_limb { "socket" } else if is_limb { "limb" } else { "mount" };
+        for spec in specs(item) {
+            let mut targets: Vec<String> = if spec.to.is_empty() { vec![host.clone()] } else { spec.to.iter().flat_map(|t| target_regions(lay, t, suffix)).collect() };
+            targets.sort();
+            targets.dedup();
+            let targets: Vec<(String, u32)> = targets.into_iter().filter(|t| *t != region_name).filter_map(|t| region_index(lay, &t).map(|i| (t, i))).collect();
+            if targets.is_empty() { continue; }
+            out.push(Planned { name: format!("{uid}{suffix}"), uid: uid.into(), path: format!("{path}{}", spec.path), kind, spec, region, targets });
+        }
+    }
+    out
+}
+
+/// Which export regions may share skin: each with itself, each instance
+/// with the one it hangs from, and each with the targets of a weld or
+/// overlap; a clear connection separates its pair even from its host.
+pub fn region_graph(lay: &crate::layout::Layout, recipe: &Recipe) -> Vec<Vec<bool>> {
+    let n = lay.regions.len();
+    let mut g = vec![vec![false; n]; n];
+    for (i, row) in g.iter_mut().enumerate() { row[i] = true; }
+    let link = |g: &mut Vec<Vec<bool>>, a: u32, b: u32, on: bool| { g[a as usize][b as usize] = on; g[b as usize][a as usize] = on; };
+    for inst in lay.anatomy.instances.iter().filter(|i| i.kind != "body") {
+        if let Some((_, r)) = instance_region(lay, inst) { link(&mut g, r, host_region(lay, inst).1, true); }
+    }
+    let planned = plan(lay, recipe);
+    for c in planned.iter().filter(|c| c.spec.mode != "clear") { for t in &c.targets { link(&mut g, c.region, t.1, true); } }
+    for c in planned.iter().filter(|c| c.spec.mode == "clear") { for t in &c.targets { link(&mut g, c.region, t.1, false); } }
+    g
+}
+
+/// Each region's host region, where an instance owns it.
+pub fn hosts(lay: &crate::layout::Layout) -> Vec<Option<u32>> {
+    let mut out = vec![None; lay.regions.len()];
+    for inst in lay.anatomy.instances.iter().filter(|i| i.kind != "body") {
+        if let Some((_, r)) = instance_region(lay, inst) {
+            if let Some(o) = out.get_mut(r as usize) { o.get_or_insert(host_region(lay, inst).1); }
+        }
+    }
+    out
 }

@@ -12,6 +12,13 @@ use std::collections::HashMap;
 
 fn r(v: f64) -> f64 { round_dp(v, 6) }
 
+/// A welded seam edge may stretch to this many times its rest length, or
+/// shrink to its inverse, beyond what the target surface beside it does in
+/// the same sampled pose, before the weld counts as torn. The swimmer slice's
+/// welds peak at 2.6 (a barbel on the swimming bend); one reweighted to the
+/// wrong spine bone reaches 5.3.
+pub const SEAM_STRETCH: f64 = 4.0;
+
 /// One exported mesh: a LOD, or the dense mesh in a dense build.
 pub struct View<'a> {
     pub name: String,
@@ -22,67 +29,9 @@ pub struct View<'a> {
     pub region: Vec<u16>,
 }
 
-struct Conn {
-    name: String,
-    uid: String,
-    path: String,
-    kind: &'static str,
-    spec: gb_rig::connect::Spec,
-    region: u16,
-    targets: Vec<(String, u16)>,
-}
+type Conn = gb_rig::connect::Planned;
 
-fn region_index(asset: &Asset, name: &str) -> Option<u16> { asset.regions.iter().position(|r| r == name).map(|i| i as u16) }
-
-/// The regions a target UID names for an instance on `suffix`'s side: that
-/// side's copy, or for an unpaired instance every copy.
-fn target_regions(asset: &Asset, t: &str, suffix: &str) -> Vec<String> {
-    if t == "body" { return vec!["body".into()]; }
-    let mut names: Vec<String> = asset.layout.skeleton.joints.iter().filter(|j| j.id == t).map(|j| j.root.clone()).collect();
-    names.extend([t.to_string(), format!("{t}_L"), format!("{t}_R")]);
-    names.retain(|n| region_index(asset, n).is_some());
-    names.sort();
-    names.dedup();
-    let own: Vec<String> = names.iter().filter(|n| !suffix.is_empty() && n.ends_with(suffix)).cloned().collect();
-    if !own.is_empty() { own } else { names }
-}
-
-fn plan(asset: &Asset, recipe: &Recipe) -> Vec<Conn> {
-    let lay = &asset.layout;
-    let instances = &lay.anatomy.instances;
-    let name_of = |id: &gb_core::identity::InstanceId| if id.uid == "@body" { "body".to_string() } else { format!("{}{}", id.uid, id.side.suffix()) };
-    let mut out = vec![];
-    for inst in instances.iter().filter(|i| i.kind == "limb" || i.kind == "part") {
-        let uid = inst.id.uid.as_str();
-        let suffix = inst.id.side.suffix();
-        let (item, path, is_limb) = if let Some(i) = recipe.limbs().iter().position(|l| l["uid"] == uid) {
-            (&recipe.limbs()[i], format!("/limbs/{i}"), true)
-        } else if let Some(i) = recipe.parts().iter().position(|p| p["uid"] == uid) {
-            (&recipe.parts()[i], format!("/parts/{i}"), false)
-        } else { continue };
-        let part = item["part"].as_str().unwrap_or("");
-        if part == "membrane" { continue; }
-        let name = format!("{uid}{suffix}");
-        let region_name = lay.volumes.iter().find(|v| v.name == name).map(|v| v.region.clone()).unwrap_or(name.clone());
-        let Some(region) = region_index(asset, &region_name) else { continue };
-        // The recorded host, else (a socket on an authored joint) the
-        // instance whose bone the part hangs from.
-        let host = inst.host.as_ref().filter(|h| h.uid != "@body").map(name_of).or_else(|| {
-            let bone = inst.transform_parent.as_deref()?;
-            instances.iter().filter(|o| o.id != inst.id && o.kind != "body").find(|o| o.features.iter().any(|f| f.bone == bone)).map(|o| name_of(&o.id))
-        }).unwrap_or_else(|| "body".into());
-        let kind = if part == "volume" { "seam" } else if item["mount"]["socket"].is_string() && inst.socket.is_some() && !is_limb { "socket" } else if is_limb { "limb" } else { "mount" };
-        for spec in gb_rig::connect::specs(item) {
-            let mut targets: Vec<String> = if spec.to.is_empty() { vec![host.clone()] } else { spec.to.iter().flat_map(|t| target_regions(asset, t, suffix)).collect() };
-            targets.sort();
-            targets.dedup();
-            let targets: Vec<(String, u16)> = targets.into_iter().filter(|t| *t != region_name).filter_map(|t| region_index(asset, &t).map(|i| (t, i))).collect();
-            if targets.is_empty() { continue; }
-            out.push(Conn { name: name.clone(), uid: uid.into(), path: format!("{path}{}", spec.path), kind, spec, region, targets });
-        }
-    }
-    out
-}
+fn plan(asset: &Asset, recipe: &Recipe) -> Vec<Conn> { gb_rig::connect::plan(&asset.layout, recipe) }
 
 /// Dense vertices on each authored weld's seam (every vertex of a triangle
 /// shared by the instance and its target), for the LODs to keep, so the
@@ -90,7 +39,7 @@ fn plan(asset: &Asset, recipe: &Recipe) -> Vec<Conn> {
 pub fn seam_vertices(asset: &Asset, recipe: &Recipe) -> Vec<usize> {
     if asset.region.len() != asset.vertex_count() { return vec![]; }
     let welds: Vec<(u32, Vec<u32>)> = plan(asset, recipe).into_iter().filter(|c| c.spec.declared && c.spec.mode == "weld")
-        .map(|c| (c.region as u32, c.targets.iter().map(|t| t.1 as u32).collect())).collect();
+        .map(|c| (c.region, c.targets.iter().map(|t| t.1).collect())).collect();
     let mut out = vec![];
     for t in asset.indices.chunks(3) {
         let r = [t[0], t[1], t[2]].map(|k| asset.region[k as usize]);
@@ -193,22 +142,22 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
     // Rest and per-clip bone transforms, shared by every connection.
     let rest = pose_at(asset, None, 0.0);
     let mut sampled: Vec<(String, f64, (Vec<[f64; 9]>, Vec<V3>))> = vec![];
-    if conns.iter().any(|c| c.spec.declared && c.spec.mode != "weld") {
+    if conns.iter().any(|c| c.spec.declared) {
         for c in clips { for t in times(c, 8) { sampled.push((c.name.clone(), t, pose_at(asset, Some(c), t))); } }
     }
     for c in &conns {
-        let target_set: Vec<u16> = c.targets.iter().map(|t| t.1).collect();
+        let target_set: Vec<u16> = c.targets.iter().map(|t| t.1 as u16).collect();
         let mut lods = vec![];
         let mut faults = vec![];
         for v in views {
-            let own: Vec<usize> = (0..v.region.len()).filter(|&k| v.region[k] == c.region).collect();
+            let own: Vec<usize> = (0..v.region.len()).filter(|&k| v.region[k] as u32 == c.region).collect();
             // The target's surface: triangles touching a target vertex and
             // none of this instance's.
             let mut other: Vec<usize> = vec![];
             let mut faces: Vec<[usize; 3]> = vec![];
             let mut shared = 0usize;
             for t in v.indices.chunks(3) {
-                let mine = t.iter().any(|&k| v.region[k as usize] == c.region);
+                let mine = t.iter().any(|&k| v.region[k as usize] as u32 == c.region);
                 let theirs = t.iter().any(|&k| target_set.contains(&v.region[k as usize]));
                 if mine && theirs { shared += 1; }
                 if theirs && !mine { faces.push([t[0] as usize, t[1] as usize, t[2] as usize]); }
@@ -234,6 +183,68 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
             match c.spec.mode {
                 "weld" => if shared == 0 {
                     faults.push(json!({"code": "attachment.detached", "lod": v.name, "value": r(rest_distance.min(1e6))}));
+                } else if c.spec.declared {
+                    // Seam edges join this instance's vertex to a target's.
+                    // Each is judged against the target surface beside it
+                    // (target edges at its target end), so a body that
+                    // stretches as it bends does not read as a torn weld.
+                    let mine = |k: usize| v.region[k] as u32 == c.region;
+                    let theirs = |k: usize| target_set.contains(&v.region[k]);
+                    let mut edges: Vec<(usize, usize)> = vec![];
+                    let mut beside: Vec<(usize, usize)> = vec![];
+                    for t in v.indices.chunks(3) {
+                        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                            let (a, b) = ((a as usize).min(b as usize), (a as usize).max(b as usize));
+                            if (mine(a) && theirs(b)) || (mine(b) && theirs(a)) { edges.push((a, b)); }
+                            else if theirs(a) && theirs(b) { beside.push((a, b)); }
+                        }
+                    }
+                    edges.sort_unstable();
+                    edges.dedup();
+                    let foot: std::collections::HashSet<usize> = edges.iter().map(|&(a, b)| if theirs(a) { a } else { b }).collect();
+                    beside.retain(|&(a, b)| foot.contains(&a) || foot.contains(&b));
+                    beside.sort_unstable();
+                    beside.dedup();
+                    let mut around: HashMap<usize, Vec<usize>> = HashMap::new();
+                    for (i, &(a, b)) in beside.iter().enumerate() {
+                        for k in [a, b] { if foot.contains(&k) { around.entry(k).or_default().push(i); } }
+                    }
+                    let ends: Vec<usize> = { let mut e: Vec<usize> = edges.iter().chain(&beside).flat_map(|&(a, b)| [a, b]).collect(); e.sort_unstable(); e.dedup(); e };
+                    let at: HashMap<usize, usize> = ends.iter().enumerate().map(|(i, &k)| (k, i)).collect();
+                    let lengths = |set: &[(usize, usize)], p: &[V3]| -> Vec<f64> {
+                        set.iter().map(|&(a, b)| len(sub(p[at[&a]], p[at[&b]]))).collect()
+                    };
+                    let rest_p = posed(asset, v, &rest.0, &rest.1, &ends);
+                    let (base, base_beside) = (lengths(&edges, &rest_p), lengths(&beside, &rest_p));
+                    let (mut raw, mut most, mut least) = (1f64, (1.0, None::<(String, f64)>), (1.0, None::<(String, f64)>));
+                    let mut opening = 0f64;
+                    for (clip, t, pose) in &sampled {
+                        let p = posed(asset, v, &pose.0, &pose.1, &ends);
+                        let (now, now_beside) = (lengths(&edges, &p), lengths(&beside, &p));
+                        let local: Vec<f64> = now_beside.iter().zip(&base_beside).map(|(l, l0)| if *l0 > 1e-9 { l / l0 } else { 1.0 }).collect();
+                        for (e, (l, l0)) in now.iter().zip(&base).enumerate() {
+                            opening = opening.max(l - l0);
+                            if *l0 < 0.5 * tolerance { continue; }
+                            let ratio = l / l0;
+                            raw = raw.max(ratio);
+                            let (a, b) = edges[e];
+                            let ring = around.get(&if theirs(a) { a } else { b }).map(Vec::as_slice).unwrap_or(&[]);
+                            let hi = ring.iter().map(|&i| local[i]).fold(1.0, f64::max);
+                            let lo = ring.iter().map(|&i| local[i]).fold(1.0, f64::min);
+                            if ratio / hi > most.0 { most = (ratio / hi, Some((clip.clone(), *t))); }
+                            if ratio / lo < least.0 { least = (ratio / lo, Some((clip.clone(), *t))); }
+                        }
+                    }
+                    row["seamEdges"] = json!(edges.len());
+                    row["maxSeamStretch"] = json!(r(raw));
+                    row["maxSeamOpening"] = json!(r(opening));
+                    row["seamTear"] = json!([r(least.0), r(most.0)]);
+                    for (ratio, at, bad) in [(most.0, &most.1, most.0 > SEAM_STRETCH), (least.0, &least.1, least.0 < 1.0 / SEAM_STRETCH)] {
+                        if !bad { continue; }
+                        let mut f = json!({"code": "attachment.seamStretch", "lod": v.name, "value": r(ratio), "allowed": [r(1.0 / SEAM_STRETCH), SEAM_STRETCH]});
+                        if let Some((clip, t)) = at { f["clip"] = json!(clip); f["time"] = json!(r(*t)); }
+                        faults.push(f);
+                    }
                 },
                 "overlap" => {
                     let mut worst = (rest_distance, None::<(String, f64)>);

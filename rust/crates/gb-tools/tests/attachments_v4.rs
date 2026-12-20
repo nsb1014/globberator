@@ -56,7 +56,14 @@ fn connections_hold_on_every_lod_and_name_each_failing_attachment() {
         for l in c["lods"].as_array().unwrap() {
             assert!(l["vertices"].as_u64().unwrap() > 0, "{c}");
             match c["mode"].as_str().unwrap() {
-                "weld" => assert!(l["sharedTriangles"].as_u64().unwrap() > 0, "{c}"),
+                "weld" => {
+                    assert!(l["sharedTriangles"].as_u64().unwrap() > 0, "{c}");
+                    // Every declared weld's seam is measured in the swim poses.
+                    if c["declared"] != true { continue; }
+                    assert!(l["seamEdges"].as_u64().unwrap() > 0, "{c}");
+                    let tear = l["seamTear"].as_array().unwrap();
+                    assert!(tear[0].as_f64().unwrap() >= 0.25 && tear[1].as_f64().unwrap() <= 4.0, "{c}");
+                }
                 "overlap" => assert!(l["maxDistance"].as_f64().unwrap() <= l["tolerance"].as_f64().unwrap(), "{c}"),
                 _ => {
                     assert_eq!(l["sharedTriangles"], 0, "{c}");
@@ -232,4 +239,29 @@ fn rename_follows_connections_and_remove_refuses_a_named_target() {
     let err = cli(&["apply", base.to_str().unwrap(), ops.to_str().unwrap(), "--out", out.to_str().unwrap()]).expect_err("named target");
     assert!(format!("{err:#}").contains("barbel_a connect to barbel_b"), "{err:#}");
     assert!(!out.exists());
+}
+
+/// A weld whose skin follows the wrong bone tears in motion while it still
+/// shares triangles at rest: the seam stretch check names it, with the clip
+/// and time, on every LOD.
+#[test]
+fn a_torn_weld_fails_on_seam_stretch_in_motion() {
+    let tmp = scratch("v4-attachments-tear");
+    let mut torn = swimmer();
+    torn["skin"] = json!({"paint": [
+        {"op": "transfer", "bone": "barbel_b_0", "to": "chest"},
+        {"op": "transfer", "bone": "barbel_b_1", "to": "chest"}]});
+    let (check, report) = checked(&tmp, "torn", &torn);
+    assert_eq!(check["pass"], false);
+    assert_eq!(gate(&check, "connections").unwrap()["failed"], json!(["barbel_b"]));
+    let row = rows(&report, "barbel_b")[0];
+    let lods: Vec<&str> = row["faults"].as_array().unwrap().iter()
+        .filter(|f| f["code"] == "attachment.seamStretch").map(|f| f["lod"].as_str().unwrap()).collect();
+    for lod in ["Swimmer_LOD0", "Swimmer_LOD1", "Swimmer_LOD2"] { assert!(lods.contains(&lod), "{row}"); }
+    for f in row["faults"].as_array().unwrap() {
+        assert_eq!(f["code"], "attachment.seamStretch", "still welded at rest: {f}");
+        assert_eq!(f["clip"], "swim");
+        assert!(f["time"].as_f64().is_some());
+    }
+    for l in row["lods"].as_array().unwrap() { assert!(l["sharedTriangles"].as_u64().unwrap() > 0); }
 }

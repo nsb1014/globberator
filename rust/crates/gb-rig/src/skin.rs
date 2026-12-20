@@ -8,7 +8,26 @@ use std::collections::HashMap;
 
 pub struct Skin { pub index: Vec<u16>, pub weight: Vec<f32>, pub tones: Vec<f64>,
     /// Per vertex, the primitive whose surface is nearest (its source region).
-    pub nearest: Vec<u32> }
+    pub nearest: Vec<u32>,
+    /// Influence from unconnected regions: (vertex, owning region, source
+    /// region, share of the vertex's total weight). Pruned when
+    /// `Transfer::prune`, otherwise only reported.
+    pub lost: Vec<(u32, u32, u32, f32)> }
+
+/// Which export regions may share weights (see `connect::region_graph`).
+pub struct Transfer<'a> {
+    /// Region of each primitive, parallel to `prims`.
+    pub regions: &'a [u32],
+    pub allowed: &'a [Vec<bool>],
+    /// Drop unconnected influence (`skin.transfer: "connected"`).
+    pub prune: bool,
+}
+
+impl Transfer<'_> {
+    pub fn ok(&self, a: u32, b: u32) -> bool {
+        self.allowed.get(a as usize).and_then(|r| r.get(b as usize)).copied().unwrap_or(true)
+    }
+}
 
 /// Keep the 4 largest weights (stable by first appearance on ties), normalised.
 pub fn write_influences(acc: &[(String, f64)], bone_index: &HashMap<String, usize>, idx: &mut [u16], wt: &mut [f32]) -> Result<()> {
@@ -35,10 +54,10 @@ fn accumulate(acc: &mut Vec<(String, f64)>, name: &str, w: f64) {
 /// `seam` instead (about a voxel): where two surfaces meet in a crease the
 /// weights still blend across the crease, but a leg lying a few voxels from
 /// the chest no longer pulls the chest with it, nor one leg the other.
-pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: &HashMap<String, usize>, falloff: f64, seam: f64, tone_falloff: f64) -> Result<Skin> {
+pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: &HashMap<String, usize>, falloff: f64, seam: f64, tone_falloff: f64, transfer: Option<&Transfer>) -> Result<Skin> {
     let n = positions.len() / 3;
     let reach = 8.0 * falloff;
-    let per: Vec<Result<([u16; 4], [f32; 4], f64, u32)>> = (0..n).into_par_iter().map(|v| {
+    let per: Vec<Result<([u16; 4], [f32; 4], f64, u32, Vec<(u32, u32, f32)>)>> = (0..n).into_par_iter().map(|v| {
         let p = [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64];
         let mut d = vec![f64::INFINITY; prims.len()];
         let mut dmin = f64::INFINITY;
@@ -55,6 +74,9 @@ pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: 
             joins.iter().find(|j| j.group == g).map_or(1.0, |j| j.share(p, j.k.max(4.0 * falloff)))
         };
         let mut acc: Vec<(String, f64)> = Vec::with_capacity(8);
+        let mut kept: Vec<(String, f64)> = Vec::with_capacity(8);
+        let own = transfer.and_then(|t| t.regions.get(nearest as usize).copied());
+        let (mut dropped, mut total): (Vec<(u32, f64)>, f64) = (vec![], 0.0);
         let (mut ts, mut tw) = (0.0, 0.0);
         for (i, q) in prims.iter().enumerate() {
             if d[i] == f64::INFINITY { continue; }
@@ -68,21 +90,36 @@ pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: 
                 let inv = s / falloff + (1.0 - s) / seam.min(falloff).max(1e-9);
                 (-excess * inv).exp()
             };
-            if w < 1e-4 { continue; }
+            if w < 1e-4 || matches!(q.owner, Owner::None) { continue; }
+            total += w;
+            let from = transfer.and_then(|t| t.regions.get(i).copied());
+            let connected = match (transfer, own, from) {
+                (Some(t), Some(a), Some(b)) => t.ok(a, b),
+                _ => true,
+            };
+            if !connected {
+                let b = from.unwrap();
+                if let Some(e) = dropped.iter_mut().find(|e| e.0 == b) { e.1 += w } else { dropped.push((b, w)) }
+            }
+            let into: &mut Vec<(String, f64)> = &mut acc;
             match &q.owner {
-                Owner::Bone(b) => accumulate(&mut acc, b, w),
-                Owner::Weights(f) => for (name, pw) in f(p) { accumulate(&mut acc, &name, w * pw) },
+                Owner::Bone(b) => { accumulate(into, b, w); if connected { accumulate(&mut kept, b, w) } }
+                Owner::Weights(f) => for (name, pw) in f(p) { accumulate(into, &name, w * pw); if connected { accumulate(&mut kept, &name, w * pw) } },
                 Owner::None => {}
             }
         }
+        // Prune only when something connected remains to carry the vertex.
+        let prune = transfer.is_some_and(|t| t.prune) && !dropped.is_empty() && kept.iter().any(|e| e.1 > 0.0);
         let mut idx = [0u16; 4];
         let mut wt = [0f32; 4];
-        write_influences(&acc, bone_index, &mut idx, &mut wt)?;
-        Ok((idx, wt, if tw > 0.0 { ts / tw } else { CLAY_TONE }, nearest))
+        write_influences(if prune { &kept } else { &acc }, bone_index, &mut idx, &mut wt)?;
+        let lost = dropped.into_iter().map(|(b, w)| (own.unwrap_or(0), b, (w / total.max(1e-12)) as f32)).collect();
+        Ok((idx, wt, if tw > 0.0 { ts / tw } else { CLAY_TONE }, nearest, lost))
     }).collect();
-    let mut skin = Skin { index: Vec::with_capacity(n * 4), weight: Vec::with_capacity(n * 4), tones: Vec::with_capacity(n), nearest: Vec::with_capacity(n) };
-    for r in per {
-        let (i, w, t, k) = r?;
+    let mut skin = Skin { index: Vec::with_capacity(n * 4), weight: Vec::with_capacity(n * 4), tones: Vec::with_capacity(n), nearest: Vec::with_capacity(n), lost: vec![] };
+    for (v, r) in per.into_iter().enumerate() {
+        let (i, w, t, k, lost) = r?;
+        skin.lost.extend(lost.into_iter().map(|(a, b, s)| (v as u32, a, b, s)));
         skin.index.extend_from_slice(&i);
         skin.weight.extend_from_slice(&w);
         skin.tones.push(t);

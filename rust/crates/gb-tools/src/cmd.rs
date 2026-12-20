@@ -29,6 +29,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   new --out RECIPE.json [--name NAME] [--template blank|quadruped]
     Choose by anatomy. blank (default) is a two-station trunk with bones pelvis and chest,
     no limbs, parts or clips. quadruped includes digitigrade paws, snout, tail and stock clips.
+  migrate RECIPE --to 2 --out NEW.json
+    Writes a version 2 copy that honours station x, roll and section extents, lists each
+    previously ignored field it now applies and every bone the new trunk evaluator moves.
   catalog audit [--seed N]
   search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
   describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
@@ -230,7 +233,7 @@ fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
 /// never change the result, the files written or the exit status.
 fn attach_warnings(result: &mut Value, path: &str) {
     let Ok(raw) = read_json(path) else { return };
-    let found = gb_core::recipe::ignored_fields(&raw);
+    let found = gb_core::recipe::recipe_warnings(&raw);
     if found.is_empty() { return; }
     if let Some(o) = result.as_object_mut() {
         o.insert("warnings".into(), json!(found));
@@ -477,6 +480,18 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     Earlier versions defaulted to quadruped; pass --template quadruped for that anatomy."));
             }
             Ok(res)
+        }
+        "migrate" => {
+            need(a.pos.len() == 1 && a.get("out").is_some() && a.get("to").is_some(), "migrate RECIPE --to 2 --out NEW.json")?;
+            let to: u64 = a.get("to").unwrap().parse().map_err(|_| anyhow!("--to must be a recipe version such as 2"))?;
+            let (next, mut report) = crate::migrate::migrate(&read_json(&a.pos[0])?, to)?;
+            let out = a.get("out").unwrap();
+            if let Some(d) = Path::new(out).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
+            let mut file = std::fs::File::create_new(out)
+                .with_context(|| format!("{out}: migrate writes a new file; choose a path that does not exist"))?;
+            std::io::Write::write_all(&mut file, (crate::jsfmt::pretty(&next) + "\n").as_bytes())?;
+            report["recipe"] = json!(out);
+            Ok(report)
         }
         "catalog" => {
             need(a.pos == ["audit"], "catalog audit [--seed N]")?;

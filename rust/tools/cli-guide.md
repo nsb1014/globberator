@@ -31,6 +31,8 @@ globberator describe --part foot_hoof
 ```
 
 Shape the spine and position the joints to suit the intended stance.
+A version 2 recipe can also move stations sideways and roll them; convert
+an existing recipe with `globberator migrate base.json --to 2 --out v2.json`.
 Fit compatible limbs and tips. Use `apply` for recipe edits or author
 the JSON directly. Save the fitted recipe as `candidate.json`.
 

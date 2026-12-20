@@ -5,6 +5,13 @@
 //! `{bind: [stationA, stationB, t], theta, depth}`: the point at t between two
 //! stations pushed out toward angle theta (0 = left side, 90 = top, -90 =
 //! belly) by `depth` of the local radius.
+//!
+//! A version 2 recipe also reads station `x` (lateral position), `roll`
+//! (degrees about the trunk tangent), independent `left`/`right` and
+//! `dorsal`/`ventral` extents and a superellipse `exponent`, and evaluates
+//! frames on a transported 3D curve (see `curve.rs`). A version 1 recipe
+//! keeps the original midline evaluator unchanged.
+use crate::curve::{Curve, Section};
 use crate::diagnostic::Diagnostic;
 use crate::json;
 use crate::math::*;
@@ -14,17 +21,28 @@ use std::collections::{HashMap, HashSet};
 
 pub const FORMAT: &str = "globberator3js.recipe";
 
-/// Newest recipe `version` this engine reads. Version 2, which honours
-/// station `x` and `roll` and rejects unknown fields, arrives in phase 2 of
-/// docs/construction-roadmap.md.
-pub const SUPPORTED_VERSION: u64 = 1;
+/// Newest recipe `version` this engine reads. Version 2 honours station `x`,
+/// `roll` and section extents and rejects unknown fields; version 1 ignores them.
+pub const SUPPORTED_VERSION: u64 = 2;
+
+/// The recipe version that honours 3D stations.
+pub const STRICT_VERSION: u64 = 2;
 
 /// Top-level recipe keys some engine stage reads.
 pub const TOP_LEVEL_KEYS: [&str; 16] = ["format", "version", "name", "notes", "clay", "scale", "spine",
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets"];
 
-/// Spine station keys the frame evaluator reads.
+/// Spine station keys the version 1 frame evaluator reads.
 pub const STATION_KEYS: [&str; 5] = ["id", "y", "z", "w", "h"];
+
+/// Spine station keys a version 2 recipe reads.
+pub const STATION_KEYS_V2: [&str; 12] = ["id", "x", "y", "z", "w", "h", "roll", "left", "right", "dorsal", "ventral", "exponent"];
+
+/// Station fields that a version 1 recipe ignores and migration to version 2 applies.
+pub const MIGRATED_STATION_KEYS: [&str; 7] = ["x", "roll", "left", "right", "dorsal", "ventral", "exponent"];
+
+/// The recipe's declared version (1 when absent).
+pub fn version_of(v: &Value) -> u64 { v.get("version").and_then(Value::as_u64).unwrap_or(1) }
 
 /// Reject a station coordinate or radius that an edit sets to an unusable
 /// value. Loading never applies this check: a version 1 recipe keeps every
@@ -54,6 +72,8 @@ pub fn check_station_edit(before: &Value, after: &Value) -> Result<()> {
 /// paths. Reporting never changes how the recipe builds.
 pub fn ignored_fields(v: &Value) -> Vec<Diagnostic> {
     let mut out = vec![];
+    // A version 2 recipe rejects unknown fields instead of ignoring them.
+    if version_of(v) >= STRICT_VERSION { return out; }
     let name = json::s(v, "name").unwrap_or("recipe").to_string();
     for key in v.as_object().into_iter().flat_map(|o| o.keys()) {
         if !TOP_LEVEL_KEYS.contains(&key.as_str()) {
@@ -67,12 +87,25 @@ pub fn ignored_fields(v: &Value) -> Vec<Diagnostic> {
         for key in s.as_object().into_iter().flat_map(|o| o.keys()) {
             if STATION_KEYS.contains(&key.as_str()) { continue; }
             let fix = match key.as_str() {
-                "x" | "roll" => format!("Station {key} is ignored in a version {SUPPORTED_VERSION} recipe and is not applied; \
-                    the version 2 recipe format will honour it. Move the trunk with y and z, or remove the field"),
+                k if MIGRATED_STATION_KEYS.contains(&k) => format!("Station {key} is ignored in a version 1 recipe and is not applied. \
+                    To apply it, run `migrate RECIPE --to 2 --out NEW.json`; otherwise move the trunk with y and z, or remove the field"),
                 _ => format!("Remove it; stations read only {}", STATION_KEYS.join(", ")),
             };
             out.push(Diagnostic::warning("recipe.ignoredField", id.clone(), format!("/spine/{i}/{}", crate::diagnostic::pointer(key)),
                 format!("station {id} field {key:?} is ignored"), fix));
+        }
+    }
+    out
+}
+
+/// Warnings for a recipe: ignored input in version 1, mild foldovers of a
+/// version 2 trunk. Reporting never changes how the recipe builds.
+pub fn recipe_warnings(v: &Value) -> Vec<Diagnostic> {
+    let mut out = ignored_fields(v);
+    if version_of(v) >= STRICT_VERSION {
+        let lofted = v["body"]["part"] == "spine_body";
+        if let (true, Ok(Some(c))) = (lofted, Recipe(v.clone()).spine().map(|s| s.curve)) {
+            out.extend(c.foldover().filter(|d| d.severity == "warning"));
         }
     }
     out
@@ -98,12 +131,14 @@ impl Recipe {
     pub fn limbs(&self) -> &[Value] { json::arr(&self.0, "limbs") }
     pub fn parts(&self) -> &[Value] { json::arr(&self.0, "parts") }
 
+    pub fn version(&self) -> u64 { version_of(&self.0) }
+
     pub fn validate(&self) -> Result<()> {
         if json::s(&self.0, "format") != Some(FORMAT) { bail!("expected a {FORMAT} recipe"); }
         if let Some(v) = self.0.get("version") {
             if !v.as_u64().is_some_and(|n| (1..=SUPPORTED_VERSION).contains(&n)) {
                 return Err(Diagnostic::error("recipe.unsupportedVersion", self.name(), "/version",
-                    format!("recipe version {v} is not supported; this engine reads version {SUPPORTED_VERSION}"),
+                    format!("recipe version {v} is not supported; this engine reads versions 1 to {SUPPORTED_VERSION}"),
                     format!("Use an engine that supports version {v}, or write \"version\": {SUPPORTED_VERSION} \
                         and remove fields that need a newer version")).into());
             }
@@ -120,26 +155,133 @@ impl Recipe {
             let uid = json::s(item, "uid").ok_or_else(|| anyhow!("every limb and part needs a uid"))?;
             if !uids.insert(uid.to_string()) { bail!("duplicate uid {uid}"); }
         }
+        if self.version() >= STRICT_VERSION { self.validate_strict()?; }
+        Ok(())
+    }
+
+    /// Version 2 rules: no unknown top-level or station fields, finite
+    /// coordinates, positive extents, and a curve with a unique frame.
+    fn validate_strict(&self) -> Result<()> {
+        let name = self.name().to_string();
+        for key in self.0.as_object().into_iter().flat_map(|o| o.keys()) {
+            if !TOP_LEVEL_KEYS.contains(&key.as_str()) {
+                return Err(Diagnostic::error("recipe.unknownField", name, format!("/{}", crate::diagnostic::pointer(key)),
+                    format!("top-level field {key:?} is not part of a version 2 recipe"),
+                    format!("Remove it, or check the spelling against: {}", TOP_LEVEL_KEYS.join(", "))).into());
+            }
+        }
+        for (i, s) in json::arr(&self.0, "spine").iter().enumerate() {
+            let id = json::s(s, "id").unwrap_or("").to_string();
+            if id.is_empty() {
+                return Err(Diagnostic::error("recipe.invalidField", name, format!("/spine/{i}/id"),
+                    format!("spine station {i} has no id"), format!("Set /spine/{i}/id to a unique name such as \"s{i}\"")).into());
+            }
+            for key in s.as_object().into_iter().flat_map(|o| o.keys()) {
+                if !STATION_KEYS_V2.contains(&key.as_str()) {
+                    return Err(Diagnostic::error("recipe.unknownField", id.clone(), format!("/spine/{i}/{}", crate::diagnostic::pointer(key)),
+                        format!("station {id} field {key:?} is not part of a version 2 station"),
+                        format!("Remove it; version 2 stations read only {}", STATION_KEYS_V2.join(", "))).into());
+                }
+            }
+            station_v2(s, i)?;
+        }
+        if !self.get("spine").is_null() {
+            let spine = self.spine()?;
+            // Folded sections only matter where the trunk is lofted from them.
+            if self.get("body")["part"] == "spine_body" {
+                if let Some(d) = spine.curve.as_ref().and_then(Curve::foldover).filter(|d| d.severity == "error") { return Err(d.into()); }
+            }
+        }
         Ok(())
     }
 
     pub fn spine(&self) -> Result<Spine> {
         if self.get("spine").is_null() { bail!("operation requires axial spine"); }
-        let st = json::arr(&self.0, "spine").iter().map(|s| Station {
-            id: json::s(s, "id").unwrap_or("").to_string(),
-            y: json::f(s, "y", 0.0), z: json::f(s, "z", 0.0),
-            w: json::f(s, "w", 0.0), h: json::f(s, "h", 0.0),
+        let raw = json::arr(&self.0, "spine");
+        if self.version() >= STRICT_VERSION {
+            let st = raw.iter().enumerate().map(|(i, s)| station_v2(s, i)).collect::<Result<Vec<_>>>()?;
+            return Spine::curved(st);
+        }
+        let st = raw.iter().map(|s| {
+            let (w, h) = (json::f(s, "w", 0.0), json::f(s, "h", 0.0));
+            Station {
+                id: json::s(s, "id").unwrap_or("").to_string(),
+                x: 0.0, y: json::f(s, "y", 0.0), z: json::f(s, "z", 0.0), w, h,
+                roll: 0.0, left: w, right: w, dorsal: h, ventral: h, exponent: 2.0,
+            }
         }).collect();
         Ok(Spine::new(st))
     }
 }
 
+/// Read one version 2 station, rejecting unusable values with a JSON Pointer.
+pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
+    let id = json::s(s, "id").unwrap_or("").to_string();
+    let num = |key: &str| -> Result<Option<f64>> {
+        match s.get(key) {
+            None => Ok(None),
+            Some(v) => match v.as_f64().filter(|x| x.is_finite()) {
+                Some(x) => Ok(Some(x)),
+                None => Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{key}"),
+                    format!("station {id} {key} is {v}, expected a finite number"),
+                    format!("Set /spine/{i}/{key} to a finite number")).into()),
+            },
+        }
+    };
+    let extent = |key: &str, fallback: Option<f64>, base: &str| -> Result<f64> {
+        let v = num(key)?.or(fallback).ok_or_else(|| Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{base}"),
+            format!("station {id} has no {base} and no {key}"), format!("Set /spine/{i}/{base}, for example 0.15")))?;
+        if v <= 0.0 {
+            let k = if s.get(key).is_some() { key } else { base };
+            return Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{k}"),
+                format!("station {id} {k} is {v}, expected a finite number greater than 0"),
+                format!("Set /spine/{i}/{k} to a finite number greater than 0, for example 0.15")).into());
+        }
+        Ok(v)
+    };
+    let (w, h) = (num("w")?, num("h")?);
+    let (left, right) = (extent("left", w, "w")?, extent("right", w, "w")?);
+    let (dorsal, ventral) = (extent("dorsal", h, "h")?, extent("ventral", h, "h")?);
+    let exponent = num("exponent")?.unwrap_or(2.0);
+    if !(1.0..=16.0).contains(&exponent) {
+        return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/exponent"),
+            format!("station {} exponent is {exponent}, expected 1 to 16", json::s(s, "id").unwrap_or("")),
+            format!("Set /spine/{i}/exponent to 2 for an ellipse, higher for a squarer section")).into());
+    }
+    Ok(Station {
+        x: num("x")?.unwrap_or(0.0), y: num("y")?.unwrap_or(0.0), z: num("z")?.unwrap_or(0.0),
+        w: w.unwrap_or(0.5 * (left + right)), h: h.unwrap_or(0.5 * (dorsal + ventral)),
+        roll: num("roll")?.unwrap_or(0.0), left, right, dorsal, ventral, exponent, id,
+    })
+}
+
+/// A spine station. In a version 1 recipe x and roll are 0, left = right = w,
+/// dorsal = ventral = h and exponent = 2, whatever the JSON holds.
 #[derive(Clone, Debug)]
-pub struct Station { pub id: String, pub y: f64, pub z: f64, pub w: f64, pub h: f64 }
-impl Station { pub fn p(&self) -> V3 { [0.0, self.y, self.z] } }
+pub struct Station {
+    pub id: String, pub x: f64, pub y: f64, pub z: f64, pub w: f64, pub h: f64,
+    pub roll: f64, pub left: f64, pub right: f64, pub dorsal: f64, pub ventral: f64, pub exponent: f64,
+}
+impl Station { pub fn p(&self) -> V3 { [self.x, self.y, self.z] } }
 
 #[derive(Clone, Debug)]
-pub struct Frame { pub center: V3, pub tangent: V3, pub lateral: V3, pub up: V3, pub w: f64, pub h: f64 }
+pub struct Frame {
+    pub center: V3, pub tangent: V3, pub lateral: V3, pub up: V3, pub w: f64, pub h: f64,
+    /// The version 2 section, with independent extents. None in version 1.
+    pub section: Option<Section>,
+}
+impl Frame {
+    /// Half-width and half-height on the side a mount at `theta` degrees faces.
+    pub fn radii(&self, theta_deg: f64, side: f64) -> (f64, f64) {
+        match &self.section {
+            None => (self.w, self.h),
+            Some(s) => {
+                let (sn, cs) = theta_deg.to_radians().sin_cos();
+                (if cs * side >= 0.0 { s.left } else { s.right }, if sn >= 0.0 { s.dorsal } else { s.ventral })
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct MountPoint { pub point: V3, pub frame: Frame }
@@ -149,6 +291,8 @@ pub struct Spine {
     pub stations: Vec<Station>,
     index: HashMap<String, usize>,
     pub arc: Vec<f64>,
+    /// The transported 3D curve of a version 2 recipe.
+    pub curve: Option<Curve>,
 }
 
 impl Spine {
@@ -159,7 +303,29 @@ impl Spine {
             let d = len(sub(stations[i].p(), stations[i - 1].p()));
             arc.push(arc[i - 1] + d);
         }
-        Spine { stations, index, arc }
+        Spine { stations, index, arc, curve: None }
+    }
+    /// A version 2 spine: frames come from the transported curve.
+    pub fn curved(stations: Vec<Station>) -> Result<Self> {
+        let mut sp = Spine::new(stations);
+        sp.curve = Some(Curve::new(&sp.stations, &sp.arc)?);
+        Ok(sp)
+    }
+    pub fn is_curved(&self) -> bool { self.curve.is_some() }
+    /// Arc position of a bind `[a, b, t]`.
+    pub fn bind_arc(&self, bind: &Value) -> Result<f64> {
+        let b = bind.as_array().ok_or_else(|| anyhow!("mount.bind must be [a, b, t]"))?;
+        let ia = self.station(b.first().and_then(Value::as_str).unwrap_or(""))?;
+        let ib = self.station(b.get(1).and_then(Value::as_str).unwrap_or(""))?;
+        let t = b.get(2).and_then(Value::as_f64).unwrap_or(0.0);
+        Ok(lerp(self.arc[ia], self.arc[ib], t))
+    }
+    /// The frame at arc position `s` (version 2 only; version 1 binds by station pair).
+    pub fn frame_at_arc(&self, s: f64) -> Option<Frame> {
+        let c = self.curve.as_ref()?;
+        let (center, tangent, lateral, up) = c.frame(s);
+        let sec = c.section(s);
+        Some(Frame { center, tangent, lateral, up, w: 0.5 * (sec.left + sec.right), h: 0.5 * (sec.dorsal + sec.ventral), section: Some(sec) })
     }
     pub fn length(&self) -> f64 { *self.arc.last().unwrap() }
 
@@ -186,6 +352,7 @@ impl Spine {
         norm(sub(b, a))
     }
     pub fn frame_at(&self, bind: &Value) -> Result<Frame> {
+        if self.is_curved() { return Ok(self.frame_at_arc(self.bind_arc(bind)?).unwrap()); }
         let b = bind.as_array().ok_or_else(|| anyhow!("mount.bind must be [a, b, t]"))?;
         let ia = self.station(b.first().and_then(Value::as_str).unwrap_or(""))?;
         let ib = self.station(b.get(1).and_then(Value::as_str).unwrap_or(""))?;
@@ -196,17 +363,24 @@ impl Spine {
         let tangent = norm([0.0, lerp(ta[1], tb[1], t), lerp(ta[2], tb[2], t)]);
         let lateral = [1.0, 0.0, 0.0];
         let up = norm(cross(tangent, lateral));
-        Ok(Frame { center, tangent, lateral, up, w: lerp(a.w, bb.w, t), h: lerp(a.h, bb.h, t) })
+        Ok(Frame { center, tangent, lateral, up, w: lerp(a.w, bb.w, t), h: lerp(a.h, bb.h, t), section: None })
     }
     pub fn mount_point(&self, mount: &Value, side: f64) -> Result<MountPoint> {
         let f = self.frame_at(mount.get("bind").unwrap_or(&Value::Null))?;
         let theta = json::f(mount, "theta", 0.0) * std::f64::consts::PI / 180.0;
         let depth = json::f(mount, "depth", 0.0);
+        if let Some(sec) = &f.section {
+            // The side sign mirrors the transported lateral axis, never world X.
+            let (lat, up) = crate::curve::section_point(sec, json::f(mount, "theta", 0.0), depth, side);
+            let off = add(scale(f.lateral, lat), scale(f.up, up));
+            return Ok(MountPoint { point: add(f.center, off), frame: f });
+        }
         let off = add(scale(f.lateral, theta.cos() * f.w * depth * side), scale(f.up, theta.sin() * f.h * depth));
         Ok(MountPoint { point: add(f.center, off), frame: f })
     }
     /// Arc-length parameter of the closest point on the spine polyline.
     pub fn project(&self, p: V3) -> f64 {
+        if let Some(c) = &self.curve { return c.project(p); }
         let mut best = f64::INFINITY;
         let mut best_s = 0.0;
         let s = &self.stations;

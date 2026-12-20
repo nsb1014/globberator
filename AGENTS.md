@@ -74,7 +74,10 @@ estimates. [Measure the reference](rust/docs/reference-measure.md) with
 [anatomy checks](rust/docs/anatomy.md) in the recipe.
 
 Block out the body and limbs against those landmarks with
-`pf rust apply RECIPE OPS.json --out NEXT.json`. Before detailing the rig,
+`pf rust apply RECIPE OPS.json --out NEXT.json`. To bend the trunk sideways,
+roll it or give each side its own extent, use a version 2 recipe
+([trunk frames](rust/docs/trunk-frames.md)); `pf rust migrate RECIPE --to 2
+--out NEW.json` converts an existing one. Before detailing the rig,
 render the reference angle and a complementary view. For a side reference, for
 example, use `pf rust render RECIPE --views side,front --out BLOCKOUT_DIR`.
 Check the silhouette in the matched view and the spacing and orientation in

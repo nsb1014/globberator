@@ -65,7 +65,8 @@ accepting the average.
   parent order. Descendants follow a moved joint unless separately
   measured. Use it on a seed without absolute pivot overrides, with
   `mirror` enabled for shared paired limbs. Traced body profiles need
-  direct profile edits. Midline spine stations stay on the midline.
+  direct profile edits. Version 1 spine stations stay on the midline; a
+  version 2 recipe also fits their lateral position ([trunk frames](trunk-frames.md)).
 - `pivot` sets explicit joint centers on an existing sculpt. It leaves
   the construction geometry alone. Use it for asymmetric adjustments
   or for an existing recipe with absolute pivots. Recheck the assembled

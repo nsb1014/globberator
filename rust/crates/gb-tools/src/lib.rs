@@ -6,6 +6,8 @@ pub mod library;
 pub mod evidence;
 pub mod jsfmt;
 pub mod ops;
+pub mod migrate;
+pub mod spine_report;
 pub mod render;
 pub mod gates;
 pub mod behavior;

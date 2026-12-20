@@ -35,7 +35,7 @@ fn spine_rig(spine: &Arc<Spine>, rig: &Value) -> Result<Trunk> {
     let mut arcs = vec![];
     for (name, station) in &chain {
         let st = &spine.stations[spine.station(station)?];
-        bones.push(BoneSpec::new(name, Some(&parent), [0.0, st.y, st.z]));
+        bones.push(BoneSpec::new(name, Some(&parent), st.p()));
         arcs.push(spine.arc_of(station)?);
         parent = name.clone();
     }
@@ -108,6 +108,69 @@ pub struct Layout {
     pub(crate) shells: Vec<usize>,
     /// Names for shells 1.. in generator order.
     pub(crate) independent: Vec<String>,
+}
+
+/// How a spine-mounted limb or procedural part sits in its mount frame.
+///
+/// Version 1 builds attachments along world axes (x outward, mirrored by
+/// side). On a version 2 trunk an attachment follows the transported frame:
+/// it is built as before, then turned about its root so world X, Y and Z land
+/// on the frame's lateral, up and tangent axes. `mount.frame: "world"` keeps
+/// the version 1 orientation; `migrate` writes it wherever the turn would
+/// change existing geometry. The side sign still mirrors the local x before
+/// the turn, so a pair stays opposite across the local lateral axis.
+#[derive(Clone, Copy)]
+struct Turn { pivot: V3, axes: [V3; 3] }
+impl Turn {
+    fn of(spine: Option<&Spine>, mount: &Value, item: &str) -> Result<Option<[V3; 3]>> {
+        let Some(sp) = spine.filter(|s| s.is_curved()) else { return Ok(None) };
+        match mount.get("frame").map(|v| v.as_str()) {
+            None | Some(Some("local")) => {}
+            Some(Some("world")) => return Ok(None),
+            _ => bail!("{item}: mount.frame must be \"local\" (follow the trunk, the default) or \"world\""),
+        }
+        let f = sp.frame_at(mount.get("bind").unwrap_or(&Value::Null))?;
+        let axes = [f.lateral, f.up, f.tangent];
+        Ok(if gb_clay::prim::is_identity(axes) { None } else { Some(axes) })
+    }
+    /// A left-authored offset for one side, in the frame when it turns.
+    fn offset(axes: Option<[V3; 3]>, off: V3, side: f64) -> V3 {
+        let m = [side * off[0], off[1], off[2]];
+        match axes { None => m, Some(a) => add(add(scale(a[0], m[0]), scale(a[1], m[1])), scale(a[2], m[2])) }
+    }
+    fn point(&self, p: V3) -> V3 {
+        let d = sub(p, self.pivot);
+        add(self.pivot, add(add(scale(self.axes[0], d[0]), scale(self.axes[1], d[1])), scale(self.axes[2], d[2])))
+    }
+    fn prims(&self, prims: &mut [Prim]) {
+        for q in prims { *q = q.clone().rotated_about(self.pivot, self.axes); }
+    }
+    fn bones(&self, bones: &mut [BoneSpec]) { for b in bones { b.position = self.point(b.position); } }
+    fn meshes(&self, meshes: &mut [DirectMesh]) {
+        for m in meshes {
+            for v in m.positions.chunks_exact_mut(3) {
+                let p = self.point([v[0] as f64, v[1] as f64, v[2] as f64]);
+                v.copy_from_slice(&[p[0] as f32, p[1] as f32, p[2] as f32]);
+            }
+        }
+    }
+    fn contacts(&self, contacts: &mut [(String, V3)]) { for c in contacts { c.1 = self.point(c.1); } }
+}
+
+/// The axes `[lateral, up, tangent]` that turn a spine-mounted item's
+/// authored frame into world space, or `None` when it is authored in world
+/// space (version 1, a straight trunk or `mount.frame: "world"`).
+pub fn mount_axes(spine: Option<&Spine>, mount: &Value) -> Result<Option<[V3; 3]>> {
+    Turn::of(spine, mount, "mount")
+}
+
+/// The trunk bone that carries a spine mount. Version 1 projects the mounted
+/// point onto the midline. A version 2 trunk uses the mount's own position
+/// along the curve, so both sides of a pair hang from the same bone however
+/// the trunk bends between them.
+fn mount_bone(trunk: &Trunk, spine: &Spine, mount: &Value, point: V3) -> Result<String> {
+    let s = if spine.is_curved() { spine.bind_arc(mount.get("bind").unwrap_or(&Value::Null))? } else { spine.project(point) };
+    Ok(trunk.bone_at(s).to_string())
 }
 
 fn sides(item: &Value) -> Vec<(f64, &'static str)> {
@@ -274,6 +337,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         }
         let uid = json::s(limb, "uid").unwrap();
         for (side, suffix) in sides(limb) {
+            let axes = Turn::of(spine.as_deref(), &limb["mount"], &format!("limb {uid}"))?;
             let (point, owner, socket) = if let Some(sp) = &spine {
                 let mount = sp.mount_point(&limb["mount"],side)?;
                 validate_basis([mount.frame.lateral, mount.frame.up, mount.frame.tangent], uid)?;
@@ -289,9 +353,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let point = if let Some(v) = limb.get("rootOffset") {
                 let [x, y, z]: V3 = serde_json::from_value(v.clone())
                     .map_err(|_| anyhow!("{uid}.rootOffset must be [x,y,z] in recipe units"))?;
-                add(point, [side * x, y, z])
+                add(point, Turn::offset(axes, [x, y, z], side))
             } else { point };
-            let spine_bone = owner.unwrap_or_else(||trunk.bone_at(spine.as_ref().unwrap().project(point)).to_string());
+            let turn = axes.map(|axes| Turn { pivot: point, axes });
+            let contacts_start = contacts.len();
+            let spine_bone = match owner { Some(o) => o, None => mount_bone(&trunk, spine.as_ref().unwrap(), &limb["mount"], point)? };
             let bone_start = bones.len();
             let mesh_start = meshes.len();
             let mut lo = parts::limb::chain(limb, side, suffix, point, &spine_bone);
@@ -354,6 +420,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     primitives.extend(t.primitives);
                     for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
                     entry.contacts = t.contacts;
+                    if let Some(t) = turn {
+                        t.bones(&mut bones[bone_start..]); t.prims(&mut primitives[limb_prims_start..]);
+                        t.meshes(&mut meshes[mesh_start..]); t.contacts(&mut contacts[contacts_start..]);
+                        t.contacts(&mut entry.contacts); for j in entry.joints.iter_mut() { *j = t.point(*j); }
+                    }
                     anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
                         &entry.spine_bone, &bones[bone_start..])?;
                     anatomy.set_direct_skin_supports(&meshes[mesh_start..]);
@@ -448,6 +519,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     meshes.extend(t.meshes);
                     bones.extend(t.bones);
                     primitives.extend(t.primitives);
+                    if let Some(t) = turn {
+                        t.bones(&mut bones[bone_start..]); t.prims(&mut primitives[limb_prims_start..]);
+                        t.meshes(&mut meshes[mesh_start..]); t.contacts(&mut contacts[contacts_start..]);
+                        t.contacts(&mut entry.contacts); for j in entry.joints.iter_mut() { *j = t.point(*j); }
+                    }
                     anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
                         &entry.spine_bone, &bones[bone_start..])?;
                     anatomy.set_direct_skin_supports(&meshes[mesh_start..]);
@@ -465,6 +541,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 meshes.extend(t.meshes);
                 for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
                 entry.contacts = t.contacts;
+            }
+            if let Some(t) = turn {
+                t.bones(&mut bones[bone_start..]); t.prims(&mut primitives[limb_prims_start..]);
+                t.meshes(&mut meshes[mesh_start..]); t.contacts(&mut contacts[contacts_start..]);
+                t.contacts(&mut entry.contacts); for j in entry.joints.iter_mut() { *j = t.point(*j); }
             }
             anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
                 &entry.spine_bone, &bones[bone_start..])?;
@@ -523,8 +604,13 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 let host_suffix = host.as_ref().map(|h| h.side.suffix()).unwrap_or("");
                 // A paired child of an unpaired host reflects its orientation
                 // about that host's actual location, even on an off-axis socket.
+                // On a version 2 trunk the right instance of a spine pair sits at the
+                // mount mirrored across the local lateral axis, not world X, so it is
+                // located and seated on its own side like a physical socket.
+                let local_pair = side < 0.0 && host.is_none() && core_socket.is_none()
+                    && spine.as_ref().is_some_and(|s| s.is_curved());
                 let physical_site = core_socket.is_some()
-                    || (side < 0.0 && host.is_some() && host_suffix != "_L");
+                    || (side < 0.0 && host.is_some() && host_suffix != "_L") || local_pair;
                 let canonical = |[x, y, z]: V3| [if physical_site { x * side } else { x }, y, z];
                 let reflected = |[x, y, z]: V3| [x * side, y, z];
                 let (approx, n, t, bone) = if let Some(on) = on {
@@ -548,13 +634,15 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     (canonical(s.point),canonical(s.normal),[0.,1.,0.],s.owner.clone())
                 } else {
                     let spine=spine.as_ref().unwrap();
-                    let mp = spine.mount_point(&mount, 1.0)?;
+                    let at = if local_pair { -1.0 } else { 1.0 };
+                    let mp = spine.mount_point(&mount, at)?;
                     let f = &mp.frame;
-                    let n = norm(add(scale(f.lateral, theta.cos() / f.w.max(1e-9)), scale(f.up, theta.sin() / f.h.max(1e-9))));
-                    let mut o = mp.point;
+                    let (fw, fh) = f.radii(theta.to_degrees(), at);
+                    let n = norm(add(scale(f.lateral, at * theta.cos() / fw.max(1e-9)), scale(f.up, theta.sin() / fh.max(1e-9))));
+                    let b = match json::s(part, "bone") { Some(b) => b.to_string(), None => mount_bone(&trunk, spine, &mount, mp.point)? };
+                    let mut o = canonical(mp.point);
                     if let Some(off) = json::v3k(part, "offset") { o = add(o, off); }
-                    let b = json::s(part, "bone").map(str::to_string).unwrap_or_else(|| trunk.bone_at(spine.project(o)).to_string());
-                    (o, n, f.tangent, b)
+                    (o, canonical(n), canonical(f.tangent), b)
                 };
                 // Seat against the selected host's clay. Other shells, earlier siblings,
                 // and the trunk must not intercept a child mounted on an appendage.
@@ -577,7 +665,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                         thickness_along(&host_sdf, surface, n).unwrap_or(thickness)
                     })
                 });
-                let found = if host.is_none() && core_socket.is_none() {
+                let found = if host.is_none() && core_socket.is_none() && !local_pair {
                     *axial_fit.get_or_insert_with(probe)
                 } else { probe() };
                 let (surface, thickness) = found.unwrap_or((approx, 0.0));
@@ -632,6 +720,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         for (side, suffix) in side_list {
             surfaces.begin(part, suffix, primitives.len())?;
             let mut socket = None;
+            let mut turn_axes: Option<[V3; 3]> = None;
             let (origin, bone, host) = if let Some(on) = on {
                 let mut h = part_entries.iter().find(|p| p.uid == on).cloned()
                     .ok_or_else(|| anyhow!("part {uid} is mounted on unknown part {on}"))?;
@@ -648,9 +737,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 if let Some(off) = json::v3k(part, "offset") { origin = add(origin, [off[0] * side, off[1], off[2]]); }
                 (origin, parent, None)
             } else if let Some(spine) = &spine {
-                let mut o = spine.mount_point(part.get("mount").unwrap_or(&Value::Null), side)?.point;
-                if let Some(off) = json::v3k(part, "offset") { o = add(o, [off[0] * side, off[1], off[2]]); }
-                let b = json::s(part, "bone").map(str::to_string).unwrap_or_else(|| trunk.bone_at(spine.project(o)).to_string());
+                let mount = part.get("mount").unwrap_or(&Value::Null);
+                let mut o = spine.mount_point(mount, side)?.point;
+                turn_axes = Turn::of(Some(spine), mount, &format!("part {uid}"))?;
+                if let Some(off) = json::v3k(part, "offset") { o = add(o, Turn::offset(turn_axes, off, side)); }
+                let b = match json::s(part, "bone") { Some(b) => b.to_string(), None => mount_bone(&trunk, spine, mount, o)? };
                 (o, b, None)
             } else {
                 let site = crate::core_body::socket(&sockets, &part["mount"], side)?;
@@ -676,6 +767,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 }
                 _ => return Err(parts::missing("part", id, parts::PART_IDS)),
             };
+            let mut out = out;
+            if let Some(axes) = turn_axes {
+                let t = Turn { pivot: origin, axes };
+                t.bones(&mut out.bones); t.prims(&mut out.primitives); t.meshes(&mut out.meshes); t.contacts(&mut out.contacts);
+            }
             let (mount, parent) = out.bones.first().map_or_else(
                 || (if id == "blob" { parts::blob::center(origin, side, &params) } else { origin }, bone.as_str()),
                 |b| (b.position, b.name.as_str()),

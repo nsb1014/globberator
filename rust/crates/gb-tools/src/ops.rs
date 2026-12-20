@@ -296,7 +296,7 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
     }
     Ok(json!({
         "name": recipe.get("name"), "scale": recipe.0.get("scale").cloned().unwrap_or(Value::Null),
-        "spine": stations, "rig": recipe.get("rig").get("spine").cloned().unwrap_or(json!([])),
+        "spine": stations, "frames": crate::spine_report::frames(recipe, spine)?, "rig": recipe.get("rig").get("spine").cloned().unwrap_or(json!([])),
         "body": recipe.get("body").get("part").cloned().unwrap_or(Value::Null),
         "items": items, "bones": lay.bones.iter().map(|b| b.name.clone()).collect::<Vec<_>>(),
         "primitives": lay.primitives.len(),
@@ -623,9 +623,18 @@ pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     let u = (a0 + (a1 - a0) * t) / spine.length();
     let bind = json!([bind[0], bind[1], round_dp(t, 6)]);
     let d = sub(p, f.center);
-    let side = if p[0] < 0.0 { -1.0 } else { 1.0 };
-    let lat = (d[0] * f.lateral[0]) * side / f.w;
-    let up = dot(d, f.up) / f.h;
+    // Version 1: the side is world X on the midline. Version 2: the side of
+    // the transported lateral axis, with that side's extents.
+    let (side, lat, up) = if spine.is_curved() {
+        let (along, above) = (dot(d, f.lateral), dot(d, f.up));
+        let side = if along < 0.0 { -1.0 } else { 1.0 };
+        let (w, _) = f.radii(0.0, side);
+        let (_, h) = f.radii(if above >= 0.0 { 90.0 } else { -90.0 }, side);
+        (side, along * side / w, above / h)
+    } else {
+        let side = if p[0] < 0.0 { -1.0 } else { 1.0 };
+        (side, (d[0] * f.lateral[0]) * side / f.w, dot(d, f.up) / f.h)
+    };
     let theta = up.atan2(lat) * 180.0 / std::f64::consts::PI;
     let depth = hypot2(lat, up);
     let (mut bd, mut tag, mut bone) = (f64::INFINITY, Value::Null, Value::Null);
@@ -640,8 +649,11 @@ pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     Ok(json!({
         "point": p, "u": r4(u),
         "mount": {"bind": bind, "theta": round_dp(theta, 4), "depth": round_dp(depth, 6)},
-        "side": if side > 0.0 { "left (+X)" } else { "right (-X, mirror of the left mount)" },
-        "trunkBone": lay.trunk.bone_at(spine.project(p)),
+        "side": match (side > 0.0, spine.is_curved()) {
+            (true, false) => "left (+X)", (false, false) => "right (-X, mirror of the left mount)",
+            (true, true) => "left (+lateral)", (false, true) => "right (-lateral, mirror of the left mount across the local midplane)",
+        },
+        "trunkBone": lay.trunk.bone_at(if spine.is_curved() { spine.bind_arc(&bind)? } else { spine.project(p) }),
         "clay": {"distance": r4(bd), "inside": bd < 0.0, "nearest": tag, "bone": bone},
         "note": "Coordinates are creature units before the ground shift (recipe space).",
     }))

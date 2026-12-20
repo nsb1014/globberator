@@ -143,6 +143,46 @@ fn overlay(img: &mut Image, asset: &Asset, points: &[Point], selected: &[usize])
     }
 }
 
+/// Centreline, station IDs, local axes (orange lateral, teal up, ink
+/// tangent), section boundaries and spine mount normals, from the layout's
+/// own frame evaluator. `shift` carries recipe coordinates to the asset's.
+fn spine_overlay(img: &mut Image, spine: &gb_core::Spine, recipe: &Recipe, view: &View, center: V3, extent: f64, shift: V3) -> Result<()> {
+    use crate::spine_report::{boundary, frame_at_u, normal};
+    let at = |p: V3| view.project(add(p, shift), center, extent);
+    let n = 64;
+    let centres: Vec<V3> = (0..=n).map(|k| frame_at_u(spine, k as f64 / n as f64).map(|f| f.center)).collect::<Result<_>>()?;
+    for w in centres.windows(2) { line(img, at(w[0]), at(w[1]), WHITE, 2); line(img, at(w[0]), at(w[1]), INK, 1); }
+    let mut labels = vec![];
+    for (i, st) in spine.stations.iter().enumerate() {
+        let f = match spine.frame_at_arc(spine.arc[i]) { Some(f) => f, None => spine.frame_at(&json!([st.id, st.id, 0.0]))? };
+        let ring: Vec<Point> = (0..=36).map(|k| at(boundary(&f, k as f64 * 10.0, 1.0))).collect();
+        for w in ring.windows(2) { line(img, w[0], w[1], [120, 120, 120], 0); }
+        let r = 0.8 * f.w.max(f.h);
+        let c = at(f.center);
+        line(img, c, at(add(f.center, scale(f.tangent, r))), INK, 1);
+        line(img, c, at(add(f.center, scale(f.up, r))), TEAL, 1);
+        line(img, c, at(add(f.center, scale(f.lateral, r))), ORANGE, 1);
+        line(img, c, c, WHITE, 4);
+        line(img, c, c, INK, 2);
+        labels.push((c, st.id.clone()));
+    }
+    for item in recipe.limbs().iter().chain(recipe.parts().iter().filter(|p| p.get("on").is_none() && p.get("onLimb").is_none())) {
+        let Some(mount) = item.get("mount").filter(|m| m.get("bind").is_some()) else { continue };
+        let theta = gb_core::json::f(mount, "theta", 0.0);
+        let mp = spine.mount_point(mount, 1.0)?;
+        let tip = add(mp.point, scale(normal(&mp.frame, theta, 1.0), 0.12 * extent));
+        line(img, at(mp.point), at(tip), ORANGE, 1);
+        line(img, at(mp.point), at(mp.point), ORANGE, 3);
+    }
+    for ([x, y], id) in labels {
+        let w = id.len() * 6 + 6;
+        let (x, y) = ((x + 8).max(0) as usize, (y - 18).max(0) as usize);
+        img.fill(x, y, w, 16, INK);
+        img.text(x + 3, y + 3, &id, 1, WHITE);
+    }
+    Ok(())
+}
+
 fn mirror(asset: &Asset, name: &str) -> Option<usize> {
     let other = if let Some(s) = name.strip_suffix("_L") {
         format!("{s}_R")
@@ -251,6 +291,13 @@ pub fn inspect(
     };
     let mut clay = vec![];
     let mut skeleton = vec![];
+    let mut spine_tiles = vec![];
+    let spine = asset.layout.spine.clone();
+    // Recipe to asset coordinates: the grounding shift seen on the first trunk bone.
+    let shift = asset.layout.trunk.names.first().and_then(|n| {
+        let laid = asset.layout.bones.iter().find(|b| &b.name == n)?;
+        Some(sub(asset.bones[*asset.bone_index.get(n)?].rest, laid.position))
+    }).unwrap_or([0.0; 3]);
     for view in [FRONT, SIDE, TOP] {
         let mut image = render_orthographic(
             &rest.meshes,
@@ -259,6 +306,11 @@ pub fn inspect(
             extent,
         );
         clay.push((view.name.to_string(), image.clone()));
+        if let Some(sp) = &spine {
+            let mut tile = image.clone();
+            spine_overlay(&mut tile, sp, recipe, &view, center, extent, shift)?;
+            spine_tiles.push((view.name.to_string(), tile));
+        }
         let points: Vec<_> = asset
             .bones
             .iter()
@@ -346,7 +398,12 @@ pub fn inspect(
         contact_sheet(tiles, cols, Some(title)).save(&path)?;
         Ok(path)
     };
+    let spine_sheet = if spine_tiles.is_empty() { Value::Null } else {
+        json!(save("spine.png", &spine_tiles, 3, "Spine    Stations and centreline    Orange lateral   Teal up   Ink tangent    Grey sections    Orange mount normals")?)
+    };
+    let spine_frames = match &spine { Some(sp) => crate::spine_report::frames(recipe, sp)?, None => Value::Null };
     let report = json!({
+        "spineSheet": spine_sheet, "spine": spine_frames,
         "contactSheet":save("skeleton.png",&skeleton,3,"Joint IDs    Orange = selected    Teal = other    Lines connect parents")?,
         "claySheet":save("clay.png",&clay,3,"Rest clay   /   Orthographic   /   Equal scale")?,
         "weightSheet":save("weights.png",&weights,3,"Bone weights     Blue 0   Green 0.5   Red 1    /    Front   Side   Top")?,

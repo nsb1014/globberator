@@ -6,6 +6,6 @@ mod sparse;
 pub mod mesh;
 pub mod mesh_sdf;
 
-pub use prim::{Prim, Shape, Ring, Owner, BoneWeights, Bounds};
+pub use prim::{Prim, Shape, Ring, SectionRing, Owner, BoneWeights, Bounds};
 pub use field::{Grid, Join, smin, staged, primitive_bounds, OUTSIDE};
 pub use mesh::{surface_nets, quad_adjacency, taubin, triangulate, signed_volume, mesh_field, ClayMesh};

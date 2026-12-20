@@ -20,6 +20,12 @@ impl Bounds {
 #[derive(Clone, Debug)]
 pub struct Ring { pub c: V3, pub n: V3, pub a: V3, pub ra: f64, pub b: V3, pub rb: f64 }
 
+/// A ring with independent extents on each side of its axes and a
+/// superellipse exponent: `ring.ra` toward +a, `ra_neg` toward -a, `ring.rb`
+/// toward +b, `rb_neg` toward -b. Exponent 2 is an ellipse per quadrant.
+#[derive(Clone, Debug)]
+pub struct SectionRing { pub ring: Ring, pub ra_neg: f64, pub rb_neg: f64, pub exponent: f64 }
+
 /// A surface spanning several bones (the trunk): position -> [(bone, weight)].
 pub type BoneWeights = Arc<dyn Fn(V3) -> Vec<(String, f64)> + Send + Sync>;
 pub type CustomSdf = Arc<dyn Fn(V3) -> f64 + Send + Sync>;
@@ -32,6 +38,7 @@ pub enum Shape {
     RoundCone { a: V3, b: V3, r1: f64, r2: f64, ba: V3, l2: f64, rr: f64, a2: f64, il2: f64 },
     Ellipsoid { center: V3, axes: [V3; 3], radii: V3 },
     Loft { rings: Vec<Ring> },
+    SectionLoft { rings: Vec<SectionRing> },
     Custom(CustomSdf),
 }
 
@@ -61,7 +68,7 @@ impl Prim {
     pub fn tag(mut self, t: &str) -> Self { self.tag = t.to_string(); self }
     pub fn bone_name(&self) -> Option<&str> { if let Owner::Bone(b) = &self.owner { Some(b) } else { None } }
     pub fn kind(&self) -> &'static str {
-        match self.shape { Shape::RoundCone { .. } => "roundCone", Shape::Ellipsoid { .. } => "ellipsoid", Shape::Loft { .. } => "loft", Shape::Custom(_) => "custom" }
+        match self.shape { Shape::RoundCone { .. } => "roundCone", Shape::Ellipsoid { .. } => "ellipsoid", Shape::Loft { .. } => "loft", Shape::SectionLoft { .. } => "sectionLoft", Shape::Custom(_) => "custom" }
     }
 
     /// Capsule whose radius varies linearly from r1 at a to r2 at b (exact).
@@ -102,6 +109,49 @@ impl Prim {
         Prim::new(Shape::Loft { rings }, Bounds::padded(min, max, 0.0))
     }
 
+    /// Loft through rings with asymmetric or superellipse sections.
+    pub fn section_loft(rings: Vec<SectionRing>) -> Self {
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for s in &rings {
+            let r = &s.ring;
+            for k in 0..3 {
+                // A superellipse reaches past the ellipse toward the corners.
+                let e = (r.a[k].abs() * r.ra.max(s.ra_neg) + r.b[k].abs() * r.rb.max(s.rb_neg)).max(
+                    hypot2(r.a[k] * r.ra.max(s.ra_neg), r.b[k] * r.rb.max(s.rb_neg)));
+                min[k] = min[k].min(r.c[k] - e);
+                max[k] = max[k].max(r.c[k] + e);
+            }
+        }
+        Prim::new(Shape::SectionLoft { rings }, Bounds::padded(min, max, 0.0))
+    }
+
+    /// The same primitive turned rigidly about `pivot` by the rotation whose
+    /// columns are `axes` (images of X, Y and Z). Distances are preserved, so
+    /// the field stays exact; the identity returns the primitive unchanged.
+    pub fn rotated_about(self, pivot: V3, axes: [V3; 3]) -> Prim {
+        if is_identity(axes) { return self; }
+        let [ax, ay, az] = axes;
+        let to_local = move |p: V3| { let d = sub(p, pivot); add(pivot, [dot(d, ax), dot(d, ay), dot(d, az)]) };
+        let to_world = move |q: V3| { let d = sub(q, pivot); add(pivot, add(add(scale(ax, d[0]), scale(ay, d[1])), scale(az, d[2]))) };
+        let (lo, hi) = (self.bounds.min, self.bounds.max);
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for k in 0..8 {
+            let c = to_world([if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }]);
+            for i in 0..3 { min[i] = min[i].min(c[i]); max[i] = max[i].max(c[i]); }
+        }
+        let owner = match self.owner.clone() {
+            Owner::Weights(f) => Owner::Weights(Arc::new(move |p: V3| f(to_local(p)))),
+            o => o,
+        };
+        let inner = Arc::new(self.clone());
+        let mut out = Prim::custom(Arc::new(move |p: V3| inner.sdf(to_local(p))), min, max);
+        out.blend = self.blend; out.tone = self.tone; out.owner = owner; out.tag = self.tag;
+        out.subtract = self.subtract; out.group = self.group;
+        out
+    }
+
     pub fn custom(sdf: CustomSdf, min: V3, max: V3) -> Self {
         Prim::new(Shape::Custom(sdf), Bounds::padded(min, max, 0.0))
     }
@@ -132,9 +182,16 @@ impl Prim {
                 k0 * (k0 - 1.0) / k1
             }
             Shape::Loft { rings } => loft_sdf(rings, p),
+            Shape::SectionLoft { rings } => section_loft_sdf(rings, p),
             Shape::Custom(f) => f(p),
         }
     }
+}
+
+/// True when `axes` are the world axes to within rounding.
+pub fn is_identity(axes: [V3; 3]) -> bool {
+    let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    (0..3).all(|i| (0..3).all(|k| (axes[i][k] - id[i][k]).abs() <= 1e-12))
 }
 
 #[inline]
@@ -174,6 +231,60 @@ fn loft_sdf(rings: &[Ring], p: V3) -> f64 {
         let r = &rings[i];
         let d = sub(p, r.c);
         let dr = ellipse(dot(d, r.a), dot(d, r.b), r.ra, r.rb);
+        if dr < 0.0 { dr.max(axial) } else { hypot2(dr, axial) }
+    };
+    if s_first < 0.0 { best = best.min(cap(0, -s_first)); }
+    if s_last >= 0.0 { best = best.min(cap(n - 1, s_last)); }
+    best
+}
+
+/// Distance to a quadrant-wise superellipse: radii chosen by the signs of u
+/// and v. Exponent 2 uses the ellipse estimate above (continuous across the
+/// axes, since each radius drops out where its coordinate is zero); other
+/// exponents use the gradient-normalised implicit value.
+#[inline]
+fn section(u: f64, v: f64, ra: f64, ra_neg: f64, rb: f64, rb_neg: f64, e: f64) -> f64 {
+    let a = if u >= 0.0 { ra } else { ra_neg };
+    let b = if v >= 0.0 { rb } else { rb_neg };
+    if e == 2.0 { return ellipse(u, v, a, b); }
+    let (x, y) = ((u / a).abs(), (v / b).abs());
+    let f = (x.powf(e) + y.powf(e)).powf(1.0 / e);
+    if f < EPS { return -a.min(b); }
+    // grad f = f^(1-e) (x^(e-1)/a, y^(e-1)/b)
+    let k = f.powf(1.0 - e);
+    let g = hypot2(k * x.powf(e - 1.0) / a, k * y.powf(e - 1.0) / b);
+    if g < EPS { return -a.min(b); }
+    (f - 1.0) / g
+}
+
+fn section_loft_sdf(rings: &[SectionRing], p: V3) -> f64 {
+    let n = rings.len();
+    let sv = |i: usize| dot(sub(p, rings[i].ring.c), rings[i].ring.n);
+    let mut best = f64::INFINITY;
+    let s_first = sv(0);
+    let mut s0 = s_first;
+    let mut s_last = s_first;
+    for i in 0..n - 1 {
+        let s1 = sv(i + 1);
+        s_last = s1;
+        if !(s0 < 0.0 || s1 >= 0.0) {
+            let t = s0 / (s0 - s1);
+            let (q0, q1) = (&rings[i], &rings[i + 1]);
+            let (r0, r1) = (&q0.ring, &q1.ring);
+            let d = sub(p, lerp3(r0.c, r1.c, t));
+            let u = dot(d, lerp3(r0.a, r1.a, t));
+            let v = dot(d, lerp3(r0.b, r1.b, t));
+            let e = section(u, v, lerp(r0.ra, r1.ra, t), lerp(q0.ra_neg, q1.ra_neg, t),
+                lerp(r0.rb, r1.rb, t), lerp(q0.rb_neg, q1.rb_neg, t), lerp(q0.exponent, q1.exponent, t));
+            if e < best { best = e; }
+        }
+        s0 = s1;
+    }
+    let cap = |i: usize, axial: f64| {
+        let q = &rings[i];
+        let r = &q.ring;
+        let d = sub(p, r.c);
+        let dr = section(dot(d, r.a), dot(d, r.b), r.ra, q.ra_neg, r.rb, q.rb_neg, q.exponent);
         if dr < 0.0 { dr.max(axial) } else { hypot2(dr, axial) }
     };
     if s_first < 0.0 { best = best.min(cap(0, -s_first)); }

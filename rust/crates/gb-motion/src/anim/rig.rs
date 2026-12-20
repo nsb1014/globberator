@@ -224,6 +224,8 @@ impl AnimRig {
         let spine: Vec<usize> = spine_names.iter().map(|n| bi(n)).collect::<Result<_>>()?;
         let sp = lay.spine.as_ref().ok_or_else(||anyhow!("axial animator requires spine"))?;
         let ground = asset.ground;
+        // A version 2 trunk can leave the midline, so its projection keeps X.
+        let at = |p: V3| if sp.is_curved() { [p[0], p[1] - ground, p[2]] } else { [0.0, p[1] - ground, p[2]] };
         let station_of = |name: &str| -> usize {
             let st = j::arr(recipe.get("rig"), "spine").iter().find(|s| j::s(s, "name") == Some(name)).and_then(|s| j::s(s, "station")).unwrap_or("");
             sp.station(st).unwrap_or(0)
@@ -243,8 +245,15 @@ impl AnimRig {
             let length: f64 = lengths.iter().sum();
             let radii = j::nums(limb.get("radii").unwrap_or(&Value::Null)).iter().map(|r| r * j::fo(&limb, "scale").unwrap_or(1.0)).collect::<Vec<_>>();
             let end = *joints.last().unwrap();
-            let side = if e.suffix.is_empty() { if joints[0][0] > 1e-5 { 1.0 } else if joints[0][0] < -1e-5 { -1.0 } else { 0.0 } } else { e.side };
-            let u = sp.project([0.0, joints[0][1] - ground, joints[0][2]]) / body_len.max(1e-9);
+            let s0 = sp.project(at(joints[0]));
+            // An unpaired limb's side: world X on the version 1 midline, the
+            // transported lateral axis on a version 2 trunk.
+            let lateral_offset = match sp.frame_at_arc(s0) {
+                Some(f) => dot(sub(at(joints[0]), f.center), f.lateral),
+                None => joints[0][0],
+            };
+            let side = if e.suffix.is_empty() { if lateral_offset > 1e-5 { 1.0 } else if lateral_offset < -1e-5 { -1.0 } else { 0.0 } } else { e.side };
+            let u = s0 / body_len.max(1e-9);
             let tip = limb.get("tip").and_then(|t| j::s(t, "part")).unwrap_or("");
             let find = |c: &str| asset.contacts.iter().find(|(k, _)| *k == format!("{key}.{c}")).map(|(_, p)| *p);
             let contacts = match (find("heel"), find("toe")) {
@@ -378,7 +387,7 @@ impl AnimRig {
                 let frame = I3;
                 parts.push(PartInfo {
                     uid: uid.into(), part: "prims".into(), cap: cap.clone(), bone, parent, frame, frame_inv: frame.inv(), mirrored,
-                    jaws: vec![], u: sp.project([0.0, p[1] - ground, p[2]]) / body_len.max(1e-9), span: None, stows: vec![],
+                    jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
                 });
             }
         }
@@ -391,7 +400,7 @@ impl AnimRig {
             parts.push(PartInfo {
                 uid: e.uid.clone(), part: j::s(a, "part").unwrap_or("").into(), cap: j::s(a, "cap").unwrap_or("").into(), bone,
                 parent: asset.bones[bone].parent.unwrap_or(0), frame, frame_inv: frame.inv(), mirrored: a["mirrored"].as_bool() == Some(true),
-                jaws, u: sp.project([0.0, p[1] - ground, p[2]]) / body_len.max(1e-9), span: None, stows: vec![],
+                jaws, u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }
         let native = |id:&str| lay.limbs.iter().any(|(_,e)|e.resolved["generator"]==id);

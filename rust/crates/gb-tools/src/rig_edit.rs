@@ -59,13 +59,22 @@ pub(crate) fn construct(
             l.suffix.is_empty() || mirror,
             "paired limbs share a construction recipe. Pass --mirror or edit one pivot instead"
         );
+        // A limb on a bent version 2 trunk is authored in its mount frame.
+        // Take world vectors back into that frame before the side mirror.
+        let axes = match (recipe.get("spine").is_null(), recipe.limbs().iter().find(|v| v["uid"] == l.uid)) {
+            (false, Some(limb)) => gb_rig::layout::mount_axes(Some(&recipe.spine()?), &limb["mount"])?,
+            _ => None,
+        };
         let item = recipe.0["limbs"]
             .as_array_mut()
             .unwrap()
             .iter_mut()
             .find(|v| v["uid"] == l.uid)
             .unwrap();
-        let local = |v| if l.side < 0. { mirrored(v) } else { v };
+        let local = |v: V3| {
+            let v = match axes { Some(a) => [dot(v, a[0]), dot(v, a[1]), dot(v, a[2])], None => v };
+            if l.side < 0. { mirrored(v) } else { v }
+        };
         let delta = local(delta);
         if i == 0 {
             item["rootOffset"] = json!(add(j::v3k(item, "rootOffset").unwrap_or([0.; 3]), delta));
@@ -105,7 +114,9 @@ pub(crate) fn construct(
     } else {
         let station=recipe.get("rig")["spine"].as_array().into_iter().flatten().find(|v|v["name"]==bone)
             .and_then(|v|v["station"].as_str()).context("construction needs a limb joint or explicit rig.spine station. Use pivot mode for other bones")?.to_owned();
-        ensure!(delta[0] == 0., "spine stations stay on the midline");
+        let lateral = recipe.version() >= gb_core::recipe::STRICT_VERSION;
+        ensure!(delta[0] == 0. || lateral,
+            "version 1 spine stations stay on the midline; migrate the recipe to version 2 to move a station in x");
         ensure!(
             recipe.get("body")["part"] == "spine_body",
             "edit the profile directly for a traced trunk"
@@ -116,6 +127,7 @@ pub(crate) fn construct(
             .iter_mut()
             .find(|v| v["id"] == station)
             .context("missing station")?;
+        if delta[0] != 0. { st["x"] = json!(j::f(st, "x", 0.) + delta[0]); }
         st["y"] = json!(j::f(st, "y", 0.) + delta[1]);
         st["z"] = json!(j::f(st, "z", 0.) + delta[2]);
     }
@@ -162,8 +174,20 @@ pub fn edit(
             next.0["rig"]["pivots"][bone] = json!(add(before, delta));
             if mirror {
                 let other = partner(bone).context("mirror requires an _L or _R suffix")?;
-                next.0["rig"]["pivots"][&other] =
-                    json!(add(rest(&original, &other)?, mirrored(delta)));
+                // A limb on a bent version 2 trunk pairs across its mount's
+                // lateral axis. Everything else pairs across world X.
+                let lateral = match original.layout.limbs.iter().find(|(_, l)| l.bones.iter().any(|b| b == bone)) {
+                    Some((_, l)) if !recipe.get("spine").is_null() => recipe.limbs().iter()
+                        .find(|v| v["uid"] == l.uid)
+                        .map(|limb| gb_rig::layout::mount_axes(Some(&recipe.spine()?), &limb["mount"]))
+                        .transpose()?.flatten().map(|a| a[0]),
+                    _ => None,
+                };
+                let reflected = match lateral {
+                    Some(l) => sub(delta, scale(l, 2. * dot(delta, l))),
+                    None => mirrored(delta),
+                };
+                next.0["rig"]["pivots"][&other] = json!(add(rest(&original, &other)?, reflected));
             }
         }
         _ => anyhow::bail!("--mode must be construct or pivot"),

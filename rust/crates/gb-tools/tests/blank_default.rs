@@ -182,11 +182,12 @@ fn unknown_fields_warn_and_newer_versions_are_rejected() {
     let res = cli(&["apply", blank.to_str().unwrap(), ops.to_str().unwrap(), "--out", next.to_str().unwrap()]).unwrap();
     assert_eq!(res["warnings"][0]["path"], "/spine/1/roll", "{res}");
 
-    r["version"] = json!(2);
-    let v2 = tmp.join("v2.json");
-    write_json(&v2, &r);
-    let out = tmp.join("v2-build");
-    let d = fails_atomically(&v2, &out, &["build", v2.to_str().unwrap(), "--out", out.to_str().unwrap()]);
+    // Phase 2 made version 2 readable; the next unsupported version is 3.
+    r["version"] = json!(3);
+    let v3 = tmp.join("v3.json");
+    write_json(&v3, &r);
+    let out = tmp.join("v3-build");
+    let d = fails_atomically(&v3, &out, &["build", v3.to_str().unwrap(), "--out", out.to_str().unwrap()]);
     assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("recipe.unsupportedVersion"), Some("/version")));
 }
 

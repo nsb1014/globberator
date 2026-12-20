@@ -1,0 +1,117 @@
+# Bend the trunk in three dimensions
+
+A version 2 recipe (`"version": 2`) can move spine stations sideways, roll
+the cross-section and give each side its own extent. Version 1 recipes
+build exactly as before. They report these fields as ignored and never
+apply them.
+
+## Station fields
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `id` | Unique station name | required |
+| `x`, `y`, `z` | Centre in recipe units. +X is the creature's left, +Y up, +Z forward | 0 |
+| `w`, `h` | Half-width and half-height | required unless both sides are given |
+| `left`, `right` | Half-width on each side, toward +lateral and -lateral | `w` |
+| `dorsal`, `ventral` | Half-height above and below the centre | `h` |
+| `exponent` | Section shape: 2 is an ellipse, higher is squarer (1 to 16) | 2 |
+| `roll` | Degrees about the trunk tangent, right-handed: positive turns the left side up | 0 |
+
+A version 2 recipe rejects unknown top-level or station fields, values
+that are not finite numbers, and extents of zero or less. It also rejects
+coincident neighbouring stations and turns sharper than 150 degrees
+between neighbouring chords (`spine.reversal`, with an intermediate point
+to insert). A `spine_body` trunk whose sections fold through themselves on
+a tight bend is reported as `spine.foldover` with the station pair: a
+warning while the inner rings just cross, an error once more than a third
+of the inner half-section folds. Each diagnostic carries a JSON Pointer.
+
+## How the frame is evaluated
+
+Positions, extents and roll are interpolated against the cumulative chord
+distance between stations with the same monotone PCHIP the body loft
+uses. The tangent is the exact derivative of that curve. The lateral axis
+starts horizontal and perpendicular to the first tangent, signed toward
++X. It is then parallel-transported along the curve (rotation-minimising,
+double reflection), and roll turns it about the tangent. Up is
+`tangent x lateral`. A trunk that stays in the YZ plane with no roll keeps
+lateral exactly +X, the version 1 frame.
+
+Transport has no twist of its own. A bend in a horizontal plane keeps up
+vertical. A bend that rises and turns at once carries a small twist, as
+any untwisted strip would, so a dorsal mount can lean. Set `roll` on the
+station to stand it up again.
+
+## Mounts on a bent trunk
+
+`bind`, `theta` and `depth` work as before, measured in the transported
+frame. The side sign of a pair mirrors the local lateral axis, so a right
+instance sits at the mirror of the left across the trunk's own midplane.
+`left`/`right` and `dorsal`/`ventral` pick the extent on the side a mount
+faces.
+
+Spine-mounted limbs and procedural parts (`prims`, `blob`,
+`profile_head`) follow the mount frame. They are built as before, with x
+outward, y up and z forward, and then turned so those axes land on the
+frame's lateral, up and tangent. `rootOffset` and part `offset` are read
+in the same frame. Set `"frame": "world"` in the mount to keep version 1
+world-aligned construction. Library parts already orient from the frame's
+normal and tangent.
+
+`rig edit --delta` stays a world displacement. On a turned limb it is
+written back into the mount frame, and `--mirror` gives the other side
+the delta reflected across the mount's lateral axis. `rig edit` and
+`rig fit` move a station in `x` as well as `y` and `z`.
+
+## Migrate a recipe
+
+```sh
+python3 pf.py rust migrate RECIPE.json --to 2 --out NEW.json
+```
+
+Migration writes a new file and leaves the source untouched. The report
+lists:
+
+- `applied`: each previously ignored field the new file now honours, by
+  JSON Pointer.
+- `pinned`: each limb or procedural part whose mount frame is turned from
+  the world axes. Migration writes `"frame": "world"` there so it keeps
+  its version 1 orientation. Remove the pin to let the attachment follow
+  the trunk.
+- `moved`: each bone whose layout position changes, with its delta.
+  Version 1 placed mounts on straight lines between stations, while
+  version 2 places them on the curve the body loft already uses. On a
+  sloped trunk this can move mounts by a few millimetres.
+
+Migration refuses a recipe that version 2 would reject, such as an
+unknown top-level field or an explicit zero radius, and points at the
+field. Migrating a version 2 recipe returns it unchanged.
+
+## Inspect the frame
+
+`describe RECIPE` and `rig inspect RECIPE --out DIR` report `frames`:
+
+- each station's centre, tangent, lateral, up and section, by ID and arc
+  fraction `u`
+- 21 even samples
+- each spine mount's point and outward normal, per side
+- `axialLength` (the chord length that `u` and bind fractions use),
+  `sampledLength` along the centreline, and the projected `forwardSpan`,
+  `lateralSpan` and `verticalSpan`
+
+Measure a bent trunk's reference proportions against the projected span
+you can see, not the axial length.
+
+`rig inspect` also writes `spine.png`: front, side and top clay views with
+the centreline, station IDs, local axes (orange lateral, teal up, ink
+tangent), the section at each station and the mount normals.
+
+## Not covered yet
+
+- Closed custom section contours. Sections are ellipses or superellipses
+  per quadrant.
+- Library tip parts, `on` and `onLimb` children and motion capability
+  frames are placed in the turned frame by position, but their internal
+  handedness still mirrors across world X. Per-branch local frames are
+  phase 3 item 5 of the [construction roadmap](../../docs/construction-roadmap.md).
+- Unknown fields nested inside limbs and parts are not yet rejected.

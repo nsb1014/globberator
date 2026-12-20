@@ -1,9 +1,10 @@
 //! Trunk generators: one loft whose surface is shared across the spine bones.
-use gb_clay::{BoneWeights, Prim, Ring};
+use gb_clay::{BoneWeights, Prim, Ring, SectionRing};
 use gb_core::{json, linspace, math::*, Pchip, Spine};
 use serde_json::Value;
 
 pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value) -> Prim {
+    if spine.is_curved() { return curved_body(spine, weights, params); }
     let rows: Vec<Vec<f64>> = spine.stations.iter().map(|s| vec![s.y, s.z, s.w, s.h]).collect();
     let f = Pchip::new(&spine.arc, &rows);
     let l = spine.length();
@@ -19,6 +20,48 @@ pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value) -> Prim {
     // Round the open ends (a flat cut shows wherever no head or tail covers them).
     let rings = if json::b(params, "caps") == Some(false) { rings } else { cap_ends(rings) };
     Prim::loft(rings).tag("body").blend(json::f_or(params, "blend", 0.0)).weights(weights)
+}
+
+/// A version 2 trunk: rings follow the transported frame, so the section's
+/// lateral axis turns with the curve and its roll. Symmetric elliptical
+/// sections keep the plain loft; others use the section loft.
+fn curved_body(spine: &Spine, weights: BoneWeights, params: &Value) -> Prim {
+    let curve = spine.curve.as_ref().expect("curved spine");
+    let l = spine.length();
+    let n = json::f_or(params, "samples", 64.0) as usize;
+    let sections: Vec<(Ring, f64, f64, f64)> = linspace(0.0, l, n).into_iter().map(|t| {
+        let (c, tangent, a, b) = curve.frame(t);
+        let s = curve.section(t);
+        (Ring { c, n: tangent, a, ra: s.left, b, rb: s.dorsal }, s.right, s.ventral, s.exponent)
+    }).collect();
+    let symmetric = sections.iter().all(|(r, right, ventral, e)| *e == 2.0 && r.ra == *right && r.rb == *ventral);
+    let caps = json::b(params, "caps") != Some(false);
+    let blend = json::f_or(params, "blend", 0.0);
+    if symmetric {
+        let rings: Vec<Ring> = sections.into_iter().map(|q| q.0).collect();
+        let rings = if caps { cap_ends(rings) } else { rings };
+        return Prim::loft(rings).tag("body").blend(blend).weights(weights);
+    }
+    let mut rings: Vec<SectionRing> = sections.into_iter()
+        .map(|(ring, ra_neg, rb_neg, exponent)| SectionRing { ring, ra_neg, rb_neg, exponent }).collect();
+    if caps {
+        let cap = |q: &SectionRing, dir: f64| -> Vec<SectionRing> {
+            let r = &q.ring;
+            let l = r.ra.min(r.rb).min(q.ra_neg).min(q.rb_neg);
+            (1..=6).map(|i| {
+                let s = 0.97 * i as f64 / 6.0;
+                let f = (1.0 - s * s).sqrt();
+                SectionRing { ring: Ring { c: add(r.c, scale(r.n, dir * l * s)), n: r.n, a: r.a, ra: (r.ra * f).max(1e-4), b: r.b, rb: (r.rb * f).max(1e-4) },
+                    ra_neg: (q.ra_neg * f).max(1e-4), rb_neg: (q.rb_neg * f).max(1e-4), exponent: q.exponent }
+            }).collect()
+        };
+        let (first, last) = (rings[0].clone(), rings[rings.len() - 1].clone());
+        let mut out: Vec<SectionRing> = cap(&first, -1.0).into_iter().rev().collect();
+        out.append(&mut rings);
+        out.extend(cap(&last, 1.0));
+        rings = out;
+    }
+    Prim::section_loft(rings).tag("body").blend(blend).weights(weights)
 }
 
 /// Add elliptical end caps to a loft: rings shrink as sqrt(1 - s^2) over

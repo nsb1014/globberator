@@ -26,6 +26,11 @@ you want, or set `motion` as the example below does. Recipes without
 `motion.include`, including those made from earlier blanks, keep the
 engine's stock clip selection.
 
+Stations in a version 1 recipe stay on the midline. To bend the trunk
+sideways, roll its section or give each side its own extent, set
+`"version": 2` or run `migrate`, as [trunk frames](trunk-frames.md)
+describes.
+
 To replace the trunk with a native core, preview `swapCore` with
 `rig resolve --ops OPS.json --revision SHA`, as
 [topology edits](topology-edits.md) describes. The swap removes the

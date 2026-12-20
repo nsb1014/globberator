@@ -98,7 +98,7 @@ tests inside the phase and does not gate the slice.
 
 | After | Edit to the same swimmer | Must hold on the exported game GLB |
 | --- | --- | --- |
-| Phase 2 | Move station `mid` 0.35 recipe units along +X in a version 2 recipe | The `bend` joint's world bind position moves +0.35 in X. The sail's mount point moves by the same delta in the transported local frame. The top-view decoded mask changes. The `swim` clip still exports |
+| Phase 2 | Move station `mid` 0.35 recipe units along +X in a version 2 recipe | The station-bound `bend` joint's world bind position moves exactly +0.35 in X. The sail's mount point and its descendant joints sit where the translated and rotated transported frame puts them, not at a universal +0.35 world X. The top-view decoded mask changes. The `swim` clip still exports |
 | Phase 3 | Branch a two-tip fin chain from `bend`, then repeat the station move | Both tips follow the station delta. Paired fins stay opposite in the local lateral axis, not world X |
 | Phase 4 | Span a thin membrane between the two fin tips | The membrane roots stay seated at rest, fold and extension on every exported game LOD, with the `swim` clip playing |
 
@@ -109,6 +109,13 @@ Assert both, because the existing `rig resolve` `rest` field is
 root-relative. Assert local-frame deltas through the shared frame
 evaluator. Use 1e-5 recipe units for resolver values and 1e-4 for
 decoded GLB matrices.
+
+The numeric delta applies to a joint bound to the moved station, in bind
+space. An off-axis mount or a descendant tip is asserted at the position
+its own translated and rotated local frame gives, computed independently
+of the engine's evaluator. Assembly grounds the creature on its lowest
+clay point, so a station move can shift every bone by one common vertical
+offset. Measure deltas relative to that shift and report it.
 
 **What survives an edit.** Station IDs, bone export names, part and limb
 UIDs, socket IDs and clip names stay unchanged. Bones unaffected by an

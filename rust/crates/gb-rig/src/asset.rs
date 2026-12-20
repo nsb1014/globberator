@@ -399,6 +399,7 @@ pub fn thin_features(prims: &[gb_clay::Prim], voxel: f64) -> Value {
             Shape::RoundCone { r1, r2, .. } => r1.max(*r2),
             Shape::Ellipsoid { radii, .. } => radii[0].min(radii[1]).min(radii[2]),
             Shape::Loft { rings } => rings.iter().map(|g| g.ra.min(g.rb)).fold(0.0, f64::max),
+            Shape::SectionLoft { rings } => rings.iter().map(|g| (g.ring.ra + g.ra_neg).min(g.ring.rb + g.rb_neg) / 2.0).fold(0.0, f64::max),
             _ => continue,
         };
         let e = worst.entry(p.tag.clone()).or_insert(f64::INFINITY);

@@ -199,10 +199,11 @@ pub fn resolve(ctx: &Ctx, v: &Value, path: &str, id: &str, suffix: &str) -> Resu
             &|| ctx.sockets.iter().map(|s| s.name.clone()).collect())?;
         let s = ctx.sockets.iter().find(|s| s.name == name).unwrap();
         let z = norm(s.normal);
-        // On an authored joint the frame follows the joint's own up, so a
-        // right socket's frame is its left's local mirror (x negated). A core
+        // On an authored joint the frame is the socket's own resolved basis
+        // (the joint's up, or its z when it faces along its up), so a right
+        // socket's frame is its left's local mirror (x negated). A core
         // socket keeps world up.
-        let up = ctx.skeleton.get(&s.owner).map(|j| sub(j.axes[1], scale(z, dot(j.axes[1], z)))).filter(|u| len(*u) > 1e-6);
+        let up = s.up.filter(|u| len(*u) > 1e-6);
         let axes = match up {
             Some(u) => { let y = norm(u); [cross(y, z), y, z] }
             None => {

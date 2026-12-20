@@ -994,7 +994,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         primitives.extend(crate::skeleton::clay(&skeleton, recipe));
         for j in &skeleton.joints { contacts.extend(j.contacts.iter().cloned()); }
         sockets_out.extend(joint_sockets_of(&skeleton, &bones).into_iter()
-            .map(|s| crate::core_body::Socket { name: s.name, owner: s.owner, point: s.point, normal: s.normal }));
+            .map(|s| crate::core_body::Socket { name: s.name, owner: s.owner, point: s.point, normal: s.normal, up: Some(s.up) }));
     }
     for (part, index) in deferred {
         let out = joined_prims(part, index, &bones)?;

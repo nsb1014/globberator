@@ -202,7 +202,25 @@ skeleton.
 
 - **Anchor mirroring:** authored-joint and socket anchors now mirror local
   offsets on the right. The phase 4 evidence was corrected.
-- **Clearance:** clearance checks measure only the target's own triangles.
+- **Socket basis:** a joint socket now carries its resolved basis (`up`) on
+  the shared socket list, and anchors and mounts both read it. A socket whose
+  `facing` is its joint's up takes the joint's z across the normal.
+  Previously anchors fell back to world up while mounts used the joint's z.
+  The test is a tilted, mirrored fin tip with `facing: [0, 1, 0]` and an
+  offset on every axis. Anchor and socket bases agree exactly, and the pair
+  mirrors within 1.7e-16.
+- **Clearance and overlap:** the target's surface is its own triangles,
+  plus, from a triangle it shares with a third region, the edge between two
+  target corners or a lone target corner. The phase 4 LOD2 sliver, with one
+  target corner, stays excluded.
+  - A unit control models the reduced-LOD case. An appendage point 0.05
+    from a target edge's midpoint, and over 0.4 from both ends, measures
+    0.05: it fails `clear` and is seated for `overlap`, which shares this
+    distance. A point beside a one-corner sliver measures to the corner,
+    not the sliver.
+  - Scanning the swimmer's exported LODs found no case where such an edge
+    is nearer an appendage than its ends by more than 0.008 (plate on
+    LOD2, 0.17 away), so the control is synthetic.
 - **Loose pieces:** weld connections report pieces cut off their own region
   (`attachment.detachedPiece`), welding by position across UV seams.
 - **Geometry gate:** it measures loose pieces against the main piece's

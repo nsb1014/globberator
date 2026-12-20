@@ -625,18 +625,16 @@ pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     let d = sub(p, f.center);
     // Version 1: the side is world X on the midline. Version 2: the side of
     // the transported lateral axis, with that side's extents.
-    let (side, lat, up) = if spine.is_curved() {
-        let (along, above) = (dot(d, f.lateral), dot(d, f.up));
-        let side = if along < 0.0 { -1.0 } else { 1.0 };
-        let (w, _) = f.radii(0.0, side);
-        let (_, h) = f.radii(if above >= 0.0 { 90.0 } else { -90.0 }, side);
-        (side, along * side / w, above / h)
-    } else {
-        let side = if p[0] < 0.0 { -1.0 } else { 1.0 };
-        (side, (d[0] * f.lateral[0]) * side / f.w, dot(d, f.up) / f.h)
+    // The same section model mounts use, inverted, so the answer remounts
+    // at the queried point on a superellipse or asymmetric section too.
+    let (side, theta, depth) = match &f.section {
+        Some(sec) => gb_core::curve::section_inverse(sec, dot(d, f.lateral), dot(d, f.up)),
+        None => {
+            let side = if p[0] < 0.0 { -1.0 } else { 1.0 };
+            let (lat, up) = ((d[0] * f.lateral[0]) * side / f.w, dot(d, f.up) / f.h);
+            (side, up.atan2(lat) * 180.0 / std::f64::consts::PI, hypot2(lat, up))
+        }
     };
-    let theta = up.atan2(lat) * 180.0 / std::f64::consts::PI;
-    let depth = hypot2(lat, up);
     let (mut bd, mut tag, mut bone) = (f64::INFINITY, Value::Null, Value::Null);
     for q in &lay.primitives {
         let v = q.sdf(p);

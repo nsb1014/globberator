@@ -39,9 +39,7 @@ pub fn boundary(f: &gb_core::Frame, theta: f64, side: f64) -> V3 {
 
 /// Outward surface normal of the section at `theta` on `side`.
 pub fn normal(f: &gb_core::Frame, theta: f64, side: f64) -> V3 {
-    let (w, h) = f.radii(theta, side);
-    let (sn, cs) = theta.to_radians().sin_cos();
-    norm(add(scale(f.lateral, cs * side / w.max(1e-9)), scale(f.up, sn / h.max(1e-9))))
+    f.normal(theta.to_radians(), side)
 }
 
 pub fn frames(recipe: &Recipe, spine: &Spine) -> Result<Value> {

@@ -246,6 +246,38 @@ pub fn section_point(sec: &Section, theta_deg: f64, depth: f64, side: f64) -> (f
     (lat * wide * depth, s * tall * depth)
 }
 
+/// The outward normal, as (lateral, up) components, of the section at the
+/// point [`section_point`] gives for an angle with sine `s` and cosine `c`:
+/// the gradient of `|x/a|^n + |y/b|^n`. Exponent 2 gives the ellipse normal.
+pub fn section_normal(sec: &Section, s: f64, c: f64, side: f64) -> (f64, f64) {
+    let p = 2.0 - 2.0 / sec.exponent;
+    let pw = |v: f64| if v == 0.0 { 0.0 } else if p == 1.0 { v } else { v.signum() * v.abs().powf(p) };
+    let lat = c * side;
+    let wide = if lat >= 0.0 { sec.left } else { sec.right };
+    let tall = if s >= 0.0 { sec.dorsal } else { sec.ventral };
+    (pw(lat) / wide, pw(s) / tall)
+}
+
+/// The inverse of [`section_point`]: the side, `theta` (degrees, -90 to 90)
+/// and `depth` of a point at `lat` along the lateral axis and `up` along the
+/// up axis, measured with the same extents and exponent. Remounting the
+/// result with `section_point` returns the point.
+pub fn section_inverse(sec: &Section, lat: f64, up: f64) -> (f64, f64, f64) {
+    let side = if lat < 0.0 { -1.0 } else { 1.0 };
+    let wide = if lat >= 0.0 { sec.left } else { sec.right };
+    let tall = if up >= 0.0 { sec.dorsal } else { sec.ventral };
+    let (x, y) = (lat.abs() / wide, up / tall);
+    let n = sec.exponent;
+    let depth = if n == 2.0 { x.hypot(y) } else { (x.powf(n) + y.abs().powf(n)).powf(1.0 / n) };
+    if depth <= 0.0 { return (side, 0.0, 0.0); }
+    // Undo the superellipse warp: c' = sgn(c)|c|^(2/n), so |c| = |c'|^(n/2).
+    let (c, s) = if n == 2.0 { (x / depth, y / depth) } else {
+        let h = n / 2.0;
+        ((x / depth).powf(h), (y / depth).signum() * (y / depth).abs().powf(h))
+    };
+    (side, s.atan2(c).to_degrees(), depth)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,6 +391,52 @@ mod tests {
         assert!(close(m(-90.0, 1.0), [0.05, 0.5, 0.0], 1e-12), "ventral extent");
     }
 
+    #[test]
+    fn section_inverse_round_trips_superellipse_mounts() {
+        // The reviewer's control: equal radii, exponent 4, 45 degrees at depth 1.
+        let sq = Section { left: 1.0, right: 1.0, dorsal: 1.0, ventral: 1.0, exponent: 4.0, roll: 0.0 };
+        let (a, b) = section_point(&sq, 45.0, 1.0, 1.0);
+        assert!((a - 0.840896).abs() < 1e-6 && (b - 0.840896).abs() < 1e-6, "{a} {b}");
+        let (side, theta, depth) = section_inverse(&sq, a, b);
+        assert!(side == 1.0 && (theta - 45.0).abs() < 1e-9 && (depth - 1.0).abs() < 1e-12, "{theta} {depth}");
+        for sec in [sq, Section { left: 0.16, right: 0.21, dorsal: 0.2, ventral: 0.13, exponent: 3.3, roll: 0.0 },
+                    Section { left: 0.16, right: 0.21, dorsal: 0.2, ventral: 0.13, exponent: 2.0, roll: 0.0 }] {
+            for side in [1.0, -1.0] {
+                for theta in [-90.0, -63.0, -20.0, 0.0, 30.0, 71.0, 90.0] {
+                    for depth in [0.4, 1.0, 1.3] {
+                        let (a, b) = section_point(&sec, theta, depth, side);
+                        let (s2, t2, d2) = section_inverse(&sec, a, b);
+                        let (a2, b2) = section_point(&sec, t2, d2, s2);
+                        assert!((a - a2).abs() < 1e-12 && (b - b2).abs() < 1e-12, "{sec:?} {side} {theta} {depth}");
+                        assert!((d2 - depth).abs() < 1e-12 && (t2 - theta).abs() < 1e-9, "{sec:?} {theta} {depth}: {t2} {d2}");
+                        if theta.abs() < 90.0 { assert_eq!(s2, side); }
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn section_normal_is_the_superellipse_gradient() {
+        let sec = Section { left: 0.16, right: 0.21, dorsal: 0.2, ventral: 0.13, exponent: 4.0, roll: 0.0 };
+        for side in [1.0, -1.0] {
+            for theta in [-70.0f64, -30.0, 10.0, 45.0, 80.0] {
+                // The normal is perpendicular to the boundary's tangent.
+                let at = |t: f64| section_point(&sec, t, 1.0, side);
+                let (a, b) = (at(theta - 1e-4), at(theta + 1e-4));
+                let (s, c) = theta.to_radians().sin_cos();
+                let (nl, nu) = section_normal(&sec, s, c, side);
+                let (tl, tu) = (b.0 - a.0, b.1 - a.1);
+                let cos = (nl * tl + nu * tu) / (nl.hypot(nu) * tl.hypot(tu));
+                assert!(cos.abs() < 1e-6, "{side} {theta}: {cos}");
+                // And outward.
+                let (pl, pu) = at(theta);
+                assert!(nl * pl + nu * pu > 0.0);
+            }
+        }
+        let ell = Section { exponent: 2.0, ..sec };
+        let (s, c) = 30f64.to_radians().sin_cos();
+        assert_eq!(section_normal(&ell, s, c, 1.0), (c / 0.16, s / 0.2));
+    }
     #[test]
     fn superellipse_points_lie_on_the_section() {
         let sec = Section { left: 0.3, right: 0.1, dorsal: 0.2, ventral: 0.05, exponent: 4.0, roll: 0.0 };

@@ -322,6 +322,15 @@ through the inflection. A folded profile fails with a station ID. Legacy
 version 1 fixtures, including one that carries an ignored `x`, retain their
 measured spans and bind transforms. Migrating twice produces the same file.
 
+**Deferred from phase 2:**
+
+| Item | Moves to | Acceptance evidence |
+| --- | --- | --- |
+| Closed custom section contours (item 3): winding, seam origin, resampling between dissimilar contours and self-crossing rings | Phase 4 item 2, with sampled width/depth profiles | A version 2 station with a closed contour lofts through a neighbour with a different point count without twisting its seam. A self-crossing contour fails at its station pointer and writes nothing. Ellipse and superellipse stations keep their phase 2 output |
+| Strict validation of fields nested in limbs, parts, mounts and params | Phase 3 item 1, with the joint-tree schema | An unknown key inside a limb, mount or part in a version 2 recipe fails with `recipe.unknownField` at its full pointer and writes nothing. Version 1 keeps warning only. Every template, showcase and `describe --examples` recipe migrates and validates |
+| Library tips, `on`/`onLimb` children, tip hinge invariants and motion capability frames that mirror world X | Phase 3 item 5, per-branch local frames | A library tip, a child on a paired part and its capability frame on a bent version 2 trunk sit at the local mirror, and both sides pass `rig.reflection` |
+| Motion strokes, outward and clearance directions that use world X per side | Phase 7 | A paired fin or leg on a bent trunk strokes and clears symmetrically about the local midplane in a reimported clip |
+
 <a id="phase-3"></a>
 ## Phase 3 · Skeleton authoring, branching limbs and constraints
 

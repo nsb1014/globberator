@@ -49,6 +49,9 @@ frame. The side sign of a pair mirrors the local lateral axis, so a right
 instance sits at the mirror of the left across the trunk's own midplane.
 `left`/`right` and `dorsal`/`ventral` pick the extent on the side a mount
 faces.
+`surface RECIPE X Y Z` inverts the same section model, exponent
+included, so the `bind`, `theta` and `depth` it returns remount at the
+queried point.
 
 Spine-mounted limbs and procedural parts (`prims`, `blob`,
 `profile_head`) follow the mount frame. They are built as before, with x
@@ -107,6 +110,9 @@ the centreline, station IDs, local axes (orange lateral, teal up, ink
 tangent), the section at each station and the mount normals.
 
 ## Not covered yet
+
+Each item has a destination in the roadmap's
+[phase 2 deferrals](../../docs/construction-roadmap.md#phase-2).
 
 - Closed custom section contours. Sections are ellipses or superellipses
   per quadrant.

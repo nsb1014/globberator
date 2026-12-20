@@ -6,7 +6,7 @@ Every check runs from a repository checkout with Cargo. No CI or packaging
 is involved. The format is described in [trunk frames](../../rust/docs/trunk-frames.md).
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-core curve
+cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-core
 cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools --test spine_v2 --test legacy_controls --test blank_default
 cargo build --manifest-path rust/Cargo.toml --locked --release -p gb-cli
 rust/tools/phase2_evidence.sh rust/target/release/globberator work/phase2-evidence
@@ -36,9 +36,10 @@ at `theta` 90, and an authored `swim`. The probe moves `mid` by
 | Top view | Decoded top-view mask | 4851 trunk pixels change. The midline sag measure goes from −0.5 px (control) to 36.8 px (offset) |
 | Clips | Reimported GLB | `["swim"]` for both builds. Khronos validator: 0 errors, 0 warnings |
 
-![Decoded top views of the version 2 control and the swimmer with mid.x = 0.35](phase-2/top-view.png)
-
-![rig inspect spine.png for the offset swimmer: centreline, station IDs, local axes, sections and mount normal](phase-2/spine.png)
+The script leaves its renders and exports in `WORK_DIR`, not in the
+repository: the decoded top views in `top_v2_control/top.png` and
+`top_v2_offset/top.png`, the GLBs in `glb_v2_control/` and
+`glb_v2_offset/`, and the spine sheet in `inspect/spine.png`.
 
 ## Phase 2 exit tests
 
@@ -49,6 +50,10 @@ at `theta` 90, and an authored `swim`. The probe moves `mid` by
 | Folded profile | Section wider than the bend radius | `spine.foldover` error naming station `c`. No output |
 | Reversal | Chord turning back over 150° | `spine.reversal` at `/spine/1`, station `b`, with a suggested intermediate point. No output |
 | Strict fields | Unknown top-level or station field, non-finite value, zero radius, exponent outside 1–16, duplicate ID | Each rejected with a JSON Pointer. No output |
+| Base radius under extents | `w: 0` with valid `left`/`right`, and `h: -0.1` with valid `dorsal`/`ventral` | `recipe.invalidField` at `/spine/1/w` and `/spine/1/h`. No output. Version 1 is unchanged: it doesn't read extents, and the explicit zero-radius fixture still loads |
+| Surface inverse | Straight equal-radius exponent-4 section, the 45° depth-1 mount at normalised (0.840896, 0.840896) | `surface` returns `theta` 45, `depth` 1. Exponent-2 control: `theta` 45, `depth` 1. The old ellipse inverse returned 47.5° and 1.1846 on the bent probe below |
+| Surface round trip | Limb pair on the bent `mid`, rolled 12°, `left` 0.16, `right` 0.22, `dorsal` 0.2, `ventral` 0.12, exponent 4. Exponent-2 control | For each side, `surface` at the mount point returns that side, `theta` 50 and `depth` 1. Rebuilding the pair from the answer puts the mount on the queried point and the resolved root joints on the original's, within 1e-5 |
+| Mount normals | Superellipse sections | Library part seating and the reported `frames` normals use the superellipse gradient, perpendicular to the boundary within 1e-6. Ellipse and version 1 normals are unchanged |
 | Paired library part | `ear_pinna` pair on the bent `mid` | Mount points and normals are exact mirrors across the local lateral axis. The seated right ear holds that mirror within 1.3e-4 and is 0.666 from the world-X mirror. Both sides hang from `bend`. `surface` inverts the right point to `theta` 40, `depth` 1 |
 | Paired limb edit | `rig edit --mirror` on a chain limb on the bent `mid` | Construct and pivot modes move `fin_1_L` by the world delta and `fin_1_R` by its reflection across the mount's lateral axis, within 1e-5 |
 | Legacy fixtures | Version 1 fixtures, including the one carrying an ignored `x` | `legacy_controls` and `blank_default` pass unchanged: bind transforms, spans and clips as pinned in phase 1 |
@@ -122,16 +127,23 @@ at the Phase 2 commit, with each hit classified.
 | `gb-tools/src/rig_inspect.rs:338` | The joint sheet picks a bone's side view by `rest[0] < 0` | Phase 3. Pairing by `_L`/`_R` name (`rig_inspect.rs:186`, `rig_optimize.rs:116`) is correct as is |
 | `gb-rig/src/paint.rs:87–88` | Paint regions `in`/`out` take the side from world X | Phase 5 |
 
+## Deferred, not phase 2 scope
+
+These are recorded with a destination and acceptance evidence in the
+roadmap's [phase 2 deferrals](../construction-roadmap.md#phase-2):
+
+- Closed custom section contours (item 3) move to phase 4 item 2. Sections
+  are ellipses or per-quadrant superellipses. Rings of that form cannot
+  self-cross, so the only crossing check is foldover between stations.
+- Strict validation of fields nested in limbs, parts, mounts and params
+  moves to phase 3 item 1.
+- Library tips, `on`/`onLimb` children, tip hinge invariants and motion
+  capability frames that mirror world X move to phase 3 item 5.
+- Motion strokes, outward and clearance directions that use world X per
+  side move to phase 7.
+
 ## Remaining gaps
 
-- Closed custom contours (roadmap item 3) are not implemented. Sections are
-  ellipses or per-quadrant superellipses. Rings of that form cannot
-  self-cross, so the self-crossing check reduces to the foldover check.
-  Seam, winding and resampling between dissimilar contours come with the
-  contours.
-- Unknown fields nested inside limbs and parts are not rejected yet.
-- Library tips, `on`/`onLimb` children and motion capability frames keep
-  world-X handedness (inventory above).
 - Parallel transport has no twist of its own. A bend that rises and turns
   at once carries a small twist, which `roll` corrects.
 - Migration can move mounts on sloped showcases by up to 13.6 mm (beagle),

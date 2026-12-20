@@ -239,7 +239,17 @@ pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
         }
         Ok(v)
     };
-    let (w, h) = (num("w")?, num("h")?);
+    // A supplied base radius is checked at its own pointer, even when both
+    // side extents override it.
+    let base = |key: &str| -> Result<Option<f64>> {
+        match num(key)? {
+            Some(v) if v <= 0.0 => Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{key}"),
+                format!("station {id} {key} is {v}, expected a finite number greater than 0"),
+                format!("Set /spine/{i}/{key} to a finite number greater than 0, for example 0.15")).into()),
+            v => Ok(v),
+        }
+    };
+    let (w, h) = (base("w")?, base("h")?);
     let (left, right) = (extent("left", w, "w")?, extent("right", w, "w")?);
     let (dorsal, ventral) = (extent("dorsal", h, "h")?, extent("ventral", h, "h")?);
     let exponent = num("exponent")?.unwrap_or(2.0);
@@ -271,6 +281,15 @@ pub struct Frame {
     pub section: Option<Section>,
 }
 impl Frame {
+    /// Outward unit normal of the section at `theta` radians on `side`.
+    pub fn normal(&self, theta: f64, side: f64) -> V3 {
+        let (s, c) = (theta.sin(), theta.cos());
+        let (a, b) = match &self.section {
+            Some(sec) => crate::curve::section_normal(sec, s, c, side),
+            None => (side * c / self.w.max(1e-9), s / self.h.max(1e-9)),
+        };
+        norm(add(scale(self.lateral, a), scale(self.up, b)))
+    }
     /// Half-width and half-height on the side a mount at `theta` degrees faces.
     pub fn radii(&self, theta_deg: f64, side: f64) -> (f64, f64) {
         match &self.section {

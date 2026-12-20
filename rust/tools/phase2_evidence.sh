@@ -206,3 +206,29 @@ done
 fails shape_fold/creature.glb build fold.json --out shape_fold
 fails shape_reversal/creature.glb build reversal.json --out shape_reversal
 echo "rig inspect spine sheet: $("$G" rig inspect v2_offset.json --out inspect --top 1 | field 'd["spineSheet"].split("/")[-1]')"
+
+echo "## Base radius under side extents (version 2)"
+python3 -I - <<'PY'
+import json
+for n, k, v, sides in (("zero_w", "w", 0, {"left": 0.16, "right": 0.2}), ("negative_h", "h", -0.1, {"dorsal": 0.2, "ventral": 0.15})):
+    r = json.load(open("v2_control.json")); r["spine"][1].update({k: v, **sides})
+    json.dump(r, open(n + ".json", "w"), indent=1)
+PY
+fails radius_w/swimmer.glb build zero_w.json --out radius_w
+fails radius_h/swimmer.glb build negative_h.json --out radius_h
+
+echo "## surface inverts the section model mounts use"
+python3 -I - <<'PY'
+import json
+st = lambda i, z, e: {"id": i, "y": 0.5, "z": z, "w": 0.2, "h": 0.2, "exponent": e}
+for e in (4, 2):
+    json.dump({"format": "globberator3js.recipe", "version": 2, "name": "sq%d" % e, "spine": [st("a", -0.5, e), st("b", 0, e), st("c", 0.5, e)],
+               "rig": {"spine": [{"name": "pelvis", "station": "a"}, {"name": "chest", "station": "c"}]},
+               "body": {"part": "spine_body", "params": {}}, "limbs": [], "parts": [], "motion": {"include": []}}, open("sq%d.json" % e, "w"))
+PY
+for e in 4 2; do
+  # The mount at theta 45, depth 1 on station b, then query its point.
+  P=$(python3 -I -c 'import math,sys; e=float(sys.argv[1]); c=math.cos(math.pi/4)**(2/e); print(0.2*c, 0.5+0.2*c, 0)' $e)
+  "$G" surface sq$e.json $P | field '{"exponent": '"$e"', "point": d["point"], "theta": d["mount"]["theta"], "depth": d["mount"]["depth"], "side": d["side"]}'
+done
+echo "end-to-end remount on a bent, rolled, asymmetric superellipse with an ellipse control: cargo test --test spine_v2 surface_answers_remount_on_superellipse_and_ellipse_sections"

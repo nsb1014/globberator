@@ -637,8 +637,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     let at = if local_pair { -1.0 } else { 1.0 };
                     let mp = spine.mount_point(&mount, at)?;
                     let f = &mp.frame;
-                    let (fw, fh) = f.radii(theta.to_degrees(), at);
-                    let n = norm(add(scale(f.lateral, at * theta.cos() / fw.max(1e-9)), scale(f.up, theta.sin() / fh.max(1e-9))));
+                    let n = f.normal(theta, at);
                     let b = match json::s(part, "bone") { Some(b) => b.to_string(), None => mount_bone(&trunk, spine, &mount, mp.point)? };
                     let mut o = canonical(mp.point);
                     if let Some(off) = json::v3k(part, "offset") { o = add(o, off); }

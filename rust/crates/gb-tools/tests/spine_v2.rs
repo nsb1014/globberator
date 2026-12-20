@@ -299,6 +299,13 @@ fn version_2_rejects_unknown_fields_bad_values_and_folds_with_a_pointer() {
         ("unknown station field", Box::new(|r: &mut Value| { r["spine"][1]["girth"] = json!(1); }), "recipe.unknownField", "/spine/1/girth"),
         ("non-number", Box::new(|r: &mut Value| { r["spine"][1]["x"] = json!("left"); }), "recipe.invalidField", "/spine/1/x"),
         ("zero radius", Box::new(|r: &mut Value| { r["spine"][1]["left"] = json!(0); }), "recipe.invalidField", "/spine/1/left"),
+        // A base radius is checked even when both side extents override it.
+        ("zero w under extents", Box::new(|r: &mut Value| {
+            r["spine"][1]["w"] = json!(0); r["spine"][1]["left"] = json!(0.16); r["spine"][1]["right"] = json!(0.2);
+        }), "recipe.invalidField", "/spine/1/w"),
+        ("negative h under extents", Box::new(|r: &mut Value| {
+            r["spine"][1]["h"] = json!(-0.1); r["spine"][1]["dorsal"] = json!(0.2); r["spine"][1]["ventral"] = json!(0.15);
+        }), "recipe.invalidField", "/spine/1/h"),
         ("coincident", Box::new(|r: &mut Value| { r["spine"][1]["y"] = json!(0.5); r["spine"][1]["z"] = json!(-0.5); }), "spine.coincident", "/spine/1"),
         ("reversal", Box::new(|r: &mut Value| { r["spine"][2]["z"] = json!(-0.4); r["spine"][2]["y"] = json!(0.6); }), "spine.reversal", "/spine/1"),
         ("fold", Box::new(|r: &mut Value| {
@@ -415,6 +422,53 @@ fn rig_edit_moves_a_turned_limb_pair_by_the_world_delta() {
         if mode == "construct" {
             assert_close("construct fin_end_L", moved("fin_end_L"), d, RESOLVER);
             assert_close("construct fin_end_R", moved("fin_end_R"), reflected, RESOLVER);
+        }
+    }
+}
+
+/// `surface` inverts the same section model mounts use. Each side of a limb
+/// pair mounted on a bent trunk's off-axis, asymmetric superellipse section
+/// is queried, and the probe is rebuilt from the answer and resolved: its
+/// mount on the queried side lands on the queried point and its resolved root
+/// joints match the original's. An ellipse section is the control.
+#[test]
+fn surface_answers_remount_on_superellipse_and_ellipse_sections() {
+    let tmp = scratch("v2-surface");
+    let limb = |uid: &str, mount: Value| json!({"uid": uid, "generator": "chain", "role": "fin", "mount": mount,
+        "segments": [[0.05, 0, 0], [0.04, 0, 0]], "radii": [0.02, 0.015, 0.01]});
+    let v3 = |v: &Value| -> V3 { [0, 1, 2].map(|i| v[i].as_f64().unwrap()) };
+    for (name, exponent) in [("superellipse", 4.0), ("ellipse", 2.0)] {
+        let mut r = swimmer(2, Some(DX));
+        for (k, v) in [("left", 0.16), ("right", 0.22), ("dorsal", 0.2), ("ventral", 0.12), ("roll", 12.0), ("exponent", exponent)] {
+            r["spine"][1][k] = json!(v);
+        }
+        r["limbs"] = json!([limb("probe", json!({"bind": ["r0", "mid", 0.85], "theta": 50, "depth": 1}))]);
+        let base = save(&tmp, &format!("{name}.json"), &r);
+        let mounts = |path: &Path, uid: &str| -> Vec<V3> {
+            cli(&["describe", path.to_str().unwrap()]).unwrap()["frames"]["mounts"].as_array().unwrap().iter()
+                .filter(|m| m["uid"] == uid).map(|m| v3(&m["point"])).collect()
+        };
+        // Resolved root joints, relative to `bend` so grounding cancels.
+        let roots = |path: &Path, uid: &str| -> [V3; 2] {
+            let rest = resolver_rest(path);
+            ["_L", "_R"].map(|s| sub(rest[&format!("{uid}_0{s}")], rest["bend"]))
+        };
+        let queried = mounts(&base, "probe");
+        assert_eq!(queried.len(), 2, "{name}: expected a mirrored pair");
+        let seated = roots(&base, "probe");
+        for (k, side) in ["left", "right"].iter().enumerate() {
+            let p = queried[k];
+            let q = cli(&["surface", base.to_str().unwrap(), &p[0].to_string(), &p[1].to_string(), &p[2].to_string()]).unwrap();
+            assert!(q["side"].as_str().unwrap().starts_with(side), "{name} {side}: {q}");
+            assert!((q["mount"]["depth"].as_f64().unwrap() - 1.0).abs() < 1e-5, "{name} {side}: {q}");
+            assert!((q["mount"]["theta"].as_f64().unwrap() - 50.0).abs() < 1e-3, "{name} {side}: {q}");
+            // Mount the pair from the answer and resolve it.
+            let mut next = r.clone();
+            next["limbs"] = json!([limb("probe", q["mount"].clone())]);
+            let path = save(&tmp, &format!("{name}_{side}.json"), &next);
+            assert_close(&format!("{name} {side} remount"), mounts(&path, "probe")[k], p, RESOLVER);
+            let again = roots(&path, "probe");
+            for j in 0..2 { assert_close(&format!("{name} {side} answer, resolved root {j}"), again[j], seated[j], RESOLVER); }
         }
     }
 }

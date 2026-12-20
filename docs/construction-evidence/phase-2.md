@@ -27,7 +27,7 @@ at `theta` 90, and an authored `swim`. The probe moves `mid` by
 | Check | Case | Result |
 | --- | --- | --- |
 | Version 1 control | The swimmer as version 1 with `x`, `roll`, `left`, `ventral` and `exponent` on `mid` | `recipe.ignoredField` warnings at `/spine/1/x`, `/spine/1/roll`, `/spine/1/left`, `/spine/1/ventral` and `/spine/1/exponent`. Decoded top view equal to the control's, GLB byte-identical (`sha256 978d51c0170d01a5`) |
-| Explicit migration | `migrate --to 2` on that recipe | Writes a new file. `applied` lists `/spine/1/x` and the other four fields. `pinned` lists the sail (mount frame turned 8.7°), which gets `"frame": "world"`. `moved` lists `bend` by `[0.35, 0, 0]` and the sail joints by `[0.345916, -0.000311, 0]` |
+| Explicit migration | `migrate --to 2` on the swimmer with `mid.x = 0.35` | Writes a new file. `applied` lists `/spine/1/x` (station `mid`, 0.35). `pinned` lists the sail (mount frame turned 8.7°), which gets `"frame": "world"`. `moved` lists `bend` by `[0.35, 0, 0]` and the sail joints by `[0.345916, -0.000311, 0]` |
 | Idempotent | Migrating the result again | `unchanged: true`, byte-identical file |
 | Planar trunk | Migrating the stock swimmer without `x` | Empty `applied`, `pinned` and `moved`. Resolver rest equal to version 1 |
 | Station-bound joint | Version 2 control against `mid.x = 0.35` | `bend` world bind position moves `[0.35, 0.000167, 0]` in the resolver and the decoded GLB. Removing the grounding shift (−0.350923 control, −0.350755 offset) leaves `[0.35, 0, 0]` within 1e-5. GLB and resolver agree within 2.6e-8 |
@@ -35,6 +35,10 @@ at `theta` 90, and an authored `swim`. The probe moves `mid` by
 | Attached points | Sail mount and descendant joints | Mount `[0.345916, 0.656689, 0]`, equal to the point the translated and rotated frame gives for `theta` 90, `depth` 0.15. `sail_1` and `sail_end` sit at the chain turned into that frame, within 3.2e-8. `sail` itself is re-pivoted into its clay by assembly, as in version 1, and is held to one voxel (0.016) |
 | Top view | Decoded top-view mask | 4851 trunk pixels change. The midline sag measure goes from −0.5 px (control) to 36.8 px (offset) |
 | Clips | Reimported GLB | `["swim"]` for both builds. Khronos validator: 0 errors, 0 warnings |
+
+![Decoded top views of the version 2 control and the swimmer with mid.x = 0.35](phase-2/top-view.png)
+
+![rig inspect spine.png for the offset swimmer: centreline, station IDs, local axes, sections and mount normal](phase-2/spine.png)
 
 ## Phase 2 exit tests
 
@@ -50,7 +54,7 @@ at `theta` 90, and an authored `swim`. The probe moves `mid` by
 | Legacy fixtures | Version 1 fixtures, including the one carrying an ignored `x` | `legacy_controls` and `blank_default` pass unchanged: bind transforms, spans and clips as pinned in phase 1 |
 | Showcases | Migrating the quadruped template and the beagle, moth and ray | All migrate. Largest mount move: quadruped 8.3 mm, beagle 13.6 mm, moth 5.9 mm, ray 0. The quadruped pins `fore` (15.1°), `hind` (2.7°), `tail` (4.9°) and `head` (57.0°) |
 | Inspection | `rig inspect` on the bent swimmer | `spine.png` shows centreline, station IDs, local axes, section rings and mount normals. The report carries `frames` by station ID and arc fraction |
-| Regression | `cargo test --workspace --locked --release` | RESULT_PLACEHOLDER |
+| Regression | `cargo test --workspace --locked --release` at `38a651d` | 191 passed, 0 failed, 1 ignored (phase 1: 175). The evidence script exits 0 on the same commit |
 
 ## Behaviour changes
 

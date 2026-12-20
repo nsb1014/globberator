@@ -15,7 +15,7 @@ use serde_json::Value;
 pub const LATE: [&str; 1] = ["membrane"];
 
 /// Params a membrane takes.
-pub const MEMBRANE_KEYS: [&str; 7] = ["rails", "thickness", "edge", "columns", "rows", "billow", "tone"];
+pub const MEMBRANE_KEYS: [&str; 8] = ["rails", "thickness", "edge", "columns", "rows", "billow", "tone", "support"];
 
 /// A membrane as built: its rails' anchors, its grid and where its mesh sits
 /// in the layout's direct meshes.
@@ -85,6 +85,21 @@ pub fn order(parts: &[Value]) -> Result<Vec<usize>> {
     Ok(out)
 }
 
+/// The nearest bone every named bone descends from (or is).
+fn common_ancestor<'a>(bones: &[gb_parts::BoneSpec], names: impl Iterator<Item = &'a str>) -> Option<String> {
+    let chain = |n: &str| {
+        let mut out = vec![n.to_string()];
+        while let Some(p) = bones.iter().find(|b| b.name == *out.last().unwrap()).and_then(|b| b.parent.clone()) { out.push(p); }
+        out
+    };
+    let mut common: Option<Vec<String>> = None;
+    for n in names {
+        let c = chain(n);
+        common = Some(match common { None => c, Some(prev) => prev.into_iter().filter(|b| c.contains(b)).collect() });
+    }
+    common.and_then(|c| c.into_iter().next())
+}
+
 /// The sides a late feature is built on.
 pub fn sides(part: &Value) -> Vec<&'static str> {
     if part.get("mirror") == Some(&Value::Bool(true)) { vec!["_L", "_R"] } else { vec![""] }
@@ -101,9 +116,13 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
                 &format!("Remove it, or check the spelling against: {}", MEMBRANE_KEYS.join(", "))));
         }
     }
-    let rails_v = params["rails"].as_array().filter(|r| r.len() == 2 && r.iter().all(|x| x.as_array().is_some_and(|a| a.len() >= 2)))
+    let rails_v = params["rails"].as_array().filter(|r| r.len() == 2)
         .ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/rails"), "rails is two arrays of two or more anchors".into(),
             "Write rails: [[ANCHOR, ANCHOR, ...], [ANCHOR, ANCHOR, ...]], each rail root first"))?;
+    if let Some(r) = rails_v.iter().position(|x| !x.as_array().is_some_and(|a| a.len() >= 2)) {
+        return Err(err("recipe.invalidField", uid, format!("{path}/rails/{r}"), "a rail is an array of two or more anchors, root first".into(),
+            "Add an anchor so the rail runs from its root to its tip"));
+    }
     let thickness = number(params, "thickness", 0.004, 1e-5, 1.0, &path, uid)?;
     let edge = number(params, "edge", thickness, thickness, 1.0, &path, uid)?;
     let columns = number(params, "columns", 12.0, 1.0, 96.0, &path, uid)?.round() as usize;
@@ -123,7 +142,9 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
     }
     let to_rail = |r: &[Anchor]| r.iter().map(|a| RailPoint { point: a.point, weights: a.weights.clone() }).collect::<Vec<_>>();
     let (ra, rb) = (to_rail(&rails[0]), to_rail(&rails[1]));
-    let spec = Spec { thickness, edge, columns, rows, billow, tone };
+    let support = number(params, "support", 0.75, 0.0, 1.0, &path, uid)?;
+    let shared = common_ancestor(ctx.bones, rails.iter().flatten().map(|a| a.bone.as_str()));
+    let spec = Spec { thickness, edge, columns, rows, billow, tone, support: shared.filter(|_| support > 0.0).map(|b| (b, support)) };
     let grid = mem::grid([&ra, &rb], &spec);
     // At rest: rails must not cross, faces not invert, spans not collapse.
     if let Some(f) = mem::check(columns, rows, &grid.points, 2.0 * thickness).first() {

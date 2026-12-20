@@ -324,6 +324,7 @@ impl Mesh<'_> {
 /// Optional four-lane joint IDs/weights penalize changes of influence and
 /// keep strongly bound vertices on opposite sides of a rigid boundary.
 /// The budget is a goal; do not break topology merely to hit a count.
+#[cfg(test)]
 pub(crate) fn simplify(
     indices: &[u32],
     positions: &[f32],

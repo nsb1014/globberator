@@ -270,3 +270,107 @@ pub fn glb_skinned_vertices(path: &Path) -> std::collections::BTreeMap<String, (
     for e in out.values_mut() { for a in 0..3 { e.1[a] /= e.0 as f64; } }
     out
 }
+
+/// One exported skinned mesh (one per game LOD): positions, joint indices
+/// into the skin, weights, and each vertex's `_REGION` resolved through the
+/// region names the scene extras carry.
+pub struct LodMesh {
+    pub name: String,
+    pub positions: Vec<[f64; 3]>,
+    pub joints: Vec<[usize; 4]>,
+    pub weights: Vec<[f64; 4]>,
+    pub regions: Vec<String>,
+    pub triangles: Vec<[usize; 3]>,
+}
+
+/// A decoded skinned GLB: skin joint names, their bind positions (the
+/// inverse binds are translation-only; asserted) and every skinned mesh.
+pub struct Skinned {
+    pub joints: Vec<String>,
+    pub binds: Vec<[f64; 3]>,
+    pub meshes: Vec<LodMesh>,
+}
+
+fn glb_ints(j: &Value, bin: &[u8], index: usize) -> Vec<Vec<usize>> {
+    let acc = &j["accessors"][index];
+    let size = match acc["componentType"].as_u64().unwrap() { 5121 => 1, 5123 => 2, 5125 => 4, t => panic!("integer component type {t}") };
+    let width = match acc["type"].as_str().unwrap() { "SCALAR" => 1, "VEC4" => 4, t => panic!("accessor type {t}") };
+    let view = &j["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let stride = view["byteStride"].as_u64().map_or(size * width, |s| s as usize);
+    (0..acc["count"].as_u64().unwrap() as usize).map(|i| (0..width).map(|c| {
+        let o = start + i * stride + size * c;
+        match size { 1 => bin[o] as usize, 2 => u16::from_le_bytes([bin[o], bin[o + 1]]) as usize,
+            _ => u32::from_le_bytes(bin[o..o + 4].try_into().unwrap()) as usize }
+    }).collect()).collect()
+}
+
+pub fn glb_skinned(path: &Path) -> Skinned {
+    let (j, bin) = glb_parts(path);
+    let nodes = j["nodes"].as_array().unwrap();
+    let skin = &j["skins"][0];
+    let joints: Vec<String> = skin["joints"].as_array().unwrap().iter()
+        .map(|k| nodes[k.as_u64().unwrap() as usize]["name"].as_str().unwrap().to_string()).collect();
+    let binds = glb_accessor(&j, &bin, skin["inverseBindMatrices"].as_u64().unwrap() as usize).into_iter().map(|m| {
+        for (k, want) in [(0, 1.0), (1, 0.0), (2, 0.0), (4, 0.0), (5, 1.0), (6, 0.0), (8, 0.0), (9, 0.0), (10, 1.0)] {
+            assert!((m[k] - want).abs() < 1e-5, "inverse bind is not translation-only: {m:?}");
+        }
+        [-m[12], -m[13], -m[14]]
+    }).collect();
+    let names: Vec<String> = j["scenes"][0]["extras"]["globberator"]["regions"].as_array().map(|a| a.iter().map(|s| s.as_str().unwrap().to_string()).collect()).unwrap_or_default();
+    let meshes = nodes.iter().filter(|n| n.get("skin").is_some() && n.get("mesh").is_some()).map(|n| {
+        let prim = &j["meshes"][n["mesh"].as_u64().unwrap() as usize]["primitives"][0];
+        let attrs = &prim["attributes"];
+        let triangles = glb_ints(&j, &bin, prim["indices"].as_u64().unwrap() as usize).chunks(3).map(|t| [t[0][0], t[1][0], t[2][0]]).collect();
+        let k = |name: &str| attrs[name].as_u64().unwrap_or_else(|| panic!("no {name}")) as usize;
+        let positions = glb_accessor(&j, &bin, k("POSITION")).into_iter().map(|p| [p[0], p[1], p[2]]).collect();
+        let joints = glb_ints(&j, &bin, k("JOINTS_0")).into_iter().map(|q| [q[0], q[1], q[2], q[3]]).collect();
+        let weights = glb_accessor(&j, &bin, k("WEIGHTS_0")).into_iter().map(|w| [w[0], w[1], w[2], w[3]]).collect();
+        let regions = attrs.get("_REGION").map(|_| glb_accessor(&j, &bin, k("_REGION")).into_iter()
+            .map(|r| names[r[0].round() as usize].clone()).collect()).unwrap_or_default();
+        LodMesh { name: n["name"].as_str().unwrap_or("").to_string(), positions, joints, weights, regions, triangles }
+    }).collect();
+    Skinned { joints, binds, meshes }
+}
+
+impl Skinned {
+    /// Vertex `i` of `mesh` skinned (linear blend) by the node poses `world`.
+    pub fn posed(&self, mesh: &LodMesh, i: usize, world: &std::collections::BTreeMap<String, WorldPose>) -> [f64; 3] {
+        let mut out = [0.0; 3];
+        for c in 0..4 {
+            let w = mesh.weights[i][c];
+            if w <= 0.0 { continue; }
+            let j = mesh.joints[i][c];
+            let (p, axes) = &world[&self.joints[j]];
+            let b = self.binds[j];
+            let v = [0, 1, 2].map(|a| mesh.positions[i][a] - b[a]);
+            for a in 0..3 { out[a] += w * (p[a] + axes[0][a] * v[0] + axes[1][a] * v[1] + axes[2][a] * v[2]); }
+        }
+        out
+    }
+}
+
+/// Distance from `p` to triangle `abc`.
+pub fn point_triangle(p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64 {
+    use gb_core::math::*;
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0.0 && d2 <= 0.0 { return len(ap); }
+    let bp = sub(p, b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 { return len(bp); }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { return len(sub(p, add(a, scale(ab, d1 / (d1 - d3))))); }
+    let cp = sub(p, c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 { return len(cp); }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { return len(sub(p, add(a, scale(ac, d2 / (d2 - d6))))); }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return len(sub(p, add(b, scale(sub(c, b), w))));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    len(sub(p, add(a, add(scale(ab, vb * denom), scale(ac, vc * denom)))))
+}

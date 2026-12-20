@@ -20,7 +20,20 @@ use gb_core::math::*;
 pub struct RailPoint { pub point: V3, pub weights: Vec<(String, f64)> }
 
 #[derive(Clone, Debug)]
-pub struct Spec { pub thickness: f64, pub edge: f64, pub columns: usize, pub rows: usize, pub billow: f64, pub tone: Option<f64> }
+pub struct Spec {
+    pub thickness: f64,
+    pub edge: f64,
+    pub columns: usize,
+    pub rows: usize,
+    pub billow: f64,
+    pub tone: Option<f64>,
+    /// Mid-span support: a bone the rails share (their nearest common
+    /// ancestor) and the share of the skin it takes at the middle row,
+    /// falling to zero on each rail. Two branches that turn opposite ways
+    /// carry a vertex weighted half to each in the same direction (the
+    /// linear-blend lever), so the free edge bows; the shared bone holds it.
+    pub support: Option<(String, f64)>,
+}
 
 /// The mid-surface grid: `(columns + 1) * (rows + 1)` points, row-major
 /// (index `r * (columns + 1) + c`), with their weights and half-thickness.
@@ -100,6 +113,14 @@ pub fn grid(rails: [&[RailPoint]; 2], spec: &Spec) -> Grid {
             let mut w = vec![];
             merge(&mut w, &a[c].1, 1.0 - s);
             merge(&mut w, &b[c].1, s);
+            if let Some((bone, k)) = &spec.support {
+                let share = (k * 4.0 * s * (1.0 - s)).clamp(0.0, 1.0);
+                if share > 0.0 {
+                    let mut held: Vec<(String, f64)> = normalized(w).into_iter().map(|(n, x)| (n, x * (1.0 - share))).collect();
+                    merge(&mut held, &[(bone.clone(), 1.0)], share);
+                    w = held;
+                }
+            }
             weights.push(normalized(w));
             // Thicker toward the free edges (the first and last columns).
             let e = 1.0 - (c.min(nc - c) as f64).min(1.0);
@@ -203,7 +224,7 @@ mod tests {
     fn rail(points: &[V3], bone: &str) -> Vec<RailPoint> {
         points.iter().map(|&p| RailPoint { point: p, weights: vec![(bone.to_string(), 1.0)] }).collect()
     }
-    fn spec() -> Spec { Spec { thickness: 0.01, edge: 0.01, columns: 6, rows: 4, billow: 0.0, tone: None } }
+    fn spec() -> Spec { Spec { thickness: 0.01, edge: 0.01, columns: 6, rows: 4, billow: 0.0, tone: None, support: None } }
 
     #[test]
     fn a_flat_patch_is_closed_blended_and_clean() {

@@ -179,6 +179,14 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             }
         }
         diag["declaredDeformations"] = declared;
+        // Membranes: no crossing, collapse or turned face at rest or in any
+        // sampled clip frame, roots seated on their anchors.
+        if let Some(ms) = report.get("membranes").and_then(|m| m.as_array()).filter(|m| !m.is_empty()) {
+            let pass = ms.iter().all(|m| m["pass"] == true);
+            let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).collect();
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
+            if !pass { gates["pass"] = json!(false); }
+        }
         diag["lodSilhouettes"] = crate::diag::lod_silhouettes(&res.lods);
         diag["proportions"] = crate::diag::proportions(&res.asset);
         diag["thinFeatures"] = res.asset.report["thinFeatures"].clone();

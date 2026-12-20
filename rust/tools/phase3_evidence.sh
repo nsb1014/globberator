@@ -263,6 +263,73 @@ fails typo_joint_out/swimmer.glb build typo_joint.json --out typo_joint_out
 "$G" rig resolve typo_v1.json | field '{"version 1": [(w["code"], w["path"]) for w in d.get("warnings", [])]}'
 echo "recognised generator params (the sail's prims chain and shapes) build in every case above; catalog params: cargo test --test skeleton_v3 version_2_rejects_unknown_nested_fields_at_their_pointer"
 
+echo "## Review fixes on f832eed"
+echo "### Version 1 paired library tips keep their fit (control pinned at 5af4a80: cargo test --test rig_controls version_1_paired_library_tips_keep_their_fit_and_geometry)"
+CTRL=$ROOT/rust/crates/gb-tools/tests/fixtures/rig_controls/tip_pair_v1.recipe.json
+"$G" rig resolve "$CTRL" | field '[(f["uid"], f["sizeFrom"], f["socketRadius"]["used"]) for f in d["fits"] if f["uid"].endswith(".tip")]'
+echo "### Nested params: version 2 refuses at the pointer, version 1 keeps its outcome"
+python3 -I - "$CTRL" <<'PY'
+import json, sys
+base = json.load(open(sys.argv[1]))
+def save(name, v, edit):
+    r = json.loads(json.dumps(base)); r["version"] = v; edit(r); json.dump(r, open(name, "w"), indent=1)
+sail = lambda extra, shape: {"uid": "sail", "part": "prims", "mount": {"bind": ["r3", "r4", 1], "theta": 90, "depth": 0.15},
+    "params": dict({"chain": [[0, 0, 0], [0, 0.1, 0]], "shapes": [dict({"type": "cone", "a": [0, 0, 0], "b": [0, 0.1, 0], "r": [0.03, 0.01]}, **shape)]}, **extra)}
+cases = {
+    "tip": lambda r: r["limbs"][0]["tip"].__setitem__("params", {"lenght": 1}),
+    "prims": lambda r: r["parts"].append(sail({"lenght": 1}, {})),
+    "shape": lambda r: r["parts"].append(sail({}, {"radus": 1})),
+    "native": lambda r: r["limbs"].__setitem__(0, {"uid": "fore", "generator": "leg_digitigrade", "role": "foreleg",
+        "mount": {"bind": ["r0", "r1", 0.8], "theta": -27, "depth": 0.8}, "params": {"lenght": 1}}),
+}
+for n, e in cases.items():
+    for v in (1, 2): save(f"np_{n}_v{v}.json", v, e)
+PY
+for n in tip prims shape native; do
+  fails np_${n}_v2/creature.glb build np_${n}_v2.json --out np_${n}_v2
+  if "$G" rig resolve np_${n}_v1.json > np_v1.json 2>err.json; then printf 'version 1 %s: loads, ' $n; field '[(w["code"], w["path"]) for w in d.get("warnings", [])]' < np_v1.json
+  else printf 'version 1 %s: refused as before, ' $n; field '{k: d["diagnostic"][k] for k in ("code","path")}' < err.json; fi
+done
+echo "### A world-preserving reparent keeps both sides or refuses"
+python3 -I - <<'PY'
+import json
+for n, x in (("wing_bent", 0.35), ("wing_straight", None)):
+    r = json.load(open("offset.json" if x else "control.json"))
+    r["skeleton"]["joints"] += [
+        {"id": "wing", "parent": "chest", "at": [0.1, 0.06, -0.04], "rotate": [10, 20, -15], "mirror": True, "radius": 0.02},
+        {"id": "wing_tip", "parent": "wing", "at": [0.08, 0, 0.02], "rotate": [10, 0, 0], "radius": 0.012}]
+    json.dump(r, open(n + ".json", "w"), indent=1)
+json.dump([{"op": "reparent", "joint": "wing", "parent": "pelvis"}], open("wing_op.json", "w"))
+json.dump([{"op": "reparent", "joint": "wing", "parent": "pelvis", "allowMove": True}], open("wing_allow.json", "w"))
+PY
+RB=$("$G" rig resolve wing_bent.json | field 'd["revision"]' | tr -d '"'); RS=$("$G" rig resolve wing_straight.json | field 'd["revision"]' | tr -d '"')
+fails wing_bent_next.json rig resolve wing_bent.json --ops wing_op.json --revision "$RB" --out wing_bent_next.json
+"$G" rig resolve wing_bent.json --ops wing_allow.json --revision "$RB" | field '{"allowMove applicable": d["applicable"], "moved": [(m["joint"], round(m["distance"], 4)) for m in d["changes"][0]["moved"]]}'
+"$G" rig resolve wing_straight.json --ops wing_op.json --revision "$RS" --out wing_straight_next.json > /dev/null
+"$G" rig resolve wing_straight.json > ws0.json; "$G" rig resolve wing_straight_next.json > ws1.json
+py "
+import json
+a, b = rest('ws0.json'), rest('ws1.json'); fa = {j['bone']: j for j in json.load(open('ws0.json'))['bones']}
+print('straight trunk, same plane: max wing rest change %.1e over %s' % (max(norm(sub(a[k], b[k])) for k in a if k.startswith('wing')), sorted(k for k in a if k.startswith('wing'))))
+"
+echo "### Deformation declarations are live references"
+python3 -I - <<'PY'
+import json
+r = json.load(open("offset.json"))
+r["skeleton"]["joints"] += [{"id": "crest", "parent": "chest", "at": [0.02, 0.1, -0.05], "radius": 0.02},
+    {"id": "crest_tip", "parent": "crest", "at": [0, 0.08, 0.03], "radius": 0.012}]
+r["expectations"] = {"deformations": [{"clip": "swim", "bone": "crest_tip", "region": {"center": [0, 0.5, 0], "radius": 0.02}, "kind": "fold", "limit": 0.01}]}
+json.dump(r, open("deform.json", "w"), indent=1)
+json.dump([{"op": "removeJoint", "joint": "crest_tip"}], open("deform_op.json", "w"))
+json.dump([{"op": "removeJoint", "joint": "crest_tip", "remap": {"crest_tip": "crest"}}], open("deform_remap.json", "w"))
+PY
+RD=$("$G" rig resolve deform.json | field 'd["revision"]' | tr -d '"')
+"$G" rig resolve deform.json --ops deform_op.json --revision "$RD" | field '{"applicable": d["applicable"], "diagnostics": [(x["code"], x["path"]) for x in d["diagnostics"]]}'
+if "$G" rig resolve deform.json --ops deform_op.json --revision "$RD" --out deform_next.json >/dev/null 2>&1; then echo "UNEXPECTED SUCCESS"; exit 1; fi
+echo "without remap, wrote deform_next.json: $([ -e deform_next.json ] && echo yes || echo no)"
+"$G" rig resolve deform.json --ops deform_remap.json --revision "$RD" --out deform_next.json | field '{"applicable": d["applicable"], "remapped": d["changes"][0]["remapped"]}'
+echo "remapped bone: $(field 'd["expectations"]["deformations"][0]["bone"]' < deform_next.json)"
+
 echo "## Skeleton-only draft and runtime report"
 "$G" rig inspect arm.json --out inspect --top 1 | field '{"limitSheet": d["limitSheet"].split("/")[-1], "limits": [(l["joint"], l["kind"], l.get("min"), l.get("max")) for l in d["limits"]], "reproduces": d["runtime"]["reproduces"], "recipeOnly": d["runtime"]["recipeOnly"]}'
 echo "local-frame library tips, children and capability frames: cargo test --test skeleton_v3 library_tips_children_and_capability_frames_mirror_locally"

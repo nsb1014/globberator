@@ -121,11 +121,22 @@ joint so it and its subtree keep their world rest position and authoring
 axes. `keep: "local"` keeps the numbers and moves the subtree with its new
 parent.
 
+Every world-preserving edit (all but `mirrorJoint` and `keep: "local"`)
+then checks every surviving joint on both sides. A mirrored tree reflects
+across its parent's midplane, so moving it to a parent with a different
+plane, or moving a joint out of its mirrored tree, cannot keep the right
+side where it was. Such an edit fails with `rig.restMoved` and names the
+joints that would move or disappear. Choose a parent with the same mirror
+plane, or add `"allowMove": true` to accept the move; the preview then lists
+the joints under `moved`.
+
 The preview's `reach` lists what an edit touches: descendants, motion
-tracks, constraints, weights, skinned regions and attachments. Live
-references to a removed or renamed joint, such as `bone:NAME.rotation`
-tracks, pivots or skin regions, are rewritten only through an explicit
-`remap`:
+tracks, constraints, weights, deformation declarations, skinned regions and
+attachments. Live
+references to a removed or renamed joint are rewritten only through an
+explicit `remap`. These are `bone:NAME.rotation` tracks and their chains,
+`rig.pivots`, skin paint and diffusion regions, the joints a `prims` part
+follows, and `expectations.deformations` bones:
 
 ```json
 [{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_L", "fin_mid_R": "fin_R"}}]

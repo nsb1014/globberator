@@ -116,8 +116,33 @@ Each item has a destination in the roadmap's
 
 - Closed custom section contours. Sections are ellipses or superellipses
   per quadrant.
-- Library tip parts, `on` and `onLimb` children and motion capability
-  frames are placed in the turned frame by position, but their internal
-  handedness still mirrors across world X. Per-branch local frames are
-  phase 3 item 5 of the [construction roadmap](../../docs/construction-roadmap.md).
-- Unknown fields nested inside limbs and parts are not yet rejected.
+- Motion strokes, outward and clearance directions still use world X per
+  side (phase 7).
+
+Phase 3 closed two earlier items. Library tips, `on` and `onLimb` children
+and capability frames now mirror across the mount's lateral axis
+([joint trees](skeleton.md#version-2-trunk-frames-and-library-parts)). Unknown
+nested fields are covered in [strict nested fields](#strict-nested-fields).
+
+## Strict nested fields
+
+A version 2 recipe also rejects, with `recipe.unknownField` at the full
+pointer and before writing anything, an unknown key in any of these:
+
+- a limb, its `mount` or its `tip`, or a part or its `mount`;
+- `blob` params;
+- native limb params, checked against the generator's catalog card;
+- library tip and library part params, checked against the part's card plus
+  `size`, `blend` and `tone`;
+- `prims` part and tip params, and each prims shape (a `prims` part may also
+  carry `joints`);
+- `paw_digitigrade` tip params (`size`, `dewclaw`);
+- authored joints and their constraints.
+
+A version 1 recipe keeps the outcome it always had. Library and prims params
+already refused unknown keys and now say where. Other unknown nested keys
+load with a `recipe.ignoredField` warning at the same pointer.
+
+Not inventoried yet: `body.params`, `motion`, `skin`, `anatomy`,
+`expectations` and `rig`, and the inside of a catalog control's own value.
+The roadmap tracks them as a phase 3 deferral.

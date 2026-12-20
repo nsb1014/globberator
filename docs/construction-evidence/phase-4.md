@@ -136,3 +136,53 @@ because they hang from the fins (`transfer_v4`).
 Deferred to later phases: bounded sliding attachments (phase 7 item 4) and
 a soft outer envelope as its own operation (phase 5 item 3). See the
 roadmap's [phase 4 deferrals](../construction-roadmap.md#phase-4).
+
+## Correction after acceptance
+
+Writing phase 5's mirrored sculpt frames exposed a phase 4 mirror fault,
+fixed on the phase 5 branch. An anchor's local `at` was reflected on the
+right side only in socket and core frames. On an authored joint the right
+side took the left offset unreflected, because the joint's right axes
+already carry the reflection in `x`. So a lateral offset landed on the
+wrong side of the right joint. A socket on an authored joint also took
+world up for its `y` axis, where it now takes the joint's own up.
+
+`paired_anchors_with_lateral_offsets_mirror_locally` mirrors a web's rails
+and a volume with a joint anchor `at [0.02, 0.01, 0.012]` and a socket
+anchor `at [0.01, 0.004, 0.003]`. Before the fix the right web's first rail
+anchor was 0.04 from the reflected left one, and the socket anchor
+1.29e-3. After it, all 8 anchors mirror within 2.2e-16.
+
+Re-measured with `rust/tools/phase4_evidence.sh` (26 tests):
+
+| LOD | Web vertices (L/R) | Pose | Tip gap | Anchor to web | Anchor to fin (L/R) | Web to tip midpoint (L/R) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 70 / 70 | rest | 0.1800 | 0.0050 | 0.0142 / 0.0120 | 0 / 0 |
+| 0 | | fold | 0.1150 | 0.0050 | 0.0141 / 0.0120 | 0.0145 / 0.0145 |
+| 0 | | extend | 0.2349 | 0.0050 | 0.0141 / 0.0120 | 0.0030 / 0.0030 |
+| 1 | 37 / 36 | rest | 0.1800 | 0.0050 | 0.0152 / 0.0160 | 0 / 0 |
+| 2 | 30 / 28 | rest | 0.1800 | 0.0050 | 0.0152 / 0.0188 | 0 / 0 |
+
+The webs now match on LOD0. The remaining L/R difference in "anchor to
+fin" comes from sampling the fin's clay, not from the anchors, and was
+there before. Root gaps are 0.000145 on both sides.
+
+Two tests needed changes, and neither was weakened:
+
+- **Clearance against a reduced LOD.** On LOD2, `barbel_a`'s `clear`
+  check against `barbel_b` reported 0.0127, while the barbels' vertices
+  were 0.176 apart. The nearest "target" triangle was a body sliver
+  (regions body, body, `barbel_b`; edges 0.166, 0.164 and 0.014). It
+  counted because one corner was on `barbel_b`. The check now takes as
+  faces only triangles that lie wholly on the target. In a triangle shared
+  with a third region, it counts just the target's corners. The closest
+  approach is now 0.1714 on every LOD, and the crowded `barbel_b` case
+  still fails with `attachment.fused`.
+- **Tip swap exit test.** LOD0 was a 4000-triangle reduction of the
+  21000-triangle mesh, and reduction runs to a global budget. A different
+  claw changes where the last collapses land, here on the rear body 0.37
+  from either claw, so "LOD0 keeps every neighbour exactly" held by
+  coincidence. LOD0's budget is now 40000, so LOD0 is the meshing output
+  itself. Every neighbour, both webs included, keeps every vertex and
+  weight exactly. LOD1 and LOD2 keep the bounded check: body 0.0045 and
+  0.0265 against 0.0318 and 0.0623.

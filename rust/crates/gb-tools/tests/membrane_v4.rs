@@ -507,3 +507,29 @@ fn host_edits_report_displaced_anchors_and_remap_rewrites_them() {
     assert_eq!(read_json(&out)["parts"][1]["params"]["rails"][0][1], json!({"joint": "fin_a"}));
     build(&out, &tmp.join("glb"));
 }
+
+/// A paired feature's right anchors are the local mirrors of its left ones,
+/// also where `at` has a lateral component in an authored joint's own frame
+/// or a socket's frame (the web's root anchor sits 0.02 along fin_mid's x).
+#[test]
+fn paired_anchors_with_lateral_offsets_mirror_locally() {
+    let mut r = slice_swimmer();
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "pin", "part": "volume", "mirror": true, "params": {
+        "anchors": [{"joint": "fin_mid", "at": [0.02, 0.01, 0.012]}, {"socket": "claw", "at": [0.01, 0.004, 0.003]}], "width": 0.01, "depth": 0.01}}));
+    let lay = gb_rig::layout(&gb_core::Recipe::from_value(r).unwrap()).unwrap();
+    let j = |n: &str| lay.skeleton.get(n).unwrap().position;
+    let (a, b) = (j("fin_L"), j("fin_R"));
+    let (o, n) = (lerp3(a, b, 0.5), norm(sub(a, b)));
+    let mut worst = 0f64;
+    let mut count = 0;
+    let web = |s: &str| lay.membranes.iter().find(|m| m.name == format!("web{s}")).unwrap().rails.iter().flatten().map(|x| x.point).collect::<Vec<_>>();
+    let pin = |s: &str| lay.volumes.iter().find(|v| v.name == format!("pin{s}")).unwrap().anchors.iter().map(|x| x.point).collect::<Vec<_>>();
+    for (l, rr) in [(web("_L"), web("_R")), (pin("_L"), pin("_R"))] {
+        for (p, q) in l.iter().zip(&rr) {
+            worst = worst.max(len(sub(reflect(*p, o, n), *q)));
+            count += 1;
+        }
+    }
+    assert!(worst < 1e-9, "a right anchor is {worst:.2e} off the left's local mirror");
+    eprintln!("evidence: {count} paired anchors (web rails, a joint and a socket anchor with lateral offsets) mirror within {worst:.1e}");
+}

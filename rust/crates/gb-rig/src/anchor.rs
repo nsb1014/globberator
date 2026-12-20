@@ -10,12 +10,13 @@
 //!
 //! - `joint` names an authored joint (by id) or any bone. `at` is in the
 //!   joint's local axes: an authored joint's own frame, a trunk bone's
-//!   transported frame, world axes otherwise (x mirrored on the right).
+//!   transported frame, world axes otherwise. In every frame a right copy
+//!   mirrors x, so the right anchor is the left's local mirror.
 //! - `station` names a trunk station; `at` is (lateral, up, forward) in its
 //!   transported frame, the lateral mirrored on the right. The anchor skins
 //!   to the trunk's weights there.
 //! - `socket` names a core or authored-joint socket; `at` is in a frame whose
-//!   z is the socket normal.
+//!   z is the socket normal, x mirrored on the right.
 //! - `surface` names a part, limb or authored tree (or `body`) laid out
 //!   before this feature, and projects the `from` anchor onto that surface.
 //!   It skins to the clay that owns the surface point.
@@ -176,8 +177,10 @@ pub fn resolve(ctx: &Ctx, v: &Value, path: &str, id: &str, suffix: &str) -> Resu
             &|| ctx.bones.iter().map(|b| b.name.clone()).collect())?;
         let b = ctx.bones.iter().find(|b| b.name == name).unwrap();
         let axes = bone_axes(ctx, &name);
-        let authored = ctx.skeleton.get(&name).is_some();
-        let point = add(b.position, offset(&axes, at, right && !authored));
+        // A right copy mirrors local x in every frame: an authored joint's
+        // right axes are its left's reflected with x negated, as a shared
+        // frame's are.
+        let point = add(b.position, offset(&axes, at, right));
         return Ok(Anchor { kind: "joint", target: name.clone(), point, axes, bone: name.clone(), weights: vec![(name, 1.0)], path: path.into() });
     }
     if let Some(st) = json::s(v, "station") {
@@ -196,9 +199,18 @@ pub fn resolve(ctx: &Ctx, v: &Value, path: &str, id: &str, suffix: &str) -> Resu
             &|| ctx.sockets.iter().map(|s| s.name.clone()).collect())?;
         let s = ctx.sockets.iter().find(|s| s.name == name).unwrap();
         let z = norm(s.normal);
-        let x0 = if cross([0.0, 1.0, 0.0], z).iter().all(|c| c.abs() < 1e-9) { [1.0, 0.0, 0.0] } else { norm(cross([0.0, 1.0, 0.0], z)) };
-        let axes = [x0, cross(z, x0), z];
-        let point = add(s.point, offset(&axes, at, false));
+        // On an authored joint the frame follows the joint's own up, so a
+        // right socket's frame is its left's local mirror (x negated). A core
+        // socket keeps world up.
+        let up = ctx.skeleton.get(&s.owner).map(|j| sub(j.axes[1], scale(z, dot(j.axes[1], z)))).filter(|u| len(*u) > 1e-6);
+        let axes = match up {
+            Some(u) => { let y = norm(u); [cross(y, z), y, z] }
+            None => {
+                let x0 = if cross([0.0, 1.0, 0.0], z).iter().all(|c| c.abs() < 1e-9) { [1.0, 0.0, 0.0] } else { norm(cross([0.0, 1.0, 0.0], z)) };
+                [x0, cross(z, x0), z]
+            }
+        };
+        let point = add(s.point, offset(&axes, at, right));
         return Ok(Anchor { kind: "socket", target: name, point, axes, bone: s.owner.clone(), weights: vec![(s.owner.clone(), 1.0)], path: path.into() });
     }
     // A surface: project the nested anchor onto the named clay.

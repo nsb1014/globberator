@@ -108,7 +108,10 @@ writes `rig_VIEW.png`. All of these are static files that need no browser.
   knows which region is in front. The overlay shows agreement in grey, missing
   pixels (in the reference only) in red and extra pixels (on the model only)
   in blue. Ignored areas are hatched. Reference landmarks are green, their
-  model counterparts magenta, and a line joins each pair.
+  model counterparts magenta, and a line joins each pair. Each region with a
+  finding is outlined the same way: green where the reference has it, magenta
+  where the model has it. A change inside the outline, such as a moved eye
+  or a filled gap, is therefore visible even when the silhouette agrees.
 - **Metrics:**
   - Intersection over union of the silhouettes.
   - The median and 95th percentile symmetric contour distance, in pixels and

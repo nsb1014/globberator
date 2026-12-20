@@ -759,7 +759,7 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     out["pass"] = out["checks"]["pass"].clone();
     if let Some(o) = a.out {
         if !tiles.is_empty() {
-            let sheet = gb_render::contact_sheet(&tiles, tiles.len().min(3), Some(&format!("reference comparison: {}", subject.label)));
+            let sheet = gb_render::contact_sheet(&tiles, tiles.len().min(3), Some(&format!("reference comparison: {}", Path::new(&subject.label).file_name().map_or(subject.label.clone(), |n| n.to_string_lossy().into_owned()))));
             sheet.save(&o.join("sheet.png"))?;
             out["sheet"] = json!(o.join("sheet.png"));
         }
@@ -862,6 +862,7 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
     }
     // Region labels: what the reference says each group of regions covers.
     let mut regions = vec![];
+    let mut outlines: Vec<(Vec<usize>, Vec<usize>)> = vec![];
     let names: Vec<String> = subject.regions.clone();
     if let Some(labels) = &img.labels {
         let rm = s.regions.as_ref().unwrap();
@@ -876,6 +877,7 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
                 x["owner"] = owners(a.owners.as_ref(), &rm.labels[ln].regions, subject);
                 x["suggest"] = suggest(a.owners.as_ref(), &rm.labels[ln].regions, &row["change"]);
                 push(x);
+                outlines.push((want, have));
             }
             regions.push(row);
         }
@@ -968,7 +970,7 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
         checks.push(row);
     }
     let tile = a.out.map(|o| -> Result<(String, Image)> {
-        let img_o = overlay(&img, &ras, &lms, &t, subject);
+        let img_o = overlay(&img, &ras, &lms, &outlines);
         img_o.save(&o.join(format!("overlay_{}.png", s.id)))?;
         if subject.dominant.is_some() { rig_overlay(&img, &ras, &t, subject).save(&o.join(format!("rig_{}.png", s.id)))?; }
         let name = if s.id == s.camera.view { s.id.clone() } else { format!("{} ({})", s.id, s.camera.view) };
@@ -1211,7 +1213,10 @@ pub fn against(now: &Value, prev: &Value) -> (Value, Vec<Value>) {
 
 // ---------------------------------------------------------------- images
 
-fn overlay(img: &RefImage, ras: &Raster, lms: &[Value], _t: &Transform, _s: &Subject) -> Image {
+/// Missing (red) and excess (blue) silhouette, ignored areas hatched, and for
+/// each changed region its reference outline (green) and model outline
+/// (magenta), with landmark errors drawn from reference to model.
+fn overlay(img: &RefImage, ras: &Raster, lms: &[Value], outlines: &[(Vec<usize>, Vec<usize>)]) -> Image {
     let (w, h) = (img.w, img.h);
     let mut o = Image::new(w, h, [255, 255, 255]);
     for i in 0..w * h {
@@ -1219,6 +1224,16 @@ fn overlay(img: &RefImage, ras: &Raster, lms: &[Value], _t: &Transform, _s: &Sub
         let c = match (img.fg[i], m) { (true, true) => [190, 190, 190], (true, false) => [220, 50, 47], (false, true) => [38, 110, 230], _ => [255, 255, 255] };
         let c = if img.ignored[i] { if (i % w + i / w) % 6 < 3 { [240, 210, 120] } else { c } } else { c };
         o.px[i] = c;
+    }
+    for (want, have) in outlines {
+        for (px, colour) in [(want, [0, 150, 60]), (have, [200, 0, 160])] {
+            let mut m = vec![false; w * h];
+            for &i in px { m[i] = true; }
+            for (i, _) in boundary(w, h, &m).iter().enumerate().filter(|(_, b)| **b) {
+                let (x, y) = (i % w, i / w);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1)] { if x + dx < w && y + dy < h { o.px[(y + dy) * w + x + dx] = colour; } }
+            }
+        }
     }
     for r in lms.iter().filter(|r| r["status"] == "measured") {
         let at = [r["at"][0].as_f64().unwrap_or(0.0), r["at"][1].as_f64().unwrap_or(0.0)];

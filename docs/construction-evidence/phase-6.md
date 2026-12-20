@@ -134,7 +134,13 @@ Each comparison writes:
 
 - `comparison.json`;
 - `findings.json`;
-- signed missing and excess overlays for each view (`overlay_*.png`);
+- an overlay for each view (`overlay_*.png`) with:
+  - missing silhouette in red and excess in blue;
+  - ignored areas hatched;
+  - the reference outline (green) and model outline (magenta) of every
+    changed region, so the eye shift and the filled gap are visible even
+    though the outer silhouette is unchanged;
+  - landmark errors drawn from the reference to the model;
 - skeleton and weight overlays (`rig_*.png`), coloured by each pixel's
   dominant bone, with the bones drawn over the top;
 - a `sheet.png` that tiles them with their labels.
@@ -153,6 +159,13 @@ There is no offline viewer yet, so none is linked.
 
 ## Notes
 
+- Region comparison is depth tested, so when one part moves, the visible
+  part of a neighbour it covers can also change. After the eye edit, the
+  front view also reports arm_L and arm_R "longer along y". The eye has
+  stopped covering the top of each arm, and the arm geometry itself is
+  unchanged. Those findings name the arm as owner. A reviewer can tell them
+  apart because they appear only in the view where the eye overlaps the
+  arm, and the eye's own finding is in every view.
 - `reference propose` and `optimize` share the search. The `reference`
   metric is named `LOCK#SOURCE` in a study spec, so any study can include it.
 - The contact plot uses the recipe's contacts posed through each limb's tip

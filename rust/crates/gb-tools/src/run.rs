@@ -431,10 +431,10 @@ pub fn finish(dir: &Path, opts: &crate::BuildOptions, video_seconds: f64) -> Res
     let reference = match state["referenceLock"].as_str() {
         Some(lp) => {
             let lock: Value = serde_json::from_str(&std::fs::read_to_string(lp)?)?;
-            // Design proportions are measured on the recipe build the GLB was exported from.
-            let measured = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: opts.voxel, ..Default::default() })?;
+            // Design proportions as the delivered build measured them, before export scaling.
+            let built: Value = serde_json::from_str(&std::fs::read_to_string(out["report"].as_str().context("final build report")?)?)?;
             let c = crate::reference::compare(&lock, &crate::reference::Subject::from_glb(&glb_path, 0)?, &crate::reference::CompareArgs {
-                out: Some(&fdir.join("reference")), against: None, owners: None, measured: Some(&measured), reproduce: format!("globberator reference compare --glb {} --lock {lp} --out DIR", glb_path.display()) })?;
+                out: Some(&fdir.join("reference")), against: None, owners: None, measured: built.get("restProportions").map(|p| (p, "the delivered build, before export scaling")), reproduce: format!("globberator reference compare --glb {} --lock {lp} --out DIR", glb_path.display()) })?;
             crate::reference::gate(&c)
         }
         None => Value::Null,

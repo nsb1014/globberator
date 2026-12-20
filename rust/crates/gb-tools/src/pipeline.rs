@@ -95,6 +95,8 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let voxel = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008));
     let membranes = crate::membranes::report(&asset, &clips, voxel, s);
     let ground_units = asset.ground;
+    // Design proportions on the delivered build itself, before export scaling.
+    let rest_proportions = crate::diag::proportions(&asset);
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();
     let sockets = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
@@ -225,6 +227,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
     report["metersPerUnit"] = json!(s);
+    report["restProportions"] = rest_proportions;
     report["skinnedBones"] = json!(skinned_bones);
     report["contacts"] = Value::Object(asset.contacts.iter().map(|(k, p)| (k.clone(), json!(p))).collect());
     report["clips"] = json!(clips.iter().map(|c| { let mut v = c.report.clone(); v["speedMetersPerSecond"] = json!(r(j::f(&c.report, "speed", 0.0) * s, 4)); v }).collect::<Vec<_>>());

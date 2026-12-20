@@ -100,6 +100,18 @@ image it names. A comparison refuses references that have changed since the
 lock. Reference measurements stay fixed for a run; to change them, start a new
 run.
 
+A lock works in **recipe units**: its transforms map recipe units to pixels,
+and `units.space` says so.
+
+- A recipe build is compared as it is laid out.
+- An exported GLB is in metres, scaled by the `metersPerUnit` recorded in
+  its scene extras. Its mesh and joints are divided by that value together
+  before projection, so a recipe exported at 2 m per unit still matches its
+  references. The comparison's `units` records the conversion.
+- A GLB that records no `metersPerUnit` is in unknown units. Every view is
+  `unevaluated` with a `reference.units` error, so its required checks do
+  not pass. Nothing can be locked on it.
+
 The lock's `lockId` identifies its calibration. It is a digest of the
 manifest digest and, for each source, the status, transform, span, tolerance
 and holdout. Locking the same images on two meshes with different anchor
@@ -170,10 +182,13 @@ Only an approved design source can require a check, whether or not the view
 could be scored. A missing generated or proxy image is unevaluated and
 advisory, so it never blocks.
 
-Design `proportions` are measured on a recipe build. `check --references`
-and `run finish` measure them on the recipe build that the exported GLB
-came from (`design.measuredOn`), so a required text-only proportion passes
-or fails delivery the same way it does at candidate time.
+Design `proportions` are measured on a recipe build. The build measures
+them on the delivered asset before export scaling, with the build's own
+voxel, smoothing and sculpt options, and stores them as `restProportions`
+in its report. `check --references` and `run finish` use those values, and
+`design.measuredOn` says where they came from. A required text-only
+proportion therefore passes or fails delivery the same way it does at
+candidate time.
 
 ### Against an earlier comparison
 

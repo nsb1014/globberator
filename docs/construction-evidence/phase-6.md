@@ -220,6 +220,33 @@ evidence lines below are printed by the evidence script.
   when it holds and fails it at a target of 0.7338. Before, it could never
   pass delivery.
 
+## Review of `22bf030`: delivery units and the measured build
+
+**Units.**
+- A lock now declares its space (`units.space: recipe`): its transforms map
+  recipe units to pixels.
+- `Subject::from_glb` divides the export's mesh and joints together by the
+  `metersPerUnit` in its scene extras, and records the conversion in the
+  comparison's `units`.
+- A GLB without that record is in unknown units. Every view is unevaluated
+  with a `reference.units` error, its required checks do not pass, and
+  `reference lock` refuses it. The space is part of the `lockId`.
+- In the test, the fixture is exported at `metersPerUnit: 2` against
+  references drawn and locked at 400 px per recipe unit:
+  - `check --references` passes (side IoU 1.0), and so does the reference
+    gate of `run finish`.
+  - Without the conversion, the same check fails at side IoU 0.553 and
+    front 0.418. The test was run against that code and failed.
+  - The same GLB with `metersPerUnit` stripped is unevaluated in every view.
+
+**Measured build.**
+- `build_asset` measures design proportions on the delivered asset before
+  export scaling, with its own voxel, smoothing and sculpt options, and
+  stores them as `restProportions`.
+- `check --references` and `run finish` use those values, and
+  `design.measuredOn` reads "the delivered build, before export scaling".
+- The text-proportion test checks that label and the value.
+
 ## Notes
 
 - Region comparison is depth tested, so when one part moves, the visible

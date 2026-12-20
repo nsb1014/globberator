@@ -264,6 +264,9 @@ pub struct Subject {
     /// The clay voxel, when known: differences under half a voxel are
     /// remeshing, not shape.
     pub voxel: Option<f64>,
+    /// The space the geometry is in: `recipe` units as a recipe build lays
+    /// it out, or `unknown`. Locks and comparisons are in recipe units.
+    pub units: Value,
 }
 
 impl Subject {
@@ -279,6 +282,7 @@ impl Subject {
             indices: a.indices.clone(), region: a.region.clone(), regions: a.regions.clone(),
             bones: a.bones.iter().map(|b| (b.name.clone(), b.rest, b.parent)).collect(), dominant,
             voxel: a.report["voxel"].as_f64(),
+            units: json!({"space": "recipe"}),
         }
     }
 
@@ -294,7 +298,7 @@ impl Subject {
         let mesh = &j["meshes"][j["nodes"][node]["mesh"].as_u64().context("mesh node")? as usize];
         let mut s = Subject { label: path.display().to_string(), lod: format!("LOD{lod}"), positions: vec![], indices: vec![], region: vec![],
             regions: names, bones: scene.joints.iter().map(|(n, p)| (n.clone(), *p, None)).collect(), dominant: None,
-            voxel: j["scenes"][0]["extras"]["globberator"]["voxel"].as_f64() };
+            voxel: j["scenes"][0]["extras"]["globberator"]["voxel"].as_f64(), units: Value::Null };
         for (m, prim) in scene.meshes.iter().zip(mesh["primitives"].as_array().into_iter().flatten()) {
             let base = s.positions.len() as u32;
             s.positions.extend(m.positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]));
@@ -306,6 +310,18 @@ impl Subject {
             }
         }
         ensure!(!s.indices.is_empty(), "GLB LOD{lod} has no triangles");
+        // An export is in metres, scaled from recipe units by the metersPerUnit
+        // it records. Mesh and joints go back to recipe units together; an
+        // export that records no scale stays in unknown units.
+        let meta = &j["scenes"][0]["extras"]["globberator"];
+        match meta["metersPerUnit"].as_f64().filter(|m| m.is_finite() && *m > 0.0) {
+            Some(mpu) => {
+                for p in &mut s.positions { *p = [p[0] / mpu, p[1] / mpu, p[2] / mpu]; }
+                for b in &mut s.bones { b.1 = [b.1[0] / mpu, b.1[1] / mpu, b.1[2] / mpu]; }
+                s.units = json!({"space": "recipe", "convertedFrom": meta["units"].as_str().unwrap_or("meters"), "metersPerUnit": mpu, "scaleSource": meta["scaleSource"]});
+            }
+            None => s.units = json!({"space": "unknown", "reason": "the GLB records no metersPerUnit, so its units cannot be matched to the lock"}),
+        }
         Ok(s)
     }
 
@@ -468,6 +484,7 @@ fn inside(a: &Area, p: [f64; 2]) -> bool {
 /// Resolve every source's transform once, against `subject` (normally the
 /// run's starting recipe). Comparisons reuse it unchanged.
 pub fn lock(manifest_path: &Path, subject: &Subject) -> Result<Value> {
+    ensure!(subject.units["space"] == "recipe", "cannot lock on {}: {}", subject.label, subject.units["reason"].as_str().unwrap_or("its units are unknown"));
     let (m, dir, sha) = load_manifest(manifest_path)?;
     let mut sources = serde_json::Map::new();
     let mut findings = vec![];
@@ -479,6 +496,7 @@ pub fn lock(manifest_path: &Path, subject: &Subject) -> Result<Value> {
     }
     let manifest = std::fs::canonicalize(manifest_path).unwrap_or_else(|_| manifest_path.to_path_buf());
     let mut out = json!({"format": LOCK_FORMAT, "version": 1, "manifest": manifest, "manifestSha256": sha, "lockedOn": subject.label,
+        "units": {"space": "recipe", "convention": "transforms map recipe units to pixels; an exported GLB is divided by its recorded metersPerUnit before projection", "lockedOn": subject.units},
         "sources": sources, "findings": findings});
     out["lockId"] = json!(lock_id(&out));
     Ok(out)
@@ -505,7 +523,8 @@ pub fn lock_id(lock: &Value) -> String {
         }
     }
     let mut h = Sha256::new();
-    h.update(serde_json::to_string(&canon(&json!({"manifestSha256": lock["manifestSha256"], "sources": sources}))).unwrap_or_default().as_bytes());
+    let space = lock["units"]["space"].as_str().unwrap_or("recipe");
+    h.update(serde_json::to_string(&canon(&json!({"manifestSha256": lock["manifestSha256"], "units": space, "sources": sources}))).unwrap_or_default().as_bytes());
     hex(&h.finalize())
 }
 
@@ -760,9 +779,10 @@ pub struct CompareArgs<'a> {
     pub out: Option<&'a Path>,
     pub against: Option<&'a Value>,
     pub owners: Option<Owners<'a>>,
-    /// The recipe build the design proportions are measured on, when the
-    /// subject is its export (an exported GLB has no layout to measure).
-    pub measured: Option<&'a gb_rig::Asset>,
+    /// Design proportions measured on the build the subject was exported
+    /// from, and what that build was (an exported GLB has no layout to
+    /// measure).
+    pub measured: Option<(&'a Value, &'a str)>,
     pub reproduce: String,
 }
 
@@ -784,20 +804,34 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     let mut sources = vec![];
     let mut findings: Vec<Value> = lock["findings"].as_array().cloned().unwrap_or_default();
     let mut tiles = vec![];
+    let lock_space = lock["units"]["space"].as_str().unwrap_or("recipe");
+    let units_ok = subject.units["space"] == lock_space;
+    if !units_ok {
+        findings.push(json!({"code": "reference.units", "severity": "error", "source": "lock", "units": subject.units,
+            "detail": format!("{} is in {} units and the lock in {lock_space} units: no view is scored. {}", subject.label,
+                subject.units["space"].as_str().unwrap_or("unknown"), subject.units["reason"].as_str().unwrap_or(""))}));
+    }
+    let mismatch = json!({"status": "unevaluated", "code": "reference.units", "reason": format!("the subject's units ({}) do not match the lock's ({lock_space})", subject.units["space"].as_str().unwrap_or("unknown"))});
     for s in &m.sources {
-        let row = &lock["sources"][&s.id];
+        let row = if units_ok { &lock["sources"][&s.id] } else { &mismatch };
         let (v, f, tile) = compare_source(&dir, s, row, subject, a)?;
         findings.extend(f);
         if let Some(t) = tile { tiles.push(t); }
         sources.push(v);
     }
     findings.extend(contradictions(&m, &sources));
-    let design = design_proportions(&m.design, a.measured.or(a.owners.as_ref().and_then(|o| o.asset)));
+    let design = match a.measured {
+        Some((p, on)) => design_proportions(&m.design, Some(p.clone()), on),
+        None => match a.owners.as_ref().and_then(|o| o.asset) {
+            Some(asset) => design_proportions(&m.design, Some(crate::diag::proportions(asset)), "the recipe build compared"),
+            None => design_proportions(&m.design, None, ""),
+        },
+    };
     for r in design["proportions"].as_array().into_iter().flatten().filter(|r| r["status"] == "fail") {
         findings.push(json!({"code": "reference.proportion", "severity": if r["required"] == true { "error" } else { "warning" }, "source": "design", "detail": format!("{} is {} (target {} ± {})", r["name"], r["actual"], r["target"], r["tolerance"])}));
     }
     let mut out = json!({"format": "globberator.referenceComparison", "version": 1, "manifest": manifest_path, "manifestSha256": sha, "lockId": id,
-        "subject": subject.label, "lod": subject.lod, "frame": "rest", "brief": m.brief, "design": design,
+        "subject": subject.label, "units": subject.units, "lod": subject.lod, "frame": "rest", "brief": m.brief, "design": design,
         "assumptions": m.design.assumptions, "sources": sources});
     if let Some(prev) = a.against {
         let (d, f) = against(&out, prev);
@@ -1118,7 +1152,7 @@ fn suggest(o: Option<&Owners>, regions: &[String], change: &Value) -> Value {
     let summary = change["summary"].as_str().unwrap_or("");
     let resize = ["longer", "shorter", "broader", "narrower"].iter().any(|w| summary.contains(w));
     let shift = summary.contains("shifted");
-    let owner = owners(Some(o), regions, &Subject { label: String::new(), lod: String::new(), positions: vec![], indices: vec![], region: vec![], regions: vec![], bones: vec![], dominant: None, voxel: None });
+    let owner = owners(Some(o), regions, &Subject { label: String::new(), lod: String::new(), positions: vec![], indices: vec![], region: vec![], regions: vec![], bones: vec![], dominant: None, voxel: None, units: Value::Null });
     let mut out = vec![];
     for inst in owner["instances"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
         let Some(v) = o.recipe.0.pointer(inst) else { continue };
@@ -1195,18 +1229,18 @@ fn reference_extent(img: &RefImage, t: &Transform) -> Value {
     Value::Object(out)
 }
 
-fn design_proportions(d: &Design, asset: Option<&gb_rig::Asset>) -> Value {
-    let p = asset.map(crate::diag::proportions);
+fn design_proportions(d: &Design, p: Option<Value>, measured_on: &str) -> Value {
+    let known = p.is_some();
     let rows: Vec<Value> = d.proportions.iter().map(|(n, t)| {
         let actual = p.as_ref().and_then(|p| p["ratios"][n]["ratio"].as_f64());
         match actual {
             None => json!({"name": n, "target": t.target, "tolerance": t.tolerance, "required": t.required, "status": "unevaluated",
-                "reason": if asset.is_none() { "proportions are measured on a recipe build" } else { "unknown proportion" }}),
+                "reason": if !known { "proportions are measured on a recipe build" } else { "unknown proportion" }}),
             Some(a) => json!({"name": n, "target": t.target, "tolerance": t.tolerance, "required": t.required, "actual": r6(a),
                 "status": if (a - t.target).abs() <= t.tolerance { "pass" } else { "fail" }}),
         }
     }).collect();
-    json!({"proportions": rows, "assumptions": d.assumptions, "measuredOn": if asset.is_some() { "the recipe build" } else { "nothing: no recipe build" }})
+    json!({"proportions": rows, "assumptions": d.assumptions, "measuredOn": if known { measured_on } else { "nothing: no recipe build" }})
 }
 
 /// Every declared check by status, and whether the required ones pass. An

@@ -645,6 +645,77 @@ fn check_availability_follows_source_authority_and_text_proportions_reach_delive
     assert_eq!(cand_bad, false);
     assert_eq!(gate_bad["pass"], false, "{gate_bad}");
     assert!(gate_bad["failed"].as_array().unwrap().iter().any(|f| f["name"] == name.as_str() && f["required"] == true), "{gate_bad}");
+    let delivered = read_json(Path::new(gate_ok["detail"]["report"].as_str().unwrap()));
+    assert_eq!(delivered["design"]["measuredOn"], "the delivered build, before export scaling", "{}", delivered["design"]);
+    assert_eq!(delivered["design"]["proportions"][0]["actual"].as_f64().unwrap(), (ratio * 1e6).round() / 1e6);
     eprintln!("evidence: a missing generated image with a check marked required is unevaluated and advisory, so the comparison passes; a required text proportion {name} = {ratio:.4} passes check --references when it holds and fails it at target {:.4}",
         ratio + 0.5);
+}
+
+// ---------------------------------------------------------------- review of 22bf030: delivery units
+
+/// The GLB with its scene's `globberator.metersPerUnit` removed.
+fn strip_units(src: &Path, dst: &Path) {
+    let b = std::fs::read(src).unwrap();
+    let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
+    let jlen = u32_at(12);
+    let mut j: Value = serde_json::from_slice(&b[20..20 + jlen]).unwrap();
+    j["scenes"][0]["extras"]["globberator"].as_object_mut().unwrap().remove("metersPerUnit");
+    let mut js = serde_json::to_vec(&j).unwrap();
+    while !js.len().is_multiple_of(4) { js.push(b' '); }
+    let rest = &b[20 + jlen..];
+    let mut out = vec![];
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&((12 + 8 + js.len() + rest.len()) as u32).to_le_bytes());
+    out.extend_from_slice(&(js.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&js);
+    out.extend_from_slice(rest);
+    std::fs::write(dst, out).unwrap();
+}
+
+#[test]
+fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_scored() {
+    let tmp = scratch("v6-units");
+    // The fixture at two metres per recipe unit: references drawn and
+    // locked at 400 px per recipe unit, the export twice as large in metres.
+    let mut big = fixture();
+    big["scale"] = json!({"metersPerUnit": 2.0});
+    let r = references(&tmp, |_, _| {});
+    let lock = read_json(&r.lock);
+    assert_eq!(lock["units"]["space"], "recipe");
+    let p = r.dir.join("big.json");
+    write_json(&p, &big);
+    let chk = cli(&["check", &s(&p), "--out", &s(&tmp.join("check_big")), "--no-anim", "--references", &s(&r.lock)]).unwrap();
+    let gate = chk["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "reference").cloned().unwrap();
+    assert_eq!(gate["pass"], true, "{gate}");
+    let glb = PathBuf::from(chk["glb"].as_str().unwrap());
+    let cmp = cli(&["reference", "compare", "--glb", &s(&glb), "--lock", &s(&r.lock), "--out", &s(&tmp.join("cmp_big"))]).unwrap();
+    assert_eq!(cmp["units"]["metersPerUnit"], 2.0, "{}", cmp["units"]);
+    for id in ["side", "front", "top"] {
+        let v = source(&cmp, id);
+        assert!(v["metrics"]["iou"].as_f64().unwrap() > 0.97, "{id}: the export at 2 m per unit projects like the recipe: {}", v["metrics"]);
+    }
+    let side_iou = source(&cmp, "side")["metrics"]["iou"].clone();
+    // Without its scale provenance the same export is not scored.
+    let bare = tmp.join("bare.glb");
+    strip_units(&glb, &bare);
+    let un = cli(&["reference", "compare", "--glb", &s(&bare), "--lock", &s(&r.lock), "--out", &s(&tmp.join("cmp_bare"))]).unwrap();
+    assert_eq!(un["units"]["space"], "unknown");
+    for id in ["side", "front", "top"] { assert_eq!(source(&un, id)["status"], "unevaluated", "{id}"); }
+    assert_eq!(un["checks"]["pass"], false, "required checks cannot be scored: {}", un["checks"]);
+    assert!(un["findings"].as_array().unwrap().iter().any(|f| f["code"] == "reference.units" && f["severity"] == "error"));
+    assert!(cli(&["reference", "lock", &s(&r.manifest), "--glb", &s(&bare), "--out", &s(&tmp.join("bare.lock.json"))]).is_err(), "nothing locks on unknown units");
+
+    // run finish on the scaled recipe: the delivered GLB passes the reference gate.
+    let run = tmp.join("run");
+    cli(&["run", "init", &s(&run), "--recipe", &s(&p), "--references", &s(&r.manifest), "--project", &s(&tmp.join("project"))]).unwrap();
+    cli(&["run", "candidate", &s(&run), &s(&p), "--note", "scaled", "--rig-only", "--views", "side"]).unwrap();
+    cli(&["run", "accept", &s(&run), "--note", "scaled"]).unwrap();
+    let fin = cli(&["run", "finish", &s(&run), "--no-anim"]).unwrap();
+    assert_eq!(fin["referenceGate"]["pass"], true, "{}", fin["referenceGate"]);
+    let report = read_json(Path::new(fin["referenceGate"]["detail"]["report"].as_str().unwrap()));
+    assert_eq!(report["units"]["metersPerUnit"], 2.0);
+    eprintln!("evidence: the fixture exported at 2 m per recipe unit against a lock at 400 px per recipe unit: check --references passes (side IoU {side_iou} after dividing mesh and joints by the recorded metersPerUnit), run finish passes its reference gate; the same GLB without metersPerUnit is unevaluated in every view with reference.units, so its required checks do not pass, and cannot be locked on");
 }

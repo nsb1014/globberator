@@ -123,9 +123,16 @@ pub fn frame(y_dir: V3, z_hint: V3) -> [V3; 3] {
 
 /// Basis for a part's orient mode from the surface normal and body tangent.
 pub fn orient_basis(orient: &str, n: V3, t: V3) -> [V3; 3] {
-    let up = [0.0, 1.0, 0.0];
+    orient_basis_in(orient, n, t, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+}
+
+/// [`orient_basis`] in a mount frame `axes` (x lateral, y up, z forward): the
+/// native orientation is the frame itself and up is its y. World axes give
+/// the version 1 placement.
+pub fn orient_basis_in(orient: &str, n: V3, t: V3, axes: [V3; 3]) -> [V3; 3] {
+    let up = axes[1];
     match orient {
-        "native" => [[1.0, 0.0, 0.0], up, [0.0, 0.0, 1.0]],
+        "native" => axes,
         "forward" => {
             let mut vertical = sub(up, scale(n, dot(up, n)));
             if len(vertical) < 0.15 { vertical = if n[1] > 0.0 { scale(t, -1.0) } else { t }; }

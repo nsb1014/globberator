@@ -943,3 +943,86 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
         {"from": "fin_mid_L", "to": "fin_b_L", "target": [0.5, 0.3, 0.0]}]})).unwrap_err();
     assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().code, "rig.contradiction");
 }
+
+/// The bent swimmer with a paired grasping arm carrying a hinged library
+/// tip, a paired library part with a child on it, a child on the arm, and a
+/// paired prims flap: everything a phase 2 deferral left on world X.
+fn local_pairs() -> Value {
+    let mut r = swimmer(Some(DX));
+    r["limbs"] = json!([{"uid": "arm", "generator": "arm_grasping", "mount": {"bind": ["r0", "mid", 0.9], "theta": -20, "depth": 0.8},
+        "tip": {"part": "hand_pincer"}}]);
+    r["parts"].as_array_mut().unwrap().extend([
+        json!({"uid": "gill", "part": "hinged_gill_cover", "mount": {"bind": ["mid", "r1", 0.4], "theta": 0}, "mirror": true}),
+        json!({"uid": "eye", "part": "eye_simple", "on": "gill", "offset": [0.012, 0.02, -0.01]}),
+        json!({"uid": "spur", "part": "eye_simple", "onLimb": "arm", "at": 0.5, "theta": 90, "offset": [0.01, 0.0, 0.015]}),
+        json!({"uid": "flap", "part": "prims", "mount": {"bind": ["mid", "r1", 0.7], "theta": 30, "depth": 0.5}, "mirror": true,
+            "params": {"cap": "flop", "chain": [[0, 0, 0], [0.08, 0, 0]], "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.08, 0, 0], "r": [0.02, 0.008]}]}}),
+    ]);
+    r
+}
+
+/// Phase 2 deferral (phase 3 item 5): on a bent version 2 trunk a library
+/// tip, a child on a paired part and their capability frames sit at the
+/// local mirror, and both sides pass `rig.reflection`.
+#[test]
+fn library_tips_children_and_capability_frames_mirror_locally() {
+    let tmp = scratch("v3-local");
+    let src = save(&tmp, "src.json", &local_pairs());
+    let recipe = gb_core::Recipe::load(&src).unwrap();
+    let spine = gb_rig::layout(&recipe).unwrap().spine.clone().unwrap();
+    let lateral = |bind: Value| gb_rig::layout::mount_axes(Some(&spine), &json!({"bind": bind})).unwrap().unwrap()[0];
+    // Before assembly re-pivots roots into voxel centroids, so pairs are exact.
+    let lay = gb_rig::layout(&recipe).unwrap();
+    let at: std::collections::BTreeMap<&str, V3> = lay.bones.iter().map(|b| (b.name.as_str(), b.position)).collect();
+    // Each family mirrors across the lateral axis of the station frame at
+    // its own mount, which on this trunk is not world X.
+    for (family, root, bind) in [("arm", "arm_0", json!(["r0", "mid", 0.9])), ("spur", "arm_0", json!(["r0", "mid", 0.9])),
+        ("gill", "gill", json!(["mid", "r1", 0.4])), ("eye", "gill", json!(["mid", "r1", 0.4])), ("flap", "flap", json!(["mid", "r1", 0.7]))] {
+        let n = lateral(bind);
+        assert!(n[0] < 0.999, "{family}: the mount frame should be turned, lateral {n:?}");
+        let (l, r) = (at[format!("{root}_L").as_str()], at[format!("{root}_R").as_str()]);
+        let o = lerp3(l, r, 0.5);
+        assert_close(&format!("{family}: root pair along the lateral"), norm(sub(l, r)), n, 1e-6);
+        let names: Vec<&str> = at.keys().filter(|k| k.starts_with(family) && k.ends_with("_L")).copied().collect();
+        assert!(!names.is_empty(), "{family}: no bones");
+        // A library child is seated by probing its host's voxelized clay on
+        // the left; the right reuses that seat, so the pair is exact too.
+        let tol = 1e-7;
+        for name in names {
+            let right = name.replace("_L", "_R");
+            assert_close(&format!("{name} mirrors locally"), at[right.as_str()], reflect(at[name], o, n), tol);
+        }
+    }
+    // Assembly validates both sides, including rig.reflection on the tip's
+    // hinge frame, and the capability frames are local mirrors.
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    gb_rig::invariants::validate(&asset).unwrap();
+    let rig = gb_motion::anim::AnimRig::from_asset(&asset, &recipe).unwrap();
+    let limb = |s: f64| rig.limbs.iter().find(|l| l.uid == "arm" && l.side == s).unwrap();
+    let (fl, fr) = (limb(1.0).tip_hinge_frame, limb(-1.0).tip_hinge_frame);
+    let n = lateral(json!(["r0", "mid", 0.9]));
+    for k in 0..3 {
+        let (cl, cr) = ([fl.0[0][k], fl.0[1][k], fl.0[2][k]], [fr.0[0][k], fr.0[1][k], fr.0[2][k]]);
+        assert_close(&format!("tip hinge frame column {k}"), cr, sub(cl, scale(n, 2.0 * dot(cl, n))), 1e-6);
+    }
+    assert_eq!(limb(1.0).jaws.iter().map(|j| (j.axis, j.angle)).collect::<Vec<_>>(), limb(-1.0).jaws.iter().map(|j| (j.axis, j.angle)).collect::<Vec<_>>());
+    // Capability frames of parts: a library part's frame mirrors with its
+    // geometry; a prims flap turns with its mount on both sides.
+    let part = |uid: &str| rig.parts.iter().find(|p| asset.bones[p.bone].name == uid).unwrap_or_else(|| panic!("no part {uid}"));
+    for (uid, bind) in [("gill", json!(["mid", "r1", 0.4]))] {
+        let (pl, pr) = (part(&format!("{uid}_L")).frame, part(&format!("{uid}_R")).frame);
+        let n = lateral(bind);
+        for k in 0..3 {
+            let (cl, cr) = ([pl.0[0][k], pl.0[1][k], pl.0[2][k]], [pr.0[0][k], pr.0[1][k], pr.0[2][k]]);
+            assert_close(&format!("{uid} frame column {k}"), cr, sub(cl, scale(n, 2.0 * dot(cl, n))), 1e-6);
+        }
+    }
+    let axes = gb_rig::layout::mount_axes(Some(&spine), &json!({"bind": ["mid", "r1", 0.7]})).unwrap().unwrap();
+    for s in ["flap_L", "flap_R"] {
+        let f = part(s).frame;
+        for k in 0..3 { assert_close(&format!("{s} capability axis {k}"), [f.0[0][k], f.0[1][k], f.0[2][k]], axes[k], 1e-9); }
+    }
+    // The recipe builds with its clips.
+    let glb = build(&src, &tmp.join("glb"));
+    assert_eq!(glb_animations(&glb), ["swim"]);
+}

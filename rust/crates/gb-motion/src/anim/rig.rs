@@ -380,11 +380,14 @@ impl AnimRig {
             if nchain < 2 { continue; }
             let uid = j::s(part, "uid").unwrap_or("");
             let cap = j::s(&params, "cap").unwrap_or("").to_string();
+            // On a turned version 2 trunk the capability axes turn with the
+            // mount on both sides; the right side mirrors through `mirrored`.
+            let axes = gb_rig::layout::host_axes(recipe, Some(sp), uid)?;
             for (suffix, mirrored) in [("", false), ("_L", false), ("_R", true)] {
                 let Some(&bone) = asset.bone_index.get(&format!("{uid}{suffix}")) else { continue };
                 let parent = asset.bones[bone].parent.unwrap_or(0);
                 let p = rest[bone];
-                let frame = I3;
+                let frame = axes.map(|a| M3::from_cols(a[0], a[1], a[2])).unwrap_or(I3);
                 parts.push(PartInfo {
                     uid: uid.into(), part: "prims".into(), cap: cap.clone(), bone, parent, frame, frame_inv: frame.inv(), mirrored,
                     jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],

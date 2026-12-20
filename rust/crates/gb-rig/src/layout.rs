@@ -238,20 +238,6 @@ fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec]) -> Result<(Vec<P
     Ok((out.primitives, names[0].clone()))
 }
 
-/// A version 2 item's `params` may only name its catalog card's controls.
-fn catalog_params(item: &Value, controls: &Value, extra: &[&str], path: &str, id: &str) -> Result<()> {
-    let uid = json::s(item, "uid").unwrap_or("");
-    for key in item["params"].as_object().into_iter().flat_map(|o| o.keys()) {
-        if !extra.contains(&key.as_str()) && controls.get(key).is_none() {
-            let mut known: Vec<String> = controls.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
-            known.extend(extra.iter().map(|s| s.to_string()));
-            return Err(Diagnostic::error("recipe.unknownField", uid, format!("{path}/{}", gb_core::diagnostic::pointer(key)),
-                format!("{id} has no control {key:?}"), format!("Remove it, or use one of: {}", known.join(", "))).into());
-        }
-    }
-    Ok(())
-}
-
 fn sides(item: &Value) -> Vec<(f64, &'static str)> {
     if item.get("mirror") == Some(&Value::Bool(false)) { vec![(1.0, "")] } else { vec![(1.0, "_L"), (-1.0, "_R")] }
 }
@@ -378,6 +364,7 @@ fn limb_site(limb: &LimbEntry, at: f64, theta: f64, axes: Option<[V3; 3]>) -> (V
 
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
     recipe.validate()?;
+    crate::params::refuse(recipe)?;
     let ordered_parts = attachment_order(recipe)?;
     let body = recipe.get("body");
     let cell = json::f(recipe.get("clay"), "voxel", 0.008) * 0.75;
@@ -417,10 +404,6 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     for (limb_index, limb) in recipe.limbs().iter().enumerate() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
         if !parts::LIMB_IDS.contains(&gen) { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
-        if strict && gen != "chain" {
-            let controls = parts::library::load(gen)?["params"].clone();
-            catalog_params(limb, &controls, &[], &format!("/limbs/{limb_index}/params"), gen)?;
-        }
         let resolved = Arc::new(parts::native::resolve(limb)?);
         let limb = resolved.as_ref();
         validate_chain(limb, limb_index)?;
@@ -546,14 +529,15 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     let n = lo.joints.len();
                     // The socket matches the limb end as built (the clay), not the authored radius.
                     let end_j = lo.joints[n - 1];
-                    // Measured once per pair, on the left: the clay is voxelized on a
-                    // world grid, so each side would read a slightly different radius
-                    // and scale its tip differently.
+                    // In version 2, measured once per pair, on the left: the clay is
+                    // voxelized on a world grid, so each side would read a slightly
+                    // different radius and scale its tip differently. Version 1 keeps
+                    // measuring each side, as it always has.
                     let measured = match socket_radius.get(uid) {
-                        Some(r) if side < 0.0 => *r,
+                        Some(r) if strict && side < 0.0 => *r,
                         _ => -primitives[limb_prims_start..].iter().filter(|q| !q.subtract).map(|q| q.sdf(end_j)).fold(f64::INFINITY, f64::min),
                     };
-                    if side > 0.0 { socket_radius.insert(uid.to_string(), measured); }
+                    if strict && side > 0.0 { socket_radius.insert(uid.to_string(), measured); }
                     let rlast = if measured > 1e-6 { measured } else { authored };
                     let mut seg = sub(lo.joints[n - 1], lo.joints[n - 2]);
                     if side < 0.0 { seg[0] = -seg[0]; }
@@ -671,10 +655,6 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             // A library part: mounted on the spine surface (mirrored off the
             // midline) or on a host part, oriented by its family's orient mode.
             let data = parts::library::load(id)?;
-            if strict {
-                let i = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap();
-                catalog_params(part, &data["params"], &["size", "blend", "tone"], &format!("/parts/{i}/params"), id)?;
-            }
             let orient = json::s(&data, "orient").unwrap_or("surface").to_string();
             let spec = parts::library::spec(id);
             let attach = &spec["attach"];

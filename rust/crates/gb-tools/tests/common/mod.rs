@@ -237,3 +237,36 @@ pub fn glb_world_at(path: &Path, clip: Option<&str>, t: f64) -> std::collections
     }
     out
 }
+
+/// Per skin joint, the exported vertices whose largest weight is on that
+/// joint: count, centroid and bounds, in the first skinned mesh's primitive.
+pub fn glb_skinned_vertices(path: &Path) -> std::collections::BTreeMap<String, (usize, [f64; 3], [f64; 3], [f64; 3])> {
+    let (j, bin) = glb_parts(path);
+    let nodes = j["nodes"].as_array().unwrap();
+    let names: Vec<String> = j["skins"][0]["joints"].as_array().unwrap().iter()
+        .map(|k| nodes[k.as_u64().unwrap() as usize]["name"].as_str().unwrap().to_string()).collect();
+    let mesh = nodes.iter().find(|n| n.get("skin").is_some() && n.get("mesh").is_some()).unwrap()["mesh"].as_u64().unwrap() as usize;
+    let attrs = &j["meshes"][mesh]["primitives"][0]["attributes"];
+    let k = |name: &str| attrs[name].as_u64().unwrap() as usize;
+    let (pos, weights) = (glb_accessor(&j, &bin, k("POSITION")), glb_accessor(&j, &bin, k("WEIGHTS_0")));
+    // JOINTS_0 is unsigned byte or short.
+    let acc = &j["accessors"][k("JOINTS_0")];
+    let size = match acc["componentType"].as_u64().unwrap() { 5121 => 1, 5123 => 2, t => panic!("joint component type {t}") };
+    let view = &j["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let stride = view["byteStride"].as_u64().map_or(4 * size, |s| s as usize);
+    let joint = |i: usize, c: usize| -> usize {
+        let o = start + i * stride + size * c;
+        if size == 1 { bin[o] as usize } else { u16::from_le_bytes([bin[o], bin[o + 1]]) as usize }
+    };
+    let mut out: std::collections::BTreeMap<String, (usize, [f64; 3], [f64; 3], [f64; 3])> = Default::default();
+    for (i, (p, w)) in pos.iter().zip(&weights).enumerate() {
+        // The first of equal largest weights.
+        let c = (1..4).fold(0, |b, a| if w[a] > w[b] { a } else { b });
+        let e = out.entry(names[joint(i, c)].clone()).or_insert((0, [0.0; 3], [f64::INFINITY; 3], [f64::NEG_INFINITY; 3]));
+        e.0 += 1;
+        for a in 0..3 { e.1[a] += p[a]; e.2[a] = e.2[a].min(p[a]); e.3[a] = e.3[a].max(p[a]); }
+    }
+    for e in out.values_mut() { for a in 0..3 { e.1[a] /= e.0 as f64; } }
+    out
+}

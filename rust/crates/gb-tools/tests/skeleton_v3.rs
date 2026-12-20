@@ -25,6 +25,15 @@ fn refused(args: &[&str], out: &Path) -> (String, String) {
 
 /// Phase 2 deferral: unknown fields nested in limbs, mounts, tips and parts
 /// fail in version 2 at their full pointer; version 1 still loads them.
+/// A prims part on the quadruped's trunk with extra params and shape keys.
+fn sail(params: Value, shape: Value) -> Value {
+    let mut cone = json!({"type": "cone", "a": [0, 0, 0], "b": [0, 0.1, 0], "r": [0.03, 0.01]});
+    for (k, v) in shape.as_object().unwrap() { cone[k] = v.clone(); }
+    let mut p = json!({"chain": [[0, 0, 0], [0, 0.1, 0]], "shapes": [cone]});
+    for (k, v) in params.as_object().unwrap() { p[k] = v.clone(); }
+    json!({"uid": "sail", "part": "prims", "mount": {"bind": ["r3", "r4", 1], "theta": 90, "depth": 0.15}, "params": p})
+}
+
 #[test]
 fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
     let tmp = scratch("v3-nested");
@@ -44,7 +53,23 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
             r["limbs"][0] = json!({"uid": "fore", "generator": "leg_digitigrade", "role": "foreleg",
                 "mount": {"bind": ["r0", "r1", 0.8], "theta": -27, "depth": 0.8}, "params": {"lenght": 1}});
         }), "/limbs/0/params/lenght"),
+        ("paw params", Box::new(|r: &mut Value| { r["limbs"][0]["tip"]["params"]["lenght"] = json!(1); }), "/limbs/0/tip/params/lenght"),
+        ("library tip params", Box::new(|r: &mut Value| {
+            r["limbs"][0]["tip"] = json!({"part": "foot_hoof", "params": {"lenght": 1}});
+        }), "/limbs/0/tip/params/lenght"),
+        ("prims tip params", Box::new(|r: &mut Value| {
+            r["limbs"][0]["tip"] = json!({"part": "hoof", "params": {"lenght": 1}});
+        }), "/limbs/0/tip/params/lenght"),
+        ("prims params", Box::new(|r: &mut Value| { r["parts"].as_array_mut().unwrap().push(sail(json!({"lenght": 1}), json!({}))); }), "/parts/4/params/lenght"),
+        ("prims shape", Box::new(|r: &mut Value| { r["parts"].as_array_mut().unwrap().push(sail(json!({}), json!({"radus": 1}))); }), "/parts/4/params/shapes/0/radus"),
     ];
+    // Recognised controls on every one of those paths still load.
+    let mut ok = base();
+    ok["limbs"][0]["tip"] = json!({"part": "foot_hoof", "params": {"split": 0.5, "size": 1.0}});
+    ok["limbs"][1]["tip"] = json!({"part": "hoof", "params": {"blend": 0.02}});
+    ok["parts"].as_array_mut().unwrap().push(sail(json!({"tone": 0.5}), json!({"blend": 0.01})));
+    let p = save(&tmp, "known_nested.json", &ok);
+    cli(&["rig", "resolve", p.to_str().unwrap()]).unwrap_or_else(|e| panic!("known nested params: {e:#}"));
     // A recognised generator parameter and a v1 control still load.
     let mut ok = base();
     ok["limbs"][0] = json!({"uid": "fore", "generator": "leg_digitigrade", "role": "foreleg",
@@ -60,11 +85,17 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
         let (code, at) = refused(&["build", p.to_str().unwrap(), "--out", out.to_str().unwrap()], &out.join("creature.glb"));
         assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name}");
         assert_eq!(digest(&p), before);
-        // Version 1 keeps reading it, with a warning at the same pointer.
+        // Version 1 keeps its outcome: library and prims params always
+        // refused unknown keys (now with the same pointer); the rest load
+        // with a warning at that pointer.
         let mut v1 = r.clone();
         v1["version"] = json!(1);
-        if name != "native params" {
-            let p1 = save(&tmp, &format!("{}_v1.json", name.replace(' ', "_")), &v1);
+        let p1 = save(&tmp, &format!("{}_v1.json", name.replace(' ', "_")), &v1);
+        if matches!(name, "library tip params" | "prims tip params" | "prims params" | "prims shape") {
+            let out1 = tmp.join(format!("{}_v1_out", name.replace(' ', "_")));
+            let (code, at) = refused(&["build", p1.to_str().unwrap(), "--out", out1.to_str().unwrap()], &out1.join("creature.glb"));
+            assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name} v1");
+        } else {
             let res = cli(&["rig", "resolve", p1.to_str().unwrap()]).unwrap_or_else(|e| panic!("{name} v1: {e:#}"));
             let warned: Vec<(&str, &str)> = res["warnings"].as_array().into_iter().flatten()
                 .map(|w| (w["code"].as_str().unwrap_or(""), w["path"].as_str().unwrap_or(""))).collect();
@@ -562,13 +593,19 @@ fn insert_branch_split_mirror_and_detach_preview_their_effects() {
     rests_close("mirror keeps the left copy", &before.iter().filter(|(k, _)| k.starts_with("crest")).map(|(k, v)| (format!("{k}_L"), *v)).collect(), &after, &[]);
 
     // Detaching fin_a takes it out of the mirrored tree: fin_a_L and fin_a_R
-    // become one fin_a, so flap's track is orphaned and nothing is written.
+    // would become one fin_a, which a world-preserving edit refuses.
     let out = tmp.join("detach.json");
-    let p = preview(&src, &json!([{"op": "detachJoint", "joint": "fin_a", "to": "bend"}]), None).unwrap();
+    let detach = json!([{"op": "detachJoint", "joint": "fin_a", "to": "bend"}]);
+    let err = preview(&src, &detach, Some(&out)).unwrap_err();
+    assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().map(|d| d.code), Some("rig.restMoved"), "{err:#}");
+    assert!(!out.exists());
+    // Accepting the move still orphans flap's track, so nothing is written.
+    let detach = json!([{"op": "detachJoint", "joint": "fin_a", "to": "bend", "allowMove": true}]);
+    let p = preview(&src, &detach, None).unwrap();
     assert_eq!(p["applicable"], false);
     let d = &p["diagnostics"][0];
     assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("rig.orphanTrack"), Some("/motion/clips/flap/overlay/bone:fin_a_L.rotation")));
-    let err = preview(&src, &json!([{"op": "detachJoint", "joint": "fin_a", "to": "bend"}]), Some(&out)).unwrap_err();
+    let err = preview(&src, &detach, Some(&out)).unwrap_err();
     assert!(format!("{err:#}").contains("rig.invalidEdit"), "{err:#}");
     assert!(!out.exists());
     // Detaching onto another authored joint is reparent's job.
@@ -1086,4 +1123,120 @@ fn inspect_draws_limits_and_reports_the_runtime_boundary() {
         assert!((lo + rest + 10.0).abs() < 1e-6 && (hi + rest - 30.0).abs() < 1e-6, "{h}");
     }
     assert!(report["runtime"]["joints"].as_array().unwrap().is_empty());
+}
+
+/// Review of phase 3: a world-preserving reparent of a mirrored tree with no
+/// station keeps both sides, or refuses. A mirrored tree hangs from a
+/// generated bone and its right side reflects across that bone's midplane.
+/// On the bent trunk `chest` and `pelvis` have different midplanes, so moving
+/// the tree between them cannot keep both old rests: the edit fails
+/// atomically with rig.restMoved unless `allowMove` accepts it. On the
+/// straight trunk they share the plane, and both sides keep position and axes.
+#[test]
+fn reparent_of_a_mirrored_tree_keeps_both_sides_or_refuses() {
+    let tmp = scratch("v3-reparent-mirror");
+    let winged = |x: Option<f64>| {
+        let mut r = finned(x);
+        r["skeleton"]["joints"].as_array_mut().unwrap().extend([
+            json!({"id": "hub", "parent": "chest", "at": [0, 0.05, 0], "rotate": [0, 25, 10]}),
+            json!({"id": "wing", "parent": "chest", "at": [0.1, 0.06, -0.04], "rotate": [10, 20, -15], "mirror": true, "radius": 0.02}),
+            json!({"id": "wing_tip", "parent": "wing", "at": [0.08, 0, 0.02], "rotate": [10, 0, 0], "radius": 0.012}),
+        ]);
+        r
+    };
+    // Relative to pelvis: assembly grounds the creature by its lowest point,
+    // which an opted-in move can change.
+    let view = |p: &Path| -> std::collections::BTreeMap<String, (V3, Value)> {
+        let all = joints_view(p);
+        let pelvis = j3(&all.iter().find(|j| j["name"] == "pelvis").unwrap()["rest"]);
+        all.into_iter().filter(|j| j["name"].as_str().unwrap().starts_with("wing"))
+            .map(|j| (j["name"].as_str().unwrap().to_string(), (sub(j3(&j["rest"]), pelvis), j["authored"]["frame"].clone()))).collect()
+    };
+    let frames_close = |a: &Value, b: &Value| (0..3).all(|k| len(sub(j3(&a[k]), j3(&b[k]))) < 1e-9);
+
+    // Bent trunk, different planes: refused, nothing written, source untouched.
+    let src = save(&tmp, "bent.json", &winged(Some(DX)));
+    let digest0 = digest(&src);
+    let before = view(&src);
+    assert_eq!(before.len(), 4);
+    let out = tmp.join("moved.json");
+    let err = preview(&src, &json!([{"op": "reparent", "joint": "wing", "parent": "pelvis"}]), Some(&out)).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!(d.code, "rig.restMoved", "{err:#}");
+    assert!(d.path.starts_with("/skeleton/joints/"), "{}", d.path);
+    assert!(d.message.contains("wing_R") && d.message.contains("wing_tip_R") && !d.message.contains("wing_L"), "{}", d.message);
+    assert!(!out.exists());
+    assert_eq!(digest(&src), digest0);
+
+    // Opting in moves only the right side, and reports it.
+    let p = preview(&src, &json!([{"op": "reparent", "joint": "wing", "parent": "pelvis", "allowMove": true}]), Some(&out)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    let moved: Vec<&str> = p["changes"][0]["moved"].as_array().unwrap().iter().map(|m| m["joint"].as_str().unwrap()).collect();
+    assert_eq!(moved, ["wing_R", "wing_tip_R"]);
+    let after = view(&out);
+    for side in ["wing_L", "wing_tip_L"] {
+        assert_close(&format!("{side} kept"), after[side].0, before[side].0, RESOLVER);
+        assert!(frames_close(&after[side].1, &before[side].1), "{side} axes");
+    }
+    assert!(len(sub(after["wing_R"].0, before["wing_R"].0)) > 0.01, "the opted-in move is real");
+
+    // Moving a joint out of its mirrored tree would drop its pair: refused.
+    let err = preview(&src, &json!([{"op": "reparent", "joint": "wing_tip", "parent": "hub"}]), None).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!(d.code, "rig.restMoved", "{err:#}");
+
+    // Straight trunk, same plane: both sides keep their position and axes.
+    let straight = save(&tmp, "straight.json", &winged(None));
+    let before = view(&straight);
+    let same = tmp.join("same.json");
+    let p = preview(&straight, &json!([{"op": "reparent", "joint": "wing", "parent": "pelvis"}]), Some(&same)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    assert!(p["changes"][0].get("moved").is_none());
+    let kept = view(&same);
+    for (name, (at, frame)) in &before {
+        assert_close(&format!("{name} kept"), kept[name].0, *at, RESOLVER);
+        assert!(frames_close(&kept[name].1, frame), "{name} axes");
+    }
+    let wing = read_json(&same)["skeleton"]["joints"].as_array().unwrap().iter().find(|x| x["id"] == "wing").unwrap().clone();
+    assert_eq!(wing["parent"], "pelvis");
+}
+
+fn j3(v: &Value) -> V3 { [v[0].as_f64().unwrap(), v[1].as_f64().unwrap(), v[2].as_f64().unwrap()] }
+
+/// Review of phase 3: deformation declarations are live references. A joint
+/// named only by `/expectations/deformations/*/bone` cannot be removed
+/// without an explicit remap; with one, the declaration follows and the
+/// recipe still checks.
+#[test]
+fn removing_a_joint_named_by_a_deformation_needs_a_remap() {
+    let tmp = scratch("v3-deformation-remap");
+    let mut r = editable();
+    let src0 = save(&tmp, "probe.json", &r);
+    let rest = resolver_rest(&src0);
+    r["expectations"] = json!({"deformations": [{"clip": "flap", "bone": "crest_tip",
+        "region": {"center": rest["crest_tip"], "radius": 0.02}, "kind": "fold", "limit": 0.01}]});
+    let src = save(&tmp, "src.json", &r);
+    let digest0 = digest(&src);
+    let out = tmp.join("next.json");
+
+    // Without a remap: not applicable, the orphan named at its pointer.
+    let remove = json!([{"op": "removeJoint", "joint": "crest_tip"}]);
+    let p = preview(&src, &remove, None).unwrap();
+    assert_eq!(p["applicable"], false);
+    assert_eq!(p["changes"][0]["reach"]["deformations"], json!(["/expectations/deformations/0/bone"]));
+    let d: Vec<(&str, &str)> = p["diagnostics"].as_array().unwrap().iter().map(|d| (d["code"].as_str().unwrap(), d["path"].as_str().unwrap())).collect();
+    assert_eq!(d, [("rig.orphanBinding", "/expectations/deformations/0/bone")]);
+    let err = preview(&src, &remove, Some(&out)).unwrap_err();
+    assert!(format!("{err:#}").contains("rig.orphanBinding"), "{err:#}");
+    assert!(!out.exists());
+    assert_eq!(digest(&src), digest0);
+
+    // With a remap the declaration follows to crest, and the recipe checks.
+    let p = preview(&src, &json!([{"op": "removeJoint", "joint": "crest_tip", "remap": {"crest_tip": "crest"}}]), Some(&out)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    assert_eq!(p["changes"][0]["remapped"], json!(["/expectations/deformations/0/bone"]));
+    assert_eq!(read_json(&out)["expectations"]["deformations"][0]["bone"], "crest");
+    let checked = cli(&["check", out.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap(), "--voxel", "0.016", "--lods", "3000", "--no-anim"])
+        .unwrap_or_else(|e| panic!("remapped recipe: {e:#}"));
+    assert!(checked.get("pass").is_some(), "{checked}");
 }

@@ -87,6 +87,9 @@ fn keep_world(next: &mut Value, lay: &gb_rig::Layout, k: usize, parent: &str) ->
     Ok(())
 }
 
+/// How far a world-preserving edit may move a surviving joint or turn its axes.
+const REST_TOL: f64 = 1e-6;
+
 fn round(v: f64) -> f64 { let r = (v * 1e12).round() / 1e12; if r == 0.0 { 0.0 } else { r } }
 
 fn would_cycle(next: &Value, id: &str, parent: &str) -> bool {
@@ -99,7 +102,8 @@ fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
 }
 
 /// Rewrite live references to joints: clip tracks and chains, pivots, skin
-/// paint and diffusion, and the joints a prims part follows. Returns the
+/// paint and diffusion, deformation declarations, and the joints a prims
+/// part follows. Returns the
 /// rewritten pointers.
 pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replace: bool) -> Result<Vec<String>> {
     let mut changed = vec![];
@@ -167,6 +171,9 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
     }
     for (i, region) in next.pointer_mut("/skin/diffusion/regions").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         if let Some(to) = region.get("bone").and_then(Value::as_str).and_then(rename) { region["bone"] = json!(to); changed.push(format!("/skin/diffusion/regions/{i}/bone")); }
+    }
+    for (i, rule) in next.pointer_mut("/expectations/deformations").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+        if let Some(to) = rule.get("bone").and_then(Value::as_str).and_then(rename) { rule["bone"] = json!(to); changed.push(format!("/expectations/deformations/{i}/bone")); }
     }
     for (i, part) in next.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         for (k, v) in part.pointer_mut("/params/joints").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
@@ -325,6 +332,36 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
         }
         other => bail!("unknown topology op {other}"),
     }
+    // A world-preserving edit keeps every surviving joint where it was, on
+    // both sides: preserving the measured copy is not enough when the new
+    // parent mirrors the tree across a different plane.
+    let local = matches!(name, "reparent" | "detachJoint") && j::s(op, "keep") == Some("local");
+    if name != "mirrorJoint" && !local {
+        let after = layout(next)?;
+        let removed: BTreeSet<String> = change["removed"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        let mut moved = vec![];
+        let mut first: Option<&Joint> = None;
+        for x in lay.skeleton.joints.iter().filter(|x| !removed.contains(&x.name)) {
+            let (distance, turn) = match after.skeleton.get(&x.name) {
+                Some(y) => (len(sub(y.position, x.position)), (0..3).map(|k| len(sub(y.axes[k], x.axes[k]))).fold(0.0, f64::max)),
+                None => (f64::INFINITY, f64::INFINITY),
+            };
+            if distance > REST_TOL || turn > REST_TOL {
+                first.get_or_insert(x);
+                moved.push(json!({"joint": x.name, "distance": if distance.is_finite() { json!(distance) } else { Value::Null },
+                    "axes": if turn.is_finite() { json!(turn) } else { Value::Null }, "exists": distance.is_finite()}));
+            }
+        }
+        if let Some(x) = first {
+            if op["allowMove"] != true {
+                let names: Vec<&str> = moved.iter().filter_map(|m| m["joint"].as_str()).collect();
+                bail!(Diagnostic::error("rig.restMoved", &x.id, format!("/skeleton/joints/{}", x.source),
+                    format!("{name} would move {} from its world rest (or drop it): {}", if names.len() == 1 { "a joint" } else { "joints" }, names.join(", ")),
+                    "A mirrored tree reflects across its parent's plane, so the new parent cannot keep both sides. Choose a parent with the same mirror plane, or pass \"allowMove\": true to accept the move"));
+            }
+            change["moved"] = json!(moved);
+        }
+    }
     let map = remap_arg(op)?;
     if !map.is_empty() {
         change["remapped"] = json!(remap_references(next, &map, op["replace"] == true)?);
@@ -370,6 +407,8 @@ pub fn reach(before: &gb_rig::Layout, after: &gb_rig::Layout, candidate: &Value,
             if stroke.pointer(ptr).and_then(Value::as_str).is_some_and(|n| names.contains(n)) { weights.push(format!("/skin/paint/{i}{ptr}")); }
         }
     }
+    let deformations: Vec<String> = candidate["expectations"]["deformations"].as_array().into_iter().flatten().enumerate()
+        .filter(|(_, r)| r["bone"].as_str().is_some_and(|b| names.contains(b))).map(|(i, _)| format!("/expectations/deformations/{i}/bone")).collect();
     let skinned: Vec<&String> = names.iter().filter(|n| after.primitives.iter().any(|p| p.bone_name() == Some(n.as_str()))).collect();
     let sockets: Vec<&str> = after.sockets.iter().filter(|s| names.contains(&s.owner)).map(|s| s.name.as_str()).collect();
     let contacts: Vec<&str> = after.contacts.iter().filter(|(c, _)| c.split_once('.').is_some_and(|(b, _)| names.contains(b))).map(|(c, _)| c.as_str()).collect();
@@ -377,5 +416,5 @@ pub fn reach(before: &gb_rig::Layout, after: &gb_rig::Layout, candidate: &Value,
         p["params"]["joints"].as_array().into_iter().flatten().any(|x| x.as_str().is_some_and(|x| names.contains(x)))
     }).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
     json!({"descendants": names, "tracks": tracks, "constraints": constraints, "weights": weights,
-        "skinned": skinned, "attachments": {"sockets": sockets, "contacts": contacts, "parts": parts}})
+        "deformations": deformations, "skinned": skinned, "attachments": {"sockets": sockets, "contacts": contacts, "parts": parts}})
 }

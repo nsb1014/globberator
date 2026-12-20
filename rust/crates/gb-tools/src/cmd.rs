@@ -236,7 +236,8 @@ fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
 /// never change the result, the files written or the exit status.
 fn attach_warnings(result: &mut Value, path: &str) {
     let Ok(raw) = read_json(path) else { return };
-    let found = gb_core::recipe::recipe_warnings(&raw);
+    let mut found = gb_core::recipe::recipe_warnings(&raw);
+    found.extend(gb_rig::params::warnings(&raw));
     if found.is_empty() { return; }
     if let Some(o) = result.as_object_mut() {
         o.insert("warnings".into(), json!(found));

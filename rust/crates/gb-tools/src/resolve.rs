@@ -256,6 +256,16 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
             );
         }
     }
+    for (i, rule) in recipe.get("expectations")["deformations"].as_array().into_iter().flatten().enumerate() {
+        if let Some(name) = rule["bone"].as_str().filter(|n| !parents.contains_key(n)) {
+            missing(
+                "rig.orphanBinding",
+                name,
+                format!("/expectations/deformations/{i}/bone"),
+                "deformation bone does not exist",
+            );
+        }
+    }
     let skin = recipe.get("skin");
     for (i, stroke) in skin["paint"].as_array().into_iter().flatten().enumerate() {
         for (key, name) in [

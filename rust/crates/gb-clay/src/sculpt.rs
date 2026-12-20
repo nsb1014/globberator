@@ -128,6 +128,10 @@ pub enum Kind {
     Taper { scale: f64, length: f64 },
     /// Value noise of this amplitude and feature size, from the seed.
     Noise { amount: f64, size: f64, seed: u64 },
+    /// A soft outer envelope: move the surface out by `offset`, then relax
+    /// it toward its neighbours' mean at half strength `iterations` times,
+    /// so gaps and creases narrower than twice the offset close.
+    Envelope { offset: f64, iterations: usize },
 }
 
 #[derive(Clone)]
@@ -293,9 +297,9 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
     for (op, b) in ops.iter().zip(&boxes) {
         let (lo, hi) = if dense { ([0; 3], grid.dims.map(|d| d - 1)) } else { cells(grid, b, 0) };
         let visited = (hi[0] + 1 - lo[0]) * (hi[1] + 1 - lo[1]) * (hi[2] + 1 - lo[2]);
-        let passes = match op.kind { Kind::Smooth { iterations, .. } => iterations.max(1), _ => 1 };
+        let passes = match op.kind { Kind::Smooth { iterations, .. } => iterations.max(1), Kind::Envelope { iterations, .. } => 1 + iterations, _ => 1 };
         let before = Snap::take(grid, lo, hi).values;
-        for _ in 0..passes {
+        for pass in 0..passes {
             let g: &Grid = grid;
             let snap = Snap::take(g, lo, hi);
             let updates: Vec<(usize, f32)> = (lo[2]..=hi[2]).into_par_iter().flat_map_iter(|z| {
@@ -306,17 +310,18 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
                     if w <= 0.0 { continue; }
                     let i = (z * ny + y) * nx + x;
                     let f = snap.get(x, y, z) as f64;
+                    let mean = || -> f64 {
+                        let n = |dx: i64, dy: i64, dz: i64| -> f64 {
+                            let c = [x as i64 + dx, y as i64 + dy, z as i64 + dz];
+                            if (0..3).any(|k| c[k] < 0 || c[k] >= g.dims[k] as i64) { return f; }
+                            snap.get(c[0] as usize, c[1] as usize, c[2] as usize) as f64
+                        };
+                        (n(1, 0, 0) + n(-1, 0, 0) + n(0, 1, 0) + n(0, -1, 0) + n(0, 0, 1) + n(0, 0, -1)) / 6.0
+                    };
                     let v = match op.kind {
                         Kind::Inflate(a) => f - a * w,
-                        Kind::Smooth { strength, .. } => {
-                            let n = |dx: i64, dy: i64, dz: i64| -> f64 {
-                                let c = [x as i64 + dx, y as i64 + dy, z as i64 + dz];
-                                if (0..3).any(|k| c[k] < 0 || c[k] >= g.dims[k] as i64) { return f; }
-                                snap.get(c[0] as usize, c[1] as usize, c[2] as usize) as f64
-                            };
-                            let mean = (n(1, 0, 0) + n(-1, 0, 0) + n(0, 1, 0) + n(0, -1, 0) + n(0, 0, 1) + n(0, 0, -1)) / 6.0;
-                            f + strength * w * (mean - f)
-                        }
+                        Kind::Smooth { strength, .. } => f + strength * w * (mean() - f),
+                        Kind::Envelope { offset, .. } => if pass == 0 { f - offset * w } else { f + 0.5 * w * (mean() - f) },
                         Kind::Flatten { strength, normal } => f + strength * w * (dot(sub(p, op.origin), normal) - f),
                         Kind::Noise { amount, size, seed } => f - amount * w * noise(scale(p, 1.0 / size.max(1e-9)), seed),
                         Kind::Grab(_) | Kind::Bend { .. } | Kind::Twist { .. } | Kind::Taper { .. } => sample(g, &snap, op.source(p, w)),

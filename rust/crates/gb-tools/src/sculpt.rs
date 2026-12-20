@@ -151,6 +151,8 @@ fn adjacency(asset: &Asset) -> HashSet<(u32, u32)> {
 /// enabled operation or the build ran with sculpt off.
 pub fn repair(recipe: &Recipe, asset: &Asset, voxel: Option<f64>, smoothing: Option<usize>) -> Result<Option<Value>> {
     if asset.layout.sculpt.is_empty() || asset.report["sculpt"]["mode"] == "off" { return Ok(None); }
+    // The unsculpted build made alongside, else a fresh one.
+    if let Some(base) = &asset.unsculpted { return Ok(Some(compare(recipe, asset, base))); }
     let base = gb_rig::assemble(recipe, &AssembleOptions { voxel, smoothing, falloff: None, sculpt: SculptMode::Off })?;
     Ok(Some(compare(recipe, asset, &base)))
 }
@@ -252,7 +254,10 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset) -> Value {
             let (a, b) = (r[k].min(r[(k + 1) % 3]), r[k].max(r[(k + 1) % 3]));
             if a == b || before.contains(&(a, b)) { continue; }
             let (_, _, c) = tri_area(asset, ga, t);
-            if let Some(op) = ops.responsible(c) { findings.entry((format!("sculpt.bridged:{}:{}", asset.regions[a as usize], asset.regions[b as usize]), op)).or_default().add(c); }
+            let op = ops.responsible(c);
+            // An envelope may join the regions of its own group.
+            if op.is_some_and(|o| { let g = &asset.layout.sculpt[o].group; g.contains(&a) && g.contains(&b) }) { continue; }
+            if let Some(op) = op { findings.entry((format!("sculpt.bridged:{}:{}", asset.regions[a as usize], asset.regions[b as usize]), op)).or_default().add(c); }
         }
     }
     for ((code, op), b) in &findings {
@@ -266,7 +271,10 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset) -> Value {
     let (tp, te) = (topology(asset), topology(base));
     if tp != te && moved.n > 0 {
         let at = scale(add(moved.min, moved.max), 0.5);
-        if let Some(op) = ops.responsible(at) {
+        // An envelope may merge pieces of the clay, but not add handles.
+        let genus = |t: (usize, i64)| 2 * t.0 as i64 - t.1;
+        let merged = ops.responsible(at).is_some_and(|o| !asset.layout.sculpt[o].group.is_empty()) && tp.0 <= te.0 && genus(tp) <= genus(te);
+        if let Some(op) = ops.responsible(at).filter(|_| !merged) {
             let s = &asset.layout.sculpt[op];
             faults.push(json!({"code": "sculpt.topologyChanged", "op": s.name, "path": format!("/sculpt/ops/{}", s.index),
                 "pieces": [te.0, tp.0], "euler": [te.1, tp.1], "bounds": moved.json(), "suggest": suggestion(recipe, asset, op, "sculpt.topologyChanged")}));
@@ -284,8 +292,13 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset) -> Value {
         "bounds": (b.n > 0).then(|| b.json())})).collect();
     let regions: serde_json::Map<String, Value> = by_region.iter().map(|(name, (b, o))| (name.clone(), json!({"bounds": b.json(),
         "ops": o.iter().map(|(&i, &n)| json!({"name": asset.layout.sculpt[i].name, "path": format!("/sculpt/ops/{}", asset.layout.sculpt[i].index), "vertices": n})).collect::<Vec<_>>()}))).collect();
+    // An op that moved no surface is usually a mask inside the clay or off
+    // it: say so, without failing the build.
+    let warnings: Vec<Value> = asset.layout.sculpt.iter().zip(&per_op).filter(|(_, (b, _))| b.n == 0).map(|(s, _)| json!({"code": "sculpt.noEffect", "op": s.name,
+        "path": format!("/sculpt/ops/{}", s.index), "message": format!("{} moved no surface by more than {:.5}", s.name, tol),
+        "fix": "Check the mask against the surface with `surface X Y Z` and `sculpt preview`: station w and h are half-extents"})).collect();
     json!({
-        "regions": regions,
+        "regions": regions, "warnings": warnings,
         "pass": faults.is_empty(), "faults": faults, "tolerance": tol, "band": ops.band,
         "movedVertices": moved.n, "maxDisplacement": round_dp(max_move, 6), "maxLeak": round_dp(max_leak, 6),
         "movedBounds": (moved.n > 0).then(|| moved.json()), "ops": ops_out,
@@ -330,9 +343,10 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
     use gb_render::{contact_sheet, render, Camera, Options};
     std::fs::create_dir_all(out)?;
     let asset = gb_rig::assemble(recipe, &AssembleOptions { voxel, ..Default::default() })?;
-    let base = gb_rig::assemble(recipe, &AssembleOptions { voxel, sculpt: SculptMode::Off, ..Default::default() })?;
     if asset.layout.sculpt_entries.is_empty() { anyhow::bail!("the recipe has no sculpt ops"); }
-    let disp = displacement(&asset, &base);
+    let fresh;
+    let base: &Asset = match &asset.unsculpted { Some(b) => b, None => { fresh = gb_rig::assemble(recipe, &AssembleOptions { voxel, sculpt: SculptMode::Off, ..Default::default() })?; &fresh } };
+    let disp = displacement(&asset, base);
     let max = disp.iter().cloned().fold(0.0, f64::max).max(1e-9);
     let opts = Options { width: size.0, height: size.1, ..Default::default() };
     let scene = |a: &Asset, heat: Option<Vec<f32>>| -> Result<Vec<gb_render::RenderMesh>> {
@@ -386,9 +400,9 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
         let local = mine.iter().cloned().fold(0.0, f64::max);
         let dheat: Vec<f32> = mine.iter().map(|d| (d / local.max(1e-9)).min(1.0) as f32).collect();
         let tiles = vec![
-            ("before".to_string(), render(&scene(&base, None)?, &cam, &opts)),
+            ("before".to_string(), render(&scene(base, None)?, &cam, &opts)),
             ("after".to_string(), render(&scene(&asset, None)?, &cam, &opts)),
-            ("mask weight".to_string(), render(&scene(&base, Some(mask))?, &cam, &opts)),
+            ("mask weight".to_string(), render(&scene(base, Some(mask))?, &cam, &opts)),
             (format!("displacement (max {local:.4})"), render(&scene(&asset, Some(dheat))?, &cam, &opts)),
         ];
         let small: Vec<(String, gb_render::Image)> = tiles.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();

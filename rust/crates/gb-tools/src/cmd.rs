@@ -204,7 +204,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         // zones, and keeps the clay's pieces, regions, faces and contacts.
         if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {
             let pass = repair["pass"] == true;
-            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "sculpt", "pass": pass, "detail": {"faults": repair["faults"], "maxLeak": repair["maxLeak"],
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "sculpt", "pass": pass, "detail": {"faults": repair["faults"], "warnings": repair["warnings"], "maxLeak": repair["maxLeak"],
                 "tolerance": repair["tolerance"], "band": repair["band"]}, "class": "structural", "blocking": true}));
             if !pass { gates["pass"] = json!(false); }
         }

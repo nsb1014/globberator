@@ -95,6 +95,34 @@ print('applied stack == authored stack:', sha('$PROT/applied/swimmer.glb') == sh
 echo "(LOD1 and LOD2 are reduced, so any change on the body moves vertices everywhere on them; LOD0 is unreduced.)"
 
 echo
+echo "== Envelope round the crest (the phase 4 deferral) =="
+ENV=$(PYTHONPATH="$W" python3 -c 'from lib import *; print(one("gb-v5-sculpt-envelope-*"))')
+py "
+import json
+def pieces(path, region):
+    j, bin_ = glb(path); out = []
+    for n in j['nodes']:
+        if 'skin' not in n or 'mesh' not in n: continue
+        p = j['meshes'][n['mesh']]['primitives'][0]
+        m = [x for x in lods(path) if x['name'] == n['name']][0]
+        idx = [i[0] for i in accessor(j, bin_, p['indices'])]
+        par = {}
+        def f(x):
+            while par.setdefault(x, x) != x: par[x] = par[par[x]]; x = par[x]
+            return x
+        for t in range(0, len(idx), 3):
+            tri = idx[t:t + 3]
+            if all(m['region'][i] == region for i in tri):
+                ks = [key(m['pos'][i]) for i in tri]
+                for k in ks[1:]: par[f(k)] = f(ks[0])
+        out.append(len({f(k) for k in list(par)}))
+    return out
+print('crest pieces per LOD: bumps', pieces('$ENV/bumps/swimmer.glb', 'crest'), '-> enveloped', pieces('$ENV/enveloped/swimmer.glb', 'crest'))
+r = json.load(open('$ENV/enveloped/swimmer.report.json')); rep = r['sculpt']['repair']
+print('repair pass', rep['pass'], 'moved', rep['movedVertices'], 'regions', sorted(rep['regions']), 'topology', rep['topology'])
+"
+
+echo
 echo "== Seam fault: deep pinch at barbel_b's root =="
 SEAM=$(PYTHONPATH="$W" python3 -c 'from lib import *; print(one("gb-v5-sculpt-seam-*"))')
 py "

@@ -35,6 +35,7 @@ the stack fails at its JSON Pointer, for example `/sculpt/ops/2/radus`.
 | `bend`, `twist` | Rotates about the frame's x or z, ramping along z | Degrees, default 15 | `length` |
 | `taper` | Scales across the frame's z | Scale, default 0.8 | `length` |
 | `noise` | Smooth value noise | Distance, default half a voxel | `size`, `seed` |
+| `envelope` | A soft outer envelope over a group of regions: offsets their clay, then relaxes it | Offset, default two voxels | `group`, `iterations` (default 2) |
 
 Every op has an `id` made of letters, digits and `_`. Ids are unique in the
 stack. Optional fields:
@@ -46,6 +47,23 @@ stack. Optional fields:
   `sculpt.unsupportedStage` (see [Fine detail](#fine-detail)).
 
 `radius` defaults to two voxels and `falloff` to two voxels.
+
+### Envelopes
+
+An `envelope` takes `group`, a list of region names, instead of a mask.
+Its mask is the clay of those regions, and an optional `mask` narrows it.
+The op moves that surface out by `strength`, then relaxes it at half
+strength `iterations` times. Gaps and creases in the group narrower than
+about twice the offset close into one surface:
+
+```json
+{"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016}
+```
+
+In a paired op each name resolves to that side's region. In a one-sided op
+a name such as `fin` covers both sides. The repair checks allow an envelope
+to join the regions of its own group and to merge pieces of the clay. It
+still may not add a handle or bridge to a region outside the group.
 
 ## Frames and masks
 
@@ -80,6 +98,14 @@ A `bone` or `region` mask picks the primitives that the bone or region
 owns at rest. Sculpting does not change ownership. The repair check
 reports `sculpt.weightsEscaped` when an unmoved vertex outside every op's
 reach changes its skin weights by more than 0.01.
+
+## The skeleton
+
+Sculpting changes the clay and never the skeleton. A build with ops also
+builds the recipe without them, and takes every joint from that build,
+including the pivots that are centred on the skin. Skin weights are then
+computed on the sculpted surface. The repair checks reuse the unsculpted
+build, so a build with ops takes about twice as long as one without.
 
 ## Mirroring
 
@@ -160,6 +186,12 @@ three voxels.
 | `sculpt.contactChanged` | The lowest point, and so the ground shift, moved |
 | `sculpt.weightsEscaped` | Skin weights changed outside every reach |
 
+An op that moved no surface at all gets a `sculpt.noEffect` warning in
+`repair.warnings` and in the gate's detail. The build still passes. This
+usually means the mask sits inside the clay or off it. Station `w` and `h`
+are half-extents, so probe the surface with `surface X Y Z` before placing
+a mask in a station frame.
+
 Each fault names the op responsible (`op`, with its pointer `path`) and the
 bounds it affected. It also carries a `suggest` edit to try. That is half the
 strength, or half the falloff for a leak, written as a `sculptSet` you can
@@ -169,9 +201,9 @@ connection lists the sculpt ops that moved its own or its targets' surface
 and the moved bounds, for example an `attachment.detachedPiece` on a barbel
 that a deep pinch cut from the body.
 
-In a run, `run candidate` records the repair result, and `run accept`
-refuses a candidate whose stack fails. The last accepted candidate stays
-current. Apply the smaller edit and submit a new candidate, or
+In a run, `run candidate` records the repair result under `sculpt` in the
+candidate's entry in `RUN/run.json`. `run accept` refuses a candidate whose
+stack fails, and the last accepted candidate stays current. Apply the smaller edit and submit a new candidate, or
 `run reject` to return to the last accepted one.
 
 ## Editing the stack

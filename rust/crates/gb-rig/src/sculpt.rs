@@ -28,9 +28,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub const KEYS: [&str; 2] = ["protect", "ops"];
-pub const OP_KEYS: [&str; 18] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
-    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note"];
-pub const OPS: [&str; 9] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise"];
+pub const OP_KEYS: [&str; 19] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
+    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group"];
+pub const OPS: [&str; 10] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope"];
 const MASK_KINDS: [&str; 9] = ["sphere", "capsule", "curve", "plane", "region", "bone", "union", "intersect", "invert"];
 const PROTECT_KEYS: [&str; 6] = ["membrane", "region", "mask", "frame", "radius", "band"];
 
@@ -44,6 +44,8 @@ pub struct SculptOp {
     pub index: usize,
     /// The region the op is confined to, if it names one.
     pub target: Option<u32>,
+    /// An envelope's group: regions it may join into one surface.
+    pub group: Vec<u32>,
     pub op: Op,
 }
 
@@ -273,10 +275,37 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
         let radius = number(v, "radius", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?;
         let falloff = number(v, "falloff", &path, id, 2.0 * scene.voxel, 0.0, 10.0)?;
         let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), "Use e.g. 1"))? };
-        let v_mask = v.get("mask").ok_or_else(|| err("sculpt.invalidMask", id, format!("{path}/mask"), "an op needs a mask".into(), "Add mask: {\"sphere\": [x, y, z]}"))?;
+        let names: Vec<&str> = match v.get("group") {
+            None if name == "envelope" => return Err(err("sculpt.invalidGroup", id, format!("{path}/group"), "an envelope needs a group of regions".into(), "Add group: [\"region\", ...]")),
+            None => vec![],
+            Some(_) if name != "envelope" => return Err(err("recipe.invalidField", id, format!("{path}/group"), format!("group is for envelope, not {name}"), "Remove group, or use a region mask")),
+            Some(g) => g.as_array().filter(|a| !a.is_empty() && a.iter().all(Value::is_string)).map(|a| a.iter().filter_map(Value::as_str).collect())
+                .ok_or_else(|| err("sculpt.invalidGroup", id, format!("{path}/group"), "group is a list of region names".into(), "Write group: [\"region\", ...]"))?,
+        };
+        let v_mask = v.get("mask");
+        if v_mask.is_none() && name != "envelope" {
+            return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "an op needs a mask".into(), "Add mask: {\"sphere\": [x, y, z]}"));
+        }
         for suffix in if pair { vec!["_L", "_R"] } else { vec![""] } {
             let (f, a) = frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
-            let mut m = mask(scene, v_mask, &f, radius, falloff, &format!("{path}/mask"), id, suffix)?;
+            // An envelope's group: each name's region on this side, or both
+            // sides' for a one-sided op; its mask is the group's clay.
+            let mut group = vec![];
+            for (k, g) in names.iter().enumerate() {
+                let found: Vec<u32> = if suffix.is_empty() {
+                    scene.regions.iter().enumerate().filter(|(_, r)| *r == g || r.strip_suffix("_L").or(r.strip_suffix("_R")) == Some(g)).map(|(i, _)| i as u32).collect()
+                } else { vec![region(scene, g, suffix, &format!("{path}/group/{k}"), id)?] };
+                if found.is_empty() { return Err(err("sculpt.unknownRegion", id, format!("{path}/group/{k}"), format!("no region {g}"), &format!("Name a region: {}", scene.regions.join(", ")))); }
+                group.extend(found);
+            }
+            let clay = (!group.is_empty()).then(|| split(scene, &|k, _| group.contains(&scene.prim_region[k]), falloff)).flatten();
+            if !group.is_empty() && clay.is_none() { return Err(err("sculpt.unknownRegion", id, format!("{path}/group"), "the group has no clay".into(), "Name regions with clay")); }
+            let mut m = match (v_mask, clay) {
+                (Some(vm), None) => mask(scene, vm, &f, radius, falloff, &format!("{path}/mask"), id, suffix)?,
+                (Some(vm), Some(c)) => Mask::Intersect(vec![mask(scene, vm, &f, radius, falloff, &format!("{path}/mask"), id, suffix)?, c]),
+                (None, Some(c)) => c,
+                (None, None) => unreachable!("checked above"),
+            };
             let target = match v.get("target").and_then(Value::as_str) {
                 None => None,
                 Some(t) => {
@@ -304,6 +333,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
                 "bend" => Kind::Bend { degrees: strength(15.0, -180.0, 180.0)? * if f.flip { -1.0 } else { 1.0 }, length },
                 "twist" => Kind::Twist { degrees: strength(15.0, -180.0, 180.0)? * if f.flip { -1.0 } else { 1.0 }, length },
                 "taper" => Kind::Taper { scale: strength(0.8, 0.05, 20.0)?, length },
+                "envelope" => Kind::Envelope { offset: strength(2.0 * scene.voxel, 0.0, 1.0)?, iterations: number(v, "iterations", &path, id, 2.0, 0.0, 50.0)? as usize },
                 _ => Kind::Noise { amount: strength(scene.voxel * 0.5, 0.0, 1.0)?, size: number(v, "size", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?, seed },
             };
             let mut axes = f.axes;
@@ -313,7 +343,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
             let b = op.bounds().ok_or_else(|| err("sculpt.unboundedMask", id, format!("{path}/mask"), "the mask is unbounded (a plane or inversion on its own)".into(),
                 "Intersect it with a sphere, capsule, curve or region"))?;
             entries.push(Entry { name: op.id.clone(), op: name.into(), path: path.clone(), frame: a.map(|a| a.point), axes, enabled, bounds: [b.min, b.max] });
-            if enabled { out.push(SculptOp { name: op.id.clone(), id: id.into(), index: i, target, op }); }
+            if enabled { out.push(SculptOp { name: op.id.clone(), id: id.into(), index: i, target, group, op }); }
         }
     }
     Ok((out, entries))

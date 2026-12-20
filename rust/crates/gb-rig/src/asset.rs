@@ -30,6 +30,9 @@ pub struct Asset {
     pub region: Vec<u32>,
     /// First vertex of each of the layout's direct meshes.
     pub mesh_start: Vec<usize>,
+    /// With a sculpt stack applied: the same build without it, which the
+    /// joints are fitted to and the repair checks compare against.
+    pub unsculpted: Option<Box<Asset>>,
 }
 
 impl Asset {
@@ -248,7 +251,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     Ok(Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], mesh_start: vec![], layout: lay, report, ground,
+        regions: lay.regions.clone(), region: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None,
     })
 }
 
@@ -265,6 +268,11 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let smoothing = opts.smoothing.unwrap_or_else(|| json::f(clay, "smoothing", 3.0) as usize);
     let falloff = opts.falloff.unwrap_or_else(|| json::f(clay, "weightFalloff", 0.012));
 
+    // Sculpting edits the clay, never the skeleton: joints are fitted to the
+    // unsculpted build.
+    let unsculpted = if lay.sculpt.is_empty() || opts.sculpt == SculptMode::Off { None } else {
+        Some(Box::new(assemble_layout(recipe, &AssembleOptions { sculpt: SculptMode::Off, ..opts.clone() }, crate::layout::layout(recipe)?)?))
+    };
     let bone_index = index_bones(&lay);
     // Separate fields guarantee independent vertices and influences even
     // where the surfaces overlap. Preserve primitive order within each field.
@@ -367,8 +375,18 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     for v in positions.chunks_exact(3) { min_y = min_y.min(v[1]); }
     let ground = -(min_y as f64);
     for v in positions.chunks_exact_mut(3) { v[1] = (v[1] as f64 + ground) as f32; }
-    let (bones, pivots, mut contacts) = skeleton(recipe, &lay, &bone_index, ground, |bones| {
-        centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight)
+    let (bones, pivots, mut contacts) = skeleton(recipe, &lay, &bone_index, ground, |bones| match &unsculpted {
+        // The unsculpted build's centred pivots, at this build's ground.
+        Some(base) => {
+            let rows: Vec<Value> = base.report["pivots"].as_array().cloned().unwrap_or_default();
+            for row in rows.iter().filter(|r| r.get("to").is_some()) {
+                let Some(&b) = row["bone"].as_str().and_then(|n| bone_index.get(n)) else { continue };
+                let r = base.bones[b].rest;
+                bones[b].rest = [r[0], r[1] - base.ground + ground, r[2]];
+            }
+            rows
+        }
+        None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
     })?;
     let mut fitted_contacts = serde_json::Map::new();
     {
@@ -439,7 +457,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground,
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground, unsculpted,
     };
     crate::invariants::validate(&asset)?;
     Ok(asset)

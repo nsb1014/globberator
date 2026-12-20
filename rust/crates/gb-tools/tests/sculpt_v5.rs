@@ -13,7 +13,7 @@ mod common;
 use common::*;
 use gb_core::math::*;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 const LODS: &str = "40000,1600,700";
@@ -133,6 +133,13 @@ fn ridge_groove_and_smooth_stay_in_their_masks_with_the_web_protected() {
     assert_eq!(gate["pass"], true);
     let repair = &report["sculpt"]["repair"];
     assert_eq!(repair["faults"], json!([]));
+    assert_eq!(repair["warnings"], json!([]));
+    // The skeleton is the unsculpted build's: every joint, centred pivots included.
+    let (wa, wb) = (glb_world_at(&base_glb, None, 0.0), glb_world_at(&glb, None, 0.0));
+    assert_eq!(wa.keys().collect::<Vec<_>>(), wb.keys().collect::<Vec<_>>());
+    let worst = wa.iter().map(|(n, p)| len(sub(p.0, wb[n].0))).fold(0.0, f64::max);
+    assert!(worst < 1e-9, "a joint moved by {worst:.2e}");
+    assert_eq!(base_report["pivots"], report["pivots"]);
     assert_eq!(repair["maxLeak"].as_f64(), Some(0.0));
     // Each edit moved its own region only, by about its strength.
     let regions = repair_regions(&report);
@@ -396,6 +403,51 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
         format!("{refused:#}").chars().take(90).collect::<String>());
 }
 
+/// Pieces of one region's triangles on each LOD, welded by position (the
+/// export splits vertices at UV seams).
+fn region_pieces(glb: &Path, region: &str) -> Vec<usize> {
+    glb_skinned(glb).meshes.iter().map(|m| {
+        let mut id: HashMap<[i64; 3], usize> = HashMap::new();
+        let mut parent: Vec<usize> = vec![];
+        fn find(p: &mut [usize], mut x: usize) -> usize { while p[x] != x { p[x] = p[p[x]]; x = p[x]; } x }
+        for t in m.triangles.iter().filter(|t| t.iter().all(|&v| m.regions[v] == region)) {
+            let k: Vec<usize> = t.iter().map(|&v| *id.entry(key(m.positions[v])).or_insert_with(|| { parent.push(parent.len()); parent.len() - 1 })).collect();
+            for &x in &k[1..] { let (a, b) = (find(&mut parent, x), find(&mut parent, k[0])); parent[a] = b; }
+        }
+        (0..parent.len()).filter(|&x| find(&mut parent, x) == x).count()
+    }).collect()
+}
+
+/// The Phase 4 deferral: a soft outer envelope round a named group.
+#[test]
+fn an_envelope_joins_a_group_into_one_continuous_surface() {
+    let tmp = scratch("v5-sculpt-envelope");
+    // Three bumps along the back with gaps between them.
+    let mut r = slice_swimmer();
+    let shapes: Vec<Value> = [-0.09, 0.0, 0.09].iter().map(|z| json!({"type": "ellipsoid", "center": [0, 0, z], "radii": [0.03, 0.035, 0.03]})).collect();
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "crest", "part": "prims", "mount": {"bind": ["r0", "mid", 0.3], "theta": 90, "depth": 0.95},
+        "params": {"chain": [[0, 0, 0], [0, 0.1, 0]], "shapes": shapes}}));
+    let (base_glb, _, _) = built(&tmp, "bumps", &r, &[], false);
+    r["sculpt"] = json!({"ops": [{"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016, "iterations": 2}]});
+    let (glb, report, check) = built(&tmp, "enveloped", &r, &[], true);
+    let before = region_pieces(&base_glb, "crest");
+    let after = region_pieces(&glb, "crest");
+    assert_eq!(before[..2], [3, 3], "the bumps start apart: {before:?}");
+    // One continuous surface, and the region is listed on every LOD.
+    assert_eq!(after, vec![1, 1, 1], "{after:?}");
+    assert_eq!(check["pass"], true, "{}", check["gates"]);
+    let repair = &report["sculpt"]["repair"];
+    assert_eq!(repair["pass"], true, "{repair}");
+    assert_eq!(repair["regions"].as_object().unwrap().keys().collect::<Vec<_>>(), ["body", "crest"]);
+    // Every joint transform is kept.
+    let (a, b) = (glb_world_at(&base_glb, None, 0.0), glb_world_at(&glb, None, 0.0));
+    assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
+    let worst = a.iter().map(|(n, p)| len(sub(p.0, b[n].0)).max((0..3).map(|i| len(sub(p.1[i], b[n].1[i]))).fold(0.0, f64::max))).fold(0.0, f64::max);
+    assert!(worst < 1e-9, "a joint moved by {worst:.2e}");
+    eprintln!("evidence: envelope round crest: crest pieces per LOD {before:?} -> {after:?}; {} joints unchanged (max {worst:.1e}); repair moved {} vertices, max {}, regions {:?}; check passes",
+        a.len(), repair["movedVertices"], repair["maxDisplacement"], repair["regions"].as_object().unwrap().keys().collect::<Vec<_>>());
+}
+
 #[test]
 fn sculpt_faults_fail_at_their_pointer() {
     let tmp = scratch("v5-sculpt-faults");
@@ -409,6 +461,9 @@ fn sculpt_faults_fail_at_their_pointer() {
         (json!({"ops": [{"id": "a", "op": "inflate", "frame": {"surface": "body"}, "mask": {"sphere": [0, 0, 0]}}]}), "sculpt.invalidFrame", "/sculpt/ops/0/frame/surface"),
         (json!({"ops": [{"id": "a", "op": "inflate", "mask": {"region": "tail"}}]}), "sculpt.unknownRegion", "/sculpt/ops/0/mask/region"),
         (json!({"ops": [{"id": "a", "op": "inflate", "mask": {"sphere": [0, 0, 0]}, "strenght": 1}]}), "recipe.unknownField", "/sculpt/ops/0/strenght"),
+        (json!({"ops": [{"id": "a", "op": "envelope"}]}), "sculpt.invalidGroup", "/sculpt/ops/0/group"),
+        (json!({"ops": [{"id": "a", "op": "inflate", "group": ["sail"], "mask": {"sphere": [0, 0, 0]}}]}), "recipe.invalidField", "/sculpt/ops/0/group"),
+        (json!({"ops": [{"id": "a", "op": "envelope", "group": ["tail"]}]}), "sculpt.unknownRegion", "/sculpt/ops/0/group/0"),
     ];
     for (i, (sculpt, code, pointer)) in cases.into_iter().enumerate() {
         let mut r = slice_swimmer();
@@ -431,4 +486,12 @@ fn sculpt_faults_fail_at_their_pointer() {
     let out = cli(&["build", path.to_str().unwrap(), "--out", tmp.join("v1out").to_str().unwrap(), "--no-anim"]).unwrap();
     let report = read_json(Path::new(out["report"].as_str().unwrap()));
     assert!(report.get("sculpt").is_none());
+    // An op buried in the clay moves nothing: a warning, not a failure.
+    let mut r = slice_swimmer();
+    r["sculpt"] = json!({"ops": [{"id": "buried", "op": "inflate", "frame": {"station": "mid"}, "mask": {"sphere": [0, 0, 0]}, "radius": 0.02, "strength": 0.01}]});
+    let (_, _, check) = built(&tmp, "buried", &r, &[], true);
+    let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
+    assert_eq!(gate["pass"], true);
+    assert_eq!(gate["detail"]["warnings"][0]["code"], "sculpt.noEffect", "{gate}");
+    assert_eq!(gate["detail"]["warnings"][0]["path"], "/sculpt/ops/0");
 }

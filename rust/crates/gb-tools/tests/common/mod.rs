@@ -142,3 +142,98 @@ pub fn glb_parents(path: &Path) -> std::collections::BTreeMap<String, Option<Str
          parent[k].map(|p| nodes[p]["name"].as_str().unwrap_or("").to_string()))
     }).collect()
 }
+
+/// Float rows of one glTF accessor (float components only, packed or strided).
+fn glb_accessor(j: &Value, bin: &[u8], index: usize) -> Vec<Vec<f64>> {
+    let acc = &j["accessors"][index];
+    assert_eq!(acc["componentType"], 5126, "only float accessors are sampled");
+    let width = match acc["type"].as_str().unwrap() { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, t => panic!("accessor type {t}") };
+    let view = &j["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let stride = view["byteStride"].as_u64().map_or(4 * width, |s| s as usize);
+    (0..acc["count"].as_u64().unwrap() as usize).map(|i| (0..width).map(|c| {
+        let o = start + i * stride + 4 * c;
+        f32::from_le_bytes(bin[o..o + 4].try_into().unwrap()) as f64
+    }).collect()).collect()
+}
+
+/// A world transform: position and the images of the local x, y and z axes.
+pub type WorldPose = ([f64; 3], [[f64; 3]; 3]);
+
+fn quat_axes(q: [f64; 4]) -> [[f64; 3]; 3] {
+    let n = (q.iter().map(|x| x * x).sum::<f64>()).sqrt();
+    let [x, y, z, w] = q.map(|c| c / n);
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)],
+        [2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)],
+        [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+
+/// Key times of one clip, from its sampler inputs.
+pub fn glb_clip_times(path: &Path, clip: &str) -> Vec<f64> {
+    let (j, bin) = glb_parts(path);
+    let anim = j["animations"].as_array().unwrap().iter().find(|a| a["name"] == clip).unwrap_or_else(|| panic!("no clip {clip}"));
+    let mut t: Vec<f64> = anim["samplers"].as_array().unwrap().iter()
+        .flat_map(|s| glb_accessor(&j, &bin, s["input"].as_u64().unwrap() as usize).into_iter().map(|r| r[0])).collect();
+    t.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    t.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    t
+}
+
+fn glb_parts(path: &Path) -> (Value, Vec<u8>) {
+    let b = std::fs::read(path).unwrap();
+    let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    let j: Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
+    let off = 20 + n;
+    let len = u32::from_le_bytes(b[off..off + 4].try_into().unwrap()) as usize;
+    (j, b[off + 8..off + 8 + len].to_vec())
+}
+
+/// World pose of every named node while `clip` plays at time `t` (linear
+/// keys, normalised-lerp rotations), walking the node tree from the scene
+/// roots. Without a clip this is the exported rest.
+pub fn glb_world_at(path: &Path, clip: Option<&str>, t: f64) -> std::collections::BTreeMap<String, WorldPose> {
+    let (j, bin) = glb_parts(path);
+    let nodes = j["nodes"].as_array().unwrap();
+    let v = |n: &Value, k: &str, d: Vec<f64>| n[k].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap()).collect()).unwrap_or(d);
+    let mut trs: Vec<(Vec<f64>, Vec<f64>, Vec<f64>)> = nodes.iter()
+        .map(|n| (v(n, "translation", vec![0.0; 3]), v(n, "rotation", vec![0.0, 0.0, 0.0, 1.0]), v(n, "scale", vec![1.0; 3]))).collect();
+    if let Some(clip) = clip {
+        let anim = j["animations"].as_array().unwrap().iter().find(|a| a["name"] == clip).unwrap_or_else(|| panic!("no clip {clip}"));
+        for ch in anim["channels"].as_array().unwrap() {
+            let s = &anim["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+            let times: Vec<f64> = glb_accessor(&j, &bin, s["input"].as_u64().unwrap() as usize).into_iter().map(|r| r[0]).collect();
+            let vals = glb_accessor(&j, &bin, s["output"].as_u64().unwrap() as usize);
+            let k = times.iter().rposition(|x| *x <= t).unwrap_or(0);
+            let value = if k + 1 >= times.len() || t <= times[0] { vals[if t <= times[0] { 0 } else { k }].clone() } else {
+                let f = (t - times[k]) / (times[k + 1] - times[k]);
+                let (a, mut b) = (&vals[k], vals[k + 1].clone());
+                if a.len() == 4 && a.iter().zip(&b).map(|(x, y)| x * y).sum::<f64>() < 0.0 { b.iter_mut().for_each(|x| *x = -*x); }
+                a.iter().zip(&b).map(|(x, y)| x + (y - x) * f).collect()
+            };
+            let node = ch["target"]["node"].as_u64().unwrap() as usize;
+            match ch["target"]["path"].as_str().unwrap() {
+                "translation" => trs[node].0 = value,
+                "rotation" => trs[node].1 = value,
+                "scale" => trs[node].2 = value,
+                _ => {}
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    let identity: WorldPose = ([0.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+    let roots: Vec<usize> = j["scenes"][j["scene"].as_u64().unwrap_or(0) as usize]["nodes"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap() as usize).collect();
+    let mut stack: Vec<(usize, WorldPose)> = roots.into_iter().map(|r| (r, identity)).collect();
+    while let Some((i, (p, a))) = stack.pop() {
+        let (t, q, s) = &trs[i];
+        let local = quat_axes([q[0], q[1], q[2], q[3]]);
+        let apply = |v: [f64; 3]| [0, 1, 2].map(|r| a[0][r] * v[0] + a[1][r] * v[1] + a[2][r] * v[2]);
+        let pos = { let d = apply([t[0], t[1], t[2]]); [p[0] + d[0], p[1] + d[1], p[2] + d[2]] };
+        let axes = [0, 1, 2].map(|k| { let d = apply(local[k]); d.map(|x| x * s[k]) });
+        let pose = (pos, axes);
+        if let Some(name) = nodes[i]["name"].as_str() { out.insert(name.to_string(), pose); }
+        for c in nodes[i]["children"].as_array().into_iter().flatten() { stack.push((c.as_u64().unwrap() as usize, pose)); }
+    }
+    out
+}

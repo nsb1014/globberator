@@ -136,6 +136,8 @@ fn centre_pivots(recipe: &Recipe, lay: &Layout, bones: &mut [Bone], positions: &
     let mut out = vec![];
     for (join, name) in lay.joins.iter().zip(&lay.join_bones) {
         if keep.iter().any(|u| name == u || name.strip_prefix(u).is_some_and(|r| r.starts_with('_'))) { continue; }
+        // Authored joints keep the pivot they were given.
+        if lay.skeleton.contains(name) { continue; }
         let Some(b) = bones.iter().position(|x| &x.name == name) else { continue };
         let mut moved = vec![false; bones.len()];
         for i in 0..bones.len() {

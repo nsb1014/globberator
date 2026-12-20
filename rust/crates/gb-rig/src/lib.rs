@@ -8,6 +8,7 @@
 mod surface;
 mod diffusion;
 pub mod layout;
+pub mod skeleton;
 pub mod core_body;
 pub mod invariants;
 pub mod graph;

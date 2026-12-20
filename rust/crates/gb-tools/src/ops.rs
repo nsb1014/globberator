@@ -491,6 +491,10 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     }
                     changes.push(json!({"op": "rename", "uid": uid, "to": to}));
                 }
+                n if crate::topology::OPS.contains(&n) => {
+                    ensure!(revision_checked, "rig.revisionRequired: preview {n} with rig resolve --ops");
+                    changes.push(crate::topology::apply(&mut next, op, n)?);
+                }
                 other => bail!("unknown op \"{other}\""),
             }
             Ok(())

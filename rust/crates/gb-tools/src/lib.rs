@@ -37,4 +37,5 @@ mod study_plot;
 pub mod rig_fit;
 
 pub mod resolve;
+pub mod topology;
 mod seams;

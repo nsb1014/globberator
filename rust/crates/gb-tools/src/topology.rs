@@ -1,0 +1,359 @@
+//! Topology edits on authored joint trees (`skeleton.joints`): insert,
+//! branch, split, reparent, mirror, detach and remove. Each edit names joints
+//! by their authored `id`; generated bones belong to their generator and
+//! can only be parents. An edit that keeps world rest recomputes `at` and
+//! `rotate` from the placed left (or unpaired) copy, so the joint and its
+//! whole subtree stay where they were. Live references to a removed or
+//! renamed joint are rewritten only through an explicit `remap`; otherwise
+//! the preview reports them as orphaned and the edit is not applicable.
+use anyhow::{bail, ensure, Context, Result};
+use gb_core::diagnostic::Diagnostic;
+use gb_core::{json as j, math::*, Recipe};
+use gb_rig::skeleton::{euler_between, frame_of, Joint};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Ops handled here.
+pub const OPS: [&str; 7] = ["insertJoint", "branch", "splitJoint", "reparent", "mirrorJoint", "detachJoint", "removeJoint"];
+
+fn joints(next: &Value) -> &Vec<Value> {
+    static EMPTY: Vec<Value> = Vec::new();
+    next["skeleton"]["joints"].as_array().unwrap_or(&EMPTY)
+}
+
+fn joints_mut(next: &mut Value) -> &mut Vec<Value> {
+    if !next["skeleton"]["joints"].is_array() {
+        if !next["skeleton"].is_object() { next["skeleton"] = json!({}); }
+        next["skeleton"]["joints"] = json!([]);
+    }
+    next["skeleton"]["joints"].as_array_mut().unwrap()
+}
+
+fn index_of(next: &Value, id: &str) -> Result<usize> {
+    joints(next).iter().position(|x| j::s(x, "id") == Some(id)).ok_or_else(|| {
+        Diagnostic::error("rig.unknownJoint", id, "/skeleton/joints", format!("no authored joint {id}"),
+            "Name a joint id from skeleton.joints; generated bones are edited through their generator").into()
+    })
+}
+
+fn layout(next: &Value) -> Result<gb_rig::Layout> {
+    gb_rig::layout(&Recipe::from_value(next.clone())?)
+}
+
+/// The placed copy an edit measures from: the left copy of a mirrored tree,
+/// the first copy of a repeat, else the only one.
+fn placed<'a>(lay: &'a gb_rig::Layout, id: &str) -> Option<&'a Joint> {
+    lay.skeleton.joints.iter().find(|x| x.id == id && !x.mirrored)
+}
+
+/// The export name a parent id or bone resolves to on the measured side.
+fn parent_name(lay: &gb_rig::Layout, parent: &str) -> Option<String> {
+    if let Some(p) = placed(lay, parent) { return Some(p.name.clone()); }
+    lay.bones.iter().any(|b| b.name == parent).then(|| parent.to_string())
+}
+
+/// Every authored id below `id`, not including it.
+fn descendants(next: &Value, id: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut frontier = vec![id.to_string()];
+    while let Some(cur) = frontier.pop() {
+        for x in joints(next) {
+            if j::s(x, "parent") == Some(cur.as_str()) {
+                let c = j::s(x, "id").unwrap_or("").to_string();
+                if c != id && !out.contains(&c) { out.push(c.clone()); frontier.push(c); }
+            }
+        }
+    }
+    out
+}
+
+/// Set `at` and `rotate` so joint `k` keeps its placed world frame under
+/// `parent`. A station-bound joint is placed by its station, not its parent,
+/// so it keeps world rest unchanged.
+fn keep_world(next: &mut Value, lay: &gb_rig::Layout, k: usize, parent: &str) -> Result<()> {
+    let id = j::s(&joints(next)[k], "id").unwrap_or("").to_string();
+    let path = format!("/skeleton/joints/{k}/parent");
+    if joints(next)[k].get("station").is_some() { return Ok(()); }
+    let own = placed(lay, &id).with_context(|| format!("joint {id} is not placed"))?;
+    let pname = parent_name(lay, parent).ok_or_else(|| Diagnostic::error("rig.unknownParent", &id, path.clone(),
+        format!("no joint or bone {parent}"), "Name an authored joint id or an existing bone"))?;
+    let (o, axes) = frame_of(lay, &pname).with_context(|| format!("no frame for {pname}"))?;
+    let d = sub(own.position, o);
+    let at = [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])];
+    let rotate = euler_between(&axes, &own.axes);
+    let x = &mut joints_mut(next)[k];
+    x["at"] = json!(at.map(|v| round(v)));
+    if rotate.iter().any(|r| r.abs() > 1e-9) || x.get("rotate").is_some() { x["rotate"] = json!(rotate.map(|v| round(v))); }
+    Ok(())
+}
+
+fn round(v: f64) -> f64 { let r = (v * 1e12).round() / 1e12; if r == 0.0 { 0.0 } else { r } }
+
+fn would_cycle(next: &Value, id: &str, parent: &str) -> bool {
+    parent == id || descendants(next, id).iter().any(|d| d == parent)
+}
+
+fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
+    Diagnostic::error("rig.cycle", id, format!("/skeleton/joints/{k}/parent"),
+        format!("{parent} is {id} or one of its descendants"), "Choose a parent outside the joint's subtree").into()
+}
+
+/// Rewrite live references to joints: clip tracks and chains, pivots, skin
+/// paint and diffusion, and the joints a prims part follows. Returns the
+/// rewritten pointers.
+pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>) -> Vec<String> {
+    let mut changed = vec![];
+    let rename = |s: &str| map.get(s).cloned();
+    if let Some(clips) = next.pointer_mut("/motion/clips").and_then(Value::as_object_mut) {
+        for (clip, spec) in clips.iter_mut() {
+            for field in ["tracks", "overlay"] {
+                let Some(tracks) = spec.get_mut(field).and_then(Value::as_object_mut) else { continue };
+                let keys: Vec<String> = tracks.keys().cloned().collect();
+                for key in keys {
+                    let mut track = tracks.remove(&key).unwrap();
+                    let mut new_key = key.clone();
+                    if let Some((name, ch)) = key.strip_prefix("bone:").and_then(|k| k.rsplit_once('.')) {
+                        if let Some(to) = rename(name) { new_key = format!("bone:{to}.{ch}"); }
+                    }
+                    if let Some(chain) = track.get_mut("chain").and_then(Value::as_array_mut) {
+                        for (i, c) in chain.iter_mut().enumerate() {
+                            if let Some(to) = c.as_str().and_then(rename) {
+                                *c = json!(to);
+                                changed.push(format!("/motion/clips/{clip}/{field}/{new_key}/chain/{i}"));
+                            }
+                        }
+                    }
+                    if new_key != key { changed.push(format!("/motion/clips/{clip}/{field}/{key}")); }
+                    tracks.insert(new_key, track);
+                }
+            }
+        }
+    }
+    if let Some(pivots) = next.pointer_mut("/rig/pivots").and_then(Value::as_object_mut) {
+        let keys: Vec<String> = pivots.keys().cloned().collect();
+        for key in keys {
+            if let Some(to) = rename(&key) {
+                let v = pivots.remove(&key).unwrap();
+                pivots.insert(to, v);
+                changed.push(format!("/rig/pivots/{key}"));
+            }
+        }
+    }
+    for (i, stroke) in next.pointer_mut("/skin/paint").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+        for (path, ptr) in [("bone", "/bone"), ("to", "/to"), ("region/bone", "/region/bone"), ("region/dominant", "/region/dominant")] {
+            if let Some(v) = stroke.pointer_mut(ptr) {
+                if let Some(to) = v.as_str().and_then(rename) { *v = json!(to); changed.push(format!("/skin/paint/{i}/{path}")); }
+            }
+        }
+    }
+    for (i, region) in next.pointer_mut("/skin/diffusion/regions").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+        if let Some(to) = region.get("bone").and_then(Value::as_str).and_then(rename) { region["bone"] = json!(to); changed.push(format!("/skin/diffusion/regions/{i}/bone")); }
+    }
+    for (i, part) in next.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+        for (k, v) in part.pointer_mut("/params/joints").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+            if let Some(to) = v.as_str().and_then(rename) { *v = json!(to); changed.push(format!("/parts/{i}/params/joints/{k}")); }
+        }
+    }
+    changed
+}
+
+fn remap_arg(op: &Value) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for (k, v) in op["remap"].as_object().into_iter().flatten() {
+        out.insert(k.clone(), v.as_str().context("remap values are bone names")?.to_string());
+    }
+    Ok(out)
+}
+
+/// Export names a set of authored ids place as, in `lay`.
+fn names_of(lay: &gb_rig::Layout, ids: &BTreeSet<String>) -> BTreeSet<String> {
+    lay.skeleton.joints.iter().filter(|x| ids.contains(&x.id)).map(|x| x.name.clone()).collect()
+}
+
+/// Apply one topology op to `next`. Returns the change record, with the
+/// authored ids it touched under `"joints"` for the preview.
+pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
+    let lay = layout(next)?;
+    let mut change = json!({"op": name});
+    match name {
+        "insertJoint" | "branch" => {
+            let items: Vec<Value> = if name == "insertJoint" {
+                vec![op.get("item").cloned().context("insertJoint needs an item")?]
+            } else {
+                let from = j::s(op, "from").context("branch needs from: the joint or bone it grows from")?;
+                let mut prev = from.to_string();
+                op["joints"].as_array().context("branch needs joints: a chain of joint items")?.iter().map(|x| {
+                    let mut x = x.clone();
+                    if x.get("parent").is_none() { x["parent"] = json!(prev); }
+                    prev = j::s(&x, "id").unwrap_or("").to_string();
+                    x
+                }).collect()
+            };
+            let mut ids = vec![];
+            for item in items {
+                ensure!(item.is_object(), "a joint item is an object");
+                let id = j::s(&item, "id").context("a joint item needs an id")?.to_string();
+                ensure!(!joints(next).iter().any(|x| j::s(x, "id") == Some(&id)),
+                    Diagnostic::error("rig.ambiguous", &id, "/skeleton/joints", format!("joint id {id} is used twice"), "Choose a new id"));
+                joints_mut(next).push(item);
+                ids.push(id);
+            }
+            // Adopt existing children under the new joint, keeping their world rest.
+            let adopt: Vec<String> = op["adopt"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            if !adopt.is_empty() {
+                ensure!(name == "insertJoint", "only insertJoint adopts children");
+                let lay = layout(next)?;
+                let new = ids[0].clone();
+                for child in &adopt {
+                    let k = index_of(next, child)?;
+                    if would_cycle(next, child, &new) { return Err(cycle(child, k, &new)); }
+                    keep_world(next, &lay, k, &new)?;
+                    joints_mut(next)[k]["parent"] = json!(new);
+                }
+            }
+            change["joints"] = json!(ids.iter().chain(&adopt).collect::<Vec<_>>());
+            change["adopted"] = json!(adopt);
+        }
+        "splitJoint" => {
+            let id = j::s(op, "joint").context("splitJoint needs joint")?.to_string();
+            let new = j::s(op, "id").context("splitJoint needs id for the new joint")?.to_string();
+            let f = j::f(op, "fraction", 0.5);
+            ensure!(f > 0.0 && f < 1.0, Diagnostic::error("recipe.invalidField", &id, "fraction", "fraction must be between 0 and 1", "Supply 0 < fraction < 1"));
+            let k = index_of(next, &id)?;
+            let x = joints(next)[k].clone();
+            let parent = j::s(&x, "parent").unwrap_or("root").to_string();
+            let own = placed(&lay, &id).context("joint not placed")?;
+            let pname = parent_name(&lay, &parent).context("parent not placed")?;
+            let (o, axes) = frame_of(&lay, &pname).context("no parent frame")?;
+            let d = scale(sub(own.position, o), f);
+            let at = [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])].map(round);
+            let mut item = json!({"id": new, "parent": parent, "at": at});
+            let pr = lay.skeleton.get(&pname).and_then(|p| p.radius);
+            if let Some(r) = own.radius { item["radius"] = json!(round(pr.map_or(r, |p| p + (r - p) * f))); }
+            if x["mirror"] == true {
+                // The new joint becomes the tree's top, so it carries the mirror.
+                item["mirror"] = json!(true);
+                joints_mut(next)[k].as_object_mut().unwrap().remove("mirror");
+            }
+            if joints(next).iter().any(|y| j::s(y, "id") == Some(new.as_str())) {
+                bail!(Diagnostic::error("rig.ambiguous", &new, "/skeleton/joints", format!("joint id {new} is used twice"), "Choose a new id"));
+            }
+            joints_mut(next).insert(k, item);
+            let lay = layout(next)?;
+            keep_world(next, &lay, k + 1, &new)?;
+            joints_mut(next)[k + 1]["parent"] = json!(new);
+            change["joints"] = json!([new, id]);
+            change["split"] = json!({"joint": id, "fraction": f, "id": new});
+        }
+        "reparent" | "detachJoint" => {
+            let id = j::s(op, "joint").context("needs joint")?.to_string();
+            let parent = match name {
+                "reparent" => j::s(op, "parent").context("reparent needs parent")?.to_string(),
+                _ => j::s(op, "to").unwrap_or("root").to_string(),
+            };
+            let keep = j::s(op, "keep").unwrap_or("world");
+            ensure!(matches!(keep, "world" | "local"), "keep is world or local");
+            let k = index_of(next, &id)?;
+            if would_cycle(next, &id, &parent) { return Err(cycle(&id, k, &parent)); }
+            let before = j::s(&joints(next)[k], "parent").unwrap_or("root").to_string();
+            if name == "detachJoint" {
+                ensure!(joints(next).iter().all(|x| j::s(x, "id") != Some(parent.as_str())),
+                    Diagnostic::error("rig.invalidEdit", &id, format!("/skeleton/joints/{k}/parent"),
+                        "detachJoint moves a joint onto a generated bone", "Use reparent to move it onto another authored joint"));
+            }
+            if keep == "world" { keep_world(next, &lay, k, &parent)?; }
+            joints_mut(next)[k]["parent"] = json!(parent);
+            let mut ids = vec![id.clone()];
+            ids.extend(descendants(next, &id));
+            change["joints"] = json!(ids);
+            change["before"] = json!(before);
+            change["after"] = json!(parent);
+            change["keep"] = json!(keep);
+        }
+        "mirrorJoint" => {
+            let id = j::s(op, "joint").context("mirrorJoint needs joint")?.to_string();
+            let value = op.get("value").and_then(Value::as_bool).unwrap_or(true);
+            let k = index_of(next, &id)?;
+            let x = &mut joints_mut(next)[k];
+            if value { x["mirror"] = json!(true); } else { x.as_object_mut().unwrap().remove("mirror"); }
+            let mut ids = vec![id.clone()];
+            ids.extend(descendants(next, &id));
+            change["joints"] = json!(ids);
+            change["mirror"] = json!(value);
+        }
+        "removeJoint" => {
+            let id = j::s(op, "joint").context("removeJoint needs joint")?.to_string();
+            let subtree = op["subtree"] == true;
+            let k = index_of(next, &id)?;
+            let parent = j::s(&joints(next)[k], "parent").unwrap_or("root").to_string();
+            let mut gone = vec![id.clone()];
+            if subtree {
+                gone.extend(descendants(next, &id));
+            } else {
+                // Children move up to the removed joint's parent, keeping world rest.
+                let kids: Vec<usize> = joints(next).iter().enumerate().filter(|(_, x)| j::s(x, "parent") == Some(id.as_str())).map(|(i, _)| i).collect();
+                for c in kids {
+                    keep_world(next, &lay, c, &parent)?;
+                    joints_mut(next)[c]["parent"] = json!(parent);
+                    if joints(next)[k]["mirror"] == true && !joints(next).iter().any(|x| j::s(x, "id") == Some(parent.as_str())) {
+                        joints_mut(next)[c]["mirror"] = json!(true);
+                    }
+                }
+            }
+            joints_mut(next).retain(|x| !gone.iter().any(|g| j::s(x, "id") == Some(g.as_str())));
+            change["joints"] = json!(gone);
+            change["removed"] = json!(names_of(&lay, &gone.iter().cloned().collect()));
+        }
+        other => bail!("unknown topology op {other}"),
+    }
+    let map = remap_arg(op)?;
+    if !map.is_empty() { change["remapped"] = json!(remap_references(next, &map)); change["remap"] = json!(map); }
+    Ok(change)
+}
+
+/// What a topology change reaches, for the preview: the placed joints whose
+/// subtree it touched, the clip tracks, constraints and skin weights that
+/// name them, and the sockets, contacts and joined parts on them. Measured
+/// in both the source and the candidate, so removed joints are listed too.
+pub fn reach(before: &gb_rig::Layout, after: &gb_rig::Layout, candidate: &Value, change: &Value) -> Value {
+    let ids: BTreeSet<String> = change["joints"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+    let mut names = names_of(before, &ids);
+    names.extend(names_of(after, &ids));
+    // Descendants as placed, so mirrored and repeated copies are listed by name.
+    let mut grow = true;
+    while grow {
+        grow = false;
+        for lay in [before, after] {
+            for x in &lay.skeleton.joints {
+                if names.contains(&x.parent) && names.insert(x.name.clone()) { grow = true; }
+            }
+        }
+    }
+    let mut tracks = vec![];
+    for (clip, spec) in candidate["motion"]["clips"].as_object().into_iter().flatten() {
+        for field in ["tracks", "overlay"] {
+            for (key, track) in spec[field].as_object().into_iter().flatten() {
+                let bone = key.strip_prefix("bone:").and_then(|k| k.rsplit_once('.')).map(|(n, _)| n);
+                let chained = track["chain"].as_array().into_iter().flatten().any(|c| c.as_str().is_some_and(|c| names.contains(c)));
+                if bone.is_some_and(|b| names.contains(b)) || chained { tracks.push(format!("/motion/clips/{clip}/{field}/{key}")); }
+            }
+        }
+    }
+    let constraints: Vec<&String> = names.iter().filter(|n| {
+        after.skeleton.get(n).or_else(|| before.skeleton.get(n)).is_some_and(|x| x.constraint.is_some())
+    }).collect();
+    let mut weights = vec![];
+    for (i, stroke) in candidate["skin"]["paint"].as_array().into_iter().flatten().enumerate() {
+        for ptr in ["/bone", "/to", "/region/bone", "/region/dominant"] {
+            if stroke.pointer(ptr).and_then(Value::as_str).is_some_and(|n| names.contains(n)) { weights.push(format!("/skin/paint/{i}{ptr}")); }
+        }
+    }
+    let skinned: Vec<&String> = names.iter().filter(|n| after.primitives.iter().any(|p| p.bone_name() == Some(n.as_str()))).collect();
+    let sockets: Vec<&str> = after.sockets.iter().filter(|s| names.contains(&s.owner)).map(|s| s.name.as_str()).collect();
+    let contacts: Vec<&str> = after.contacts.iter().filter(|(c, _)| c.split_once('.').is_some_and(|(b, _)| names.contains(b))).map(|(c, _)| c.as_str()).collect();
+    let parts: Vec<String> = candidate["parts"].as_array().into_iter().flatten().filter(|p| {
+        p["params"]["joints"].as_array().into_iter().flatten().any(|x| x.as_str().is_some_and(|x| names.contains(x)))
+    }).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
+    json!({"descendants": names, "tracks": tracks, "constraints": constraints, "weights": weights,
+        "skinned": skinned, "attachments": {"sockets": sockets, "contacts": contacts, "parts": parts}})
+}

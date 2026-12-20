@@ -108,6 +108,8 @@ pub struct Layout {
     pub(crate) shells: Vec<usize>,
     /// Names for shells 1.. in generator order.
     pub(crate) independent: Vec<String>,
+    /// Authored joint trees (`skeleton.joints`), placed.
+    pub skeleton: crate::skeleton::Skeleton,
 }
 
 /// How a spine-mounted limb or procedural part sits in its mount frame.
@@ -171,6 +173,35 @@ pub fn mount_axes(spine: Option<&Spine>, mount: &Value) -> Result<Option<[V3; 3]
 fn mount_bone(trunk: &Trunk, spine: &Spine, mount: &Value, point: V3) -> Result<String> {
     let s = if spine.is_curved() { spine.bind_arc(mount.get("bind").unwrap_or(&Value::Null))? } else { spine.project(point) };
     Ok(trunk.bone_at(s).to_string())
+}
+
+/// A `prims` part whose shapes are weighted along existing joints
+/// (`params.joints`, exact bone names). Shapes are authored world-aligned,
+/// relative to the first joint. Returns the clay and the bone it hangs from.
+fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec]) -> Result<(Vec<Prim>, String)> {
+    let uid = json::s(part, "uid").unwrap_or("");
+    let names: Vec<String> = part["params"]["joints"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    if names.len() < 2 {
+        return Err(Diagnostic::error("recipe.invalidField", uid, format!("/parts/{index}/params/joints"),
+            "joints needs two or more bone names", "List the joints the shapes follow, root first").into());
+    }
+    if part.get("mirror") == Some(&Value::Bool(true)) || part.get("mount").is_some() || part.get("on").is_some() || part.get("onLimb").is_some() {
+        return Err(Diagnostic::error("rig.ambiguousHost", uid, format!("/parts/{index}/params/joints"),
+            "a part that follows joints takes its place from them", "Remove mount, on, onLimb and mirror").into());
+    }
+    let mut chain = vec![];
+    for (k, n) in names.iter().enumerate() {
+        let b = bones.iter().find(|b| &b.name == n).ok_or_else(|| Diagnostic::error("rig.unknownParent", uid,
+            format!("/parts/{index}/params/joints/{k}"), format!("no bone {n}"), "Name an existing joint or bone"))?;
+        chain.push(b.position);
+    }
+    let origin = chain[0];
+    let mut params = part["params"].clone();
+    params.as_object_mut().unwrap().remove("joints");
+    params["chain"] = serde_json::json!(chain.iter().map(|p| sub(*p, origin)).collect::<Vec<_>>());
+    params["_bones"] = serde_json::json!(names);
+    let out = parts::prims::prims(uid, 1.0, "", origin, &names[0], &params)?;
+    Ok((out.primitives, names[0].clone()))
 }
 
 /// A version 2 item's `params` may only name its catalog card's controls.
@@ -324,6 +355,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let mut part_entries: Vec<PartEntry> = vec![];
     let mut fits: Vec<Value> = vec![];
     let strict = recipe.version() >= gb_core::recipe::STRICT_VERSION;
+    let mut sockets_out: Vec<crate::core_body::Socket> = vec![];
+    // Prims parts that weight their shapes along named joints wait for the skeleton.
+    let mut deferred: Vec<(&Value, usize)> = vec![];
 
     if let Some(spine) = spine.as_ref().filter(|_| !body.is_null()) {
         let id = json::s(body, "part").unwrap_or("");
@@ -576,6 +610,10 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     for part in ordered_parts {
         let id = json::s(part, "part").unwrap_or("");
         let uid = json::s(part, "uid").unwrap();
+        if strict && id == "prims" && part["params"].get("joints").is_some() {
+            deferred.push((part, recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap()));
+            continue;
+        }
         let on = json::s(part, "on");
         let params = json::obj(part, "params");
         if !matches!(id, "profile_head" | "blob" | "prims" | "drop_ear") && parts::library::exists(id) {
@@ -813,6 +851,40 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         }
     }
 
+    // Authored joint trees hang from the generated bones.
+    let skeleton = if strict && !recipe.get("skeleton").is_null() {
+        let trunk_arcs: Vec<(String, f64)> = trunk.names.iter().cloned().zip(trunk.arcs.iter().copied()).collect();
+        let generated = crate::skeleton::Generated { bones: &bones, spine: spine.as_deref(), trunk: trunk_arcs };
+        crate::skeleton::build(recipe, &generated)?
+    } else { crate::skeleton::Skeleton::default() };
+    if !skeleton.joints.is_empty() {
+        let new_bones = crate::skeleton::bones(&skeleton);
+        for (root, side, parent, members) in crate::skeleton::trees(&skeleton) {
+            let host = anatomy.instances.iter().find(|i| i.kind != "body" && i.features.iter().any(|f| f.bone == parent)).map(|i| i.id.uid.clone());
+            let uid = root.strip_suffix(side.suffix()).unwrap_or(&root).to_string();
+            let tree: Vec<BoneSpec> = new_bones.iter().filter(|b| members.contains(&b.name)).cloned().collect();
+            anatomy.record(&uid, side, "skeleton", host.as_deref(), None, &parent, &tree)?;
+        }
+        bones.extend(new_bones);
+        primitives.extend(crate::skeleton::clay(&skeleton, recipe));
+        for j in &skeleton.joints {
+            contacts.extend(j.contacts.iter().cloned());
+            if let Some(name) = &j.socket {
+                let from = bones.iter().find(|b| b.name == j.parent).map(|b| b.position).unwrap_or(j.position);
+                let d = sub(j.position, from);
+                sockets_out.push(crate::core_body::Socket { name: format!("{name}{}", j.side.suffix()), owner: j.name.clone(),
+                    point: j.position, normal: if len(d) > 1e-9 { norm(d) } else { j.axes[2] } });
+            }
+        }
+    }
+    for (part, index) in deferred {
+        let out = joined_prims(part, index, &bones)?;
+        let uid = json::s(part, "uid").unwrap();
+        surfaces.begin(part, "", primitives.len())?;
+        anatomy.record(uid, Side::Center, "part", None, None, &out.1, &[])?;
+        primitives.extend(out.0);
+    }
+
     let mut names = HashSet::new();
     for b in &bones {
         if names.contains(&b.name) { bail!("rig.ambiguous: duplicate bone {}", b.name); }
@@ -822,8 +894,10 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     }
     anatomy.validate(&bones)?;
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
-    let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous).into_iter().unzip();
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent })
+    let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
+    let mut sockets = sockets;
+    sockets.extend(sockets_out);
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton })
 }
 
 /// Group the clay by appendage and say where each joins the body.
@@ -839,7 +913,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
 /// the body or a neighbour anywhere else. `rootReach` on a limb or part
 /// widens or narrows that root (in lengths of the first bone; `rootBlend`
 /// stays the root primitive's blend radius).
-fn clay_groups(recipe: &Recipe, bones: &[BoneSpec], prims: &mut [Prim], continuous: &HashSet<String>) -> Vec<(Join, String)> {
+fn clay_groups(recipe: &Recipe, bones: &[BoneSpec], prims: &mut [Prim], continuous: &HashSet<String>, skeleton: &crate::skeleton::Skeleton) -> Vec<(Join, String)> {
     const ROOT_REACH: f64 = 1.0 / 3.0;
     let index: HashMap<&str, usize> = bones.iter().enumerate().map(|(i, b)| (b.name.as_str(), i)).collect();
     let parent: Vec<Option<usize>> = bones.iter().map(|b| b.parent.as_deref().and_then(|p| index.get(p).copied())).collect();
@@ -854,8 +928,14 @@ fn clay_groups(recipe: &Recipe, bones: &[BoneSpec], prims: &mut [Prim], continuo
         if on_spine && !chained && hosts.contains(uid) { continue; }
         owners.push((uid.to_string(), json::f(p, "rootReach", ROOT_REACH)));
     }
+    // An authored tree owns its joints, whatever they are called.
+    for (root, side, _, _) in crate::skeleton::trees(skeleton) {
+        let uid = root.strip_suffix(side.suffix()).unwrap_or(&root).to_string();
+        if !owners.iter().any(|(u, _)| *u == uid) { owners.push((uid, ROOT_REACH)); }
+    }
+    let tree_owner = |name: &str| skeleton.get(name).map(|j| j.root.strip_suffix(j.side.suffix()).unwrap_or(&j.root).to_string());
     // A bone belongs to the longest owner uid that names it (`uid`, `uid_...`).
-    let owner_of = |name: &str| if parts::limb::is_girdle(name) { None } else { owners.iter().enumerate()
+    let owner_of = |name: &str| if let Some(t) = tree_owner(name) { owners.iter().position(|(u, _)| *u == t) } else if parts::limb::is_girdle(name) { None } else { owners.iter().enumerate()
         .filter(|(_, (u, _))| name == u || name.strip_prefix(u.as_str()).is_some_and(|r| r.starts_with('_')))
         .max_by_key(|(_, (u, _))| u.len())
         .filter(|(_, (u, _))| !continuous.contains(u)).map(|(i, _)| i) };

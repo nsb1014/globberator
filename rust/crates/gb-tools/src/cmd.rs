@@ -16,6 +16,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   rig fit RECIPE --spec FIT.json --out DIR
   rig edit RECIPE --mode construct|pivot --bone NAME --delta x,y,z [--mirror] --out NEXT.json
   rig pose RECIPE --spec POSES.json --out DIR
+  rig reach RECIPE --spec REACH.json
+    Poses hinge joints by angle or at their limits and solves bounded IK targets within
+    authored constraints and limb bendLimits (version 2 joint trees: rust/docs/skeleton.md).
   rig optimize RECIPE --preserve-shape --out DIR [--joints a,b] [--rounds 1]
   anatomy validate RECIPE [--views side,front,top]
   reference measure --spec MEASURE.json

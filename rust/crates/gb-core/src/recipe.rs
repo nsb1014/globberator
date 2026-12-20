@@ -87,6 +87,36 @@ pub fn check_station_edit(before: &Value, after: &Value) -> Result<()> {
     Ok(())
 }
 
+/// An unknown field inside a limb, part, mount, tip or fixed params block.
+struct Unknown { id: String, path: String, what: &'static str, key: String, allowed: &'static [&'static str] }
+
+/// Unknown fields inside limbs, parts, mounts, tips and the params of parts
+/// whose fields are fixed here, in recipe order. Library and native generator
+/// controls are checked against their catalog cards in layout.
+fn nested_unknown(v: &Value) -> Vec<Unknown> {
+    let mut out = vec![];
+    let mut check = |item: &Value, allowed: &'static [&'static str], path: String, id: &str, what: &'static str| {
+        for key in item.as_object().into_iter().flat_map(|o| o.keys()) {
+            if !allowed.contains(&key.as_str()) {
+                out.push(Unknown { id: id.into(), path: format!("{path}/{}", crate::diagnostic::pointer(key)), what, key: key.clone(), allowed });
+            }
+        }
+    };
+    for (i, l) in json::arr(v, "limbs").iter().enumerate() {
+        let id = json::s(l, "uid").unwrap_or("");
+        check(l, &LIMB_KEYS, format!("/limbs/{i}"), id, "limb");
+        check(&l["mount"], &MOUNT_KEYS, format!("/limbs/{i}/mount"), id, "mount");
+        check(&l["tip"], &TIP_KEYS, format!("/limbs/{i}/tip"), id, "tip");
+    }
+    for (i, p) in json::arr(v, "parts").iter().enumerate() {
+        let id = json::s(p, "uid").unwrap_or("");
+        check(p, &PART_KEYS, format!("/parts/{i}"), id, "part");
+        check(&p["mount"], &MOUNT_KEYS, format!("/parts/{i}/mount"), id, "mount");
+        if p["part"] == "blob" { check(&p["params"], &BLOB_PARAM_KEYS, format!("/parts/{i}/params"), id, "blob param"); }
+    }
+    out
+}
+
 /// Input the engine accepts but does not use, as warnings with JSON Pointer
 /// paths. Reporting never changes how the recipe builds.
 pub fn ignored_fields(v: &Value) -> Vec<Diagnostic> {
@@ -113,6 +143,12 @@ pub fn ignored_fields(v: &Value) -> Vec<Diagnostic> {
             out.push(Diagnostic::warning("recipe.ignoredField", id.clone(), format!("/spine/{i}/{}", crate::diagnostic::pointer(key)),
                 format!("station {id} field {key:?} is ignored"), fix));
         }
+    }
+    // Nested fields a version 2 recipe would reject; version 1 keeps loading them.
+    for u in nested_unknown(v) {
+        out.push(Diagnostic::warning("recipe.ignoredField", u.id, u.path,
+            format!("{} field {:?} is not read by this engine", u.what, u.key),
+            format!("Remove it, or check the spelling against: {}", u.allowed.join(", "))));
     }
     out
 }
@@ -219,28 +255,10 @@ impl Recipe {
     /// params of parts whose fields are fixed here. Library and native
     /// generator controls are checked against their catalog cards in layout.
     fn validate_nested(&self) -> Result<()> {
-        fn check(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Result<()> {
-            let Some(o) = v.as_object() else { return Ok(()) };
-            for key in o.keys() {
-                if !allowed.contains(&key.as_str()) {
-                    return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", crate::diagnostic::pointer(key)),
-                        format!("{what} field {key:?} is not part of a version 2 recipe"),
-                        format!("Remove it, or check the spelling against: {}", allowed.join(", "))).into());
-                }
-            }
-            Ok(())
-        }
-        for (i, l) in self.limbs().iter().enumerate() {
-            let id = json::s(l, "uid").unwrap_or("");
-            check(l, &LIMB_KEYS, &format!("/limbs/{i}"), id, "limb")?;
-            check(&l["mount"], &MOUNT_KEYS, &format!("/limbs/{i}/mount"), id, "mount")?;
-            check(&l["tip"], &TIP_KEYS, &format!("/limbs/{i}/tip"), id, "tip")?;
-        }
-        for (i, p) in self.parts().iter().enumerate() {
-            let id = json::s(p, "uid").unwrap_or("");
-            check(p, &PART_KEYS, &format!("/parts/{i}"), id, "part")?;
-            check(&p["mount"], &MOUNT_KEYS, &format!("/parts/{i}/mount"), id, "mount")?;
-            if p["part"] == "blob" { check(&p["params"], &BLOB_PARAM_KEYS, &format!("/parts/{i}/params"), id, "blob param")?; }
+        if let Some(u) = nested_unknown(&self.0).into_iter().next() {
+            return Err(Diagnostic::error("recipe.unknownField", &u.id, u.path,
+                format!("{} field {:?} is not part of a version 2 recipe", u.what, u.key),
+                format!("Remove it, or check the spelling against: {}", u.allowed.join(", "))).into());
         }
         Ok(())
     }

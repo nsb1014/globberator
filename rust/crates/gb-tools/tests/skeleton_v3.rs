@@ -60,12 +60,15 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
         let (code, at) = refused(&["build", p.to_str().unwrap(), "--out", out.to_str().unwrap()], &out.join("creature.glb"));
         assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name}");
         assert_eq!(digest(&p), before);
-        // Version 1 keeps reading it.
+        // Version 1 keeps reading it, with a warning at the same pointer.
         let mut v1 = r.clone();
         v1["version"] = json!(1);
         if name != "native params" {
             let p1 = save(&tmp, &format!("{}_v1.json", name.replace(' ', "_")), &v1);
-            cli(&["rig", "resolve", p1.to_str().unwrap()]).unwrap_or_else(|e| panic!("{name} v1: {e:#}"));
+            let res = cli(&["rig", "resolve", p1.to_str().unwrap()]).unwrap_or_else(|e| panic!("{name} v1: {e:#}"));
+            let warned: Vec<(&str, &str)> = res["warnings"].as_array().into_iter().flatten()
+                .map(|w| (w["code"].as_str().unwrap_or(""), w["path"].as_str().unwrap_or(""))).collect();
+            assert_eq!(warned, [("recipe.ignoredField", path)], "{name} v1");
         }
     }
 }

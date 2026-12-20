@@ -126,3 +126,19 @@ pub fn resolver_rest(recipe: &Path) -> std::collections::BTreeMap<String, [f64; 
         (b["bone"].as_str().unwrap().to_string(), [p[0], p[1], p[2]])
     }).collect()
 }
+
+/// The parent joint name of every skinned joint, from the GLB node tree
+/// (None for a joint whose parent is not a node).
+pub fn glb_parents(path: &Path) -> std::collections::BTreeMap<String, Option<String>> {
+    let j = glb_json(path);
+    let nodes = j["nodes"].as_array().unwrap();
+    let mut parent = vec![None; nodes.len()];
+    for (i, n) in nodes.iter().enumerate() {
+        for c in n["children"].as_array().into_iter().flatten() { parent[c.as_u64().unwrap() as usize] = Some(i); }
+    }
+    j["skins"][0]["joints"].as_array().unwrap().iter().map(|k| {
+        let k = k.as_u64().unwrap() as usize;
+        (nodes[k]["name"].as_str().unwrap().to_string(),
+         parent[k].map(|p| nodes[p]["name"].as_str().unwrap_or("").to_string()))
+    }).collect()
+}

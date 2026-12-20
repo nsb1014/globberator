@@ -221,3 +221,11 @@ mirrored limb, and their motion capability frames all sit at the mirror
 across the lateral axis of their spine mount. Assembly checks every pair with
 `rig.reflection` against that plane. A straight trunk, a version 1 recipe or
 a mount with `frame: "world"` keeps world X.
+
+## Hang shapes from the tree
+
+A joint's `socket` label makes it a target for `attach --socket` and
+`swapTip`. Volumes and membranes hang from joints, stations, sockets or
+surfaces through anchors: for example, a sampled profile along a branch, a
+girdle at its root or a web between two tips. See
+[volumes, membranes and anchors](volumes-and-membranes.md).

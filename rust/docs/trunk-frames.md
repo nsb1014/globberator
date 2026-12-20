@@ -16,6 +16,7 @@ apply them.
 | `dorsal`, `ventral` | Half-height above and below the centre | `h` |
 | `exponent` | Section shape: 2 is an ellipse, higher is squarer (1 to 16) | 2 |
 | `roll` | Degrees about the trunk tangent, right-handed: positive turns the left side up | 0 |
+| `contour` | A closed section polygon of `[u, v]` points, replacing the extents (see below) | none |
 
 A version 2 recipe rejects unknown top-level or station fields, values
 that are not finite numbers, and extents of zero or less. It also rejects
@@ -25,6 +26,35 @@ to insert). A `spine_body` trunk whose sections fold through themselves on
 a tight bend is reported as `spine.foldover` with the station pair: a
 warning while the inner rings just cross, an error once more than a third
 of the inner half-section folds. Each diagnostic carries a JSON Pointer.
+
+## Closed section contours
+
+Give a station a `contour` to shape its section with a polygon instead of an
+ellipse. Each point is `[u, v]` in recipe units from the trunk curve, with
+`u` along the section's lateral axis (toward the left) and `v` along its up
+axis. The last point joins the first:
+
+```json
+{"id": "mid", "x": 0.35, "y": 0.63, "z": 0,
+ "contour": [[0.16, 0.0], [0.06, 0.24], [-0.06, 0.24], [-0.16, 0.0], [-0.08, -0.15], [0.08, -0.15]]}
+```
+
+Before lofting, every contour is put in one canonical form, so neighbours
+with different point counts, start points or windings loft point to point
+without twisting. The contour is wound counter-clockwise in (u, v), and its
+seam starts where the ray from the curve along +u leaves it. It is then
+resampled to 64 points, evenly by arc length from the seam. Writing the
+same polygon from another start point, or wound the other way, builds the
+same GLB. When any station has a contour, the stations without one are
+sampled the same way from their ellipse or superellipse. A trunk without
+contours lofts exactly as before.
+
+A contour needs three or more finite points, a non-zero area, and must
+enclose the curve (u = 0, v = 0). Otherwise the build fails with
+`recipe.invalidContour` at the contour or the bad point. A contour that
+crosses itself fails with `spine.selfCrossingContour`, naming the two edges
+that meet. Nothing is written in either case. A version 1 recipe ignores
+`contour` with a warning at its pointer.
 
 ## How the frame is evaluated
 
@@ -114,11 +144,10 @@ tangent), the section at each station and the mount normals.
 Each item has a destination in the roadmap's
 [phase 2 deferrals](../../docs/construction-roadmap.md#phase-2).
 
-- Closed custom section contours. Sections are ellipses or superellipses
-  per quadrant.
 - Motion strokes, outward and clearance directions still use world X per
   side (phase 7).
 
+Phase 4 added [closed section contours](#closed-section-contours).
 Phase 3 closed two earlier items. Library tips, `on` and `onLimb` children
 and capability frames now mirror across the mount's lateral axis
 ([joint trees](skeleton.md#version-2-trunk-frames-and-library-parts)). Unknown

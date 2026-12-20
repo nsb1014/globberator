@@ -63,14 +63,17 @@ fn closed_contours_loft_through_dissimilar_neighbours_without_twisting() {
     let f = spine.frame_at_arc(s_mid).unwrap();
     // The authored vertices and edge midpoints lie on the surface at the
     // station (within a quarter voxel: rings are sampled along the trunk).
+    let mut off = 0f64;
     for k in 0..KEEL.len() {
         let (a, b) = (KEEL[k], KEEL[(k + 1) % KEEL.len()]);
         for q in [a, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]] {
             let w = add(f.center, add(scale(f.lateral, q[0]), scale(f.up, q[1])));
             let d = body.sdf(w);
             assert!(d.abs() < 0.004, "contour point {q:?} is {d:.4} off the body");
+            off = off.max(d.abs());
         }
     }
+    eprintln!("evidence: contour points and edge midpoints lie within {off:.5} of the body surface at mid");
     // Inside at the centre, outside past the ridge.
     assert!(body.sdf(f.center) < -0.1);
     assert!(body.sdf(add(f.center, scale(f.up, 0.27))) > 0.02);
@@ -99,6 +102,7 @@ fn closed_contours_loft_through_dissimilar_neighbours_without_twisting() {
     let alt = save(&tmp, "keel_alt.json", &keeled(&other));
     let (a, b) = (build(&src, &tmp.join("glb")), build(&alt, &tmp.join("glb_alt")));
     assert_eq!(digest(&a), digest(&b), "start point or winding changed the loft");
+    eprintln!("evidence: contour from another start point, wound the other way: identical GLB {}", &digest(&a)[..12]);
     assert_eq!(glb_animations(&a), ["swim"]);
 }
 
@@ -220,10 +224,13 @@ fn branch_profiles_and_girdles_mirror_locally_and_follow_a_station_move() {
         let (pl, pr) = (prim(&lay, &format!("{uid}_L")), prim(&lay, &format!("{uid}_R")));
         let pts = probes(&lay, &format!("{uid}_L"));
         assert!(pts.iter().any(|p| pl.sdf(*p) < 0.0), "{uid}_L has no inside near its path");
-        for p in pts {
-            let (a, b) = (pl.sdf(p), pr.sdf(reflect(p)));
+        let mut worst = 0f64;
+        for p in &pts {
+            let (a, b) = (pl.sdf(*p), pr.sdf(reflect(*p)));
             assert!((a - b).abs() < 1e-6, "{uid}: left {a:.6} vs mirrored right {b:.6} at {p:?}");
+            worst = worst.max((a - b).abs());
         }
+        eprintln!("evidence: {uid} right side matches the left reflected across lateral {n:.6?} within {worst:.1e} over {} probes", pts.len());
     }
     // The volumes' clay is tagged with its own region on both sides.
     for name in ["finray_L", "finray_R", "girdle_L", "girdle_R"] { assert!(lay.regions.contains(&name.to_string()), "{:?}", lay.regions); }
@@ -242,10 +249,13 @@ fn branch_profiles_and_girdles_mirror_locally_and_follow_a_station_move() {
         for uid in ["finray", "girdle"] {
             let name = format!("{uid}{side}");
             let (before, after) = (prim(&lay, &name), prim(&lay2, &name));
+            let mut worst = 0f64;
             for p in probes(&lay, &name) {
                 let (a, b) = (before.sdf(p), after.sdf(carry(p)));
                 assert!((a - b).abs() < 1e-6, "{name}: {a:.6} before vs {b:.6} carried after");
+                worst = worst.max((a - b).abs());
             }
+            eprintln!("evidence: {name} follows mid 0.35 -> 0.45 with fin{side} (moved {:.4}) within {worst:.1e}", len(sub(p1, p0)));
         }
     }
     let glb = build(&moved, &tmp.join("glb"));
@@ -265,13 +275,16 @@ fn lean_and_heavy_trunks_share_their_joint_transforms() {
     assert_eq!(bl.keys().collect::<Vec<_>>(), bh.keys().collect::<Vec<_>>(), "volumes must not add or remove bones");
     let shift = sub(bh["pelvis"], bl["pelvis"]);
     assert!(shift[0].abs() < 1e-4 && shift[2].abs() < 1e-4, "the grounding shift is vertical: {shift:?}");
-    println!("grounding shift {:.5}", shift[1]);
+    let mut worst = 0f64;
     for (name, p) in &bl {
         // The sail's root pivots on its clay's voxel centroid.
         if name == "sail" { continue; }
         let d = sub(sub(bh[name], *p), shift);
         assert!(len(d) < 1e-4, "{name} moved {d:?} beyond the common shift");
+        worst = worst.max(len(d));
     }
+    eprintln!("evidence: lean and heavy: {} bones, grounding shift {:.5}, every other bind within {worst:.1e} of the shifted lean bind (sail pivot {:.5})",
+        bl.len(), shift[1], len(sub(sub(bh["sail"], bl["sail"]), shift)));
     assert_eq!(glb_animations(&gh), ["swim"]);
     let regions: Vec<String> = glb_json(&gh)["scenes"][0]["extras"]["globberator"]["regions"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect();
     for r in ["paunch", "girdle_L", "girdle_R", "finray_L", "finray_R"] { assert!(regions.contains(&r.to_string()), "{r} missing from {regions:?}"); }

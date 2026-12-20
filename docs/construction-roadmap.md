@@ -445,6 +445,19 @@ correct failing attachment in each case. Repeat the
 [catalog audit](../rust/docs/catalog-audit.md) for affected families and
 run all 328 before expanding the supported matrix.
 
+Phase 4 resolved the phase 3 deferrals of branch profiles, girdles and
+sockets on authored joints ([evidence](construction-evidence/phase-4.md)).
+Ridges, grooves, bone prominence and muscle bellies are written as thin or
+bulging volumes, subtracted for a groove
+([volumes](../rust/docs/volumes-and-membranes.md#volumes)).
+
+**Deferred from phase 4:**
+
+| Item | Moves to | Acceptance evidence |
+| --- | --- | --- |
+| Bounded sliding attachments (item 4) | Phase 7 item 4, with auxiliary bones | A part bound to a slide range on its host moves along it in a reimported clip, stops at both bounds and stays seated on every game LOD |
+| A soft outer envelope over a group of shapes, as its own operation (item 2) | Phase 5 item 3, broad edits | An envelope offset round a named group builds one continuous surface, keeps every joint transform and lists its region on every LOD |
+
 <a id="phase-5"></a>
 ## Phase 5 · Reproducible local sculpting
 

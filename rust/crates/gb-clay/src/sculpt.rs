@@ -205,14 +205,36 @@ fn cells(grid: &Grid, b: &Bounds, margin: usize) -> ([usize; 3], [usize; 3]) {
 #[inline]
 fn at(grid: &Grid, i: [usize; 3]) -> V3 { [0, 1, 2].map(|k| grid.origin[k] + i[k] as f64 * grid.voxel) }
 
+/// The values of one box before an operation (or one smoothing pass); cells
+/// outside it are not changed by the operation and read from the grid.
+struct Snap<'a> { grid: &'a Grid, lo: [usize; 3], dims: [usize; 3], values: Vec<f32> }
+
+impl<'a> Snap<'a> {
+    fn take(grid: &'a Grid, lo: [usize; 3], hi: [usize; 3]) -> Self {
+        let dims = [0, 1, 2].map(|k| hi[k] + 1 - lo[k]);
+        let [nx, ny, _] = grid.dims;
+        let mut values = Vec::with_capacity(dims[0] * dims[1] * dims[2]);
+        for z in lo[2]..=hi[2] { for y in lo[1]..=hi[1] {
+            let row = (z * ny + y) * nx;
+            values.extend_from_slice(&grid.values[row + lo[0]..=row + hi[0]]);
+        } }
+        Snap { grid, lo, dims, values }
+    }
+    #[inline]
+    fn get(&self, x: usize, y: usize, z: usize) -> f32 {
+        let (a, b, c) = (x.wrapping_sub(self.lo[0]), y.wrapping_sub(self.lo[1]), z.wrapping_sub(self.lo[2]));
+        if a < self.dims[0] && b < self.dims[1] && c < self.dims[2] { self.values[(c * self.dims[1] + b) * self.dims[0] + a] }
+        else { let [nx, ny, _] = self.grid.dims; self.grid.values[(z * ny + y) * nx + x] }
+    }
+}
+
 /// Trilinear sample of `values` at `p`; OUTSIDE beyond the grid.
-fn sample(grid: &Grid, values: &[f32], p: V3) -> f64 {
+fn sample(grid: &Grid, values: &Snap, p: V3) -> f64 {
     let g = [0, 1, 2].map(|k| (p[k] - grid.origin[k]) / grid.voxel);
     if (0..3).any(|k| !(g[k] >= 0.0 && g[k] <= (grid.dims[k] - 1) as f64)) { return OUTSIDE as f64; }
     let i = [0, 1, 2].map(|k| (g[k].floor() as usize).min(grid.dims[k] - 2));
     let t = [0, 1, 2].map(|k| g[k] - i[k] as f64);
-    let [nx, ny, _] = grid.dims;
-    let v = |x: usize, y: usize, z: usize| values[(z * ny + y) * nx + x] as f64;
+    let v = |x: usize, y: usize, z: usize| values.get(x, y, z) as f64;
     let mut out = 0.0;
     for c in 0..8 {
         let (dx, dy, dz) = (c & 1, (c >> 1) & 1, (c >> 2) & 1);
@@ -272,10 +294,10 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
         let (lo, hi) = if dense { ([0; 3], grid.dims.map(|d| d - 1)) } else { cells(grid, b, 0) };
         let visited = (hi[0] + 1 - lo[0]) * (hi[1] + 1 - lo[1]) * (hi[2] + 1 - lo[2]);
         let passes = match op.kind { Kind::Smooth { iterations, .. } => iterations.max(1), _ => 1 };
-        let before: Vec<f32> = grid.values.clone();
+        let before = Snap::take(grid, lo, hi).values;
         for _ in 0..passes {
-            let snap: Vec<f32> = grid.values.clone();
             let g: &Grid = grid;
+            let snap = Snap::take(g, lo, hi);
             let updates: Vec<(usize, f32)> = (lo[2]..=hi[2]).into_par_iter().flat_map_iter(|z| {
                 let mut out = vec![];
                 for y in lo[1]..=hi[1] { for x in lo[0]..=hi[0] {
@@ -283,14 +305,14 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
                     let w = op.weight(p);
                     if w <= 0.0 { continue; }
                     let i = (z * ny + y) * nx + x;
-                    let f = snap[i] as f64;
+                    let f = snap.get(x, y, z) as f64;
                     let v = match op.kind {
                         Kind::Inflate(a) => f - a * w,
                         Kind::Smooth { strength, .. } => {
                             let n = |dx: i64, dy: i64, dz: i64| -> f64 {
                                 let c = [x as i64 + dx, y as i64 + dy, z as i64 + dz];
                                 if (0..3).any(|k| c[k] < 0 || c[k] >= g.dims[k] as i64) { return f; }
-                                snap[(c[2] as usize * ny + c[1] as usize) * nx + c[0] as usize] as f64
+                                snap.get(c[0] as usize, c[1] as usize, c[2] as usize) as f64
                             };
                             let mean = (n(1, 0, 0) + n(-1, 0, 0) + n(0, 1, 0) + n(0, -1, 0) + n(0, 0, 1) + n(0, 0, -1)) / 6.0;
                             f + strength * w * (mean - f)
@@ -308,11 +330,13 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
         let mut changed = 0;
         let mut max_change = 0f64;
         let (mut bmin, mut bmax) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        let (bx, by) = (hi[0] + 1 - lo[0], hi[1] + 1 - lo[1]);
         for z in lo[2]..=hi[2] { for y in lo[1]..=hi[1] { for x in lo[0]..=hi[0] {
             let i = z * plane + y * nx + x;
-            if grid.values[i] != before[i] {
+            let was = before[((z - lo[2]) * by + (y - lo[1])) * bx + (x - lo[0])];
+            if grid.values[i] != was {
                 changed += 1;
-                max_change = max_change.max((grid.values[i] as f64 - before[i] as f64).abs());
+                max_change = max_change.max((grid.values[i] as f64 - was as f64).abs());
                 let p = at(grid, [x, y, z]);
                 for k in 0..3 { bmin[k] = bmin[k].min(p[k]); bmax[k] = bmax[k].max(p[k]); }
             }
@@ -374,7 +398,7 @@ mod tests {
         let mut o = op("bump", Kind::Inflate(0.02), mask.clone());
         apply(&mut g, &prims, std::slice::from_ref(&o), false).unwrap();
         // On the +x axis the surface moved from 0.3 to 0.32.
-        let s = |g: &Grid, x: f64| sample(g, &g.values, [x, 0.0, 0.0]);
+        let s = |g: &Grid, x: f64| sample(g, &Snap::take(g, [0; 3], [0; 3]), [x, 0.0, 0.0]);
         assert!(s(&g, 0.32).abs() < 0.004, "{}", s(&g, 0.32));
         // Protecting the same spot cancels it.
         let (mut h, _) = ball_grid(true);

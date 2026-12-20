@@ -172,3 +172,10 @@ label that names a tip class, such as `hand` or `foot`, takes only a tip of
 that class. Any other label takes any part. Every entry path applies this
 rule: an authored mount, `attach --socket` and `swapTip`. A part that does
 not fit fails with `socket.incompatible` at `/parts/N/part`.
+
+## Sculpting what they build
+
+To edit the clay surface locally after layout, for example a ridge on a
+volume or a smoothed fin root, use a [sculpt stack](sculpting.md). Its frames
+are the same anchors. `{"membrane": UID}` in `sculpt.protect` keeps a
+membrane's seated rails from moving.

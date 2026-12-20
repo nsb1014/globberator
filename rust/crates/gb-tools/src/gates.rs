@@ -169,16 +169,32 @@ fn geometry_gate(glb: &GlbAsset, recipe: &Recipe, touch: f64) -> Result<Value> {
         for v in 0..n { let r = find(&mut parent, id[v]); comp.entry(r).or_default().push(v); }
         let mut comps: Vec<Vec<usize>> = comp.into_values().collect();
         comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
-        let main = &comps[0];
+        // A piece touches the main body when one of its vertices lies within
+        // `touch` of the main body's surface (its triangles, not only its
+        // vertices: a reduced LOD's vertices can be far apart).
+        let main_root = find(&mut parent, id[comps[0][0]]);
         let cell = touch.max(1e-6);
-        let key = |v: usize| ((m.positions[3 * v] as f64 / cell).floor() as i64, (m.positions[3 * v + 1] as f64 / cell).floor() as i64, (m.positions[3 * v + 2] as f64 / cell).floor() as i64);
-        let mut grid: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
-        for &v in main { grid.entry(key(v)).or_default().push(v); }
+        let at = |v: usize| -> V3 { [m.positions[3 * v] as f64, m.positions[3 * v + 1] as f64, m.positions[3 * v + 2] as f64] };
+        let key = |p: V3| p.map(|x| (x / cell).floor() as i64);
+        let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+        for (ti, t) in m.indices.chunks_exact(3).enumerate() {
+            if find(&mut parent, id[t[0] as usize]) != main_root { continue; }
+            let q = [at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)];
+            let lo = key([0, 1, 2].map(|k| q[0][k].min(q[1][k]).min(q[2][k])));
+            let hi = key([0, 1, 2].map(|k| q[0][k].max(q[1][k]).max(q[2][k])));
+            if (0..3).map(|k| hi[k] - lo[k] + 1).product::<i64>() > 100_000 { continue; }
+            for x in lo[0]..=hi[0] { for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { grid.entry([x, y, z]).or_default().push(ti); } } }
+        }
         let mut detached = vec![];
         for c in &comps[1..] {
-            let near = c.iter().any(|&v| { let (x, y, z) = key(v); (-1..=1).any(|dx| (-1..=1).any(|dy| (-1..=1).any(|dz| grid.get(&(x + dx, y + dy, z + dz)).is_some_and(|l| l.iter().any(|&u| {
-                let d = ((m.positions[3 * v] - m.positions[3 * u]) as f64).hypot((m.positions[3 * v + 1] - m.positions[3 * u + 1]) as f64).hypot((m.positions[3 * v + 2] - m.positions[3 * u + 2]) as f64);
-                d <= touch })))) ) });
+            let near = c.iter().any(|&v| {
+                let p = at(v);
+                let k = key(p);
+                (-1..=1).any(|dx| (-1..=1).any(|dy| (-1..=1).any(|dz| grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]).is_some_and(|l| l.iter().any(|&ti| {
+                    let t = &m.indices[3 * ti..3 * ti + 3];
+                    crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch
+                })))))
+            });
             if !near { detached.push(c.len()); }
         }
         let empty = m.indices.is_empty();

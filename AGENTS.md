@@ -113,6 +113,11 @@ their proportions, mount, controls and motion to choose a fit.
   limb chain or shape in the recipe, choose how it meets the body with
   [surface controls](rust/docs/rig-controls.md), and check which tip
   families have native rigging in [native tip rigging](rust/docs/native-tip-rig.md).
+- **Sculpt the clay** for local surface form that no part control reaches,
+  such as ridges, grooves, recessed orbits or a one-sided scar. Add a
+  version 2 [sculpt stack](rust/docs/sculpting.md), protect membranes and
+  neighbours, and review it with `pf rust sculpt preview RECIPE --out DIR`.
+  Leave detail under two voxels to the Blender stage.
 
 After fitting, render the assembled asset in the reference pose and view.
 Remeasure the same ratios using the same endpoints and correct visible

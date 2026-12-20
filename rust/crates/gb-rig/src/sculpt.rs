@@ -133,7 +133,8 @@ fn region(scene: &Scene, name: &str, suffix: &str, path: &str, id: &str) -> Resu
 /// A split between the chosen primitives and the rest of their field, over
 /// the chosen ones' boxes grown by `pad`.
 fn split(scene: &Scene, pick: &dyn Fn(usize, &Prim) -> bool, pad: f64) -> Option<Mask> {
-    let (inside, outside): (Vec<(usize, &Prim)>, Vec<(usize, &Prim)>) = scene.primitives.iter().enumerate().partition(|(i, q)| pick(*i, q));
+    type Picked<'a> = Vec<(usize, &'a Prim)>;
+    let (inside, outside): (Picked, Picked) = scene.primitives.iter().enumerate().partition(|(i, q)| pick(*i, q));
     if inside.is_empty() { return None; }
     let lo = [0, 1, 2].map(|k| inside.iter().map(|(_, q)| q.bounds.min[k]).fold(f64::INFINITY, f64::min));
     let hi = [0, 1, 2].map(|k| inside.iter().map(|(_, q)| q.bounds.max[k]).fold(f64::NEG_INFINITY, f64::max));

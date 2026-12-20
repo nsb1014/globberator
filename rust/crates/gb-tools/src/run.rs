@@ -79,8 +79,8 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
     require_reference(&state, &recipe)?;
     std::fs::write(cdir.join("recipe.json"), crate::jsfmt::pretty(&recipe.0) + "\n")?;
     let src = Source::from_recipe(&recipe, None, with_motion)?;
-    let anatomy = match &src {
-        Source::Asset { asset, .. } => crate::anatomy::validate(&recipe, asset)?,
+    let (anatomy, sculpt) = match &src {
+        Source::Asset { asset, .. } => (crate::anatomy::validate(&recipe, asset)?, crate::sculpt::repair(&recipe, asset, None, None)?.unwrap_or(Value::Null)),
         _ => unreachable!("candidate source comes from a recipe"),
     };
     let rdir = cdir.join("renders");
@@ -124,7 +124,7 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
     };
     let report = json!({"anatomy":anatomy,"describe": describe, "clips": clip_report, "proportions": proportions, "proportionsVsReference": vs_reference, "restPose": rest_pose, "rom": rom, "romStrips": rom_strips});
     std::fs::write(cdir.join("report.json"), crate::jsfmt::pretty(&report) + "\n")?;
-    let entry = json!({"anatomy":anatomy,"rigOnly":!with_motion,"standardComparison": comparison, "id": id, "note": a.note, "status": "pending", "recipe": cdir.join("recipe.json").display().to_string(),
+    let entry = json!({"anatomy":anatomy,"sculpt":sculpt,"rigOnly":!with_motion,"standardComparison": comparison, "id": id, "note": a.note, "status": "pending", "recipe": cdir.join("recipe.json").display().to_string(),
         "contactSheet": views["contactSheet"], "compare": compare, "strips": strips, "renders": views["files"],
         "proportionsVsReference": vs_reference, "restPose": rest_pose, "rom": rom, "romStrips": rom_strips, "report": cdir.join("report.json").display().to_string()});
     state["candidates"].as_array_mut().unwrap().push(entry.clone());
@@ -151,6 +151,12 @@ pub fn accept(dir: &Path, id: Option<&str>, note: Option<&str>) -> Result<Value>
     let mut state = load(dir)?;
     let c = pick(&mut state, id)?;
     if c["anatomy"]["pass"] == false { bail!("correct required anatomy checks before accepting"); }
+    // The last accepted candidate stays current until a replacement's
+    // sculpt stack passes its repair checks.
+    if c["sculpt"]["pass"] == false {
+        bail!("the sculpt stack fails its repair checks ({}); apply the suggested smaller edit and submit a new candidate, or reject this one to return to the last accepted",
+            c["sculpt"]["faults"].as_array().into_iter().flatten().map(|f| format!("{} at {}", f["code"].as_str().unwrap_or(""), f["path"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(", "));
+    }
     c["status"] = json!("accepted");
     if let Some(n) = note { c["review"] = json!(n); }
     let (cid, recipe) = (c["id"].clone(), c["recipe"].clone());

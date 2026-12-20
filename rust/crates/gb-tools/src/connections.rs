@@ -185,9 +185,41 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 lods.push(row);
                 continue;
             }
+            // A weld is one piece with its target: every part of this
+            // instance's surface reaches the target through its triangles.
+            // A cut below a surviving stub leaves the stub welded and the rest
+            // loose.
+            let loose = if c.spec.mode == "weld" && shared > 0 {
+                let mut parent: HashMap<usize, usize> = HashMap::new();
+                fn find(p: &mut HashMap<usize, usize>, x: usize) -> usize {
+                    let mut r = x;
+                    while let Some(&q) = p.get(&r) { if q == r { break; } r = q; }
+                    p.insert(x, r);
+                    r
+                }
+                // Exported LODs split vertices along texture seams: weld by position.
+                let mut first: HashMap<[u32; 3], usize> = HashMap::new();
+                let weld = |k: usize, first: &mut HashMap<[u32; 3], usize>| -> usize {
+                    *first.entry([0, 1, 2].map(|a| v.positions[3 * k + a].to_bits())).or_insert(k)
+                };
+                for t in v.indices.chunks(3) {
+                    if !t.iter().any(|&k| v.region[k as usize] as u32 == c.region) { continue; }
+                    for &k in t { let w = weld(k as usize, &mut first); parent.entry(k as usize).or_insert(w); parent.entry(w).or_insert(w); }
+                    let a = find(&mut parent, t[0] as usize);
+                    for &k in &t[1..] { let b = find(&mut parent, k as usize); if a != b { parent.insert(b, a); } }
+                }
+                let keys: Vec<usize> = parent.keys().copied().collect();
+                let welded: std::collections::HashSet<usize> = keys.iter().filter(|&&k| target_set.contains(&v.region[k])).map(|&k| find(&mut parent, k)).collect();
+                let mut loose = 0;
+                for &k in &own { if parent.contains_key(&k) && !welded.contains(&find(&mut parent, k)) { loose += 1; } }
+                loose
+            } else { 0 };
+            if loose > 0 { row["looseVertices"] = json!(loose); }
             match c.spec.mode {
                 "weld" => if shared == 0 {
                     faults.push(json!({"code": "attachment.detached", "lod": v.name, "value": r(rest_distance.min(1e6))}));
+                } else if loose > 0 {
+                    faults.push(json!({"code": "attachment.detachedPiece", "lod": v.name, "value": loose, "required": 0}));
                 } else if c.spec.declared {
                     // Seam edges join this instance's vertex to a target's.
                     // Each is judged against the target surface beside it

@@ -72,7 +72,7 @@ fn posed(asset: &Asset, v: &View, wm: &[[f64; 9]], wp: &[V3], which: &[usize]) -
     }).collect()
 }
 
-fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
+pub(crate) fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
     let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
     let (d1, d2) = (dot(ab, ap), dot(ac, ap));
     if d1 <= 0.0 && d2 <= 0.0 { return len(ap); }

@@ -544,6 +544,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     }
                     changes.push(json!({"op": "rename", "uid": uid, "to": to}));
                 }
+                n if n.starts_with("sculpt") => changes.push(sculpt_op(&mut next, op, n)?),
                 n if crate::topology::OPS.contains(&n) => {
                     ensure!(revision_checked, "rig.revisionRequired: preview {n} with rig resolve --ops");
                     changes.push(crate::topology::apply(&mut next, op, n)?);
@@ -556,6 +557,59 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
     }
     gb_core::recipe::check_station_edit(recipe, &next)?;
     Ok((next, changes))
+}
+
+/// Edits to the sculpt stack, by operation id: `sculptAdd` (`item`, optional
+/// `index`), `sculptRemove`, `sculptMove` (`index`), `sculptToggle`
+/// (optional `enabled`, else flipped) and `sculptSet` (`field`, `value`).
+/// Undo is replay: remove or disable the op and rebuild.
+fn sculpt_op(recipe: &mut Value, op: &Value, name: &str) -> Result<Value> {
+    if recipe.get("sculpt").map_or(true, |v| !v.is_object()) { recipe["sculpt"] = json!({}); }
+    if recipe["sculpt"].get("ops").map_or(true, |v| !v.is_array()) { recipe["sculpt"]["ops"] = json!([]); }
+    let ops = recipe["sculpt"]["ops"].as_array_mut().unwrap();
+    let position = |ops: &[Value], id: &str| -> Result<usize> {
+        ops.iter().position(|o| j::s(o, "id") == Some(id)).ok_or_else(|| {
+            let ids: Vec<&str> = ops.iter().filter_map(|o| j::s(o, "id")).collect();
+            Diagnostic::error("sculpt.unknownId", id, "/sculpt/ops", format!("no sculpt op {id:?}"), &format!("Name one of: {}", ids.join(", "))).into()
+        })
+    };
+    let id = j::s(op, "id").unwrap_or("");
+    Ok(match name {
+        "sculptAdd" => {
+            let item = op.get("item").filter(|v| v.is_object()).cloned().context("sculptAdd needs an item")?;
+            let new = j::s(&item, "id").context("the item needs an id")?.to_string();
+            ensure!(position(ops, &new).is_err(), "sculpt.duplicateId: an op is already named {new}");
+            let at = op.get("index").and_then(Value::as_u64).map(|i| i as usize).unwrap_or(ops.len()).min(ops.len());
+            ops.insert(at, item);
+            json!({"op": name, "id": new, "index": at})
+        }
+        "sculptRemove" => { let i = position(ops, id)?; let before = ops.remove(i); json!({"op": name, "id": id, "index": i, "before": before}) }
+        "sculptMove" => {
+            let i = position(ops, id)?;
+            let to = op.get("index").and_then(Value::as_u64).context("sculptMove needs an index")? as usize;
+            let item = ops.remove(i);
+            let to = to.min(ops.len());
+            ops.insert(to, item);
+            json!({"op": name, "id": id, "from": i, "index": to})
+        }
+        "sculptToggle" => {
+            let i = position(ops, id)?;
+            let was = ops[i].get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            let now = op.get("enabled").and_then(Value::as_bool).unwrap_or(!was);
+            ops[i]["enabled"] = json!(now);
+            json!({"op": name, "id": id, "before": was, "after": now})
+        }
+        "sculptSet" => {
+            let i = position(ops, id)?;
+            let field = j::s(op, "field").context("sculptSet needs a field")?;
+            ensure!(field != "id", "rename an op by removing and adding it");
+            let before = ops[i].get(field).cloned().unwrap_or(Value::Null);
+            let value = op.get("value").cloned().unwrap_or(Value::Null);
+            if value.is_null() { ops[i].as_object_mut().unwrap().remove(field); } else { ops[i][field] = value.clone(); }
+            json!({"op": name, "id": id, "field": field, "before": before, "after": value})
+        }
+        other => bail!("unknown op \"{other}\"; sculpt ops are sculptAdd, sculptRemove, sculptMove, sculptToggle and sculptSet"),
+    })
 }
 
 /// Swap the part seated on an authored joint's socket. The socket's label is

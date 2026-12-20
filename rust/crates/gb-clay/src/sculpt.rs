@@ -1,0 +1,400 @@
+//! Sculpt operations on a sampled field, before meshing.
+//!
+//! Each operation edits the grid's values inside its bounded box, in rest
+//! space, in order. Its weight at a point is its mask's weight (1 inside the
+//! mask, easing to 0 over `falloff` outside it) times one minus each
+//! protected zone's weight. Outside its box every weight is exactly 0 and the
+//! value is left untouched. [`apply`] with `dense` visits every cell instead
+//! of the boxes; it is the slow reference the bounded path must match.
+//!
+//! Cells far from every primitive hold the [`OUTSIDE`] placeholder rather
+//! than a distance. Before the first operation, placeholder cells inside any
+//! operation's box (one cell wider) are refilled with the hard union of the
+//! primitives' distances, so an edit grows or smooths against real values.
+use crate::field::{Grid, OUTSIDE};
+use crate::prim::{Bounds, Prim};
+use anyhow::{bail, Result};
+use gb_core::math::*;
+use rayon::prelude::*;
+
+/// A region of rest space, as a signed distance: negative inside.
+#[derive(Clone)]
+pub enum Mask {
+    Sphere { c: V3, r: f64 },
+    Capsule { a: V3, b: V3, r: f64 },
+    /// Within `r` of the polyline.
+    Curve { points: Vec<V3>, r: f64 },
+    /// The half-space behind the plane through `p` with outward normal `n`.
+    Plane { p: V3, n: V3 },
+    /// Nearer the `inside` clay than the `outside` clay, within `bounds`.
+    Split { inside: Vec<Prim>, outside: Vec<Prim>, bounds: Bounds },
+    Union(Vec<Mask>),
+    Intersect(Vec<Mask>),
+    Invert(Box<Mask>),
+}
+
+/// Distance stand-in outside a split mask's bounds.
+const FAR: f64 = 1e6;
+
+fn segment(p: V3, a: V3, b: V3) -> f64 {
+    let ab = sub(b, a);
+    let l2 = dot(ab, ab);
+    let t = if l2 > 0.0 { (dot(sub(p, a), ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    len(sub(p, add(a, scale(ab, t))))
+}
+
+fn hard_union(prims: &[Prim], p: V3) -> f64 {
+    let mut f = f64::INFINITY;
+    for q in prims {
+        let d = q.sdf(p);
+        f = if q.subtract { f.max(-d) } else { f.min(d) };
+    }
+    f
+}
+
+fn merge(a: Option<Bounds>, b: Option<Bounds>, union: bool) -> Option<Bounds> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if union {
+            Bounds { min: [0, 1, 2].map(|k| a.min[k].min(b.min[k])), max: [0, 1, 2].map(|k| a.max[k].max(b.max[k])) }
+        } else {
+            Bounds { min: [0, 1, 2].map(|k| a.min[k].max(b.min[k])), max: [0, 1, 2].map(|k| a.max[k].min(b.max[k])) }
+        }),
+        (x, None) | (None, x) => if union { None } else { x },
+    }
+}
+
+impl Mask {
+    pub fn distance(&self, p: V3) -> f64 {
+        match self {
+            Mask::Sphere { c, r } => len(sub(p, *c)) - r,
+            Mask::Capsule { a, b, r } => segment(p, *a, *b) - r,
+            Mask::Curve { points, r } => points.windows(2).map(|w| segment(p, w[0], w[1])).fold(f64::INFINITY, f64::min) - r,
+            Mask::Plane { p: o, n } => dot(sub(p, *o), *n),
+            Mask::Split { inside, outside, bounds } => {
+                if !bounds.contains(p, 0.0) { return FAR; }
+                let din = inside.iter().filter(|q| !q.subtract).map(|q| q.sdf(p)).fold(f64::INFINITY, f64::min);
+                let dout = outside.iter().filter(|q| !q.subtract).map(|q| q.sdf(p)).fold(FAR, f64::min);
+                0.5 * (din - dout)
+            }
+            Mask::Union(m) => m.iter().map(|m| m.distance(p)).fold(f64::INFINITY, f64::min),
+            Mask::Intersect(m) => m.iter().map(|m| m.distance(p)).fold(f64::NEG_INFINITY, f64::max),
+            Mask::Invert(m) => -m.distance(p),
+        }
+    }
+
+    /// A box holding every point at distance 0 or less, or None when the
+    /// mask is unbounded (a plane or an inversion on its own).
+    pub fn bounds(&self) -> Option<Bounds> {
+        match self {
+            Mask::Sphere { c, r } => Some(Bounds::padded(*c, *c, *r)),
+            Mask::Capsule { a, b, r } => Some(Bounds::padded([0, 1, 2].map(|k| a[k].min(b[k])), [0, 1, 2].map(|k| a[k].max(b[k])), *r)),
+            Mask::Curve { points, r } => {
+                let lo = [0, 1, 2].map(|k| points.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
+                let hi = [0, 1, 2].map(|k| points.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
+                Some(Bounds::padded(lo, hi, *r))
+            }
+            Mask::Plane { .. } | Mask::Invert(_) => None,
+            Mask::Split { bounds, .. } => Some(*bounds),
+            Mask::Union(m) => m.iter().map(Mask::bounds).reduce(|a, b| merge(a, b, true)).flatten(),
+            Mask::Intersect(m) => m.iter().map(Mask::bounds).reduce(|a, b| merge(a, b, false)).flatten(),
+        }
+    }
+}
+
+/// 1 at or inside the mask, easing to 0 at `falloff` outside it (smoothstep).
+#[inline]
+pub fn weight(d: f64, falloff: f64) -> f64 {
+    if d <= 0.0 { return 1.0; }
+    if d >= falloff { return 0.0; }
+    let s = 1.0 - d / falloff;
+    s * s * (3.0 - 2.0 * s)
+}
+
+#[derive(Clone, Debug)]
+pub enum Kind {
+    /// Move the surface out by the distance (negative: in).
+    Inflate(f64),
+    /// Blend each value toward its six neighbours' mean, per iteration.
+    Smooth { strength: f64, iterations: usize },
+    /// Carry the field along the vector.
+    Grab(V3),
+    /// Blend the field toward the plane through the frame origin with this normal.
+    Flatten { strength: f64, normal: V3 },
+    /// Turn about the frame's x axis, growing to `degrees` at `length` along z.
+    Bend { degrees: f64, length: f64 },
+    /// Turn about the frame's z axis, growing to `degrees` at `length` along it.
+    Twist { degrees: f64, length: f64 },
+    /// Scale across the frame's z axis, reaching `scale` at `length` along it.
+    Taper { scale: f64, length: f64 },
+    /// Value noise of this amplitude and feature size, from the seed.
+    Noise { amount: f64, size: f64, seed: u64 },
+}
+
+#[derive(Clone)]
+pub struct Op {
+    pub id: String,
+    pub kind: Kind,
+    pub mask: Mask,
+    pub falloff: f64,
+    /// Protected zones and the band over which each releases.
+    pub protect: Vec<(Mask, f64)>,
+    pub origin: V3,
+    /// Frame axes x, y, z in world space.
+    pub axes: [V3; 3],
+}
+
+impl Op {
+    #[inline]
+    pub fn weight(&self, p: V3) -> f64 {
+        let mut w = weight(self.mask.distance(p), self.falloff);
+        if w <= 0.0 { return 0.0; }
+        for (m, band) in &self.protect { w *= 1.0 - weight(m.distance(p), *band); }
+        w
+    }
+
+    /// Where the operation may change the field: its mask's box grown by the
+    /// falloff. None when the mask is unbounded.
+    pub fn bounds(&self) -> Option<Bounds> {
+        self.mask.bounds().map(|b| Bounds::padded(b.min, b.max, self.falloff))
+    }
+
+    /// The rest-space point whose value lands at `p`, for warps.
+    fn source(&self, p: V3, w: f64) -> V3 {
+        let [x, _, z] = self.axes;
+        let q = sub(p, self.origin);
+        let along = |len: f64| (dot(q, z) / len.max(1e-12)).clamp(0.0, 1.0);
+        let turn = |axis: V3, a: f64| -> V3 {
+            // Rodrigues rotation of q about the unit axis by a radians.
+            let (s, c) = a.sin_cos();
+            add(add(scale(q, c), scale(cross(axis, q), s)), scale(axis, dot(axis, q) * (1.0 - c)))
+        };
+        match self.kind {
+            Kind::Grab(v) => sub(p, scale(v, w)),
+            Kind::Bend { degrees, length } => add(self.origin, turn(x, -(degrees * along(length) * w).to_radians())),
+            Kind::Twist { degrees, length } => add(self.origin, turn(z, -(degrees * along(length) * w).to_radians())),
+            Kind::Taper { scale: s, length } => {
+                let k = 1.0 + (s - 1.0) * along(length) * w;
+                let axial = scale(z, dot(q, z));
+                add(add(self.origin, axial), scale(sub(q, axial), 1.0 / k.max(1e-6)))
+            }
+            _ => p,
+        }
+    }
+}
+
+/// What one operation changed.
+#[derive(Clone, Debug)]
+pub struct Applied {
+    pub id: String,
+    /// Cells visited (the box, or the whole grid in the dense reference).
+    pub visited: usize,
+    /// Cells whose value changed.
+    pub changed: usize,
+    /// Largest change of a value, in field units.
+    pub max_change: f64,
+    /// Box of the changed cells' centres.
+    pub bounds: Option<Bounds>,
+}
+
+fn cells(grid: &Grid, b: &Bounds, margin: usize) -> ([usize; 3], [usize; 3]) {
+    let lo = [0, 1, 2].map(|k| (((b.min[k] - grid.origin[k]) / grid.voxel).floor() as i64 - margin as i64).max(0) as usize);
+    let hi = [0, 1, 2].map(|k| ((((b.max[k] - grid.origin[k]) / grid.voxel).ceil() as i64 + margin as i64).max(0) as usize).min(grid.dims[k] - 1));
+    (lo, hi)
+}
+
+#[inline]
+fn at(grid: &Grid, i: [usize; 3]) -> V3 { [0, 1, 2].map(|k| grid.origin[k] + i[k] as f64 * grid.voxel) }
+
+/// Trilinear sample of `values` at `p`; OUTSIDE beyond the grid.
+fn sample(grid: &Grid, values: &[f32], p: V3) -> f64 {
+    let g = [0, 1, 2].map(|k| (p[k] - grid.origin[k]) / grid.voxel);
+    if (0..3).any(|k| !(g[k] >= 0.0 && g[k] <= (grid.dims[k] - 1) as f64)) { return OUTSIDE as f64; }
+    let i = [0, 1, 2].map(|k| (g[k].floor() as usize).min(grid.dims[k] - 2));
+    let t = [0, 1, 2].map(|k| g[k] - i[k] as f64);
+    let [nx, ny, _] = grid.dims;
+    let v = |x: usize, y: usize, z: usize| values[(z * ny + y) * nx + x] as f64;
+    let mut out = 0.0;
+    for c in 0..8 {
+        let (dx, dy, dz) = (c & 1, (c >> 1) & 1, (c >> 2) & 1);
+        let w = (if dx == 1 { t[0] } else { 1.0 - t[0] }) * (if dy == 1 { t[1] } else { 1.0 - t[1] }) * (if dz == 1 { t[2] } else { 1.0 - t[2] });
+        if w != 0.0 { out += w * v(i[0] + dx, i[1] + dy, i[2] + dz); }
+    }
+    out
+}
+
+fn hash(x: i64, y: i64, z: i64, seed: u64) -> f64 {
+    let mut h = seed ^ 0x9E37_79B9_7F4A_7C15;
+    for v in [x, y, z] {
+        h ^= v as u64;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 31;
+    }
+    (h >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+}
+
+/// Smooth value noise in [-1, 1].
+pub fn noise(p: V3, seed: u64) -> f64 {
+    let i = p.map(|v| v.floor());
+    let f = [0, 1, 2].map(|k| { let t = p[k] - i[k]; t * t * (3.0 - 2.0 * t) });
+    let mut out = 0.0;
+    for c in 0..8 {
+        let d = [c & 1, (c >> 1) & 1, (c >> 2) & 1];
+        let w: f64 = (0..3).map(|k| if d[k] == 1 { f[k] } else { 1.0 - f[k] }).product();
+        out += w * hash(i[0] as i64 + d[0] as i64, i[1] as i64 + d[1] as i64, i[2] as i64 + d[2] as i64, seed);
+    }
+    out
+}
+
+/// Apply the operations in order. `prims` refill placeholder cells inside
+/// the boxes. With `dense`, every cell of the grid is visited.
+pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result<Vec<Applied>> {
+    if grid.values.is_empty() { bail!("sculpt needs a dense grid"); }
+    let boxes: Vec<Bounds> = ops.iter().map(|o| o.bounds().ok_or_else(|| anyhow::anyhow!("sculpt operation {} has an unbounded mask", o.id))).collect::<Result<_>>()?;
+    let [nx, ny, _] = grid.dims;
+    let plane = nx * ny;
+    // Refill placeholders inside every box (and one cell round it), the same
+    // way in both modes.
+    for b in &boxes {
+        let (lo, hi) = cells(grid, b, 2);
+        let g: &Grid = grid;
+        let fills: Vec<(usize, f32)> = (lo[2]..=hi[2]).into_par_iter().flat_map_iter(|z| {
+            let mut out = vec![];
+            for y in lo[1]..=hi[1] { for x in lo[0]..=hi[0] {
+                let i = (z * ny + y) * nx + x;
+                if g.values[i] >= OUTSIDE { out.push((i, hard_union(prims, at(g, [x, y, z])).min(OUTSIDE as f64) as f32)); }
+            } }
+            out
+        }).collect();
+        for (i, v) in fills { grid.values[i] = v; }
+    }
+    let mut report = vec![];
+    for (op, b) in ops.iter().zip(&boxes) {
+        let (lo, hi) = if dense { ([0; 3], grid.dims.map(|d| d - 1)) } else { cells(grid, b, 0) };
+        let visited = (hi[0] + 1 - lo[0]) * (hi[1] + 1 - lo[1]) * (hi[2] + 1 - lo[2]);
+        let passes = match op.kind { Kind::Smooth { iterations, .. } => iterations.max(1), _ => 1 };
+        let before: Vec<f32> = grid.values.clone();
+        for _ in 0..passes {
+            let snap: Vec<f32> = grid.values.clone();
+            let g: &Grid = grid;
+            let updates: Vec<(usize, f32)> = (lo[2]..=hi[2]).into_par_iter().flat_map_iter(|z| {
+                let mut out = vec![];
+                for y in lo[1]..=hi[1] { for x in lo[0]..=hi[0] {
+                    let p = at(g, [x, y, z]);
+                    let w = op.weight(p);
+                    if w <= 0.0 { continue; }
+                    let i = (z * ny + y) * nx + x;
+                    let f = snap[i] as f64;
+                    let v = match op.kind {
+                        Kind::Inflate(a) => f - a * w,
+                        Kind::Smooth { strength, .. } => {
+                            let n = |dx: i64, dy: i64, dz: i64| -> f64 {
+                                let c = [x as i64 + dx, y as i64 + dy, z as i64 + dz];
+                                if (0..3).any(|k| c[k] < 0 || c[k] >= g.dims[k] as i64) { return f; }
+                                snap[(c[2] as usize * ny + c[1] as usize) * nx + c[0] as usize] as f64
+                            };
+                            let mean = (n(1, 0, 0) + n(-1, 0, 0) + n(0, 1, 0) + n(0, -1, 0) + n(0, 0, 1) + n(0, 0, -1)) / 6.0;
+                            f + strength * w * (mean - f)
+                        }
+                        Kind::Flatten { strength, normal } => f + strength * w * (dot(sub(p, op.origin), normal) - f),
+                        Kind::Noise { amount, size, seed } => f - amount * w * noise(scale(p, 1.0 / size.max(1e-9)), seed),
+                        Kind::Grab(_) | Kind::Bend { .. } | Kind::Twist { .. } | Kind::Taper { .. } => sample(g, &snap, op.source(p, w)),
+                    };
+                    out.push((i, v.min(OUTSIDE as f64) as f32));
+                }}
+                out
+            }).collect();
+            for (i, v) in updates { grid.values[i] = v; }
+        }
+        let mut changed = 0;
+        let mut max_change = 0f64;
+        let (mut bmin, mut bmax) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for z in lo[2]..=hi[2] { for y in lo[1]..=hi[1] { for x in lo[0]..=hi[0] {
+            let i = z * plane + y * nx + x;
+            if grid.values[i] != before[i] {
+                changed += 1;
+                max_change = max_change.max((grid.values[i] as f64 - before[i] as f64).abs());
+                let p = at(grid, [x, y, z]);
+                for k in 0..3 { bmin[k] = bmin[k].min(p[k]); bmax[k] = bmax[k].max(p[k]); }
+            }
+        }}}
+        report.push(Applied { id: op.id.clone(), visited, changed, max_change, bounds: (changed > 0).then_some(Bounds { min: bmin, max: bmax }) });
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prim::Prim;
+
+    fn ball_grid(dense: bool) -> (Grid, Vec<Prim>) {
+        let prims = vec![Prim::ellipsoid([0.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.3, 0.2, 0.25])];
+        let mut g = if dense { Grid::new_dense(crate::field::primitive_bounds(&prims, 0.02), 0.02).unwrap() } else { Grid::new(crate::field::primitive_bounds(&prims, 0.02), 0.02).unwrap() };
+        g.sample(&prims, &[]).unwrap();
+        (g, prims)
+    }
+
+    fn op(id: &str, kind: Kind, mask: Mask) -> Op {
+        Op { id: id.into(), kind, mask, falloff: 0.04, protect: vec![], origin: [0.3, 0.0, 0.0], axes: [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]] }
+    }
+
+    fn stack() -> Vec<Op> {
+        vec![
+            op("ridge", Kind::Inflate(0.03), Mask::Capsule { a: [0.3, -0.1, 0.0], b: [0.3, 0.1, 0.0], r: 0.03 }),
+            op("smooth", Kind::Smooth { strength: 0.6, iterations: 3 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.08 }),
+            op("twist", Kind::Twist { degrees: 30.0, length: 0.1 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.06 }),
+            op("noise", Kind::Noise { amount: 0.01, size: 0.05, seed: 7 }, Mask::Sphere { c: [0.0, 0.2, 0.0], r: 0.05 }),
+        ]
+    }
+
+    #[test]
+    fn bounded_matches_the_dense_reference_and_leaves_the_rest() {
+        let (base, prims) = ball_grid(true);
+        let (mut a, _) = ball_grid(true);
+        let (mut b, _) = ball_grid(true);
+        let ra = apply(&mut a, &prims, &stack(), false).unwrap();
+        let rb = apply(&mut b, &prims, &stack(), true).unwrap();
+        assert_eq!(a.values, b.values, "bounded and dense reference differ");
+        assert!(ra.iter().all(|r| r.changed > 0), "{ra:?}");
+        assert!(ra.iter().zip(&rb).all(|(x, y)| x.visited < y.visited && x.changed == y.changed));
+        // Nothing changes beyond the boxes, apart from refilled placeholders.
+        let boxes: Vec<Bounds> = stack().iter().map(|o| o.bounds().unwrap()).collect();
+        for (i, (x, y)) in a.values.iter().zip(&base.values).enumerate() {
+            if x == y || *y >= OUTSIDE { continue; }
+            let [nx, ny, _] = a.dims;
+            let p = at(&a, [i % nx, (i / nx) % ny, i / (nx * ny)]);
+            assert!(boxes.iter().any(|b| b.contains(p, 1e-9)), "changed outside every box at {p:?}");
+        }
+    }
+
+    #[test]
+    fn inflate_moves_the_surface_by_its_amount_and_protection_holds() {
+        let (mut g, prims) = ball_grid(true);
+        let mask = Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.05 };
+        let mut o = op("bump", Kind::Inflate(0.02), mask.clone());
+        apply(&mut g, &prims, std::slice::from_ref(&o), false).unwrap();
+        // On the +x axis the surface moved from 0.3 to 0.32.
+        let s = |g: &Grid, x: f64| sample(g, &g.values, [x, 0.0, 0.0]);
+        assert!(s(&g, 0.32).abs() < 0.004, "{}", s(&g, 0.32));
+        // Protecting the same spot cancels it.
+        let (mut h, _) = ball_grid(true);
+        o.protect = vec![(Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.1 }, 0.02)];
+        let r = apply(&mut h, &prims, &[o], false).unwrap();
+        assert_eq!(r[0].changed, 0);
+    }
+
+    #[test]
+    fn masks_combine_and_report_their_bounds() {
+        let a = Mask::Sphere { c: [0.0; 3], r: 1.0 };
+        let p = Mask::Plane { p: [0.0; 3], n: [1.0, 0.0, 0.0] };
+        assert!(p.bounds().is_none() && Mask::Invert(Box::new(a.clone())).bounds().is_none());
+        let half = Mask::Intersect(vec![a.clone(), p]);
+        assert!(half.distance([-0.5, 0.0, 0.0]) < 0.0 && half.distance([0.5, 0.0, 0.0]) > 0.0);
+        assert_eq!(half.bounds().unwrap().max, [1.0; 3]);
+        assert_eq!(weight(0.0, 0.1), 1.0);
+        assert_eq!(weight(0.1, 0.1), 0.0);
+        assert!((weight(0.05, 0.1) - 0.5).abs() < 1e-12);
+        assert!((-1.0..=1.0).contains(&noise([0.3, 1.7, -2.2], 3)));
+        assert_eq!(noise([0.3, 1.7, -2.2], 3), noise([0.3, 1.7, -2.2], 3));
+    }
+}

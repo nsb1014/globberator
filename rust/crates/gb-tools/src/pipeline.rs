@@ -22,10 +22,12 @@ pub struct BuildOptions {
     pub ao_rays: usize,
     pub root_motion: bool,
     pub scale: Option<Value>,
+    /// How the recipe's sculpt stack runs: bounded (default), dense reference, or off.
+    pub sculpt: gb_rig::SculptMode,
 }
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, ao_rays: 32, root_motion: false, scale: None }
+        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, ao_rays: 32, root_motion: false, scale: None, sculpt: gb_rig::SculptMode::Bounded }
     }
 }
 
@@ -59,11 +61,14 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
     let t0 = std::time::Instant::now();
-    let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None })?;
+    let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None, sculpt: opts.sculpt })?;
     if opts.anim {
         if let Some(problem) = crate::resolve::orphaned_bindings(recipe, &asset.layout).into_iter().next() {
             return Err(problem.into());
         }
+    }
+    if let Some(repair) = crate::sculpt::repair(recipe, &asset, opts.voxel, opts.smoothing)? {
+        asset.report["sculpt"]["repair"] = repair;
     }
     if recipe.0.get("anatomy").is_some() {
         let anatomy = crate::anatomy::validate(recipe, &asset)?;
@@ -187,7 +192,8 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region })).collect()
     };
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
-    let connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
+    let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
+    if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
     drop(connection_views);
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let material_info = if opts.dense { json!({"vertexColors": true}) } else {

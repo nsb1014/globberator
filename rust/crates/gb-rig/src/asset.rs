@@ -72,7 +72,19 @@ pub fn vertex_normals(positions: &[f32], indices: &[u32]) -> Vec<f32> {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64> }
+pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64>, pub sculpt: SculptMode }
+
+/// How the sculpt stack is applied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SculptMode {
+    /// Each operation visits its own box.
+    #[default]
+    Bounded,
+    /// Every operation visits every cell: the slow reference.
+    Dense,
+    /// No operation runs, as if every one were disabled.
+    Off,
+}
 
 /// Joint indices in the placed catalog tip's subtree, in skin order.
 /// The arm/leg terminal is deliberately not part of the tip subtree.
@@ -277,13 +289,31 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let mut mesh_time = std::time::Duration::ZERO;
     let mut dims = [0; 3];
     let mut shells = vec![];
+    let mut applied: Vec<Value> = vec![];
+    let mut sculpt_ms = 0.0;
     for (id, field) in fields.iter().enumerate() {
         let prims = if lay.independent.is_empty() { &lay.primitives } else { field };
         let prim_regions = if lay.independent.is_empty() { &lay.prim_region } else { &field_regions[id] };
         if id == 0 && prims.is_empty() && !lay.independent.is_empty() { continue; }
         let start = std::time::Instant::now();
-        let mut grid = Grid::new(primitive_bounds(prims, voxel), voxel)?;
+        let ops: Vec<&crate::sculpt::SculptOp> = if opts.sculpt == SculptMode::Off { vec![] } else {
+            lay.sculpt.iter().filter(|o| sculpt_field(&lay, o) == id).collect()
+        };
+        let mut grid = if ops.is_empty() { Grid::new(primitive_bounds(prims, voxel), voxel)? } else {
+            Grid::new_dense(sculpt_bounds(primitive_bounds(prims, voxel), &ops, voxel), voxel)?
+        };
         grid.sample(prims, &joins)?;
+        if !ops.is_empty() {
+            let list: Vec<gb_clay::sculpt::Op> = ops.iter().map(|o| o.op.clone()).collect();
+            let s = std::time::Instant::now();
+            let done = gb_clay::sculpt::apply(&mut grid, prims, &list, opts.sculpt == SculptMode::Dense)?;
+            let ms = s.elapsed().as_secs_f64() * 1e3;
+            for (o, a) in ops.iter().zip(done) {
+                applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": a.visited, "changed": a.changed,
+                    "maxChange": a.max_change, "changedBounds": a.bounds.map(|b| json!({"min": b.min, "max": b.max}))}));
+            }
+            sculpt_ms += ms;
+        }
         field_time += start.elapsed();
         let start = std::time::Instant::now();
         let mesh = mesh_field(&grid, smoothing);
@@ -401,6 +431,10 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         "bounds": {"min": lo, "max": hi},
         "timings": {"field": field_time.as_millis() as u64, "mesh": mesh_time.as_millis() as u64, "total": t0.elapsed().as_millis() as u64},
     });
+    if !lay.sculpt_entries.is_empty() {
+        let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };
+        report["sculpt"] = json!({"mode": mode, "ms": sculpt_ms, "ops": lay.sculpt_entries, "applied": applied});
+    }
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let asset = Asset {
@@ -409,6 +443,26 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     };
     crate::invariants::validate(&asset)?;
     Ok(asset)
+}
+
+/// The field an operation edits: its target region's, else the body's.
+fn sculpt_field(lay: &Layout, op: &crate::sculpt::SculptOp) -> usize {
+    if lay.independent.is_empty() { return 0; }
+    op.target.and_then(|r| lay.prim_region.iter().position(|&q| q == r)).map(|i| lay.shells[i]).unwrap_or(0)
+}
+
+/// The field's box grown to hold every operation's box, by whole voxels so
+/// the lattice of the unsculpted field is kept.
+fn sculpt_bounds(base: gb_clay::Bounds, ops: &[&crate::sculpt::SculptOp], voxel: f64) -> gb_clay::Bounds {
+    let mut b = base;
+    for o in ops {
+        let Some(ob) = o.op.bounds() else { continue };
+        for k in 0..3 {
+            if ob.min[k] < b.min[k] { b.min[k] -= ((b.min[k] - ob.min[k]) / voxel).ceil() * voxel; }
+            b.max[k] = b.max[k].max(ob.max[k]);
+        }
+    }
+    b
 }
 
 /// Primitives whose thickest cross-section spans fewer than ~2.5 voxels come

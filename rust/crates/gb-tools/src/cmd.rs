@@ -49,10 +49,15 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        you revise it, so the parts mounted on it keep their host
   build RECIPE.json --out DIR [--name N] [--no-anim] [--clips a,b] [--root-motion] [--dense]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
+        [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
   check RECIPE.json [--out DIR]        build, then the five hard gates, flags + diagnostics
   render RECIPE.json --out DIR [--views side,front,...] [--size 1200x800] [--clip NAME --frames 8]
          [--bone NAME (weight heat map)] [--wire] [--voxel V]
   render --glb FILE.glb --out DIR [--lod N] [...]
+  sculpt list RECIPE.json               the sculpt stack as resolved: each op by side, its frame, axes and box
+  sculpt preview RECIPE.json --out DIR [--op ID] [--voxel V] [--size 800x600]
+                                       per op: before, after, mask weight and displacement close-ups;
+                                       the whole creature's displacement from side, front and top
   rom RECIPE.json --out DIR [--joints BONE,...] [--top 8] [--voxel V]
                                        every joint bent, side-bent and twisted alone: volume kept, strips
   video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
@@ -115,6 +120,12 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     if let Some(l) = a.list("lods") { o.triangles = l.iter().map(|s| s.parse()).collect::<Result<_, _>>()?; }
     if let Some(t) = a.num("texture")? { o.texture = t as usize; }
     if let Some(r) = a.num("ao-rays")? { o.ao_rays = r as usize; }
+    o.sculpt = match a.get("sculpt") {
+        None | Some("bounded") => gb_rig::SculptMode::Bounded,
+        Some("dense") => gb_rig::SculptMode::Dense,
+        Some("off") => gb_rig::SculptMode::Off,
+        Some(v) => anyhow::bail!("--sculpt is bounded, dense or off, got {v}"),
+    };
     Ok(o)
 }
 
@@ -187,6 +198,14 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             let pass = ms.iter().all(|m| m["pass"] == true);
             let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).collect();
             gates["gates"].as_array_mut().unwrap().push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
+            if !pass { gates["pass"] = json!(false); }
+        }
+        // Sculpt: the stack stays inside its masks and bands, off protected
+        // zones, and keeps the clay's pieces, regions, faces and contacts.
+        if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {
+            let pass = repair["pass"] == true;
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "sculpt", "pass": pass, "detail": {"faults": repair["faults"], "maxLeak": repair["maxLeak"],
+                "tolerance": repair["tolerance"], "band": repair["band"]}, "class": "structural", "blocking": true}));
             if !pass { gates["pass"] = json!(false); }
         }
         // Connections: each authored weld, overlap or clear holds on every
@@ -699,6 +718,16 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if let Some(f) = a.num("frames")? { ra.frames = f as usize; }
             let prefix = a.get("lod").map(|l| format!("lod{l}_")).unwrap_or_default();
             render_views(&src, Path::new(out), &ra, &prefix)
+        }
+        "sculpt" => {
+            need(a.pos.len() == 2 && ["list", "preview"].contains(&a.pos[0].as_str()), "sculpt needs list|preview RECIPE.json")?;
+            let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+            if a.pos[0] == "list" {
+                let lay = gb_rig::layout(&recipe)?;
+                return Ok(json!({"ops": lay.sculpt_entries, "enabled": lay.sculpt.iter().map(|o| o.name.clone()).collect::<Vec<_>>()}));
+            }
+            let out = PathBuf::from(a.get("out").ok_or_else(|| anyhow!("sculpt preview needs --out DIR"))?);
+            crate::sculpt::preview(&recipe, &out, a.get("op"), a.num("voxel")?, a.size((800, 600))?)
         }
         "rom" => {
             need(a.pos.len() == 1, "rom needs RECIPE.json")?;

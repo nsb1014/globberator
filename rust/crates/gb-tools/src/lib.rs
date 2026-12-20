@@ -41,5 +41,6 @@ pub mod topology;
 pub mod reach;
 pub mod membranes;
 pub mod connections;
+pub mod sculpt;
 pub mod components;
 mod seams;

@@ -5,6 +5,9 @@ and a separate JSON file of pixel coordinates together in your project.
 Exclude floor shadows, captions and other subjects from the mask. Measure
 each view separately.
 
+To compare whole silhouettes, regions and landmarks against calibrated
+views across iterations, use [reference comparison](reference-compare.md).
+
 ```sh
 globberator reference measure --spec work/side.json
 ```

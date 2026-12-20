@@ -135,7 +135,11 @@ attached.
 Record each iteration as a candidate:
 `pf rust run candidate RUN RECIPE --note "what changed and why" --ref-view side`.
 Add `--rig-only` while the rig is still changing. Each candidate keeps its
-recipe, renders and report. Add the reference-matched angle and close-ups
+recipe, renders and report. When the brief has orthographic reference views,
+list them in a [reference manifest](rust/docs/reference-compare.md), lock it
+with `run init RUN --references MANIFEST.json` and hold one view out. Each
+candidate is then compared with every view: silhouettes, regions, landmarks
+and gaps. A held-out view that regresses blocks acceptance. Add the reference-matched angle and close-ups
 needed to judge defining features with `--views`. Check animated deformation
 and clipping with [`pf rust inspect RECIPE --clips a,b --out DIR`](rust/docs/inspect.md).
 The delivery gate checks the full surface of every exported game LOD in

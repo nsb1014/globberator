@@ -1,0 +1,361 @@
+//! Phase 6 exit tests: reference comparison from known orthographic
+//! projections of a small fixture (a trunk with eyes, hanging arms and an
+//! arch with a gap under it).
+mod common;
+
+use common::*;
+use gb_core::Recipe;
+use gb_tools::reference::{self, ModelRef, Subject};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+const SCALE: f64 = 400.0;
+
+fn s(p: &Path) -> String { p.to_str().unwrap().to_string() }
+
+fn fixture() -> Value {
+    let mut r = gb_tools::ops::new_recipe("Ref", "blank").unwrap();
+    r["version"] = json!(2);
+    r["clay"]["voxel"] = json!(0.016);
+    let cone = |a: [f64; 3], b: [f64; 3]| json!({"type": "cone", "a": a, "b": b, "r": [0.03, 0.03]});
+    r["parts"] = json!([
+        {"uid": "eye", "part": "prims", "mirror": true, "mount": {"bind": ["r0", "r1", 0.85], "theta": 15, "depth": 1.1},
+            "params": {"chain": [[0, 0, 0], [0, 0.05, 0]], "shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.04, 0.04, 0.04]}]}},
+        {"uid": "arch", "part": "prims", "mount": {"bind": ["r0", "r1", 0.4], "theta": 90, "depth": 0.95},
+            "params": {"chain": [[0, 0, 0], [0, 0.2, 0]], "shapes": [cone([0.0, 0.0, -0.12], [0.0, 0.16, -0.12]), cone([0.0, 0.0, 0.12], [0.0, 0.16, 0.12]), cone([0.0, 0.16, -0.12], [0.0, 0.16, 0.12])]}}
+    ]);
+    r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r0", "r1", 0.6], "theta": 0, "depth": 0.9},
+        "segments": [[0.05, 0, 0], [0, -0.09, 0]], "radii": [0.03, 0.028, 0.024]}]);
+    r
+}
+
+/// The four edits of the exit criteria, each alone.
+fn variant(name: &str) -> Value {
+    let mut r = fixture();
+    match name {
+        "eye" => r["parts"][0]["mount"]["theta"] = json!(35),
+        "arm" => r["limbs"][0]["segments"][1] = json!([0, -0.05, 0]),
+        // A plate inside the arch: the gap under it closes, the outline stays.
+        "gap" => r["parts"][1]["params"]["shapes"].as_array_mut().unwrap().push(json!({"type": "ellipsoid", "center": [0, 0.08, 0], "radii": [0.02, 0.07, 0.1]})),
+        "trunk" => for st in r["spine"].as_array_mut().unwrap() { st["w"] = json!(0.19) },
+        _ => panic!("{name}"),
+    }
+    r
+}
+
+fn asset(r: &Value) -> gb_rig::Asset { gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(), &Default::default()).unwrap() }
+
+/// References rendered from the fixture, a manifest naming them, and its lock.
+struct Refs { dir: PathBuf, manifest: PathBuf, lock: PathBuf }
+
+fn references(dir: &Path, tweak: impl Fn(&mut Vec<Value>, &Path)) -> Refs {
+    let base = dir.join("base.json");
+    write_json(&base, &fixture());
+    let refs = dir.join("refs");
+    let a = asset(&fixture());
+    let subject = Subject::from_asset(&a, "base");
+    let mut sources = vec![];
+    for view in ["side", "front", "top"] {
+        let mut src = cli(&["reference", "render", &s(&base), "--view", view, "--scale", &SCALE.to_string(), "--out", &s(&refs), "--id", view]).unwrap();
+        let origin = [src["calibration"]["origin"][0].as_f64().unwrap(), src["calibration"]["origin"][1].as_f64().unwrap()];
+        let px = |m: ModelRef| { let p = subject.model_point(&m).unwrap(); reference::project_pixel(view, false, SCALE, origin, p).unwrap() };
+        let region = |n: &str| ModelRef { bone: None, region: Some(n.into()), point: None };
+        let bone = |n: &str| ModelRef { bone: Some(n.into()), region: None, point: None };
+        src["approved"] = json!(true);
+        src["landmarks"] = match view {
+            "side" => json!({"pelvis": {"at": px(bone("pelvis")), "model": {"bone": "pelvis"}, "anchor": true},
+                "chest": {"at": px(bone("chest")), "model": {"bone": "chest"}, "anchor": true},
+                "arch": {"at": px(region("arch")), "model": {"region": "arch"}, "anchor": true},
+                "eye": {"at": px(region("eye_L")), "model": {"region": "eye_L"}},
+                "hand": {"at": px(region("arm_L")), "model": {"region": "arm_L"}}}),
+            "front" => json!({"eye_L": {"at": px(region("eye_L")), "model": {"region": "eye_L"}, "anchor": true},
+                "eye_R": {"at": px(region("eye_R")), "model": {"region": "eye_R"}, "anchor": true},
+                "arch": {"at": px(region("arch")), "model": {"region": "arch"}, "anchor": true}}),
+            _ => json!({"pelvis": {"at": px(bone("pelvis")), "model": {"bone": "pelvis"}, "anchor": true},
+                "chest": {"at": px(bone("chest")), "model": {"bone": "chest"}, "anchor": true},
+                "arm_L": {"at": px(region("arm_L")), "model": {"region": "arm_L"}, "anchor": true}}),
+        };
+        src["checks"] = json!([{"name": format!("{view} silhouette"), "metric": "iou", "min": 0.94}]);
+        sources.push(src);
+    }
+    sources[1]["holdout"] = json!(true);
+    sources[2]["role"] = json!("generated");
+    sources[2]["approved"] = json!(false);
+    tweak(&mut sources, &refs);
+    let manifest = refs.join("manifest.json");
+    write_json(&manifest, &json!({"format": "globberator.references", "version": 1, "brief": "a clay test trunk with eyes, arms and an arch",
+        "design": {"proportions": {}, "assumptions": ["the arms hang inside the body outline from the side"]}, "sources": sources}));
+    let lock = dir.join("lock.json");
+    cli(&["reference", "lock", &s(&manifest), "--recipe", &s(&base), "--out", &s(&lock)]).unwrap();
+    Refs { dir: dir.to_path_buf(), manifest, lock }
+}
+
+fn compare(r: &Refs, recipe: &Value, name: &str, against: Option<&Path>) -> Value {
+    let path = r.dir.join(format!("{name}.json"));
+    write_json(&path, recipe);
+    let out = r.dir.join(format!("cmp_{name}"));
+    let mut args = vec!["reference".to_string(), "compare".into(), s(&path), "--lock".into(), s(&r.lock), "--out".into(), s(&out)];
+    if let Some(p) = against { args.extend(["--against".into(), s(p)]); }
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    cli(&argv).unwrap()
+}
+
+fn source<'a>(c: &'a Value, id: &str) -> &'a Value { c["sources"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap() }
+fn findings<'a>(c: &'a Value, code: &str, src: &str) -> Vec<&'a Value> {
+    c["findings"].as_array().unwrap().iter().filter(|f| f["code"] == code && f["source"] == src).collect()
+}
+
+/// Legacy 32-strip profile of the model in a view, as the comparison saw it.
+fn legacy(c: &Value, id: &str) -> Vec<f64> { source(c, id)["legacyProfile"]["model"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() }
+fn profile_change(a: &[f64], b: &[f64]) -> f64 { a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max) }
+
+#[test]
+fn each_edit_is_found_with_its_region_and_direction_where_the_outer_profile_is_blind() {
+    let tmp = scratch("v6-edits");
+    let r = references(&tmp, |_, _| {});
+    let base = compare(&r, &fixture(), "base", None);
+    for id in ["side", "front", "top"] {
+        let v = source(&base, id);
+        assert_eq!(v["status"], "evaluated", "{id}: {v}");
+        assert!(v["metrics"]["iou"].as_f64().unwrap() > 0.995, "{id}: {}", v["metrics"]);
+        assert!(v["calibration"]["residualPx"].as_f64().unwrap() < 0.5, "{id}: {}", v["calibration"]);
+    }
+    let shapes: Vec<&Value> = base["findings"].as_array().unwrap().iter().filter(|f| f["code"].as_str().unwrap().starts_with("reference.") && f["severity"] != "info").collect();
+    assert!(shapes.is_empty(), "the fixture against its own projections: {shapes:#?}");
+    assert_eq!(base["checks"]["pass"], true);
+    eprintln!("evidence: the fixture against its own projections: IoU side {} front {} top {}; anchor residual {} / {} / {} px; no findings",
+        source(&base, "side")["metrics"]["iou"], source(&base, "front")["metrics"]["iou"], source(&base, "top")["metrics"]["iou"],
+        source(&base, "side")["calibration"]["residualPx"], source(&base, "front")["calibration"]["residualPx"], source(&base, "top")["calibration"]["residualPx"]);
+
+    // Each edit: the outer profile in the view that shows it, and what the comparison finds there.
+    let cases: [(&str, &str, &str, &str, &str); 4] = [
+        ("eye", "side", "reference.region", "eye_L", "shifted +y"),
+        ("arm", "side", "reference.region", "arm_L", "shorter along y"),
+        ("gap", "side", "reference.gapClosed", "arch", ""),
+        ("trunk", "front", "reference.region", "body", "broader along x"),
+    ];
+    for (name, view, code, region, words) in cases {
+        let c = compare(&r, &variant(name), name, None);
+        let side_change = profile_change(&legacy(&c, "side"), &legacy(&base, "side"));
+        let view_change = profile_change(&legacy(&c, view), &legacy(&base, view));
+        let found = findings(&c, code, view);
+        let f = found.iter().find(|f| f["region"] == region).unwrap_or_else(|| panic!("{name}: no {code} on {region} in {view}: {:#?}", c["findings"]));
+        assert!(f["detail"].as_str().unwrap().contains(words), "{name}: {}", f["detail"]);
+        assert!(!f["owner"]["instances"].as_array().unwrap().is_empty(), "{name}: the finding names its instance: {}", f["owner"]);
+        assert!(f["evidence"].as_str().is_some_and(|e| Path::new(e).exists()), "{name}: overlay");
+        assert!(f["reproduce"].as_str().unwrap().contains("reference compare"), "{name}");
+        // The side outline is blind to all but the trunk (which it cannot see either: its height is unchanged).
+        assert!(side_change < 0.002, "{name}: the side view's outer profile moved by {side_change}");
+        let also = if view == "side" { String::new() } else { format!(", {view} {view_change:.4}") };
+        eprintln!("evidence: {name}: legacy outer profile change side {side_change:.4}{also}; {} {} in {view}: {}; owner {}; suggest {}",
+            code, region, f["detail"].as_str().unwrap(), f["owner"]["instances"], f["suggest"].as_array().map(|v| v.iter().map(|x| x["path"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(", ")).unwrap_or_default());
+    }
+}
+
+#[test]
+fn a_marked_occlusion_is_ignored_and_an_unmarked_one_is_reported() {
+    let tmp = scratch("v6-occlusion");
+    // A post in front of the rump: an opaque bar across the side reference.
+    let bar = [30.0, 40.0, 70.0, 260.0];
+    let r = references(&tmp, |sources, refs| {
+        let side = refs.join("side.png");
+        let bytes = std::fs::read(&side).unwrap();
+        let (w, h, mut rgba) = gb_render::Image::load_png(&bytes).unwrap();
+        for y in bar[1] as usize..(bar[3] as usize).min(h) { for x in bar[0] as usize..(bar[2] as usize).min(w) { rgba[4 * (y * w + x)..4 * (y * w + x) + 4].copy_from_slice(&[60, 40, 20, 255]); } }
+        write_png(&refs.join("side_post.png"), w, h, &rgba);
+        let mut marked = sources[0].clone();
+        marked["id"] = json!("side_post");
+        marked["image"] = json!("side_post.png");
+        marked["regions"] = Value::Null;
+        marked["holdout"] = json!(false);
+        marked["ignore"] = json!([{"rect": bar, "note": "a post in front of the rump"}]);
+        marked.as_object_mut().unwrap().remove("regions");
+        let mut unmarked = marked.clone();
+        unmarked["id"] = json!("side_post_unmarked");
+        unmarked["ignore"] = json!([]);
+        unmarked["checks"] = json!([]);
+        sources.push(marked);
+        sources.push(unmarked);
+    });
+    let c = compare(&r, &fixture(), "base", None);
+    let (m, u) = (source(&c, "side_post"), source(&c, "side_post_unmarked"));
+    assert!(m["metrics"]["iou"].as_f64().unwrap() > 0.995, "{}", m["metrics"]);
+    assert!(m["metrics"]["coverage"].as_f64().unwrap() < 1.0 && m["metrics"]["ignoredPx"].as_u64().unwrap() > 0);
+    assert!(findings(&c, "reference.shape", "side_post").is_empty(), "{:#?}", findings(&c, "reference.shape", "side_post"));
+    let un = findings(&c, "reference.shape", "side_post_unmarked");
+    assert!(!un.is_empty() && u["metrics"]["iou"].as_f64().unwrap() < m["metrics"]["iou"].as_f64().unwrap());
+    assert_eq!(c["checks"]["pass"], true);
+    eprintln!("evidence: a post across the side reference ({}x{} px): marked as ignored, IoU {} with coverage {} and no shape finding; unmarked, IoU {} and {}",
+        bar[2] - bar[0], bar[3] - bar[1], m["metrics"]["iou"], m["metrics"]["coverage"], u["metrics"]["iou"], un[0]["detail"]);
+}
+
+#[test]
+fn a_wrong_camera_and_a_missing_image_are_unevaluated_not_scored() {
+    let tmp = scratch("v6-camera");
+    let r = references(&tmp, |sources, _| {
+        // The front image, said to be a side view, with its landmarks as marked on the front.
+        let mut wrong = sources[1].clone();
+        wrong["id"] = json!("side_wrong");
+        wrong["camera"]["view"] = json!("side");
+        wrong["holdout"] = json!(false);
+        wrong.as_object_mut().unwrap().remove("calibration");
+        wrong.as_object_mut().unwrap().remove("regions");
+        wrong["checks"] = json!([{"name": "wrong silhouette", "metric": "iou", "min": 0.94}]);
+        let mut gone = sources[0].clone();
+        gone["id"] = json!("side_missing");
+        gone["image"] = json!("not_drawn_yet.png");
+        gone.as_object_mut().unwrap().remove("regions");
+        gone["checks"] = json!([]);
+        sources.push(wrong);
+        sources.push(gone);
+    });
+    let lock = read_json(&r.lock);
+    assert_eq!(lock["sources"]["side_wrong"]["status"], "unevaluated");
+    assert_eq!(lock["sources"]["side_wrong"]["code"], "reference.calibration");
+    assert_eq!(lock["sources"]["side_missing"]["code"], "reference.noImage");
+    let c = compare(&r, &fixture(), "base", None);
+    let w = source(&c, "side_wrong");
+    assert_eq!(w["status"], "unevaluated");
+    assert!(w.get("metrics").is_none(), "no score for an uncalibrated view: {w}");
+    assert_eq!(w["checks"][0]["status"], "unevaluated");
+    assert_eq!(source(&c, "side_missing")["status"], "unevaluated");
+    let cal = findings(&c, "reference.calibration", "side_wrong");
+    assert_eq!(cal.len(), 1, "{:#?}", c["findings"]);
+    assert_eq!(cal[0]["severity"], "error");
+    // A required check that cannot be evaluated does not pass.
+    assert_eq!(c["checks"]["pass"], false);
+    assert!(c["checks"]["unevaluated"].as_array().unwrap().iter().any(|x| x["name"] == "wrong silhouette" && x["required"] == true));
+    // A text-only manifest: every image comparison unevaluated, the design kept.
+    let text = tmp.join("text.json");
+    write_json(&text, &json!({"format": "globberator.references", "version": 1, "brief": "text only",
+        "design": {"proportions": {"body_depth": {"target": 0.3, "tolerance": 0.05}}, "assumptions": ["no drawing yet"]},
+        "sources": [{"id": "side", "role": "design", "provenance": "brief", "confidence": "design", "camera": {"view": "side"}}]}));
+    let tl = tmp.join("text.lock.json");
+    cli(&["reference", "lock", &s(&text), "--recipe", &s(&r.dir.join("base.json")), "--out", &s(&tl)]).unwrap();
+    let tc = cli(&["reference", "compare", &s(&r.dir.join("base.json")), "--lock", &s(&tl), "--out", &s(&tmp.join("cmp_text"))]).unwrap();
+    assert_eq!(source(&tc, "side")["status"], "unevaluated");
+    assert_eq!(tc["assumptions"][0], "no drawing yet");
+    eprintln!("evidence: the front image declared as a side view: anchor residual {} px against {} allowed, reference.calibration ({}), view and its required check unevaluated, so checks.pass is false; a missing image: {}; a text-only manifest: {} with proportions {}",
+        lock["sources"]["side_wrong"]["residualPx"].as_f64().map(|x| format!("{x:.1}")).unwrap_or_else(|| lock["sources"]["side_wrong"]["reason"].to_string()),
+        lock["sources"]["side_wrong"]["allowedPx"], cal[0]["severity"], source(&c, "side_missing")["reason"], source(&tc, "side")["reason"], tc["design"]["proportions"]);
+}
+
+#[test]
+fn a_held_out_view_catches_a_change_that_only_fits_the_fitted_view() {
+    let tmp = scratch("v6-holdout");
+    // A looser front check, so both iterations pass it and only the held-out
+    // regression stands between the second and acceptance.
+    let r = references(&tmp, |sources, _| sources[1]["checks"][0]["min"] = json!(0.8));
+    // Iteration 1: the arm too short. Iteration 2: the arm's length fixed
+    // from the side, but it now stands far out from the body, which only
+    // the front shows.
+    let first = compare(&r, &variant("arm"), "first", None);
+    let mut second = fixture();
+    second["limbs"][0]["segments"][0] = json!([0.14, 0, 0]);
+    let c = compare(&r, &second, "second", Some(&r.dir.join("cmp_first/comparison.json")));
+    let side = c["against"]["sources"].as_array().unwrap().iter().find(|x| x["source"] == "side").unwrap();
+    let front = c["against"]["sources"].as_array().unwrap().iter().find(|x| x["source"] == "front").unwrap();
+    assert_eq!(side["verdict"], "improved", "{side}");
+    assert_eq!(front["verdict"], "regressed", "{front}");
+    let held = findings(&c, "reference.heldOutRegression", "front");
+    assert_eq!(held.len(), 1, "{:#?}", c["findings"]);
+    assert!(held[0]["detail"].as_str().unwrap().contains("fits one angle"));
+    let _ = first;
+    // In a run: the second candidate is refused, the first stays accepted.
+    let run = tmp.join("run");
+    let start = r.dir.join("first.json");
+    cli(&["run", "init", &s(&run), "--recipe", &s(&start), "--references", &s(&r.manifest), "--project", &s(&tmp.join("project"))]).unwrap();
+    let cand = |p: &Path, note: &str| cli(&["run", "candidate", &s(&run), &s(p), "--note", note, "--rig-only", "--views", "side"]).unwrap();
+    let c0 = cand(&start, "arm short");
+    assert!(c0["candidate"]["reference"]["views"].as_array().unwrap().len() == 3);
+    cli(&["run", "accept", &s(&run), "--note", "first"]).unwrap();
+    let c1 = cand(&r.dir.join("second.json"), "arm length fixed, arm moved out");
+    assert_eq!(c1["candidate"]["reference"]["heldOutRegression"], true, "{}", c1["candidate"]["reference"]);
+    assert!(Path::new(c1["candidate"]["findings"]["file"].as_str().unwrap()).exists());
+    assert_eq!(c1["candidate"]["reference"]["pass"], true, "its declared checks pass: {}", c1["candidate"]["reference"]["checks"]);
+    let refused = cli(&["run", "accept", &s(&run), "--note", "second"]).unwrap_err();
+    let msg = format!("{refused:#}");
+    assert!(msg.contains("held-out reference view regressed"), "{msg}");
+    assert_eq!(read_json(&run.join("run.json"))["accepted"], "000");
+    // A deliberate trade is recorded, not silent.
+    cli(&["run", "accept", &s(&run), "--note", "the arm stands out on purpose", "--allow-regression"]).unwrap();
+    let state = read_json(&run.join("run.json"));
+    assert_eq!(state["accepted"], "001");
+    assert_eq!(state["candidates"][1]["reference"]["regressionAccepted"], true);
+    let review = &c1["candidate"]["review"];
+    eprintln!("evidence: held out front view: side {} ({}), front {} ({}); {}; in a run the second candidate passes its checks but is refused ({}) and 000 stays accepted until --allow-regression records the trade; review failed {} skipped {} artistic {}",
+        side["verdict"], side["regions"]["gains"], front["verdict"], front["regressions"], held[0]["detail"].as_str().unwrap(),
+        msg.chars().take(90).collect::<String>(), review["failed"], review["skipped"].as_array().unwrap().len(), review["artistic"].as_array().unwrap().len());
+}
+
+#[test]
+fn a_clean_glb_with_the_wrong_silhouette_fails_its_declared_design_check() {
+    let tmp = scratch("v6-glb");
+    let r = references(&tmp, |_, _| {});
+    let check = |name: &str, recipe: &Value| {
+        let p = r.dir.join(format!("{name}.json"));
+        write_json(&p, recipe);
+        cli(&["check", &s(&p), "--out", &s(&r.dir.join(format!("check_{name}"))), "--no-anim", "--references", &s(&r.lock)]).unwrap()
+    };
+    let good = check("good", &fixture());
+    let bad = check("bad", &variant("trunk"));
+    let gate = |v: &Value, n: &str| v["gates"].as_array().unwrap().iter().find(|g| g["gate"] == n).cloned().unwrap();
+    let structural = |v: &Value| v["gates"].as_array().unwrap().iter().filter(|g| g["gate"] != "reference").all(|g| g["pass"] == true);
+    assert!(structural(&good) && structural(&bad), "both GLBs are clean: {} / {}", good["gates"], bad["gates"]);
+    assert_eq!(gate(&good, "reference")["pass"], true, "{}", gate(&good, "reference"));
+    assert_eq!(gate(&bad, "reference")["pass"], false);
+    assert_eq!(bad["pass"], false);
+    let failed = gate(&bad, "reference")["failed"].clone();
+    assert!(failed.as_array().unwrap().iter().any(|f| f["name"] == "front silhouette"), "{failed}");
+    eprintln!("evidence: check --references on the exported GLB: the fixture passes every gate; the broadened trunk passes the {} structural gates and fails the reference gate ({})",
+        bad["gates"].as_array().unwrap().len() - 1, failed);
+}
+
+#[test]
+fn a_proposal_searches_the_suggested_controls_and_reports_every_view() {
+    let tmp = scratch("v6-propose");
+    let r = references(&tmp, |_, _| {});
+    let short = r.dir.join("short.json");
+    write_json(&short, &variant("arm"));
+    let p = cli(&["reference", "propose", &s(&short), "--lock", &s(&r.lock), "--out", &s(&tmp.join("proposal")), "--rounds", "2"]).unwrap();
+    let changes = p["changes"].as_array().unwrap();
+    assert!(changes.iter().any(|c| c["path"].as_str().unwrap().starts_with("/limbs/0/")), "{p:#}");
+    let side = p["against"]["sources"].as_array().unwrap().iter().find(|x| x["source"] == "side").unwrap();
+    assert_eq!(side["verdict"], "improved", "{side}");
+    for x in p["against"]["sources"].as_array().unwrap() {
+        assert!(x["gains"].is_array() && x["regressions"].is_array() && x["unchanged"].is_array(), "{x}");
+    }
+    eprintln!("evidence: propose on the short arm: {} evaluations over the suggested controls change {}; side {} (arm_L {}); every view reports gains, regressions and unchanged: {}",
+        p["evaluations"], changes.iter().map(|c| format!("{} {} -> {}", c["path"].as_str().unwrap(), c["from"], c["to"])).collect::<Vec<_>>().join(", "),
+        side["verdict"], side["regions"]["gains"],
+        p["against"]["sources"].as_array().unwrap().iter().map(|x| format!("{} {}", x["source"].as_str().unwrap(), x["verdict"].as_str().unwrap_or("?"))).collect::<Vec<_>>().join(", "));
+}
+
+fn write_png(path: &Path, w: usize, h: usize, rgba: &[u8]) {
+    let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w as u32, h as u32);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(rgba).unwrap();
+}
+
+#[test]
+fn views_that_disagree_on_a_shared_axis_are_a_contradiction() {
+    let tmp = scratch("v6-contradiction");
+    let r = references(&tmp, |sources, refs| {
+        // A second front view drawn from a broader trunk: it and the top view
+        // both see the width, and disagree.
+        let broad = refs.join("broad.json");
+        write_json(&broad, &variant("trunk"));
+        let mut src = cli(&["reference", "render", &s(&broad), "--view", "front", "--scale", &SCALE.to_string(), "--out", &s(refs), "--id", "front_broad"]).unwrap();
+        src.as_object_mut().unwrap().remove("regions");
+        src["role"] = json!("generated");
+        sources.push(src);
+    });
+    let c = compare(&r, &fixture(), "base", None);
+    let found: Vec<&Value> = c["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "reference.contradiction").collect();
+    assert!(found.iter().any(|f| (f["source"] == "front_broad" || f["other"] == "front_broad") && f["detail"].as_str().unwrap().contains("x extent")), "{found:#?}");
+    assert!(!found.iter().any(|f| f["source"] != "front_broad" && f["other"] != "front_broad"), "only the broad view disagrees: {found:#?}");
+    let unverified = findings(&c, "reference.unverifiedCalibration", "front_broad");
+    assert_eq!(unverified.len(), 1, "an explicit calibration without anchors is reported");
+    eprintln!("evidence: contradictions: {}", found.iter().map(|f| f["detail"].as_str().unwrap()).collect::<Vec<_>>().join("; "));
+}

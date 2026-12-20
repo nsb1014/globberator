@@ -22,6 +22,16 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   rig optimize RECIPE --preserve-shape --out DIR [--joints a,b] [--rounds 1]
   anatomy validate RECIPE [--views side,front,top]
   reference measure --spec MEASURE.json
+  reference render RECIPE|--glb FILE --view side|front|top --scale PX_PER_UNIT --out DIR [--id ID] [--pad 16]
+                                       a known orthographic silhouette, a region label image and the manifest source for them
+  reference lock MANIFEST.json --recipe RECIPE|--glb FILE --out LOCK.json
+                                       calibrate every reference view once; comparisons reuse the transforms
+  reference compare RECIPE|--glb FILE --lock LOCK.json --out DIR [--against COMPARISON.json]
+                                       masks, contours, landmarks, regions, gaps and findings per view; gains and
+                                       regressions against an earlier comparison, held-out views flagged
+  reference propose RECIPE --lock LOCK.json --out DIR [--spec SEARCH.json] [--rounds N]
+                                       bounded search over the suggested controls on the fitted views, then every
+                                       view's gains, regressions and unchanged measures
   reference list|use NAME|promote NAME --dir RUN [--project DIR]
   preset list [--project DIR]
   preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR]
@@ -50,7 +60,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   build RECIPE.json --out DIR [--name N] [--no-anim] [--clips a,b] [--root-motion] [--dense]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
         [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
-  check RECIPE.json [--out DIR]        build, then the five hard gates, flags + diagnostics
+  check RECIPE.json [--out DIR] [--references LOCK.json]
+                                       build, then the five hard gates, flags + diagnostics; with references, the
+                                       exported GLB's declared design checks as the reference gate
   render RECIPE.json --out DIR [--views side,front,...] [--size 1200x800] [--clip NAME --frames 8]
          [--bone NAME (weight heat map)] [--wire] [--voxel V]
   render --glb FILE.glb --out DIR [--lod N] [...]
@@ -62,8 +74,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        every joint bent, side-bent and twisted alone: volume kept, strips
   video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
   run init DIR --recipe RECIPE.json [--brief TEXT] [--reference IMG.png]... [--ratios REF_RATIOS.json] [--project DIR] [--standard NAME|none]
+         [--references MANIFEST.json]   lock the reference views on the start recipe; every candidate is compared
   run candidate DIR RECIPE.json --note TEXT [--rig-only] [--views a,b] [--clips walk,run] [--ref-view side]
-  run accept DIR [--id N] [--note TEXT]  |  run reject DIR [--id N] [--note TEXT]
+  run accept DIR [--id N] [--note TEXT] [--allow-regression]  |  run reject DIR [--id N] [--note TEXT]
   run status DIR  |  run finish DIR [--texture 1024] [--seconds 3]
   mcp                                  MCP server over stdio
 
@@ -488,6 +501,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             spec["image"] = json!(Path::new(path).parent().unwrap_or(Path::new(".")).join(image));
             crate::silhouette::measure(&spec)
         }
+        "reference" if a.pos.first().is_some_and(|x| matches!(x.as_str(), "render" | "lock" | "compare" | "propose")) => reference_command(&a),
         "reference" => {
             let project = if a.pos.first().is_some_and(|act| act == "promote")
                 && a.get("project").is_none()
@@ -683,6 +697,19 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let v = write_build(&recipe, &opts, &out, a.get("name"), cmd == "check" || a.flag("check"), a.flag("textures"))?;
             if cmd == "check" {
                 let report: Value = read_json(v["report"].as_str().unwrap())?;
+                if let Some(lock) = a.get("references") {
+                    // The exported GLB's top LOD against the locked references.
+                    let lock = read_json(lock)?;
+                    let glb = PathBuf::from(v["glb"].as_str().context("check wrote no GLB")?);
+                    let subject = crate::reference::Subject::from_glb(&glb, 0)?;
+                    let dir = out.join("reference");
+                    let c = crate::reference::compare(&lock, &subject, &crate::reference::CompareArgs { out: Some(&dir), against: None, owners: None,
+                        reproduce: format!("globberator check {} --references {}", a.pos[0], a.get("references").unwrap()) })?;
+                    let mut gates = report["gates"]["gates"].as_array().cloned().unwrap_or_default();
+                    gates.push(crate::reference::gate(&c));
+                    let pass = report["gates"]["pass"] == true && c["checks"]["pass"] == true;
+                    return Ok(json!({"validation": v["validation"], "pass": pass, "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"], "reference": {"report": c["report"], "findings": c["findings"]}}));
+                }
                 return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
             }
             Ok(v)
@@ -727,7 +754,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need(a.pos.len() >= 2, "run needs init|candidate|accept|reject|status|finish DIR")?;
             let dir = Path::new(&a.pos[1]);
             match a.pos[0].as_str() {
-                "init" => run::init_project(dir, Path::new(a.get("recipe").ok_or_else(|| anyhow!("run init needs --recipe RECIPE.json"))?), a.get("brief"), &a.all("reference"), a.get("ratios").map(Path::new), &crate::project::folder(a.get("project"))?, a.get("standard")),
+                "init" => {
+                    let mut v = run::init_project(dir, Path::new(a.get("recipe").ok_or_else(|| anyhow!("run init needs --recipe RECIPE.json"))?), a.get("brief"), &a.all("reference"), a.get("ratios").map(Path::new), &crate::project::folder(a.get("project"))?, a.get("standard"))?;
+                    if let Some(m) = a.get("references") { v["referenceLock"] = run::lock_references(dir, Path::new(m))?; }
+                    Ok(v)
+                }
                 "candidate" => {
                     need(a.pos.len() == 3, "run candidate needs DIR RECIPE.json --note TEXT")?;
                     let note = a.get("note").ok_or_else(|| anyhow!("run candidate needs --note \"what changed and why\""))?;
@@ -736,7 +767,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         clips: a.list("clips").unwrap_or_default(), ref_view: a.get("ref-view").map(String::from),
                     })
                 }
-                "accept" => run::accept(dir, a.get("id"), a.get("note")),
+                "accept" => run::accept_with(dir, a.get("id"), a.get("note"), a.flag("allow-regression")),
                 "reject" => run::reject(dir, a.get("id"), a.get("note")),
                 "status" => run::status(dir),
                 "finish" => run::finish(dir, &build_options(&a)?, a.num("seconds")?.unwrap_or(3.0)),
@@ -789,4 +820,62 @@ pub fn seam_gates(report: &Value) -> Vec<Value> {
         out.push(json!({"gate": "connections", "pass": pass, "detail": detail, "failed": report["connections"]["gated"], "class": "structural", "blocking": true}));
     }
     out
+}
+
+/// The subject of a reference command: `--glb FILE [--lod N]` or a recipe
+/// built at rest (with its asset, for owners and proportions).
+fn reference_subject(a: &Args, at: usize) -> Result<(crate::reference::Subject, Option<(Recipe, gb_rig::Asset)>)> {
+    match a.get("glb") {
+        Some(g) => Ok((crate::reference::Subject::from_glb(Path::new(g), a.num("lod")?.unwrap_or(0.0) as usize)?, None)),
+        None => {
+            let path = a.pos.get(at).context("needs RECIPE.json or --glb FILE.glb")?;
+            let recipe = Recipe::load(Path::new(path))?;
+            let asset = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: a.num("voxel")?, ..Default::default() })?;
+            Ok((crate::reference::Subject::from_asset(&asset, path), Some((recipe, asset))))
+        }
+    }
+}
+
+fn reference_command(a: &Args) -> Result<Value> {
+    use crate::reference as rf;
+    let act = a.pos[0].as_str();
+    match act {
+        "render" => {
+            let (subject, _) = reference_subject(a, 1)?;
+            let view = a.get("view").context("reference render needs --view side|front|top")?;
+            let out = Path::new(a.get("out").context("reference render needs --out DIR")?);
+            let scale = a.num("scale")?.context("reference render needs --scale PIXELS_PER_UNIT")?;
+            rf::render_reference(&subject, view, scale, a.num("pad")?.unwrap_or(16.0), out, a.get("id").unwrap_or(view))
+        }
+        "lock" => {
+            let manifest = a.pos.get(1).context("reference lock MANIFEST.json (RECIPE.json --recipe | --glb FILE) --out LOCK.json")?;
+            let path = a.get("recipe").map(String::from);
+            let subject = match (a.get("glb"), path) {
+                (Some(g), _) => rf::Subject::from_glb(Path::new(g), a.num("lod")?.unwrap_or(0.0) as usize)?,
+                (None, Some(p)) => rf::Subject::from_asset(&gb_rig::assemble(&Recipe::load(Path::new(&p))?, &Default::default())?, &p),
+                _ => bail!("reference lock needs --recipe RECIPE.json or --glb FILE.glb to resolve anchors on"),
+            };
+            let lock = rf::lock(Path::new(manifest), &subject)?;
+            let out = a.get("out").context("reference lock needs --out LOCK.json")?;
+            std::fs::write(out, crate::jsfmt::pretty(&lock) + "\n")?;
+            Ok(json!({"lock": out, "sources": lock["sources"], "findings": lock["findings"]}))
+        }
+        "compare" | "propose" => {
+            let lock_path = a.get("lock").with_context(|| format!("reference {act} needs --lock LOCK.json"))?;
+            let lock = read_json(lock_path)?;
+            let out = Path::new(a.get("out").with_context(|| format!("reference {act} needs --out DIR"))?);
+            let (subject, built) = reference_subject(a, 1)?;
+            let (m, _, _) = rf::load_manifest(Path::new(lock["manifest"].as_str().context("lock manifest")?))?;
+            let against = a.get("against").map(read_json).transpose()?;
+            let what = a.get("glb").map(|g| format!("--glb {g}")).unwrap_or_else(|| a.pos.get(1).cloned().unwrap_or_default());
+            let reproduce = format!("globberator reference compare {what} --lock {lock_path} --out {}", out.display());
+            let owners = built.as_ref().map(|(r, asset)| rf::Owners { recipe: r, asset: Some(asset), limits: m.design.limits.clone() });
+            if act == "compare" {
+                return rf::compare(&lock, &subject, &rf::CompareArgs { out: Some(out), against: against.as_ref(), owners, reproduce });
+            }
+            let (recipe, _) = built.context("reference propose needs RECIPE.json")?;
+            rf::propose(&recipe, &lock, Path::new(lock_path), &subject, out, a.num("rounds")?.map(|r| r as u32), a.get("spec").map(read_json).transpose()?)
+        }
+        _ => bail!("reference render | lock | compare | propose"),
+    }
 }

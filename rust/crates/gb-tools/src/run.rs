@@ -3,7 +3,7 @@
 //! `reject` rolls back to the last accepted; `finish` builds the deliverable,
 //! runs the gates and renders the MP4 + contact sheet for the human gate.
 use crate::render::{render_one, render_video, render_views, RenderArgs, Source};
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_render::{contact_sheet, Image};
 use serde_json::{json, Value};
@@ -39,6 +39,95 @@ pub fn init_project(dir: &Path, recipe: &Path, brief: Option<&str>, references: 
     let state = json!({"anatomy":initial.get("anatomy"),"format": "globberator.run", "project": project, "standard": standard, "version": 1, "brief": brief, "references": refs, "referenceRatios": ratios, "start": recipe.display().to_string(), "candidates": [], "accepted": null});
     save(dir, &state)?;
     Ok(json!({"project":project,"standard":standard,"run": dir.display().to_string(), "references": refs, "next": "globberator run candidate DIR RECIPE.json --note \"what changed and why\""}))
+}
+
+/// Lock a reference manifest against the run's starting recipe: every
+/// candidate is compared with the same transforms.
+pub fn lock_references(dir: &Path, manifest: &Path) -> Result<Value> {
+    let mut state = load(dir)?;
+    ensure!(state["referenceLock"].is_null(), "this run already has locked references; start a new run to change them");
+    let start = Recipe::load(Path::new(state["start"].as_str().context("run start")?))?;
+    let asset = gb_rig::assemble(&start, &Default::default())?;
+    let lock = crate::reference::lock(manifest, &crate::reference::Subject::from_asset(&asset, state["start"].as_str().unwrap_or("start")))?;
+    let path = dir.join("reference.lock.json");
+    std::fs::write(&path, crate::jsfmt::pretty(&lock) + "\n")?;
+    state["referenceLock"] = json!(path.display().to_string());
+    save(dir, &state)?;
+    Ok(json!({"lock": path, "sources": lock["sources"], "findings": lock["findings"]}))
+}
+
+/// Heights of every contact marker bone over a clip, as a plot.
+fn contact_plot(asset: &gb_rig::Asset, clip: &gb_motion::Clip, path: &Path) -> Result<Option<Value>> {
+    // Each contact rides its limb's tip bone: name `LIMB.marker`.
+    let bones: Vec<(usize, &str, gb_core::V3)> = asset.contacts.iter().filter_map(|(name, p)| {
+        let key = name.split('.').next()?;
+        let limb = &asset.layout.limbs.iter().find(|(k, _)| k == key)?.1;
+        Some((*asset.bone_index.get(limb.bones.last()?)?, name.as_str(), *p))
+    }).collect();
+    if bones.is_empty() { return Ok(None); }
+    let n = 64;
+    let poses: Vec<_> = (0..=n).map(|k| gb_motion::pose_at(asset, Some(clip), clip.duration * k as f64 / n as f64)).collect();
+    let series: Vec<Vec<f64>> = bones.iter().map(|&(b, _, p)| poses.iter().map(|(basis, pos)| {
+        let d = gb_core::sub(p, asset.bones[b].rest);
+        let m = &basis[b];
+        pos[b][1] + m[1] * d[0] + m[4] * d[1] + m[7] * d[2]
+    }).collect()).collect();
+    let (lo, hi) = series.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &y| (a.min(y), b.max(y)));
+    let (w, h, pad) = (720usize, 300usize, 30usize);
+    let mut img = Image::new(w, h + 20 * bones.len().div_ceil(3), [255, 255, 255]);
+    img.text(6, 4, &format!("{}: contact heights {:.4} to {:.4}", clip.name, lo, hi), 1, [30, 30, 30]);
+    let span = (hi - lo).max(1e-6);
+    let at = |k: usize, y: f64| ((pad + k * (w - 2 * pad) / n) as f64, pad as f64 + (1.0 - (y - lo) / span) * (h - 2 * pad) as f64);
+    for (si, ys) in series.iter().enumerate() {
+        let hsh = (si as u32 + 1).wrapping_mul(2654435761);
+        let c = [(hsh >> 8) as u8 % 200, (hsh >> 16) as u8 % 200, (hsh >> 24) as u8 % 200];
+        for k in 0..n {
+            let (a, b) = (at(k, ys[k]), at(k + 1, ys[k + 1]));
+            for t in 0..=20 { let f = t as f64 / 20.0; img.set((a.0 + (b.0 - a.0) * f) as usize, (a.1 + (b.1 - a.1) * f) as usize, c); }
+        }
+        img.fill(8 + (si % 3) * 236, h + 4 + 20 * (si / 3), 10, 10, c);
+        img.text(22 + (si % 3) * 236, h + 4 + 20 * (si / 3), bones[si].1, 1, [30, 30, 30]);
+    }
+    img.save(path)?;
+    Ok(Some(json!({"clip": clip.name, "plot": path, "contacts": bones.iter().map(|b| b.1).collect::<Vec<_>>(), "range": [lo, hi]})))
+}
+
+/// Every finding of a candidate in one list: reference, sculpt, seams and
+/// anatomy, each with severity, evidence, owner and a command to reproduce.
+fn collect_findings(entry: &Value, reference: &Value, recipe: &str) -> Vec<Value> {
+    let mut out: Vec<Value> = reference["findings"].as_array().cloned().unwrap_or_default();
+    let again = format!("globberator check {recipe}");
+    for f in entry["sculpt"]["faults"].as_array().into_iter().flatten() {
+        out.push(json!({"code": f["code"], "severity": "error", "owner": {"sculptOps": [{"id": f["op"], "path": f["path"]}]}, "detail": f, "lod": "rest", "frame": {"pose": "rest", "time": null}, "reproduce": format!("globberator sculpt preview {recipe} --out DIR")}));
+    }
+    for g in entry["seams"]["gates"].as_array().into_iter().flatten().filter(|g| g["pass"] == false) {
+        out.push(json!({"code": format!("gate.{}", g["gate"].as_str().unwrap_or("")), "severity": "error", "detail": g["failed"], "reproduce": again}));
+    }
+    for c in entry["anatomy"]["checks"].as_array().into_iter().flatten().filter(|c| c["pass"] == false) {
+        out.push(json!({"code": "anatomy.check", "severity": if c["required"] == true { "error" } else { "warning" }, "detail": c, "lod": "rest", "reproduce": format!("globberator anatomy validate {recipe}")}));
+    }
+    out
+}
+
+/// Which checks passed, failed, were skipped or need an artist's eye.
+fn review_summary(entry: &Value, reference: &Value, rig_only: bool) -> Value {
+    let (mut passed, mut failed, mut skipped, mut artistic) = (vec![], vec![], vec![], vec![]);
+    let mut put = |name: String, v: &Value| match v.as_bool() { Some(true) => passed.push(name), Some(false) => failed.push(name), None => skipped.push(json!({"check": name, "reason": "not run"})) };
+    put("anatomy".into(), &entry["anatomy"]["pass"]);
+    if entry["sculpt"].is_null() { skipped.push(json!({"check": "sculpt", "reason": "no sculpt stack"})); } else { put("sculpt".into(), &entry["sculpt"]["pass"]); put("seams".into(), &entry["seams"]["pass"]); }
+    if reference.is_null() {
+        skipped.push(json!({"check": "reference", "reason": "no locked reference manifest (run init --references)"}));
+    } else {
+        for c in reference["checks"]["passed"].as_array().into_iter().flatten() { passed.push(format!("reference {}: {}", c["source"].as_str().unwrap_or(""), c["name"].as_str().unwrap_or(""))); }
+        for c in reference["checks"]["failed"].as_array().into_iter().flatten() { failed.push(format!("reference {}: {}", c["source"].as_str().unwrap_or(""), c["name"].as_str().unwrap_or(""))); }
+        for c in reference["checks"]["unevaluated"].as_array().into_iter().flatten() { skipped.push(json!({"check": format!("reference {}: {}", c["source"].as_str().unwrap_or(""), c["name"].as_str().unwrap_or("")), "reason": c["reason"]})); }
+        for s in reference["checks"]["unevaluatedSources"].as_array().into_iter().flatten() { skipped.push(json!({"check": format!("reference view {}", s["source"].as_str().unwrap_or("")), "reason": s["reason"]})); }
+        for f in reference["findings"].as_array().into_iter().flatten().filter(|f| f["severity"] == "advisory") { artistic.push(json!({"look": f["detail"], "source": f["source"], "evidence": f["evidence"]})); }
+    }
+    if rig_only { skipped.push(json!({"check": "clips", "reason": "rig only"})); }
+    artistic.push(json!({"look": "the reference-matched view and its complement against the brief: silhouette, proportions, the features that make the creature recognisable"}));
+    artistic.push(json!({"look": "joins and continuity from the complementary view; deformation in the clip strips"}));
+    json!({"passed": passed, "failed": failed, "skipped": skipped, "artistic": artistic})
 }
 
 /// Reference image beside the matching render (PNG references only).
@@ -109,6 +198,27 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
         }
     }
     let comparison = crate::project::compare(&state, &src, &rdir, &a.clips)?;
+    // The locked references: compared with the last accepted candidate, so a
+    // held-out view that regresses is found.
+    let reference = match (state["referenceLock"].as_str(), &src) {
+        (Some(lp), Source::Asset { asset, .. }) => {
+            let lock: Value = serde_json::from_str(&std::fs::read_to_string(lp)?)?;
+            let prev = state["accepted"].as_str().and_then(|acc| state["candidates"].as_array().unwrap().iter().find(|x| x["id"] == acc))
+                .and_then(|x| x["reference"]["report"].as_str()).map(|p| -> Result<Value> { Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?) }).transpose()?;
+            let (m, _, _) = crate::reference::load_manifest(Path::new(lock["manifest"].as_str().unwrap_or("")))?;
+            crate::reference::compare(&lock, &crate::reference::Subject::from_asset(asset, &cdir.join("recipe.json").display().to_string()), &crate::reference::CompareArgs {
+                out: Some(&cdir.join("reference")), against: prev.as_ref(),
+                owners: Some(crate::reference::Owners { recipe: &recipe, asset: Some(asset), limits: m.design.limits }),
+                reproduce: format!("globberator reference compare {} --lock {lp} --out DIR", cdir.join("recipe.json").display()) })?
+        }
+        _ => Value::Null,
+    };
+    let mut plots = vec![];
+    if let Source::Asset { asset, clips } = &src {
+        for c in clips.iter().filter(|c| a.clips.contains(&c.name)) {
+            if let Some(p) = contact_plot(asset, c, &rdir.join(format!("contacts_{}.png", c.name)))? { plots.push(p); }
+        }
+    }
     let describe = crate::ops::describe_recipe(&recipe)?;
     let clip_report: Vec<Value> = match &src { Source::Asset { clips, .. } => clips.iter().map(|c| c.report.clone()).collect(), _ => vec![] };
     let (proportions, vs_reference, rest_pose, rom, rom_strips) = match src {
@@ -135,7 +245,21 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
     std::fs::write(cdir.join("report.json"), crate::jsfmt::pretty(&report) + "\n")?;
     let entry = json!({"anatomy":anatomy,"sculpt":sculpt,"seams":seams,"rigOnly":!with_motion,"standardComparison": comparison, "id": id, "note": a.note, "status": "pending", "recipe": cdir.join("recipe.json").display().to_string(),
         "contactSheet": views["contactSheet"], "compare": compare, "strips": strips, "renders": views["files"],
-        "proportionsVsReference": vs_reference, "restPose": rest_pose, "rom": rom, "romStrips": rom_strips, "report": cdir.join("report.json").display().to_string()});
+        "proportionsVsReference": vs_reference, "restPose": rest_pose, "rom": rom, "romStrips": rom_strips, "report": cdir.join("report.json").display().to_string(),
+        "contactPlots": plots});
+    let mut entry = entry;
+    if !reference.is_null() {
+        let held = reference["findings"].as_array().into_iter().flatten().any(|f| f["code"] == "reference.heldOutRegression");
+        entry["reference"] = json!({"pass": reference["checks"]["pass"], "report": reference["report"], "sheet": reference["sheet"], "checks": reference["checks"],
+            "heldOutRegression": held, "against": reference["against"]["subject"],
+            "views": reference["sources"].as_array().into_iter().flatten().map(|s| json!({"id": s["id"], "status": s["status"], "holdout": s["holdout"], "iou": s["metrics"]["iou"],
+                "contourP95": s["metrics"]["contour"]["p95"], "landmarkError": s["metrics"]["landmarks"]["meanError"], "overlay": s["overlay"], "rigOverlay": s["rigOverlay"], "reason": s["reason"]})).collect::<Vec<_>>()});
+    }
+    let findings = collect_findings(&entry, &reference, &cdir.join("recipe.json").display().to_string());
+    std::fs::write(cdir.join("findings.json"), crate::jsfmt::pretty(&json!(findings)) + "\n")?;
+    entry["findings"] = json!({"file": cdir.join("findings.json"), "count": findings.len(),
+        "errors": findings.iter().filter(|f| f["severity"] == "error").count()});
+    entry["review"] = review_summary(&entry, &reference, !with_motion);
     state["candidates"].as_array_mut().unwrap().push(entry.clone());
     save(dir, &state)?;
     Ok(json!({"candidate": entry, "look": "Compare the reference-matched view with the reference, then check the complementary view, the head and paw close-ups, the strips of any clip you changed and the range-of-motion strips (romStrips). Look for anatomy, not checkboxes: feet standing on their pads, joints folding the way the animal's do, ears, horns and fins standing clear of the head and body, a smooth neck-to-chest taper, a tail that continues the spine. Name each finding by view, frame or joint pose (side: muzzle too short; walk 0.30 s, rear: web between hind legs), fix the skin before judging motion, then accept or reject."}))
@@ -156,9 +280,24 @@ fn require_reference(state: &Value, recipe: &Recipe) -> Result<()> {
     Ok(())
 }
 
-pub fn accept(dir: &Path, id: Option<&str>, note: Option<&str>) -> Result<Value> {
+pub fn accept(dir: &Path, id: Option<&str>, note: Option<&str>) -> Result<Value> { accept_with(dir, id, note, false) }
+
+/// `allow_regression`: accept a candidate whose held-out view regressed,
+/// recording that the trade was deliberate.
+pub fn accept_with(dir: &Path, id: Option<&str>, note: Option<&str>, allow_regression: bool) -> Result<Value> {
     let mut state = load(dir)?;
     let c = pick(&mut state, id)?;
+    if c["reference"]["pass"] == false {
+        let names: Vec<String> = c["reference"]["checks"]["failed"].as_array().into_iter().flatten().chain(c["reference"]["checks"]["unevaluated"].as_array().into_iter().flatten())
+            .filter(|x| x["required"] == true).map(|x| format!("{}: {}", x["source"].as_str().unwrap_or(""), x["name"].as_str().unwrap_or(""))).collect();
+        bail!("required reference checks fail or are unevaluated ({}); see {}", names.join(", "), c["reference"]["report"].as_str().unwrap_or("the comparison"));
+    }
+    if c["reference"]["heldOutRegression"] == true {
+        if !allow_regression {
+            bail!("a held-out reference view regressed against the last accepted candidate; reject this one, or accept with --allow-regression and a note saying why");
+        }
+        c["reference"]["regressionAccepted"] = json!(true);
+    }
     if c["anatomy"]["pass"] == false { bail!("correct required anatomy checks before accepting"); }
     // The last accepted candidate stays current until a replacement's
     // sculpt stack passes its repair checks.
@@ -232,7 +371,19 @@ pub fn finish(dir: &Path, opts: &crate::BuildOptions, video_seconds: f64) -> Res
     sheet.save(&sheet_path)?;
     let comparison = crate::project::compare(&state, &src, &fdir, &clips)?;
     std::fs::copy(&rp, fdir.join("recipe.json"))?;
+    // The delivered GLB against the locked references: a clean export with
+    // the wrong silhouette still fails its declared design checks.
+    let reference = match state["referenceLock"].as_str() {
+        Some(lp) => {
+            let lock: Value = serde_json::from_str(&std::fs::read_to_string(lp)?)?;
+            let c = crate::reference::compare(&lock, &crate::reference::Subject::from_glb(&glb_path, 0)?, &crate::reference::CompareArgs {
+                out: Some(&fdir.join("reference")), against: None, owners: None, reproduce: format!("globberator reference compare --glb {} --lock {lp} --out DIR", glb_path.display()) })?;
+            crate::reference::gate(&c)
+        }
+        None => Value::Null,
+    };
     let summary = json!({
+        "pass": out["gates"]["pass"].as_bool().unwrap_or(true) && reference["pass"] != false, "referenceGate": reference,
         "standardComparison": comparison,
         "recipe": rp, "build": out, "video": video, "contactSheet": sheet_path.display().to_string(),
         "brief": state["brief"], "references": state["references"],

@@ -205,6 +205,8 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
         assert!(t > 0.0 && t < 1.5, "{f}");
     }
     assert_eq!(m["clips"]["swim"]["faults"], json!([]), "{m}");
+    // The connections report names the web, and only the web.
+    assert_eq!(report["connections"]["failed"], json!(["web_L", "web_R"]), "{}", report["connections"]);
     let check = cli(&["check", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
     assert_eq!(check["pass"], false, "{check}");
     assert!(check.to_string().contains("membrane"), "{check}");

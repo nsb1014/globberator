@@ -137,7 +137,13 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     } else {
         let tl = std::time::Instant::now();
         // Normals of the scaled dense mesh (direction unchanged by uniform scale).
-        let locked = locked_vertices(&asset);
+        let mut locked = locked_vertices(&asset);
+        // Authored weld seams survive every LOD.
+        let seams = crate::connections::seam_vertices(&asset, recipe);
+        if !seams.is_empty() {
+            let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
+            for v in seams { l[v] = true; }
+        }
         let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
             locked: locked.as_deref() };
         let (mut lods, atlas) = gb_game::build_lods(&dense, &opts.triangles, opts.texture as u32)?;
@@ -170,6 +176,17 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         (meshes, gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }, json!(summary))
     };
 
+    // Connections on the exported meshes (scaled units), every LOD.
+    let connection_views: Vec<crate::connections::View> = if opts.dense {
+        regions_of(&asset, None).map(|region| crate::connections::View { name: name.clone(), positions: &asset.positions, indices: &asset.indices,
+            skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region }).into_iter().collect()
+    } else {
+        lods_out.iter().enumerate().filter_map(|(i, l)| regions_of(&asset, Some(&l.source)).map(|region| crate::connections::View {
+            name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region })).collect()
+    };
+    let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
+    let connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
+    drop(connection_views);
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let material_info = if opts.dense { json!({"vertexColors": true}) } else {
         json!({"baseColor": format!("{name}_basecolor.png"), "normal": format!("{name}_normal.png"), "orm": format!("{name}_orm.png"),
@@ -198,6 +215,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let mut report = asset.report.clone();
     report["rom"] = rom;
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
+    if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
     report["metersPerUnit"] = json!(s);
     report["skinnedBones"] = json!(skinned_bones);
     report["contacts"] = Value::Object(asset.contacts.iter().map(|(k, p)| (k.clone(), json!(p))).collect());

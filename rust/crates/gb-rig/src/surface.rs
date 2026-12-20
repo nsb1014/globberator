@@ -64,6 +64,14 @@ impl Surfaces {
         }
     }
 
+    /// Close the open instance and return the following primitives to the
+    /// main clay field (shell 0), so clay laid out outside any instance (the
+    /// joint trees') never inherits the last instance's separate shell.
+    pub fn main_shell(&mut self, start: usize) {
+        self.close(start);
+        self.starts.push((start, 0));
+    }
+
     pub fn remember(&mut self, uid: &str, suffix: &str, origin: V3, bone: &str) {
         self.mounts
             .insert((uid.into(), suffix.into()), (origin, bone.into()));

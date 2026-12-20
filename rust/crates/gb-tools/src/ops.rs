@@ -313,7 +313,7 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
         let uid = j::s(l, "uid").unwrap();
         items.push(json!({
             "uid": uid, "kind": "limb", "role": l.get("role").cloned().unwrap_or(Value::Null), "mirror": l.get("mirror") != Some(&Value::Bool(false)),
-            "mount": l["mount"], "u": u_for(&l["mount"]["bind"])?, "tip": l.get("tip").and_then(|t| t.get("part")).cloned().unwrap_or(Value::Null),
+            "mount": l["mount"], "u": if l["mount"]["bind"].is_array() { json!(u_for(&l["mount"]["bind"])?) } else { Value::Null }, "tip": l.get("tip").and_then(|t| t.get("part")).cloned().unwrap_or(Value::Null),
             "bones": lay.limbs.iter().filter(|(_, e)| e.uid == uid).flat_map(|(_, e)| e.bones.clone()).collect::<Vec<_>>(),
         }));
     }
@@ -322,7 +322,7 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
         let pe = lay.parts.iter().find(|e| e.uid == uid);
         items.push(json!({
             "uid": uid, "kind": "part", "part": p["part"], "on": p.get("on").cloned().unwrap_or(Value::Null),
-            "mount": p.get("mount").cloned().unwrap_or(Value::Null), "u": match p.get("mount") { Some(m) => json!(u_for(&m["bind"])?), None => Value::Null },
+            "mount": p.get("mount").cloned().unwrap_or(Value::Null), "u": match p.get("mount").filter(|m| m["bind"].is_array()) { Some(m) => json!(u_for(&m["bind"])?), None => Value::Null },
             "origin": pe.map(|e| json!(e.origin.map(r4))).unwrap_or(Value::Null), "bone": pe.map(|e| json!(e.bone)).unwrap_or(Value::Null),
         }));
     }
@@ -511,6 +511,8 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let (key, i) = find_item(&mut next, uid)?;
                     let deps: Vec<String> = j::arr(&next, "parts").iter().filter(|p| j::s(p, "on") == Some(uid) || j::s(p, "onLimb") == Some(uid)).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
                     if !deps.is_empty() { bail!("parts {} are mounted on {uid}; remove or move them first", deps.join(", ")); }
+                    let linked: Vec<String> = connect_referrers(&next, uid);
+                    if !linked.is_empty() { bail!("{} connect to {uid}; change their connect first", linked.join(", ")); }
                     next[key].as_array_mut().unwrap().remove(i);
                     changes.push(json!({"op": "remove", "uid": uid}));
                 }
@@ -524,6 +526,19 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                         for p in parts {
                             for field in ["on", "onLimb"] {
                                 if j::s(p, field) == Some(uid.as_str()) { p[field] = to.clone(); }
+                            }
+                        }
+                    }
+                    // Connections that name it follow the rename.
+                    for group in ["limbs", "parts"] {
+                        for item in next.get_mut(group).and_then(Value::as_array_mut).into_iter().flatten() {
+                            let list: Vec<&mut Value> = match item.get_mut("connect") { Some(Value::Array(a)) => a.iter_mut().collect(), Some(c @ Value::Object(_)) => vec![c], _ => vec![] };
+                            for c in list {
+                                match c.get_mut("to").unwrap_or(&mut Value::Null) {
+                                    t @ Value::String(_) if t == uid.as_str() => *t = to.clone(),
+                                    Value::Array(a) => for t in a.iter_mut().filter(|t| *t == uid.as_str()) { *t = to.clone(); },
+                                    _ => {}
+                                }
                             }
                         }
                     }
@@ -733,4 +748,13 @@ pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
         "clay": {"distance": r4(bd), "inside": bd < 0.0, "nearest": tag, "bone": bone},
         "note": "Coordinates are creature units before the ground shift (recipe space).",
     }))
+}
+
+/// Limbs and parts whose `connect` names `uid`.
+fn connect_referrers(recipe: &Value, uid: &str) -> Vec<String> {
+    j::arr(recipe, "limbs").iter().chain(j::arr(recipe, "parts").iter()).filter(|item| {
+        let c = &item["connect"];
+        let list: Vec<&Value> = match c { Value::Array(a) => a.iter().collect(), Value::Object(_) => vec![c], _ => vec![] };
+        list.iter().any(|c| c["to"] == uid || c["to"].as_array().is_some_and(|a| a.iter().any(|t| t == uid)))
+    }).filter_map(|item| j::s(item, "uid").map(String::from)).collect()
 }

@@ -374,3 +374,45 @@ pub fn point_triangle(p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64
     let denom = 1.0 / (va + vb + vc);
     len(sub(p, add(a, add(scale(ab, vb * denom), scale(ac, vc * denom)))))
 }
+
+/// The phase 4 slice swimmer: the bent trunk, sail and mirrored fin tree
+/// with its web, a claw on each `fin_a_tip` socket, two free barbels under
+/// the belly (each welded to the body; the first kept clear of the second)
+/// and an independent plate that overlaps the flank.
+pub fn slice_swimmer() -> Value {
+    use serde_json::json;
+    let mut r = gb_tools::ops::new_recipe("Swimmer", "blank").unwrap();
+    r["version"] = json!(2);
+    r["clay"]["voxel"] = json!(0.016);
+    r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
+    r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
+    let hinge = json!({"type": "hinge", "axis": [0, 1, 0], "min": -30, "max": 30});
+    r["skeleton"] = json!({"joints": [
+        {"id": "fin", "parent": "bend", "station": "mid", "at": [0.14, -0.04, 0], "rotate": [0, 0, -20], "mirror": true, "radius": 0.03},
+        {"id": "fin_mid", "parent": "fin", "at": [0.12, 0, 0], "radius": 0.022},
+        {"id": "fin_a", "parent": "fin_mid", "at": [0.1, 0, 0.05], "radius": 0.012, "constraint": hinge},
+        {"id": "fin_b", "parent": "fin_mid", "at": [0.1, 0, -0.06], "radius": 0.012, "constraint": hinge},
+        {"id": "fin_a_tip", "parent": "fin_a", "at": [0.08, 0, 0.03], "radius": 0.008, "socket": "claw"},
+        {"id": "fin_b_tip", "parent": "fin_b", "at": [0.08, 0, -0.04], "radius": 0.008}
+    ]});
+    r["parts"] = json!([
+        {"uid": "sail", "part": "prims", "mount": {"bind": ["r0", "mid", 1], "theta": 90, "depth": 0.15},
+            "params": {"chain": [[0, 0, 0], [0, 0.1, 0]], "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}},
+        {"uid": "web", "part": "membrane", "mirror": true, "params": {"thickness": 0.006, "edge": 0.01, "columns": 10, "rows": 5, "rails": [
+            [{"joint": "fin_mid", "at": [0.02, 0, 0.012]}, {"joint": "fin_a"}, {"joint": "fin_a_tip"}],
+            [{"joint": "fin_mid", "at": [0.02, 0, -0.012]}, {"joint": "fin_b"}, {"joint": "fin_b_tip"}]]}},
+        {"uid": "claw", "part": "hand_pincer", "mount": {"socket": "claw"}, "span": 4, "connect": {"mode": "weld"}},
+        {"uid": "plate", "part": "blob", "mount": {"bind": ["r0", "mid", 0.45], "theta": 60, "depth": 1.0}, "surface": "independent",
+            "connect": {"mode": "overlap"}, "params": {"radii": [0.05, 0.012, 0.04], "bone": true}}
+    ]);
+    let barbel = |uid: &str, u: f64| json!({"uid": uid, "generator": "chain", "role": "fin", "mirror": false,
+        "mount": {"bind": ["r0", "mid", u], "theta": -90, "depth": 0.9},
+        "segments": [[0, -0.08, 0.0], [0, -0.06, 0.02]], "radii": [0.022, 0.016, 0.01]});
+    let mut a = barbel("barbel_a", 0.3);
+    a["connect"] = json!([{"mode": "weld"}, {"mode": "clear", "to": "barbel_b"}]);
+    let mut b = barbel("barbel_b", 0.7);
+    b["connect"] = json!({"mode": "weld"});
+    r["limbs"] = json!([a, b]);
+    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
+    r
+}

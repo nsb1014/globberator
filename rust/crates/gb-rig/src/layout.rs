@@ -375,6 +375,7 @@ fn limb_site(limb: &LimbEntry, at: f64, theta: f64, axes: Option<[V3; 3]>) -> (V
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
     recipe.validate()?;
     crate::params::refuse(recipe)?;
+    crate::connect::validate(recipe)?;
     let ordered_parts = attachment_order(recipe)?;
     let body = recipe.get("body");
     let cell = json::f(recipe.get("clay"), "voxel", 0.008) * 0.75;
@@ -780,7 +781,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     let offset = json::v3k(part, "offset").unwrap_or([0.0; 3]);
                     (add(canonical(point), local(offset)), canonical(normal), canonical(tangent), parent)
                 } else if let Some(s) = js {
-                    (canonical(s.point), canonical(s.normal), canonical(s.up), s.owner.clone())
+                    // An offset is in the joint's own axes, so each side's
+                    // copy follows the tree's local mirror.
+                    let o = json::v3k(part, "offset").unwrap_or([0.0; 3]);
+                    let offset = add(add(scale(s.axes[0], o[0]), scale(s.axes[1], o[1])), scale(s.axes[2], o[2]));
+                    (canonical(add(s.point, offset)), canonical(s.normal), canonical(s.up), s.owner.clone())
                 } else if let Some(s) = core_socket {
                     (canonical(s.point),canonical(s.normal),[0.,1.,0.],s.owner.clone())
                 } else {
@@ -972,8 +977,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             anatomy.record(&uid, side, "skeleton", host.as_deref(), None, &parent, &tree)?;
         }
         bones.extend(new_bones);
-        // The trees' clay is no part's: close the last part's range first.
-        surfaces.close(primitives.len());
+        // The trees' clay is no part's: close the last part's range and
+        // return to the main field, whatever shell that part started.
+        surfaces.main_shell(primitives.len());
         primitives.extend(crate::skeleton::clay(&skeleton, recipe));
         for j in &skeleton.joints { contacts.extend(j.contacts.iter().cloned()); }
         sockets_out.extend(joint_sockets_of(&skeleton, &bones).into_iter()
@@ -1195,7 +1201,9 @@ fn thickness_along(sdf: &dyn Fn(V3) -> f64, surface: V3, n: V3) -> Option<f64> {
 
 /// A socket on an authored joint: at the joint, facing away from its parent.
 #[derive(Clone, Debug)]
-pub(crate) struct JointSocket { pub base: String, pub name: String, pub owner: String, pub point: V3, pub normal: V3, pub up: V3, pub radius: f64 }
+pub(crate) struct JointSocket { pub base: String, pub name: String, pub owner: String, pub point: V3, pub normal: V3, pub up: V3, pub radius: f64,
+    /// The joint's local axes in world space (this side's copy).
+    pub axes: [V3; 3] }
 
 pub(crate) fn joint_sockets_of(skeleton: &crate::skeleton::Skeleton, bones: &[BoneSpec]) -> Vec<JointSocket> {
     skeleton.joints.iter().filter_map(|j| {
@@ -1204,7 +1212,7 @@ pub(crate) fn joint_sockets_of(skeleton: &crate::skeleton::Skeleton, bones: &[Bo
             .or_else(|| skeleton.joints.iter().find(|p| p.name == j.parent).map(|p| p.position)).unwrap_or(j.position);
         let d = sub(j.position, from);
         Some(JointSocket { name: format!("{base}{}", j.side.suffix()), base, owner: j.name.clone(), point: j.position,
-            normal: if len(d) > 1e-9 { norm(d) } else { j.axes[2] }, up: j.axes[1], radius: j.radius.unwrap_or(0.0) })
+            normal: if len(d) > 1e-9 { norm(d) } else { j.axes[2] }, up: j.axes[1], radius: j.radius.unwrap_or(0.0), axes: j.axes })
     }).collect()
 }
 

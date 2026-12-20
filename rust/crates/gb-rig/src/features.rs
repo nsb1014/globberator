@@ -163,7 +163,9 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
     let spec = Spec { thickness, edge, columns, rows, billow, tone, support: shared.filter(|_| support > 0.0).map(|b| (b, support)) };
     let grid = mem::grid([&ra, &rb], &spec);
     // At rest: rails must not cross, faces not invert, spans not collapse.
-    if let Some(f) = mem::check(columns, rows, &grid.points, 2.0 * thickness).first() {
+    // Crossing rails also pinch the span where they meet: name the crossing.
+    let faults = mem::check(columns, rows, &grid.points, 2.0 * thickness);
+    if let Some(f) = faults.iter().find(|f| f.code == "membrane.crossedRails").or(faults.first()) {
         let what = match f.code {
             "membrane.crossedRails" => "the rails cross",
             "membrane.invertedFace" => "a face of the patch turns over",

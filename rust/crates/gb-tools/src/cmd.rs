@@ -187,6 +187,16 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             gates["gates"].as_array_mut().unwrap().push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
             if !pass { gates["pass"] = json!(false); }
         }
+        // Connections: each authored weld, overlap or clear holds on every
+        // exported LOD; implied connections are reported, not gated.
+        let authored = |c: &&Value| c["declared"] == true && c["membrane"] != true;
+        if let Some(cs) = report["connections"]["connections"].as_array().filter(|c| c.iter().any(|c| authored(&c))) {
+            let pass = report["connections"]["gated"].as_array().is_some_and(|g| g.is_empty());
+            let detail: Vec<Value> = cs.iter().filter(authored)
+                .map(|c| json!({"name": c["name"], "path": c["path"], "kind": c["kind"], "mode": c["mode"], "targets": c["targets"], "pass": c["pass"], "faults": c["faults"]})).collect();
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "connections", "pass": pass, "detail": detail, "failed": report["connections"]["gated"], "class": "structural", "blocking": true}));
+            if !pass { gates["pass"] = json!(false); }
+        }
         diag["lodSilhouettes"] = crate::diag::lod_silhouettes(&res.lods);
         diag["proportions"] = crate::diag::proportions(&res.asset);
         diag["thinFeatures"] = res.asset.report["thinFeatures"].clone();
@@ -391,6 +401,28 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 files.sort();
                 return Ok(json!({"folder":dir,"presets":files}));
             }
+            if a.pos.first().is_some_and(|p| p == "search") {
+                let dir = crate::project::folder(a.get("project"))?.join("presets");
+                let fits = a.get("fits").map(|f| -> Result<(&str, f64)> {
+                    let (k, v) = f.split_once('=').context("--fits NAME=VALUE")?;
+                    Ok((k, v.parse().context("--fits NAME=VALUE needs a number")?))
+                }).transpose()?;
+                return crate::components::search(&dir, &a.pos[1..].join(" "), a.get("socket"), fits);
+            }
+            if a.pos.first().is_some_and(|p| p == "sample") {
+                need(a.pos.len() == 3, "preset sample RECIPE PRESET --out FILE [--uid ROOT] [--lods N,N,N]")?;
+                let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+                let preset = read_json(&a.pos[2])?;
+                need(preset["kind"] == "component", "preset sample takes a component preset")?;
+                let tris = a.list("lods").map(|l| l.iter().map(|t| t.parse::<usize>()).collect::<std::result::Result<Vec<_>, _>>()).transpose()?
+                    .unwrap_or_else(|| vec![20000, 8000, 3000]);
+                let (sampled, rows) = crate::components::sample(&recipe, &preset, a.get("uid"), &tris)?;
+                let out = a.get("out").context("preset sample needs --out FILE (a new preset)")?;
+                let mut file = std::fs::File::create_new(out).context("choose a fresh preset path")?;
+                use std::io::Write;
+                writeln!(file, "{}", crate::jsfmt::pretty(&sampled))?;
+                return Ok(json!({"preset": out, "samples": rows, "inputs": sampled["inputs"]}));
+            }
             need(
                 a.pos.len() == 3,
                 "preset derive KIND ID or preset apply RECIPE PRESET --out FILE",
@@ -416,8 +448,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 }
                 "apply" => {
                     let recipe = Recipe::load(Path::new(&a.pos[1]))?;
-                    let value =
-                        crate::presets::apply(&recipe, &read_json(&a.pos[2])?, a.get("uid"))?;
+                    let inputs = a.get("inputs").map(serde_json::from_str::<Value>).transpose()?.unwrap_or(json!({}));
+                    need(inputs.is_object(), "--inputs needs a JSON object")?;
+                    let (value, warnings) =
+                        crate::presets::apply_with(&recipe, &read_json(&a.pos[2])?, a.get("uid"), &inputs)?;
                     let out = a.get("out").context("preset apply needs --out FILE")?;
                     if let Some(parent) = Path::new(out).parent() {
                         std::fs::create_dir_all(parent)?;
@@ -426,7 +460,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         .context("choose a fresh output recipe path")?;
                     use std::io::Write;
                     writeln!(file, "{}", crate::jsfmt::pretty(&value))?;
-                    Ok(json!({"recipe":out}))
+                    Ok(json!({"recipe":out, "warnings": warnings}))
                 }
                 _ => bail!("preset derive or apply"),
             }

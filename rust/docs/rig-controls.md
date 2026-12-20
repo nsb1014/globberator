@@ -21,6 +21,46 @@ Seat each shell against the body, check for visible gaps at full extension and
 inspect each LOD. The detached geometry gate still applies. The build report
 lists shell names and dense mesh counts in `independentSurfaces`.
 
+## Declare how each connection must hold
+
+`surface` decides how the clay is meshed. `connect` states what the
+exported mesh must show where an item meets something else, and the build
+rechecks it on every LOD. A version 2 recipe accepts both on limbs and parts.
+Give one connection or a list of them:
+
+```json
+{"uid": "barbel_a", "connect": [
+  {"mode": "weld"},
+  {"mode": "clear", "to": "barbel_b", "gap": 0.02}
+]}
+```
+
+| `mode` | Holds when | Fails with |
+| --- | --- | --- |
+| `weld` | The item and its target share triangles on every LOD: the field union joined them. | `attachment.detached` |
+| `overlap` | A separate shell stays within one voxel of its target's surface at rest and at sampled clip poses. | `attachment.detached`, with the clip and time of the worst frame |
+| `clear` | The two share no triangles and stay at least `gap` apart (default one voxel) at rest and at sampled clip poses. | `attachment.fused`, or `attachment.tooClose` with the clip and time |
+
+`to` names limbs, parts, authored joints (meaning their tree) or `body`. It
+defaults to the host: the `on` or `onLimb` part, the joint tree behind a joint
+socket, otherwise the body. A paired item uses its own side's copy; an unpaired
+item uses both. `gap` applies only to `clear`. Without `connect`, an
+independent shell is measured as an `overlap` with its host and anything else
+as a `weld`. These implied connections are reported but do not gate the build.
+
+Measurements use the `_REGION` tag each exported vertex carries, so a failure
+names the attachment rather than counting mesh pieces. A part lifted clear of
+a flank can still pass the detached geometry gate, which only counts
+disconnected pieces. The report's `connections` lists each connection's kind
+(`limb`, `mount`, `socket` or `seam`), mode, targets and, per LOD, shared
+triangles, distances and faults. `check` adds the blocking `connections` gate
+when any connection is authored. Membrane rails appear as `seam` rows taken
+from the membranes report. The membranes gate covers them.
+
+Renaming an instance rewrites each `connect.to` that names it. Removing one
+that a connection names is refused until that connection changes. Bounded
+sliding attachments are not supported yet.
+
 ## Refine the weights
 
 `describe --skin` lists the available brushes. `skin.paint` runs after automatic

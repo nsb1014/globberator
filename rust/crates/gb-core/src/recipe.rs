@@ -38,12 +38,14 @@ pub const TOP_LEVEL_KEYS_V2: [&str; 17] = ["format", "version", "name", "notes",
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton"];
 
 /// Fields a version 2 limb may carry.
-pub const LIMB_KEYS: [&str; 28] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
+pub const LIMB_KEYS: [&str; 30] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
     "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
-    "shapes", "shapeBlend", "tone", "blend", "family", "dynamics", "motion", "motionCap", "bendLimits", "stance", "params"];
+    "shapes", "shapeBlend", "tone", "blend", "family", "dynamics", "motion", "motionCap", "bendLimits", "stance", "params", "surface", "connect"];
 /// Fields a version 2 part may carry.
-pub const PART_KEYS: [&str; 17] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
-    "mirror", "normal", "orient", "params", "rot", "scale", "span"];
+pub const PART_KEYS: [&str; 19] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
+    "mirror", "normal", "orient", "params", "rot", "scale", "span", "surface", "connect"];
+/// Fields of a limb or part `connect`.
+pub const CONNECT_KEYS: [&str; 3] = ["mode", "to", "gap"];
 /// Fields of a spine or core mount.
 pub const MOUNT_KEYS: [&str; 5] = ["bind", "theta", "depth", "frame", "socket"];
 /// Fields of a limb tip.
@@ -107,11 +109,13 @@ fn nested_unknown(v: &Value) -> Vec<Unknown> {
         check(l, &LIMB_KEYS, format!("/limbs/{i}"), id, "limb");
         check(&l["mount"], &MOUNT_KEYS, format!("/limbs/{i}/mount"), id, "mount");
         check(&l["tip"], &TIP_KEYS, format!("/limbs/{i}/tip"), id, "tip");
+        check(&l["connect"], &CONNECT_KEYS, format!("/limbs/{i}/connect"), id, "connect");
     }
     for (i, p) in json::arr(v, "parts").iter().enumerate() {
         let id = json::s(p, "uid").unwrap_or("");
         check(p, &PART_KEYS, format!("/parts/{i}"), id, "part");
         check(&p["mount"], &MOUNT_KEYS, format!("/parts/{i}/mount"), id, "mount");
+        check(&p["connect"], &CONNECT_KEYS, format!("/parts/{i}/connect"), id, "connect");
         if p["part"] == "blob" { check(&p["params"], &BLOB_PARAM_KEYS, format!("/parts/{i}/params"), id, "blob param"); }
     }
     out

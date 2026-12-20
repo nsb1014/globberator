@@ -59,7 +59,7 @@ repository: the decoded top views in `top_v2_control/top.png` and
 | Legacy fixtures | Version 1 fixtures, including the one carrying an ignored `x` | `legacy_controls` and `blank_default` pass unchanged: bind transforms, spans and clips as pinned in phase 1 |
 | Showcases | Migrating the quadruped template and the beagle, moth and ray | All migrate. Largest mount move: quadruped 8.3 mm, beagle 13.6 mm, moth 5.9 mm, ray 0. The quadruped pins `fore` (15.1°), `hind` (2.7°), `tail` (4.9°) and `head` (57.0°) |
 | Inspection | `rig inspect` on the bent swimmer | `spine.png` shows centreline, station IDs, local axes, section rings and mount normals. The report carries `frames` by station ID and arc fraction |
-| Regression | `cargo test --workspace --locked --release` at `38a651d` | 191 passed, 0 failed, 1 ignored (phase 1: 175). The evidence script exits 0 on the same commit |
+| Regression | `cargo test --workspace --locked --release` at `c6d3013` | 194 passed, 0 failed, 1 ignored (phase 1: 175; first phase 2 handoff at `38a651d`: 191). The evidence script exits 0 on the same commit |
 
 ## Behaviour changes
 

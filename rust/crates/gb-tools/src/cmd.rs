@@ -192,31 +192,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             }
         }
         diag["declaredDeformations"] = declared;
-        // Membranes: no crossing, collapse or turned face at rest or in any
-        // sampled clip frame, roots seated on their anchors.
-        if let Some(ms) = report.get("membranes").and_then(|m| m.as_array()).filter(|m| !m.is_empty()) {
-            let pass = ms.iter().all(|m| m["pass"] == true);
-            let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).collect();
-            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
-            if !pass { gates["pass"] = json!(false); }
-        }
-        // Sculpt: the stack stays inside its masks and bands, off protected
-        // zones, and keeps the clay's pieces, regions, faces and contacts.
-        if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {
-            let pass = repair["pass"] == true;
-            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "sculpt", "pass": pass, "detail": {"faults": repair["faults"], "warnings": repair["warnings"], "maxLeak": repair["maxLeak"],
-                "tolerance": repair["tolerance"], "band": repair["band"]}, "class": "structural", "blocking": true}));
-            if !pass { gates["pass"] = json!(false); }
-        }
-        // Connections: each authored weld, overlap or clear holds on every
-        // exported LOD; implied connections are reported, not gated.
-        let authored = |c: &&Value| c["declared"] == true && c["membrane"] != true;
-        if let Some(cs) = report["connections"]["connections"].as_array().filter(|c| c.iter().any(|c| authored(&c))) {
-            let pass = report["connections"]["gated"].as_array().is_some_and(|g| g.is_empty());
-            let detail: Vec<Value> = cs.iter().filter(authored)
-                .map(|c| json!({"name": c["name"], "path": c["path"], "kind": c["kind"], "mode": c["mode"], "targets": c["targets"], "pass": c["pass"], "faults": c["faults"]})).collect();
-            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "connections", "pass": pass, "detail": detail, "failed": report["connections"]["gated"], "class": "structural", "blocking": true}));
-            if !pass { gates["pass"] = json!(false); }
+        for g in seam_gates(&report) {
+            if g["pass"] != true { gates["pass"] = json!(false); }
+            gates["gates"].as_array_mut().unwrap().push(g);
         }
         diag["lodSilhouettes"] = crate::diag::lod_silhouettes(&res.lods);
         diag["proportions"] = crate::diag::proportions(&res.asset);
@@ -783,4 +761,32 @@ fn motion_authoring() -> Value {
         "limb channels": "Ground legs accept swivel only. Use direct bone controls on wings, tails, flight, swimming and regrip. KEY.channel drives one side (arm_R), UID.channel both, mirrored. KEY.hand [t, x, y, z]: the hand from the limb root in limb lengths, body frame (x outward, y up, z forward), reached by IK. KEY.weight 0..1 blends it with the stock pose. KEY.swivel turns the elbow or knee about the root-to-hand line (degrees, positive outward). KEY.hand_pitch, hand_yaw, hand_roll turn the end bone. The IK turns the shortest way between keys: add a key where the hand must travel around the body or head.",
         "check": "Authored clips are baked, gated and flagged like native ones. Planted feet that slide in an authored clip usually mean the overlay lifts or tilts the body further than the legs reach. diagnostics.motionFit flags stock gaits that don't suit the body (paddle-tipped legs, a long body on short legs, a biped gait on forelimbs) with the fix: author the clip rather than ship the stock one. Look at the strips of every clip you change.",
     })
+}
+
+/// The blocking gates on a build's seams and sculpt stack: membranes (no
+/// crossing, collapse or turned face at rest or in any sampled clip frame,
+/// roots seated), the sculpt repair checks (inside masks and bands, off
+/// protected zones, pieces, regions, faces and contacts kept) and authored
+/// connections (each weld, overlap or clear holds on every exported LOD;
+/// implied connections are reported, not gated). `check` and `run candidate`
+/// both use them.
+pub fn seam_gates(report: &Value) -> Vec<Value> {
+    let mut out = vec![];
+    if let Some(ms) = report.get("membranes").and_then(|m| m.as_array()).filter(|m| !m.is_empty()) {
+        let pass = ms.iter().all(|m| m["pass"] == true);
+        let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).collect();
+        out.push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
+    }
+    if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {
+        out.push(json!({"gate": "sculpt", "pass": repair["pass"] == true, "detail": {"faults": repair["faults"], "warnings": repair["warnings"], "maxLeak": repair["maxLeak"],
+            "tolerance": repair["tolerance"], "band": repair["band"]}, "class": "structural", "blocking": true}));
+    }
+    let authored = |c: &&Value| c["declared"] == true && c["membrane"] != true;
+    if let Some(cs) = report["connections"]["connections"].as_array().filter(|c| c.iter().any(|c| authored(&c))) {
+        let pass = report["connections"]["gated"].as_array().is_some_and(|g| g.is_empty());
+        let detail: Vec<Value> = cs.iter().filter(authored)
+            .map(|c| json!({"name": c["name"], "path": c["path"], "kind": c["kind"], "mode": c["mode"], "targets": c["targets"], "pass": c["pass"], "faults": c["faults"]})).collect();
+        out.push(json!({"gate": "connections", "pass": pass, "detail": detail, "failed": report["connections"]["gated"], "class": "structural", "blocking": true}));
+    }
+    out
 }

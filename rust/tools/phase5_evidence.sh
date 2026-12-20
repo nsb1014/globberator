@@ -28,7 +28,7 @@ run_tests() {
 }
 
 echo "== Sculpt stack on the swimmer slice =="
-run_tests tests.log sculpt_v5
+run_tests tests.log sculpt_v5 sculpt_review_v5
 
 cat > lib.py <<'PY'
 import json, struct, glob, os, hashlib

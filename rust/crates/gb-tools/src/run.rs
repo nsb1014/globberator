@@ -83,6 +83,15 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
         Source::Asset { asset, .. } => (crate::anatomy::validate(&recipe, asset)?, crate::sculpt::repair(&recipe, asset, None, None)?.unwrap_or(Value::Null)),
         _ => unreachable!("candidate source comes from a recipe"),
     };
+    // A sculpted candidate also carries its seam gates (membranes, sculpt,
+    // connections) from a game build, so accept can refuse a stack that
+    // breaks a seam even where the stack itself passes.
+    let seams = if sculpt.is_null() { Value::Null } else {
+        let opts = crate::pipeline::BuildOptions { anim: with_motion, texture: 64, ao_rays: 1, ..Default::default() };
+        let res = crate::pipeline::build_asset(&recipe, &opts)?;
+        let gates = crate::cmd::seam_gates(&res.report);
+        json!({"pass": gates.iter().all(|g| g["pass"] == true), "gates": gates})
+    };
     let rdir = cdir.join("renders");
     let ra = RenderArgs { views: a.views.clone(), width: 900, height: 600, ..Default::default() };
     let views = render_views(&src, &rdir, &ra, "")?;
@@ -124,7 +133,7 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
     };
     let report = json!({"anatomy":anatomy,"describe": describe, "clips": clip_report, "proportions": proportions, "proportionsVsReference": vs_reference, "restPose": rest_pose, "rom": rom, "romStrips": rom_strips});
     std::fs::write(cdir.join("report.json"), crate::jsfmt::pretty(&report) + "\n")?;
-    let entry = json!({"anatomy":anatomy,"sculpt":sculpt,"rigOnly":!with_motion,"standardComparison": comparison, "id": id, "note": a.note, "status": "pending", "recipe": cdir.join("recipe.json").display().to_string(),
+    let entry = json!({"anatomy":anatomy,"sculpt":sculpt,"seams":seams,"rigOnly":!with_motion,"standardComparison": comparison, "id": id, "note": a.note, "status": "pending", "recipe": cdir.join("recipe.json").display().to_string(),
         "contactSheet": views["contactSheet"], "compare": compare, "strips": strips, "renders": views["files"],
         "proportionsVsReference": vs_reference, "restPose": rest_pose, "rom": rom, "romStrips": rom_strips, "report": cdir.join("report.json").display().to_string()});
     state["candidates"].as_array_mut().unwrap().push(entry.clone());
@@ -156,6 +165,13 @@ pub fn accept(dir: &Path, id: Option<&str>, note: Option<&str>) -> Result<Value>
     if c["sculpt"]["pass"] == false {
         bail!("the sculpt stack fails its repair checks ({}); apply the suggested smaller edit and submit a new candidate, or reject this one to return to the last accepted",
             c["sculpt"]["faults"].as_array().into_iter().flatten().map(|f| format!("{} at {}", f["code"].as_str().unwrap_or(""), f["path"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(", "));
+    }
+    if c["seams"]["pass"] == false {
+        let failed: Vec<String> = c["seams"]["gates"].as_array().into_iter().flatten().filter(|g| g["pass"] != true).map(|g| {
+            let names: Vec<&str> = g["detail"].as_array().into_iter().flatten().filter(|d| d["pass"] == false).filter_map(|d| d["name"].as_str()).collect();
+            format!("{}{}", g["gate"].as_str().unwrap_or(""), if names.is_empty() { String::new() } else { format!(" ({})", names.join(", ")) })
+        }).collect();
+        bail!("the sculpted candidate fails its seam gates: {}; fix them and submit a new candidate, or reject this one to return to the last accepted", failed.join(", "));
     }
     c["status"] = json!("accepted");
     if let Some(n) = note { c["review"] = json!(n); }

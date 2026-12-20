@@ -152,12 +152,26 @@ fn adjacency(asset: &Asset) -> HashSet<(u32, u32)> {
 pub fn repair(recipe: &Recipe, asset: &Asset, voxel: Option<f64>, smoothing: Option<usize>) -> Result<Option<Value>> {
     if asset.layout.sculpt.is_empty() || asset.report["sculpt"]["mode"] == "off" { return Ok(None); }
     // The unsculpted build made alongside, else a fresh one.
-    if let Some(base) = &asset.unsculpted { return Ok(Some(compare(recipe, asset, base))); }
-    let base = gb_rig::assemble(recipe, &AssembleOptions { voxel, smoothing, falloff: None, sculpt: SculptMode::Off })?;
-    Ok(Some(compare(recipe, asset, &base)))
+    let fresh;
+    let base: &Asset = match &asset.unsculpted { Some(b) => b, None => {
+        fresh = gb_rig::assemble(recipe, &AssembleOptions { voxel, smoothing, falloff: None, sculpt: SculptMode::Off })?; &fresh } };
+    // With envelopes and other ops in one stack: the envelopes alone, so
+    // the merges they are allowed are told apart from other damage.
+    let ops = &asset.layout.sculpt;
+    let envelope_only = if ops.iter().any(|o| !o.group.is_empty()) && ops.iter().any(|o| o.group.is_empty()) {
+        let mut r = recipe.clone();
+        for o in ops.iter().filter(|o| o.group.is_empty()) { r.0["sculpt"]["ops"][o.index]["enabled"] = json!(false); }
+        let mode = if asset.report["sculpt"]["mode"] == "dense" { SculptMode::Dense } else { SculptMode::Bounded };
+        Some(gb_rig::assemble(&r, &AssembleOptions { voxel: asset.report["voxel"].as_f64().or(voxel), smoothing, falloff: None, sculpt: mode })?)
+    } else { None };
+    Ok(Some(compare(recipe, asset, base, envelope_only.as_ref())))
 }
 
-pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset) -> Value {
+/// Compare `asset` with `base`, its unsculpted build. `envelopes`, when the
+/// stack mixes envelopes with other ops, is the build with the envelopes
+/// alone: their merges are checked against `base`, and the other ops'
+/// changes against it.
+pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&Asset>) -> Value {
     let voxel = asset.report["voxel"].as_f64().unwrap_or(0.008);
     let tol = TOLERANCE_VOXELS * voxel;
     let ops = Ops { asset, band: BAND_VOXELS * voxel };
@@ -212,6 +226,9 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset) -> Value {
         max_move = max_move.max(d);
         moved.add(p);
         if let Some(op) = ops.responsible(p) {
+            // Protected surface that was removed counts wherever its
+            // replacement lies.
+            if ops.protected(p) { findings.entry(("sculpt.protectedMoved".into(), op)).or_default().add(p); }
             if !ops.reached(p) { max_leak = max_leak.max(d); findings.entry(("sculpt.leak".into(), op)).or_default().add(p); }
         }
     }
@@ -248,15 +265,20 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset) -> Value {
     }
     // Bridging: region pairs that touch now and did not.
     let before = adjacency(base);
+    // Pairs an envelope joined: new with the envelopes alone (or, with
+    // nothing but envelopes, in the result) and inside one envelope's group.
+    let in_group = |a: u32, b: u32| asset.layout.sculpt.iter().any(|o| o.group.contains(&a) && o.group.contains(&b));
+    let enveloped = envelopes.map(adjacency);
+    let only_envelopes = asset.layout.sculpt.iter().all(|o| !o.group.is_empty());
     for t in asset.indices.chunks_exact(3) {
         let r = [0, 1, 2].map(|k| asset.region[t[k] as usize]);
         for k in 0..3 {
             let (a, b) = (r[k].min(r[(k + 1) % 3]), r[k].max(r[(k + 1) % 3]));
             if a == b || before.contains(&(a, b)) { continue; }
             let (_, _, c) = tri_area(asset, ga, t);
+            let joined = in_group(a, b) && (only_envelopes || enveloped.as_ref().is_some_and(|e| e.contains(&(a, b))));
+            if joined { continue; }
             let op = ops.responsible(c);
-            // An envelope may join the regions of its own group.
-            if op.is_some_and(|o| { let g = &asset.layout.sculpt[o].group; g.contains(&a) && g.contains(&b) }) { continue; }
             if let Some(op) = op { findings.entry((format!("sculpt.bridged:{}:{}", asset.regions[a as usize], asset.regions[b as usize]), op)).or_default().add(c); }
         }
     }
@@ -268,16 +290,43 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset) -> Value {
         faults.push(f);
     }
     // Pieces and handles of the clay.
+    // An envelope may merge pieces of the clay, never add a handle. Every
+    // other op must keep the topology it was given: the base's, or the
+    // envelopes' result when the stack has both.
     let (tp, te) = (topology(asset), topology(base));
-    if tp != te && moved.n > 0 {
-        let at = scale(add(moved.min, moved.max), 0.5);
-        // An envelope may merge pieces of the clay, but not add handles.
-        let genus = |t: (usize, i64)| 2 * t.0 as i64 - t.1;
-        let merged = ops.responsible(at).is_some_and(|o| !asset.layout.sculpt[o].group.is_empty()) && tp.0 <= te.0 && genus(tp) <= genus(te);
-        if let Some(op) = ops.responsible(at).filter(|_| !merged) {
+    let genus = |t: (usize, i64)| 2 * t.0 as i64 - t.1;
+    let at = scale(add(moved.min, moved.max), 0.5);
+    let pick = |envelope: bool| (0..asset.layout.sculpt.len()).rev().filter(|&i| asset.layout.sculpt[i].group.is_empty() != envelope)
+        .min_by(|&a, &b| ops.outside(a, at).max(0.0).total_cmp(&ops.outside(b, at).max(0.0)));
+    let mut topo_fault = |op: usize, from: (usize, i64), to: (usize, i64)| {
+        let s = &asset.layout.sculpt[op];
+        faults.push(json!({"code": "sculpt.topologyChanged", "op": s.name, "path": format!("/sculpt/ops/{}", s.index),
+            "pieces": [from.0, to.0], "euler": [from.1, to.1], "bounds": moved.json(), "suggest": suggestion(recipe, asset, op, "sculpt.topologyChanged")}));
+    };
+    let merge_ok = |from: (usize, i64), to: (usize, i64)| to.0 <= from.0 && genus(to) <= genus(from);
+    if moved.n > 0 {
+        if only_envelopes {
+            if tp != te && !merge_ok(te, tp) { if let Some(op) = pick(true) { topo_fault(op, te, tp); } }
+        } else if let Some(env) = envelopes {
+            let tv = topology(env);
+            if tv != te && !merge_ok(te, tv) { if let Some(op) = pick(true) { topo_fault(op, te, tv); } }
+            if tp != tv { if let Some(op) = pick(false) { topo_fault(op, tv, tp); } }
+        } else if tp != te {
+            if let Some(op) = ops.responsible(at) { topo_fault(op, te, tp); }
+        }
+    }
+    // Each contact, in rest space and by its height above the ground: one
+    // lifted while another still holds the ground moves no ground shift.
+    for (name, p) in &asset.contacts {
+        let Some((_, q)) = base.contacts.iter().find(|(n, _)| n == name) else { continue };
+        let (now, was) = ([p[0], p[1] - ga, p[2]], [q[0], q[1] - gb, q[2]]);
+        let moved_by = len(sub(now, was)).max((p[1] - q[1]).abs());
+        if moved_by <= tol { continue; }
+        if let Some(op) = ops.responsible(now) {
             let s = &asset.layout.sculpt[op];
-            faults.push(json!({"code": "sculpt.topologyChanged", "op": s.name, "path": format!("/sculpt/ops/{}", s.index),
-                "pieces": [te.0, tp.0], "euler": [te.1, tp.1], "bounds": moved.json(), "suggest": suggestion(recipe, asset, op, "sculpt.topologyChanged")}));
+            faults.push(json!({"code": "sculpt.contactChanged", "op": s.name, "path": format!("/sculpt/ops/{}", s.index), "contact": name,
+                "rest": [was.map(|x| round_dp(x, 5)), now.map(|x| round_dp(x, 5))], "height": [round_dp(q[1], 5), round_dp(p[1], 5)],
+                "suggest": suggestion(recipe, asset, op, "sculpt.contactChanged")}));
         }
     }
     if (ga - gb).abs() > tol {

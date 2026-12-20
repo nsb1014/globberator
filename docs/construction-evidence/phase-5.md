@@ -60,8 +60,8 @@ visits only each op's box.
 | Build | GLB sha256 | Cells visited |
 | --- | --- | --- |
 | unsculpted | `f8095cfbdf2f` | 0 |
-| bounded | `149868637b88` | 2,670 |
-| dense | `149868637b88` | 2,202,928 |
+| bounded | `1270e2c19c95` | 2,670 |
+| dense | `1270e2c19c95` | 2,202,928 |
 | every op `enabled: false` | `f8095cfbdf2f` | 0 |
 | `--sculpt off` | `f8095cfbdf2f` | 0 |
 
@@ -131,6 +131,59 @@ barbel off the body.
 An op that moves no surface gets a `sculpt.noEffect` warning (see
 [the midpoint trial](#midpoint-trial)).
 
+## Review follow-ups: empty masks, mirrored noise, removed surface, contacts, envelopes and seams
+
+These are the negative controls from the second review of this phase. They
+run in `sculpt_review_v5` and print with the evidence script.
+
+- **Empty selection:** an inflate whose mask intersects two disjoint
+  spheres builds as a no-op in both modes. The spheres sit at x −0.1 and
+  +0.1 in the mid frame, with r 0.02 and falloff 0.01, at voxel 0.01. Both
+  the bounded and the dense GLB match the build without the op
+  (`396d91748f55`), and the gate warns `sculpt.noEffect`. Before the fix,
+  the op's box had min above max. That box went through the unsigned cell
+  arithmetic, and the stack switched the grid to its dense layout. Empty
+  ops are now reported with `empty: true` and left out of the build.
+  Joints that the unsculpted build supplies are now shifted exactly when
+  the grounds agree. This moved the stack's digest above from
+  `149868637b88` by the last bit of six joint translations. Every vertex
+  measure is unchanged.
+- **Paired noise:** noise samples in the op's local frame, and the right
+  copy's x is reflected. On the symmetric blank trunk, with one seed and
+  size 0.04 (five voxels), the right side's moved vertices mirror onto the
+  left surface within 2.2e-4 (95th percentile). The unsculpted mesh's own
+  asymmetry is 1.2e-4. Two seeds give 5.5e-3, and the pattern is 0.0043
+  deep. At size 0.015 the residual is 1.1e-3, because sub-voxel patterns
+  alias differently on each side of the lattice. The docs ask for a size
+  above about four voxels.
+- **Removed protected surface:** the unsculpted-to-sculpted pass now
+  checks protection as well as leaks. As a control, 609 vertices in the
+  web's protected zone are pushed into the clay until they leave the zone.
+  The edited asset fails with `sculpt.protectedMoved` naming
+  `/sculpt/ops/0`.
+- **One lifted contact:** each named contact is compared on its own. On
+  the quadruped migrated to version 2, a deflate under `fore_L.heel` lifts
+  that contact from 0.0110 to 0.0082. Another contact holds the lowest
+  point, so the ground shift stays 0.0347. `sculpt.contactChanged` names
+  `fore_L.heel` with its rest position and height. Two of 12 contacts are
+  reported.
+- **Envelope beside other damage:** the repair builds the envelopes alone.
+  It allows only the joins and merges that build shows, and lays any other
+  topology or bridging change on the non-envelope ops. The crest envelope
+  alone passes. With the barbel pinch added to the same stack, there is one
+  `sculpt.topologyChanged` (pieces 7 → 8), naming `pinch` at
+  `/sculpt/ops/1`.
+- **Seam-only failure:** a deflate on the body under the independent plate
+  passes the `sculpt` gate but fails `connections` (plate,
+  `attachment.detached`). `run candidate` now stores the membranes, sculpt
+  and connections gates under `seams`. `run accept` refuses the candidate
+  ("fails its seam gates: connections (plate)"), and `run.json` keeps
+  `accepted: "000"`.
+
+No headless Three.js playback log exists for the before and after swimmer
+exports. The playback check in this phase was the engine's own decode of
+the exported GLBs above.
+
 Schema faults fail at their pointer before anything is written:
 `sculpt.unknownOp`, `sculpt.unsupportedStage`, `sculpt.unboundedMask`,
 `sculpt.duplicateId`, `sculpt.unknownMembrane`, `sculpt.invalidMask`,
@@ -149,7 +202,7 @@ between them was enveloped with an offset of 0.018:
   LOD0, LOD1 and LOD2. LOD2 loses the region entirely. Enveloped, they form
   1, 1 and 1 pieces, so the surface is continuous and the region is listed
   on every LOD.
-- All 35 joint transforms are unchanged (largest difference 5.6e-17).
+- All 35 joint transforms are unchanged (largest difference 0).
 - The repair checks pass: 549 vertices moved, only on `body` and `crest`.
 
 ## Fine detail: the time-boxed checkpoint

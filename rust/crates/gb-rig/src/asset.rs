@@ -307,6 +307,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         let ops: Vec<&crate::sculpt::SculptOp> = if opts.sculpt == SculptMode::Off { vec![] } else {
             lay.sculpt.iter().filter(|o| sculpt_field(&lay, o) == id).collect()
         };
+        // An op whose selection is empty (say, an intersection of disjoint
+        // masks) changes nothing in either mode: report it, build as without.
+        let (ops, empty): (Vec<_>, Vec<_>) = ops.into_iter().partition(|o| !o.op.bounds().is_some_and(|b| b.is_empty()));
+        for o in &empty {
+            applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": 0, "changed": 0,
+                "maxChange": 0.0, "changedBounds": null, "empty": true}));
+        }
         let mut grid = if ops.is_empty() { Grid::new(primitive_bounds(prims, voxel), voxel)? } else {
             Grid::new_dense(sculpt_bounds(primitive_bounds(prims, voxel), &ops, voxel), voxel)?
         };
@@ -382,7 +389,8 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             for row in rows.iter().filter(|r| r.get("to").is_some()) {
                 let Some(&b) = row["bone"].as_str().and_then(|n| bone_index.get(n)) else { continue };
                 let r = base.bones[b].rest;
-                bones[b].rest = [r[0], r[1] - base.ground + ground, r[2]];
+                // Exact when the grounds agree, as with an empty selection.
+                bones[b].rest = [r[0], r[1] + (ground - base.ground), r[2]];
             }
             rows
         }
@@ -474,7 +482,7 @@ fn sculpt_field(lay: &Layout, op: &crate::sculpt::SculptOp) -> usize {
 fn sculpt_bounds(base: gb_clay::Bounds, ops: &[&crate::sculpt::SculptOp], voxel: f64) -> gb_clay::Bounds {
     let mut b = base;
     for o in ops {
-        let Some(ob) = o.op.bounds() else { continue };
+        let Some(ob) = o.op.bounds().filter(|b| !b.is_empty()) else { continue };
         for k in 0..3 {
             if ob.min[k] < b.min[k] { b.min[k] -= ((b.min[k] - ob.min[k]) / voxel).ceil() * voxel; }
             b.max[k] = b.max[k].max(ob.max[k]);

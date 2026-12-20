@@ -63,7 +63,11 @@ about twice the offset close into one surface:
 In a paired op each name resolves to that side's region. In a one-sided op
 a name such as `fin` covers both sides. The repair checks allow an envelope
 to join the regions of its own group and to merge pieces of the clay. It
-still may not add a handle or bridge to a region outside the group.
+still may not add a handle or bridge to a region outside the group. When the
+stack also holds other ops, the checks build the envelopes alone. Joins and
+merges that build shows are allowed. Any other change in pieces, handles or
+touching regions is laid on the other ops, so an envelope cannot excuse a
+cut or bridge elsewhere in the stack.
 
 ## Frames and masks
 
@@ -84,6 +88,10 @@ A mask names exactly one of:
 
 A plane or an inversion on its own is unbounded and is refused with
 `sculpt.unboundedMask`. Intersect it with a bounded mask.
+
+An intersection of bounded masks that do not overlap selects nothing. Such
+an op changes nothing in either mode, the build matches the build without
+it, and the repair check gives it a `sculpt.noEffect` warning.
 
 An op's weight at a point is 1 inside its mask. Over `falloff` outside the
 mask it eases to 0, then multiplies by one minus each protected zone's
@@ -114,6 +122,11 @@ copy resolves its frame on the right side and mirrors local x, the same way
 an anchor's `at` mirrors. On a bent or rolled trunk the pair is the local
 mirror, not a world reflection. Names such as `fin_mid` or `orbit`, and
 regions such as `fin`, resolve to each side's copy.
+
+`noise` samples its pattern in the op's frame, so the two copies of a pair
+with one `seed` are mirror images. Patterns finer than about four voxels
+alias differently on each side of the grid; keep `size` above that for a
+symmetric result.
 
 A one-sided op uses `mirror: "none"`, the default. To put it on the left
 side of a paired frame, give the frame `"side": "L"`. The swimmer's scar
@@ -172,19 +185,26 @@ the neighbouring surfaces and protected zones stay cold.
 A build with ops rebuilds the recipe with the stack off and compares the two
 rest meshes. The result is `report.sculpt.repair` and the blocking `sculpt`
 gate of `check`. A vertex counts as moved when it is more than 0.05 voxel from
-the unsculpted surface. An op's reach is its mask plus falloff plus a band of
+the unsculpted surface. Both directions are checked: sculpted vertices
+against the unsculpted surface, and unsculpted vertices against the sculpted
+one, so surface that an op removed is caught even when what replaces it
+lies elsewhere. An op's reach is its mask plus falloff plus a band of
 three voxels.
 
 | Code | Meaning |
 | --- | --- |
 | `sculpt.leak` | Surface beyond every op's reach moved |
-| `sculpt.protectedMoved` | A protected zone moved |
+| `sculpt.protectedMoved` | A protected zone moved, or its surface was removed |
 | `sculpt.topologyChanged` | The clay gained or lost pieces or handles |
 | `sculpt.bridged` | Two regions now touch that did not |
 | `sculpt.collapsedFaces` | Moved triangles became degenerate |
 | `sculpt.foldover` | Moved triangles turned against their normals |
-| `sculpt.contactChanged` | The lowest point, and so the ground shift, moved |
+| `sculpt.contactChanged` | A named contact moved or changed height, or the ground shift moved |
 | `sculpt.weightsEscaped` | Skin weights changed outside every reach |
+
+Each contact is checked on its own. A fault names the `contact`, with its
+rest position and height before and after, so lifting one foot is reported
+while another still holds the lowest point.
 
 An op that moved no surface at all gets a `sculpt.noEffect` warning in
 `repair.warnings` and in the gate's detail. The build still passes. This
@@ -202,9 +222,12 @@ and the moved bounds, for example an `attachment.detachedPiece` on a barbel
 that a deep pinch cut from the body.
 
 In a run, `run candidate` records the repair result under `sculpt` in the
-candidate's entry in `RUN/run.json`. `run accept` refuses a candidate whose
-stack fails, and the last accepted candidate stays current. Apply the smaller edit and submit a new candidate, or
-`run reject` to return to the last accepted one.
+candidate's entry in `RUN/run.json`. For a sculpted recipe it also records
+the `membranes`, `sculpt` and `connections` gates under `seams`. `run accept`
+refuses a candidate whose stack fails or whose seam gates fail, and the last
+accepted candidate stays current. A sculpt can pass its own checks and still
+pull the body away from an overlapping part. Apply the smaller edit and
+submit a new candidate, or `run reject` to return to the last accepted one.
 
 ## Editing the stack
 

@@ -162,6 +162,13 @@ impl Op {
         self.mask.bounds().map(|b| Bounds::padded(b.min, b.max, self.falloff))
     }
 
+    /// `p` in the op's frame. A right copy's x axis is reflected, so a
+    /// pair samples mirrored patterns.
+    pub fn local(&self, p: V3) -> V3 {
+        let q = sub(p, self.origin);
+        [dot(q, self.axes[0]), dot(q, self.axes[1]), dot(q, self.axes[2])]
+    }
+
     /// The rest-space point whose value lands at `p`, for warps.
     fn source(&self, p: V3, w: f64) -> V3 {
         let [x, _, z] = self.axes;
@@ -200,10 +207,14 @@ pub struct Applied {
     pub bounds: Option<Bounds>,
 }
 
-fn cells(grid: &Grid, b: &Bounds, margin: usize) -> ([usize; 3], [usize; 3]) {
-    let lo = [0, 1, 2].map(|k| (((b.min[k] - grid.origin[k]) / grid.voxel).floor() as i64 - margin as i64).max(0) as usize);
-    let hi = [0, 1, 2].map(|k| ((((b.max[k] - grid.origin[k]) / grid.voxel).ceil() as i64 + margin as i64).max(0) as usize).min(grid.dims[k] - 1));
-    (lo, hi)
+/// The cells of `b` grown by `margin`, clamped to the grid; None when that
+/// holds no cell (an empty box, or one off the grid).
+fn cells(grid: &Grid, b: &Bounds, margin: usize) -> Option<([usize; 3], [usize; 3])> {
+    if b.is_empty() { return None; }
+    let lo = [0, 1, 2].map(|k| (((b.min[k] - grid.origin[k]) / grid.voxel).floor() as i64 - margin as i64).max(0));
+    let hi = [0, 1, 2].map(|k| (((b.max[k] - grid.origin[k]) / grid.voxel).ceil() as i64 + margin as i64).min(grid.dims[k] as i64 - 1));
+    if (0..3).any(|k| lo[k] > hi[k]) { return None; }
+    Some((lo.map(|v| v as usize), hi.map(|v| v as usize)))
 }
 
 #[inline]
@@ -281,7 +292,8 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
     // Refill placeholders inside every box (and one cell round it), the same
     // way in both modes.
     for b in &boxes {
-        let (lo, hi) = cells(grid, b, 2);
+        // An empty selection (disjoint intersected masks) touches nothing.
+        let Some((lo, hi)) = cells(grid, b, 2) else { continue };
         let g: &Grid = grid;
         let fills: Vec<(usize, f32)> = (lo[2]..=hi[2]).into_par_iter().flat_map_iter(|z| {
             let mut out = vec![];
@@ -295,7 +307,11 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
     }
     let mut report = vec![];
     for (op, b) in ops.iter().zip(&boxes) {
-        let (lo, hi) = if dense { ([0; 3], grid.dims.map(|d| d - 1)) } else { cells(grid, b, 0) };
+        let range = if dense { Some(([0; 3], grid.dims.map(|d| d - 1))) } else { cells(grid, b, 0) };
+        let Some((lo, hi)) = range.filter(|_| !b.is_empty()) else {
+            report.push(Applied { id: op.id.clone(), visited: 0, changed: 0, max_change: 0.0, bounds: None });
+            continue;
+        };
         let visited = (hi[0] + 1 - lo[0]) * (hi[1] + 1 - lo[1]) * (hi[2] + 1 - lo[2]);
         let passes = match op.kind { Kind::Smooth { iterations, .. } => iterations.max(1), Kind::Envelope { iterations, .. } => 1 + iterations, _ => 1 };
         let before = Snap::take(grid, lo, hi).values;
@@ -323,7 +339,7 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
                         Kind::Smooth { strength, .. } => f + strength * w * (mean() - f),
                         Kind::Envelope { offset, .. } => if pass == 0 { f - offset * w } else { f + 0.5 * w * (mean() - f) },
                         Kind::Flatten { strength, normal } => f + strength * w * (dot(sub(p, op.origin), normal) - f),
-                        Kind::Noise { amount, size, seed } => f - amount * w * noise(scale(p, 1.0 / size.max(1e-9)), seed),
+                        Kind::Noise { amount, size, seed } => f - amount * w * noise(scale(op.local(p), 1.0 / size.max(1e-9)), seed),
                         Kind::Grab(_) | Kind::Bend { .. } | Kind::Twist { .. } | Kind::Taper { .. } => sample(g, &snap, op.source(p, w)),
                     };
                     out.push((i, v.min(OUTSIDE as f64) as f32));

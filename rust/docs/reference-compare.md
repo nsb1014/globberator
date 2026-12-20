@@ -85,6 +85,9 @@ opaque on a transparent background, and each region has its own label colour.
   calibration is used but reported as `reference.unverifiedCalibration`.
 - Without one, at least two anchors fit a single scale and offset by least
   squares.
+- An anchor inside an `ignore` area or outside the `crop` is not used, the
+  same rule the comparison applies to every pixel. The lock lists it under
+  `ignoredAnchors` with a `reference.anchorIgnored` note.
 - An anchor residual over 2% of the span, and at least 2 px, gives
   `reference.calibration` and leaves the view unevaluated. This is what a
   wrong view, a wrong flip or a misplaced landmark produces. For example, a
@@ -96,6 +99,14 @@ between candidates. The lock also stores a digest of the manifest and every
 image it names. A comparison refuses references that have changed since the
 lock. Reference measurements stay fixed for a run; to change them, start a new
 run.
+
+The lock's `lockId` identifies its calibration. It is a digest of the
+manifest digest and, for each source, the status, transform, span, tolerance
+and holdout. Locking the same images on two meshes with different anchor
+spacing gives two different fits and two ids. Every comparison records the
+`lockId` it used. `--against` refuses an earlier comparison made with another
+calibration, and `compare` refuses a lock whose calibration was edited after
+it was written.
 
 ## What a comparison reports
 
@@ -121,6 +132,10 @@ writes `rig_VIEW.png`. All of these are static files that need no browser.
   - The number of usable landmarks.
   - Mask coverage: the share of the reference silhouette that is not ignored.
   - An empty outline or a missing landmark is `unavailable`, never zero.
+  - Ignored pixels count in no measure. An outline pixel is one beside
+    usable background, so the edge of an ignore area or the crop is not an
+    outline. Ignored outline pixels are neither measured from nor measured
+    to, so nothing drawn inside an ignored area changes the contour.
 - **Regions:** per label, the IoU, the missing and extra pixels, and a
   description such as `shorter along y by 0.0375, at the -y end`,
   `shifted +y by 0.0519` or `broader along x by 0.0675`.
@@ -151,11 +166,19 @@ from the brief's `limits` or a quarter either way.
 
 `checks` lists every declared check as passed, failed or unevaluated, and
 `checks.pass` is false if any required check fails or cannot be evaluated.
+Only an approved design source can require a check, whether or not the view
+could be scored. A missing generated or proxy image is unevaluated and
+advisory, so it never blocks.
+
+Design `proportions` are measured on a recipe build. `check --references`
+and `run finish` measure them on the recipe build that the exported GLB
+came from (`design.measuredOn`), so a required text-only proportion passes
+or fails delivery the same way it does at candidate time.
 
 ### Against an earlier comparison
 
 `--against PREVIOUS/comparison.json` compares two candidates against the same
-lock. For each view it lists gains, regressions and unchanged measures
+lock (the same `lockId`). For each view it lists gains, regressions and unchanged measures
 (IoU, contour p95 and landmark error), and the same for each region.
 Regions are compared by their pixels beyond the band. A held-out view that
 regresses gives `reference.heldOutRegression`. When the fitted views improved
@@ -163,11 +186,19 @@ at the same time, the finding says that the change fits one angle only.
 
 ## Proposals
 
-`reference propose` takes the controls suggested by the current findings, or
-the variables of `--spec`, and searches them with the
-[optimizer](optimize.md) against the fitted views only. Each objective is
+`reference propose` takes the controls suggested by the fitted views'
+findings, or the variables of `--spec`, and searches them with the
+[optimizer](optimize.md) against the fitted views only. A fitted view is a
+calibrated view of the current lock that is not held out. Each objective is
 `{"metric": "reference", "name": "lock.json#SOURCE"}`, which is one minus
-that view's IoU. The search stays inside the brief's `limits`. It then
+that view's IoU, where `lock.json` is the copy of the current lock that
+`propose` writes into its output folder.
+
+- A `--spec` objective that names another lock or a held-out or
+  uncalibrated view is refused.
+- A spec without reference objectives gets every fitted view.
+- The result lists `objectiveViews`, the views actually scored.
+- `optimize` refuses a held-out reference objective as well. The search stays inside the brief's `limits`. It then
 compares the result with the start on every view, held-out views included,
 and lists each view's gains, regressions and unchanged measures. The
 proposal is written as `proposal.json`, and the source recipe is not touched.
@@ -189,9 +220,20 @@ proposal is written as `proposal.json`, and the source recipe is not touched.
   - It records `review`, listing the checks that passed, failed or were
     skipped (with the reason) and those that need artistic review.
   - For each clip in `--clips`, it plots contact heights.
+- Each candidate records the `lockId` and the accepted `baseline` its
+  comparison used. `run accept` uses evidence for the current lock and the
+  current accepted candidate. If the stored evidence is for another lock,
+  no lock, or an older baseline, it compares the candidate again first and
+  keeps the new comparison with the candidate, marked `recomputed`. This
+  covers a candidate made before the references were locked, and one queued
+  behind a candidate that was accepted since.
+- An accepted candidate from before the lock is compared with the lock
+  beside its own report (`reference_baseline/`), so later candidates still
+  have a baseline.
 - `run accept` refuses a candidate when its required reference checks fail
-  or are unevaluated. It also refuses a held-out regression unless you pass
-  `--allow-regression` with a note, and that acceptance is recorded.
+  or are unevaluated. `--allow-regression` never overrides that. It also
+  refuses a held-out regression unless you pass `--allow-regression` with a
+  `--note` saying why, and that acceptance is recorded.
 - `run finish` compares the delivered GLB and reports the reference gate.
 
 There is no offline viewer yet. The overlays, sheets, plots and JSON are

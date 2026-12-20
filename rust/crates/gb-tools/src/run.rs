@@ -200,17 +200,8 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
     let comparison = crate::project::compare(&state, &src, &rdir, &a.clips)?;
     // The locked references: compared with the last accepted candidate, so a
     // held-out view that regresses is found.
-    let reference = match (state["referenceLock"].as_str(), &src) {
-        (Some(lp), Source::Asset { asset, .. }) => {
-            let lock: Value = serde_json::from_str(&std::fs::read_to_string(lp)?)?;
-            let prev = state["accepted"].as_str().and_then(|acc| state["candidates"].as_array().unwrap().iter().find(|x| x["id"] == acc))
-                .and_then(|x| x["reference"]["report"].as_str()).map(|p| -> Result<Value> { Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?) }).transpose()?;
-            let (m, _, _) = crate::reference::load_manifest(Path::new(lock["manifest"].as_str().unwrap_or("")))?;
-            crate::reference::compare(&lock, &crate::reference::Subject::from_asset(asset, &cdir.join("recipe.json").display().to_string()), &crate::reference::CompareArgs {
-                out: Some(&cdir.join("reference")), against: prev.as_ref(),
-                owners: Some(crate::reference::Owners { recipe: &recipe, asset: Some(asset), limits: m.design.limits }),
-                reproduce: format!("globberator reference compare {} --lock {lp} --out DIR", cdir.join("recipe.json").display()) })?
-        }
+    let reference = match &src {
+        Source::Asset { asset, .. } => reference_evidence(&state, &recipe, asset, &cdir)?,
         _ => Value::Null,
     };
     let mut plots = vec![];
@@ -248,13 +239,7 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
         "proportionsVsReference": vs_reference, "restPose": rest_pose, "rom": rom, "romStrips": rom_strips, "report": cdir.join("report.json").display().to_string(),
         "contactPlots": plots});
     let mut entry = entry;
-    if !reference.is_null() {
-        let held = reference["findings"].as_array().into_iter().flatten().any(|f| f["code"] == "reference.heldOutRegression");
-        entry["reference"] = json!({"pass": reference["checks"]["pass"], "report": reference["report"], "sheet": reference["sheet"], "checks": reference["checks"],
-            "heldOutRegression": held, "against": reference["against"]["subject"],
-            "views": reference["sources"].as_array().into_iter().flatten().map(|s| json!({"id": s["id"], "status": s["status"], "holdout": s["holdout"], "iou": s["metrics"]["iou"],
-                "contourP95": s["metrics"]["contour"]["p95"], "landmarkError": s["metrics"]["landmarks"]["meanError"], "overlay": s["overlay"], "rigOverlay": s["rigOverlay"], "reason": s["reason"]})).collect::<Vec<_>>()});
-    }
+    if !reference.is_null() { entry["reference"] = reference_entry(&reference, &state["accepted"]); }
     let findings = collect_findings(&entry, &reference, &cdir.join("recipe.json").display().to_string());
     std::fs::write(cdir.join("findings.json"), crate::jsfmt::pretty(&json!(findings)) + "\n")?;
     entry["findings"] = json!({"file": cdir.join("findings.json"), "count": findings.len(),
@@ -273,6 +258,49 @@ fn pick<'a>(state: &'a mut Value, id: Option<&str>) -> Result<&'a mut Value> {
     }
 }
 
+/// The candidate against the run's locked references and, when one is
+/// accepted, against the accepted candidate's comparison. Null without a lock.
+fn reference_evidence(state: &Value, recipe: &Recipe, asset: &gb_rig::Asset, cdir: &Path) -> Result<Value> {
+    let Some(lp) = state["referenceLock"].as_str() else { return Ok(Value::Null) };
+    let lock: Value = serde_json::from_str(&std::fs::read_to_string(lp)?)?;
+    let (m, _, _) = crate::reference::load_manifest(Path::new(lock["manifest"].as_str().unwrap_or("")))?;
+    let current = crate::reference::lock_id(&lock);
+    let compare = |recipe: &Recipe, asset: &gb_rig::Asset, cdir: &Path, out: &str, prev: Option<&Value>| crate::reference::compare(&lock,
+        &crate::reference::Subject::from_asset(asset, &cdir.join("recipe.json").display().to_string()), &crate::reference::CompareArgs {
+        out: Some(&cdir.join(out)), against: prev,
+        owners: Some(crate::reference::Owners { recipe, asset: Some(asset), limits: m.design.limits.clone() }), measured: None,
+        reproduce: format!("globberator reference compare {} --lock {lp} --out DIR", cdir.join("recipe.json").display()) });
+    // The accepted candidate's comparison with this lock; one accepted before
+    // the lock existed is compared now, beside its own report.
+    let accepted = state["accepted"].as_str().and_then(|acc| state["candidates"].as_array().unwrap().iter().find(|x| x["id"] == acc));
+    let prev = match accepted {
+        None => None,
+        Some(x) => {
+            let stored = x["reference"]["report"].as_str().map(|p| -> Result<Value> { Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?) }).transpose()?;
+            match stored {
+                Some(v) if v["lockId"] == current.as_str() => Some(v),
+                _ => {
+                    let r = Recipe::load(Path::new(x["recipe"].as_str().context("accepted candidate recipe")?))?;
+                    let a = gb_rig::assemble(&r, &Default::default())?;
+                    let adir = Path::new(x["recipe"].as_str().unwrap()).parent().map(Path::to_path_buf).unwrap_or_default();
+                    Some(compare(&r, &a, &adir, "reference_baseline", None)?)
+                }
+            }
+        }
+    };
+    compare(recipe, asset, cdir, "reference", prev.as_ref())
+}
+
+/// What a candidate keeps of its comparison: enough to refuse promotion,
+/// with the lock and the accepted baseline it was measured against.
+fn reference_entry(reference: &Value, baseline: &Value) -> Value {
+    let held = reference["findings"].as_array().into_iter().flatten().any(|f| f["code"] == "reference.heldOutRegression");
+    json!({"pass": reference["checks"]["pass"], "report": reference["report"], "sheet": reference["sheet"], "checks": reference["checks"],
+        "lockId": reference["lockId"], "baseline": baseline, "heldOutRegression": held, "against": reference["against"]["subject"],
+        "views": reference["sources"].as_array().into_iter().flatten().map(|s| json!({"id": s["id"], "status": s["status"], "holdout": s["holdout"], "iou": s["metrics"]["iou"],
+            "contourP95": s["metrics"]["contour"]["p95"], "landmarkError": s["metrics"]["landmarks"]["meanError"], "overlay": s["overlay"], "rigOverlay": s["rigOverlay"], "reason": s["reason"]})).collect::<Vec<_>>()})
+}
+
 fn require_reference(state: &Value, recipe: &Recipe) -> Result<()> {
     if !state["anatomy"].is_null() && crate::jsfmt::normalize(recipe.get("anatomy").clone()) != state["anatomy"] {
         bail!("run anatomy changed or missing. Start a new run to change the reference");
@@ -286,6 +314,30 @@ pub fn accept(dir: &Path, id: Option<&str>, note: Option<&str>) -> Result<Value>
 /// recording that the trade was deliberate.
 pub fn accept_with(dir: &Path, id: Option<&str>, note: Option<&str>, allow_regression: bool) -> Result<Value> {
     let mut state = load(dir)?;
+    // Promotion needs evidence for the current lock and the current accepted
+    // baseline: a candidate made before the lock, or queued behind one that
+    // was accepted since, is compared again first.
+    let mut recomputed = None;
+    if let Some(lp) = state["referenceLock"].as_str() {
+        let current = crate::reference::lock_id(&serde_json::from_str(&std::fs::read_to_string(lp)?)?);
+        let c = pick(&mut state, id)?.clone();
+        if c["reference"]["lockId"] != current.as_str() || c["reference"]["baseline"] != state["accepted"] {
+            let recipe = Recipe::load(Path::new(c["recipe"].as_str().context("candidate recipe")?))?;
+            let asset = gb_rig::assemble(&recipe, &Default::default())?;
+            let cdir = dir.join("candidates").join(c["id"].as_str().unwrap_or(""));
+            let reference = reference_evidence(&state, &recipe, &asset, &cdir)?;
+            let mut e = reference_entry(&reference, &state["accepted"]);
+            e["recomputed"] = json!(format!("at accept: the stored comparison was for {}", if c["reference"].is_null() { "no lock".to_string() }
+                else if c["reference"]["lockId"] != current.as_str() { "another lock".to_string() }
+                else { format!("baseline {}", c["reference"]["baseline"].as_str().unwrap_or("none")) }));
+            recomputed = Some(e);
+        }
+    }
+    if let Some(e) = recomputed {
+        // Kept with the candidate whatever the verdict, so a refusal can be inspected.
+        pick(&mut state, id)?["reference"] = e;
+        save(dir, &state)?;
+    }
     let c = pick(&mut state, id)?;
     if c["reference"]["pass"] == false {
         let names: Vec<String> = c["reference"]["checks"]["failed"].as_array().into_iter().flatten().chain(c["reference"]["checks"]["unevaluated"].as_array().into_iter().flatten())
@@ -295,6 +347,9 @@ pub fn accept_with(dir: &Path, id: Option<&str>, note: Option<&str>, allow_regre
     if c["reference"]["heldOutRegression"] == true {
         if !allow_regression {
             bail!("a held-out reference view regressed against the last accepted candidate; reject this one, or accept with --allow-regression and a note saying why");
+        }
+        if note.is_none_or(|n| n.trim().is_empty()) {
+            bail!("--allow-regression needs a --note saying why the held-out view may regress");
         }
         c["reference"]["regressionAccepted"] = json!(true);
     }
@@ -376,8 +431,10 @@ pub fn finish(dir: &Path, opts: &crate::BuildOptions, video_seconds: f64) -> Res
     let reference = match state["referenceLock"].as_str() {
         Some(lp) => {
             let lock: Value = serde_json::from_str(&std::fs::read_to_string(lp)?)?;
+            // Design proportions are measured on the recipe build the GLB was exported from.
+            let measured = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: opts.voxel, ..Default::default() })?;
             let c = crate::reference::compare(&lock, &crate::reference::Subject::from_glb(&glb_path, 0)?, &crate::reference::CompareArgs {
-                out: Some(&fdir.join("reference")), against: None, owners: None, reproduce: format!("globberator reference compare --glb {} --lock {lp} --out DIR", glb_path.display()) })?;
+                out: Some(&fdir.join("reference")), against: None, owners: None, measured: Some(&measured), reproduce: format!("globberator reference compare --glb {} --lock {lp} --out DIR", glb_path.display()) })?;
             crate::reference::gate(&c)
         }
         None => Value::Null,

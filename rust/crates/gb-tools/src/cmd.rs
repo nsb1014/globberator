@@ -703,7 +703,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     let glb = PathBuf::from(v["glb"].as_str().context("check wrote no GLB")?);
                     let subject = crate::reference::Subject::from_glb(&glb, 0)?;
                     let dir = out.join("reference");
-                    let c = crate::reference::compare(&lock, &subject, &crate::reference::CompareArgs { out: Some(&dir), against: None, owners: None,
+                    // Design proportions are measured on the recipe build the GLB was exported from.
+                    let measured = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: opts.voxel, ..Default::default() })?;
+                    let c = crate::reference::compare(&lock, &subject, &crate::reference::CompareArgs { out: Some(&dir), against: None, owners: None, measured: Some(&measured),
                         reproduce: format!("globberator check {} --references {}", a.pos[0], a.get("references").unwrap()) })?;
                     let mut gates = report["gates"]["gates"].as_array().cloned().unwrap_or_default();
                     gates.push(crate::reference::gate(&c));
@@ -871,7 +873,7 @@ fn reference_command(a: &Args) -> Result<Value> {
             let reproduce = format!("globberator reference compare {what} --lock {lock_path} --out {}", out.display());
             let owners = built.as_ref().map(|(r, asset)| rf::Owners { recipe: r, asset: Some(asset), limits: m.design.limits.clone() });
             if act == "compare" {
-                return rf::compare(&lock, &subject, &rf::CompareArgs { out: Some(out), against: against.as_ref(), owners, reproduce });
+                return rf::compare(&lock, &subject, &rf::CompareArgs { out: Some(out), against: against.as_ref(), owners, measured: None, reproduce });
             }
             let (recipe, _) = built.context("reference propose needs RECIPE.json")?;
             rf::propose(&recipe, &lock, Path::new(lock_path), &subject, out, a.num("rounds")?.map(|r| r as u32), a.get("spec").map(read_json).transpose()?)

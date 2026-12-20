@@ -157,6 +157,69 @@ Each comparison writes:
 `run finish` adds the reference gate. All outputs are static PNG and JSON.
 There is no offline viewer yet, so none is linked.
 
+## Review of `d50821b`: lock identity, promotion, occlusion and authority
+
+The review found four gaps. Each now has a test in `reference_v6.rs`. The
+evidence lines below are printed by the evidence script.
+
+**Comparing the same fitted lock.**
+- The lock now carries a `lockId`: a digest of the manifest digest and, for
+  each source, the status, transform, span, tolerance and holdout.
+- In the test, one manifest is locked on the fixture and on a trunk whose
+  anchors are spaced differently. Both locks have the same manifest digest,
+  but the side scales differ (400 against 337.36), and so do the ids.
+- `--against` across the two locks is refused ("the earlier comparison used
+  another calibration of these references"). A lock edited after writing is
+  refused too.
+- `reference propose` refuses a `--spec` objective that names a held-out
+  view or another lock, and adds the fitted views to a spec that has none.
+  It takes automatic variables only from fitted-view findings and reports
+  `objectiveViews` (`["side", "top"]`). `optimize` refuses a held-out
+  reference objective.
+
+**Current evidence at promotion.**
+- Each candidate records the `lockId` and the accepted `baseline` its
+  comparison used. `run accept` compares the candidate again if either is
+  stale, and keeps the new comparison with it.
+- A candidate made before `lock_references` (the broad trunk) has no
+  reference entry. `run accept` compares it with the lock and refuses it on
+  `front silhouette`.
+- B and C are queued on accepted A, where C has the short arm and A is the
+  same short arm. After B is accepted, `run accept` on C compares it with B
+  and refuses it with a held-out regression.
+- `--allow-regression` without a note is refused, and with a note it accepts
+  C. On the broad trunk, where a required design check fails,
+  `--allow-regression` is still refused.
+
+**Occlusion in calibration and contours.**
+- Anchors inside an `ignore` area or outside the `crop` are not used.
+  A third anchor displaced into an ignore rectangle leaves the anchor fit
+  exactly as with two anchors (scale 400, calibrated) and is listed in
+  `ignoredAnchors`. The same anchor unmarked fails calibration (residual
+  73.9 px).
+- Contour outlines are taken from usable pixels only. A pixel is an outline
+  when a usable neighbour is background, so ignore and crop edges are never
+  outlines, and ignored pixels are neither queries nor targets.
+- In the test, the side reference is drawn without the arch and the model
+  keeps it. A second copy of the reference is painted inside an ignore
+  rectangle over the arch. Both give the same IoU (0.9337), the same contour
+  (p95 51.0 px) and the same pixel counts. Under the previous code the
+  painted copy moved p95 to 21.2 px. The test was run against that code and
+  failed.
+- A view whose whole image is ignored has an `unavailable` contour, and its
+  contour check is unevaluated.
+
+**Check availability and source authority.**
+- The unevaluated path now uses the same rule as the scored path: only an
+  approved design source can require a check. A missing generated image
+  whose check is marked required is unevaluated and advisory, and the
+  comparison passes.
+- `check --references` and `run finish` measure design proportions on the
+  recipe build the GLB came from (`design.measuredOn`). A required
+  text-only proportion (`withers_height` 0.2338) passes `check --references`
+  when it holds and fails it at a target of 0.7338. Before, it could never
+  pass delivery.
+
 ## Notes
 
 - Region comparison is depth tested, so when one part moves, the visible

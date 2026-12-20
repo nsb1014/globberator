@@ -359,3 +359,292 @@ fn views_that_disagree_on_a_shared_axis_are_a_contradiction() {
     assert_eq!(unverified.len(), 1, "an explicit calibration without anchors is reported");
     eprintln!("evidence: contradictions: {}", found.iter().map(|f| f["detail"].as_str().unwrap()).collect::<Vec<_>>().join("; "));
 }
+
+// ---------------------------------------------------------------- review of d50821b
+
+/// The side view without its explicit calibration: fitted on its anchors.
+fn fitted_side(sources: &mut [Value]) { sources[0].as_object_mut().unwrap().remove("calibration"); }
+
+#[test]
+fn comparisons_from_two_calibrations_of_the_same_references_are_not_compared() {
+    let tmp = scratch("v6-lockid");
+    let r = references(&tmp, |sources, _| fitted_side(sources));
+    // The same manifest and images, locked on a longer trunk: the anchors are
+    // spaced differently, so the fitted scale and origin differ.
+    let long = tmp.join("long.json");
+    let mut l = fixture();
+    l["spine"][0]["z"] = json!(-0.6);
+    l["spine"][1]["z"] = json!(0.6);
+    write_json(&long, &l);
+    let lock2 = tmp.join("lock2.json");
+    cli(&["reference", "lock", &s(&r.manifest), "--recipe", &s(&long), "--out", &s(&lock2)]).unwrap();
+    let (a, b) = (read_json(&r.lock), read_json(&lock2));
+    assert_eq!(a["manifestSha256"], b["manifestSha256"], "the same references");
+    assert_ne!(a["sources"]["side"]["transform"], b["sources"]["side"]["transform"], "a different fit");
+    assert_ne!(a["lockId"], b["lockId"]);
+    assert_eq!(a["lockId"].as_str().unwrap(), reference::lock_id(&a), "the identity survives writing the lock");
+    let first = compare(&r, &fixture(), "first", None);
+    assert_eq!(first["lockId"], a["lockId"]);
+    let second = r.dir.join("second.json");
+    write_json(&second, &fixture());
+    let err = cli(&["reference", "compare", &s(&second), "--lock", &s(&lock2), "--out", &s(&tmp.join("cmp_cross")),
+        "--against", &s(&r.dir.join("cmp_first/comparison.json"))]).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("another calibration"), "{msg}");
+    // The same lock is still comparable with itself.
+    compare(&r, &fixture(), "again", Some(&r.dir.join("cmp_first/comparison.json")));
+    // An edited lock is refused.
+    let mut edited = a.clone();
+    edited["sources"]["side"]["transform"]["scale"] = json!(390.0);
+    let ep = tmp.join("edited.json");
+    write_json(&ep, &edited);
+    let err = cli(&["reference", "compare", &s(&second), "--lock", &s(&ep), "--out", &s(&tmp.join("cmp_edited"))]).unwrap_err();
+    assert!(format!("{err:#}").contains("edited"), "{err:#}");
+    eprintln!("evidence: one manifest ({}) locked on two trunks: side scale {} and {}, lock ids {} and {}; --against across them is refused: {}",
+        &a["manifestSha256"].as_str().unwrap()[..12], a["sources"]["side"]["transform"]["scale"], b["sources"]["side"]["transform"]["scale"],
+        &a["lockId"].as_str().unwrap()[..12], &b["lockId"].as_str().unwrap()[..12], msg.lines().next().unwrap_or(""));
+}
+
+#[test]
+fn a_proposal_fits_and_suggests_from_the_fitted_views_only() {
+    let tmp = scratch("v6-propose-views");
+    let r = references(&tmp, |_, _| {});
+    let short = r.dir.join("short.json");
+    write_json(&short, &variant("arm"));
+    // An explicit spec that fits the held-out view is refused.
+    let spec = tmp.join("spec.json");
+    write_json(&spec, &json!({"variables": [{"path": "/limbs/0/segments/1/1", "min": -0.09, "max": -0.04}], "rounds": 1,
+        "objectives": [{"metric": "reference", "name": "lock.json#front"}]}));
+    let err = cli(&["reference", "propose", &s(&short), "--lock", &s(&r.lock), "--out", &s(&tmp.join("p_front")), "--spec", &s(&spec)]).unwrap_err();
+    assert!(format!("{err:#}").contains("not a calibrated view that is not held out"), "{err:#}");
+    // Another lock file is refused too.
+    write_json(&spec, &json!({"variables": [{"path": "/limbs/0/segments/1/1", "min": -0.09, "max": -0.04}], "rounds": 1,
+        "objectives": [{"metric": "reference", "name": "../lock.json#side"}]}));
+    assert!(cli(&["reference", "propose", &s(&short), "--lock", &s(&r.lock), "--out", &s(&tmp.join("p_other")), "--spec", &s(&spec)]).is_err());
+    // A spec without reference objectives gets the fitted views, and says so.
+    write_json(&spec, &json!({"variables": [{"path": "/limbs/0/segments/1/1", "min": -0.09, "max": -0.04}], "rounds": 1, "objectives": []}));
+    let p = cli(&["reference", "propose", &s(&short), "--lock", &s(&r.lock), "--out", &s(&tmp.join("p_spec")), "--spec", &s(&spec)]).unwrap();
+    assert_eq!(p["objectiveViews"], json!(["side", "top"]), "{p:#}");
+    // The automatic search: its variables come from fitted-view findings.
+    let p = cli(&["reference", "propose", &s(&short), "--lock", &s(&r.lock), "--out", &s(&tmp.join("p_auto")), "--rounds", "1"]).unwrap();
+    assert_eq!(p["objectiveViews"], json!(["side", "top"]));
+    let before = read_json(Path::new(p["before"].as_str().unwrap()));
+    let fitted_paths: Vec<&Value> = before["findings"].as_array().unwrap().iter().filter(|f| f["source"] != "front")
+        .flat_map(|f| f["suggest"].as_array().into_iter().flatten().map(|x| &x["path"])).collect();
+    let search = read_json(&tmp.join("p_auto/search.json"));
+    for v in search["variables"].as_array().unwrap() { assert!(fitted_paths.contains(&&v["path"]), "{} comes from a held-out finding", v["path"]); }
+    // The optimizer refuses a held-out reference objective on its own too.
+    let study = tmp.join("study");
+    std::fs::create_dir_all(&study).unwrap();
+    std::fs::copy(&r.lock, study.join("lock.json")).unwrap();
+    write_json(&study.join("spec.json"), &json!({"variables": [{"path": "/limbs/0/segments/1/1", "min": -0.09, "max": -0.04}], "rounds": 1,
+        "objectives": [{"metric": "reference", "name": "lock.json#front"}]}));
+    let err = cli(&["optimize", &s(&short), "--spec", &s(&study.join("spec.json")), "--out", &s(&study.join("out"))]).unwrap_err();
+    assert!(format!("{err:#}").contains("held out"), "{err:#}");
+    eprintln!("evidence: propose with a spec fitting front (held out) is refused; a spec without reference objectives fits {}; the automatic search fits {} with {} variables, all from fitted-view findings; optimize refuses a held-out reference objective",
+        p["objectiveViews"], p["objectiveViews"], search["variables"].as_array().unwrap().len());
+}
+
+/// A run on the short-arm start, its references locked at init.
+fn run_with(tmp: &Path, r: &Refs, lock: bool) -> PathBuf {
+    let run = tmp.join("run");
+    let mut args = vec!["run".to_string(), "init".into(), s(&run), "--recipe".into(), s(&r.dir.join("a.json")), "--project".into(), s(&tmp.join("project"))];
+    if lock { args.extend(["--references".into(), s(&r.manifest)]); }
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    cli(&argv).unwrap();
+    run
+}
+
+fn candidate(run: &Path, r: &Refs, name: &str, recipe: &Value) -> Value {
+    let p = r.dir.join(format!("{name}.json"));
+    write_json(&p, recipe);
+    cli(&["run", "candidate", &s(run), &s(&p), "--note", name, "--rig-only", "--views", "side"]).unwrap()["candidate"].clone()
+}
+
+#[test]
+fn promotion_uses_evidence_for_the_current_lock_and_baseline() {
+    let tmp = scratch("v6-promote");
+    let r = references(&tmp, |_, _| {});
+    write_json(&r.dir.join("a.json"), &variant("arm"));
+
+    // A candidate made before the lock: no reference entry, then a lock with
+    // a required front check it fails.
+    let run = run_with(&tmp, &r, false);
+    let broad = candidate(&run, &r, "broad", &variant("trunk"));
+    assert!(broad["reference"].is_null());
+    gb_tools::run::lock_references(&run, &r.manifest).unwrap();
+    let err = cli(&["run", "accept", &s(&run), "--note", "made before the lock"]).unwrap_err();
+    assert!(format!("{err:#}").contains("front silhouette"), "{err:#}");
+    let state = read_json(&run.join("run.json"));
+    assert!(state["accepted"].is_null());
+    let pre_lock = format!("{err:#}");
+
+    // Queued candidates: B and C both compared with accepted A. Accepting B
+    // makes it the baseline, and C regresses the held-out view against B.
+    let tmp2 = tmp.join("queued");
+    std::fs::create_dir_all(&tmp2).unwrap();
+    let run = run_with(&tmp2, &r, true);
+    candidate(&run, &r, "a", &variant("arm"));
+    cli(&["run", "accept", &s(&run), "--note", "A"]).unwrap();
+    let b = candidate(&run, &r, "b", &fixture());
+    let c = candidate(&run, &r, "c", &variant("arm"));
+    assert_eq!(b["reference"]["baseline"], "000");
+    assert_eq!(c["reference"]["heldOutRegression"], false, "C equals A: no regression against A");
+    cli(&["run", "accept", &s(&run), "--id", "001", "--note", "B"]).unwrap();
+    let err = cli(&["run", "accept", &s(&run), "--id", "002", "--note", "C"]).unwrap_err();
+    let queued = format!("{err:#}");
+    assert!(queued.contains("held-out reference view regressed"), "{queued}");
+    let state = read_json(&run.join("run.json"));
+    assert_eq!(state["accepted"], "001");
+    assert_eq!(state["candidates"][2]["reference"]["baseline"], "001", "recomputed against B: {}", state["candidates"][2]["reference"]);
+    assert!(state["candidates"][2]["reference"]["recomputed"].as_str().unwrap().contains("baseline 000"));
+    // A deliberate trade needs a reason.
+    assert!(cli(&["run", "accept", &s(&run), "--id", "002", "--allow-regression"]).is_err());
+    cli(&["run", "accept", &s(&run), "--id", "002", "--note", "the shorter arm is the brief", "--allow-regression"]).unwrap();
+
+    // --allow-regression never overrides a required design failure.
+    candidate(&run, &r, "d", &variant("trunk"));
+    let err = cli(&["run", "accept", &s(&run), "--id", "003", "--note", "trade", "--allow-regression"]).unwrap_err();
+    assert!(format!("{err:#}").contains("required reference checks fail"), "{err:#}");
+    assert_eq!(read_json(&run.join("run.json"))["accepted"], "002");
+    eprintln!("evidence: a candidate made before the lock is compared at accept and refused ({}); with B and C queued on A, accepting B then C recomputes C against B and refuses it ({}); --allow-regression with a note accepts C; with a required front failure --allow-regression is refused",
+        pre_lock.lines().next().unwrap_or("").chars().take(100).collect::<String>(), queued.lines().next().unwrap_or("").chars().take(80).collect::<String>());
+}
+
+#[test]
+fn ignored_areas_count_neither_in_calibration_nor_in_contours() {
+    let tmp = scratch("v6-ignore");
+    let r = references(&tmp, |sources, refs| {
+        let side = &sources[0];
+        let at = |n: &str| [side["landmarks"][n]["at"][0].as_f64().unwrap(), side["landmarks"][n]["at"][1].as_f64().unwrap()];
+        // A rectangle across one leg of the arch in the side view (its legs
+        // stand 0.12 either side of its centre).
+        let arch = at("arch");
+        let leg = arch[0] - 0.12 * SCALE;
+        let rect = [leg - 18.0, arch[1] - 60.0, leg + 18.0, arch[1] + 45.0];
+        let decoy = [0.5 * (rect[0] + rect[2]), 0.5 * (rect[1] + rect[3])];
+        // Anchor-fitted copies of the side view with a third anchor placed in
+        // the rectangle, far from where its model point projects.
+        let mut base = sources[0].clone();
+        base.as_object_mut().unwrap().remove("calibration");
+        base.as_object_mut().unwrap().remove("regions");
+        base["holdout"] = json!(false);
+        base["checks"] = json!([]);
+        base["landmarks"] = json!({"pelvis": {"at": at("pelvis"), "model": {"bone": "pelvis"}, "anchor": true},
+            "chest": {"at": at("chest"), "model": {"bone": "chest"}, "anchor": true}});
+        let mut clean = base.clone();
+        clean["id"] = json!("two_anchors");
+        let mut marked = base.clone();
+        marked["id"] = json!("decoy_marked");
+        marked["landmarks"]["decoy"] = json!({"at": decoy, "model": {"region": "eye_L"}, "anchor": true});
+        marked["ignore"] = json!([{"rect": rect}]);
+        let mut unmarked = marked.clone();
+        unmarked["id"] = json!("decoy_unmarked");
+        unmarked["ignore"] = json!([]);
+        // A side reference drawn without the arch, twice: the second painted
+        // inside a rectangle over the arch. The model keeps its arch, so its
+        // outline there looks for the nearest reference outline; nothing
+        // painted in the ignored rectangle may become that target.
+        let mut no_arch = fixture();
+        no_arch["parts"].as_array_mut().unwrap().remove(1);
+        let na = refs.join("no_arch.json");
+        write_json(&na, &no_arch);
+        let mut plain = cli(&["reference", "render", &s(&na), "--view", "side", "--scale", &SCALE.to_string(), "--out", &s(&refs.join("na")), "--id", "occluded_plain", "--pad", "120"]).unwrap();
+        plain["image"] = json!(format!("na/{}", plain["image"].as_str().unwrap()));
+        plain.as_object_mut().unwrap().remove("regions");
+        plain["approved"] = json!(true);
+        let origin = [plain["calibration"]["origin"][0].as_f64().unwrap(), plain["calibration"]["origin"][1].as_f64().unwrap()];
+        let fx = asset(&fixture());
+        let arch_px = reference::project_pixel("side", false, SCALE, origin,
+            Subject::from_asset(&fx, "fixture").model_point(&ModelRef { bone: None, region: Some("arch".into()), point: None }).unwrap()).unwrap();
+        let box_ = [arch_px[0] - 40.0, arch_px[1] - 70.0, arch_px[0] + 5.0, arch_px[1] + 30.0];
+        plain["ignore"] = json!([{"rect": box_}]);
+        let (w, h, mut rgba) = gb_render::Image::load_png(&std::fs::read(refs.join(plain["image"].as_str().unwrap())).unwrap()).unwrap();
+        for y in 0..h { for x in 0..w {
+            let c = [x as f64 + 0.5, y as f64 + 0.5];
+            if c[0] >= box_[0] && c[0] <= box_[2] && c[1] >= box_[1] && c[1] <= box_[3] && (x / 7 + y / 5) % 2 == 0 {
+                rgba[4 * (y * w + x)..4 * (y * w + x) + 4].copy_from_slice(&[40, 40, 40, 255]);
+            }
+        } }
+        write_png(&refs.join("na/side_painted.png"), w, h, &rgba);
+        let mut painted = plain.clone();
+        painted["id"] = json!("occluded_painted");
+        painted["image"] = json!("na/side_painted.png");
+        let mut all = sources[0].clone();
+        all["id"] = json!("all_ignored");
+        all.as_object_mut().unwrap().remove("regions");
+        all["holdout"] = json!(false);
+        all["checks"] = json!([{"name": "contour", "metric": "contourP95", "max": 0.05}]);
+        all["ignore"] = json!([{"rect": [-1.0, -1.0, 1e5, 1e5]}]);
+        sources.extend([clean, marked, unmarked, plain, painted, all]);
+    });
+    let lock = read_json(&r.lock);
+    let ls = &lock["sources"];
+    assert_eq!(ls["decoy_marked"]["status"], "calibrated", "{}", ls["decoy_marked"]);
+    assert_eq!(ls["decoy_marked"]["transform"], ls["two_anchors"]["transform"], "the ignored anchor does not move the fit");
+    assert_eq!(ls["decoy_marked"]["ignoredAnchors"], json!(["decoy"]));
+    assert!(lock["findings"].as_array().unwrap().iter().any(|f| f["code"] == "reference.anchorIgnored" && f["source"] == "decoy_marked"));
+    assert!(ls["decoy_unmarked"]["status"] == "unevaluated" || ls["decoy_unmarked"]["transform"] != ls["two_anchors"]["transform"],
+        "control: the same anchor unmarked does change the calibration: {}", ls["decoy_unmarked"]);
+    // The painted image changes only ignored pixels, so every measure is identical.
+    let c = compare(&r, &fixture(), "with_arch", None);
+    let (p, q) = (source(&c, "occluded_plain"), source(&c, "occluded_painted"));
+    assert!(p["metrics"]["contour"]["p95Px"].as_f64().unwrap() > 1.0, "the model does differ: {}", p["metrics"]["contour"]);
+    assert!(p["metrics"]["ignoredPx"].as_u64().unwrap() > 1000, "the rectangle is on the image: {}", p["metrics"]);
+    for k in ["iou", "contour", "missingPx", "excessPx", "referencePx", "modelPx"] {
+        assert_eq!(p["metrics"][k], q["metrics"][k], "{k}: an edit inside the ignored area changed the result");
+    }
+    // An outline wholly ignored is unavailable, not zero, and so is its check.
+    let all = source(&c, "all_ignored");
+    assert_eq!(all["metrics"]["contour"]["status"], "unavailable", "{}", all["metrics"]["contour"]);
+    assert_eq!(all["checks"][0]["status"], "unevaluated");
+    eprintln!("evidence: an anchor displaced into an ignore area leaves the side fit unchanged (scale {} as with two anchors, status {}); unmarked it gives {} (residual {} px); painting inside the ignored area leaves IoU {} and contour p95 {} px unchanged",
+        ls["decoy_marked"]["transform"]["scale"], ls["decoy_marked"]["status"], ls["decoy_unmarked"]["status"], ls["decoy_unmarked"]["residualPx"],
+        p["metrics"]["iou"], p["metrics"]["contour"]["p95Px"]);
+}
+
+#[test]
+fn check_availability_follows_source_authority_and_text_proportions_reach_delivery() {
+    let tmp = scratch("v6-authority");
+    let r = references(&tmp, |sources, _| {
+        // A generated view whose image is missing, with a check marked required.
+        let mut gone = sources[2].clone();
+        gone["id"] = json!("top_missing");
+        gone["image"] = json!("never_drawn.png");
+        gone.as_object_mut().unwrap().remove("regions");
+        gone["checks"] = json!([{"name": "generated top", "metric": "iou", "min": 0.9, "required": true}]);
+        sources.push(gone);
+    });
+    let c = compare(&r, &fixture(), "base", None);
+    let row = &source(&c, "top_missing")["checks"][0];
+    assert_eq!(row["status"], "unevaluated");
+    assert_eq!(row["required"], false, "only an approved design source can require a check: {row}");
+    assert_eq!(c["checks"]["pass"], true, "a missing generated image does not block: {}", c["checks"]);
+
+    // Text-only required proportions, through candidate and delivery.
+    let base = r.dir.join("base.json");
+    let a = asset(&fixture());
+    let measured = gb_tools::diag::proportions(&a);
+    let (name, ratio) = measured["ratios"].as_object().unwrap().iter().find_map(|(k, v)| v["ratio"].as_f64().map(|x| (k.clone(), x))).expect("a measured proportion");
+    let gate = |target: f64, tag: &str| {
+        let text = tmp.join(format!("text_{tag}.json"));
+        write_json(&text, &json!({"format": "globberator.references", "version": 1, "brief": "text only",
+            "design": {"proportions": {name.clone(): {"target": target, "tolerance": 0.02, "required": true}}},
+            "sources": [{"id": "side", "role": "design", "provenance": "brief", "confidence": "design", "camera": {"view": "side"}}]}));
+        let lock = tmp.join(format!("text_{tag}.lock.json"));
+        cli(&["reference", "lock", &s(&text), "--recipe", &s(&base), "--out", &s(&lock)]).unwrap();
+        let cmp = cli(&["reference", "compare", &s(&base), "--lock", &s(&lock), "--out", &s(&tmp.join(format!("cmp_text_{tag}")))]).unwrap();
+        let chk = cli(&["check", &s(&base), "--out", &s(&tmp.join(format!("check_text_{tag}"))), "--no-anim", "--references", &s(&lock)]).unwrap();
+        let g = chk["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "reference").cloned().unwrap();
+        (cmp["checks"]["pass"].clone(), g)
+    };
+    let (cand_ok, gate_ok) = gate(ratio, "pass");
+    let (cand_bad, gate_bad) = gate(ratio + 0.5, "fail");
+    assert_eq!(cand_ok, true);
+    assert_eq!(gate_ok["pass"], true, "a required text proportion that holds passes delivery: {gate_ok}");
+    assert_eq!(cand_bad, false);
+    assert_eq!(gate_bad["pass"], false, "{gate_bad}");
+    assert!(gate_bad["failed"].as_array().unwrap().iter().any(|f| f["name"] == name.as_str() && f["required"] == true), "{gate_bad}");
+    eprintln!("evidence: a missing generated image with a check marked required is unevaluated and advisory, so the comparison passes; a required text proportion {name} = {ratio:.4} passes check --references when it holds and fails it at target {:.4}",
+        ratio + 0.5);
+}

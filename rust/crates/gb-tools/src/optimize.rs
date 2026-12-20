@@ -74,6 +74,7 @@ impl Spec {
             let path = base.join(file);
             let lock: Value = serde_json::from_slice(&fs::read(&path).with_context(|| format!("reading lock {}", path.display()))?)?;
             ensure!(lock["sources"][source]["status"] == "calibrated", "reference source {source} is not calibrated in {}", path.display());
+            ensure!(lock["sources"][source]["holdout"] != true, "reference source {source} is held out in {}: a held-out view checks a fit, it is never fitted", path.display());
             o.study = Some(json!({"lock": lock, "source": source}));
         }
         for o in self.objectives.iter_mut().filter(|o| o.metric == Metric::Study) {
@@ -251,7 +252,7 @@ fn measure(recipe: &Recipe, objectives: &[Objective]) -> Result<Score> {
             Reference => {
                 let spec = o.study.as_ref().context("unresolved reference objective")?;
                 let subject = crate::reference::Subject::from_asset(&asset, "trial");
-                let c = crate::reference::compare(&spec["lock"], &subject, &crate::reference::CompareArgs { out: None, against: None, owners: None, reproduce: String::new() })?;
+                let c = crate::reference::compare(&spec["lock"], &subject, &crate::reference::CompareArgs { out: None, against: None, owners: None, measured: None, reproduce: String::new() })?;
                 let row = c["sources"].as_array().into_iter().flatten().find(|s| s["id"] == spec["source"]).cloned().unwrap_or_default();
                 row["metrics"]["iou"].as_f64().map(|iou| 1.0 - iou)
             }

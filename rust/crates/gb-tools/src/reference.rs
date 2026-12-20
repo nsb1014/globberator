@@ -430,11 +430,7 @@ fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> 
     }).collect();
     let mut ignored = vec![false; w * h];
     for y in 0..h {
-        for x in 0..w {
-            let c = [x as f64 + 0.5, y as f64 + 0.5];
-            let out_of_crop = s.crop.is_some_and(|k| c[0] < k[0] || c[1] < k[1] || c[0] > k[2] || c[1] > k[3]);
-            ignored[y * w + x] = out_of_crop || s.ignore.iter().any(|a| inside(a, c));
-        }
+        for x in 0..w { ignored[y * w + x] = masked(s, [x as f64 + 0.5, y as f64 + 0.5]); }
     }
     let (mut labels, mut label_names) = (None, vec![]);
     if let Some(rm) = &s.regions {
@@ -446,6 +442,12 @@ fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> 
         labels = Some(l.chunks_exact(4).map(|p| colors.iter().position(|c| (0..3).all(|k| (c[k] as i32 - p[k] as i32).abs() <= 8)).map_or(-1, |i| i as i32)).collect());
     }
     Ok(RefImage { w, h, fg, ignored, mode, threshold, labels, label_names })
+}
+
+/// Outside the crop or inside a marked ignore area: not evidence for
+/// calibration or for any measure.
+fn masked(s: &SourceSpec, c: [f64; 2]) -> bool {
+    s.crop.is_some_and(|k| c[0] < k[0] || c[1] < k[1] || c[0] > k[2] || c[1] > k[3]) || s.ignore.iter().any(|a| inside(a, c))
 }
 
 fn inside(a: &Area, p: [f64; 2]) -> bool {
@@ -470,13 +472,41 @@ pub fn lock(manifest_path: &Path, subject: &Subject) -> Result<Value> {
     let mut sources = serde_json::Map::new();
     let mut findings = vec![];
     for s in &m.sources {
-        let (row, f) = calibrate(&dir, s, subject)?;
+        let (mut row, f) = calibrate(&dir, s, subject)?;
+        row["holdout"] = json!(s.holdout);
         findings.extend(f);
         sources.insert(s.id.clone(), row);
     }
     let manifest = std::fs::canonicalize(manifest_path).unwrap_or_else(|_| manifest_path.to_path_buf());
-    Ok(json!({"format": LOCK_FORMAT, "version": 1, "manifest": manifest, "manifestSha256": sha, "lockedOn": subject.label,
-        "sources": sources, "findings": findings}))
+    let mut out = json!({"format": LOCK_FORMAT, "version": 1, "manifest": manifest, "manifestSha256": sha, "lockedOn": subject.label,
+        "sources": sources, "findings": findings});
+    out["lockId"] = json!(lock_id(&out));
+    Ok(out)
+}
+
+/// The identity of a lock's calibration: the references it was made from and,
+/// per source, the status, transform, span, tolerance and holdout. Two locks
+/// of the same images fitted on different meshes differ here, so their
+/// comparisons are never set against each other.
+pub fn lock_id(lock: &Value) -> String {
+    let mut sources = serde_json::Map::new();
+    for (id, r) in lock["sources"].as_object().into_iter().flatten() {
+        sources.insert(id.clone(), json!({"status": r["status"], "code": r["code"], "transform": r["transform"], "spanPx": r["spanPx"],
+            "allowedPx": r["allowedPx"], "calibration": r["calibration"], "holdout": r["holdout"]}));
+    }
+    // Numbers at eight significant digits: the lock is written at ten, so the
+    // identity survives writing it and reading it back.
+    fn canon(v: &Value) -> Value {
+        match v {
+            Value::Number(n) => json!(format!("{:e}", crate::jsfmt::to_precision(n.as_f64().unwrap_or(0.0), 8))),
+            Value::Array(a) => Value::Array(a.iter().map(canon).collect()),
+            Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), canon(x))).collect()),
+            x => x.clone(),
+        }
+    }
+    let mut h = Sha256::new();
+    h.update(serde_json::to_string(&canon(&json!({"manifestSha256": lock["manifestSha256"], "sources": sources}))).unwrap_or_default().as_bytes());
+    hex(&h.finalize())
 }
 
 fn unevaluated(reason: &str, code: &str) -> Value { json!({"status": "unevaluated", "code": code, "reason": reason}) }
@@ -499,9 +529,13 @@ fn calibrate(dir: &Path, s: &SourceSpec, subject: &Subject) -> Result<(Value, Ve
         return Ok((unevaluated(&why, "reference.incompatiblePose"), vec![finding("reference.incompatiblePose", "warning", why)]));
     }
     let img = load_reference(dir, s, image)?;
-    let anchors: Vec<(&String, [f64; 2], V3)> = s.landmarks.iter().filter(|(_, l)| l.anchor && l.visible)
+    // An anchor inside an ignore area or outside the crop is not evidence:
+    // the same rule the comparison applies to every other pixel.
+    let ignored_anchors: Vec<&String> = s.landmarks.iter().filter(|(_, l)| l.anchor && l.visible && l.at.is_some_and(|p| masked(s, p))).map(|(n, _)| n).collect();
+    let usable = |l: &Landmark| l.anchor && l.visible && !l.at.is_some_and(|p| masked(s, p));
+    let anchors: Vec<(&String, [f64; 2], V3)> = s.landmarks.iter().filter(|(_, l)| usable(l))
         .filter_map(|(n, l)| Some((n, l.at?, subject.model_point(l.model.as_ref()?)?))).collect();
-    let missing: Vec<&String> = s.landmarks.iter().filter(|(_, l)| l.anchor && l.visible).map(|(n, _)| n)
+    let missing: Vec<&String> = s.landmarks.iter().filter(|(_, l)| usable(l)).map(|(n, _)| n)
         .filter(|n| !anchors.iter().any(|a| a.0 == *n)).collect();
     let t0 = Transform::new(&s.camera.view, s.camera.flip_x, 1.0, [0.0; 2])?;
     let (t, fitted) = match &s.calibration {
@@ -542,8 +576,11 @@ fn calibrate(dir: &Path, s: &SourceSpec, subject: &Subject) -> Result<(Value, Ve
     let allowed = (0.02 * span).max(2.0);
     let mut row = json!({"status": "calibrated", "transform": t.json(), "calibration": if fitted { "anchors" } else { "explicit" },
         "anchors": residuals, "residualPx": r4(rms), "allowedPx": r4(allowed), "spanPx": r4(span), "size": [img.w, img.h],
-        "verified": anchors.len() >= 2 || (!fitted && !anchors.is_empty())});
+        "verified": anchors.len() >= 2 || (!fitted && !anchors.is_empty()), "ignoredAnchors": ignored_anchors});
     let mut f = vec![];
+    if !ignored_anchors.is_empty() {
+        f.push(finding("reference.anchorIgnored", "info", format!("anchors inside an ignore area or outside the crop are not used: {ignored_anchors:?}")));
+    }
     if !missing.is_empty() {
         f.push(finding("reference.anchorMissing", "warning", format!("anchors without a model point on {}: {missing:?}", subject.label)));
     }
@@ -614,6 +651,17 @@ fn boundary(w: usize, h: usize, m: &[bool]) -> Vec<bool> {
         if !m[i] { return false; }
         let (x, y) = (i % w, i / w);
         x == 0 || y == 0 || x + 1 == w || y + 1 == h || !m[i - 1] || !m[i + 1] || !m[i - w] || !m[i + w]
+    }).collect()
+}
+
+/// Outline pixels of `m` among the `valid` ones: a valid foreground pixel at
+/// the image edge or beside a valid background pixel.
+fn usable_boundary(w: usize, h: usize, m: &[bool], valid: &[bool]) -> Vec<bool> {
+    (0..w * h).map(|i| {
+        if !m[i] || !valid[i] { return false; }
+        let (x, y) = (i % w, i / w);
+        let open = |j: usize| valid[j] && !m[j];
+        x == 0 || y == 0 || x + 1 == w || y + 1 == h || open(i - 1) || open(i + 1) || open(i - w) || open(i + w)
     }).collect()
 }
 
@@ -712,6 +760,9 @@ pub struct CompareArgs<'a> {
     pub out: Option<&'a Path>,
     pub against: Option<&'a Value>,
     pub owners: Option<Owners<'a>>,
+    /// The recipe build the design proportions are measured on, when the
+    /// subject is its export (an exported GLB has no layout to measure).
+    pub measured: Option<&'a gb_rig::Asset>,
     pub reproduce: String,
 }
 
@@ -722,8 +773,12 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     let (m, dir, sha) = load_manifest(&manifest_path)?;
     ensure!(lock["manifestSha256"] == sha.as_str(),
         "the references changed since they were locked; keep the measurements fixed, or lock again and start a new run");
+    let id = lock_id(lock);
+    ensure!(lock.get("lockId").is_none_or(|x| x == id.as_str()), "the lock's calibration was edited after it was written; lock the references again");
     if let Some(prev) = a.against {
         ensure!(prev["manifestSha256"] == sha.as_str(), "the earlier comparison used other references; compare against the same lock");
+        ensure!(prev["lockId"] == id.as_str(), "the earlier comparison used another calibration of these references (lock {}, now {}); compare against the same lock",
+            prev["lockId"].as_str().map_or("none", |x| &x[..x.len().min(12)]), &id[..12]);
     }
     if let Some(o) = a.out { std::fs::create_dir_all(o)?; }
     let mut sources = vec![];
@@ -737,11 +792,11 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
         sources.push(v);
     }
     findings.extend(contradictions(&m, &sources));
-    let design = design_proportions(&m.design, a.owners.as_ref().and_then(|o| o.asset));
+    let design = design_proportions(&m.design, a.measured.or(a.owners.as_ref().and_then(|o| o.asset)));
     for r in design["proportions"].as_array().into_iter().flatten().filter(|r| r["status"] == "fail") {
         findings.push(json!({"code": "reference.proportion", "severity": if r["required"] == true { "error" } else { "warning" }, "source": "design", "detail": format!("{} is {} (target {} ± {})", r["name"], r["actual"], r["target"], r["tolerance"])}));
     }
-    let mut out = json!({"format": "globberator.referenceComparison", "version": 1, "manifest": manifest_path, "manifestSha256": sha,
+    let mut out = json!({"format": "globberator.referenceComparison", "version": 1, "manifest": manifest_path, "manifestSha256": sha, "lockId": id,
         "subject": subject.label, "lod": subject.lod, "frame": "rest", "brief": m.brief, "design": design,
         "assumptions": m.design.assumptions, "sources": sources});
     if let Some(prev) = a.against {
@@ -770,6 +825,14 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     Ok(out)
 }
 
+/// A declared check as reported, scored or not: only an approved design
+/// source can require one.
+fn check_row(s: &SourceSpec, c: &DesignCheck) -> Value {
+    let mut row = json!({"name": c.name, "metric": c.metric, "required": c.required && s.role == "design" && s.approved, "min": c.min, "max": c.max});
+    if c.required && !(s.role == "design" && s.approved) { row["note"] = json!("advisory: only an approved design source can require a check"); }
+    row
+}
+
 fn severity(s: &SourceSpec, hard: bool) -> &'static str {
     match (s.role.as_str(), s.approved, hard) { ("design", true, true) => "error", ("design", _, _) => "warning", _ => "advisory" }
 }
@@ -778,7 +841,8 @@ fn severity(s: &SourceSpec, hard: bool) -> &'static str {
 fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a: &CompareArgs) -> Result<(Value, Vec<Value>, Option<(String, Image)>)> {
     let mut base = json!({"id": s.id, "role": s.role, "approved": s.approved, "confidence": s.confidence, "provenance": s.provenance,
         "view": s.camera.view, "holdout": s.holdout, "pose": s.pose, "note": s.note});
-    let checks_unevaluated = |why: &str| -> Value { json!(s.checks.iter().map(|c| json!({"name": c.name, "metric": c.metric, "required": c.required, "status": "unevaluated", "reason": why})).collect::<Vec<_>>()) };
+    let checks_unevaluated = |why: &str| -> Value { json!(s.checks.iter().map(|c| check_row(s, c).as_object().cloned().map(|mut r| {
+        r.insert("status".into(), json!("unevaluated")); r.insert("reason".into(), json!(why)); Value::Object(r) }).unwrap_or_default()).collect::<Vec<_>>()) };
     if row["status"] != "calibrated" {
         let why = row["reason"].as_str().unwrap_or("not in the lock").to_string();
         base["status"] = json!("unevaluated");
@@ -808,15 +872,20 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
     }
     let iou = if union > 0 { inter as f64 / union as f64 } else { f64::NAN };
     // Symmetric contour distance between the two outlines, skipping ignored pixels.
-    let (br, bm) = (boundary(w, h, &img.fg), boundary(w, h, &model));
-    let (dr, dm) = (edt(w, h, &br), edt(w, h, &bm));
-    let mut d: Vec<f64> = (0..w * h).filter(|&i| valid[i] && br[i]).map(|i| dm[i].sqrt())
-        .chain((0..w * h).filter(|&i| valid[i] && bm[i]).map(|i| dr[i].sqrt())).collect();
-    d.sort_by(f64::total_cmp);
-    let pct = |p: f64| d.get(((d.len() as f64 - 1.0) * p).round() as usize).copied();
-    let contour = match (pct(0.5), pct(0.95), br.iter().any(|x| *x), bm.iter().any(|x| *x)) {
-        (Some(md), Some(p95), true, true) => json!({"medianPx": r4(md), "p95Px": r4(p95), "spanPx": r4(span), "median": r6(md / span), "p95": r6(p95 / span)}),
-        _ => json!({"status": "unavailable", "reason": "an outline is empty"}),
+    // Outlines from usable pixels only: an ignored pixel is neither a query
+    // nor a nearest target, and an ignored neighbour never makes an outline,
+    // so the edge of an ignore area or the crop is not one and nothing drawn
+    // inside them can change the result.
+    let (br, bm) = (usable_boundary(w, h, &img.fg, &valid), usable_boundary(w, h, &model, &valid));
+    let contour = if !br.iter().any(|x| *x) || !bm.iter().any(|x| *x) {
+        json!({"status": "unavailable", "reason": "an outline is empty outside the ignored areas"})
+    } else {
+        let (dr, dm) = (edt(w, h, &br), edt(w, h, &bm));
+        let mut d: Vec<f64> = (0..w * h).filter(|&i| br[i]).map(|i| dm[i].sqrt()).chain((0..w * h).filter(|&i| bm[i]).map(|i| dr[i].sqrt())).collect();
+        d.sort_by(f64::total_cmp);
+        let pct = |p: f64| d[((d.len() as f64 - 1.0) * p).round() as usize];
+        let (md, p95) = (pct(0.5), pct(0.95));
+        json!({"medianPx": r4(md), "p95Px": r4(p95), "spanPx": r4(span), "median": r6(md / span), "p95": r6(p95 / span)})
     };
     // Landmarks.
     let mut lms = vec![];
@@ -953,8 +1022,7 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
             "landmark" => lms.iter().find(|r| r["name"] == c.landmark.as_deref().unwrap_or("")).and_then(|r| r["error"].as_f64()),
             _ => regions.iter().find(|r| r["label"] == c.region.as_deref().unwrap_or("")).and_then(|r| r["iou"].as_f64()),
         };
-        let mut row = json!({"name": c.name, "metric": c.metric, "required": c.required && s.role == "design" && s.approved, "min": c.min, "max": c.max});
-        if c.required && !(s.role == "design" && s.approved) { row["note"] = json!("advisory: only an approved design source can require a check"); }
+        let mut row = check_row(s, c);
         match value {
             None => { row["status"] = json!("unevaluated"); row["reason"] = json!("the measure is unavailable"); }
             Some(v) => {
@@ -1138,7 +1206,7 @@ fn design_proportions(d: &Design, asset: Option<&gb_rig::Asset>) -> Value {
                 "status": if (a - t.target).abs() <= t.tolerance { "pass" } else { "fail" }}),
         }
     }).collect();
-    json!({"proportions": rows, "assumptions": d.assumptions})
+    json!({"proportions": rows, "assumptions": d.assumptions, "measuredOn": if asset.is_some() { "the recipe build" } else { "nothing: no recipe build" }})
 }
 
 /// Every declared check by status, and whether the required ones pass. An
@@ -1358,18 +1426,39 @@ pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     let base_args = |dir: PathBuf, prev: Option<&Value>, r: &gb_core::Recipe, a: &gb_rig::Asset| -> Result<Value> {
         compare(lock, &Subject::from_asset(a, &dir.display().to_string()), &CompareArgs { out: Some(&dir), against: prev,
-            owners: Some(Owners { recipe: r, asset: Some(a), limits: m.design.limits.clone() }), reproduce: format!("globberator reference propose RECIPE --lock {}", lock_path.display()) })
+            owners: Some(Owners { recipe: r, asset: Some(a), limits: m.design.limits.clone() }), measured: None, reproduce: format!("globberator reference propose RECIPE --lock {}", lock_path.display()) })
     };
     let _ = subject;
     let before = base_args(out.join("before"), None, recipe, &asset)?;
     let fitted: Vec<&SourceSpec> = m.sources.iter().filter(|s| !s.holdout && lock["sources"][&s.id]["status"] == "calibrated").collect();
     ensure!(!fitted.is_empty(), "no calibrated view that is not held out: nothing to fit");
     std::fs::write(out.join("lock.json"), crate::jsfmt::pretty(lock) + "\n")?;
+    let fitted_ids: Vec<&str> = fitted.iter().map(|s| s.id.as_str()).collect();
+    let objectives = || -> Vec<Value> { fitted.iter().map(|s| json!({"metric": "reference", "name": format!("lock.json#{}", s.id)})).collect() };
     let spec = match spec {
-        Some(s) => s,
+        Some(mut s) => {
+            // Reference objectives score this lock's fitted views only; a spec
+            // without one gets them all.
+            let mut any = false;
+            for o in s["objectives"].as_array().into_iter().flatten().filter(|o| o["metric"] == "reference") {
+                let name = o["name"].as_str().unwrap_or("");
+                let (file, source) = name.split_once('#').unwrap_or((name, ""));
+                ensure!(file == "lock.json", "reference objective {name}: name the run's lock as lock.json#SOURCE (propose copies the current lock there)");
+                ensure!(fitted_ids.contains(&source), "reference objective {name}: {source} is not a calibrated view that is not held out; fit one of {fitted_ids:?}");
+                any = true;
+            }
+            if !any {
+                let mut o = s["objectives"].as_array().cloned().unwrap_or_default();
+                o.extend(objectives());
+                s["objectives"] = json!(o);
+            }
+            s
+        }
         None => {
+            // Suggestions from the fitted views only: a held-out view is
+            // never the source of a change.
             let mut vars: Vec<Value> = vec![];
-            for f in before["findings"].as_array().into_iter().flatten() {
+            for f in before["findings"].as_array().into_iter().flatten().filter(|f| f["source"].as_str().is_some_and(|x| fitted_ids.contains(&x))) {
                 for sg in f["suggest"].as_array().into_iter().flatten() {
                     if vars.len() < 6 && !vars.iter().any(|v| v["path"] == sg["path"]) {
                         vars.push(json!({"path": sg["path"], "min": sg["min"], "max": sg["max"]}));
@@ -1377,8 +1466,7 @@ pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject
                 }
             }
             ensure!(!vars.is_empty(), "the comparison suggests no controls; pass --spec with variables");
-            json!({"variables": vars, "rounds": rounds.unwrap_or(2),
-                "objectives": fitted.iter().map(|s| json!({"metric": "reference", "name": format!("lock.json#{}", s.id)})).collect::<Vec<_>>()})
+            json!({"variables": vars, "rounds": rounds.unwrap_or(2), "objectives": objectives()})
         }
     };
     for v in spec["variables"].as_array().into_iter().flatten() {
@@ -1393,6 +1481,7 @@ pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject
     let best_asset = gb_rig::assemble(&best, &Default::default())?;
     let after = base_args(out.join("after"), Some(&before), &best, &best_asset)?;
     Ok(json!({"proposal": out.join("proposal.json"), "changes": search["changes"], "evaluations": search["evaluations"], "fittedViews": fitted.iter().map(|s| &s.id).collect::<Vec<_>>(),
+        "objectiveViews": spec["objectives"].as_array().into_iter().flatten().filter(|o| o["metric"] == "reference").filter_map(|o| o["name"].as_str()?.split_once('#').map(|x| x.1.to_string())).collect::<Vec<_>>(),
         "heldOut": m.sources.iter().filter(|s| s.holdout).map(|s| &s.id).collect::<Vec<_>>(),
         "against": after["against"], "findings": after["findings"].as_array().into_iter().flatten().filter(|f| f["code"].as_str().is_some_and(|c| c.contains("egression"))).collect::<Vec<_>>(),
         "before": before["report"], "after": after["report"], "search": out.join("search.json")}))

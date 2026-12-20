@@ -1,5 +1,5 @@
 //! Features laid out after every bone and joint: membranes spanned between
-//! anchor rails. They resolve their anchors against the finished skeleton,
+//! anchor rails, and volumes swept along an anchor path. They resolve their anchors against the finished skeleton,
 //! in dependency order: a feature anchored on another's surface comes after
 //! it, and a loop is refused.
 use crate::anchor::{self, Anchor, Ctx};
@@ -12,7 +12,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 /// Part ids laid out in this late pass.
-pub const LATE: [&str; 1] = ["membrane"];
+pub const LATE: [&str; 2] = ["membrane", "volume"];
+
+/// Params a volume takes.
+pub const VOLUME_KEYS: [&str; 13] = ["anchors", "shape", "width", "depth", "taper", "bulge", "blend", "order",
+    "region", "tone", "subtract", "samples", "caps"];
+const BULGE_KEYS: [&str; 4] = ["at", "spread", "amount", "toward"];
 
 /// Params a membrane takes.
 pub const MEMBRANE_KEYS: [&str; 8] = ["rails", "thickness", "edge", "columns", "rows", "billow", "tone", "support"];
@@ -56,11 +61,9 @@ pub fn order(parts: &[Value]) -> Result<Vec<usize>> {
     // Dependencies: surfaces named by any anchor that are themselves late.
     let deps: Vec<Vec<(usize, String)>> = late.iter().map(|&i| {
         let mut d = vec![];
-        for (r, rail) in parts[i]["params"]["rails"].as_array().into_iter().flatten().enumerate() {
-            for (k, a) in rail.as_array().into_iter().flatten().enumerate() {
-                for s in anchor::surfaces(a) {
-                    if let Some(&j) = late.iter().find(|&&j| uid(j) == s) { d.push((j, format!("/parts/{i}/params/rails/{r}/{k}"))); }
-                }
+        for (path, a) in anchors_of(&parts[i], i) {
+            for s in anchor::surfaces(a) {
+                if let Some(&j) = late.iter().find(|&&j| uid(j) == s) { d.push((j, path.clone())); }
             }
         }
         d
@@ -81,8 +84,21 @@ pub fn order(parts: &[Value]) -> Result<Vec<usize>> {
         out.push(i);
         Ok(())
     }
-    for &i in &late { visit(i, &late, &deps, &mut state, &mut out, parts)?; }
+    // Operation order: lower `order` first where dependencies allow.
+    let mut visiting = late.clone();
+    visiting.sort_by(|&a, &b| json::f(&parts[a]["params"], "order", 0.0).total_cmp(&json::f(&parts[b]["params"], "order", 0.0)).then(a.cmp(&b)));
+    for &i in &visiting { visit(i, &late, &deps, &mut state, &mut out, parts)?; }
     Ok(out)
+}
+
+/// Every anchor a late part names, with its pointer.
+pub fn anchors_of(part: &Value, i: usize) -> Vec<(String, &Value)> {
+    let mut out = vec![];
+    for (r, rail) in part["params"]["rails"].as_array().into_iter().flatten().enumerate() {
+        for (k, a) in rail.as_array().into_iter().flatten().enumerate() { out.push((format!("/parts/{i}/params/rails/{r}/{k}"), a)); }
+    }
+    for (k, a) in part["params"]["anchors"].as_array().into_iter().flatten().enumerate() { out.push((format!("/parts/{i}/params/anchors/{k}"), a)); }
+    out
 }
 
 /// The nearest bone every named bone descends from (or is).
@@ -173,4 +189,227 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
         }
     }
     Ok((m, MembraneEntry { name: format!("{uid}{suffix}"), uid: uid.into(), source: index, mesh: mesh_index, columns, rows, thickness, rails, roots }))
+}
+
+/// A volume as built: its anchors, the prim index and its sampled radii.
+#[derive(Clone, Debug, Serialize)]
+pub struct VolumeEntry {
+    /// Uid with side suffix.
+    pub name: String,
+    pub uid: String,
+    pub source: usize,
+    pub shape: String,
+    pub anchors: Vec<Anchor>,
+    /// Export region (default: the name).
+    pub region: String,
+    /// Smallest and largest section radius along the path.
+    pub min_radius: f64,
+    pub max_radius: f64,
+    pub subtract: bool,
+}
+
+/// A profile along the path: a number, or `[[t, value], ...]` with t from 0
+/// to 1 ascending; linear between samples, held beyond them.
+fn profile(params: &Value, key: &str, default: f64, path: &str, id: &str) -> Result<Vec<(f64, f64)>> {
+    let bad = |at: String, what: &str| err("recipe.invalidField", id, at, format!("{key} {what}"),
+        &format!("Write {key} as a radius, or [[t, radius], ...] with t from 0 to 1 ascending and radii above 0"));
+    match params.get(key) {
+        None => Ok(vec![(0.0, default)]),
+        Some(Value::Number(n)) => n.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(|x| vec![(0.0, x)]).ok_or_else(|| bad(format!("{path}/{key}"), "must be above 0")),
+        Some(Value::Array(rows)) if !rows.is_empty() => {
+            let mut out: Vec<(f64, f64)> = vec![];
+            for (k, row) in rows.iter().enumerate() {
+                let tv = row.as_array().filter(|r| r.len() == 2).and_then(|r| Some((r[0].as_f64()?, r[1].as_f64()?)))
+                    .filter(|(t, v)| t.is_finite() && v.is_finite() && (0.0..=1.0).contains(t) && *v > 0.0)
+                    .ok_or_else(|| bad(format!("{path}/{key}/{k}"), "sample must be [t, radius] with t in 0..1 and radius above 0"))?;
+                if out.last().is_some_and(|l| tv.0 <= l.0) { return Err(bad(format!("{path}/{key}/{k}"), "samples must have ascending t")); }
+                out.push(tv);
+            }
+            Ok(out)
+        }
+        Some(_) => Err(bad(format!("{path}/{key}"), "must be a number or an array of [t, radius]")),
+    }
+}
+
+fn sample(p: &[(f64, f64)], t: f64) -> f64 {
+    if t <= p[0].0 { return p[0].1; }
+    for w in p.windows(2) {
+        if t <= w[1].0 { return w[0].1 + (w[1].1 - w[0].1) * (t - w[0].0) / (w[1].0 - w[0].0); }
+    }
+    p[p.len() - 1].1
+}
+
+/// Build one side of a volume: a section loft along a smooth path through
+/// its anchors, skinned by the anchors' weights blended along the path.
+pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb_clay::Prim, VolumeEntry)> {
+    use gb_clay::{Prim, Ring, SectionRing};
+    let uid = json::s(part, "uid").unwrap_or("");
+    let path = format!("/parts/{index}/params");
+    let params = &part["params"];
+    for k in params.as_object().into_iter().flat_map(|o| o.keys()) {
+        if !VOLUME_KEYS.contains(&k.as_str()) {
+            return Err(err("recipe.unknownField", uid, format!("{path}/{}", pointer(k)), format!("volume has no parameter {k:?}"),
+                &format!("Remove it, or check the spelling against: {}", VOLUME_KEYS.join(", "))));
+        }
+    }
+    let raw = params["anchors"].as_array().filter(|a| a.len() >= 2)
+        .ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/anchors"), "anchors is an array of two or more anchors".into(),
+            "Write anchors: [ANCHOR, ANCHOR, ...] from one end of the volume to the other"))?;
+    let shape = match params.get("shape").map(|v| v.as_str()) {
+        None => "swept", Some(Some(s @ ("swept" | "fusiform"))) => s,
+        _ => return Err(err("recipe.invalidField", uid, format!("{path}/shape"), "shape is swept or fusiform".into(), "Set shape to swept (constant ends) or fusiform (spindle)")),
+    };
+    let width = profile(params, "width", 0.03, &path, uid)?;
+    let depth = match params.get("depth") { None => width.clone(), Some(_) => profile(params, "depth", 0.03, &path, uid)? };
+    let taper = number(params, "taper", 1.0, 0.0, 4.0, &path, uid)?;
+    let blend = number(params, "blend", 0.0, 0.0, 1.0, &path, uid)?;
+    let samples = number(params, "samples", 24.0, 4.0, 256.0, &path, uid)?.round() as usize;
+    let tone = match params.get("tone") { None => None, Some(_) => Some(number(params, "tone", 0.55, 0.0, 1.0, &path, uid)?) };
+    let subtract = match params.get("subtract") { None => false, Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/subtract"), "subtract is true or false".into(), "Set subtract: true to carve")) };
+    let caps = match params.get("caps") { None => true, Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/caps"), "caps is true or false".into(), "Set caps: false for flat ends")) };
+    let region = match params.get("region") { None => format!("{uid}{suffix}"), Some(Value::String(r)) if !r.is_empty() => format!("{r}{suffix}"),
+        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/region"), "region is a name".into(), "Name the export region, e.g. \"belly\"")) };
+    // Bulges: a smooth bump on one quadrant of the section.
+    let mut bulges = vec![];
+    for (k, b) in params["bulge"].as_array().into_iter().flatten().enumerate() {
+        let at = format!("{path}/bulge/{k}");
+        for key in b.as_object().into_iter().flat_map(|o| o.keys()) {
+            if !BULGE_KEYS.contains(&key.as_str()) {
+                return Err(err("recipe.unknownField", uid, format!("{at}/{}", pointer(key)), format!("a bulge has no field {key:?}"), &format!("Use {}", BULGE_KEYS.join(", "))));
+            }
+        }
+        let t = number(b, "at", 0.5, 0.0, 1.0, &at, uid)?;
+        let spread = number(b, "spread", 0.25, 0.01, 1.0, &at, uid)?;
+        let amount = number(b, "amount", 0.0, -1.0, 1.0, &at, uid)?;
+        let toward = match b.get("toward").and_then(Value::as_str) { Some(d @ ("up" | "down" | "out" | "in")) => d, None => "up",
+            _ => return Err(err("recipe.invalidField", uid, format!("{at}/toward"), "toward is up, down, out or in".into(), "Choose the side of the section to swell")) };
+        bulges.push((t, spread, amount, toward));
+    }
+    if params.get("bulge").is_some_and(|b| !b.is_array()) {
+        return Err(err("recipe.invalidField", uid, format!("{path}/bulge"), "bulge is an array of {at, spread, amount, toward}".into(), "Write bulge: [{\"at\": 0.5, \"amount\": 0.02, \"toward\": \"down\"}]"));
+    }
+    let mut anchors = vec![];
+    for (k, a) in raw.iter().enumerate() { anchors.push(anchor::resolve(ctx, a, &format!("{path}/anchors/{k}"), uid, suffix)?); }
+    for w in anchors.windows(2) {
+        if len(sub(w[1].point, w[0].point)) < 1e-6 {
+            return Err(err("volume.collapsedPath", uid, w[1].path.clone(), "two consecutive anchors coincide".into(), "Move one anchor or remove it"));
+        }
+    }
+    // Smooth path through the anchors: a cubic Hermite on chord length with
+    // finite-difference tangents (Catmull-Rom). It is linear in the anchor
+    // points, so the path moves rigidly with them (a per-axis limiter like
+    // PCHIP would not).
+    let mut chord = vec![0.0];
+    for w in anchors.windows(2) { chord.push(chord.last().unwrap() + len(sub(w[1].point, w[0].point))); }
+    let total = *chord.last().unwrap();
+    let knots: Vec<f64> = chord.iter().map(|c| c / total).collect();
+    let pts: Vec<V3> = anchors.iter().map(|a| a.point).collect();
+    let m = pts.len();
+    let slopes: Vec<V3> = (0..m).map(|k| {
+        let (a, b) = (k.saturating_sub(1), (k + 1).min(m - 1));
+        scale(sub(pts[b], pts[a]), 1.0 / (knots[b] - knots[a]))
+    }).collect();
+    let at = |t: f64| -> V3 {
+        let t = t.clamp(0.0, 1.0);
+        let k = knots.windows(2).position(|w| t <= w[1]).unwrap_or(m - 2);
+        let h = knots[k + 1] - knots[k];
+        let u = (t - knots[k]) / h;
+        let (h00, h10, h01, h11) = (2.0 * u * u * u - 3.0 * u * u + 1.0, u * u * u - 2.0 * u * u + u, -2.0 * u * u * u + 3.0 * u * u, u * u * u - u * u);
+        add(add(scale(pts[k], h00), scale(slopes[k], h10 * h)), add(scale(pts[k + 1], h01), scale(slopes[k + 1], h11 * h)))
+    };
+    let tangent = |t: f64| { let (a, b) = (at((t - 1e-4).max(0.0)), at((t + 1e-4).min(1.0))); norm(sub(b, a)) };
+    // The first anchor's frame, transported along the path: x is "out", y "up".
+    let mut lateral = anchors[0].axes[0];
+    let n = samples.max(2 * anchors.len());
+    let mut rings = vec![];
+    let (mut rmin, mut rmax) = (f64::INFINITY, 0.0f64);
+    for i in 0..=n {
+        let t = i as f64 / n as f64;
+        let tn = tangent(t);
+        lateral = norm(sub(lateral, scale(tn, dot(lateral, tn))));
+        if !lateral.iter().all(|x| x.is_finite()) || len(lateral) < 0.5 { lateral = norm(cross(anchors[0].axes[1], tn)); }
+        let up = cross(tn, lateral);
+        let spindle = if shape == "fusiform" { (std::f64::consts::PI * t).sin().max(0.0).powf(0.6).max(0.08) } else { 1.0 };
+        let k = spindle * (1.0 + (taper - 1.0) * t);
+        let (w, d) = (sample(&width, t) * k, sample(&depth, t) * k);
+        let mut r = [w, w, d, d]; // out, in, up, down
+        for &(bt, spread, amount, toward) in &bulges {
+            let x = ((t - bt) / spread).abs();
+            if x < 1.0 {
+                let bump = amount * 0.5 * (1.0 + (std::f64::consts::PI * x).cos());
+                let q = match toward { "out" => 0, "in" => 1, "up" => 2, _ => 3 };
+                r[q] = (r[q] + bump).max(1e-4);
+            }
+        }
+        rmin = rmin.min(r.iter().copied().fold(f64::INFINITY, f64::min));
+        rmax = rmax.max(r.iter().copied().fold(0.0, f64::max));
+        rings.push(SectionRing { ring: Ring { c: at(t), n: tn, a: lateral, ra: r[0], b: up, rb: r[2] }, ra_neg: r[1], rb_neg: r[3], exponent: 2.0 });
+    }
+    if caps {
+        let cap = |q: &SectionRing, dir: f64| -> Vec<SectionRing> {
+            let r = &q.ring;
+            let l = r.ra.min(r.rb).min(q.ra_neg).min(q.rb_neg);
+            (1..=6).map(|i| {
+                let s = 0.97 * i as f64 / 6.0;
+                let f = (1.0 - s * s).sqrt();
+                SectionRing { ring: Ring { c: add(r.c, scale(r.n, dir * l * s)), n: r.n, a: r.a, ra: (r.ra * f).max(1e-4), b: r.b, rb: (r.rb * f).max(1e-4) },
+                    ra_neg: (q.ra_neg * f).max(1e-4), rb_neg: (q.rb_neg * f).max(1e-4), exponent: 2.0 }
+            }).collect()
+        };
+        let (first, last) = (rings[0].clone(), rings[rings.len() - 1].clone());
+        let mut out: Vec<SectionRing> = cap(&first, -1.0).into_iter().rev().collect();
+        out.append(&mut rings);
+        out.extend(cap(&last, 1.0));
+        rings = out;
+    }
+    // Skin: the anchors' weights blended by path position.
+    let path_pts: Vec<(f64, V3)> = (0..=n).map(|i| { let t = i as f64 / n as f64; (t, at(t)) }).collect();
+    let anchor_w: Vec<Vec<(String, f64)>> = anchors.iter().map(|a| a.weights.clone()).collect();
+    let knots_w = knots.clone();
+    let weights = std::sync::Arc::new(move |p: V3| -> Vec<(String, f64)> {
+        let t = path_pts.iter().min_by(|a, b| len(sub(a.1, p)).total_cmp(&len(sub(b.1, p)))).map(|x| x.0).unwrap_or(0.0);
+        let k = knots_w.windows(2).position(|w| t <= w[1]).unwrap_or(knots_w.len() - 2);
+        let f = ((t - knots_w[k]) / (knots_w[k + 1] - knots_w[k]).max(1e-12)).clamp(0.0, 1.0);
+        let mut out: Vec<(String, f64)> = vec![];
+        for (w, s) in [(&anchor_w[k], 1.0 - f), (&anchor_w[k + 1], f)] {
+            for (b, x) in w { match out.iter_mut().find(|(n, _)| n == b) { Some(e) => e.1 += s * x, None => out.push((b.clone(), s * x)) } }
+        }
+        out.retain(|(_, x)| *x > 1e-9);
+        out
+    });
+    let mut prim = Prim::section_loft(rings).tag(&format!("{uid}{suffix}")).blend(blend).tone(tone).weights(weights);
+    prim.subtract = subtract;
+    Ok((prim, VolumeEntry { name: format!("{uid}{suffix}"), uid: uid.into(), source: index, shape: shape.into(), anchors, region,
+        min_radius: rmin, max_radius: rmax, subtract }))
+}
+
+/// Volumes thinner than the clay resolution: a section radius under one
+/// voxel does not survive meshing (it breaks up or vanishes). One warning
+/// per profile, at the profile's pointer, from the authored radii times the
+/// taper (fusiform ends always thin and are not counted).
+pub fn resolution_warnings(recipe: &Value) -> Vec<Diagnostic> {
+    let voxel = json::f(recipe.get("clay").unwrap_or(&Value::Null), "voxel", 0.008);
+    let mut out = vec![];
+    for (i, part) in json::arr(recipe, "parts").iter().enumerate() {
+        if json::s(part, "part") != Some("volume") { continue; }
+        let params = &part["params"];
+        let uid = json::s(part, "uid").unwrap_or("");
+        let taper = json::f(params, "taper", 1.0).min(1.0);
+        for key in ["width", "depth"] {
+            let radii: Vec<f64> = match params.get(key) {
+                Some(Value::Number(n)) => n.as_f64().into_iter().collect(),
+                Some(Value::Array(rows)) => rows.iter().filter_map(|r| r.get(1).and_then(Value::as_f64)).collect(),
+                _ => continue,
+            };
+            let least = radii.iter().copied().fold(f64::INFINITY, f64::min) * taper;
+            if least.is_finite() && least < voxel {
+                out.push(Diagnostic::warning("volume.belowResolution", uid, format!("/parts/{i}/params/{key}"),
+                    format!("volume {uid} {key} falls to {least:.4}, under the clay voxel {voxel}: that part of it will break up or vanish"),
+                    format!("Keep {key} at or above {voxel}, or set clay.voxel finer")));
+            }
+        }
+    }
+    out
 }

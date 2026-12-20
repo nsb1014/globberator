@@ -7,6 +7,7 @@ pub mod math;
 pub mod pchip;
 pub mod recipe;
 pub mod curve;
+pub mod contour;
 pub mod json;
 pub mod diagnostic;
 pub mod identity;

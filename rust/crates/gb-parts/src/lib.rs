@@ -53,7 +53,7 @@ pub const LIMB_IDS: &[&str] = &[
     "seahorse_grasping_tail", "tail_segmented", "wing_feathered", "bat_flight_wing", "avian_swim_flipper",
 ];
 pub const TIP_IDS: &[&str] = &["paw_digitigrade"];
-pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims", "membrane"];
+pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims", "membrane", "volume"];
 
 pub fn implemented() -> Vec<&'static str> {
     let mut v: Vec<&str> = BODY_IDS.iter().chain(TIP_IDS).chain(PART_IDS).copied().collect();

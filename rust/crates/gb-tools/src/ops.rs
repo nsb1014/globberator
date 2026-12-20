@@ -154,6 +154,26 @@ fn generator_card(id: &str) -> Option<Value> {
             "check": "render RECIPE --views part:UID frames the part; diagnostics.partFits reports its size and seat; restFusion flags it if it lies on its host beyond its root.",
             "source": "crates/gb-parts/src/prims.rs",
         }),
+        "volume" => json!({"id": "volume", "generator": "built-in",
+            "summary": "A broad mass swept along a smooth path through two or more anchors: a belly, a muscle belly, a girdle, a swept profile along an authored branch, a ridge, or (subtract) a groove. It adds clay only, never bones.",
+            "placement": {"mirror": "true builds a pair; anchors then take each side's suffix and mirror locally", "anchors": "laid out after every joint: joints, stations, sockets or earlier surfaces"},
+            "params": {
+                "anchors": "[ANCHOR, ANCHOR, ...]: the path, end to end; the first anchor's frame sets out (x) and up (y)",
+                "shape": "swept (ends as profiled) or fusiform (a spindle: thin at both ends)",
+                "width, depth": "half-width (out/in) and half-depth (up/down) in recipe units: a number or [[t, radius], ...] sampled along the path (t from 0 to 1), linear between samples",
+                "taper": "radius scale at the far end, from 1 at the start (default 1)",
+                "bulge": "[{at, spread, amount, toward: up | down | out | in}]: a smooth swelling of one side of the section",
+                "blend": "fillet radius into the clay before it (default 0)",
+                "order": "operation order among late features (lower first, where dependencies allow)",
+                "region": "export region name (default the uid with its side); vertices carry it in _REGION",
+                "tone": "albedo 0..1", "subtract": "true carves the volume out (a groove)",
+                "samples": "rings along the path (default 24)", "caps": "round the ends (default true)",
+            },
+            "skin": "each point takes the weights of its two nearest anchors along the path, blended by position",
+            "errors": "Fewer than two anchors, an unknown key, a bad shape, profile or bulge fails at its pointer (recipe.invalidField, recipe.unknownField); two coincident consecutive anchors fail at the second (volume.collapsedPath); anchors fail like a membrane's.",
+            "check": "a width or depth under the clay voxel warns at its pointer (volume.belowResolution)",
+            "source": "crates/gb-rig/src/features.rs, crates/gb-rig/src/anchor.rs",
+        }),
         "membrane" => json!({"id": "membrane", "generator": "built-in",
             "summary": "A thin skin spanned between two ordered rails of anchors (webbing between digits, a wing or fin membrane, a frill), kept as its own mesh so voxel fusion cannot erase it.",
             "placement": {"mirror": "true builds a pair; anchors then take each side's suffix", "anchors": "laid out after every joint, so they can name authored joints, sockets, stations or earlier surfaces"},
@@ -523,8 +543,37 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
     Ok((next, changes))
 }
 
+/// Socket classes a library tip declares (hand, foot, ...).
+fn tip_classes() -> std::collections::BTreeSet<String> {
+    gb_parts::library::ids().into_iter().map(|id| gb_parts::library::spec(&id))
+        .filter(|c| c["attach"]["kind"] == "tip")
+        .flat_map(|c| crate::evidence::sockets(&c).into_iter().map(String::from).collect::<Vec<_>>()).collect()
+}
+
+/// Swap the part seated on an authored joint's socket. The socket's label is
+/// its class when it names a tip class; any other label takes any tip.
+fn swap_seated(recipe: &mut Value, uid: &str, tip: &str) -> Option<Result<Value>> {
+    let (index, part) = recipe["parts"].as_array_mut()?.iter_mut().enumerate()
+        .find(|(_, p)| p["uid"] == uid && p["mount"]["socket"].is_string())?;
+    let label = part["mount"]["socket"].as_str().unwrap().to_string();
+    let card = gb_parts::library::spec(tip);
+    let ok = if tip_classes().contains(&label) { crate::evidence::require_tip(&card, &label).is_ok() } else { card["attach"]["kind"] == "tip" };
+    if !ok {
+        let class = if tip_classes().contains(&label) { format!("a {label} tip") } else { "a library tip".into() };
+        return Some(Err(Diagnostic::error("socket.incompatible", uid, format!("/parts/{index}/part"),
+            format!("{uid} sits on socket {label} and needs {class}, not {tip}"), "Search by socket class for a compatible tip").into()));
+    }
+    let before = part["part"].clone();
+    part["part"] = json!(tip);
+    if let Some(o) = part.as_object_mut() { o.remove("params"); }
+    Some(Ok(before))
+}
+
 fn swap_tip(recipe: &mut Value, uid: &str, tip: &str) -> Result<Value> {
     ensure!(!tip.is_empty() && tip.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'), "rig.invalidTip");
+    if !recipe["limbs"].as_array().is_some_and(|l| l.iter().any(|x| x["uid"] == uid)) {
+        if let Some(r) = swap_seated(recipe, uid, tip) { return r; }
+    }
     let (index, limb) = recipe["limbs"].as_array_mut().context("rig.noLimbs")?
         .iter_mut().enumerate().find(|(_, l)| l["uid"] == uid)
         .ok_or_else(|| Diagnostic::error("rig.unknownLimb", uid, "/limbs",
@@ -549,7 +598,9 @@ pub fn bind_for_u(recipe: &Recipe, u: f64) -> Result<Value> {
 }
 
 #[derive(Default, Clone, Debug)]
-pub struct Where { pub uid: Option<String>, pub u: Option<f64>, pub theta: Option<f64>, pub depth: Option<f64>, pub bind: Option<Value>, pub on: Option<String>, pub on_limb: Option<String> }
+pub struct Where { pub uid: Option<String>, pub u: Option<f64>, pub theta: Option<f64>, pub depth: Option<f64>, pub bind: Option<Value>, pub on: Option<String>, pub on_limb: Option<String>,
+    /// A socket label on an authored joint (version 2): the part is seated there.
+    pub socket: Option<String> }
 
 pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, Value)> {
     let mut item = shape.clone();
@@ -581,7 +632,12 @@ pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, V
     let is_limb = item.get("segments").is_some_and(Value::is_array)
         || j::s(&item, "generator").is_some_and(|g| LIMB_IDS.contains(&g));
     let obj = item.as_object_mut().ok_or_else(|| anyhow!("shape must be an object"))?;
-    if let Some(on) = &w.on {
+    if let Some(socket) = &w.socket {
+        if is_limb { bail!("limbs mount on the spine; seat a part on a socket"); }
+        obj.insert("mount".into(), json!({"socket": socket}));
+        obj.remove("on");
+        obj.remove("onLimb");
+    } else if let Some(on) = &w.on {
         if is_limb { bail!("limbs mount on the spine, not on parts"); }
         obj.insert("on".into(), json!(on));
         obj.remove("onLimb");

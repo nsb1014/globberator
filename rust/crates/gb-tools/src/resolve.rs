@@ -366,8 +366,21 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
                 .then_some(&new.id)
         })
         .collect();
+    // Anchors of late features (membranes) that the edit moves, by side.
+    let mut displaced_anchors = vec![];
+    for m in &layout.membranes {
+        let Some(old) = original.layout.membranes.iter().find(|o| o.name == m.name) else { continue };
+        for (a, b) in old.rails.iter().flatten().zip(m.rails.iter().flatten()) {
+            let d = gb_core::math::len(gb_core::math::sub(b.point, a.point));
+            if a.path == b.path && (d > 1e-6 || a.bone != b.bone) {
+                displaced_anchors.push(json!({"membrane": m.name, "anchor": b.path, "target": b.target,
+                    "distance": gb_core::math::round_dp(d, 6), "bone": [a.bone, b.bone]}));
+            }
+        }
+    }
     let mut diagnostics = orphaned_bindings(&candidate, &layout);
     let mut edit = json!({
+        "displacedAnchors": displaced_anchors,
         "schema":1,"sourceRevision":expected,"revision":revision(&candidate)?,
         "candidate":candidate.0,"changes":changes,"addedBones":added,"removedBones":removed,"changedBones":changed,"changedAttachments":changed_attachments,
         "invalidated":["mesh","skin","contacts","motion"],

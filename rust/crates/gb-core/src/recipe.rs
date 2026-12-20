@@ -55,10 +55,10 @@ pub const BLOB_PARAM_KEYS: [&str; 9] = ["offset", "radii", "pitch", "yaw", "roll
 pub const STATION_KEYS: [&str; 5] = ["id", "y", "z", "w", "h"];
 
 /// Spine station keys a version 2 recipe reads.
-pub const STATION_KEYS_V2: [&str; 12] = ["id", "x", "y", "z", "w", "h", "roll", "left", "right", "dorsal", "ventral", "exponent"];
+pub const STATION_KEYS_V2: [&str; 13] = ["id", "x", "y", "z", "w", "h", "roll", "left", "right", "dorsal", "ventral", "exponent", "contour"];
 
 /// Station fields that a version 1 recipe ignores and migration to version 2 applies.
-pub const MIGRATED_STATION_KEYS: [&str; 7] = ["x", "roll", "left", "right", "dorsal", "ventral", "exponent"];
+pub const MIGRATED_STATION_KEYS: [&str; 8] = ["x", "roll", "left", "right", "dorsal", "ventral", "exponent", "contour"];
 
 /// The recipe's declared version (1 when absent).
 pub fn version_of(v: &Value) -> u64 { v.get("version").and_then(Value::as_u64).unwrap_or(1) }
@@ -275,7 +275,7 @@ impl Recipe {
             Station {
                 id: json::s(s, "id").unwrap_or("").to_string(),
                 x: 0.0, y: json::f(s, "y", 0.0), z: json::f(s, "z", 0.0), w, h,
-                roll: 0.0, left: w, right: w, dorsal: h, ventral: h, exponent: 2.0,
+                roll: 0.0, left: w, right: w, dorsal: h, ventral: h, exponent: 2.0, contour: None,
             }
         }).collect();
         Ok(Spine::new(st))
@@ -318,8 +318,13 @@ pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
         }
     };
     let (w, h) = (base("w")?, base("h")?);
-    let (left, right) = (extent("left", w, "w")?, extent("right", w, "w")?);
-    let (dorsal, ventral) = (extent("dorsal", h, "h")?, extent("ventral", h, "h")?);
+    // A contour supplies the extents it reaches, for mounts and frames,
+    // unless they are given.
+    let contour = s.get("contour").map(|c| crate::contour::read(c, &id, i)).transpose()?;
+    let reach = |f: &dyn Fn(&[f64; 2]) -> f64| contour.as_ref().map(|c| c.iter().map(f).fold(0.0f64, f64::max));
+    let (cl, cr, cd, cv) = (reach(&|q| q[0]), reach(&|q| -q[0]), reach(&|q| q[1]), reach(&|q| -q[1]));
+    let (left, right) = (extent("left", cl.or(w), "w")?, extent("right", cr.or(w), "w")?);
+    let (dorsal, ventral) = (extent("dorsal", cd.or(h), "h")?, extent("ventral", cv.or(h), "h")?);
     let exponent = num("exponent")?.unwrap_or(2.0);
     if !(1.0..=16.0).contains(&exponent) {
         return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/exponent"),
@@ -329,7 +334,7 @@ pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
     Ok(Station {
         x: num("x")?.unwrap_or(0.0), y: num("y")?.unwrap_or(0.0), z: num("z")?.unwrap_or(0.0),
         w: w.unwrap_or(0.5 * (left + right)), h: h.unwrap_or(0.5 * (dorsal + ventral)),
-        roll: num("roll")?.unwrap_or(0.0), left, right, dorsal, ventral, exponent, id,
+        roll: num("roll")?.unwrap_or(0.0), left, right, dorsal, ventral, exponent, id, contour,
     })
 }
 
@@ -339,6 +344,9 @@ pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
 pub struct Station {
     pub id: String, pub x: f64, pub y: f64, pub z: f64, pub w: f64, pub h: f64,
     pub roll: f64, pub left: f64, pub right: f64, pub dorsal: f64, pub ventral: f64, pub exponent: f64,
+    /// A closed custom contour in the section plane (version 2), as authored
+    /// and checked; the trunk lofts through its canonical form.
+    pub contour: Option<Vec<[f64; 2]>>,
 }
 impl Station { pub fn p(&self) -> V3 { [self.x, self.y, self.z] } }
 

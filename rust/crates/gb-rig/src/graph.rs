@@ -154,6 +154,35 @@ impl ResolvedAnatomy {
         });
     }
 
+    /// Reorder instances so each follows the instance that binds its
+    /// transform parent and its host, otherwise keeping their order: a part
+    /// seated on an authored joint's socket is recorded before that joint's
+    /// tree.
+    pub(crate) fn parents_first(&mut self) {
+        let mut out: Vec<Instance> = Vec::with_capacity(self.instances.len());
+        let mut bound: HashSet<String> = HashSet::new();
+        let mut emitted: Vec<InstanceId> = vec![];
+        let mut pending = std::mem::take(&mut self.instances);
+        // Bones no instance binds (the trunk before its own record) count as bound.
+        let owned: HashSet<String> = pending.iter().flat_map(|i| i.features.iter().map(|f| f.bone.clone())).collect();
+        while !pending.is_empty() {
+            let before = pending.len();
+            let mut rest = vec![];
+            for i in pending {
+                let parent_ok = i.transform_parent.as_ref().is_none_or(|p| bound.contains(p) || !owned.contains(p));
+                let host_ok = i.host.as_ref().is_none_or(|h| emitted.contains(h));
+                if parent_ok && host_ok {
+                    bound.extend(i.features.iter().map(|f| f.bone.clone()));
+                    emitted.push(i.id.clone());
+                    out.push(i);
+                } else { rest.push(i); }
+            }
+            if rest.len() == before { out.extend(rest); break; } // left for validate to report
+            pending = rest;
+        }
+        self.instances = out;
+    }
+
     pub(crate) fn validate(&self, bones: &[BoneSpec]) -> Result<()> {
         let names: HashSet<_> = bones.iter().map(|b| b.name.as_str()).collect();
         let mut emitted = HashSet::new();

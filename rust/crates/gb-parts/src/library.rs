@@ -35,6 +35,14 @@ pub fn load(id: &str) -> Result<Arc<Value>> {
     Ok(v)
 }
 
+/// Every library spec ID (library/parts/*.json), sorted.
+pub fn ids() -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(root().join("parts")).into_iter().flatten().flatten()
+        .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(String::from)).collect();
+    v.sort();
+    v
+}
+
 /// The library spec (library/parts/ID.json): motion roles, hinge roles, attach rules.
 pub fn spec(id: &str) -> Value {
     std::fs::read_to_string(root().join("parts").join(format!("{id}.json"))).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)

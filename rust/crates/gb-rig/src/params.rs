@@ -116,6 +116,17 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
                     }
                 }
             }
+        } else if id == "volume" {
+            check(&mut out, &part["params"], &strings(&crate::features::VOLUME_KEYS), &path, uid, "volume", true);
+            for (k, a) in part["params"]["anchors"].as_array().into_iter().flatten().enumerate() {
+                let mut at = format!("{path}/anchors/{k}");
+                let mut cur = Some(a);
+                while let Some(x) = cur.filter(|x| x.is_object()) {
+                    check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor", true);
+                    at.push_str("/from");
+                    cur = x.get("from");
+                }
+            }
         } else if id != "blob" && parts::library::exists(id) {
             library(&mut out, &part["params"], id, &path, uid);
         }

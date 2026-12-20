@@ -246,6 +246,7 @@ fn attach_warnings(result: &mut Value, path: &str) {
     let Ok(raw) = read_json(path) else { return };
     let mut found = gb_core::recipe::recipe_warnings(&raw);
     found.extend(gb_rig::params::warnings(&raw));
+    found.extend(gb_rig::features::resolution_warnings(&raw));
     if found.is_empty() { return; }
     if let Some(o) = result.as_object_mut() {
         o.insert("warnings".into(), json!(found));
@@ -607,7 +608,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
         "attach" => {
             need(a.pos.len() == 2 && a.get("out").is_some(), "attach needs RECIPE.json SHAPE.json --out NEXT.json")?;
             let bind = a.get("bind").map(|b| { let p: Vec<&str> = b.split(',').collect(); json!([p[0], p.get(1).copied().unwrap_or(""), p.get(2).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0)]) });
-            let w = ops::Where { uid: a.get("uid").map(String::from), u: a.num("u")?, theta: a.num("theta")?, depth: a.num("depth")?, bind, on: a.get("on").map(String::from), on_limb: a.get("on-limb").map(String::from) };
+            let w = ops::Where { uid: a.get("uid").map(String::from), u: a.num("u")?, theta: a.num("theta")?, depth: a.num("depth")?, bind, on: a.get("on").map(String::from), on_limb: a.get("on-limb").map(String::from), socket: a.get("socket").map(String::from) };
             let (r, change) = ops::attach_item(&read_json(&a.pos[0])?, &read_json(&a.pos[1])?, &w)?;
             let out = a.get("out").unwrap();
             write_recipe(out, &r)?;

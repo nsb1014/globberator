@@ -267,3 +267,136 @@ fn membrane_and_anchor_faults_fail_at_their_pointer() {
     let (code, _) = refused(&v1, &tmp, "v1");
     assert!(code.starts_with("recipe.") || code.starts_with("rig."), "{code}");
 }
+
+fn preview(recipe: &Path, ops: &Value, out: Option<&Path>) -> anyhow::Result<Value> {
+    let rev = cli(&["rig", "resolve", recipe.to_str().unwrap()]).unwrap()["revision"].as_str().unwrap().to_string();
+    let ops_path = recipe.with_extension(format!("ops{}.json", std::process::id()));
+    write_json(&ops_path, ops);
+    let mut args = vec!["rig", "resolve", recipe.to_str().unwrap(), "--ops", ops_path.to_str().unwrap(), "--revision", rev.as_str()];
+    if let Some(o) = out { args.extend(["--out", o.to_str().unwrap()]); }
+    cli(&args)
+}
+
+fn rest_of(recipe: &Path) -> BTreeMap<String, V3> {
+    let r = gb_core::Recipe::load(recipe).unwrap();
+    gb_rig::layout(&r).unwrap().bones.iter().map(|b| (b.name.clone(), b.position)).collect()
+}
+
+fn reflect(p: V3, o: V3, n: V3) -> V3 { sub(p, scale(n, 2.0 * dot(sub(p, o), n))) }
+
+/// Phase 3 deferral (phase 4 item 1): a socket on an authored joint is a
+/// target for attach and swapTip. A library tip seated there mirrors
+/// locally on the bent trunk, follows a reparent with its world rest kept,
+/// and the preview names the socket; an incompatible tip is refused at the
+/// part's pointer.
+#[test]
+fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
+    let tmp = scratch("v4-socket");
+    let mut r = finned();
+    for j in r["skeleton"]["joints"].as_array_mut().unwrap() { if j["id"] == "fin_a_tip" { j["socket"] = json!("hand"); } }
+    let src = save(&tmp, "src.json", &r);
+    let shape = save(&tmp, "claw.json", &json!({"uid": "claw", "part": "hand_pincer", "span": 4}));
+    let seated = tmp.join("seated.json");
+    cli(&["attach", src.to_str().unwrap(), shape.to_str().unwrap(), "--socket", "hand", "--out", seated.to_str().unwrap()]).unwrap();
+    let rec = read_json(&seated);
+    let claw = rec["parts"].as_array().unwrap().iter().find(|p| p["uid"] == "claw").unwrap();
+    assert_eq!(claw["mount"], json!({"socket": "hand"}));
+
+    // Seated on each side's joint, parented to it, local mirrors.
+    let lay = gb_rig::layout(&gb_core::Recipe::load(&seated).unwrap()).unwrap();
+    let bone = |n: &str| lay.bones.iter().find(|b| b.name == n).unwrap_or_else(|| panic!("no bone {n}"));
+    for s in ["_L", "_R"] {
+        assert_eq!(bone(&format!("claw{s}")).parent.as_deref(), Some(format!("fin_a_tip{s}").as_str()));
+        let d = len(sub(bone(&format!("claw{s}")).position, bone(&format!("fin_a_tip{s}")).position));
+        assert!(d < 0.02, "claw{s} sits {d:.4} from its socket");
+        let inst = lay.anatomy.instances.iter().find(|i| i.id.uid == "claw" && i.id.side.suffix() == s).unwrap();
+        assert_eq!(inst.socket.as_deref(), Some(format!("hand{s}").as_str()));
+    }
+    let (l, rr) = (bone("fin_a_tip_L").position, bone("fin_a_tip_R").position);
+    let (o, n) = (lerp3(l, rr, 0.5), norm(sub(l, rr)));
+    assert!(n[0] < 0.999, "the pair's lateral is turned on the bent trunk: {n:?}");
+    let reflected = reflect(bone("claw_L").position, o, n);
+    assert!(len(sub(bone("claw_R").position, reflected)) < 1e-6, "claw_R is not the local mirror of claw_L");
+    build(&seated, &tmp.join("glb"));
+
+    // swapTip: a hand tip is accepted, a foot tip refused at the part.
+    let rev = cli(&["rig", "resolve", seated.to_str().unwrap()]).unwrap()["revision"].as_str().unwrap().to_string();
+    let ok = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", "hand_basic", "--revision", &rev]).unwrap();
+    assert_eq!(ok["applicable"], true, "{}", ok["diagnostics"]);
+    let swapped = ok["candidate"]["parts"].as_array().unwrap().iter().find(|p| p["uid"] == "claw").unwrap().clone();
+    assert_eq!((swapped["part"].as_str(), &swapped["mount"]), (Some("hand_basic"), &json!({"socket": "hand"})));
+    let err = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", "bat_hindfoot", "--revision", &rev]).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("socket.incompatible", "/parts/1/part"));
+
+    // Reparent fin_a onto fin, keeping world rest: the claw stays put and
+    // the preview names the socket it sits on.
+    let before = rest_of(&seated);
+    let out = tmp.join("reparented.json");
+    let p = preview(&seated, &json!([{"op": "reparent", "joint": "fin_a", "parent": "fin"}]), Some(&out)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    let att = &p["changes"][0]["reach"]["attachments"];
+    assert!(att["parts"].as_array().unwrap().contains(&json!("claw")), "{att}");
+    let named: Vec<(&str, &str)> = att["seated"].as_array().unwrap().iter().map(|x| (x["socket"].as_str().unwrap(), x["joint"].as_str().unwrap())).collect();
+    assert_eq!(named, [("hand_L", "fin_a_tip_L"), ("hand_R", "fin_a_tip_R")]);
+    let after = rest_of(&out);
+    for name in ["claw_L", "claw_R", "fin_a_tip_L", "fin_a_tip_R", "fin_a_L", "fin_a_R"] {
+        assert!(len(sub(after[name], before[name])) < 1e-5, "{name} moved {:?} -> {:?}", before[name], after[name]);
+    }
+    assert_eq!(p["changedBones"], json!(["fin_a_L", "fin_a_R"]));
+    build(&out, &tmp.join("glb2"));
+
+    // A socket label nobody carries fails at the mount, naming the labels.
+    let mut bad = rec.clone();
+    bad["parts"][1]["mount"]["socket"] = json!("paw");
+    let (code, path) = refused(&bad, &tmp, "unknown-socket");
+    assert_eq!((code.as_str(), path.as_str()), ("socket.unknown", "/parts/1/mount/socket"));
+}
+
+/// A membrane's anchors follow a remap when the joint they name is removed,
+/// and a host edit that moves an anchor reports it in the preview.
+#[test]
+fn host_edits_report_displaced_anchors_and_remap_rewrites_them() {
+    let tmp = scratch("v4-anchor-edit");
+    let src = save(&tmp, "src.json", &webbed());
+    // A host edit that folds rail A behind the web's root fails at the
+    // membrane and writes nothing.
+    let out = tmp.join("inverted.json");
+    let err = preview(&src, &json!([{"op": "reparent", "joint": "fin_a", "parent": "fin", "keep": "local"}]), Some(&out)).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert!(d.code.starts_with("membrane.") && d.path == "/parts/1/params/rails", "{} {}", d.code, d.path);
+    assert!(!out.exists());
+    // keep: local moves fin_b's subtree out along fin_a, and with it the
+    // web's rail B; the preview lists exactly those anchors.
+    let p = preview(&src, &json!([{"op": "reparent", "joint": "fin_b", "parent": "fin_a", "keep": "local"}]), None).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    let moved: BTreeMap<String, f64> = p["displacedAnchors"].as_array().unwrap().iter()
+        .map(|x| (format!("{}{}", x["membrane"].as_str().unwrap(), x["anchor"].as_str().unwrap()), x["distance"].as_f64().unwrap())).collect();
+    let want: Vec<String> = ["web_L", "web_R"].iter().flat_map(|m| ["/parts/1/params/rails/1/1", "/parts/1/params/rails/1/2"].map(|a| format!("{m}{a}"))).collect();
+    assert_eq!(moved.keys().cloned().collect::<Vec<_>>(), want, "{moved:?}");
+    assert!(moved.values().all(|d| *d > 0.05), "{moved:?}");
+    assert!(p["changes"][0]["reach"]["attachments"]["anchored"].as_array().unwrap().iter().any(|a| a["anchor"] == "/parts/1/params/rails/1/1"));
+    // A world-keeping reparent displaces nothing.
+    let p = preview(&src, &json!([{"op": "reparent", "joint": "fin_a", "parent": "fin"}]), None).unwrap();
+    assert_eq!(p["displacedAnchors"], json!([]), "{}", p["displacedAnchors"]);
+
+    // Removing an anchored joint without a remap fails at the anchor;
+    // remapping it onto its parent rewrites the anchor and builds.
+    let err = preview(&src, &json!([{"op": "removeJoint", "joint": "fin_a_tip"}]), None).unwrap_err();
+    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("rig.unknownAnchor", "/parts/1/params/rails/0/2/joint"));
+    let remap = json!([{"op": "removeJoint", "joint": "fin_a_tip", "remap": {"fin_a_tip_L": "fin_a_L", "fin_a_tip_R": "fin_a_R"}}]);
+    // Here the rewritten rail names fin_a twice: refused at that anchor.
+    let err = preview(&src, &remap, None).unwrap_err();
+    let d = err.root_cause().downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
+    assert_eq!((d.code, d.path.as_str()), ("membrane.collapsedRail", "/parts/1/params/rails/0/2"));
+    // A rail running straight from the root to the tip takes the remap.
+    let mut r = webbed();
+    r["parts"][1]["params"]["rails"][0] = json!([{"joint": "fin_mid", "at": [0.02, 0, 0.012]}, {"joint": "fin_a_tip"}]);
+    let src = save(&tmp, "short.json", &r);
+    let out = tmp.join("remapped.json");
+    let p = preview(&src, &remap, Some(&out)).unwrap();
+    assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
+    assert_eq!(read_json(&out)["parts"][1]["params"]["rails"][0][1], json!({"joint": "fin_a"}));
+    build(&out, &tmp.join("glb"));
+}

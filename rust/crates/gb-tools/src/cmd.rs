@@ -25,7 +25,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   reference list|use NAME|promote NAME --dir RUN [--project DIR]
   preset list [--project DIR]
   preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR]
-  preset apply RECIPE PRESET --out FILE [--uid UID]
+  preset apply RECIPE PRESET --out FILE [--uid UID] [--inputs JSON]
+  preset sample RECIPE COMPONENT --out FILE [--uid ROOT] [--lods N,N,N] [--renders DIR] [--views V,V]
+  preset search TERM [--socket LABEL] [--fits NAME=VALUE] [--project DIR]
   inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
@@ -37,7 +39,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
     previously ignored field it now applies and every bone the new trunk evaluator moves.
   catalog audit [--seed N]
   search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
-  describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
+  describe --part ID | --capabilities [--evidence AUDIT.json] | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
   animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
   surface RECIPE.json X Y Z
@@ -416,7 +418,20 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 need(preset["kind"] == "component", "preset sample takes a component preset")?;
                 let tris = a.list("lods").map(|l| l.iter().map(|t| t.parse::<usize>()).collect::<std::result::Result<Vec<_>, _>>()).transpose()?
                     .unwrap_or_else(|| vec![20000, 8000, 3000]);
-                let (sampled, rows) = crate::components::sample(&recipe, &preset, a.get("uid"), &tris)?;
+                let (sampled, mut rows) = crate::components::sample(&recipe, &preset, a.get("uid"), &tris)?;
+                // Comparison renders: each sample that applies, in the same views,
+                // one folder per input value.
+                if let Some(dir) = a.get("renders") {
+                    let views = a.list("views").unwrap_or_else(|| vec!["side".into(), "top".into()]);
+                    for row in rows.iter_mut().filter(|r| r.get("error").is_none()) {
+                        let (k, v) = (row["input"].as_str().unwrap().to_string(), row["value"].as_f64().unwrap());
+                        let (next, _) = crate::components::apply(&recipe, &preset, a.get("uid"), &json!({k.clone(): v}))?;
+                        let src = Source::from_recipe(&Recipe::from_value(next)?, None, false)?;
+                        let ra = RenderArgs { width: 600, height: 400, views: views.clone(), ..Default::default() };
+                        let out = Path::new(dir).join(format!("{k}={v}"));
+                        row["renders"] = render_views(&src, &out, &ra, "")?["contactSheet"].clone();
+                    }
+                }
                 let out = a.get("out").context("preset sample needs --out FILE (a new preset)")?;
                 let mut file = std::fs::File::create_new(out).context("choose a fresh preset path")?;
                 use std::io::Write;
@@ -425,7 +440,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             need(
                 a.pos.len() == 3,
-                "preset derive KIND ID or preset apply RECIPE PRESET --out FILE",
+                "preset derive KIND ID, preset apply RECIPE PRESET --out FILE, preset sample or preset search",
             )?;
             match a.pos[0].as_str() {
                 "derive" => {
@@ -462,7 +477,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     writeln!(file, "{}", crate::jsfmt::pretty(&value))?;
                     Ok(json!({"recipe":out, "warnings": warnings}))
                 }
-                _ => bail!("preset derive or apply"),
+                _ => bail!("preset derive, apply, sample, search or list"),
             }
         }
         "anatomy" => {
@@ -590,6 +605,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
             if a.flag("examples") { return Ok(ops::describe_examples()); }
+            if a.flag("capabilities") {
+                let evidence = a.get("evidence").map(read_json).transpose()?;
+                return ops::capabilities(evidence.as_ref());
+            }
             if let Some(p) = a.get("part") {
                 let mut card=ops::describe_part(p)?;
                 if let Some(path)=a.get("evidence"){card["evidence"]=crate::evidence::lookup(&read_json(path)?,p)?;}

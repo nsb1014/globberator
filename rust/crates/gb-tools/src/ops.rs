@@ -758,3 +758,50 @@ fn connect_referrers(recipe: &Value, uid: &str) -> Vec<String> {
         list.iter().any(|c| c["to"] == uid || c["to"].as_array().is_some_and(|a| a.iter().any(|t| t == uid)))
     }).filter_map(|item| j::s(item, "uid").map(String::from)).collect()
 }
+
+/// Every library family's capability row: how it mounts and on what, the
+/// sockets it provides or takes, its controls with bounds and defaults, its
+/// motion role, and (with an audit matrix) its fit evidence per stage. `gaps`
+/// lists each family field that is missing or out of its own bounds.
+pub fn capabilities(evidence: Option<&Value>) -> Result<Value> {
+    let mut rows = vec![];
+    let mut gaps = vec![];
+    for id in gb_parts::library::ids() {
+        let card = describe_part(&id)?;
+        let attach = &card["attach"];
+        let mut gap = |field: &str, why: &str| gaps.push(json!({"id": id, "field": field, "gap": why}));
+        let kind = j::s(attach, "kind").unwrap_or("");
+        if kind.is_empty() { gap("attach.kind", "missing"); }
+        if attach.get("host").is_none_or(Value::is_null) && kind != "core" { gap("attach.host", "missing"); }
+        for field in ["summary", "function", "category"] {
+            if card[field].as_str().is_none_or(|s| s.trim().is_empty()) { gap(field, "missing"); }
+        }
+        let mut controls = serde_json::Map::new();
+        for (name, c) in card["controls"].as_object().into_iter().flatten() {
+            let (lo, hi, d) = (c["min"].as_f64(), c["max"].as_f64(), c["default"].as_f64());
+            match (lo, hi, d) {
+                (Some(lo), Some(hi), Some(d)) if lo <= d && d <= hi => {}
+                (Some(_), Some(_), Some(_)) => gap(&format!("controls.{name}"), "default outside [min, max]"),
+                _ => gap(&format!("controls.{name}"), "min, max and default must be numbers"),
+            }
+            controls.insert(name.clone(), json!({"min": c["min"], "max": c["max"], "default": c["default"], "changes": c["changes"]}));
+        }
+        let mut row = json!({
+            "id": id, "kind": kind, "host": attach["host"], "category": card["category"], "function": card["function"],
+            "summary": card["summary"], "role": card["role"], "generator": card["generator"],
+            "declaredSockets": card["declaredSockets"], "socketKinds": attach.get("socket_kinds").cloned().unwrap_or(json!([])),
+            "compatibleFamilies": attach.get("compatible_families").cloned().unwrap_or(json!([])),
+            "defaultPosition": attach.get("default_position").cloned().unwrap_or(Value::Null),
+            "controls": controls, "limits": card.get("limits").cloned().unwrap_or(Value::Null),
+        });
+        if let Some(m) = evidence {
+            let e = crate::evidence::lookup(m, &id)?;
+            row["evidence"] = if e.get("state") == Some(&json!("untested")) { json!("untested") } else {
+                json!({"geometry": e["geometry"]["state"], "attachment": e["attachment"], "binding": e["binding"],
+                    "articulation": e["articulation"], "behavior": e["behavior"], "export": e["export"]})
+            };
+        }
+        rows.push(row);
+    }
+    Ok(json!({"count": rows.len(), "families": rows, "gaps": gaps}))
+}

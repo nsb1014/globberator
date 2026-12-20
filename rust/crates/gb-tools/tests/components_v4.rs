@@ -158,7 +158,14 @@ fn sampling_records_a_tested_range_that_apply_and_search_use() {
     let presets = project.join(".globberator").join("presets");
     std::fs::create_dir_all(&presets).unwrap();
     let sampled = presets.join("component-fin.json");
-    let res = cli(&["preset", "sample", p(&dest), p(&preset), "--uid", "pec", "--lods", LODS, "--out", p(&sampled)]).unwrap();
+    let renders = tmp.join("renders");
+    let res = cli(&["preset", "sample", p(&dest), p(&preset), "--uid", "pec", "--lods", LODS, "--out", p(&sampled),
+        "--renders", p(&renders), "--views", "top"]).unwrap();
+    // One comparison sheet per sample, in the same view.
+    for row in res["samples"].as_array().unwrap() {
+        let sheet = PathBuf::from(row["renders"].as_str().unwrap_or_else(|| panic!("{row}")));
+        assert!(sheet.is_file() && sheet.starts_with(&renders), "{row}");
+    }
     let forward = &res["inputs"]["forward"]["tested"];
     let samples: Vec<(f64, bool)> = forward["samples"].as_array().unwrap().iter().map(|s| (s["value"].as_f64().unwrap(), s["pass"] == true)).collect();
     assert_eq!(samples.iter().map(|s| s.0).collect::<Vec<_>>(), [0.0, 0.1, 0.2]);
@@ -187,4 +194,33 @@ fn sampling_records_a_tested_range_that_apply_and_search_use() {
     assert!(search(&["fin", "--socket", "hook"]).is_empty());
     assert_eq!(search(&["fin", "--fits", "forward=0.15"]), ["fin"]);
     assert!(search(&["fin", "--fits", "forward=0.05"]).is_empty());
+}
+
+/// Every library family lists how it mounts, on what host, its sockets and
+/// its controls with bounds that hold their default; an audit matrix from
+/// another engine or library reads as untested rather than as evidence.
+#[test]
+fn catalog_capabilities_cover_every_family() {
+    let cap = cli(&["describe", "--capabilities"]).unwrap();
+    let families = cap["families"].as_array().unwrap();
+    assert_eq!(families.len(), gb_parts::library::ids().len());
+    assert_eq!(cap["count"], 328);
+    assert_eq!(cap["gaps"], json!([]), "{}", cap["gaps"]);
+    for f in families {
+        let kind = f["kind"].as_str().unwrap();
+        assert!(["surface", "tip", "limb", "core"].contains(&kind), "{f}");
+        assert!(kind == "core" || f["host"].is_string(), "{f}");
+        let controls = f["controls"].as_object().unwrap();
+        assert!(!controls.is_empty(), "{}", f["id"]);
+        for c in controls.values() {
+            let (lo, hi, d) = (c["min"].as_f64().unwrap(), c["max"].as_f64().unwrap(), c["default"].as_f64().unwrap());
+            assert!(lo <= d && d <= hi, "{}: {c}", f["id"]);
+        }
+        if kind == "tip" { assert!(!f["socketKinds"].as_array().unwrap().is_empty(), "{}", f["id"]); }
+    }
+    let tmp = scratch("v4-capabilities");
+    let stale = tmp.join("stale.json");
+    write_json(&stale, &json!({"engine": "other", "schema": 1, "rows": []}));
+    let cap = cli(&["describe", "--capabilities", "--evidence", p(&stale)]).unwrap();
+    assert!(cap["families"].as_array().unwrap().iter().all(|f| f["evidence"] == "untested"));
 }

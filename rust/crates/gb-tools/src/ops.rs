@@ -2,7 +2,7 @@
 use crate::jsfmt::to_precision;
 use crate::library::load_specs;
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use gb_core::{diagnostic::Diagnostic, json as j, math::*, Recipe, Spine};
+use gb_core::{diagnostic::{pointer as json_pointer_seg, Diagnostic}, json as j, math::*, Recipe, Spine};
 use gb_parts::{BODY_IDS, LIMB_IDS, PART_IDS, TIP_IDS};
 use gb_rig::layout;
 use serde_json::{json, Map, Value};
@@ -366,10 +366,121 @@ fn find_item<'a>(r: &'a mut Value, uid: &str) -> Result<(&'static str, usize)> {
     bail!("no limb, part or spine station with uid \"{uid}\"")
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Key { Name(String), Index(usize) }
-fn split_path(p: &str) -> Vec<Key> {
-    p.split('.').filter(|k| !k.is_empty()).map(|k| if !k.is_empty() && k.chars().all(|c| c.is_ascii_digit()) { Key::Index(k.parse().unwrap()) } else { Key::Name(k.into()) }).collect()
+
+fn to_key(seg: String) -> Key {
+    if !seg.is_empty() && seg.chars().all(|c| c.is_ascii_digit()) {
+        seg.parse().map(Key::Index).unwrap_or_else(|_| Key::Name(seg))
+    } else {
+        Key::Name(seg)
+    }
 }
+
+/// Parse an `apply` path into keys. Accepts:
+/// - RFC 6901 JSON Pointer strings starting with `/` (dots stay literal, `~1` -> `/`, `~0` -> `~`)
+/// - Explicit segment arrays (`["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"]`)
+/// - Legacy dot-paths, where `\.` escapes a literal dot and `\\` escapes a backslash.
+/// Returns `(keys, is_dot_path)` so unescaped dot-paths can be checked for dotted-key collisions.
+fn parse_path(v: &Value) -> Result<(Vec<Key>, bool)> {
+    match v {
+        Value::Array(items) => {
+            ensure!(!items.is_empty(), "path array must not be empty");
+            let mut keys = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    Value::String(s) => keys.push(Key::Name(s.clone())),
+                    Value::Number(n) => keys.push(Key::Index(n.as_u64().ok_or_else(|| anyhow!("path array index must be a non-negative integer"))? as usize)),
+                    _ => bail!("path array entries must be strings or non-negative integers"),
+                }
+            }
+            Ok((keys, false))
+        }
+        Value::String(s) if s.starts_with('/') => {
+            let mut keys = vec![];
+            for raw in s[1..].split('/') {
+                let unescaped = raw.replace("~1", "/").replace("~0", "~");
+                keys.push(to_key(unescaped));
+            }
+            ensure!(!keys.is_empty() && !(keys.len() == 1 && keys[0] == Key::Name(String::new())), "JSON Pointer path must not be empty");
+            Ok((keys, false))
+        }
+        Value::String(p) => {
+            let mut keys = vec![];
+            let mut cur = String::new();
+            let mut chars = p.chars();
+            let mut escaped_any = false;
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => match chars.next() {
+                        Some('.') => { cur.push('.'); escaped_any = true; }
+                        Some('\\') => { cur.push('\\'); escaped_any = true; }
+                        Some(other) => { cur.push('\\'); cur.push(other); }
+                        None => cur.push('\\'),
+                    },
+                    '.' => {
+                        if !cur.is_empty() { keys.push(to_key(std::mem::take(&mut cur))); }
+                    }
+                    _ => cur.push(c),
+                }
+            }
+            if !cur.is_empty() { keys.push(to_key(cur)); }
+            ensure!(!keys.is_empty(), "path must not be empty");
+            Ok((keys, !escaped_any))
+        }
+        _ => bail!("needs a path (JSON Pointer \"/...\", dot-path string, or segment array)"),
+    }
+}
+
+fn format_pointer(prefix: Option<(&str, usize)>, keys: &[Key]) -> String {
+    let mut out = String::new();
+    if let Some((list, idx)) = prefix {
+        out.push('/');
+        out.push_str(list);
+        out.push('/');
+        out.push_str(&idx.to_string());
+    }
+    for k in keys {
+        out.push('/');
+        match k {
+            Key::Name(n) => out.push_str(&json_pointer_seg(n)),
+            Key::Index(i) => out.push_str(&i.to_string()),
+        }
+    }
+    out
+}
+
+/// Prevent legacy unescaped dot-paths from silently splitting a literal dotted key
+/// (such as `bone:tail_1.rotation` inside `overlay` or `tracks`) into a new nested sub-object.
+fn guard_dotted_key(target: &Value, prefix: Option<(&str, usize)>, keys: &[Key]) -> Result<()> {
+    let mut cur: Option<&Value> = Some(target);
+    for i in 0..keys.len() {
+        let k = &keys[i];
+        if let (Key::Name(a), Some(Key::Name(b))) = (k, keys.get(i + 1)) {
+            let joined = format!("{a}.{b}");
+            let mut suggested = keys[..i].to_vec();
+            suggested.push(Key::Name(joined.clone()));
+            suggested.extend_from_slice(&keys[i + 2..]);
+            let ptr = format_pointer(prefix, &suggested);
+            let obj = cur.and_then(Value::as_object);
+            if obj.is_some_and(|o| o.contains_key(&joined) && !o.contains_key(a)) {
+                bail!("dot-path split existing literal key {joined:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead");
+            }
+            let prev = i.checked_sub(1).and_then(|j| match &keys[j] { Key::Name(n) => Some(n.as_str()), _ => None });
+            let in_track_map = matches!(prev, Some("overlay" | "tracks"));
+            let looks_like_track = a.starts_with("bone:") || matches!(b.as_str(), "rotation" | "translation" | "hand" | "weight" | "swivel");
+            if in_track_map && looks_like_track && !obj.is_some_and(|o| o.contains_key(a)) {
+                bail!("dot-path split track key {joined:?} inside {prev:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead", prev = prev.unwrap_or(""));
+            }
+        }
+        cur = cur.and_then(|v| match k {
+            Key::Name(n) => v.get(n),
+            Key::Index(ix) => v.get(*ix),
+        });
+    }
+    Ok(())
+}
+
 fn get_at<'a>(v: &'a Value, keys: &[Key]) -> Option<&'a Value> {
     let mut o = v;
     for k in keys { o = match k { Key::Name(n) => o.get(n)?, Key::Index(i) => o.get(*i)? }; }
@@ -425,23 +536,27 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
         let res: Result<()> = (|| {
             match name {
                 "set" | "scale" => {
-                    let path = j::s(op, "path").ok_or_else(|| anyhow!("needs a path"))?;
-                    let keys = split_path(path);
+                    let raw_path = op.get("path").ok_or_else(|| anyhow!("needs a path"))?;
+                    let (keys, is_dot_path) = parse_path(raw_path)?;
                     let uid = j::s(op, "uid");
-                    let target: &mut Value = match uid {
-                        Some(u) => { let (k, i) = find_item(&mut next, u)?; &mut next[k][i] }
-                        None => &mut next,
+                    let (prefix, target): (Option<(&str, usize)>, &mut Value) = match uid {
+                        Some(u) => { let (k, i) = find_item(&mut next, u)?; (Some((k, i)), &mut next[k][i]) }
+                        None => (None, &mut next),
                     };
+                    if is_dot_path {
+                        guard_dotted_key(target, prefix, &keys)?;
+                    }
+                    let pointer = format_pointer(prefix, &keys);
                     let before = get_at(target, &keys).cloned();
                     let value = if name == "scale" {
                         let f = j::f(op, "factor", 1.0);
                         match &before {
                             Some(Value::Number(_)) | Some(Value::Array(_)) => scale_value(before.as_ref().unwrap(), f),
-                            _ => bail!("{path} is not numeric"),
+                            _ => bail!("{pointer} is not numeric"),
                         }
                     } else { op.get("value").cloned().unwrap_or(Value::Null) };
                     set_at(target, &keys, value.clone())?;
-                    changes.push(json!({"op": name, "uid": uid, "path": path, "before": before.unwrap_or(Value::Null), "after": value}));
+                    changes.push(json!({"op": name, "uid": uid, "path": raw_path, "pointer": pointer, "before": before.unwrap_or(Value::Null), "after": value}));
                 }
                 "add" | "addPair" => {
                     let key = if name == "addPair" {

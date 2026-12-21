@@ -6,7 +6,8 @@
 // THREE_DIR holds node_modules/three: rust/tools pins it (npm ci --prefix rust/tools). The loader reads the
 // file as an engine would: GLTFLoader for nodes, skins and animations, an
 // AnimationMixer for each clip and SkinnedMesh.applyBoneTransform for vertex
-// positions. Texture images are not decoded (Node has no image decoder); they
+// positions. Each sample is checked from a fresh clamped action (endpoint
+// parity), then each loop is played continuously through one real repeat. Texture images are not decoded (Node has no image decoder); they
 // do not affect positions.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -18,6 +19,8 @@ if (!outPath) {
   process.exit(2);
 }
 const tolerance = tolArg ? Number(tolArg) : 1e-4;
+// A declared loop must close to this, per vertex, after the cycle delta.
+const seamTolerance = 1e-4;
 const root = join(threeDir, 'node_modules', 'three');
 const THREE = await import(pathToFileURL(join(root, 'build', 'three.module.js')).href);
 const { GLTFLoader } = await import(pathToFileURL(join(root, 'examples', 'jsm', 'loaders', 'GLTFLoader.js')).href);
@@ -43,6 +46,7 @@ for (const lod of samples.lods) {
   else object.children.filter((c) => c.isMesh).forEach((c) => meshes.push(c));
   lods.push(meshes);
 }
+const rootName = THREE.PropertyBinding.sanitizeNodeName('root');
 const markers = samples.markers.map((name) => scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name)) || scene.getObjectByName(name));
 
 const v = new THREE.Vector3();
@@ -62,7 +66,7 @@ function positions(meshes, every) {
 }
 
 const mixer = new THREE.AnimationMixer(scene);
-const report = { glb: glbPath, three: THREE.REVISION, tolerance, units: 'm', clips: [], pass: true };
+const report = { glb: glbPath, three: THREE.REVISION, tolerance, seamTolerance, units: 'm', clips: [], pass: true };
 for (const clip of samples.clips) {
   const animation = gltf.animations.find((a) => a.name === clip.name);
   const entry = { name: clip.name, rootMotion: clip.rootMotion, loop: clip.loop, duration: clip.duration,
@@ -111,25 +115,76 @@ for (const clip of samples.clips) {
     k.maxError = Math.max(k.maxError, worst);
     if (worst > entry.maxError) { entry.maxError = worst; entry.worst = { t: frame.t, kind: frame.kind, ...where }; }
   }
-  // Loop seam as Three.js plays it: the last frame against the first, per
-  // LOD. A root-motion clip travels between them, so its uniform offset is
-  // removed first and reported as rootTravel.
+  // Loop seam. The cycle delta is the root translation track's last key
+  // minus its first, as the file declares it (zero for an in-place clip). A
+  // root-motion consumer adds it once per repeat, so the clip is continuous
+  // when every vertex at the end equals the start plus that delta. Bones
+  // that also carried the travel would leave a second delta at the seam.
   if (clip.loop) {
+    const rootTrack = animation.tracks.find((t) => t.name === `${rootName}.position`);
+    const delta = rootTrack ? [0, 1, 2].map((c) => rootTrack.values[rootTrack.values.length - 3 + c] - rootTrack.values[c]) : [0, 0, 0];
+    entry.cycleDelta = { source: rootTrack ? 'root translation track' : 'no root translation track', value: delta, length: Math.hypot(...delta) };
     const seam = (a, b) => {
-      const n = a.length / 3;
-      const mean = [0, 1, 2].map((c) => (clip.rootMotion ? a.reduce((s, x, i) => (i % 3 === c ? s + (b[i] - x) : s), 0) / n : 0));
       let m = 0;
-      for (let i = 0; i < a.length; i += 3) m = Math.max(m, Math.hypot(b[i] - a[i] - mean[0], b[i + 1] - a[i + 1] - mean[1], b[i + 2] - a[i + 2] - mean[2]));
+      let mean = [0, 0, 0];
+      for (let i = 0; i < a.length; i += 3) {
+        const d = [b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2]];
+        m = Math.max(m, Math.hypot(d[0] - delta[0], d[1] - delta[1], d[2] - delta[2]));
+        mean = mean.map((x, c) => x + d[c] / (a.length / 3));
+      }
       return { seam: m, travel: Math.hypot(...mean) };
     };
-    const pairs = Object.values(wrap).map((pair) => (pair.length === 2 ? seam(pair[0], pair[1]) : null));
+    const pairs = lods.map((_, l) => (wrap[l] && wrap[l].length === 2 ? seam(wrap[l][0], wrap[l][1]) : null));
     entry.loopSeam = pairs.map((p) => p && p.seam);
-    if (clip.rootMotion) entry.rootTravel = pairs.map((p) => p && p.travel);
+    entry.seamTravel = pairs.map((p) => p && p.travel);
+    // Continuous playback through one real repeat: a looping action advanced
+    // in small steps from 0, sampled on both sides of the seam and compared
+    // with the engine's samples of the first cycle at the same clip time.
+    const inner = clip.frames.filter((f) => f.kind === 'midpoint');
+    const before = inner.length ? inner[inner.length - 1] : null;
+    const after = inner.length ? inner[0] : null;
+    const repeat = { samples: [], maxError: 0 };
+    if (before && after) {
+      mixer.stopAllAction();
+      const looping = mixer.clipAction(animation);
+      looping.setLoop(THREE.LoopRepeat, Infinity);
+      looping.clampWhenFinished = false;
+      looping.reset().play();
+      mixer.setTime(0);
+      let now = 0;
+      const step = Math.min(1 / 60, clip.duration / 16);
+      const advance = (to) => {
+        while (to - now > 1e-12) {
+          const dt = Math.min(step, to - now);
+          mixer.update(dt);
+          now += dt;
+        }
+        scene.updateMatrixWorld(true);
+      };
+      for (const [frame, at, side] of [[before, before.t, 'before seam'], [after, clip.duration + after.t, 'after seam'],
+        [before, 2 * clip.duration + before.t - clip.duration, 'before second seam']]) {
+        advance(at);
+        let worst = 0;
+        frame.lods.forEach((engine, l) => {
+          const three = positions(lods[l], samples.every);
+          for (let i = 0; i < engine.length; i += 3) worst = Math.max(worst, Math.hypot(three[i] - engine[i], three[i + 1] - engine[i + 1], three[i + 2] - engine[i + 2]));
+        });
+        repeat.samples.push({ side, playedTime: at, clipTime: frame.t, maxError: worst });
+        repeat.maxError = Math.max(repeat.maxError, worst);
+      }
+      mixer.stopAllAction();
+    } else {
+      repeat.error = 'no samples on both sides of the seam';
+    }
+    entry.repeat = repeat;
+    const seamOk = pairs.length > 0 && pairs.every((p) => p && p.seam <= seamTolerance);
+    if (!seamOk) entry.error = entry.error || `declared loop: seam ${JSON.stringify(entry.loopSeam)} m exceeds ${seamTolerance} m or is missing`;
+    if (repeat.error || repeat.maxError > tolerance) entry.error = entry.error || `continuous repeat: ${repeat.error || `${repeat.maxError} m from the engine's first cycle`}`;
   }
   entry.pass = !entry.error && entry.maxError <= tolerance;
   report.pass &&= entry.pass;
   report.clips.push(entry);
 }
 writeFileSync(outPath, JSON.stringify(report, null, 2));
-console.log(JSON.stringify({ pass: report.pass, clips: report.clips.map((c) => [c.name, c.maxError, c.pass]) }));
+console.log(JSON.stringify({ pass: report.pass, clips: report.clips.map((c) => [c.name, c.maxError, c.pass, c.error || null]) }));
 process.exit(report.pass ? 0 : 1);

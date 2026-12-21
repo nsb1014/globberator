@@ -610,8 +610,94 @@ fn three_js_playback_matches_the_engine_sampler() {
                 assert!(c["byKind"]["plant"]["samples"].as_u64().unwrap() > 0 && c["byKind"]["release"]["samples"].as_u64().unwrap() > 0);
             }
             assert!(c["maxError"].as_f64().unwrap() < 1e-4);
+            // One real repeat, sampled on both sides of the seam.
+            let rep = c["repeat"]["samples"].as_array().unwrap();
+            assert_eq!(rep.len(), 3, "{c}");
+            assert!(rep.iter().any(|x| x["playedTime"].as_f64().unwrap() > c["duration"].as_f64().unwrap()), "{c}");
+            assert!(c["repeat"]["maxError"].as_f64().unwrap() < 1e-4, "{c}");
+            assert!(c["loopSeam"].as_array().unwrap().iter().all(|x| x.as_f64().unwrap() < 1e-4), "{c}");
+            // Travel is the declared cycle delta, added once.
+            let delta = c["cycleDelta"]["length"].as_f64().unwrap();
+            if rm && c["name"] != "idle" {
+                assert_eq!(c["cycleDelta"]["source"], "root translation track");
+                assert!(delta > 0.1, "{c}");
+            } else {
+                assert!(delta < 1e-9, "{c}");
+            }
+            for t in c["seamTravel"].as_array().unwrap() {
+                assert!((t.as_f64().unwrap() - delta).abs() < 1e-4, "{c}");
+            }
         }
+        // Controls: a declared loop whose seam does not close must fail.
+        // In place, one bone's last key is turned; with root motion, the
+        // pelvis also carries the root's travel, so it is added twice.
+        let broken = tmp.join(format!("{name}-broken.glb"));
+        let (bone, path) = if rm { ("pelvis", "translation") } else { ("fore_upper_L", "rotation") };
+        patch_channel(&glb, &broken, "stride_short", bone, path, |values, keys, root_delta| {
+            if rm {
+                for k in 0..keys {
+                    let f = k as f32 / (keys - 1) as f32;
+                    for c in 0..3 { values[3 * k + c] += f * root_delta[c]; }
+                }
+            } else {
+                let last = &mut values[4 * (keys - 1)..4 * keys];
+                let (s, c) = (0.2588_f32, 0.9659_f32); // 30 degrees about x
+                let q = [last[0], last[1], last[2], last[3]];
+                last.copy_from_slice(&[c * q[0] + s * q[3], c * q[1] + s * q[2], c * q[2] - s * q[1], c * q[3] - s * q[0]]);
+            }
+        });
+        let samples = tmp.join(format!("{name}-broken.samples.json"));
+        cli(&["motion", "samples", broken.to_str().unwrap(), "--out", samples.to_str().unwrap(), "--every", "9", "--clips", "stride_short,stride_long"]).unwrap();
+        let out = tmp.join(format!("{name}-broken.three.json"));
+        let status = std::process::Command::new("node").arg(&script).arg(&three).arg(&broken).arg(&samples).arg(&out).status().unwrap();
+        let report = read_json(&out);
+        assert!(!status.success() && report["pass"] == false, "{name}: {report}");
+        let entry = |n: &str| report["clips"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+        let bad = entry("stride_short");
+        assert!(bad["pass"] == false && bad["error"].as_str().unwrap().contains("declared loop: seam"), "{bad}");
+        assert!(bad["loopSeam"][0].as_f64().unwrap() > 1e-3, "{bad}");
+        if rm {
+            // The vertices travel two deltas across the seam.
+            let (delta, travel) = (bad["cycleDelta"]["length"].as_f64().unwrap(), bad["seamTravel"][0].as_f64().unwrap());
+            assert!((travel - 2. * delta).abs() < 0.05 * delta, "{bad}");
+        }
+        assert_eq!(entry("stride_long")["pass"], true);
     }
+}
+
+/// Copy a GLB, rewriting one animation channel's output values in place.
+/// `edit` gets the values, the key count and the clip's root translation delta.
+fn patch_channel(src: &Path, dst: &Path, clip: &str, node: &str, path: &str, edit: impl Fn(&mut [f32], usize, [f32; 3])) {
+    let mut b = std::fs::read(src).unwrap();
+    let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    let j: Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
+    let bin = 20 + n + 8;
+    let anim = j["animations"].as_array().unwrap().iter().find(|a| a["name"] == clip).unwrap();
+    let output = |node: &str, path: &str| -> Option<(usize, usize, usize)> {
+        let ch = anim["channels"].as_array().unwrap().iter().find(|c| {
+            j["nodes"][c["target"]["node"].as_u64().unwrap() as usize]["name"] == node && c["target"]["path"] == path
+        })?;
+        let acc = &j["accessors"][anim["samplers"][ch["sampler"].as_u64().unwrap() as usize]["output"].as_u64().unwrap() as usize];
+        let view = &j["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+        let width = if acc["type"] == "VEC4" { 4 } else { 3 };
+        let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+        Some((at, acc["count"].as_u64().unwrap() as usize, width))
+    };
+    let read = |b: &[u8], (at, count, width): (usize, usize, usize)| -> Vec<f32> {
+        (0..count * width).map(|i| f32::from_le_bytes(b[at + 4 * i..at + 4 * i + 4].try_into().unwrap())).collect()
+    };
+    let root_delta = output("root", "translation").map(|o| {
+        let v = read(&b, o);
+        let k = v.len() - 3;
+        [v[k] - v[0], v[k + 1] - v[1], v[k + 2] - v[2]]
+    }).unwrap_or([0.; 3]);
+    let o = output(node, path).unwrap_or_else(|| panic!("no {node} {path} channel in {clip}"));
+    let mut v = read(&b, o);
+    edit(&mut v, o.1, root_delta);
+    for (i, x) in v.iter().enumerate() {
+        b[o.0 + 4 * i..o.0 + 4 * i + 4].copy_from_slice(&x.to_le_bytes());
+    }
+    std::fs::write(dst, b).unwrap();
 }
 
 #[test]

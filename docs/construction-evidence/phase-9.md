@@ -1,7 +1,7 @@
 # Phase 9 verification: compatibility, packaging and workflow (initial slice)
 
 Evidence and verification status for [phase 9 of the construction roadmap](../construction-roadmap.md#phase-9).
-This PR opens Phase 9 on the reconciled integration baseline for review. **It is not a release publication, does not merge the stack, and does not replace the explicit holdout requirement.**
+This PR opens Phase 9 on the reconciled integration baseline for review. **It is not release evidence, does not merge the stack, and does not replace the explicit holdout requirement.**
 
 ## Exact integration baseline
 
@@ -13,23 +13,29 @@ This PR opens Phase 9 on the reconciled integration baseline for review. **It is
 
 ### 1. Literal-dot edit-path workflow fix (`rust/crates/gb-tools/src/ops.rs`)
 
-Addresses the highest-impact workflow obstacle surfaced in the Phase 8 Pass B edit probes (`bone:tail_1.rotation` silently mutating a nested `bone:tail_1` -> `rotation` key):
+Addresses the workflow obstacle surfaced in the Phase 8 Pass B edit probes (`bone:tail_1.rotation` silently mutating a nested `bone:tail_1` -> `rotation` key):
 
-- `apply` (`set` and `scale`) now accepts **RFC 6901 JSON Pointers** (`/motion/clips/canter/overlay/bone:tail_1.rotation`), **explicit segment arrays** (`["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"]`), and **backslash-escaped dots** (`\.`) in legacy dot-paths.
-- Legacy unescaped dot-paths that split an existing literal dotted key or a track key inside `overlay`/`tracks` (even on a brand-new `overlay`) are rejected with an error naming the exact JSON Pointer instead of silently writing the wrong field.
-- Every `set` / `scale` entry in `changes` now includes the canonical RFC 6901 `"pointer"` of the exact mutated field.
+- `apply` (`set` and `scale`) accepts **RFC 6901 JSON Pointers** (`/motion/clips/canter/overlay/bone:tail_1.rotation`, with single-pass `~0`/`~1` unescaping and invalid-escape rejection), **explicit segment arrays** (`["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"]`), and **backslash-escaped dots** (`\.`) in legacy dot-paths.
+- String tokens are resolved against their target container: numeric object keys (e.g., clip `"01"` or `"0"`) remain literal object keys and round-trip cleanly when replaying the emitted `"pointer"`, while array traversal enforces canonical RFC 6901 indices (`"0"` or `[1-9][0-9]*`, rejecting leading zeroes like `"01"`).
+- Legacy dot-paths keep the dotted-key guard active even when earlier segments contain escapes (such as a clip named `walk.fast`) and even when a stray nested key already exists from the older behavior, refusing silent splits and printing the exact suggested JSON Pointer.
+- Every `set` / `scale` entry in `changes` reports the canonical RFC 6901 `"pointer"` of the exact mutated field.
 
-### 2. Compatibility matrix and lossy downgrade rejection (`rust/crates/gb-tools/src/migrate.rs`, `tests/compatibility_v9.rs`)
+### 2. Compatibility matrix (initial slice) and lossy downgrade rejection (`rust/crates/gb-tools/src/migrate.rs`, `tests/compatibility_v9.rs`)
 
-- `migrate RECIPE --to 1 --out NEW.json` inspects version 2 recipes and rejects lossy downgrades with `recipe.lossyDowngrade` listing every incompatible feature pointer (`/skeleton`, `/sculpt`, `/spine/<i>/x|roll|left|right|dorsal|ventral|exponent|contour`, `/parts/<i>/part` for `membrane`/`volume`, `connect`, `mount.socket`, non-`world` `mount.frame`, or any bone shift > `1e-6`). Lossless downgrades succeed cleanly.
-- `compatibility_v9.rs` exercises v1 -> v2 migration idempotence (migrating twice is byte-identical) across `blank`, `quadruped`, a minimal spine-only partial draft, and the three legacy showcases (`beagle`, `moth`, `ray`), verifies exported clip names, joint hierarchy, bounded bone deltas, and clean `motion audit` on migrated `quadruped`, and verifies literal-dot `apply` behavior.
+- `migrate RECIPE --to 1 --out NEW.json` rejects lossy v2→v1 downgrades with `recipe.lossyDowngrade` listing every incompatible feature pointer (`/skeleton`, `/sculpt`, v2 spine fields, `membrane`/`volume`, `connect`, `mount.socket`, non-`world` `mount.frame`, or moved bones > `1e-6`), while allowing lossless downgrades.
+- `compatibility_v9.rs` verifies:
+  - **v1→v2 migration idempotence** (second migration reports `unchanged: true` and is byte-identical) on six recipes: `blank`, `quadruped`, a spine-only partial draft, `beagle`, `moth`, and `ray`.
+  - **v1 vs. migrated v2 GLB parity** on **`quadruped`** (`idle,walk`) and **`moth`** (`wingbeat`): identical clip names, identical joint parent hierarchy and socket set, identical LOD0 dominant-bone skin ownership set, rest and `t = 0.25 s` joint/socket positions within `0.02 m`, clean `motion audit`, and identical `stanceWindows`.
+  - **Exact-target packaging guard:** `package_cli.py x86_64-unknown-linux-musl` exits non-zero when only an untargeted `target/release/globberator` or a GNU binary exists.
 
 ### 3. Clean Linux package smoke (`rust/tools/phase9_package_smoke.sh`)
 
-Built `viewer.html` (`npm ci --prefix rust/tools && npm run viewer --prefix rust/tools`), compiled release `gb-cli` (`rustc 1.100.1`), packaged `globberator-v0.1.0-linux-x64.tar.gz` via `rust/tools/package_cli.py`, and executed `rust/tools/phase9_package_smoke.sh` outside the checkout in paths containing spaces under `env -i PATH=/usr/bin:/bin`:
+`package_cli.py` requires the exact target binary (`target/<TARGET>/release/globberator*`) with no untargeted fallback and emits distinct archive names per Linux ABI (`globberator-v0.1.0-linux-x64.tar.gz` for `x86_64-unknown-linux-musl`, `globberator-v0.1.0-linux-gnu-x64.tar.gz` for `x86_64-unknown-linux-gnu`, `globberator-v0.1.0-windows-x64.zip` for `x86_64-pc-windows-gnu`).
 
-- Confirmed `LICENSE`, `AGENTS.md`, `viewer.html`, and `library/` (validated against `LOCK.json`) are present while `docs/benchmarks`, `work`, and `.globberator` are excluded.
-- Verified `--version`, executable-adjacent library discovery (`search hoof` -> `foot_hoof`), `blank` default construction, literal-dot `apply` via JSON Pointer (and rejection of unescaped split), project-local `preset derive`/`apply`, animated `quadruped` export + `motion audit` (`clean: true`), offline `preview` verified by `test_preview.py`, and CLI/MCP parity (`tools/list`, `new`, `preview`).
+Built `viewer.html`, compiled `cargo build --manifest-path rust/Cargo.toml --locked --release --target x86_64-unknown-linux-gnu -p gb-cli`, packaged `globberator-v0.1.0-linux-gnu-x64.tar.gz`, and executed `rust/tools/phase9_package_smoke.sh` outside the checkout in paths with spaces under `env -i PATH=/usr/bin:/bin`:
+
+- Confirmed `LICENSE`, `AGENTS.md`, `viewer.html`, and `library/` (matching `LOCK.json`) are present while `docs/benchmarks`, `work`, and `.globberator` are absent.
+- Verified `--version`, executable-adjacent library discovery (`search hoof` → `foot_hoof`), `blank` default construction, literal-dot `apply` via JSON Pointer (and rejection of unescaped split), project-local `preset derive`/`apply`, animated `quadruped` export + `motion audit` (`clean: true`), offline `preview` verified by `test_preview.py`, and CLI/MCP parity (`tools/list`, `new`, `preview`).
 
 ### Commands and results
 
@@ -43,18 +49,21 @@ cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools --lib
 cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools \
   --test library_lock --test compatibility_v9 --test benchmark_rules \
   --test benchmark_v8 --test benchmark_preflight_v8 -- --test-threads 2
-# 31 passed, 0 failed (1 + 3 + 3 + 11 + 13)
+# 33 passed, 0 failed (1 + 5 + 3 + 11 + 13)
 
 cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools --test gates showcases_pass_hard_gates
 # 1 passed, 0 failed (beagle maxErrorM 3.4e-8, moth 7.1e-9, ray 1.3e-7; tol 1e-4)
 
-rust/tools/phase9_package_smoke.sh rust/target/dist/globberator-v0.1.0-linux-x64.tar.gz /tmp/phase9-pkg-smoke
+cargo build --manifest-path rust/Cargo.toml --locked --release --target x86_64-unknown-linux-gnu -p gb-cli
+(cd rust && python3 tools/package_cli.py x86_64-unknown-linux-gnu)
+rust/tools/phase9_package_smoke.sh rust/target/dist/globberator-v0.1.0-linux-gnu-x64.tar.gz /tmp/phase9-pkg-smoke
 # PASS
 ```
 
 ## Remaining Phase 9 items (not yet complete)
 
-- **Windows package smoke:** cross-build / native `x86_64-pc-windows-gnu` archive packaging and clean extraction smoke with spaces in paths and no developer env vars.
+- **Expanded compatibility parity:** add v1 vs. migrated v2 GLB playback/weight/socket/contact parity checks for `beagle` and `ray`, plus local presets, native cores, and custom skeletons.
+- **Linux musl & Windows package smoke:** build and smoke-test `x86_64-unknown-linux-musl` and `x86_64-pc-windows-gnu` archives outside the checkout with spaces in paths and no developer env vars.
 - **Standalone viewer browser check:** verify empty start, missing WebGL 2 fallback message, and single/multi-LOD switching in a browser runtime.
 - **Performance profiling (item 2):** per-stage timings (parse, resolution, field sampling, meshing, sculpt replay, skinning, motion, baking, review), single vs. multi-worker medians, peak memory, output size, and resource-limit error handling.
 - **Optional Blender handoff round-trip (item 3):** untouched import, deliberate pivot correction, and nonzero motion rebake.

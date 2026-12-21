@@ -367,72 +367,109 @@ fn find_item<'a>(r: &'a mut Value, uid: &str) -> Result<(&'static str, usize)> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Key { Name(String), Index(usize) }
+enum Seg {
+    /// Literal object key from a segment array; never coerced to an array index.
+    Field(String),
+    /// Explicit array index from an integer in a segment array.
+    Index(usize),
+    /// String token from a JSON Pointer or dot-path; resolved against the container
+    /// (object key when traversing an Object, canonical RFC 6901 index when traversing an Array).
+    Token(String),
+}
 
-fn to_key(seg: String) -> Key {
-    if !seg.is_empty() && seg.chars().all(|c| c.is_ascii_digit()) {
-        seg.parse().map(Key::Index).unwrap_or_else(|_| Key::Name(seg))
-    } else {
-        Key::Name(seg)
+impl Seg {
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            Seg::Field(s) | Seg::Token(s) => Some(s.as_str()),
+            Seg::Index(_) => None,
+        }
     }
 }
 
-/// Parse an `apply` path into keys. Accepts:
+/// RFC 6901 array index: `"0"` or `[1-9][0-9]*` (rejects leading zeroes like `"01"`).
+fn canonical_index(s: &str) -> Option<usize> {
+    if s == "0" { return Some(0); }
+    let b = s.as_bytes();
+    if b.is_empty() || !(b'1'..=b'9').contains(&b[0]) || !b.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+/// Single-pass RFC 6901 token unescaping (`~1` -> `/`, `~0` -> `~`, rejects invalid `~` escapes).
+fn unescape_pointer_token(raw: &str) -> Result<String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '~' {
+            match chars.next() {
+                Some('0') => out.push('~'),
+                Some('1') => out.push('/'),
+                Some(other) => bail!("invalid JSON Pointer escape '~{other}' in token {raw:?}; use ~0 for '~' and ~1 for '/'"),
+                None => bail!("trailing '~' in JSON Pointer token {raw:?}; use ~0 for '~' and ~1 for '/'"),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+/// Parse an `apply` path into segments. Accepts:
 /// - RFC 6901 JSON Pointer strings starting with `/` (dots stay literal, `~1` -> `/`, `~0` -> `~`)
 /// - Explicit segment arrays (`["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"]`)
 /// - Legacy dot-paths, where `\.` escapes a literal dot and `\\` escapes a backslash.
-/// Returns `(keys, is_dot_path)` so unescaped dot-paths can be checked for dotted-key collisions.
-fn parse_path(v: &Value) -> Result<(Vec<Key>, bool)> {
+/// Returns `(segs, is_dot_path)` where `is_dot_path` stays `true` for all dot-path strings
+/// (even when earlier segments contain escapes) so dotted-key splits are always checked.
+fn parse_path(v: &Value) -> Result<(Vec<Seg>, bool)> {
     match v {
         Value::Array(items) => {
             ensure!(!items.is_empty(), "path array must not be empty");
-            let mut keys = Vec::with_capacity(items.len());
+            let mut segs = Vec::with_capacity(items.len());
             for item in items {
                 match item {
-                    Value::String(s) => keys.push(Key::Name(s.clone())),
-                    Value::Number(n) => keys.push(Key::Index(n.as_u64().ok_or_else(|| anyhow!("path array index must be a non-negative integer"))? as usize)),
+                    Value::String(s) => segs.push(Seg::Field(s.clone())),
+                    Value::Number(n) => segs.push(Seg::Index(n.as_u64().ok_or_else(|| anyhow!("path array index must be a non-negative integer"))? as usize)),
                     _ => bail!("path array entries must be strings or non-negative integers"),
                 }
             }
-            Ok((keys, false))
+            Ok((segs, false))
         }
         Value::String(s) if s.starts_with('/') => {
-            let mut keys = vec![];
+            ensure!(s.len() > 1, "JSON Pointer path must not be empty");
+            let mut segs = vec![];
             for raw in s[1..].split('/') {
-                let unescaped = raw.replace("~1", "/").replace("~0", "~");
-                keys.push(to_key(unescaped));
+                segs.push(Seg::Token(unescape_pointer_token(raw)?));
             }
-            ensure!(!keys.is_empty() && !(keys.len() == 1 && keys[0] == Key::Name(String::new())), "JSON Pointer path must not be empty");
-            Ok((keys, false))
+            Ok((segs, false))
         }
         Value::String(p) => {
-            let mut keys = vec![];
+            let mut segs = vec![];
             let mut cur = String::new();
             let mut chars = p.chars();
-            let mut escaped_any = false;
             while let Some(c) = chars.next() {
                 match c {
                     '\\' => match chars.next() {
-                        Some('.') => { cur.push('.'); escaped_any = true; }
-                        Some('\\') => { cur.push('\\'); escaped_any = true; }
+                        Some('.') => cur.push('.'),
+                        Some('\\') => cur.push('\\'),
                         Some(other) => { cur.push('\\'); cur.push(other); }
                         None => cur.push('\\'),
                     },
                     '.' => {
-                        if !cur.is_empty() { keys.push(to_key(std::mem::take(&mut cur))); }
+                        if !cur.is_empty() { segs.push(Seg::Token(std::mem::take(&mut cur))); }
                     }
                     _ => cur.push(c),
                 }
             }
-            if !cur.is_empty() { keys.push(to_key(cur)); }
-            ensure!(!keys.is_empty(), "path must not be empty");
-            Ok((keys, !escaped_any))
+            if !cur.is_empty() { segs.push(Seg::Token(cur)); }
+            ensure!(!segs.is_empty(), "path must not be empty");
+            Ok((segs, true))
         }
         _ => bail!("needs a path (JSON Pointer \"/...\", dot-path string, or segment array)"),
     }
 }
 
-fn format_pointer(prefix: Option<(&str, usize)>, keys: &[Key]) -> String {
+fn format_pointer(prefix: Option<(&str, usize)>, segs: &[Seg]) -> String {
     let mut out = String::new();
     if let Some((list, idx)) = prefix {
         out.push('/');
@@ -440,72 +477,107 @@ fn format_pointer(prefix: Option<(&str, usize)>, keys: &[Key]) -> String {
         out.push('/');
         out.push_str(&idx.to_string());
     }
-    for k in keys {
+    for k in segs {
         out.push('/');
         match k {
-            Key::Name(n) => out.push_str(&json_pointer_seg(n)),
-            Key::Index(i) => out.push_str(&i.to_string()),
+            Seg::Field(n) | Seg::Token(n) => out.push_str(&json_pointer_seg(n)),
+            Seg::Index(i) => out.push_str(&i.to_string()),
         }
     }
     out
 }
 
-/// Prevent legacy unescaped dot-paths from silently splitting a literal dotted key
-/// (such as `bone:tail_1.rotation` inside `overlay` or `tracks`) into a new nested sub-object.
-fn guard_dotted_key(target: &Value, prefix: Option<(&str, usize)>, keys: &[Key]) -> Result<()> {
+/// Prevent legacy dot-paths from silently splitting a literal dotted key
+/// (such as `bone:tail_1.rotation` inside `overlay` or `tracks`) into a nested sub-object,
+/// even if earlier segments used escapes or a stray nested key already exists.
+fn guard_dotted_key(target: &Value, prefix: Option<(&str, usize)>, segs: &[Seg]) -> Result<()> {
     let mut cur: Option<&Value> = Some(target);
-    for i in 0..keys.len() {
-        let k = &keys[i];
-        if let (Key::Name(a), Some(Key::Name(b))) = (k, keys.get(i + 1)) {
+    for i in 0..segs.len() {
+        let k = &segs[i];
+        if let (Some(a), Some(b)) = (k.as_str(), segs.get(i + 1).and_then(Seg::as_str)) {
             let joined = format!("{a}.{b}");
-            let mut suggested = keys[..i].to_vec();
-            suggested.push(Key::Name(joined.clone()));
-            suggested.extend_from_slice(&keys[i + 2..]);
+            let mut suggested = segs[..i].to_vec();
+            suggested.push(Seg::Token(joined.clone()));
+            suggested.extend_from_slice(&segs[i + 2..]);
             let ptr = format_pointer(prefix, &suggested);
             let obj = cur.and_then(Value::as_object);
-            if obj.is_some_and(|o| o.contains_key(&joined) && !o.contains_key(a)) {
+            if obj.is_some_and(|o| o.contains_key(&joined)) {
                 bail!("dot-path split existing literal key {joined:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead");
             }
-            let prev = i.checked_sub(1).and_then(|j| match &keys[j] { Key::Name(n) => Some(n.as_str()), _ => None });
+            let prev = i.checked_sub(1).and_then(|j| segs[j].as_str());
             let in_track_map = matches!(prev, Some("overlay" | "tracks"));
-            let looks_like_track = a.starts_with("bone:") || matches!(b.as_str(), "rotation" | "translation" | "hand" | "weight" | "swivel");
-            if in_track_map && looks_like_track && !obj.is_some_and(|o| o.contains_key(a)) {
+            let looks_like_track = a.starts_with("bone:") || matches!(b, "rotation" | "translation" | "hand" | "weight" | "swivel");
+            if in_track_map && looks_like_track {
                 bail!("dot-path split track key {joined:?} inside {prev:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead", prev = prev.unwrap_or(""));
             }
         }
-        cur = cur.and_then(|v| match k {
-            Key::Name(n) => v.get(n),
-            Key::Index(ix) => v.get(*ix),
+        cur = cur.and_then(|v| match (v, k) {
+            (Value::Object(m), Seg::Field(n) | Seg::Token(n)) => m.get(n),
+            (Value::Array(a), Seg::Index(ix)) => a.get(*ix),
+            (Value::Array(a), Seg::Token(s)) => canonical_index(s).and_then(|ix| a.get(ix)),
+            _ => None,
         });
     }
     Ok(())
 }
 
-fn get_at<'a>(v: &'a Value, keys: &[Key]) -> Option<&'a Value> {
+fn get_at<'a>(v: &'a Value, segs: &[Seg]) -> Option<&'a Value> {
     let mut o = v;
-    for k in keys { o = match k { Key::Name(n) => o.get(n)?, Key::Index(i) => o.get(*i)? }; }
+    for k in segs {
+        o = match (o, k) {
+            (Value::Object(m), Seg::Field(n) | Seg::Token(n)) => m.get(n)?,
+            (Value::Array(a), Seg::Index(i)) => a.get(*i)?,
+            (Value::Array(a), Seg::Token(s)) => a.get(canonical_index(s)?)?,
+            _ => return None,
+        };
+    }
     Some(o)
 }
-fn set_at(v: &mut Value, keys: &[Key], value: Value) -> Result<()> {
+
+fn fresh_container(next_seg: Option<&Seg>) -> Value {
+    match next_seg {
+        Some(Seg::Index(_)) => json!([]),
+        Some(Seg::Token(s)) if canonical_index(s).is_some() => json!([]),
+        _ => json!({}),
+    }
+}
+
+fn set_at(v: &mut Value, segs: &[Seg], value: Value) -> Result<()> {
     let mut o = v;
-    for (i, k) in keys.iter().enumerate() {
-        let last = i == keys.len() - 1;
-        let fresh = || match keys.get(i + 1) { Some(Key::Index(_)) => json!([]), _ => json!({}) };
+    for (i, k) in segs.iter().enumerate() {
+        let last = i == segs.len() - 1;
+        let next_seg = segs.get(i + 1);
         match k {
-            Key::Name(n) => {
-                let obj = o.as_object_mut().ok_or_else(|| anyhow!("cannot set {n} on a non-object"))?;
+            Seg::Field(n) => {
+                let obj = o.as_object_mut().ok_or_else(|| anyhow!("cannot set string key {n:?} on a non-object"))?;
                 if last { obj.insert(n.clone(), value); return Ok(()); }
-                let e = obj.entry(n.clone()).or_insert_with(fresh);
-                if e.is_null() { *e = fresh(); }
+                let e = obj.entry(n.clone()).or_insert_with(|| fresh_container(next_seg));
+                if e.is_null() { *e = fresh_container(next_seg); }
                 o = e;
             }
-            Key::Index(ix) => {
-                let arr = o.as_array_mut().ok_or_else(|| anyhow!("cannot index a non-array"))?;
+            Seg::Index(ix) => {
+                let arr = o.as_array_mut().ok_or_else(|| anyhow!("cannot index a non-array with {ix}"))?;
                 while arr.len() <= *ix { arr.push(Value::Null); }
                 if last { arr[*ix] = value; return Ok(()); }
-                if arr[*ix].is_null() { arr[*ix] = fresh(); }
+                if arr[*ix].is_null() { arr[*ix] = fresh_container(next_seg); }
                 o = &mut arr[*ix];
             }
+            Seg::Token(s) => match o {
+                Value::Object(obj) => {
+                    if last { obj.insert(s.clone(), value); return Ok(()); }
+                    let e = obj.entry(s.clone()).or_insert_with(|| fresh_container(next_seg));
+                    if e.is_null() { *e = fresh_container(next_seg); }
+                    o = e;
+                }
+                Value::Array(arr) => {
+                    let ix = canonical_index(s).ok_or_else(|| anyhow!("invalid array index {s:?}"))?;
+                    while arr.len() <= ix { arr.push(Value::Null); }
+                    if last { arr[ix] = value; return Ok(()); }
+                    if arr[ix].is_null() { arr[ix] = fresh_container(next_seg); }
+                    o = &mut arr[ix];
+                }
+                _ => bail!("cannot traverse {s:?} on a non-container"),
+            },
         }
     }
     Ok(())

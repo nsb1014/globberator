@@ -9,25 +9,27 @@ import tempfile
 
 target = sys.argv[1]
 platform, suffix, fmt = {
-    "x86_64-unknown-linux-musl": ("linux", "", "gztar"),
-    "x86_64-unknown-linux-gnu": ("linux", "", "gztar"),
-    "x86_64-pc-windows-gnu": ("windows", ".exe", "zip"),
+    "x86_64-unknown-linux-musl": ("linux-x64", "", "gztar"),
+    "x86_64-unknown-linux-gnu": ("linux-gnu-x64", "", "gztar"),
+    "x86_64-pc-windows-gnu": ("windows-x64", ".exe", "zip"),
 }[target]
 metadata = json.loads(subprocess.check_output([
     "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target
 ]))
 packages = metadata["packages"]
 version = next(p["version"] for p in packages if p["name"] == "gb-cli")
-name = f"globberator-v{version}-{platform}-x64"
+name = f"globberator-v{version}-{platform}"
 dist = Path(metadata["target_directory"]) / "dist"
 dist.mkdir(exist_ok=True)
+binary = "globberator" + suffix
+built = dist.parent / target / "release" / binary
+if not built.is_file():
+    raise SystemExit(
+        f"Missing exact target binary {built}; build with `cargo build --locked --release --target {target}` first"
+    )
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp) / name
     root.mkdir()
-    binary = "globberator" + suffix
-    built = dist.parent / target / "release" / binary
-    if not built.is_file():
-        built = dist.parent / "release" / binary
     shutil.copyfile(built, root / binary)
     (root / binary).chmod(0o755)
     shutil.copyfile("LICENSE", root / "LICENSE")

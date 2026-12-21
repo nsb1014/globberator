@@ -1,10 +1,12 @@
-//! Phase 9 compatibility matrix, lossy downgrade rejection, and literal-dot `apply` paths.
+//! Phase 9 compatibility matrix, lossy downgrade rejection, literal-dot `apply` paths,
+//! and exact-target packaging checks.
 mod common;
 use common::{cli, read_json, scratch, write_json};
 use gb_core::diagnostic::Diagnostic;
 use gb_render::scene::GlbAsset;
 use serde_json::json;
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
@@ -12,6 +14,87 @@ fn repo_root() -> PathBuf {
 
 fn as_diag(err: anyhow::Error) -> Diagnostic {
     err.downcast::<Diagnostic>().unwrap_or_else(|e| panic!("expected Diagnostic, got {e:#}"))
+}
+
+/// Extract `(node_name -> parent_node_name)` for every skeleton/socket joint in a GLB.
+fn joint_hierarchy(glb: &GlbAsset) -> BTreeMap<String, Option<String>> {
+    let nodes = glb.glb.json["nodes"].as_array().unwrap();
+    let mut parent: BTreeMap<usize, usize> = BTreeMap::new();
+    for (pi, node) in nodes.iter().enumerate() {
+        for c in node["children"].as_array().into_iter().flatten() {
+            if let Some(ci) = c.as_u64() { parent.insert(ci as usize, pi); }
+        }
+    }
+    let skin_joints: Vec<usize> = glb.glb.json["skins"][0]["joints"].as_array().unwrap()
+        .iter().map(|v| v.as_u64().unwrap() as usize).collect();
+    skin_joints.into_iter().map(|ji| {
+        let name = nodes[ji]["name"].as_str().unwrap().to_owned();
+        let p = parent.get(&ji).and_then(|&pi| nodes[pi]["name"].as_str().map(str::to_owned));
+        (name, p)
+    }).collect()
+}
+
+/// Dominant-bone vertex counts on LOD 0 from `JOINTS_0` / `WEIGHTS_0`.
+fn lod0_skin_owners(glb: &GlbAsset) -> BTreeMap<String, usize> {
+    let j = &glb.glb.json;
+    let joints: Vec<String> = j["skins"][0]["joints"].as_array().unwrap()
+        .iter().map(|x| j["nodes"][x.as_u64().unwrap() as usize]["name"].as_str().unwrap().to_owned()).collect();
+    let mesh_idx = j["nodes"][glb.mesh_nodes()[0].0]["mesh"].as_u64().unwrap() as usize;
+    let prim = &j["meshes"][mesh_idx]["primitives"][0];
+    let (js, _) = glb.glb.read(prim["attributes"]["JOINTS_0"].as_u64().unwrap() as usize).unwrap();
+    let (ws, _) = glb.glb.read(prim["attributes"]["WEIGHTS_0"].as_u64().unwrap() as usize).unwrap();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for v in 0..js.len() / 4 {
+        let k = (0..4).max_by(|&a, &b| ws[4 * v + a].total_cmp(&ws[4 * v + b])).unwrap();
+        *counts.entry(joints[js[4 * v + k] as usize].clone()).or_default() += 1;
+    }
+    counts
+}
+
+fn assert_glb_migration_parity(dir: &Path, tag: &str, v1: &Path, v2: &Path, lods: &str, clips: &str, sample_clip: &str, max_joint_delta: f64) {
+    let b1 = cli(&["build", v1.to_str().unwrap(), "--out", dir.join(format!("{tag}_v1")).to_str().unwrap(), "--lods", lods, "--clips", clips]).unwrap();
+    let b2 = cli(&["build", v2.to_str().unwrap(), "--out", dir.join(format!("{tag}_v2")).to_str().unwrap(), "--lods", lods, "--clips", clips]).unwrap();
+    let g1 = GlbAsset::load(&std::fs::read(b1["glb"].as_str().unwrap()).unwrap()).unwrap();
+    let g2 = GlbAsset::load(&std::fs::read(b2["glb"].as_str().unwrap()).unwrap()).unwrap();
+
+    // Clip names, full joint parent hierarchy, and socket set must match identically.
+    assert_eq!(g1.animation_names(), g2.animation_names(), "{tag}: clip names differ");
+    let h1 = joint_hierarchy(&g1);
+    let h2 = joint_hierarchy(&g2);
+    assert_eq!(h1, h2, "{tag}: joint parent hierarchy differs");
+
+    // Skin owning-bone set must match (and no bone loses ownership across migration).
+    let o1 = lod0_skin_owners(&g1);
+    let o2 = lod0_skin_owners(&g2);
+    let k1: Vec<&String> = o1.keys().collect();
+    let k2: Vec<&String> = o2.keys().collect();
+    assert_eq!(k1, k2, "{tag}: LOD0 skin owning-bone set differs");
+
+    // Socket and joint rest + animated positions stay within documented migration bound.
+    for clip in [None, Some(sample_clip)] {
+        for t in [0.0, 0.25] {
+            let j1 = g1.joint_positions(clip, t).unwrap();
+            let j2 = g2.joint_positions(clip, t).unwrap();
+            assert_eq!(j1.len(), j2.len(), "{tag}: joint count mismatch");
+            for ((n1, p1), (n2, p2)) in j1.iter().zip(&j2) {
+                assert_eq!(n1, n2);
+                let d = ((p1[0] - p2[0]).powi(2) + (p1[1] - p2[1]).powi(2) + (p1[2] - p2[2]).powi(2)).sqrt();
+                assert!(d < max_joint_delta, "{tag}: joint {n1} at {clip:?} t={t} drifted by {d} (limit {max_joint_delta})");
+            }
+        }
+    }
+
+    // Motion audit clean on both, with matching support stance windows.
+    let a1 = cli(&["motion", "audit", b1["glb"].as_str().unwrap(), "--clips", sample_clip]).unwrap();
+    let a2 = cli(&["motion", "audit", b2["glb"].as_str().unwrap(), "--clips", sample_clip]).unwrap();
+    assert_eq!(a1["clean"], true, "{tag} v1 audit: {a1}");
+    assert_eq!(a2["clean"], true, "{tag} v2 audit: {a2}");
+    let s1 = a1["clips"][0]["supports"].as_object().unwrap();
+    let s2 = a2["clips"][0]["supports"].as_object().unwrap();
+    assert_eq!(s1.keys().collect::<Vec<_>>(), s2.keys().collect::<Vec<_>>(), "{tag}: support keys differ");
+    for (k, v) in s1 {
+        assert_eq!(v["stanceWindows"], s2[k]["stanceWindows"], "{tag}: stanceWindows differ for {k}");
+    }
 }
 
 #[test]
@@ -25,7 +108,15 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
         "canter": {
             "base": "run",
             "overlay": {
-                "bone:tail_1.rotation": [[0, 0, 0, 0], [0.5, 0, 10, 0], [1, 0, 0, 0]]
+                "bone:tail_1.rotation": [[0, 0, 0, 0], [0.5, 0, 10, 0], [1, 0, 0, 0]],
+                // Pre-existing stray nested key left by older buggy dot-splitting:
+                "bone:tail_1": {"rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]}
+            }
+        },
+        "walk.fast": {
+            "base": "walk",
+            "overlay": {
+                "bone:tail_1.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]
             }
         }
     });
@@ -38,7 +129,7 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
         "delay": 0.08
     });
 
-    // 1. Unescaped legacy dot-path must NOT silently create nested `bone:tail_1` -> `rotation`.
+    // 1. Unescaped legacy dot-path must be blocked EVEN when stray nested `bone:tail_1` already exists.
     let bad_ops = dir.join("bad_ops.json");
     write_json(&bad_ops, &json!([{"op": "set", "path": "motion.clips.canter.overlay.bone:tail_1.rotation", "value": chain_val}]));
     let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_ops.to_str().unwrap(), "--out", dir.join("bad_out.json").to_str().unwrap()]).unwrap_err());
@@ -46,7 +137,22 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
     assert!(err.contains("/motion/clips/canter/overlay/bone:tail_1.rotation"), "{err}");
     assert!(!dir.join("bad_out.json").exists(), "rejected apply must not write output");
 
-    // 1b. Also blocked when targeting a brand-new `overlay` that does not exist yet.
+    // 1b. Mixed dot-path (earlier clip dot escaped, later track dot unescaped) MUST STILL be blocked.
+    let mixed_bad = dir.join("mixed_bad.json");
+    write_json(&mixed_bad, &json!([{"op": "set", "path": "motion.clips.walk\\.fast.overlay.bone:tail_1.rotation", "value": chain_val}]));
+    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), mixed_bad.to_str().unwrap(), "--out", dir.join("mixed_out.json").to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("/motion/clips/walk.fast/overlay/bone:tail_1.rotation"), "{err}");
+    assert!(!dir.join("mixed_out.json").exists());
+
+    // 1c. Mixed dot-path with BOTH dots escaped succeeds cleanly.
+    let mixed_ok = dir.join("mixed_ok.json");
+    let mixed_ok_out = dir.join("mixed_ok_out.json");
+    write_json(&mixed_ok, &json!([{"op": "set", "path": "motion.clips.walk\\.fast.overlay.bone:tail_1\\.rotation", "value": chain_val}]));
+    let res = cli(&["apply", seeded.to_str().unwrap(), mixed_ok.to_str().unwrap(), "--out", mixed_ok_out.to_str().unwrap()]).unwrap();
+    assert_eq!(res["changes"][0]["pointer"], "/motion/clips/walk.fast/overlay/bone:tail_1.rotation", "{res}");
+    assert_eq!(read_json(&mixed_ok_out)["motion"]["clips"]["walk.fast"]["overlay"]["bone:tail_1.rotation"], chain_val);
+
+    // 1d. Also blocked when targeting a brand-new `overlay` that does not exist yet.
     let new_ov_bad = dir.join("new_ov_bad.json");
     write_json(&new_ov_bad, &json!([{"op": "set", "path": "motion.clips.walk.overlay.bone:neck1.rotation", "value": [[0, 0, 0, 0], [1, 0, 0, 0]]}]));
     let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), new_ov_bad.to_str().unwrap(), "--out", dir.join("bad_out2.json").to_str().unwrap()]).unwrap_err());
@@ -67,8 +173,6 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
         assert!(res["changes"][0]["before"].is_array(), "{tag}: must replace existing track, not insert null: {res}");
         let edited = read_json(&out);
         let ov = edited["motion"]["clips"]["canter"]["overlay"].as_object().unwrap();
-        assert!(ov.contains_key("bone:tail_1.rotation"), "{tag}: {ov:?}");
-        assert!(!ov.contains_key("bone:tail_1"), "{tag}: must not create nested bone:tail_1: {ov:?}");
         assert_eq!(ov["bone:tail_1.rotation"], chain_val, "{tag}");
     }
 
@@ -80,11 +184,65 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
 }
 
 #[test]
-fn migration_idempotence_and_playback_parity_across_compatibility_matrix() {
+fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_escapes() {
+    let dir = scratch("v9-pointer-roundtrip");
+    let base = dir.join("quad.json");
+    cli(&["new", "--out", base.to_str().unwrap(), "--template", "quadruped"]).unwrap();
+    let mut r = read_json(&base);
+    r["motion"]["clips"] = json!({});
+    let seeded = dir.join("seeded.json");
+    write_json(&seeded, &r);
+
+    // 1. Numeric object keys ("01" and "0") created via segment array emit pointers that replay cleanly.
+    for key in ["01", "0"] {
+        let create_ops = dir.join(format!("create_{key}.json"));
+        let step1 = dir.join(format!("step1_{key}.json"));
+        write_json(&create_ops, &json!([{"op": "set", "path": ["motion", "clips", key, "base"], "value": "walk"}]));
+        let res1 = cli(&["apply", seeded.to_str().unwrap(), create_ops.to_str().unwrap(), "--out", step1.to_str().unwrap()]).unwrap();
+        let ptr = res1["changes"][0]["pointer"].as_str().unwrap();
+        assert_eq!(ptr, format!("/motion/clips/{key}/base"));
+        assert_eq!(read_json(&step1)["motion"]["clips"][key]["base"], "walk");
+
+        // Replay the reported pointer directly on the updated recipe.
+        let replay_ops = dir.join(format!("replay_{key}.json"));
+        let step2 = dir.join(format!("step2_{key}.json"));
+        write_json(&replay_ops, &json!([{"op": "set", "path": ptr, "value": "trot"}]));
+        let res2 = cli(&["apply", step1.to_str().unwrap(), replay_ops.to_str().unwrap(), "--out", step2.to_str().unwrap()]).unwrap();
+        assert_eq!(res2["changes"][0]["pointer"], ptr);
+        assert_eq!(res2["changes"][0]["before"], "walk");
+        assert_eq!(read_json(&step2)["motion"]["clips"][key]["base"], "trot");
+    }
+
+    // 2. Normal array index via JSON Pointer works, while non-canonical leading-zero index ("01") fails on an array.
+    let ok_arr = dir.join("ok_arr.json");
+    write_json(&ok_arr, &json!([{"op": "set", "path": "/parts/1/params/radii/2", "value": 0.12}]));
+    let res = cli(&["apply", seeded.to_str().unwrap(), ok_arr.to_str().unwrap(), "--out", dir.join("ok_arr_out.json").to_str().unwrap()]).unwrap();
+    assert_eq!(res["changes"][0]["pointer"], "/parts/1/params/radii/2");
+
+    let bad_arr = dir.join("bad_arr.json");
+    write_json(&bad_arr, &json!([{"op": "set", "path": "/parts/01/params/radii/2", "value": 0.12}]));
+    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_arr.to_str().unwrap(), "--out", dir.join("bad_arr_out.json").to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("invalid array index"), "{err}");
+
+    // 3. RFC 6901 single-pass escape: ~01 decodes to literal "~1" (not "/"), and ~2 is rejected.
+    let esc_ops = dir.join("esc.json");
+    let esc_out = dir.join("esc_out.json");
+    write_json(&esc_ops, &json!([{"op": "set", "path": "/motion/clips/clip~01~1a/base", "value": "walk"}]));
+    let res = cli(&["apply", seeded.to_str().unwrap(), esc_ops.to_str().unwrap(), "--out", esc_out.to_str().unwrap()]).unwrap();
+    assert_eq!(res["changes"][0]["pointer"], "/motion/clips/clip~01~1a/base");
+    assert_eq!(read_json(&esc_out)["motion"]["clips"]["clip~1/a"]["base"], "walk");
+
+    let bad_esc = dir.join("bad_esc.json");
+    write_json(&bad_esc, &json!([{"op": "set", "path": "/motion/clips/bad~2key/base", "value": "walk"}]));
+    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_esc.to_str().unwrap(), "--out", dir.join("bad_esc_out.json").to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("invalid JSON Pointer escape"), "{err}");
+}
+
+#[test]
+fn migration_idempotence_and_glb_parity_on_quadruped_and_moth() {
     let dir = scratch("v9-compat-matrix");
     let root = repo_root();
 
-    // Templates + partial draft + legacy showcases.
     let blank = dir.join("blank.json");
     let quad = dir.join("quad.json");
     cli(&["new", "--out", blank.to_str().unwrap(), "--template", "blank"]).unwrap();
@@ -101,13 +259,14 @@ fn migration_idempotence_and_playback_parity_across_compatibility_matrix() {
         "rig": {"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]},
         "body": {"part": "spine_body", "params": {}}
     }));
+    let moth = root.join("rust/examples/moth/recipe.json");
 
     let cases: Vec<(&str, PathBuf, bool)> = vec![
         ("blank", blank, true),
         ("partial_draft", draft, true),
         ("quadruped", quad.clone(), false),
         ("beagle", root.join("rust/examples/beagle/recipe.json"), false),
-        ("moth", root.join("rust/examples/moth/recipe.json"), false),
+        ("moth", moth.clone(), false),
         ("ray", root.join("rust/examples/ray/recipe.json"), false),
     ];
 
@@ -125,30 +284,10 @@ fn migration_idempotence_and_playback_parity_across_compatibility_matrix() {
         }
     }
 
-    // Compare v1 vs migrated v2 exported GLB clip names, joint hierarchy, and bounded playback parity on quadruped.
-    let v2_quad = dir.join("quadruped_v2_a.json");
-    let b1 = cli(&["build", quad.to_str().unwrap(), "--out", dir.join("b_v1").to_str().unwrap(), "--lods", "3000", "--clips", "idle,walk"]).unwrap();
-    let b2 = cli(&["build", v2_quad.to_str().unwrap(), "--out", dir.join("b_v2").to_str().unwrap(), "--lods", "3000", "--clips", "idle,walk"]).unwrap();
-    let g1 = GlbAsset::load(&std::fs::read(b1["glb"].as_str().unwrap()).unwrap()).unwrap();
-    let g2 = GlbAsset::load(&std::fs::read(b2["glb"].as_str().unwrap()).unwrap()).unwrap();
-    assert_eq!(g1.animation_names(), g2.animation_names(), "clip names must match across v1 and migrated v2");
-    for clip in [None, Some("walk")] {
-        for t in [0.0, 0.25] {
-            let j1 = g1.joint_positions(clip, t).unwrap();
-            let j2 = g2.joint_positions(clip, t).unwrap();
-            assert_eq!(j1.len(), j2.len());
-            for ((n1, p1), (n2, p2)) in j1.iter().zip(&j2) {
-                assert_eq!(n1, n2);
-                let d = ((p1[0] - p2[0]).powi(2) + (p1[1] - p2[1]).powi(2) + (p1[2] - p2[2]).powi(2)).sqrt();
-                assert!(d < 0.02, "joint {n1} at {clip:?} t={t} drifted by {d}");
-            }
-        }
-    }
-    // Both v1 and migrated v2 pass motion audit cleanly on walk.
-    let a1 = cli(&["motion", "audit", b1["glb"].as_str().unwrap(), "--clips", "walk"]).unwrap();
-    let a2 = cli(&["motion", "audit", b2["glb"].as_str().unwrap(), "--clips", "walk"]).unwrap();
-    assert_eq!(a1["clean"], true, "{a1}");
-    assert_eq!(a2["clean"], true, "{a2}");
+    // Full GLB parity (clip names, joint parent hierarchy, LOD0 skin owning-bone set,
+    // rest/animated joint & socket positions, and audit stance windows) on quadruped and moth.
+    assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("quadruped_v2_a.json"), "6000", "idle,walk", "walk", 0.02);
+    assert_glb_migration_parity(&dir, "moth", &moth, &dir.join("moth_v2_a.json"), "20000", "wingbeat", "wingbeat", 0.02);
 }
 
 #[test]
@@ -189,4 +328,27 @@ fn lossy_downgrade_to_v1_is_rejected_with_incompatible_feature_paths() {
         assert!(d.message.contains(expected), "missing {expected} in {}", d.message);
     }
     assert!(!out.exists(), "refused downgrade must not write output");
+}
+
+#[test]
+fn package_cli_refuses_untargeted_or_mismatched_target_binary() {
+    let dir = scratch("v9-pkg-target");
+    let fake_target = dir.join("target");
+    std::fs::create_dir_all(fake_target.join("release")).unwrap();
+    std::fs::create_dir_all(fake_target.join("x86_64-unknown-linux-gnu/release")).unwrap();
+    // Seed both an untargeted host binary and a GNU binary, but NOT the requested musl target binary.
+    std::fs::write(fake_target.join("release/globberator"), b"untargeted").unwrap();
+    std::fs::write(fake_target.join("x86_64-unknown-linux-gnu/release/globberator"), b"gnu").unwrap();
+
+    let out = std::process::Command::new("python3")
+        .arg("tools/package_cli.py")
+        .arg("x86_64-unknown-linux-musl")
+        .current_dir(repo_root().join("rust"))
+        .env("CARGO_TARGET_DIR", &fake_target)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "package_cli.py must fail when exact target binary is missing");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Missing exact target binary"), "{stderr}");
+    assert!(stderr.contains("x86_64-unknown-linux-musl"), "{stderr}");
 }

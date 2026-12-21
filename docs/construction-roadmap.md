@@ -598,6 +598,34 @@ six-leg control, align front and side views with planted intervals and
 chest and pelvis trajectories on one timeline. Use these to inspect body
 transfer. Leave the amount and character of sway to the author.
 
+<a id="phase-7-follow-up"></a>
+### Phase 7 follow-up and support limits
+
+The [review of PR #65](https://github.com/nsb1014/globberator/pull/65#issuecomment-7901521433)
+keeps two controls in phase 7. Run both as ordinary tests before phase 8
+and retain the straight-trunk control and the legacy capture.
+
+- On a trunk turned 45°, plan ground travel and footprints along its
+  heading. Trigger swing clearance and measure the paired legs about
+  the transported midplane after reimport. Require less than 0.01 m
+  asymmetry per pair when comparing sides half a cycle apart.
+- Put an authored foot with a nonzero-area contact patch in the same
+  support schedule as generated legs. Measure both heel and toe during
+  stance on the serialized clip. Each must stay below the slip tolerance.
+
+**Bounded sliding remains unsupported.** Track implementation and
+the required auxiliary bone and export work separately from phase 9.
+Retain the following test for future support claims. Bind a part to a slide
+range on its host, reimport the baked clip and show it reaches both limits,
+stays within them and remains seated throughout playback on every game LOD.
+Phase 9 verifies the documented limitation. Keep the frozen briefs intact
+and mark any unmet requirement, including the cat's sliding shoulder,
+blocked in the [phase 8](#phase-8) results.
+
+Report typed plant and release as assertions on baked contacts. Exclude
+protected seam locking, corrective shape export and unverified one-chain
+or aerial playback from support claims until demonstrated.
+
 <a id="phase-8"></a>
 ## Phase 8 · Independent construction benchmarks
 

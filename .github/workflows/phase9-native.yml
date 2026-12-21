@@ -1,0 +1,65 @@
+name: Phase 9 native Windows verification
+on:
+  push:
+    branches: [verify/phase9-native-ad74593]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE: ad74593f4889fd08103a8b8bf40bae8d1678df4c
+      TARGET: x86_64-pc-windows-gnu
+    steps:
+      - name: Fetch only the reviewed public source and build locked package
+        run: |
+          set -euo pipefail
+          git init candidate
+          cd candidate
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/nsb1014/globberator.git "$SOURCE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          echo "Source $SOURCE"
+          cd rust
+          rustup target add "$TARGET"
+          rustc -Vv
+          node -v
+          npm ci --prefix tools --ignore-scripts --no-audit --no-fund
+          npm run viewer --prefix tools
+          cargo build --locked --release -p gb-cli --target "$TARGET"
+          python tools/package_cli.py "$TARGET"
+          sha256sum Cargo.lock library/LOCK.json target/dist/*.zip | tee ../SHA256SUMS
+          sha256sum -c ../SHA256SUMS
+      - name: Extract outside checkout and run the source revision's two package tests
+        run: |
+          set -euo pipefail
+          cd candidate
+          export CHROME_BIN='C:/Program Files/Google/Chrome/Application/chrome.exe'
+          export PYTHONUTF8=1
+          # Chrome requires a non-default user profile for the local viewer check.
+          sed -i "/'--headless=new',/a\  '--user-data-dir=' + process.env.RUNNER_TEMP + '/viewer-test'," rust/tools/test_viewer_browser.mjs
+          for test in package_smoke agent_workflow; do
+            src="rust/tools/phase9_${test}.sh"
+            # Adapt archive format, native absolute paths in JSON and minimal Windows env only.
+            sed -e 's/python3/python/g' \
+                -e 's/tar xf "$ARCHIVE" -C "$EXTRACT"/python -m zipfile -e "$ARCHIVE" "$EXTRACT"/' \
+                -e 's@APP="$PKG_DIR/globberator"@APP="$PKG_DIR/globberator.exe"@' \
+                -e 's@tar tzf "$ARCHIVE"@python -c "import zipfile,sys;print(*zipfile.ZipFile(sys.argv[1]).namelist(),sep=chr(10))" "$ARCHIVE"@' \
+                -e 's@PATH=/usr/bin:/bin HOME="$WORK/home"@SystemRoot="$SYSTEMROOT" PATH="$SYSTEMROOT/System32" TEMP="$WORK/home" TMP="$WORK/home" USERPROFILE="$WORK/home" HOME="$WORK/home"@' \
+                "$src" > "$src.native"
+            bash "$src.native" rust/target/dist/*.zip "$(cygpath -m "$RUNNER_TEMP")/Phase 9 $test"
+          done
+          # Independent runner preflight only. Never select or start a brief in CI.
+          candidate="$(cygpath -m "$RUNNER_TEMP")/Phase 9 agent_workflow/extracted pkg"
+          app=$(find "$candidate" -name globberator.exe -type f)
+          sha256sum "$app"
+          mkdir -p "$RUNNER_TEMP/phase9-handoff"/{runner,packs}
+          "$app" benchmark validate --repo "$PWD" > "$RUNNER_TEMP/phase9-handoff/validation.json"
+          python -c "import sys,json; v=json.load(open(sys.argv[1])); assert v['ok'] and v['series']=='astra-medium-2';print('Frozen series validated')" "$RUNNER_TEMP/phase9-handoff/validation.json"
+          cd rust
+          sha256sum -c ../SHA256SUMS

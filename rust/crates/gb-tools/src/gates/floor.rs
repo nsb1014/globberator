@@ -10,66 +10,86 @@ pub(super) fn measure(glb: &GlbAsset) -> Result<Value> {
     let mut pass = true;
     for anim in j::arr(&glb.glb.json, "animations") {
         let name = anim["name"].as_str().context("unnamed animation")?;
-        let meta = &anim["extras"]["globberator"];
-        if meta["grounded"] == false {
-            rows.push(json!({"clip":name,"grounded":false}));
-            continue;
-        }
-        let travel = GroundFrame::new(meta);
-        let mut keys = vec![];
-        let mut inputs = HashSet::new();
-        for sampler in j::arr(anim, "samplers") {
-            let input = sampler["input"]
-                .as_u64()
-                .context("missing animation input")? as usize;
-            if inputs.insert(input) {
-                keys.extend(glb.glb.read(input)?.0);
+        // A clip that cannot be sampled fails on its own row; it does not stop
+        // the measurement of the clips that can.
+        match clip_rows(glb, anim, name) {
+            Ok((clip, ok)) => {
+                pass &= ok;
+                rows.extend(clip);
             }
-        }
-        keys.sort_by(f64::total_cmp);
-        keys.dedup();
-        let duration = *keys.last().context("animation without keys")?;
-        let mut times = keys.clone();
-        times.extend(keys.windows(2).map(|w| (w[0] + w[1]) * 0.5));
-        for (lod, (_, mesh)) in glb.mesh_nodes().iter().enumerate() {
-            let mut peak = (0., 0., 0, 0.);
-            for &t in &times {
-                let scene = glb.scene(lod, Some(name), t, false)?;
-                let dy = travel.point([0.; 3], t, duration)[1];
-                // UV seams can duplicate positions. Count only distinct
-                // penetrations, not three copies of a single stray point.
-                let mut below = HashSet::new();
-                let mut lowest = [0_f64; 3];
-                for p in scene
-                    .meshes
-                    .iter()
-                    .flat_map(|m| m.positions.chunks_exact(3))
-                {
-                    let y = f64::from(p[1]) + dy;
-                    anyhow::ensure!(y.is_finite(), "{name} LOD {lod}: non-finite vertex height");
-                    if y >= 0. || !below.insert([p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]) {
-                        continue;
-                    }
-                    if y < lowest[2] {
-                        lowest[2] = y;
-                        lowest.sort_by(f64::total_cmp);
-                    }
-                }
-                // At least three vertices must exceed the limit together.
-                if (-lowest[2], -lowest[0]) > (peak.0, peak.3) {
-                    peak = (-lowest[2], t, below.len(), -lowest[0]);
-                }
+            Err(e) => {
+                pass = false;
+                rows.push(
+                    json!({"clip":name,"grounded":true,"pass":false,"error":format!("{e:#}")}),
+                );
             }
-            let ok = peak.0 <= LIMIT_M;
-            pass &= ok;
-            rows.push(json!({"clip":name,"lod":lod,"mesh":mesh,"grounded":true,
-                "keys":keys.len(),"samples":times.len(),"peakTime":peak.1,"belowVertices":peak.2,
-                "thirdDepthM":peak.0,"deepestAtPeakM":peak.3,"pass":ok}));
         }
     }
     Ok(
         json!({"pass":pass,"limitM":LIMIT_M,"minimumVertices":3,"samples":"keys and midpoints","clips":rows}),
     )
+}
+
+fn clip_rows(glb: &GlbAsset, anim: &Value, name: &str) -> Result<(Vec<Value>, bool)> {
+    let mut rows = vec![];
+    let mut pass = true;
+    let meta = &anim["extras"]["globberator"];
+    if meta["grounded"] == false {
+        rows.push(json!({"clip":name,"grounded":false}));
+        return Ok((rows, true));
+    }
+    let travel = GroundFrame::new(meta);
+    let mut keys = vec![];
+    let mut inputs = HashSet::new();
+    for sampler in j::arr(anim, "samplers") {
+        let input = sampler["input"]
+            .as_u64()
+            .context("missing animation input")? as usize;
+        if inputs.insert(input) {
+            keys.extend(glb.glb.read(input)?.0);
+        }
+    }
+    keys.sort_by(f64::total_cmp);
+    keys.dedup();
+    let duration = *keys.last().context("animation without keys")?;
+    let mut times = keys.clone();
+    times.extend(keys.windows(2).map(|w| (w[0] + w[1]) * 0.5));
+    for (lod, (_, mesh)) in glb.mesh_nodes().iter().enumerate() {
+        let mut peak = (0., 0., 0, 0.);
+        for &t in &times {
+            let scene = glb.scene(lod, Some(name), t, false)?;
+            let dy = travel.point([0.; 3], t, duration)[1];
+            // UV seams can duplicate positions. Count only distinct
+            // penetrations, not three copies of a single stray point.
+            let mut below = HashSet::new();
+            let mut lowest = [0_f64; 3];
+            for p in scene
+                .meshes
+                .iter()
+                .flat_map(|m| m.positions.chunks_exact(3))
+            {
+                let y = f64::from(p[1]) + dy;
+                anyhow::ensure!(y.is_finite(), "{name} LOD {lod}: non-finite vertex height");
+                if y >= 0. || !below.insert([p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]) {
+                    continue;
+                }
+                if y < lowest[2] {
+                    lowest[2] = y;
+                    lowest.sort_by(f64::total_cmp);
+                }
+            }
+            // At least three vertices must exceed the limit together.
+            if (-lowest[2], -lowest[0]) > (peak.0, peak.3) {
+                peak = (-lowest[2], t, below.len(), -lowest[0]);
+            }
+        }
+        let ok = peak.0 <= LIMIT_M;
+        pass &= ok;
+        rows.push(json!({"clip":name,"lod":lod,"mesh":mesh,"grounded":true,
+                "keys":keys.len(),"samples":times.len(),"peakTime":peak.1,"belowVertices":peak.2,
+                "thirdDepthM":peak.0,"deepestAtPeakM":peak.3,"pass":ok}));
+    }
+    Ok((rows, pass))
 }
 
 #[cfg(test)]

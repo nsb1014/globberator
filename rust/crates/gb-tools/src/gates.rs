@@ -254,6 +254,43 @@ fn socket_findings(glb: &GlbAsset) -> Vec<Value> {
     findings
 }
 
+/// The delivery gates that need only the exported GLB, per clip, for the
+/// benchmark scorer. Which failures block a required action, and why:
+///
+/// - loop closure (a looping clip must end where it starts) and the socket
+///   structure of the export: structural, so the clip is not playable as a loop;
+/// - planted feet that slide or sink in a grounded clip: the clip does not hold
+///   its contacts, which is the action's defining physical behaviour;
+/// - skin below the floor in a grounded clip, on every LOD: the action buries
+///   the creature.
+///
+/// Not applied here: the geometry gate and joint limits need the recipe, which
+/// the agent writes, so a loosened recipe would loosen the gate. Warnings,
+/// clipping depth between parts and every audit finding stay advisory.
+pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
+    let h = height(glb)?;
+    let loops = clips_gate(glb, &[], h * 1e-3)?;
+    let feet = feet_gate(glb, h * 0.01, h * 0.01)?;
+    let floor = floor::measure(glb)?;
+    let structure = socket_findings(glb);
+    let mut out = serde_json::Map::new();
+    for name in clips {
+        let mut failures: Vec<Value> = vec![];
+        let l = &loops["detail"]["clips"][name];
+        if l["pass"] == false {
+            failures.push(json!({"gate": "loop closure", "class": "structural", "detail": l}));
+        }
+        for (foot, row) in feet["detail"]["clips"][name].as_object().into_iter().flatten() {
+            if row["pass"] == false { failures.push(json!({"gate": "planted feet neither slide nor sink", "class": "physical", "foot": foot, "detail": row})); }
+        }
+        for row in floor["clips"].as_array().into_iter().flatten().filter(|r| r["clip"] == name.as_str()) {
+            if row["pass"] == false { failures.push(json!({"gate": "skin stays above the floor", "class": "physical", "detail": row})); }
+        }
+        out.insert(name.clone(), json!({"pass": failures.is_empty(), "failures": failures}));
+    }
+    Ok(json!({"structure": structure, "toleranceM": {"slide": h * 0.01, "sink": h * 0.01, "floor": 0.003}, "clips": out}))
+}
+
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
 pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
     let mut gates = vec![];

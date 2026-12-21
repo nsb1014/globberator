@@ -14,12 +14,11 @@ cargo build --manifest-path rust/Cargo.toml --locked --release -p gb-cli
 rust/tools/phase8_evidence.sh rust/target/release/globberator work/phase8-evidence
 ```
 
-The script runs the four Phase 8 test files with their scratch directories
-inside `WORK_DIR`, then reads the harness and both pilots back through the
-command line. Everything it writes (recipes, GLBs, renders, cross-sections,
-overlays) stays under `WORK_DIR` and is not committed. Values below are from
-checkout `e8ec256`, the last code change; later commits add this page, the
-script and documentation only. The workspace suite had 323 passed, 0 failed and 1 ignored (the ignored test predates Phase 7); the 18 new tests are the 11 harness probes, 4 mounting-pilot tests and 3 shape-pilot tests.
+The script runs the five Phase 8 test files with their scratch directories
+inside `WORK_DIR`, then reads the runner's launch path, the preflight controls and
+both pilots back through the command line. Everything it writes (recipes,
+GLBs, renders, cross-sections, overlays) stays under `WORK_DIR` and is not
+committed. The workspace suite had 331 passed, 0 failed and 1 ignored (the ignored test predates Phase 7); the Phase 8 tests are 11 harness probes, 8 preflight controls, 4 mounting-pilot tests and 3 shape-pilot tests.
 
 ## The frozen series
 
@@ -29,8 +28,15 @@ script and documentation only. The workspace suite had 323 passed, 0 failed and 
 | File | sha256 (first 16) | Holds |
 | --- | --- | --- |
 | `rules.json` | `3eeef17fc9906853` | agent, effort, limits, scoring, assistance rules |
-| `briefs.json` | `cb79ded63d1b7d10` | the 12 briefs, features, actions, measures, tolerances |
-| `runner.json` | `143e9882a402dd65` | allowed context, instructions, expected artifacts, how each measure is read |
+| `briefs.json` | `882e6be00d6a09cb` | the 12 briefs, features, actions, measures, tolerances |
+| `runner.json` | `b3f3ee6121c20ce5` | allowed context, instructions, expected artifacts, runner records, how each measure is read |
+
+The series is `astra-medium-2`. It replaces `astra-medium-1`, which was
+relocked after the reviewer's preflight, before any run and with no baseline,
+so nothing was invalidated. Only the `ground_contacts` wording in
+`briefs.json` and the runner's sections changed. The agent, the budgets, the
+action requirements, the ranges and tolerances and the unseen holdouts are
+as before.
 
 `README.md` is not hashed. A changed file, or a `runner.json` that names a
 different agent, fails validation even with a fresh lock (tests
@@ -41,40 +47,173 @@ counted (`a_reviewed_first_run_is_the_only_support_and_substitutions_are_rejecte
 ## The scorer, on exports whose answers are known
 
 The scorer decodes the delivered GLB without rebuilding the recipe. It reads
-the brief's two acceptance measures, checks that each required action is a clip
-that decodes and plays with finite poses, and records the motion audit without
-gating on it. `pass` also needs an independent reviewer's `review.json`;
-without one the status is `pending_review`.
+the brief's acceptance measures, checks that each required action is a clip
+that decodes, plays with finite poses and has no blocking failure in the
+export, and records the motion audit without gating on it. `pass` also needs
+an independent reviewer's `review.json`; without one the status is
+`pending_review`. It reads the agent, engine, outcome and times from the
+runner's records, never from the agent's `run.json`.
 
-The stock quadruped against the cat brief is a probe of the scorer, not a
-baseline and not an agent run:
+The stock quadruped against the cat brief, taken through the runner's own
+`prepare`, `start`, `finish`, `score` and `ledger`, is a probe of the harness,
+not a baseline and not an agent run:
 
 | Reading | Value | Brief |
 | --- | --- | --- |
 | `height_to_length` | 0.77657 (fail) | 0.45–0.7, tolerance 0.05 |
 | `ground_contacts` | 4 (pass) | 4 |
-| Actions | `idle`, `walk`, `trot` play; `stalk` is missing (fail) | the brief's list |
+| Actions | `idle`, `walk`, `trot` pass; `stalk` is missing (fail) | the brief's list |
 | Declared vs measured length | 0.5 m vs 0.8946 m, ratio 1.789 | recorded |
 | Status | `fail`, reviewer record `pending` | |
 
 Probe tests: a synthetic scene with known ground regions, seeded faults (a
-clip with non-finite poses, a file that is not a GLB, no delivery, a timeout or
-crash with a GLB present, and another agent's run) that fail or reject the run
-instead of stopping the scorer, and the ledger's arithmetic (started runs
-in the denominator, `not_run` out, first / assisted / corrected / regression
-columns kept apart, two engine revisions refused without `--across-revisions`).
+clip with non-finite poses that fails its own action and no other, a file that
+is not a GLB, no delivery, a timeout or crash with a GLB present, and another
+agent's run) that fail or reject the run instead of stopping the scorer, and
+the ledger's arithmetic (started runs in the denominator, `not_run` out,
+first / assisted / corrected / regression columns kept apart, two engine
+revisions refused without `--across-revisions`).
 
-### What the evidence cannot settle: `ground_contacts` at frame 0
+## Preflight response (series `astra-medium-2`)
 
-`ground_contacts` counts connected surface regions within 0.01 body lengths of
-the floor at the first non-idle action's first frame, merging regions less
-than 0.05 body lengths apart on the ground plane (an arched paw touches at
-heel and toe). A staggered gait has swing feet at frame 0. On the six-leg test
-fixture that reading gives 4 at the walk's first frame, 2 at rest and 3–4 over
-16 samples of the cycle. On the stock quadruped it gives 4 at frame 0, 4 at
-rest and 3–4 over the cycle. The score records the at-rest count and the
-cycle's min and max beside the gated value. Which reading gates is a
-frozen-file change, so it needs the reviewer's ruling before the runs start.
+The reviewer held the scored runs on four items. Each is answered with a
+change, a control and a test. Test names are in
+`benchmark_preflight_v8.rs` unless noted.
+
+### 1. `ground_contacts`: a phase-independent support protocol
+
+The first locomotion frame is no longer the gate. It rewards moving the loop
+seam or inserting a held frame, and it is kept only as `diagnostic`. The
+briefs' support counts and actions are unchanged. The protocol, recorded in
+`runner.json`:
+
+- Sample the first non-idle locomotion clip at 32 evenly spaced times over one
+  cycle. At each sample a ground region is a connected set of triangles within
+  0.01 body lengths of y = 0, merged within 0.05 body lengths on the ground
+  plane.
+- Identify a foot by where its vertices sit in the rest pose on the ground
+  plane (single linkage within 0.05 body lengths), not by where it is in a
+  frame. A coincident duplicate counts once.
+- A support is intended when it is on the ground in at least 0.1 of the
+  samples. The count of intended supports is the gated value. Each support's
+  stance fraction is reported.
+- The concurrent count (min, max, mean) and the first-frame and at-rest
+  counts are reported and never gated.
+
+Controls, each built from the six-leg fixture (the tests and the evidence
+script build the same recipes):
+
+| Control | Brief range | Supports counted | Pass | Concurrent min/max | First frame (diagnostic) |
+| --- | --- | --- | --- | --- | --- |
+| alternating tripod gait | 6 | 6 | yes | 3 / 6 | 6 |
+| the same plus a coincident duplicate leg | 6 | 6 | yes | 2 / 6 | 6 |
+| middle pair removed (a missing support) | 6 | 4 | no | 2 / 4 | 4 |
+| one paw held off the ground for the whole clip | 6 | 5 | no | 2 / 5 | 5 |
+| alternating tripod gait against a four-leg brief (an extra support) | 4 | 6 | no | 3 / 6 | 6 |
+| middle pair removed against a four-leg brief | 4 | 4 | yes | 2 / 4 | 4 |
+
+`the_support_count_does_not_depend_on_the_phase_of_the_loop` samples the
+alternating gait at eight phase offsets (and at 32 and 64 samples): the count
+is 6 every time, while a literal frame count reads 6, 6, 3, 3, 6, 6, 3, 3 and
+so would pass or fail the same creature depending on where the loop starts.
+`missing_lifted_and_duplicate_supports_are_each_read_for_what_they_are` covers
+the other controls and scores them through a brief. Shortening the middle
+legs is not a missing-support control: the planner re-plants them and the
+count stays six.
+
+### 2. Playback is not the bar: blocking gates on each required action
+
+A present clip with finite samples no longer passes by itself. `score` applies
+the GLB-only gates the engine already runs on its own builds
+(`gates::export_clip_gates`) to each required action: loop closure, planted
+feet that slide or sink more than 0.01 of the height, and skin more than
+3 mm below the floor on any LOD in a grounded clip. A socket-structure failure
+fails every action. The geometry gate and joint limits need the agent's recipe
+and are not applied; warnings, clipping and audit findings and anything a
+reviewer judges stay advisory. A clip that cannot be sampled fails its own
+action only (`gates/floor.rs` now reports a failing row instead of an error).
+
+Control (`a_seeded_finite_defect_blocks_its_action_and_the_clean_control_passes`):
+one export carries four clips that all play with finite samples.
+
+| Clip | Defect | Result |
+| --- | --- | --- |
+| `idle` | none | pass |
+| `stride_short` | none (clean control) | pass |
+| `slip` | a planted paw slides 8 cm along the ground | fail: planted feet neither slide nor sink |
+| `sunk` | the pelvis sits 10 cm low | fail: skin stays above the floor (all three LODs) and planted feet |
+
+The status of the run is `fail`; judged on `idle` and `stride_short` alone,
+the same export passes its action gates. A requirement the agent lists as
+blocked cannot reach `pass` (`a_blocked_requirement_cannot_reach_pass`): with
+every measure, every action and a complete review passing, the status is
+`blocked`, and `pass` without it.
+
+### 3. The runner owns the record
+
+`benchmark prepare --runner RUNNER` writes what it expects (engine revision
+and binary digest, library lock, workspace digest) to `RUNNER/prepared/`,
+outside every pack, and refuses a runner directory inside the packs. `start`
+verifies the pack against it and records the model and effort the runner
+launched. `finish` records the outcome, the elapsed time against the limit,
+whether the engine binary changed, and a copy of the export with its digest.
+`score` and `ledger` read those, not `run.json`, which is now only the agent's
+self-report. The ledger walks every `start.json`, so a started run with no
+export, no finish or no score is counted.
+
+Tests: another model is recorded and not counted; an agent that writes
+`outcome`, another effort, a forged revision and one minute into its own
+`run.json` changes none of them; a second first run is refused; a replaced
+engine binary sets `engine_binary_changed` and the run is assisted; a delivery
+replaced after `finish` fails the digest check; a `completed` claim after the
+two-hour limit is a `timeout`; a workspace changed before `start` does not
+start; one run that never finished, one that crashed with no export and one
+finished but never scored are all in the first-run denominator, with
+`unfinished` and `unscored` counted, and a readiness run is excluded
+(`the_runner_owns_the_outcome_the_agent_and_the_clock`,
+`a_run_past_the_wall_clock_is_a_timeout_even_when_it_claims_to_have_completed`,
+`a_workspace_changed_before_the_start_does_not_start`,
+`started_runs_without_an_export_or_a_score_are_counted`).
+
+### 4. Clean-room readiness smoke
+
+Run with the final binary (`--kind readiness`, so the ledger excludes it). The
+smoke is not a scored creature and not a holdout; it only shows that the
+launch path works with nothing else on the machine.
+
+```sh
+globberator benchmark prepare --out PACKS --runner RUNNER --revision SHA --brief cat --engine globberator
+globberator benchmark start --runner RUNNER --pack PACKS/cat --kind readiness --model gpt-6.3-astra --effort medium --hardware smoke
+cd PACKS/cat && mkdir -p .home
+E="env -i PATH=/usr/bin:/bin HOME=$PWD/.home"
+$E ./bin/globberator help
+$E ./bin/globberator new --out work/quad.json --template quadruped
+$E ./bin/globberator search horn
+$E ./bin/globberator describe --part unicorn_spiral_horn
+$E ./bin/globberator run init work/r --recipe work/quad.json --brief smoke
+$E ./bin/globberator run candidate work/r work/quad.json --note smoke --rig-only
+$E ./bin/globberator animations list work/quad.json
+$E ./bin/globberator build work/quad.json --out delivery --lods 6000,3000,1200 --texture 128
+globberator benchmark finish --runner RUNNER --record cat-readiness-1 --outcome completed --exit-code 0
+globberator benchmark score RUNNER/runs/cat-readiness-1 --no-render
+globberator benchmark ledger RUNNER
+```
+
+- **Working directory:** `PACKS/cat`. **Read:** `INSTRUCTIONS.md`,
+  `workspace/BRIEF.json`, `workspace/AGENTS.md`. **Binary:** `./bin/globberator`
+  (library embedded; no checkout, Cargo or Blender). **Tools:** the CLI or MCP,
+  `python3 pf.py rust`, reads and writes in the pack, viewing its own renders.
+- **Artifacts:** `PACKS/cat/delivery/creature.glb` and `delivery/recipe.json`,
+  and an optional `PACKS/cat/run.json`. The runner's side is
+  `RUNNER/runs/NAME/` with `start.json`, `finish.json`, `delivery/` and
+  `self_report.json`, then `review.json` and `score.json`.
+- **Result:** every command ran from a stripped environment with the 36-file
+  context. `finish` recorded `completed` with the binary unchanged; `score`
+  read the runner record and failed the stock quadruped as the cat (as
+  expected); `ledger` listed the run under `excluded` with `started` 0. The
+  smoke found one real problem: the instructions named `BRIEF.json` and
+  `AGENTS.md` at the pack root, where they are not (they are under
+  `workspace/`). That is fixed in `runner.json`.
 
 ## The run pack
 
@@ -82,11 +221,13 @@ frozen-file change, so it needs the reviewer's ruling before the runs start.
 36 files under `workspace/` (the repository guide, engine docs and the Blender
 and test guides), with `rust/examples`, `docs/benchmarks`,
 `docs/construction-evidence`, the roadmap, `work` and `.globberator` absent.
-It writes `BRIEF.json`, `INSTRUCTIONS.md`, a prefilled `run.json`, the engine
-at `bin/globberator` with its sha256, and `handoff.json` naming the
-revision and the library lock (`41ad726b880fef75…`). The engine digest in the
-handoff is of the binary built here (`46f34d2f6b091d97…`); the reviewer's
-build will differ and must be re-recorded.
+It writes `workspace/BRIEF.json`, `INSTRUCTIONS.md`, a self-report stub
+`run.json` and the engine at `bin/globberator`. The runner's own
+`RUNNER/prepared/cat.json` holds the revision, the binary digest, the
+library lock (`41ad726b880fef75…`) and the workspace digest, and
+`RUNNER/handoff.json` names each run's launch. The engine digest is of the
+binary built here (`25b61837fd9d2f60…`); the reviewer's build will differ
+and the pack must be prepared with it.
 
 ## Mounting pilot
 
@@ -202,17 +343,20 @@ Nothing was run with the benchmark's agent. For the reviewer to coordinate:
 
 1. Check out the revision this PR names and build the engine:
    `cargo build --release --locked -p gb-cli`. `benchmark validate` must pass.
-2. `globberator benchmark prepare --out RUNS --revision SHA --brief BRIEF[,BRIEF…] --engine target/release/globberator`.
-   Give each agent only its `RUNS/BRIEF` folder, with `gpt-6.3-astra` at
-   `medium` and the limits in `handoff.json`.
-3. Expect `delivery/creature.glb`, `delivery/recipe.json` and `run.json` back.
-4. Score each first-run delivery before any feedback with
-   `globberator benchmark score RUNS/BRIEF`. An independent reviewer writes
-   `review.json` from `score/review/`, then `score` is run again.
-5. Run assisted reruns in separate folders (`kind` `assisted` or `corrected`).
-   Count crashes and timeouts. List a requirement the engine cannot meet under
-   `blocked_requirements`.
-6. `globberator benchmark ledger RUNS/*`. Holdout briefs are not in this
+2. `globberator benchmark prepare --out PACKS --runner RUNNER --revision SHA --brief BRIEF[,BRIEF…] --engine target/release/globberator`.
+   `RUNNER` must be outside `PACKS` and not writable by the agent.
+3. Per run: `benchmark start --runner RUNNER --pack PACKS/BRIEF --kind first --model MODEL --effort EFFORT`,
+   launch the agent as `RUNNER/handoff.json` says (working directory
+   `PACKS/BRIEF`, `gpt-6.3-astra` at `medium`), then
+   `benchmark finish --runner RUNNER --record NAME --outcome O`.
+4. Expect `delivery/creature.glb`, `delivery/recipe.json` and an optional
+   `run.json` self-report. Score each first run before any feedback with
+   `globberator benchmark score RUNNER/runs/NAME`. An independent reviewer
+   writes `review.json` from `score/review/`, then `score` is run again.
+5. Start assisted reruns as another kind (`assisted`, `corrected`,
+   `regression`). Count crashes and timeouts. A requirement the engine cannot
+   meet is listed by the agent under `blocked_requirements`.
+6. `globberator benchmark ledger RUNNER`. Holdout briefs are not in this
    repository and stay with the reviewer until tuning is closed.
 
 ## What this does not claim
@@ -220,7 +364,7 @@ Nothing was run with the benchmark's agent. For the reviewer to coordinate:
 - No baseline, success rate or support matrix exists; every brief is `not_run`.
 - The scorer has not seen an agent-built GLB. Its readings are checked on the
   stock quadruped, a six-leg fixture and synthetic scenes.
-- `ground_contacts` frame 0 may need a different gate (above).
+- The support protocol and the action gates are checked on controls built from one six-leg fixture, not on agent-built creatures. The gates leave out the geometry gate and joint limits, which need the agent's recipe.
 - The pilots use one host, one library part, one local part and one reference
   built from the engine itself.
 - The deferrals recorded in the roadmap carry over: the 1 cm clearance

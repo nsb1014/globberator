@@ -1,11 +1,11 @@
 {
   "format": "globberator.benchmark-lock",
   "version": 1,
-  "series": "astra-medium-1",
+  "series": "astra-medium-2",
   "files": {
-    "briefs.json": "cb79ded63d1b7d10d1c74e22bae2b3607c58060bbf3c44d406581965a184f7c3",
+    "briefs.json": "882e6be00d6a09cb8a5f396ecff3943d2d214aa5c427c41e65c437cf8e9b79c9",
     "rules.json": "3eeef17fc990685358c4ab04f0499e0ade1e11d0f167076dd49f62a6cc86250f",
-    "runner.json": "143e9882a402dd651df548a7ffc61ab957045f69b842b647b0dc677c410aa93c"
+    "runner.json": "b3f3ee6121c20ce5f34c9d8a80ec594cda728c332eba413df6653d67ab5b4bbc"
   },
   "note": "Regenerate with `globberator benchmark lock --series NAME` only to start a new series. A new series is never compared with the old one."
 }

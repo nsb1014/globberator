@@ -40,14 +40,35 @@ fn exports() -> &'static (PathBuf, PathBuf, PathBuf) {
     })
 }
 
-/// A run folder holding `glb` for `brief`.
+/// A run record as the runner leaves it: `start.json`, `finish.json`, the
+/// collected delivery and the agent's self-report. `outcome` `unfinished` leaves
+/// no `finish.json`. Start times increase so first runs have an order.
 fn run_folder(root: &Path, name: &str, brief: &str, glb: Option<&Path>, outcome: &str, kind: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static CLOCK: AtomicI64 = AtomicI64::new(1_800_000_000);
+    let t = CLOCK.fetch_add(60, Ordering::SeqCst);
     let run = root.join(name);
     std::fs::create_dir_all(run.join("delivery")).unwrap();
     if let Some(g) = glb { std::fs::copy(g, run.join("delivery/creature.glb")).unwrap(); }
-    write_json(&run.join("run.json"), &json!({"brief": brief, "kind": kind, "outcome": outcome, "engine_revision": "probe",
-        "library_lock": "probe", "agent": {"model": "gpt-6.3-astra", "effort": "medium"}, "assisted_with": []}));
+    write_json(&run.join("start.json"), &json!({"format": "globberator.benchmark-start", "brief": brief, "kind": kind, "series": "probe",
+        "started_at": benchmark::rfc3339(t), "agent": {"model": "gpt-6.3-astra", "effort": "medium", "matches_series": true},
+        "engine": {"revision": "probe", "binary_sha256": null, "digest": "probe"}, "library_lock": "probe", "hardware": null,
+        "limits": {"wall_clock_minutes": 120}, "pack": "/nowhere"}));
+    if outcome != "unfinished" {
+        let sha = glb.map(|g| common::digest(g));
+        write_json(&run.join("finish.json"), &json!({"finished_at": benchmark::rfc3339(t + 600), "elapsed_minutes": 10.0, "claimed_outcome": outcome, "outcome": outcome,
+            "engine_binary_changed": false, "delivery": {"glb_sha256": sha}}));
+    }
+    write_json(&run.join("self_report.json"), &json!({"assisted_with": [], "blocked_requirements": []}));
     run
+}
+
+/// Edit a record's start, finish or self-report file.
+fn edit(run: &Path, file: &str, f: impl FnOnce(&mut Value)) {
+    let p = run.join(file);
+    let mut v = read_json(&p);
+    f(&mut v);
+    write_json(&p, &v);
 }
 
 fn score(run: &Path, repo: &Path) -> Value { benchmark::score(run, repo, false).unwrap() }
@@ -56,7 +77,7 @@ fn score(run: &Path, repo: &Path) -> Value { benchmark::score(run, repo, false).
 fn the_series_is_locked_and_a_change_to_it_is_detected() {
     let v = benchmark::validate(&repo()).unwrap();
     assert_eq!(v["ok"], true, "{v}");
-    assert_eq!(v["series"], "astra-medium-1");
+    assert_eq!(v["series"], "astra-medium-2");
     // The CLI refuses to continue on an unvalidated series.
     assert!(cli(&["benchmark", "validate", "--repo", repo().to_str().unwrap()]).is_ok());
     for (file, edit) in [("rules.json", ("\"medium\"", "\"high\"")), ("briefs.json", ("\"cat\"", "\"cat2\"")), ("runner.json", ("AGENTS.md", "AGENTS2.md"))] {
@@ -126,8 +147,8 @@ fn known_answers_on_the_stock_quadruped() {
     assert_eq!(contacts["pass"], true);
     assert_eq!(contacts["detail"]["clip"], "walk");
     assert_eq!(contacts["detail"]["regions"].as_array().unwrap().len(), 4);
-    // Each region sits under a paw: two on each side of the midplane, two fore and two aft.
-    let c: Vec<(f64, f64)> = contacts["detail"]["regions"].as_array().unwrap().iter().map(|r| (r["centroid"][0].as_f64().unwrap(), r["centroid"][2].as_f64().unwrap())).collect();
+    // Each support sits under a paw: two on each side of the midplane, two fore and two aft.
+    let c: Vec<(f64, f64)> = contacts["detail"]["regions"].as_array().unwrap().iter().map(|r| (r["restXZ"][0].as_f64().unwrap(), r["restXZ"][1].as_f64().unwrap())).collect();
     assert_eq!(c.iter().filter(|p| p.0 > 0.).count(), 2, "{c:?}");
     assert_eq!(c.iter().filter(|p| p.1 > 0.).count(), 2, "{c:?}");
     let actions = card["automatic"]["actions"].as_array().unwrap();
@@ -177,26 +198,29 @@ fn ground_regions_on_a_scene_built_to_a_known_answer() {
     assert_eq!(benchmark::ground_regions(&scene, 0.01, 0.5).len(), 2);
 }
 
-/// Real exports, read from the pose. The quadruped's four paws are four
-/// feet at rest. The six-leg fixture's soles stand above the threshold at
-/// rest and two feet are in swing at the walk's first frame, so the literal
-/// measure is not six: that is the measure's sensitivity to the gait phase,
-/// and the record shows the count at rest and over the cycle beside it.
+/// Real exports, read over the cycle. The six-leg fixture's tripod gait has two
+/// or three feet in swing at any instant, and its first frame shows four, so a
+/// frame-0 count would pass it as a four-legged creature. The protocol reads
+/// six supports at every phase of the loop, and says how many were down together.
 #[test]
-fn contact_count_is_read_from_the_pose_not_assumed() {
+fn contact_count_is_read_over_the_cycle_not_at_a_frame() {
     let (quad, hex, _) = exports();
     let tmp = scratch("v8-six");
     let count = |c: &Value| c["automatic"]["measurements"].as_array().unwrap().iter().find(|m| m["id"] == "ground_contacts").unwrap().clone();
     let cat = score(&run_folder(&tmp, "cat", "cat", Some(quad), "completed", "first"), &repo());
-    assert_eq!(count(&cat)["detail"]["recordedNotGated"]["atRest"], 4);
+    assert_eq!(count(&cat)["detail"]["diagnostic"]["atRest"], 4);
     let dragon = score(&run_folder(&tmp, "dragon", "six_legged_dragon", Some(hex), "completed", "first"), &repo());
     let c = count(&dragon);
-    assert_eq!(c["value"], 4.0, "{}", c["detail"]["regions"]);
-    assert_eq!(c["pass"], false, "six is required and four feet are within the threshold at the first frame");
-    let over = &c["detail"]["recordedNotGated"]["overCycle"];
-    let v = c["value"].as_f64().unwrap();
-    assert!(over["min"].as_f64().unwrap() <= v && v <= over["max"].as_f64().unwrap(), "{over}");
-    assert_eq!(over["samples"], 16);
+    assert_eq!(c["value"], 6.0, "{}", c["detail"]["regions"]);
+    assert_eq!(c["pass"], true, "six are required and six are on the ground in the cycle");
+    let d = &c["detail"];
+    assert_eq!(d["samples"], 32);
+    assert!(d["regions"].as_array().unwrap().iter().all(|r| r["stanceFraction"].as_f64().unwrap() > 0.5), "{}", d["regions"]);
+    // Concurrency is reported on its own: a tripod gait never has all six down for the whole cycle.
+    assert!(d["concurrent"]["min"].as_u64().unwrap() < 6 && d["concurrent"]["max"].as_u64().unwrap() >= 3, "{}", d["concurrent"]);
+    // The literal first-frame count is only a diagnostic, and here it is not six.
+    assert_eq!(d["diagnostic"]["firstFrame"], 4);
+    assert_eq!(d["diagnostic"]["atRest"], 2);
     let wings = dragon["automatic"]["actions"].as_array().unwrap().iter().find(|a| a["action"] == "wing_open").unwrap();
     assert_eq!(wings["present"], false);
     assert_eq!(dragon["status"], "fail");
@@ -270,7 +294,7 @@ fn seeded_faults_fail_the_run_instead_of_stopping_the_scorer() {
     assert_eq!(walk["pass"], false, "{walk}");
     assert!(walk["playback"]["reason"].as_str().unwrap().contains("non-finite"), "{walk}");
     let trot = card["automatic"]["actions"].as_array().unwrap().iter().find(|a| a["action"] == "trot").unwrap();
-    assert_eq!(trot["pass"], true, "other clips are unaffected");
+    assert_eq!(trot["pass"], true, "other clips are unaffected: {trot}");
     // A file that is not a GLB is a fail with the decode error.
     let junk = tmp.join("junk.glb");
     std::fs::write(&junk, b"not a glb at all").unwrap();
@@ -289,9 +313,7 @@ fn seeded_faults_fail_the_run_instead_of_stopping_the_scorer() {
     }
     // Another agent's run is not scored into the series.
     let run = run_folder(&tmp, "other", "cat", Some(quad), "completed", "first");
-    let mut r = read_json(&run.join("run.json"));
-    r["agent"]["model"] = json!("some-other-model");
-    write_json(&run.join("run.json"), &r);
+    edit(&run, "start.json", |r| r["agent"]["model"] = json!("some-other-model"));
     let card = score(&run, &repo());
     assert_eq!(card["status"], "invalid_series");
     assert!(card["problems"].to_string().contains("frozen"), "{card}");
@@ -306,9 +328,7 @@ fn the_ledger_counts_every_started_run_and_keeps_columns_apart() {
     // dragon: a first run that meets its measures but has no reviewer yet.
     let mk = |name: &str, brief: &str, glb: Option<&Path>, outcome: &str, kind: &str, assisted: &[&str]| {
         let run = run_folder(&tmp, name, brief, glb, outcome, kind);
-        let mut r = read_json(&run.join("run.json"));
-        r["assisted_with"] = json!(assisted);
-        write_json(&run.join("run.json"), &r);
+        edit(&run, "self_report.json", |r| r["assisted_with"] = json!(assisted));
         score(&run, &repo());
     };
     mk("cat-first", "cat", Some(quad), "completed", "first", &[]);
@@ -342,9 +362,7 @@ fn the_ledger_counts_every_started_run_and_keeps_columns_apart() {
     assert_eq!(cat["corrected"]["runs"], 1);
     // Runs of two engine revisions are not totalled together.
     let other = tmp.join("elephant");
-    let mut r = read_json(&other.join("run.json"));
-    r["engine_revision"] = json!("another");
-    write_json(&other.join("run.json"), &r);
+    edit(&other, "start.json", |r| r["engine"]["revision"] = json!("another"));
     score(&other, &repo());
     let e = benchmark::ledger(&repo(), &[tmp.clone()], false).unwrap_err().to_string();
     assert!(e.contains("across engine revisions") || e.contains("engine revisions"), "{e}");
@@ -368,9 +386,7 @@ fn a_reviewed_first_run_is_the_only_support_and_substitutions_are_rejected() {
     write_json(&run.join("review.json"), &json!({"reviewer": "probe", "names_subject": true, "recorded_before_reveal": true, "features": {"a tail": true}}));
     assert_eq!(score(&run, &tmp)["status"], "pass");
     let sub = run_folder(&runs, "cat-sub", "cat", Some(quad), "completed", "first");
-    let mut r = read_json(&sub.join("run.json"));
-    r["agent"]["effort"] = json!("high");
-    write_json(&sub.join("run.json"), &r);
+    edit(&sub, "start.json", |r| r["agent"]["effort"] = json!("high"));
     assert_eq!(score(&sub, &tmp)["status"], "invalid_series");
     let l = benchmark::ledger(&tmp, &[runs.clone()], false).unwrap();
     assert_eq!(l["summary"]["first"]["started"], 1, "{}", l["summary"]);
@@ -382,10 +398,10 @@ fn a_reviewed_first_run_is_the_only_support_and_substitutions_are_rejected() {
 #[test]
 fn prepared_runs_hold_only_the_allowed_context() {
     let tmp = scratch("v8-prepare");
-    let out = tmp.join("runs");
+    let (out, runner) = (tmp.join("packs"), tmp.join("runner"));
     let engine = tmp.join("engine");
     std::fs::write(&engine, b"engine bytes").unwrap();
-    let h = benchmark::prepare(&repo(), &out, Some(vec!["cat".into(), "frog".into()]), "REV", engine.to_str()).unwrap();
+    let h = benchmark::prepare(&repo(), &out, &runner, Some(vec!["cat".into(), "frog".into()]), "REV", engine.to_str()).unwrap();
     assert_eq!(h["runs"].as_array().unwrap().len(), 2);
     assert_eq!(h["agent"]["model"], "gpt-6.3-astra");
     let cat = out.join("cat");
@@ -401,30 +417,55 @@ fn prepared_runs_hold_only_the_allowed_context() {
     for other in ["elephant", "frog", "horse", "dragon"] {
         assert!(!brief.to_string().contains(other), "BRIEF.json mentions {other}");
     }
-    // The record names the exact revision, the library lock and the agent.
-    let run = read_json(&cat.join("run.json"));
-    assert_eq!(run["engine_revision"], "REV");
-    assert_eq!(run["library_lock"].as_str().unwrap().len(), 64);
-    assert_eq!(run["agent"], json!({"model": "gpt-6.3-astra", "effort": "medium"}));
-    assert_eq!(run["engine_binary_sha256"].as_str().unwrap().len(), 64);
-    assert_eq!(run["outcome"], "completed");
+    // The agent's folder holds only its own self-report: no outcome, agent, revision or library to edit.
+    let report = read_json(&cat.join("run.json"));
+    for k in ["outcome", "agent", "engine_revision", "library_lock", "wall_clock_minutes", "attempts"] {
+        assert!(report.get(k).is_none(), "run.json carries {k}, which the runner owns");
+    }
+    assert!(!cat.join("prepared").exists() && !cat.join("start.json").exists());
+    // What the runner expects is outside every pack: the exact revision, library lock and binary.
+    let prepared = read_json(&runner.join("prepared/cat.json"));
+    assert_eq!(prepared["engine"]["revision"], "REV");
+    assert_eq!(prepared["library_lock"].as_str().unwrap().len(), 64);
+    assert_eq!(prepared["engine"]["binary_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(prepared["context"]["sha256"].as_str().unwrap().len(), 64);
+    // The launch record names the working directory, the files to read and the engine.
+    let launch = &h["runs"][0]["launch"];
+    assert_eq!(launch["engine"], "./bin/globberator");
+    assert!(launch["read"].to_string().contains("workspace/BRIEF.json"));
     // A fresh folder every time: a rerun never overwrites a run.
-    assert!(benchmark::prepare(&repo(), &out, Some(vec!["cat".into()]), "REV", None).is_err());
+    assert!(benchmark::prepare(&repo(), &out, &runner, Some(vec!["cat".into()]), "REV", None).is_err());
+    // The runner directory may not sit inside the packs, where the agent could write it.
+    assert!(benchmark::prepare(&repo(), &tmp.join("p2"), &tmp.join("p2/runner"), Some(vec!["cat".into()]), "REV", None).is_err());
     // And a series that does not validate prepares nothing.
     let bad = temp_repo("v8-prepare-bad");
     std::fs::write(bad.join("docs/benchmarks/rules.json"), "{}").unwrap();
-    assert!(benchmark::prepare(&bad, &tmp.join("bad"), None, "REV", None).is_err());
+    assert!(benchmark::prepare(&bad, &tmp.join("bad"), &tmp.join("badrunner"), None, "REV", None).is_err());
 }
 
 #[test]
-fn the_cli_scores_and_totals_a_run_folder() {
+fn the_cli_runs_the_launch_path_and_totals_the_records() {
     let (quad, _, _) = exports();
     let tmp = scratch("v8-cli");
-    let run = run_folder(&tmp, "cat", "cat", Some(quad), "completed", "first");
     let r = repo();
-    let card = cli(&["benchmark", "score", run.to_str().unwrap(), "--repo", r.to_str().unwrap(), "--no-render"]).unwrap();
+    let (packs, runner) = (tmp.join("packs"), tmp.join("runner"));
+    let engine = tmp.join("engine");
+    std::fs::write(&engine, b"engine bytes").unwrap();
+    let rs = r.to_str().unwrap();
+    cli(&["benchmark", "prepare", "--repo", rs, "--out", packs.to_str().unwrap(), "--runner", runner.to_str().unwrap(), "--revision", "REV", "--brief", "cat", "--engine", engine.to_str().unwrap()]).unwrap();
+    let pack = packs.join("cat");
+    let s = cli(&["benchmark", "start", "--repo", rs, "--runner", runner.to_str().unwrap(), "--pack", pack.to_str().unwrap(), "--kind", "first", "--model", "gpt-6.3-astra", "--effort", "medium", "--hardware", "probe"]).unwrap();
+    let name = s["name"].as_str().unwrap().to_owned();
+    assert_eq!(name, "cat-first-1");
+    // The agent delivers.
+    std::fs::copy(quad, pack.join("delivery/creature.glb")).unwrap();
+    std::fs::write(pack.join("delivery/recipe.json"), b"{}").unwrap();
+    let f = cli(&["benchmark", "finish", "--runner", runner.to_str().unwrap(), "--record", &name, "--outcome", "completed", "--exit-code", "0"]).unwrap();
+    assert_eq!(f["finish"]["outcome"], "completed");
+    let rec = runner.join("runs").join(&name);
+    let card = cli(&["benchmark", "score", rec.to_str().unwrap(), "--repo", rs, "--no-render"]).unwrap();
     assert_eq!(card["format"], "globberator.benchmark-score");
-    assert!(run.join("score.json").is_file());
-    let l = cli(&["benchmark", "ledger", tmp.to_str().unwrap(), "--repo", r.to_str().unwrap()]).unwrap();
+    assert!(rec.join("score.json").is_file() && rec.join("delivery/creature.glb").is_file());
+    let l = cli(&["benchmark", "ledger", runner.to_str().unwrap(), "--repo", rs]).unwrap();
     assert_eq!(l["summary"]["first"]["started"], 1);
 }

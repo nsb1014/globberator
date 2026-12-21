@@ -4,8 +4,8 @@
 #
 # Runs the phase 8 tests with their scratch directories inside WORK_DIR, then
 # reads the harness back through the command line: the frozen series, the
-# scorer on the stock quadruped (a probe, not a baseline), the run pack
-# `benchmark prepare` hands over, and the two dev-only pilots with each edit
+# runner flow on the stock quadruped (a probe, not a baseline), the support
+# protocol and the action gates on controls with known answers, and the two dev-only pilots with each edit
 # timed from recipe change to a usable preview. Nothing it writes is committed.
 # No agent runs here: the unattended benchmark stays pinned to the model in
 # docs/benchmarks/rules.json. Exits non-zero on the first failure.
@@ -22,7 +22,7 @@ since() { py "print(round($(now) - $1, 2))"; }
 echo "== Phase 8 tests =="
 log=tests.log
 TMPDIR="$W/t" cargo test --manifest-path "$ROOT/rust/Cargo.toml" --locked --release -p gb-tools \
-  --test benchmark_v8 --test benchmark_rules --test mount_review_v8 --test shape_pilot_v8 -- --test-threads 2 --show-output > "$log" 2>&1 \
+  --test benchmark_v8 --test benchmark_preflight_v8 --test benchmark_rules --test mount_review_v8 --test shape_pilot_v8 -- --test-threads 2 --show-output > "$log" 2>&1 \
   || { grep -E "^test |panicked" "$log"; echo "tests failed; see $W/$log"; exit 1; }
 grep -oE "^test [a-z0-9_]+ \.\.\. ok$" "$log" | sort
 echo "tests: $(grep -cE '^test [a-z0-9_]+ \.\.\. ok$' "$log") passed"
@@ -39,44 +39,93 @@ print('briefs:', len(v['briefs']), '| agent', v['agent'], v['effort'], '| errors
 "
 
 echo
-echo "== The scorer on the stock quadruped against the cat brief (a probe, not a baseline) =="
+echo "== The runner's launch path on the stock quadruped against the cat brief (a probe, not a baseline) =="
 "$G" new --out quad.json --template quadruped > /dev/null
 "$G" build quad.json --out quad_build --lods 6000,3000,1200 --texture 128 > quad_build.json
-mkdir -p probe/cat/delivery
-cp "$(py "import json; print(json.load(open('quad_build.json'))['glb'])")" probe/cat/delivery/creature.glb
-cp quad.json probe/cat/delivery/recipe.json
-cat > probe/cat/run.json <<'EOF'
-{"brief": "cat", "kind": "first", "outcome": "completed", "engine_revision": "probe", "library_lock": "probe",
- "agent": {"model": "gpt-6.3-astra", "effort": "medium"}, "assisted_with": []}
-EOF
-"$G" benchmark score probe/cat --repo "$ROOT" --no-render > score.json
-py "
-import json
-s = json.load(open('score.json'))
-a = s['automatic']
-print('status', s['status'], '| automatic pass', a['pass'], '| reviewer record', s['review']['state'])
-for m in a['measurements']:
-    print('  %-18s %-5s value %s range %s tolerance %s' % (m['id'], m['pass'], m['value'], m['range'], m['tolerance']))
-print('  actions:', {x['action']: ('plays' if x['pass'] else 'missing') for x in a['actions']})
-r = s['recorded']
-print('  declared body length %s m, measured %s m (ratio %s)' % (r['scale']['declaredBodyLengthM'], r['scale']['measuredLengthM'], r['scale']['ratio']))
-print('  ground contacts also recorded (not gated):', a['measurements'][1]['detail']['recordedNotGated'])
-"
-
-echo
-echo "== The run pack for one brief =="
-"$G" benchmark prepare --repo "$ROOT" --out pack --revision "$(git -C "$ROOT" rev-parse HEAD)" --brief cat --engine "$G" > handoff.json
+"$G" benchmark prepare --repo "$ROOT" --out packs --runner runner --revision "$(git -C "$ROOT" rev-parse HEAD)" --brief cat --engine "$G" > handoff.json
+"$G" benchmark start --repo "$ROOT" --runner runner --pack packs/cat --kind first --model gpt-6.3-astra --effort medium --hardware evidence > start.json
+cp "$(py "import json; print(json.load(open('quad_build.json'))['glb'])")" packs/cat/delivery/creature.glb
+cp quad.json packs/cat/delivery/recipe.json
+# The agent's own file is a self-report only: what it writes there decides no runner field.
+echo '{"assisted_with": [], "blocked_requirements": [], "outcome": "completed", "agent": {"model": "forged", "effort": "high"}}' > packs/cat/run.json
+"$G" benchmark finish --runner runner --record cat-first-1 --outcome completed --exit-code 0 > finish.json
+"$G" benchmark score runner/runs/cat-first-1 --repo "$ROOT" --no-render > score.json
+"$G" benchmark ledger runner --repo "$ROOT" > ledger.json
 py "
 import json, os
-h = json.load(open('handoff.json'))
-print('series', h['series'], '| agent', h['agent']['model'], h['agent']['effort'])
-print('library lock', h['libraryLock'][:16], '| engine digest', h['engineDigest'][:16])
-ctx = sorted(os.path.relpath(os.path.join(d, f), 'pack/cat/workspace') for d, _, fs in os.walk('pack/cat/workspace') for f in fs)
+h = json.load(open('handoff.json')); st = json.load(open('start.json'))['start']; fi = json.load(open('finish.json'))['finish']
+print('series', h['series'], '| agent', h['agent']['model'], h['agent']['effort'], '| engine digest', h['engineDigest'][:16], '| library lock', h['libraryLock'][:16])
+ctx = sorted(os.path.relpath(os.path.join(d, f), 'packs/cat/workspace') for d, _, fs in os.walk('packs/cat/workspace') for f in fs)
 print('context files:', len(ctx))
 for banned in ('rust/examples', 'docs/benchmarks', 'docs/construction-evidence', 'docs/construction-roadmap.md', 'work', '.globberator'):
     assert not any(c == banned or c.startswith(banned + '/') for c in ctx), banned
 print('excluded paths absent: rust/examples, docs/benchmarks, docs/construction-evidence, the roadmap, work, .globberator')
-print('first lines of the instructions:'); print(''.join(open('pack/cat/INSTRUCTIONS.md').readlines()[:6]))
+print('launch:', h['runs'][0]['launch']['workingDirectory'].split('/')[-2:], h['runs'][0]['launch']['engine'], h['runs'][0]['launch']['read'])
+print('start.json (runner side): agent %s/%s matches series %s, hardware %s' % (st['agent']['model'], st['agent']['effort'], st['agent']['matches_series'], st['hardware']))
+print('finish.json: outcome %s after %s min, engine binary changed %s' % (fi['outcome'], fi['elapsed_minutes'], fi['engine_binary_changed']))
+s = json.load(open('score.json')); a = s['automatic']
+print('scorer reads the runner record, not run.json: agent', s['runner']['agent'])
+print('status', s['status'], '| automatic pass', a['pass'], '| reviewer record', s['review']['state'])
+for m in a['measurements']:
+    print('  %-18s %-5s value %s range %s tolerance %s' % (m['id'], m['pass'], m['value'], m['range'], m['tolerance']))
+print('  actions:', {x['action']: ('passes' if x['pass'] else ('missing' if not x['present'] else 'blocked')) for x in a['actions']})
+r = s['recorded']
+print('  declared body length %s m, measured %s m (ratio %s)' % (r['scale']['declaredBodyLengthM'], r['scale']['measuredLengthM'], r['scale']['ratio']))
+l = json.load(open('ledger.json'))['summary']['first']
+print('  ledger, first runs: started %s, fail %s, pass %s' % (l['started'], l['fail'], l['pass']))
+"
+
+echo
+echo "== Controls for the support protocol and the action gates (built from the six-leg fixture) =="
+mkdir -p controls/repo/docs/benchmarks
+cp "$ROOT"/docs/benchmarks/*.json controls/repo/docs/benchmarks/
+py "
+import json, copy
+base = json.load(open('$ROOT/rust/crates/gb-tools/tests/fixtures/phase7/hexapod.recipe.json'))
+tripod = lambda ov: {'gait': {'groups': 'tripod', 'duty': 0.6, 'frequencyHz': 1.2, 'stride': 0.3}, 'overlay': ov}
+def put(name, r): json.dump(r, open('controls/%s.json' % name, 'w'))
+put('hexapod', base)
+d = copy.deepcopy(base); t = copy.deepcopy([l for l in d['limbs'] if l['uid'] == 'middle'][0]); t['uid'] = 'middle2'; d['limbs'].append(t); put('duplicate', d)
+f = copy.deepcopy(base); f['limbs'] = [l for l in f['limbs'] if l['uid'] != 'middle']; put('four', f)
+g = copy.deepcopy(base); g['motion']['include'] = ['idle', 'dangle']
+g['motion']['clips']['dangle'] = tripod({'bone:middle_paw_L.translation': [[0.0, 0, 0.12, 0], [1.0, 0, 0.12, 0]]}); put('dangle', g)
+q = copy.deepcopy(base); q['motion']['include'] = ['idle', 'stride_short', 'slip', 'sunk']
+q['motion']['clips']['slip'] = tripod({'bone:fore_paw_L.translation': [[0.0, 0, 0, 0], [0.5, 0, 0, 0.08], [1.0, 0, 0, 0]]})
+q['motion']['clips']['sunk'] = tripod({'bone:pelvis.translation': [[0.0, 0, -0.1, 0], [1.0, 0, -0.1, 0]]}); put('seeded', q)
+b = json.load(open('controls/repo/docs/benchmarks/briefs.json'))
+for bid, acts, rng in (('p6', ['idle', 'stride_short'], [6, 6]), ('p4', ['idle', 'stride_short'], [4, 4]), ('pd', ['idle', 'dangle'], [6, 6]), ('ps', ['idle', 'stride_short', 'slip', 'sunk'], [6, 6])):
+    b['briefs'].append({'id': bid, 'challenge': 'control', 'brief': 'control', 'references': {'text_only': True, 'images': []}, 'cameras': ['side'], 'scale': {'body_length_m': 0.9},
+        'required_features': ['a tail'], 'actions': acts, 'acceptance': [{'id': 'ground_contacts', 'measure': 'm', 'range': rng, 'tolerance': 0}]})
+json.dump(b, open('controls/repo/docs/benchmarks/briefs.json', 'w'))
+"
+n=0
+ctl() { # NAME RECIPE BRIEF
+  n=$((n + 1)); d=controls/run_$1; mkdir -p "$d/delivery"
+  "$G" build "controls/$2.json" --out "controls/b_$1" --lods 6000,3000,1200 --texture 128 > "controls/b_$1.json"
+  cp "$(py "import json; print(json.load(open('controls/b_$1.json'))['glb'])")" "$d/delivery/creature.glb"
+  py "
+import json, hashlib
+sha = hashlib.sha256(open('$d/delivery/creature.glb', 'rb').read()).hexdigest()
+json.dump({'brief': '$3', 'kind': 'first', 'series': 'probe', 'started_at': '2027-01-01T00:00:00Z', 'agent': {'model': 'gpt-6.3-astra', 'effort': 'medium', 'matches_series': True},
+  'engine': {'revision': 'probe', 'binary_sha256': None}, 'library_lock': 'probe', 'limits': {'wall_clock_minutes': 120}}, open('$d/start.json', 'w'))
+json.dump({'finished_at': '2027-01-01T00:10:00Z', 'elapsed_minutes': 10.0, 'claimed_outcome': 'completed', 'outcome': 'completed', 'engine_binary_changed': False, 'delivery': {'glb_sha256': sha}}, open('$d/finish.json', 'w'))
+json.dump({'assisted_with': [], 'blocked_requirements': []}, open('$d/self_report.json', 'w'))
+"
+  "$G" benchmark score "$d" --repo controls/repo --no-render > "$d/score.json"
+}
+ctl hexapod hexapod p6; ctl duplicate duplicate p6; ctl four four p6; ctl dangle dangle pd; ctl hexapod4 hexapod p4; ctl four4 four p4; ctl seeded seeded ps
+py "
+import json
+print('support protocol: distinct intended support regions over 32 samples of one cycle (concurrent count reported apart)')
+print('  control                brief range  count  pass  concurrent min/max  first-frame (diagnostic)')
+for name, rng in (('hexapod', '6'), ('duplicate', '6'), ('four', '6'), ('dangle', '6'), ('hexapod4', '4'), ('four4', '4')):
+    s = json.load(open('controls/run_%s/score.json' % name)); m = [x for x in s['automatic']['measurements'] if x['id'] == 'ground_contacts'][0]; d = m['detail']
+    print('  %-22s %-12s %-6s %-5s %s/%s                 %s' % (name, rng, m['value'], m['pass'], d['concurrent']['min'], d['concurrent']['max'], d['diagnostic']['firstFrame']))
+s = json.load(open('controls/run_seeded/score.json'))
+print('action gates on one export (existing structural and grounded-action gates, applied to the GLB):')
+for a in s['automatic']['actions']:
+    print('  %-13s plays %-5s pass %-5s %s' % (a['action'], a['playback']['plays'], a['pass'], [f['gate'] for f in a['blockingFailures']]))
+print('  status', s['status'])
 "
 
 echo

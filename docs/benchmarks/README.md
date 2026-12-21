@@ -21,7 +21,8 @@ different series, and its results are never compared with this one.
 ## Scoring a run
 
 1. Start a fresh agent with only the context `rules.json` allows. Give it
-   one brief and its references, then stop it at the wall-clock limit.
+   one brief and its references, then stop it at the wall-clock limit. The
+   runner records the start and the finish.
 2. Score the first unattended run before anyone gives feedback. Use the
    delivered GLB, decoded and played back independently of the editable
    recipe. Check every required feature in the brief's camera views,
@@ -36,48 +37,87 @@ different series, and its results are never compared with this one.
 
 ## Running the harness
 
-Every command takes `--repo DIR` unless it runs inside the checkout.
+Every command takes `--repo DIR` unless it runs inside the checkout. The
+runner directory (`RUNNER`) is the runner's, outside every pack: `prepare`
+refuses one inside the packs, and nothing an agent writes is read for a
+field the runner owns.
 
 ```sh
 globberator benchmark validate
-globberator benchmark prepare --out RUNS --revision SHA --brief cat,frog --engine ./target/release/globberator
-globberator benchmark score RUNS/cat            # writes RUNS/cat/score.json; add --no-render to skip the review renders
-globberator benchmark ledger RUNS/*             # first, assisted, corrected, regression, per brief
+globberator benchmark prepare --out PACKS --runner RUNNER --revision SHA --brief cat,frog --engine ./target/release/globberator
+globberator benchmark start  --runner RUNNER --pack PACKS/cat --kind first --model MODEL --effort EFFORT [--hardware TEXT]
+#   ... launch the agent as handoff.json's `launch` says, with PACKS/cat as the working directory ...
+globberator benchmark finish --runner RUNNER --record cat-first-1 --outcome completed --exit-code 0
+globberator benchmark score  RUNNER/runs/cat-first-1   # writes score.json; --no-render skips the review renders
+globberator benchmark ledger RUNNER                    # first, assisted, corrected, regression, per brief
 ```
 
-- `prepare` writes one folder per brief with only the allowed context under
-  `workspace/`, the brief, `INSTRUCTIONS.md`, a prefilled `run.json`, the
-  engine at `bin/globberator` (with its digest) and a `handoff.json` that
-  names the revision and the library lock. Build the engine from the same
-  revision it names.
-- The agent delivers `delivery/creature.glb` and `delivery/recipe.json` and
-  records the run in `run.json`: `outcome` is `completed`, `timeout`, `crash`
-  or `blocked`, and a requirement the engine cannot meet is listed under
-  `blocked_requirements` instead of being dropped from the brief.
-- `score` decodes the GLB on its own: the two measures, every required action
-  as a clip that plays, and the motion audit, which is recorded but does not
-  gate. A run is `pass` only when the measures and clips pass and an
-  independent reviewer's `review.json` exists. Until then it is
-  `pending_review`. A run by another agent or effort is `invalid_series`, is
-  listed under `rejected` and is never counted.
+- `prepare` writes one pack per brief: `INSTRUCTIONS.md`, `bin/globberator`,
+  an empty `delivery/`, a self-report stub `run.json`, and `workspace/` with
+  only the allowed context and `workspace/BRIEF.json`. It records in
+  `RUNNER/prepared/BRIEF.json` the engine revision and binary digest, the
+  library lock and the digest of the workspace tree, and writes
+  `RUNNER/handoff.json` with each run's exact working directory, files to read,
+  engine path and tools. Build the engine from the revision it names.
+- `start` verifies the pack against `prepared/` (binary, workspace tree,
+  series) and writes `RUNNER/runs/BRIEF-KIND-N/start.json`: the model and
+  effort the runner launched, the engine and library, the hardware, the
+  limits and the start time. A model or effort other than the series' is
+  recorded and the run is rejected, never counted. A second `first` run for a
+  brief is refused; a rerun is `assisted`, `corrected` or `regression`.
+  `--kind readiness` records a clean-room smoke that is excluded from the
+  ledger.
+- The agent delivers `delivery/creature.glb` and `delivery/recipe.json` in
+  its pack and may write `run.json`, a self-report (`assisted_with`,
+  `blocked_requirements`, `first_geometry_choice`, ...). It decides no
+  outcome, agent, engine, library or time.
+- `finish` records the end: the elapsed time, the outcome (a `completed`
+  claim past the wall-clock limit is a `timeout`), whether the engine binary
+  changed (the run is then assisted), and a copy of the delivery and
+  self-report with their digests. `score` fails a delivery that differs from
+  the recorded digest.
+- `score` decodes the GLB on its own: the measures, and every required action
+  as a clip that plays and passes the export's blocking gates (below). A run
+  is `pass` only when the measures and actions pass, no requirement is listed
+  as blocked, and an independent reviewer's `review.json` exists. Until then
+  it is `pending_review`; with a blocked requirement it is `blocked`.
 - The reviewer works from `score/review/` and `BRIEF.json`, not from the
   recipe or the run record, and writes `review.json` (`reviewer`,
   `names_subject`, `recorded_before_reveal`, `features`, `observations`).
-- A started run is in the denominator. `not_run` is not. `ledger` refuses to
-  total two engine revisions unless `--across-revisions` is given.
+- `ledger` walks every record with a `start.json`, so a run that started and
+  timed out, crashed or left no export or score still counts. Its status
+  comes from the records when no current scorecard exists. Agent mismatches
+  and duplicate firsts are listed under `rejected`, readiness under
+  `excluded`. `ledger` refuses to total two engine revisions unless
+  `--across-revisions` is given.
 
 ### How `ground_contacts` is read
 
-A foot is a connected surface region within 0.01 body lengths of the floor
-(y = 0) in the first non-idle action's first frame, with regions less than
-0.05 body lengths apart on the ground plane merged (an arched paw touches at
-heel and toe). Read at frame 0, a tripod or ripple gait has swing feet, so
-the count can be below the number of feet: the six-leg test fixture gives 4
-at its walk's first frame, 2 at rest and 3–4 over the cycle. The score
-records the at-rest count and the cycle's minimum and maximum beside the
-gated value. Whether the gate should be the first frame, the cycle minimum or
-the maximum is a change to `rules.json` and `runner.json`, and so a new
-series.
+The gate is the number of distinct intended support regions in the delivered
+GLB, read over the whole cycle of the first non-idle locomotion action, not at
+a frame. The clip is sampled at 32 evenly spaced times. At each sample a
+ground region is a connected set of triangles within 0.01 body lengths of the
+floor (y = 0), merged with regions under 0.05 body lengths apart. A foot's
+identity is where its vertices sit in the rest pose on the ground plane, so
+the same foot is one support whenever it is down, and a coincident duplicate
+counts once. A support is intended when it is on the ground in at least 0.1 of
+the samples. That count, and nothing else, is compared with the brief's range
+and tolerance. The result reports each support's stance fraction, the
+concurrent count (min, max, mean, reported and never gated), and, as a
+diagnostic only, the first-frame and at-rest region counts. Moving the loop's
+seam, rotating the phase, or inserting a held frame changes none of the gated
+numbers.
+
+### What blocks a required action
+
+An action passes when its clip is present, plays (finite samples over a
+positive duration) and the export has no blocking failure for it. The gates
+applied are the GLB-only ones the engine already runs on its own builds:
+loop closure, planted feet that slide or sink more than 0.01 of the height,
+and skin more than 3 mm below the floor on any LOD in a grounded clip. A
+socket-structure failure fails every action. The geometry gate and joint
+limits need the agent's recipe and are not applied. Warnings, clipping and
+motion audit findings remain advisory, as does everything a reviewer judges.
 
 ## Holdouts
 

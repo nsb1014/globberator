@@ -13,10 +13,12 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
                                        tip direction (against the host's normal at the seat) apart, and a cross-section
                                        drawing; a part fused into the host's clay reports that it has no inside to cut
-  benchmark validate|lock|score|ledger|prepare ...
+  benchmark validate|lock|prepare|start|finish|score|ledger ...
                                        the frozen construction benchmark (docs/benchmarks): validate the series against its lock,
-                                       score a delivered GLB (measures, clips, reviewer record), prepare run folders with only the
-                                       allowed context, and total the runs per brief (first, assisted, corrected, regression)
+                                       prepare run packs with only the allowed context and a runner directory outside them, record
+                                       each run's start and finish from the runner's side, score the delivered GLB (measures, clip
+                                       gates, reviewer record), and total every started run per brief (first, assisted, corrected,
+                                       regression)
   motion plan RECIPE [--clips a,b] [--strict]
                                        the rig's capabilities and, per clip, the route the bake takes: engine, gait,
                                        support schedule, typed ops (units, order, events, conflicts) and diagnostics

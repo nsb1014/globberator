@@ -710,13 +710,17 @@ in the support matrix and narrow the release claim.
 
 **Phase 8 status (harness and pilots).** The harness is built; the unattended
 benchmark has not been run and no baseline exists. The series is frozen as
-`astra-medium-1` (`rules.json`, `briefs.json` and `runner.json`, hashed in
-`lock.json`) and pinned to `gpt-6.3-astra` at `medium`. The team building the
+`astra-medium-2` (`rules.json`, `briefs.json` and `runner.json`, hashed in
+`lock.json`; `astra-medium-1` was relocked after the Phase 8 preflight, before
+any run, so no baseline was invalidated) and pinned to `gpt-6.3-astra` at `medium`. The team building the
 engine does not have that model, so the runs are coordinated separately by
 the reviewer from an exact revision and a prepared run pack, with no
 substitute model and no alternate full matrix. Scoring decodes the delivered
-GLB on its own, a run needs an independent reviewer's record to pass, and the
-ledger keeps first, assisted, corrected and regression columns apart
+GLB on its own and holds each required action to the export's blocking gates, a
+run needs an independent reviewer's record to pass and cannot pass with a
+requirement listed as blocked, the runner records each start and finish
+outside the agent's folder, and the ledger counts every started run and keeps
+first, assisted, corrected and regression columns apart
 ([evidence](construction-evidence/phase-8.md)). The two dev-only pilots reuse
 the existing reference tools; the one new command, `mount review`, stays a
 pilot until Phase 9 decides whether to keep it, fold it into `render` or drop
@@ -731,9 +735,10 @@ Dispositions carried into the benchmark, so no brief is revised to avoid them:
   authored branch's first joint is not enforced, and the game-LOD foot
   contact recheck covers generated legs only. A brief that needs one reports
   the requirement as `blocked_requirements`.
-- `ground_contacts` is read at the first locomotion frame, which undercounts
-  a staggered gait. The cycle range is recorded beside it, and the gate
-  choice waits on the reviewer.
+- `ground_contacts` counts distinct intended support regions over the whole
+  cycle of the first locomotion clip, identified by their rest-pose position,
+  and reports the concurrent count apart. The first-frame count is a
+  diagnostic only, because it rewards moving the loop seam.
 
 <a id="phase-9"></a>
 ## Phase 9 · Compatibility, performance and release

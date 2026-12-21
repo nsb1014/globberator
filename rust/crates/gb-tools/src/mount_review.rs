@@ -101,9 +101,21 @@ fn line(img: &mut Image, a: (f64, f64), b: (f64, f64), c: [u8; 3], width: i32) {
     }
 }
 
-fn region_ids(asset: &Asset, uid: &str) -> Vec<u32> {
-    let names = [uid.to_owned(), format!("{uid}_L"), format!("{uid}_R"), format!("{uid}_tip"), format!("{uid}_tip_L"), format!("{uid}_tip_R")];
+fn find_regions(asset: &Asset, names: &[String]) -> Vec<u32> {
     names.iter().filter_map(|n| asset.regions.iter().position(|r| r == n)).map(|i| i as u32).collect()
+}
+
+/// Resolve a requested UID into reviewable region groups. Mirrored pairs (`_L`
+/// and `_R`) are evaluated separately so each side keeps its own seat, tip
+/// direction, host normal and cutaway plane instead of averaging onto the midplane.
+fn region_groups(asset: &Asset, uid: &str) -> Vec<(String, Vec<u32>)> {
+    let left = find_regions(asset, &[format!("{uid}_L"), format!("{uid}_tip_L")]);
+    let right = find_regions(asset, &[format!("{uid}_R"), format!("{uid}_tip_R")]);
+    if !left.is_empty() && !right.is_empty() {
+        return vec![(format!("{uid}_L"), left), (format!("{uid}_R"), right)];
+    }
+    let all = find_regions(asset, &[uid.to_owned(), format!("{uid}_L"), format!("{uid}_R"), format!("{uid}_tip"), format!("{uid}_tip_L"), format!("{uid}_tip_R")]);
+    if all.is_empty() { vec![] } else { vec![(uid.to_owned(), all)] }
 }
 
 /// Parse `x=0.1`, `y=0.5` or `z=-0.2`.
@@ -118,16 +130,20 @@ pub fn review(asset: &Asset, uids: &[String], plane: Option<(usize, f64)>, out: 
     std::fs::create_dir_all(out)?;
     let p = |v: u32| { let v = v as usize; [asset.positions[3 * v] as f64, asset.positions[3 * v + 1] as f64, asset.positions[3 * v + 2] as f64] };
     let nrm = |v: usize| [asset.normals[3 * v] as f64, asset.normals[3 * v + 1] as f64, asset.normals[3 * v + 2] as f64];
-    let all_part_regions: Vec<u32> = uids.iter().flat_map(|u| region_ids(asset, u)).collect();
+    let mut groups: Vec<(String, Vec<u32>)> = vec![];
+    for uid in uids {
+        let g = region_groups(asset, uid);
+        ensure!(!g.is_empty(), "no part {uid:?} in the clay's regions {:?}", asset.regions);
+        groups.extend(g);
+    }
+    let all_part_regions: Vec<u32> = groups.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
     let mut parts = vec![];
     let mut sections: Vec<(String, Vec<Tri>, bool)> = vec![];
     // Host: every triangle none of the named parts own.
     let tris: Vec<([u32; 3], [u32; 3])> = asset.indices.chunks_exact(3).map(|t| ([t[0], t[1], t[2]], [asset.region[t[0] as usize], asset.region[t[1] as usize], asset.region[t[2] as usize]])).collect();
     let host: Vec<Tri> = tris.iter().filter(|(_, r)| !r.iter().any(|x| all_part_regions.contains(x))).map(|(t, _)| [p(t[0]), p(t[1]), p(t[2])]).collect();
     ensure!(!host.is_empty(), "no host surface left once {uids:?} are taken out");
-    for uid in uids {
-        let ids = region_ids(asset, uid);
-        ensure!(!ids.is_empty(), "no part {uid:?} in the clay's regions {:?}", asset.regions);
+    for (uid, ids) in &groups {
         let mine: Vec<([u32; 3], Tri)> = tris.iter().filter(|(_, r)| r.iter().all(|x| ids.contains(x))).map(|(t, _)| (*t, [p(t[0]), p(t[1]), p(t[2])])).collect();
         // Mixed triangles join the part to what it sits on: a fused seam.
         let seam = tris.iter().filter(|(_, r)| r.iter().any(|x| ids.contains(x)) && !r.iter().all(|x| ids.contains(x))).count();

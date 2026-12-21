@@ -1,73 +1,155 @@
-# Phase 9 verification: compatibility, packaging and workflow (initial slice)
+# Phase 9 closeout evidence: compatibility, performance, packaging and workflow
 
-Evidence and verification status for [phase 9 of the construction roadmap](../construction-roadmap.md#phase-9).
-This PR opens Phase 9 on the reconciled integration baseline for review. **It is not release evidence, does not merge the stack, and does not replace the explicit holdout requirement.**
+Evidence and disposition report for [phase 9 of the construction roadmap](../construction-roadmap.md#phase-9).
+This PR stages Phase 9 verification evidence for independent clearance. **No stack merge, release publication, or paid holdout run is performed here.**
 
-## Exact integration baseline
+## Closeout status summary
 
-- **Stack base:** `claude/phase-8-benchmarks` at `5cf7a7e` ([PR #66](https://github.com/nsb1014/globberator/pull/66))
-- **Reconciled roadmap updates:** preserves both [PR #58](https://github.com/nsb1014/globberator/pull/58)'s `#agent-review` procedure, Phase 7 item 7 & follow-up limits, Phase 8 development trials & reduced-scope closeout (`27501da`, `e6fcc7d`), and Phase 9 item 6 (`Verify the agent workflow`) alongside PR #59–#66's implementation dispositions in `docs/construction-roadmap.md`.
-- **Reconciled distribution tooling:** ports offline HTML preview, `--version`, executable-adjacent library discovery, MCP `preview`, and packaging tools from [`release/cli-v0.1.1`](https://github.com/nsb1014/globberator/tree/release/cli-v0.1.1) (`f972bc4`) without enabling any automated release publication workflow.
+| Phase 9 area | Status | Summary / owner decision |
+| --- | --- | --- |
+| **Linux musl & GNU candidate packages** (`package_cli.py`, `phase9_package_smoke.sh`) | **Verified** | Exact-target enforcement, explicit 6-file showcase manifest, locked library check, symlink rejection, post-archive member inventory verified on `.tar.gz` and `.zip`; clean `env -i` smoke in paths with spaces passed on static musl (`globberator-v0.1.0-linux-x64.tar.gz`) and GNU (`globberator-v0.1.0-linux-gnu-x64.tar.gz`). |
+| **Packaged CLI & MCP agent workflow (Linux)** (`phase9_agent_workflow.sh`) | **Verified** | Identical diagnosis (`reference.region`, `snout`, `/parts/1`), single-control JSON Pointer + literal-dot overlay fix, matched before/after comparison (`IoU 0.995271 → 1.0`), and byte-identical undo across packaged CLI (5 calls, `4.04 s`) and MCP (5 calls, `3.99 s`). |
+| **Browser viewer verification** (`test_viewer_browser.mjs`, Chrome 157) | **Verified** | Empty viewer prompt, missing WebGL 2 fallback message, single-LOD (`#lod` hidden), and multi-LOD (`LOD 0/1/2` switching) verified in headless Chrome with 0 uncaught errors. |
+| **Packaged Phase 4 reconstruction & non-overwriting recovery** (`phase9_agent_workflow.sh`) | **Verified** | Curved v2 swimmer with sail, hinged mirrored fin tree, and anchored membrane built (single + 3-LOD) and passed `motion audit` (`clean: true`) + `check` (`pass: true`); `migrate` refused overwriting existing files (`sha256` unchanged); unchanged v1 `moth` rebuilt cleanly. |
+| **Compatibility matrix & downgrade rejection** (`compatibility_v9.rs`) | **Verified** | v1→v2 idempotence across 6 recipes; full v1 vs. v2 GLB parity (clips, full joint parent hierarchy, sockets, LOD0 skin owners, rest/animated positions, `motion audit`, `stanceWindows`) across `quadruped`, `moth`, `beagle`, and `ray` (native core); local preset + custom skeleton verified; lossy v2→v1 downgrade rejected with pointers; literal-dot `apply` + numeric key creation/replay on missing `motion.clips` verified. |
+| **Per-stage performance, 1 vs. 4 workers & resource limits** (`phase9_perf_profile.py`) | **Verified** | Measured on 4-vCPU Intel Xeon (`Linux 6.12.120+`, Rust `1.100.1`): 2.07×–2.25× multi-worker speedup (`beagle`, `moth`, `hexapod`), peak RSS `13.8–89.6 MB`, all 4 invalid/resource-limit inputs rejected cleanly in `0.6–614 ms`. |
+| **`mount review` pilot disposition** (`mount_review.rs`, `mount_review_v8.rs`) | **Verified (kept as standalone CLI)** | Fixed mirrored `_L`/`_R` per-side reporting (`097b75f`); `8/8` tests pass. Kept as a standalone inspection command (not folded into `render`); closed-shell ray-parity and fused-part host-normal caveats stay documented. |
+| **Native Windows build & packaged workflow** (`x86_64-pc-windows-gnu`) | **Blocked (Linux VM)** | `.zip` manifest/symlink format logic is verified in `compatibility_v9.rs`, kept strictly distinct from native Windows execution. Needs a Windows host/runner to build `globberator.exe`, run `phase9_package_smoke` / CLI+MCP workflow / Phase 4 reconstruction, and verify checksums. |
+| **Optional Blender handoff round-trip** (Phase 9 item 3) | **Blocked (Linux VM)** | `blender` / `bpy` is not installed on this VM. Requires a Blender-equipped host to verify untouched import, deliberate pivot correction, nonzero motion rebake, and metadata round-trip reporting. |
+| **Phase 3 nested-validation deferral** (`body.params`, `motion`, `skin`, `anatomy`, `expectations`, `rig`, catalog control values) | **Proposed for explicit deferral** | Top-level, spine, limb, part, mount, tip, connect, blob, skeleton, membrane, volume, sculpt, and catalog control keys remain strictly validated in v2. Remaining dynamic sub-blocks are proposed for deferral until a unified schema registry exists, to avoid false rejections on valid controls. |
+| **Packaged Phase 8/9 holdout** (Exit test) | **Blocked / owner decision needed** | Synthetic compatibility fixtures and Phase 4 reconstruction do **not** replace the holdout requirement. No paid holdout was launched. Environment and handoff instructions are ready below; requires owner decision before any release claim. |
 
-## Verified in this PR
+---
 
-### 1. Literal-dot edit-path workflow fix (`rust/crates/gb-tools/src/ops.rs`)
+## 1. Packages, browser viewer, and packaged agent workflow
 
-Addresses the workflow obstacle surfaced in the Phase 8 Pass B edit probes (`bone:tail_1.rotation` silently mutating a nested `bone:tail_1` -> `rotation` key):
+### Candidate archives & packaging integrity
 
-- `apply` (`set` and `scale`) accepts **RFC 6901 JSON Pointers** (`/motion/clips/canter/overlay/bone:tail_1.rotation`, with single-pass `~0`/`~1` unescaping and invalid-escape rejection), **explicit segment arrays** (`["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"]`), and **backslash-escaped dots** (`\.`) in legacy dot-paths.
-- String tokens are resolved against their target container: numeric object keys (e.g., clip `"01"` or `"0"`) remain literal object keys and round-trip cleanly when replaying the emitted `"pointer"`, while array traversal enforces canonical RFC 6901 indices (`"0"` or `[1-9][0-9]*`, rejecting leading zeroes like `"01"`).
-- Legacy dot-paths keep the dotted-key guard active even when earlier segments contain escapes (such as a clip named `walk.fast`) and even when a stray nested key already exists from the older behavior, refusing silent splits and printing the exact suggested JSON Pointer.
-- Every `set` / `scale` entry in `changes` reports the canonical RFC 6901 `"pointer"` of the exact mutated field.
+`rust/tools/package_cli.py` enforces:
+- Exact target binary (`target/<TARGET>/release/globberator*`, no fallback to untargeted host release binaries).
+- Distinct archive names per target: `globberator-v0.1.0-linux-x64.tar.gz` (`x86_64-unknown-linux-musl`), `globberator-v0.1.0-linux-gnu-x64.tar.gz` (`x86_64-unknown-linux-gnu`), `globberator-v0.1.0-windows-x64.zip` (`x86_64-pc-windows-gnu`).
+- Explicit 6-file showcase manifest (`APPROVED_EXAMPLES`: `beagle`, `moth`, `ray` recipe+study) and exact `library/LOCK.json` file enumeration.
+- Symlink rejection (`ensure_no_symlink_in_tree`) and post-archive inventory assertion matching exact `.tar.gz` / `.zip` file members to expected entries.
+- Negative test `package_cli_excludes_untracked_examples_and_rejects_external_symlinks` confirms nested untracked files (`examples/temporary-run/untracked-test.glb`) and unlocked library files are excluded in **both** `.tar.gz` and `.zip`, and external symlinks fail packaging.
 
-### 2. Compatibility matrix (initial slice) and lossy downgrade rejection (`rust/crates/gb-tools/src/migrate.rs`, `tests/compatibility_v9.rs`)
+Verified Linux static musl candidate build (at commit `097b75f`, rebuilt with `rust/tools/package_cli.py x86_64-unknown-linux-musl`):
+- **Archive:** `globberator-v0.1.0-linux-x64.tar.gz`
+- **Target:** `x86_64-unknown-linux-musl`
+- **SHA-256:** `606c5f6c0d7bb804ae55f5737b354943bcc20888295381b3e390d64b567aab36`
+- **Archive file count:** `1131` (binary, `LICENSE`, `AGENTS.md`, `viewer.html`, 6 approved showcase files, locked `library/` + `LOCK.json`, crate `licenses/`; zero banned `docs/benchmarks`, `work`, or `.globberator` entries).
+- **Clean extraction smoke (`rust/tools/phase9_package_smoke.sh`):** extracted outside checkout into paths with spaces under `env -i PATH=/usr/bin:/bin` — **PASS** (`--version`, `search hoof` → `foot_hoof`, `blank` default, literal-dot `apply` JSON Pointer + unescaped split rejection, local preset derive/apply, animated `quadruped` build + `motion audit clean: true`, offline HTML `preview` + `test_preview.py`, CLI/MCP `tools/list` + `new` + `preview`).
+- **Native Windows execution:** **Blocked** (no Windows host on this Linux VM; `.zip` archive-inventory test does not claim Windows runtime verification).
 
-- `migrate RECIPE --to 1 --out NEW.json` rejects lossy v2→v1 downgrades with `recipe.lossyDowngrade` listing every incompatible feature pointer (`/skeleton`, `/sculpt`, v2 spine fields, `membrane`/`volume`, `connect`, `mount.socket`, non-`world` `mount.frame`, or moved bones > `1e-6`), while allowing lossless downgrades.
-- `compatibility_v9.rs` verifies:
-  - **v1→v2 migration idempotence** (second migration reports `unchanged: true` and is byte-identical) on six recipes: `blank`, `quadruped`, a spine-only partial draft, `beagle`, `moth`, and `ray`.
-  - **v1 vs. migrated v2 GLB parity** on **`quadruped`** (`idle,walk`) and **`moth`** (`wingbeat`): identical clip names, identical joint parent hierarchy and socket set, identical LOD0 dominant-bone skin ownership set, rest and `t = 0.25 s` joint/socket positions within `0.02 m`, clean `motion audit`, and identical `stanceWindows`.
-  - **Exact-target packaging, explicit manifest & symlink guards:** `package_cli.py` requires the exact target binary (`x86_64-unknown-linux-musl` fails when only an untargeted or GNU binary exists), packages only the explicit 6-file showcase manifest (`APPROVED_EXAMPLES`) and locked library entries, rejects symlinks, verifies exact archive member inventory against expected files, and excludes nested untracked files (`examples/temporary-run/untracked-test.glb`) in both `.tar.gz` and `.zip` formats.
+### Packaged CLI vs. MCP agent-review replay (`rust/tools/phase9_agent_workflow.sh`)
 
-### 3. Clean Linux package smoke (`rust/tools/phase9_package_smoke.sh`)
+Executed from the extracted musl archive outside the checkout (`env -i PATH=/usr/bin:/bin`, paths with spaces) using a locked quadruped reference (`side` + held-out `front`), a seeded snout length fault (`radii.2: 0.11 → 0.16`), and a literal-dot overlay (`bone:tail_1.rotation`):
 
-`package_cli.py` requires the exact target binary (`target/<TARGET>/release/globberator*`) with no untargeted fallback and emits distinct archive names per Linux ABI (`globberator-v0.1.0-linux-x64.tar.gz` for `x86_64-unknown-linux-musl`, `globberator-v0.1.0-linux-gnu-x64.tar.gz` for `x86_64-unknown-linux-gnu`, `globberator-v0.1.0-windows-x64.zip` for `x86_64-pc-windows-gnu`).
+| Interface | Fault detected | Owner & control | Side IoU (before → after → undo) | Tool calls | Elapsed | Static evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Packaged CLI** | `reference.region` (`snout`) | `/parts/1`, `/parts/1/params/radii/2` | `0.995271 → 1.0 → 0.995271` | 5 | `4.039 s` | `cli_before/overlay_side.png`, `cli_after/overlay_side.png` |
+| **Packaged MCP** | `reference.region` (`snout`) | `/parts/1`, `/parts/1/params/radii/2` | `0.995271 → 1.0 → 0.995271` | 5 | `3.994 s` | `mcp_before/overlay_side.png`, `mcp_after/overlay_side.png` |
 
-Built `viewer.html`, compiled `cargo build --manifest-path rust/Cargo.toml --locked --release --target x86_64-unknown-linux-gnu -p gb-cli`, packaged `globberator-v0.1.0-linux-gnu-x64.tar.gz`, and executed `rust/tools/phase9_package_smoke.sh` outside the checkout in paths with spaces under `env -i PATH=/usr/bin:/bin`:
+- Both CLI and MCP applied the snout fix and literal-dot `/motion/clips/walk/overlay/bone:tail_1.rotation` edit cleanly via JSON Pointer, reported identical findings and owners, cleared the fault at the same `lockId`, and restored the baseline recipe byte-for-byte on undo. No workarounds were needed.
 
-- Confirmed `LICENSE`, `AGENTS.md`, `viewer.html`, and `library/` (matching `LOCK.json`) are present while `docs/benchmarks`, `work`, and `.globberator` are absent.
-- Verified `--version`, executable-adjacent library discovery (`search hoof` → `foot_hoof`), `blank` default construction, literal-dot `apply` via JSON Pointer (and rejection of unescaped split), project-local `preset derive`/`apply`, animated `quadruped` export + `motion audit` (`clean: true`), offline `preview` verified by `test_preview.py`, and CLI/MCP parity (`tools/list`, `new`, `preview`).
+### Headless Chrome browser viewer check (`rust/tools/test_viewer_browser.mjs`)
 
-### Commands and results
+Verified in `Google Chrome 157.0.8103.50` (headless with SwiftShader WebGL 2 + CDP):
+- **Empty standalone `viewer.html`:** `mainHidden: false`, `footerHidden: true`, `openHidden: false`, status `"Choose a self-contained GLB with Open GLB. Your file stays on this device."`.
+- **Single-LOD preview (`swimmer_single`):** `mainHidden: true`, `footerHidden: false`, `lodHidden: true`, `lodCount: 1`, `clips: ["swim"]`.
+- **Multi-LOD preview (`swimmer_multi`, `6000,3000,1200`):** `mainHidden: true`, `footerHidden: false`, `lodHidden: false`, switched cleanly across `["LOD 0", "LOD 1", "LOD 2"]`, `clips: ["swim"]`.
+- **Missing WebGL 2 (stubbed `getContext → null`):** `mainHidden: false`, `footerHidden: true`, status `"WebGL 2 is unavailable. Enable hardware acceleration or try another browser."`.
+- **Uncaught browser exceptions:** `0`.
 
-```sh
-cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-cli
-# 5 passed, 0 failed
+### Packaged Phase 4 reconstruction & non-overwriting recovery (`rust/tools/phase9_agent_workflow.sh`)
 
-cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools --lib
-# 67 passed, 0 failed
+- Constructed the Phase 4 curved-spine v2 swimmer (`mid` station `x = 0.35`, `sail`, mirrored hinged `fin` tree, anchored mirrored `membrane` web), exported single-LOD and 3-LOD `swim` GLBs from the extracted musl binary: `motion audit` → `clean: true`, `check` → `pass: true`.
+- Confirmed `migrate swimmer_v1.json --to 2 --out swimmer_v2.json` refuses to overwrite an existing file (`sha256` `14825f88f6ea12151cb5718bcbaa24be78bab01fca3d087d4b49b17fb81d5e63` unchanged) and rebuilding an unchanged v1 `moth` showcase in a fresh directory recovers cleanly.
 
-cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools \
-  --test library_lock --test compatibility_v9 --test benchmark_rules \
-  --test benchmark_v8 --test benchmark_preflight_v8 -- --test-threads 2
-# 34 passed, 0 failed (1 + 6 + 3 + 11 + 13)
+---
 
-cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools --test gates showcases_pass_hard_gates
-# 1 passed, 0 failed (beagle maxErrorM 3.4e-8, moth 7.1e-9, ray 1.3e-7; tol 1e-4)
+## 2. Compatibility matrix, performance profiling, and explicit dispositions
 
-cargo build --manifest-path rust/Cargo.toml --locked --release --target x86_64-unknown-linux-gnu -p gb-cli
-(cd rust && python3 tools/package_cli.py x86_64-unknown-linux-gnu)
-rust/tools/phase9_package_smoke.sh rust/target/dist/globberator-v0.1.0-linux-gnu-x64.tar.gz /tmp/phase9-pkg-smoke
-# PASS
-```
+### Compatibility matrix (`rust/crates/gb-tools/tests/compatibility_v9.rs`)
 
-## Remaining Phase 9 items (not yet complete)
+| Case | Checks verified | Fields, samples & tolerances |
+| --- | --- | --- |
+| `blank`, `partial_draft` | v1→v2 idempotence (byte-identical on 2nd migrate), zero bone shift (`moved = 0`) | `1e-6` layout tolerance |
+| `quadruped` (`6000` tris, `idle,walk`) | v1→v2 idempotence + full GLB parity: clip names, joint parent hierarchy, socket set, LOD0 dominant skin-owning bone set, rest & `t = 0.25 s` joint/socket positions, `motion audit` clean, identical `stanceWindows` | Joint/socket delta `< 0.02 m` (expected curved-spine evaluator shift documented by `migrate.moved`) |
+| `moth` (`20000` tris, `wingbeat`) | Same full v1 vs. v2 GLB parity | Same (`< 0.02 m`, 0 audit findings) |
+| `beagle` (`20000` tris, `idle,walk`) | Same full v1 vs. v2 GLB parity | Same (`< 0.02 m`, 0 audit findings) |
+| `ray` (`20000` tris, `pelagic_cruise`, native core) | Same full v1 vs. v2 GLB parity | Same (`< 0.02 m`, 0 audit findings) |
+| Local preset + custom `skeleton.joints` | `preset derive` + `preset apply` on migrated v2 + mirrored authored fin skeleton build & parent hierarchy verification | Exact parent bone bindings (`fin_L → chest`, `fin_tip_R → fin_R`) |
+| Lossy v2→v1 downgrade (`migrate --to 1`) | Rejects v2 features (`/spine/1/x`, `/spine/1/roll`, `/sculpt`, `/parts/0/part`) with `recipe.lossyDowngrade` and refuses to write output; lossless downgrade on plain `blank` v2 succeeds | Exact JSON Pointers checked |
+| Literal-dot `apply` & numeric JSON Pointers | Blocks unescaped dot-splits on mixed paths (`walk\.fast` + unescaped `bone:tail_1.rotation`) and pre-existing stray nested keys; round-trips numeric clip keys (`"0"`, `"01"`) on a baseline **without** `motion.clips` (schema-guided `{}` creation); rejects leading-zero array indices (`"01"`), invalid `~2` escapes, and ambiguous unknown missing parents (`/custom_meta/unknown_bag/0/x`) | Exact `pointer` and JSON equality checked |
 
-- **Packaged agent workflow verification (Phase 9 item 6):** the current smoke exercises blank construction, literal-dot `apply`, local preset, animated export, offline preview, and MCP `new`/`preview`; before Phase 9 exit, replay the full [agent review](../construction-roadmap.md#agent-review) cases (diagnosis, single-control edit, static before/after comparison, and undo recovery) through **both** packaged CLI and MCP on Linux and Windows targets, retaining fault locations, image paths, timings, call counts, and remaining workarounds.
-- **Expanded compatibility parity:** add v1 vs. migrated v2 GLB playback/weight/socket/contact parity checks for `beagle` and `ray`, plus local presets, native cores, and custom skeletons.
-- **Linux musl & Windows package smoke:** build and smoke-test `x86_64-unknown-linux-musl` and `x86_64-pc-windows-gnu` archives outside the checkout with spaces in paths and no developer env vars.
-- **Standalone viewer browser check:** verify empty start, missing WebGL 2 fallback message, and single/multi-LOD switching in a browser runtime.
-- **Performance profiling (item 2):** per-stage timings (parse, resolution, field sampling, meshing, sculpt replay, skinning, motion, baking, review), single vs. multi-worker medians, peak memory, output size, and resource-limit error handling.
-- **Optional Blender handoff round-trip (item 3):** untouched import, deliberate pivot correction, and nonzero motion rebake.
-- **Remaining Phase 3 deferral (item 1):** strict unknown-field validation inside `body.params`, `motion`, `skin`, `anatomy`, `expectations`, `rig`, and catalog control values.
-- **`mount review` disposition:** decide whether to keep, fold into `render`, or drop the Phase 8 pilot command (and fix paired `_L`/`_R` reporting if kept).
-- **Explicit holdout requirement:** synthetic compatibility fixtures and the clean package smoke do **not** replace the Phase 8/9 holdout requirement. No paid holdout run was started and no release is published here.
+### Performance & resource-limit profiling (`rust/tools/phase9_perf_profile.py`)
+
+**Hardware:** `Intel(R) Xeon(R) Processor`, `4` vCPUs, `Linux-6.12.120+-x86_64`, Rust `1.100.1`, static musl release binary (`3` runs per stage: 1 cold + 2 warm).
+
+| Workload / stage | Cold (s) | Warm median (s) | Peak RSS (MB) | Output GLB |
+| --- | --- | --- | --- | --- |
+| `blank` — `rig resolve` (parse + layout) | 0.124 | 0.123 | 13.77 | — |
+| `blank` — `build --no-anim` (`3000` tris) | 1.476 | 1.852 | 66.04 | 688 KB |
+| `blank` — `render` (`side,front`, `480×320`) | 0.385 | 0.360 | 47.81 | — |
+| `blank` v2 — `--sculpt off` vs `--sculpt bounded` | 2.313 / 3.347 | 1.719 / 2.360 | 65.71 / 65.07 | — |
+| `beagle` (dense) — `rig resolve` | 2.875 | 2.864 | 41.73 | — |
+| `beagle` (dense) — `build --no-anim` (`20k/8k/3k`, `256px`) | 13.742 | 14.783 | 73.94 | 2.08 MB |
+| `beagle` (dense) — `build` full (+6 clips) | 14.413 | 14.016 | 75.62 | 2.43 MB |
+| `beagle` — `render --glb` (`3` views, `640×420`) | 0.157 | 0.154 | 71.90 | — |
+
+**Worker scaling (`RAYON_NUM_THREADS=1` vs. `4`):**
+
+| Workload | 1 worker warm median (s) | 4 workers warm median (s) | Speedup | Peak RSS 1t / 4t (MB) |
+| --- | --- | --- | --- | --- |
+| `beagle` (dense, `20k/8k/3k`, 6 clips) | 29.586 | 14.322 | **2.07×** | 76.21 / 74.57 |
+| `moth` (many-appendage, `20k/8k/3k`) | 31.342 | 14.595 | **2.15×** | 74.24 / 89.59 |
+| `hexapod` (6-leg support-group gait, `6k/3k/1.2k`) | 30.963 | 13.784 | **2.25×** | 71.62 / 74.41 |
+
+**Invalid inputs & resource limits:**
+
+| Case | Exit code | Elapsed (s) | Structured stderr |
+| --- | --- | --- | --- |
+| `malformed_json` | 1 | 0.0006 | `{"error":"key must be a string at line 1 column 2"}` |
+| `zero_voxel` | 1 | 0.0007 | `{"error":"voxel size must be finite and positive"}` |
+| `negative_voxel` | 1 | 0.0007 | `{"error":"voxel size must be finite and positive"}` |
+| `oversized_motion_budget` (`1,000,000 s` @ `30 fps`) | 1 | 0.6135 | `{"error":"motion.clips.long: more than 8 million bone samples; check key times, chain delay, length and fps"}` |
+
+### Explicit dispositions & known limits
+
+- **`mount review`:** **Kept** as a standalone CLI command (`mount review RECIPE UID[,UID...] --out DIR`). Mirrored `_L`/`_R` parts now report per-side seats/tips (`097b75f`, `8/8` tests pass). Closed-shell ray-parity assumption and approximate fused-part host normals stay documented.
+- **Phase 3 nested-validation deferral (`body.params`, `motion`, `skin`, `anatomy`, `expectations`, `rig`, catalog control values):** **Proposed for explicit deferral** to a post-Phase-9 unified schema registry pass. Existing strict v2 checks cover top-level, spine, limb, part, mount, tip, connect, blob, skeleton, membrane, volume, sculpt, and catalog control keys.
+- **Intentional behavior change (`apply`):** unescaped dot-paths targeting literal dotted keys (e.g., `bone:tail_1.rotation` in `overlay`/`tracks`) are now rejected with JSON Pointer guidance instead of silently creating a nested sub-object, and ambiguous numeric tokens on unknown missing parents are rejected with guidance.
+- **Optional Blender handoff:** **Blocked** on this VM (`blender` absent); metadata round-trip loss reporting remains to be verified on a Blender host.
+- **Carried unsupported capabilities (excluded from release claims):** bounded sliding attachments & auxiliary bones (cat sliding shoulder remains blocked), 1 cm per-pair clearance symmetry (deferred at 2 cm bound), authored root hinge limits, authored-branch game-LOD foot rechecks, and contact-patch pressure/friction.
+
+---
+
+## 3. Integration baseline, proposed stack heads, and holdout handoff
+
+### Exact stack heads (baseline for review; no merge performed)
+
+| PR | Branch | Head SHA | Role |
+| --- | --- | --- | --- |
+| base | `main` | `fdad0cd` | Current default branch |
+| ref | `release/cli-v0.1.1` | `f972bc4` | Reconciled offline viewer & packaging reference |
+| #58 | `docs/construction-roadmap` | `c28117b` | Roadmap + reduced-scope Phase 8 closeout (`e6fcc7d`) + separate `docs/autonomous-iteration-follow-up.md` (`ee14371`–`c28117b`, intentionally kept separate from Phase 9) |
+| #59 | `claude/ecstatic-euler-vbnfba` | `f565d18` | Phase 1: blank default, legacy controls, warn-only diagnostics |
+| #60 | `claude/phase-2-spines` | `5af4a80` | Phase 2: 3D spines and section profiles |
+| #61 | `claude/phase-3-skeleton` | `d97c9fd` | Phase 3: skeleton authoring, branching limbs and constraints |
+| #62 | `claude/phase-4-volumes` | `f756483` | Phase 4: volumes, individual parts and surface connections |
+| #63 | `claude/phase-5-sculpt` | `97fd1d6` | Phase 5: reproducible local sculpting |
+| #64 | `claude/phase-6-reference` | `bf874d9` | Phase 6: reference comparison and visual review |
+| #65 | `claude/phase-7-motion` | `ad7cc9e` | Phase 7: composable motion, support-group gaits, GLB audits and Three.js parity |
+| #66 | `claude/phase-8-benchmarks` | `5cf7a7e` | Phase 8: benchmark harness, pilots, reduced-scope closeout evidence |
+| #67 | `cursor/phase-9-compatibility-release-3a0b` | *(head of this PR)* | Phase 9: compatibility, performance, packaging, browser viewer and agent workflow |
+
+### Packaged holdout handoff (distinct exit requirement — not launched here)
+
+The synthetic compatibility fixtures, Phase 4 swimmer reconstruction, and CLI/MCP workflow replay do **not** replace the packaged holdout requirement. No paid holdout run was started.
+
+**Ready environment & exact launch steps for owner/coordinator:**
+1. Build and verify the candidate archives on Linux (`x86_64-unknown-linux-musl`) and Windows (`x86_64-pc-windows-gnu`) from the reviewed Phase 9 revision, recording `sha256sum` checksums.
+2. Prepare a clean holdout pack outside the repository using `benchmark prepare --out PACKS --runner RUNNER --revision <REV> --engine <EXTRACTED_BINARY>` (supplying the unseen holdout brief outside the repo under frozen `astra-medium-2` rules, `gpt-6.3-astra` / `medium`, 120-minute wall clock, and the packaged `AGENTS.md` instructions).
+3. **Owner decision required before merge/release:**
+   - Whether to execute the Windows package smoke, optional Blender handoff, and paid packaged holdout before Phase 9 clearance, **or**
+   - Approve an explicit reduced-scope Phase 9 disposition narrowing release claims to Linux static CLI + verified synthetic compatibility/workflow coverage while holding Windows, Blender, and general one-brief holdout claims out of the release.

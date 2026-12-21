@@ -259,7 +259,7 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
 }
 
 #[test]
-fn migration_idempotence_and_glb_parity_on_quadruped_and_moth() {
+fn migration_idempotence_and_glb_parity_across_showcases_and_custom_rigs() {
     let dir = scratch("v9-compat-matrix");
     let root = repo_root();
 
@@ -305,9 +305,30 @@ fn migration_idempotence_and_glb_parity_on_quadruped_and_moth() {
     }
 
     // Full GLB parity (clip names, joint parent hierarchy, LOD0 skin owning-bone set,
-    // rest/animated joint & socket positions, and audit stance windows) on quadruped and moth.
+    // rest/animated joint & socket positions, and audit stance windows) on quadruped and all 3 showcases.
     assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("quadruped_v2_a.json"), "6000", "idle,walk", "walk", 0.02);
     assert_glb_migration_parity(&dir, "moth", &moth, &dir.join("moth_v2_a.json"), "20000", "wingbeat", "wingbeat", 0.02);
+    assert_glb_migration_parity(&dir, "beagle", &root.join("rust/examples/beagle/recipe.json"), &dir.join("beagle_v2_a.json"), "20000", "idle,walk", "walk", 0.02);
+    assert_glb_migration_parity(&dir, "ray", &root.join("rust/examples/ray/recipe.json"), &dir.join("ray_v2_a.json"), "20000", "pelagic_cruise", "pelagic_cruise", 0.02);
+
+    // Local preset derive/apply and custom authored skeleton on migrated v2.
+    let preset_path = dir.join("local_horn.json");
+    cli(&["preset", "derive", "part", "unicorn_spiral_horn", "--project", dir.join("proj").to_str().unwrap(), "--out", preset_path.to_str().unwrap()]).unwrap();
+    let blank_v2 = dir.join("blank_v2_a.json");
+    let with_preset = dir.join("blank_v2_preset.json");
+    cli(&["preset", "apply", blank_v2.to_str().unwrap(), preset_path.to_str().unwrap(), "--uid", "horn", "--out", with_preset.to_str().unwrap()]).unwrap();
+    let mut custom = read_json(&with_preset);
+    custom["skeleton"] = json!({"joints": [
+        {"id": "fin", "parent": "chest", "station": "r1", "at": [0.12, 0, 0], "mirror": true, "radius": 0.025},
+        {"id": "fin_tip", "parent": "fin", "at": [0.1, 0, 0], "radius": 0.01}
+    ]});
+    let custom_path = dir.join("custom_skel_v2.json");
+    write_json(&custom_path, &custom);
+    let custom_build = cli(&["build", custom_path.to_str().unwrap(), "--no-anim", "--lods", "3000", "--out", dir.join("custom_out").to_str().unwrap()]).unwrap();
+    let cg = GlbAsset::load(&std::fs::read(custom_build["glb"].as_str().unwrap()).unwrap()).unwrap();
+    let ch = joint_hierarchy(&cg);
+    assert_eq!(ch.get("fin_L").and_then(|o| o.as_deref()), Some("chest"));
+    assert_eq!(ch.get("fin_tip_R").and_then(|o| o.as_deref()), Some("fin_R"));
 }
 
 #[test]

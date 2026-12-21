@@ -111,11 +111,20 @@ for (const clip of samples.clips) {
     k.maxError = Math.max(k.maxError, worst);
     if (worst > entry.maxError) { entry.maxError = worst; entry.worst = { t: frame.t, kind: frame.kind, ...where }; }
   }
-  // Loop seam as Three.js plays it: the last frame against the first.
+  // Loop seam as Three.js plays it: the last frame against the first, per
+  // LOD. A root-motion clip travels between them, so its uniform offset is
+  // removed first and reported as rootTravel.
   if (clip.loop) {
-    entry.loopSeam = Object.values(wrap).map((pair) => pair.length === 2
-      ? pair[0].reduce((m, x, i) => (i % 3 ? m : Math.max(m, Math.hypot(pair[0][i] - pair[1][i], pair[0][i + 1] - pair[1][i + 1], pair[0][i + 2] - pair[1][i + 2]))), 0)
-      : null);
+    const seam = (a, b) => {
+      const n = a.length / 3;
+      const mean = [0, 1, 2].map((c) => (clip.rootMotion ? a.reduce((s, x, i) => (i % 3 === c ? s + (b[i] - x) : s), 0) / n : 0));
+      let m = 0;
+      for (let i = 0; i < a.length; i += 3) m = Math.max(m, Math.hypot(b[i] - a[i] - mean[0], b[i + 1] - a[i + 1] - mean[1], b[i + 2] - a[i + 2] - mean[2]));
+      return { seam: m, travel: Math.hypot(...mean) };
+    };
+    const pairs = Object.values(wrap).map((pair) => (pair.length === 2 ? seam(pair[0], pair[1]) : null));
+    entry.loopSeam = pairs.map((p) => p && p.seam);
+    if (clip.rootMotion) entry.rootTravel = pairs.map((p) => p && p.travel);
   }
   entry.pass = !entry.error && entry.maxError <= tolerance;
   report.pass &&= entry.pass;

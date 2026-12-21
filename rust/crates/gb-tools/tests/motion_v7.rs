@@ -432,6 +432,42 @@ fn weight_repair_is_rechecked_on_every_lod() {
     assert_eq!(after["corrections"]["weights"]["supported"], true);
 }
 
+/// Secondary motion stays bounded, keeps off bones typed ops write or lock,
+/// and reports the correction residual when the pass budget runs out.
+#[test]
+fn secondary_motion_is_bounded_locked_and_reports_residuals() {
+    let tmp = scratch("v7-secondary");
+    let mut v = hexapod();
+    let g = gait(0.3)["gait"].clone();
+    v["motion"]["clips"]["locked"] = json!({"gait": g, "ops": [{"op": "lock", "chain": "tail"}]});
+    v["motion"]["clips"]["waved"] = json!({"gait": g, "ops": [{"op": "oscillate", "chain": "tail", "axis": "yaw", "amp": 12, "cycles": 1}]});
+    v["motion"]["include"] = json!(["stride_short", "locked", "waved"]);
+    let r = tmp.join("h.json");
+    write_json(&r, &v);
+    let out = cli(&["build", r.to_str().unwrap(), "--out", tmp.join("b").to_str().unwrap(), "--lods", "3000", "--texture", "64"]).unwrap();
+    let report = read_json(Path::new(out["report"].as_str().unwrap()));
+    let clip = |n: &str| report["clips"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+    let tail = |n: &str| clip(n)["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "tail").unwrap().clone();
+    // Free tail: bounded follow-through with the binding limit named.
+    let free = tail("stride_short");
+    let blend = free["blend"].as_f64().unwrap();
+    assert!(blend > 0. && blend <= 1. && free["peakDeg"].as_f64().unwrap() <= 30., "{free}");
+    assert!(free["limit"].is_string(), "{free}");
+    // Locked and op-driven tails: every bone blocked, with its owner, and no spring.
+    for (name, owner) in [("locked", "lock"), ("waved", "typed op")] {
+        let t = tail(name);
+        let blocked = t["blocked"].as_array().unwrap();
+        assert_eq!(blocked.len(), 4, "{t}");
+        assert!(blocked.iter().all(|b| b["owner"] == owner), "{t}");
+        assert_eq!(t["peakDeg"], 0, "{t}");
+    }
+    assert_eq!(clip("locked")["ops"]["ops"][0]["bones"], json!(["tail_0", "tail_1", "tail_2", "tail_3", "tail_tip"]));
+    // Whole-body correction: the pass budget and what is left when it runs out.
+    let w = &clip("stride_short")["wholeBodyCorrection"];
+    assert!(w["passBudget"].as_u64().unwrap() > 0, "{w}");
+    assert!(w["budgetExhausted"].is_boolean() && w["residual"]["penetration"].is_number() && w["residual"]["plantedError"].is_number(), "{w}");
+}
+
 /// Three.js playback of the serialized GLB matches the engine sampler, in
 /// place and with root motion. Needs node and the pinned Three.js dev
 /// dependency (`npm ci --prefix rust/tools`), or GB_THREE_DIR naming another

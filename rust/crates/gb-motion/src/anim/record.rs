@@ -313,14 +313,38 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // Secondary follow-through on looping clips (frames wrap).
     let mut secondary = vec![];
     let mut coordinated_secondary = Value::Null;
+    // Bones typed ops write or lock stay free of springs, with their ancestors.
+    let locked = compiled_ops.as_ref().map(|o| o.locked()).unwrap_or_default();
+    let mut secondary_locked = vec![];
     if coordinated_walk {
         coordinated_secondary = secondary::coordinate(
-            &an.rig, poser, &bone_tracks, an.overlay.as_ref(), chains, &mut quats,
+            &an.rig, poser, &bone_tracks, an.overlay.as_ref(), &locked, chains, &mut quats,
             &trans, &scales, &stance, &leg_keys, frames as f64 / duration, speed,
         );
     } else if looped && !chains.is_empty() {
+        let mut owners: Vec<Option<&'static str>> = vec![None; poser.len()];
+        for &(bone, owner) in &locked {
+            secondary::reserve(bone, owner, &poser.parent, &mut owners);
+        }
+        let free: Vec<crate::dynamics::Chain> = chains
+            .iter()
+            .filter_map(|c| {
+                let mut c = c.clone();
+                let keep: Vec<bool> = c.bones.iter().map(|&b| owners[b].is_none()).collect();
+                for (&b, k) in c.bones.iter().zip(&keep) {
+                    if !k {
+                        secondary_locked.push(json!({"chain":c.name,"bone":an.rig.names[b],"owner":owners[b]}));
+                    }
+                }
+                let mut it = keep.iter();
+                c.bones.retain(|_| *it.next().unwrap());
+                let mut it = keep.iter();
+                c.ends.retain(|_| *it.next().unwrap());
+                (!c.bones.is_empty()).then_some(c)
+            })
+            .collect();
         let mut lq: Vec<Vec<Quat>> = quats.clone();
-        secondary = simulate_frames(poser, &mut lq, &trans, chains, frames as f64 / duration, speed);
+        secondary = simulate_frames(poser, &mut lq, &trans, &free, frames as f64 / duration, speed);
         quats = lq;
     }
     let times: Vec<f32> = (0..=frames).map(|i| (i as f64 * duration / frames as f64) as f32).collect();
@@ -385,6 +409,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         "secondary": secondary.iter().map(|(c, d)| json!({"chain": c, "peakDeg": (d * 100.0).round() / 100.0})).collect::<Vec<_>>(),
     });
     if let Some(ops) = &compiled_ops { report["ops"] = ops.report.clone(); }
+    if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();
         report["secondarySupportCheck"] = coordinated_secondary["supportCheck"].clone();

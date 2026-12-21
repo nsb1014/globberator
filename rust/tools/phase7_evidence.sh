@@ -82,9 +82,9 @@ for m, label in (('rm', 'root motion'), ('ip', 'in place')):
     a = json.load(open('strides_%s.json' % m))
     print('%s: clean %s, %d findings' % (label, a['clean'], len(a['findings'])))
     for c in a['clips']:
-        if c['name'].startswith('stride'):
+        if c['clip'].startswith('stride'):
             s = c['stride']
-            print('  %-12s %.4f recipe units per cycle (%.4f m), %.3f Hz, from %s' % (c['name'], s['measuredRecipeUnits'], s['measured'], c['frequencyHz'], s['source']))
+            print('  %-12s %.4f recipe units per cycle (%.4f m), %.3f Hz, from %s' % (c['clip'], s['measuredRecipeUnits'], s['measured'], c['frequencyHz'], s['source']))
 "
 
 echo
@@ -135,8 +135,22 @@ for f, label in (('faults_rm.json', 'root motion'), ('faults_ip.json', 'in place
     for x in a['findings']:
         extra = {k: x[k] for k in ('drift', 'ratioToRootTravel', 'peakBendDeg', 'depth', 'clearAtKeys', 'joint', 'ops', 'supports') if k in x}
         print('  %-12s %-18s chain %-8s interval %s %s' % (x['clip'], x['kind'], x.get('chain'), x.get('interval'), json.dumps(extra)))
-    clean = [c['name'] for c in a['clips'] if not any(x['clip'] == c['name'] for x in a['findings'])]
+    clean = [c['clip'] for c in a['clips'] if not any(x['clip'] == c['clip'] for x in a['findings'])]
     print('  clean clips:', clean)
+"
+
+echo
+echo "== Secondary motion: bounded, locked, residual when the budget runs out =="
+SEC=$(one "gb-v7-secondary-*")
+py "
+import json
+r = json.load(open('$(ls "$SEC"/b/*.report.json)'))
+for c in r['clips']:
+    for t in c.get('secondary') or []:
+        owners = sorted({b['owner'] for b in t.get('blocked', [])})
+        print('  %-12s %-5s blend %-6s peak %5.2f deg limit %-14s blocked %d %s' % (c['name'], t['chain'], t['blend'], t['peakDeg'], t.get('limit'), len(t.get('blocked', [])), owners))
+    w = c.get('wholeBodyCorrection') or {}
+    print('  %-12s correction passes %s of %s, exhausted %s, residual %s' % (c['name'], w.get('passes'), w.get('passBudget'), w.get('budgetExhausted'), w.get('residual')))
 "
 
 echo
@@ -166,7 +180,9 @@ for m, label in (('ip', 'in place'), ('rm', 'root motion')):
     print('%s: three r%s, pass %s, tolerance %s m' % (label, r['three'], r['pass'], r['tolerance']))
     for c in r['clips']:
         kinds = ' '.join('%s %d/%.1e' % (k, v['samples'], v['maxError']) for k, v in sorted(c['byKind'].items()))
-        print('  %-12s max %.2e m  %s  loop seam %s' % (c['name'], c['maxError'], kinds, c.get('loopSeam')))
+        seam = ' '.join('%.1e' % x for x in c.get('loopSeam') or [])
+        travel = ' root travel %.4f m' % c['rootTravel'][0] if c.get('rootTravel') else ''
+        print('  %-12s max %.2e m  %s  loop seam per LOD %s%s' % (c['name'], c['maxError'], kinds, seam, travel))
 "
 
 echo
@@ -186,7 +202,7 @@ t3=$(date +%s.%N)
 py "
 import json
 a = json.load(open('edit_audit.json'))
-s = [c for c in a['clips'] if c['name'] == 'stride_long'][0]['stride']
+s = [c for c in a['clips'] if c['clip'] == 'stride_long'][0]['stride']
 print('stride_long 0.55 -> 0.45: build %.2f s, preview %.2f s, audit %.2f s; measured %.4f recipe units per cycle, clean %s' % ($t1 - $t0, $t2 - $t1, $t3 - $t2, s['measuredRecipeUnits'], a['clean']))
 "
 echo

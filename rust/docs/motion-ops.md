@@ -129,6 +129,13 @@ Raw `bone:NAME.rotation` tracks on the same bone are reported in the same way.
 | `swing` | `limb lift` | Lifts a limb through its bend joints. Emits `footup` at start and `footdown` at end. |
 | `plant`, `release` | `limb` | Contact events only. Each limb's events must alternate. |
 | `balance` | `swings amount chain` | Leans the spine away from the lifted side during the named swings. |
+| `lock` | `chain` | Writes nothing. Keeps the chain, and the bones above it, free of secondary motion. |
+
+### Secondary motion and locks
+
+Spring follow-through runs after the ops and stays bounded. On a coordinated walk, each chain's blend, its peak and the limit that bound it are reported under `secondary`. It never moves a bone that an op writes or locks, nor any bone above one, because a parent's rotation would move the child. Those bones are listed as `blocked`, with the owner `typed op` or `lock`. On other looping clips, the locked bones are dropped from the spring chains and listed under `secondaryLocked`.
+
+The whole-body correction of a coordinated walk is limited to `passBudget` passes per frame. When `budgetExhausted` is set, `residual` gives what remains: planted error, reach error and limb penetration, in recipe units.
 
 The plan's `ops` report lists the units, the resolved order, each op's bones and window, the events, the clamps, the diagnostics and the conflicts.
 

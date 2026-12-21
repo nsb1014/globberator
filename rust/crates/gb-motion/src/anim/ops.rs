@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 pub const KINDS: &[&str] = &[
     "oscillate", "wave", "twist", "reach", "track", "grip", "compress", "extend", "follow", "swing",
-    "plant", "release", "balance",
+    "plant", "release", "balance", "lock",
 ];
 const COMMON: &[&str] = &["op", "id", "start", "end", "ramp", "weight", "blend", "priority", "after", "ease"];
 
@@ -68,6 +68,8 @@ pub struct Op {
     pub after: Vec<String>,
     linear: bool,
     writes: Vec<Write>,
+    /// Bones a lock op keeps free of secondary motion (no rotation of its own).
+    pub locks: Vec<usize>,
     pub chain: String,
 }
 
@@ -330,6 +332,17 @@ impl Compiled {
         (q, fade.min(1.))
     }
 
+    /// Bones secondary motion must leave alone: every bone an op writes
+    /// ("typed op") and every bone a lock op names ("lock").
+    pub fn locked(&self) -> Vec<(usize, &'static str)> {
+        let mut out: Vec<(usize, &'static str)> = vec![];
+        for o in &self.ops {
+            out.extend(o.locks.iter().map(|&b| (b, "lock")));
+            out.extend(o.writes.iter().map(|w| (w.bone, "typed op")));
+        }
+        out
+    }
+
     pub fn bones(&self) -> Vec<usize> {
         let mut b: Vec<usize> = self.ops.iter().flat_map(|o| o.writes.iter().map(|w| w.bone)).collect();
         b.sort();
@@ -489,6 +502,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             "swing" => &["limb", "lift"],
             "plant" | "release" => &["limb", "at"],
             "balance" => &["swings", "amount", "chain"],
+            "lock" => &["chain"],
             _ => &[],
         };
         for k in r.as_object().with_context(|| format!("{path}: expected an object"))?.keys() {
@@ -531,6 +545,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             e => bail!("{path}.ease: unknown easing {e:?}; use smooth or linear"),
         };
         let mut writes = vec![];
+        let mut locks: Vec<usize> = vec![];
         let mut label = String::new();
         let mut deps = after.clone();
         match kind {
@@ -716,11 +731,17 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 if r.get("start").is_none() { start = windows.iter().map(|w| w.0).fold(f64::INFINITY, f64::min); }
                 if r.get("end").is_none() { end = windows.iter().map(|w| w.1).fold(0., f64::max); }
             }
+            "lock" => {
+                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
+                    label = li.map_or_else(|| j::s(r, "chain").unwrap_or("bones").to_owned(), |li| rig.limbs[li].uid.clone());
+                    locks.extend(bones);
+                }
+            }
             _ => unreachable!(),
         }
         deps.sort();
         deps.dedup();
-        ops.push(Op { id: ids[i].clone(), kind: kind.to_owned(), start, end, ramp, weight, blend, priority, after: deps, linear, writes, chain: label });
+        ops.push(Op { id: ids[i].clone(), kind: kind.to_owned(), start, end, ramp, weight, blend, priority, after: deps, linear, writes, locks, chain: label });
     }
     // A follow without a named bone follows its source's first written bone.
     for i in 0..ops.len() {
@@ -823,7 +844,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         "order": compiled.order.iter().map(|&i| &compiled.ops[i].id).collect::<Vec<_>>(),
         "ops": compiled.ops.iter().map(|o| json!({"id":o.id,"op":o.kind,"chain":o.chain,"start":o.start,"end":o.end,
             "ramp":o.ramp,"weight":o.weight,"blend":format!("{:?}",o.blend).to_lowercase(),"priority":o.priority,"after":o.after,
-            "bones":o.writes.iter().map(|w| &rig.names[w.bone]).collect::<std::collections::BTreeSet<_>>()})).collect::<Vec<_>>(),
+            "bones":o.writes.iter().map(|w| &rig.names[w.bone]).chain(o.locks.iter().map(|&b| &rig.names[b])).collect::<std::collections::BTreeSet<_>>()})).collect::<Vec<_>>(),
         "events": compiled.events, "clamps": clamps, "diagnostics": diagnostics, "conflicts": conflicts,
     });
     compiled.conflicts = conflicts;

@@ -601,17 +601,30 @@ transfer. Leave the amount and character of sway to the author.
 <a id="phase-7-follow-up"></a>
 ### Phase 7 follow-up and support limits
 
-The [review of PR #65](https://github.com/nsb1014/globberator/pull/65#issuecomment-7901521433)
-keeps two controls in phase 7. Run both as ordinary tests before phase 8
-and retain the straight-trunk control and the legacy capture.
+The [Phase 7 decision](https://github.com/nsb1014/globberator/pull/58#issuecomment-7903365513)
+accepts [the revised controls at ad7cc9e](https://github.com/nsb1014/globberator/pull/65#issuecomment-7903346426).
+Keep these as ordinary regression tests alongside the legacy capture.
 
-- On a trunk turned 45°, plan ground travel and footprints along its
-  heading. Trigger swing clearance and measure the paired legs about
-  the transported midplane after reimport. Require less than 0.01 m
-  asymmetry per pair when comparing sides half a cycle apart.
-- Put an authored foot with a nonzero-area contact patch in the same
-  support schedule as generated legs. Measure both heel and toe during
-  stance on the serialized clip. Each must stay below the slip tolerance.
+- Rotate the same assembled asset 45° and compare every baked translation
+  and rotation key against the rotated straight clip within 0.0001.
+  Separately rebuild at 45° and 90° with swing clearance active. After GLB
+  reimport, compare each side to the straight control in the mount frame
+  at 32 matching phases. Allow at most 0.02 m difference per pair.
+- Measure left and right clearance half a cycle apart on the straight and
+  turned builds. Keep each pair below 0.02 m. **The original 0.01 m target
+  remains unmet.** The straight control already shows about 0.015 m on
+  the middle pair with sequential clearance. Defer that target to a
+  clearance solver change. Report measured asymmetry by pair whenever
+  a benchmark requires mirror symmetry and flag unmet requirements.
+- Put an authored foot in the same support schedule as generated legs.
+  Verify a nonzero patch area and measure heel, toe, inner and outer
+  marker drift through serialized stance. Check slip, ground contact
+  and flatness. The solver plants heel, sole and toe. The side markers
+  measure motion only. Pressure and friction remain unsupported.
+
+Keep authored root hinge limits and authored support checks on game LODs
+out of support claims until verified. Report the heading fallback for
+world-frame mounts and uneven bone scales.
 
 **Bounded sliding remains unsupported.** Track implementation and
 the required auxiliary bone and export work separately from phase 9.

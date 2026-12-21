@@ -377,3 +377,47 @@ fn incomplete_author_note_does_not_prevent_export_scoring() {
     assert!(card["automatic"]["measurements"].is_array(), "{card}");
     assert!(card["problems"].to_string().contains("unusable author self-report"), "{card}");
 }
+
+#[test]
+fn unverified_collected_notes_stay_visible_outside_first_results() {
+    for missing in [true, false] {
+        let f = flow(if missing { "v8-note-missing" } else { "v8-note-mismatch" });
+        let name = f.start("frog", "first", "gpt-6.3-astra", "medium").unwrap();
+        benchmark::finish(&f.runner, &name, "crash", Some(1), None).unwrap();
+        let run = f.record(&name);
+        assert_eq!(benchmark::score(&run, &f.repo, false).unwrap()["status"], "crash");
+        let note = run.join("self_report.json");
+        if missing {
+            std::fs::remove_file(&note).unwrap();
+        } else {
+            // An inconsistent restored report is not the runner-collected snapshot.
+            write_json(&note, &json!({"note": "another snapshot"}));
+        }
+        let check_ledger = || {
+            let ledger = benchmark::ledger(&f.repo, &[f.runner.clone()], false).unwrap();
+            assert_eq!(ledger["summary"]["first"]["started"], 0, "{ledger}");
+            assert_eq!(ledger["summary"]["invalid_record"]["started"], 1, "{ledger}");
+            assert_eq!(ledger["summary"]["invalid_record"]["invalidRecord"], 1, "{ledger}");
+            let frog = ledger["rows"].as_array().unwrap().iter().find(|r| r["brief"] == "frog").unwrap();
+            assert_eq!(frog["invalid_record"]["records"], json!([name]));
+            assert_eq!(frog["supported"], false);
+        };
+        check_ledger(); // Existing scorecard is not trusted after the record changed.
+        let card = benchmark::score(&run, &f.repo, false).unwrap();
+        assert_eq!(card["status"], "invalid_record", "{card}");
+        assert_eq!(card["automatic"]["pass"], false);
+        check_ledger();
+    }
+}
+
+#[test]
+fn a_finish_without_an_author_note_can_still_be_scored() {
+    let f = flow("v8-note-not-collected");
+    let name = f.start("frog", "first", "gpt-6.3-astra", "medium").unwrap();
+    std::fs::remove_file(f.packs.join("frog/run.json")).unwrap();
+    benchmark::finish(&f.runner, &name, "crash", Some(1), None).unwrap();
+    assert_eq!(benchmark::score(&f.record(&name), &f.repo, false).unwrap()["status"], "crash");
+    let ledger = benchmark::ledger(&f.repo, &[f.runner.clone()], false).unwrap();
+    assert_eq!(ledger["summary"]["first"]["crash"], 1);
+    assert_eq!(ledger["summary"]["invalid_record"]["started"], 0);
+}

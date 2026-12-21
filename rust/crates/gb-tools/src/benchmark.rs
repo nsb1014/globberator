@@ -284,12 +284,17 @@ fn playback(glb: &GlbAsset, name: &str) -> Value {
     json!({"plays": true, "duration": round_dp(d, 4), "samples": times.len(), "keys": keys.len()})
 }
 
-fn collected_report(run: &Path, finish: Option<&Value>) -> Result<Value> {
-    let Some(finish) = finish else { return Ok(Value::Null); };
-    let Some(expected) = finish["delivery"]["self_report_sha256"].as_str() else { return Ok(Value::Null); };
-    let bytes = std::fs::read(run.join("self_report.json"))?;
+fn verified_report_bytes(run: &Path, finish: Option<&Value>) -> Result<Option<Vec<u8>>> {
+    let Some(finish) = finish else { return Ok(None); };
+    let Some(expected) = finish["delivery"]["self_report_sha256"].as_str() else { return Ok(None); };
+    let bytes = std::fs::read(run.join("self_report.json")).context("reading runner-collected self_report.json")?;
     ensure!(expected == sha256(&bytes), "self-report differs from recorded digest");
-    let report: Value = serde_json::from_slice(&bytes)?;
+    Ok(Some(bytes))
+}
+
+fn parse_report(bytes: Option<&[u8]>) -> Result<Value> {
+    let Some(bytes) = bytes else { return Ok(Value::Null); };
+    let report: Value = serde_json::from_slice(bytes)?;
     ensure!(report.is_object(), "self-report must be a JSON object");
     Ok(report)
 }
@@ -314,7 +319,8 @@ pub fn score(run: &Path, repo: &Path, render: bool) -> Result<Value> {
     let id = start["brief"].as_str().context("start.json brief")?.to_owned();
     let b = brief(repo, &id)?;
     let mut problems: Vec<String> = vec![];
-    let selfr = collected_report(run, finish.as_ref()).unwrap_or_else(|e| {
+    let report = verified_report_bytes(run, finish.as_ref());
+    let selfr = parse_report(report.as_ref().ok().and_then(|b| b.as_deref())).unwrap_or_else(|e| {
         problems.push(format!("ignoring unusable author self-report: {e}"));
         Value::Null
     });
@@ -341,6 +347,15 @@ pub fn score(run: &Path, repo: &Path, render: bool) -> Result<Value> {
         "runner": {"startedAt": start["started_at"], "finishedAt": finish.as_ref().map(|f| f["finished_at"].clone()), "elapsedMinutes": finish.as_ref().map(|f| f["elapsed_minutes"].clone()),
             "claimedOutcome": finish.as_ref().map(|f| f["claimed_outcome"].clone()), "agent": start["agent"], "hardware": start["hardware"]}});
     card["recorded"] = json!({"runRecord": &run_record});
+    if let Err(e) = report {
+        let reason = format!("invalid collected self-report record: {e:#}");
+        card["problems"].as_array_mut().unwrap().push(json!(&reason));
+        card["status"] = json!(if agent_ok { "invalid_record" } else { "invalid_series" });
+        card["automatic"] = json!({"pass": false, "reason": reason});
+        card["review"] = json!({"state": "not_applicable"});
+        std::fs::write(run.join("score.json"), crate::jsfmt::pretty(&card) + "\n")?;
+        return Ok(card);
+    }
     let collected_bytes = glb_path.is_file().then(|| std::fs::read(&glb_path)).transpose()?;
     // The collected export must be the one the runner hashed when it finished the run.
     if let Some(f) = &finish {
@@ -572,8 +587,17 @@ pub fn ledger(repo: &Path, dirs: &[PathBuf], across_revisions: bool) -> Result<V
                 "problems": [], "derived": "no current scorecard: status read from the runner's records"}),
         };
         let mut card = card;
-        let report = collected_report(&r, finish.as_ref()).unwrap_or(Value::Null);
-        card["recorded"]["runRecord"]["assisted_with"] = json!(assistance(&report, finish.as_ref()));
+        // Recheck runner-collected evidence even when a previous scorecard exists.
+        match verified_report_bytes(&r, finish.as_ref()) {
+            Ok(bytes) => {
+                let report = parse_report(bytes.as_deref()).unwrap_or(Value::Null);
+                card["recorded"]["runRecord"]["assisted_with"] = json!(assistance(&report, finish.as_ref()));
+            }
+            Err(e) => {
+                card["status"] = json!("invalid_record");
+                card["problems"] = json!([format!("invalid collected self-report record: {e:#}")]);
+            }
+        }
         card["record"] = json!(name);
         card["startedAt"] = start["started_at"].clone();
         cards.push(card);
@@ -585,7 +609,7 @@ pub fn ledger(repo: &Path, dirs: &[PathBuf], across_revisions: bool) -> Result<V
     for c in cards {
         let first_kind = c["kind"].as_str().unwrap_or("first") == "first";
         let assisted = c["recorded"]["runRecord"]["assisted_with"].as_array().is_some_and(|a| !a.is_empty());
-        if first_kind && !assisted {
+        if first_kind && !assisted && c["status"] != "invalid_record" {
             let b = c["brief"].as_str().unwrap_or("").to_owned();
             if seen_first.contains(&b) {
                 rejected.push(json!({"record": c["record"], "brief": c["brief"], "problems": ["a second first run for this brief: only the earliest is the unassisted first result"]}));
@@ -600,8 +624,9 @@ pub fn ledger(repo: &Path, dirs: &[PathBuf], across_revisions: bool) -> Result<V
     if revisions.len() > 1 && !across_revisions {
         bail!("runs span engine revisions {revisions:?}; a comparison across revisions is a different series (pass --across-revisions to list them side by side)");
     }
-    // Column: first (unassisted first run), assisted, corrected, regression.
+    // Keep unverifiable starts visible outside the valid result categories.
     let column = |c: &Value| -> &'static str {
+        if c["status"] == "invalid_record" { return "invalid_record"; }
         let assisted = c["recorded"]["runRecord"]["assisted_with"].as_array().is_some_and(|a| !a.is_empty());
         match c["kind"].as_str().unwrap_or("first") {
             "corrected" => "corrected",
@@ -616,26 +641,29 @@ pub fn ledger(repo: &Path, dirs: &[PathBuf], across_revisions: bool) -> Result<V
     for b in briefs["briefs"].as_array().into_iter().flatten() {
         let id = b["id"].as_str().unwrap_or("?");
         let mut row = json!({"brief": id, "challenge": b["challenge"]});
-        for col in ["first", "assisted", "corrected", "regression"] {
+        for col in ["first", "assisted", "corrected", "regression", "invalid_record"] {
             let mine: Vec<&Value> = cards.iter().filter(|c| c["brief"] == id && column(c) == col).collect();
             let status = if mine.is_empty() { "not_run".to_owned() } else { mine.iter().map(|c| c["status"].as_str().unwrap_or("fail")).collect::<Vec<_>>().join("+") };
             row[col] = json!({"status": status, "runs": mine.len(), "records": mine.iter().map(|c| c["record"].clone()).collect::<Vec<_>>(),
                 "blocked": mine.iter().flat_map(|c| c["recorded"]["runRecord"]["blocked_requirements"].as_array().cloned().unwrap_or_default()).collect::<Vec<_>>(),
                 "unresolvedFindings": mine.iter().map(|c| c["recorded"]["auditFindings"].clone()).collect::<Vec<_>>()});
+            if col == "invalid_record" {
+                row[col]["problems"] = json!(mine.iter().map(|c| c["problems"].clone()).collect::<Vec<_>>());
+            }
             for c in mine { *totals.entry(col).or_default().entry(c["status"].as_str().unwrap_or("fail").to_owned()).or_default() += 1; }
         }
         // Supported only by an unassisted first run that passed review.
         row["supported"] = json!(row["first"]["status"] == "pass");
         rows.push(row);
     }
-    let summary: BTreeMap<&str, Value> = ["first", "assisted", "corrected", "regression"].into_iter().map(|col| {
+    let summary: BTreeMap<&str, Value> = ["first", "assisted", "corrected", "regression", "invalid_record"].into_iter().map(|col| {
         let t = totals.get(col).cloned().unwrap_or_default();
         // Every started run is in the denominator; a run that never started is not.
         let started: usize = t.values().sum();
         let pass = t.get("pass").copied().unwrap_or(0);
         (col, json!({"started": started, "pass": pass, "fail": t.get("fail").copied().unwrap_or(0), "timeout": t.get("timeout").copied().unwrap_or(0),
             "crash": t.get("crash").copied().unwrap_or(0), "blocked": t.get("blocked").copied().unwrap_or(0), "unfinished": t.get("unfinished").copied().unwrap_or(0),
-            "unscored": t.get("unscored").copied().unwrap_or(0), "pendingReview": t.get("pending_review").copied().unwrap_or(0),
+            "invalidRecord": t.get("invalid_record").copied().unwrap_or(0), "unscored": t.get("unscored").copied().unwrap_or(0), "pendingReview": t.get("pending_review").copied().unwrap_or(0),
             "rate": if started > 0 { json!(round_dp(pass as f64 / started as f64, 4)) } else { Value::Null }}))
     }).collect();
     Ok(json!({"format": "globberator.benchmark-ledger", "version": 2, "revisions": revisions, "rejected": rejected, "excluded": excluded, "rows": rows, "summary": summary,

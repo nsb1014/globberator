@@ -619,6 +619,18 @@ bones are unsupported; protected seam locks, corrective-shape export and
 untested gait shapes stay out of the support claims. If a frozen brief needs
 an unsupported feature, the benchmark reports the requirement as blocked.
 
+The heading is bounded apart from the baseline. The baked clip on a turned
+asset equals the straight clip turned, to 5.96e-8 over every key, and the
+GLB-level per-phase footprint difference from the straight trunk is under 2 cm
+at 45° and 90°. The absolute 1 cm per-pair clearance symmetry that Phase 2
+asked for is not met by the straight control (its middle pair is 1.5 cm,
+the solver's sequential clearance, unrelated to heading). It is deferred to a
+clearance-solver change outside this follow-up, bounded at 2 cm by the retained
+test, and a benchmark that needs mirror-symmetric clearance reports the pair
+asymmetry it measures. An authored support's patch may have width: every
+declared contact point is exported as a marker and audited, but the solver
+plants heel, sole and toe only, and no pressure or friction is modelled.
+
 <a id="phase-8"></a>
 ## Phase 8 · Independent construction benchmarks
 

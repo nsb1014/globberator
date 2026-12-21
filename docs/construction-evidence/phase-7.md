@@ -19,10 +19,12 @@ line (`motion plan`, `motion audit`, `motion deform`, `motion deform --diagnose`
 playback reports, and through a separate Three.js reading of the swimmer's fin
 tips. Nothing it writes is committed: the crop sheets and the body-transfer
 image named below are written under `WORK_DIR`. The values below are from
-checkout `4a8e21a` (the last code change of the follow-up), node v22.23.5 and
-three 0.180.0. The workspace suite at `4a8e21a` had 303 passed, 0 failed and 1
-ignored: the ignored test predates Phase 7, and both Phase 7 deferral tests now
-run. This page changes no code.
+checkout `1070cc4` (the last code change of the follow-up), node v22.23.5 and
+three 0.180.0. The workspace suite had 305 passed, 0 failed and 1
+ignored; the motion tests and legacy controls were rerun on the final test
+file (22 and 3 passed). The ignored test predates Phase 7, and both Phase 7
+deferral tests now run. `4a8e21a` was the first follow-up change; `1070cc4`
+adds the review fixes below. This page changes no code.
 
 ## The rigs
 
@@ -271,11 +273,27 @@ The walk solver plans travel and footprints along +Z in about thirty places. Rat
 
 | Pair | Straight control | 45° trunk, planned in its heading | 45° trunk before the heading was planned |
 | --- | --- | --- | --- |
-| fore | 0.0076 | 0.0058 | 0.227 |
-| middle | 0.0146 | 0.0190 | 0.204 |
-| hind | 0.0081 | 0.0110 | 0.352 |
+| fore | 0.0076 | 0.0140 | 0.227 |
+| middle | 0.0146 | 0.0101 | 0.204 |
+| hind | 0.0081 | 0.0002 | 0.352 |
 
-Units are metres. The last column was measured once on this checkout with the turn-back disabled, for this comparison; it is not a test. The original 1 cm bound is not met by the straight control either: the solver's sequential clearance leaves the middle pair 1.5 cm asymmetric when it faces +Z. The test therefore asserts what the heading owns. The turned pairs stay within 1 cm of the straight control and under 2 cm outright, the clearance shift is the same to 1e-3, and the clip reports a 45° heading. The 1 cm bound on the straight trunk is not claimed.
+Units are metres. The last column was measured once at `4a8e21a` with the turn-back disabled, for this comparison; it is not a test and was not repeated after the foot-direction change below. Two different things separate the turned trunk from the straight one, and the test bounds them apart.
+
+*The heading.* `heading_bake_is_an_exact_rotation_of_the_straight_clip` assembles one straight hexapod, turns that same asset 45° (the same voxels, with bones and contacts rotated and the layout rebuilt from the turned recipe), and bakes `trot` on both. Every rotation key of the turned clip equals the straight key turned about the vertical axis, and every translation key equals the straight key turned. The largest difference over every key of every track is 5.96e-8, float rounding. Travel along the heading is checked separately (`turned_trunk_travels_along_its_heading`, below). The heading cannot account for more than that.
+
+*The mesh.* A turned recipe voxelises differently, so the heel and toe the mesh yields move a little. Heel and toe were also picked along world +Z, which on a turned foot is not along the foot (at 90° the heel-to-toe line was across it). They are now picked along the foot's own facing direction (`foot_heading` in `gb-rig/src/asset.rs`), and turned back they differ from the straight asset's by at most 0.023 asset units at both angles, about the straight mesh's own left/right voxel asymmetry (hind left heel at x 0.093 against right 0.114, voxel 0.016). Before this fix the same comparison gave 0.059 at 45° and 0.103 at 90°, measured once with a probe that is not kept.
+
+The retained test compares the GLBs per phase. For each pair, at each of 32 phases, the left support and the right support half a cycle later are read in the frame the pair's mount bone carries, then compared with the straight trunk's at the same phase. The worst single-phase difference over the cycle, with the phase and side it falls at:
+
+| Pair | 45° trunk | 90° trunk |
+| --- | --- | --- |
+| fore | 0.0152 (phase 28/32, left) | 0.0076 (phase 20/32, left) |
+| middle | 0.0050 (phase 13/32, right) | 0.0068 (phase 13/32, right) |
+| hind | 0.0090 (phase 3/32, left) | 0.0080 (phase 20/32, left) |
+
+The test bounds every one of these at 2 cm, which is the order of the straight mesh's own left/right voxel asymmetry, not a derived tolerance. A difference that moved around the cycle would show here; a comparison of maxima could hide it. Before the foot-direction fix the same measurement gave up to 0.024 m at 45° and 0.017 m at 90°. An earlier draft compared against a straight trunk moved by a fraction of a voxel, as a noise floor. That control is invalid: the voxel grid is anchored to the geometry's bounds, so the shifted creature produced the same voxels (differences of 1e-8) and the floor was zero. It was removed rather than tuned.
+
+*The baseline.* The straight control is itself 1.5 cm asymmetric on the middle pair (fore 0.0076, middle 0.0146, hind 0.0081), where issue 58 asks for an absolute 1 cm per pair. That asymmetry is the solver's sequential clearance, not the heading, and it is not claimed fixed. The test bounds all three trunks under 2 cm and requires the same clearance shift to 1e-3. Disposition: the absolute 1 cm bound on the clearance solver is deferred (roadmap, Phase 7 follow-up). It is not a Phase 8 requirement unless a benchmark brief needs mirror-symmetric clearance, in which case the benchmark reports the pair asymmetry it measures.
 
 **Reconciling the earlier numbers.** The reviewer measured 0.22669 m on the fore pair at `048c0a6`; the earlier evidence said 2–8 cm. Both are right, for different clips. The 2–8 cm figures came from `walk_fwd_left` in `clearance_outward_follows_the_mount_frame` (fore 0.033, middle 0.022, hind 0.079 m, then 0.045, 0.044 and 0.041 m when that test last ran). That clip turns, so its pairs are asymmetric by design, and the test only reported them. The ignored test used `trot`, the clip that engages the clearance, and gave 0.2267, 0.2036 and 0.3524 m before the heading was planned (the table's last column). The first column of that table matches the reviewer's 0.22669 to four digits. All numbers use one metric, `pair_asymmetry` in `motion_v7.rs`, in metres, the exported GLB's units, not recipe units. For each pair it takes the left support's socket in the frame its mount bone carries, at 32 times over one cycle, and the right support's socket half a cycle later, in the same frame. The report is the largest distance between the two. Poses are read from the reimported GLB's animation, so they include the baked clearance, not the plan.
 
@@ -284,8 +302,8 @@ Units are metres. The last column was measured once on this checkout with the tu
 | `trot` on the 45° trunk | In place | Root motion |
 | --- | --- | --- |
 | audit findings | none | none |
-| measured speed, declared 0.476 m/s | 0.472 | 0.476 |
-| worst planted drift (slip tolerance 0.0139 m) | 0.0014 | 0.0014 |
+| measured speed, declared 0.476 m/s | 0.471 | 0.476 |
+| worst planted drift (slip tolerance 0.0139 m) | 0.0016 | 0.0016 |
 | root travel per cycle | 0 | 0.2598 m, along (sin 45°, cos 45°) to 1e-3 |
 
 **World-frame control** (`world_frame_mounts_keep_the_heading_warning`). A turned trunk whose mounts keep `mount.frame` `world` cannot be turned without moving its legs. The plan keeps `motion.trunkHeading` as a warning ("this trunk cannot be turned to face it: bone fore_lower …"), the clip builds as before and exports no heading. The walk solver still crabs there. A clip that scales a bone unevenly also falls back, because that scale does not turn with the bones.
@@ -296,24 +314,35 @@ A branch of `skeleton.joints` whose tip joint has both a `heel` and a `toe` cont
 
 **The fixture changed.** The retained test's prop was one hinged segment from the pelvis to a foot 0.6 below it, with the patch about 0.1 above the generated feet. One segment can swing about its hip but cannot hold a point on the ground while the body moves, so it was never a leg. The prop now has a hip, a knee (hinge 0 to 110°) and a foot, with the sole at the generated feet's height. The test's assertions and the names `prop`, `prop_foot`, `heel`, `toe`, `prop_foot_L` and `prop_foot_R` are unchanged.
 
-**The retained test** (`authored_contact_patch_plants_in_a_support_group`). Both feet are named in the two gait groups. The audit of the serialized GLB is clean:
+**The retained test** (`authored_contact_patch_plants_in_a_support_group`). Both feet are named in the two gait groups. The audit of the serialized GLB is clean, and measures the patch at four markers (see below):
 
 | Support | Markers | Worst planted drift |
 | --- | --- | --- |
-| `prop_foot_L` | heel and toe | 0.00005 m |
-| `prop_foot_R` | heel and toe | 0.00004 m |
+| `prop_foot_L` | heel, toe, outer, inner | 0.00005 m |
+| `prop_foot_R` | heel, toe, outer, inner | 0.00005 m |
 | `fore_L`, `hind_R` (generated) | heel and toe | 0.00118 m, 0.00174 m |
 
-The slip tolerance is 0.0139 m. The test also checks that the knee stays within its authored limits and moves more than 5° over the cycle. With no groups named, `trot` alternates the authored pair with the generated ones and the audit is clean. On a trunk turned 45° (`authored_support_plants_on_a_turned_trunk`) the audit has no findings and the prop's drift is 0.00005 m and 0.00004 m.
+The slip tolerance is 0.0139 m. The test also checks that the knee stays within its authored limits and moves more than 5° over the cycle. With no groups named, `trot` alternates the authored pair with the generated ones and the audit is clean. On a trunk turned 45° (`authored_support_plants_on_a_turned_trunk`) the audit has no findings and the prop's drift is 0.00005 m and 0.00006 m.
 
-**Plan** (`authored_contact_patches_are_supports_and_lone_points_are_reported`). `authoredContacts` lists `prop_foot` with `support: true` and `supports: ["prop_foot_L", "prop_foot_R"]`; the chain is `prop_L`, `prop_knee_L`, `prop_foot_L`. A `whisker` joint with one `tip` contact is `support: false`, with the reason.
+**A patch with width** (`authored_contact_patch_has_width_and_every_marker_plants`). A first version of the fixture had heel and toe both at x = 0, so its 4 cm line had no area and the audit could not see a roll about it. The prop's foot now declares four points: heel and toe 4 cm apart along the foot, `outer` and `inner` 6 cm apart across it. Every authored point except `sole` is exported as `contact_KEY_NAME` (names of letters and digits, one word), the audit reads all of them when heel and toe exist, and reports each one's worst drift in `markerDrift`. `supportRadius` is the farthest declared point from the sole, not half the heel-to-toe line. The test reads the serialized GLB:
+
+| Check | `prop_foot_L` | `prop_foot_R` |
+| --- | --- | --- |
+| rest patch, length by width | 0.01929 long (heel to toe) by 0.02893 wide (outer to inner) m, area 0.00028 m2 (the polygon heel, outer, toe, inner) | same |
+| worst drift of heel, toe, outer, inner | 0.00005 m each (slip tolerance 0.0139) | 0.00005 m each |
+| lowest marker through the stance interior, from the footdown and footup events in the clip's metadata | on the floor, 0.0000 m | 0.0000 m |
+| patch off flat (edge against edge, heel against toe) through the stance | 0.0011 m (tolerance 0.0069) | 0.0011 m |
+
+The patch sizes are in the GLB's metres. A roll about the heel-to-toe axis would lift one edge, and a pitch would lift the heel or the toe; both would show as a difference between those pairs. This is a check of the planted pose, not a pressure or friction solver, and nothing here models load.
+
+**Plan** (`authored_contact_patches_are_supports_and_lone_points_are_reported`). `authoredContacts` lists `prop_foot` with its contacts, `support: true` and `supports: ["prop_foot_L", "prop_foot_R"]`; the chain is `prop_L`, `prop_knee_L`, `prop_foot_L`, and lists `heel`, `sole`, `toe`, `outer`, `inner`. A `whisker` joint with one `tip` contact is `support: false`, with the reason.
 
 ### Disposition of the carryovers
 
 | Item | Status | Limit on claims |
 | --- | --- | --- |
 | Gait and clearance in the trunk's heading (Phase 2 carryover) | Done for version 2 trunks whose mounts follow the trunk frame | World-frame mounts and clips with uneven bone scale still crab and warn |
-| Contact patches on authored joints in support groups (Phase 3 carryover) | Done for branches of two or more joints with a heel and a toe | Typed plants and gait groups see them as supports. The first joint's hinge limit is not enforced. The game-LOD foot recheck skips them |
+| Contact patches on authored joints in support groups (Phase 3 carryover) | Done for branches of two or more joints with a heel and a toe | Typed plants and gait groups see them as supports. Every declared point is audited; the solver plants heel, sole and toe only, and no load or friction is modelled. The first joint's hinge limit is not enforced. The game-LOD foot recheck skips them |
 | Bounded sliding attachments (Phase 4 carryover) | Unsupported | A slide needs an auxiliary bone and a rest-pose limit in the export. The acceptance test is retained in the roadmap: a part bound to a slide range reaches both limits in a reimported clip and stays seated on every game LOD. Phase 9 may verify this; the Phase 8 cat's sliding-shoulder requirement is reported blocked, not passing |
 
 Typed plants remain checks of the baked pose, not a solver. A frozen brief that needs an unsupported feature is kept unchanged and the requirement is reported blocked.

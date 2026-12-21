@@ -282,7 +282,10 @@ for ch in p['capability']['chains']:
 c = [c for c in p['clips'] if c['name'] == 'walk_fwd_left'][0]
 print('walk_fwd_left diagnostics:', [(d['code'], d['severity'], d.get('yawDeg')) for d in c.get('diagnostics', [])])
 "
-grep -E "^pair asymmetry, straight then turned" "$log" || true
+grep -E "^pair asymmetry \(straight, 45, 90\)" "$log" || true
+grep -E "^heading bake against the straight clip" "$log" || true
+echo "per phase, the turned trunk against the straight one (heading plus mesh):"
+grep -E "^per-phase difference from straight" "$log" || true
 TR=$(one "gb-v7-turned-travel-[0-9]*")
 for mode in ip rm; do
   "$G" motion audit "$TR/$mode/hexapod.glb" --recipe "$TR/turned.json" > "turned_audit_$mode.json"
@@ -320,6 +323,17 @@ print('audit clean:', r['clean'], 'findings:', len(r['findings']), 'slip toleran
 for k in ('prop_foot_L', 'prop_foot_R', 'fore_L', 'hind_R'):
     s = c['supports'][k]
     print('  %-12s markers %d maxDrift %.5f' % (k, len(s['markers']), s['maxDrift']))
+"
+echo "the patch has width, and every marker plants in the serialized stance:"
+grep -E "^prop_foot_[LR]: patch" "$log" || true
+PW=$(one "gb-v7-patch-width-[0-9]*")
+"$G" motion audit "$PW/b/hexapod.glb" --recipe "$PW/width.json" | py "
+import json, sys
+r = json.load(sys.stdin)
+c = [c for c in r['clips'] if c['clip'] == 'g'][0]
+for k in ('prop_foot_L', 'prop_foot_R'):
+    print('  %s markers %s' % (k, [m.split('_')[-1] for m in c['supports'][k]['markers']]))
+    print('  %s markerDrift %s (slip tolerance %.5f)' % (k, c['supports'][k]['markerDrift'], r['tolerance']['slip']))
 "
 PT=$(one "gb-v7-patch-turned-[0-9]*")
 "$G" motion audit "$PT/b/hexapod.glb" --recipe "$PT/turned-patch.json" | py "

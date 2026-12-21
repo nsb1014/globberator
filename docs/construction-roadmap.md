@@ -36,6 +36,9 @@ on seam ownership, post-bake contacts, channel conflicts, calibration and
 handoff. Link each new result to the affected audit row and its reproducer.
 The [connectivity](body-connectivity-plan.md) and [asset review](asset-review-plan.md)
 plans supply detailed cases for phases 4 and 6.
+The [autonomous iteration follow-up](autonomous-iteration-follow-up.md)
+plans blind candidate comparison and human review only at a quality plateau.
+It does not change the current Phase 9 scope.
 
 | System | Working baseline | Missing proof or capability | Phase |
 | --- | --- | --- | --- |

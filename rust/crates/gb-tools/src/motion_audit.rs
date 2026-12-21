@@ -55,7 +55,10 @@ pub fn meters_per_unit(glb: &GlbAsset) -> f64 {
 }
 
 /// Joint names, JOINTS_0 and WEIGHTS_0 of one LOD, in the order `scene` emits vertices.
-pub fn lod_skin(glb: &GlbAsset, lod: usize) -> Result<(Vec<String>, Vec<[usize; 4]>, Vec<[f64; 4]>)> {
+/// Joint names, then per-vertex joint indices and weights.
+pub type Skin = (Vec<String>, Vec<[usize; 4]>, Vec<[f64; 4]>);
+
+pub fn lod_skin(glb: &GlbAsset, lod: usize) -> Result<Skin> {
     let j = &glb.glb.json;
     let (node, _) = *glb.mesh_nodes().get(lod).with_context(|| format!("no LOD {lod}"))?;
     let nd = &j["nodes"][node];
@@ -89,11 +92,13 @@ pub fn lod_skin(glb: &GlbAsset, lod: usize) -> Result<(Vec<String>, Vec<[usize; 
     Ok((names, joints, weights))
 }
 
+/// (limb key, bone above, joint bone, bone below, rest bend axis, limits)
+type Hinge = (String, String, String, String, V3, (f64, f64));
+
 struct Chains {
     /// bone name -> chain (limb key, spine, or the bone itself)
     of: HashMap<String, String>,
-    /// (limb key, bone above, joint bone, bone below, rest bend axis, limits)
-    hinges: Vec<(String, String, String, String, V3, (f64, f64))>,
+    hinges: Vec<Hinge>,
 }
 
 fn chains(recipe: Option<&Recipe>) -> Result<Chains> {
@@ -441,4 +446,103 @@ pub fn samples(glb: &GlbAsset, clips: Option<Vec<String>>, every: usize) -> Resu
     }
     Ok(json!({"every":every,"lods":lods.iter().map(|(i, n)| json!({"node":i,"name":n})).collect::<Vec<_>>(),
         "markers":markers,"clips":out_clips,"sampler":"gb-render GlbAsset (slerp rotations, linear translations, 4-influence skinning)"}))
+}
+
+/// Surface strain on every LOD at each clip's keys: per triangle, the largest
+/// and smallest edge length ratio to rest, grouped by the bone that leads the
+/// triangle's vertices. `bones` limits the report to those bones' skin. With
+/// `before`, also compares each LOD's skin weights with an earlier build.
+pub fn deformation(glb: &GlbAsset, clips: Option<Vec<String>>, bones: Option<&[String]>, before: Option<&GlbAsset>) -> Result<Value> {
+    let names = clips.unwrap_or_else(|| glb.animation_names());
+    let mut lods_out = vec![];
+    for (lod, (_, lod_name)) in glb.mesh_nodes().iter().enumerate() {
+        let (skin_names, joints, weights) = lod_skin(glb, lod)?;
+        let dominant: Vec<String> = joints.iter().zip(&weights).map(|(js, ws)| {
+            let k = (0..4).max_by(|&a, &b| ws[a].total_cmp(&ws[b])).unwrap();
+            skin_names.get(js[k]).cloned().unwrap_or_default()
+        }).collect();
+        let rest = glb.scene(lod, None, 0., false)?;
+        let flat = |s: &gb_render::scene::Scene| -> (Vec<V3>, Vec<[usize; 3]>) {
+            let (mut p, mut t, mut base) = (vec![], vec![], 0);
+            for m in &s.meshes {
+                p.extend(m.positions.chunks(3).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]));
+                t.extend(m.indices.chunks(3).map(|c| [base + c[0] as usize, base + c[1] as usize, base + c[2] as usize]));
+                base += m.positions.len() / 3;
+            }
+            (p, t)
+        };
+        let (rp, tris) = flat(&rest);
+        // Triangle owner: the bone leading most of its corners.
+        let owner: Vec<String> = tris.iter().map(|t| {
+            let (a, b, c) = (&dominant[t[0]], &dominant[t[1]], &dominant[t[2]]);
+            if b == c { b.clone() } else { a.clone() }
+        }).collect();
+        let keep: Vec<usize> = (0..tris.len()).filter(|&i| bones.is_none_or(|b| b.iter().any(|x| *x == owner[i]))).collect();
+        let area = |p: &[V3], t: &[usize; 3]| 0.5 * len(cross(sub(p[t[1]], p[t[0]]), sub(p[t[2]], p[t[0]])));
+        let rest_area: Vec<f64> = tris.iter().map(|t| area(&rp, t)).collect();
+        // Area scale sqrt(A / A_rest) of each kept triangle at every key, by owner bone.
+        let mut scales: BTreeMap<String, Vec<(f64, usize, f64)>> = BTreeMap::new();
+        for (ci, name) in names.iter().enumerate() {
+            for t in key_times(glb, name)? {
+                let (p, _) = flat(&glb.scene(lod, Some(name), t, false)?);
+                for &i in &keep {
+                    if rest_area[i] < 1e-12 { continue; }
+                    scales.entry(owner[i].clone()).or_default().push(((area(&p, &tris[i]) / rest_area[i]).sqrt(), ci, t));
+                }
+            }
+        }
+        let pct = |v: &mut Vec<(f64, usize, f64)>, q: f64| -> (f64, usize, f64) {
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v[((v.len() - 1) as f64 * q).round() as usize]
+        };
+        let mut per_bone: BTreeMap<String, Value> = BTreeMap::new();
+        let (mut worst, mut least) = (1f64, 1f64);
+        for (bone, v) in scales.iter_mut() {
+            if v.is_empty() { continue; }
+            let hi = pct(v, 0.99);
+            let lo = pct(v, 0.01);
+            let (max, min) = (v.last().unwrap().0, v[0].0);
+            worst = worst.max(hi.0);
+            least = least.min(lo.0);
+            per_bone.insert(bone.clone(), json!({"p99Stretch":round_dp(hi.0, 4),"p01Compression":round_dp(lo.0, 4),
+                "maxStretch":round_dp(max, 4),"minCompression":round_dp(min, 4),"clip":names[hi.1],"time":round_dp(hi.2, 4),"samples":v.len()}));
+        }
+        let mut entry = json!({"lod":lod,"name":lod_name,"vertices":rp.len(),"triangles":tris.len(),"checkedTriangles":keep.len(),
+            "p99Stretch":round_dp(worst, 4),"p01Compression":round_dp(least, 4),"bones":per_bone});
+        if let Some(old) = before {
+            // LOD simplification depends on the weights, so vertices are matched by
+            // rest position (every LOD vertex is a dense vertex), not by index.
+            let (old_names, old_joints, old_weights) = lod_skin(old, lod)?;
+            let (old_rest, _) = flat(&old.scene(lod, None, 0., false)?);
+            let key = |p: V3| p.map(|x| (x * 1e5).round() as i64);
+            let index: HashMap<[i64; 3], usize> = old_rest.iter().enumerate().map(|(i, p)| (key(*p), i)).collect();
+            let (mut matched, mut changed) = (0usize, 0usize);
+            let mut touched: BTreeMap<String, f64> = BTreeMap::new();
+            for v in 0..joints.len() {
+                let Some(&o) = index.get(&key(rp[v])) else { continue };
+                matched += 1;
+                let mut map: HashMap<&str, f64> = HashMap::new();
+                for k in 0..4 {
+                    *map.entry(skin_names[joints[v][k]].as_str()).or_default() += weights[v][k];
+                    *map.entry(old_names[old_joints[o][k]].as_str()).or_default() -= old_weights[o][k];
+                }
+                if map.values().map(|x| x.abs()).sum::<f64>() > 1e-3 {
+                    changed += 1;
+                    for (b, x) in map {
+                        if x.abs() > 1e-3 { *touched.entry(b.to_owned()).or_default() += x.abs(); }
+                    }
+                }
+            }
+            entry["weightChange"] = json!({"matchedVertices":matched,"vertices":joints.len(),"changedVertices":changed,
+                "bones":touched.into_iter().map(|(b, x)| (b, json!(round_dp(x, 4)))).collect::<serde_json::Map<_, _>>()});
+        }
+        lods_out.push(entry);
+    }
+    Ok(json!({"lods":lods_out,"clips":names,"bones":bones,"units":"triangle area scale sqrt(A / A_rest) at every key (1 = unchanged); p99 and p01 per owning bone",
+        "corrections":{
+            "weights":{"supported":true,"paths":["game GLB, every LOD (LODs keep the dense vertices' weights)","handoff dense GLB and Blender scene"],
+                "how":"skin.paint (set, add, scale, transfer, limit, exclude, smooth) and skin.diffusion regions; rig optimize searches diffusion"},
+            "twist":{"supported":true,"how":"ops twist distributes an angle along a chain (even, root or tip)"},
+            "auxiliaryBones":{"supported":false,"reason":"No helper or twist bones are inserted; use ops twist on the existing chain."},
+            "correctiveShapes":{"supported":false,"reason":"Pose-driven corrective shapes are not built: the game GLB carries no morph targets and the handoff writes no shape keys or drivers. Use weight paint or diffusion, or sculpt the correction in Blender after handoff."}}}))
 }

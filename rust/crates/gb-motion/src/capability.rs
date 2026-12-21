@@ -114,7 +114,10 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
                 "contacts":l.contacts.as_ref().map(|_|json!(["heel","sole","toe"])).unwrap_or(json!([])),
                 "supportRadius":l.support_radius,"mirror":mirror,
                 "limits":l.joint_limits.iter().map(|x|x.map(|(a,b)|json!([a,b])).unwrap_or(Value::Null)).collect::<Vec<_>>(),
-                "axes":l.joint_axes.iter().map(|x|x.map(|v|json!(v)).unwrap_or(Value::Null)).collect::<Vec<_>>()})
+                "axes":l.joint_axes.iter().map(|x|x.map(|v|json!(v)).unwrap_or(Value::Null)).collect::<Vec<_>>(),
+                "bends":crate::anim::ops::bends(rig, rig.limbs.iter().position(|o| o.key == l.key).unwrap()).into_iter()
+                    .map(|(b, axis, rest, lim)| json!({"bone":rig.names[b],"axis":axis,"restDeg":rest,"limits":lim.map(|(a, b)| json!([a, b]))}))
+                    .collect::<Vec<_>>()})
         })
         .collect();
     let pair_keys: Vec<Vec<String>> = pairs(an)
@@ -364,22 +367,38 @@ pub fn route(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<
         let mut diagnostics = vec![json!({"code":"motion.legacyFallback","severity":"info","id":name,
             "next":"The quadruped engine bakes this clip from foreleg and hindleg roles."})];
         if !quadruped {
+            let role_of = |uid: &str| {
+                recipe.limbs().iter().find(|r| j::s(r, "uid").or(j::s(r, "id")) == Some(uid)).and_then(|r| j::s(r, "role")).map(str::to_owned)
+            };
+            // Supports the quadruped engine does not pose at all: no leg role.
             let idle: Vec<String> = an
                 .legs
                 .iter()
                 .map(|&si| an.limb(si))
-                .filter(|l| {
-                    recipe
-                        .limbs()
-                        .iter()
-                        .find(|r| j::s(r, "uid").or(j::s(r, "id")) == Some(l.uid.as_str()))
-                        .and_then(|r| j::s(r, "role"))
-                        .is_some_and(|role| !matches!(role, "foreleg" | "hindleg"))
-                })
+                .filter(|l| role_of(&l.uid).is_none_or(|r| !matches!(r.as_str(), "foreleg" | "hindleg")))
                 .map(|l| l.key.clone())
                 .collect();
-            diagnostics.push(json!({"code":"motion.legacyFallbackPartial","severity":"warning","id":name,"limbs":idle,
-                "next":"The quadruped engine drives the first foreleg and hindleg pairs only. Author this clip with tracks to move every support."}));
+            if !idle.is_empty() {
+                diagnostics.push(json!({"code":"motion.legacyFallbackPartial","severity":"warning","id":name,"limbs":idle,
+                    "next":"The quadruped engine poses foreleg and hindleg roles only. Author this clip with tracks or ops to move every support."}));
+            }
+            // A repeated role: every pair after the first copies that role's
+            // controls with no phase of its own.
+            let mut seen: Vec<String> = vec![];
+            let mut shared: Vec<String> = vec![];
+            for l in an.legs.iter().map(|&si| an.limb(si)) {
+                let Some(role) = role_of(&l.uid).filter(|r| matches!(r.as_str(), "foreleg" | "hindleg")) else { continue };
+                let first = seen.iter().find(|u| role_of(u).as_deref() == Some(role.as_str())).cloned();
+                match first {
+                    Some(u) if u != l.uid => shared.push(l.key.clone()),
+                    Some(_) => {}
+                    None => seen.push(l.uid.clone()),
+                }
+            }
+            if !shared.is_empty() {
+                diagnostics.push(json!({"code":"motion.legacyFallbackSharedRole","severity":"warning","id":name,"limbs":shared,
+                    "next":"The quadruped engine gives these supports the controls of the first limb with the same role and no phase of their own. Author this clip with tracks or ops to stagger them."}));
+            }
         }
         return Ok(Route { engine: "quadruped", reason: "quadruped fallback", spec: None, gait: None, diagnostics });
     }

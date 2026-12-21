@@ -3,7 +3,7 @@ use super::{animator::Animator, m3::*};
 use gb_core::math::*;
 use std::f64::consts::PI;
 
-const MAX_PASSES: usize = 4;
+pub(crate) const MAX_PASSES: usize = 4;
 const SWEEP_STEPS: usize = 4;
 const SWEEP_REFINEMENTS: usize = 4;
 const BODY_SHIFT_FRACTION: f64 = 0.055;

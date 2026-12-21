@@ -1,0 +1,189 @@
+# Motion capability, gaits, typed ops and audits
+
+This page covers four things:
+
+- what the engine finds it can move on a rig,
+- how each clip is routed,
+- the typed operations that author or restyle a clip,
+- the checks that read the exported GLB back.
+
+For raw per-bone keys see [direct bone controls](motion-controls.md).
+
+## See what a rig can do: `motion plan`
+
+```sh
+pf rust motion plan RECIPE [--clips a,b] [--strict]
+```
+
+The plan has two parts:
+
+- `capability` describes the rig.
+  - `chains`: each limb with its bones, effector, contacts and support flag, its mirror, and its bend joints. A bend joint carries the bone, the local bend axis, the rest bend and the limits from `bendLimits`.
+  - `axial`: the spine and tail.
+  - `supports`: the limbs that carry weight.
+  - `pairs`: left/right pairs, ordered tail to head.
+  - `supportGroups`: `alternating` (a tripod on six legs, a diagonal pair on four) and `wave` (one leg at a time, tail to head).
+  - `symmetry`, the clips the rig can bake, and `legacy`, which says whether the recipe falls back to the quadruped engine.
+- `clips` holds one entry per clip:
+  - `engine` and `reason`: the route, described below;
+  - `gait`;
+  - the support `schedule` with feasibility;
+  - the `ops` report;
+  - `diagnostics`.
+
+The bake, `animations list` and `motion plan` all read the same route. A clip's `report.json` entry repeats the plan's decision under `dispatch`.
+
+### Routes
+
+A clip's route is chosen in this order:
+
+| Reason | When |
+| --- | --- |
+| `support groups` | The clip has a `gait`, or it is `trot` on a rig with three or more support pairs. A generated trot uses the alternating groups, duty 0.54 and 1.45 times the walk's natural rate. It is reported as `motion.generatedGait`. |
+| `authored base` / `authored tracks` | The clip has `base`, `tracks` or `ops`. |
+| native curl, stock animator | The clips the animator bakes natively for the rig. |
+| `quadruped fallback` | Older recipes with `foreleg` and `hindleg` roles get `trot`, `gallop` and `sniff` this way, reported as `motion.legacyFallback`. Two more warnings can follow. `motion.legacyFallbackPartial` names supports with no leg role, which the engine does not pose. `motion.legacyFallbackSharedRole` names extra pairs of a repeated role, which copy the first pair's controls with no phase of their own. |
+| error | `motion.unavailable` names what the clip needs. |
+
+## Gaits with support groups
+
+```json
+"stride_long": {"gait": {"groups": "tripod", "duty": 0.6, "frequencyHz": 1.2, "stride": 0.55}}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `groups` | Accepted forms: `alternating` (or `tripod`), `wave`, or a list of groups of limb keys. Group *k* of *n* starts at phase *k/n*. |
+| `duty` | The fraction of the cycle each foot is planted (0.05–0.95). |
+| `frequencyHz` or `period` | The cycle rate. |
+| `stride` | Ground travel per cycle, in grounded recipe units. The speed is `stride × frequencyHz`. |
+| `footRoll` | Scales heel strike and toe-off (default 1). |
+| `aerial` | Allows intervals with no foot down. Without it, such an interval is an error naming the interval. |
+
+A gait compiles onto the coordinated walk:
+
+- It sets per-limb phase offsets, duty, rate and speed. It turns on whole-body planning when there are three or more legs.
+- Root displacement is applied once. With `--root-motion` it is on the root; otherwise the clip runs in place.
+- A gait key that replaces an authored `style` value is reported as `motion.gaitOverridesStyle`.
+- The plan reports the smallest group, the low-support intervals and the schedule's minimum support count.
+
+## Typed ops
+
+`ops` is a list on a clip. It can stand alone, given a `length` in seconds, or sit beside `base`, `tracks` or `gait`. Each op writes local rotations on the exported bones after the bone tracks, so it shares the bone-track layer.
+
+The time units depend on the clip:
+
+- On a clip with a `base` or `gait`, times are cycle phase from 0 to 1.
+- On a clip authored from tracks or ops, times are in seconds.
+- The plan reports the units under `ops.units`.
+
+Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x lateral.
+
+### Common keys
+
+| Key | Meaning |
+| --- | --- |
+| `id` | A name for conflicts, dependencies and events. Defaults to `opN`. |
+| `start`, `end`, `ramp` | The active window and the fade-in and fade-out at its ends. |
+| `ease` | `smooth` (default) or `linear` ramps. |
+| `weight` | Scales the op (0–1). |
+| `blend` | `exclusive` (default), `add` or `override`. |
+| `priority` | Which override wins. |
+| `after` | Op ids that must end before this op starts. Cycles are rejected. |
+
+How the blends combine:
+
+- Exclusive and add ops compose on top of the base clip's rotation.
+- An override replaces the base clip's rotation of the bone over its envelope, so its angles count from the rest pose.
+- Two writes to one bone in overlapping windows are rejected unless one is `add`, or one is an `override` with a strictly higher priority. The error names the clip, chain, bone, both ops and the overlap:
+
+```
+motion.conflict: clip clash: chain middle_L bone middle_lower_L is written by "a" and "b" during 0.4–0.6 s; give one blend "add", or blend "override" with a higher priority
+```
+
+Raw `bone:NAME.rotation` tracks on the same bone are reported in the same way.
+
+### Axes and chains
+
+- `chain` takes:
+  - a limb key (`fore_L`) or uid (`fore`, both sides);
+  - `spine` or `tail`;
+  - `bone:NAME`.
+- `axis` takes:
+  - `x`, `y`, `z`, `pitch`, `yaw` or `roll`;
+  - `bend`, `side` or `twist`, which resolve per bone from the rig;
+  - a vector.
+- A uid mirrors world axes on the right side.
+
+### Op kinds
+
+| Op | Keys | Effect |
+| --- | --- | --- |
+| `oscillate` | `chain axis amp bias cycles\|period phase` | Sinusoidal rotation. Use a whole number of cycles on a loop, or `motion.loopSeam` warns. |
+| `wave` | `+ wavelength growth` | A travelling wave down the chain. `wavelength` is in chain lengths. `growth` scales the amplitude toward the tip. |
+| `twist` | `chain angle distribution` | Roll about each bone's length, spread `even`, toward the `root` or toward the `tip`. |
+| `reach` | `limb target iterations` | Hinge-limited CCD toward a rest-frame point. The residual is reported as a clamp. |
+| `track` | `bone target aim maxDeg` | Aims a bone at a point. A request past `maxDeg` is clamped and reported. |
+| `grip`, `compress`, `extend` | `limb amount unlimitedDeg` | Drives each bend joint toward its limit: the far limit, the larger-magnitude limit, or straight. Joints with no limit use `unlimitedDeg` and are reported. |
+| `follow` | `chain source bone delay gain` | Delayed, damped copy of another op down a chain: bounded follow-through. |
+| `swing` | `limb lift` | Lifts a limb through its bend joints. Emits `footup` at start and `footdown` at end. |
+| `plant`, `release` | `limb` | Contact events only. Each limb's events must alternate. |
+| `balance` | `swings amount chain` | Leans the spine away from the lifted side during the named swings. |
+
+The plan's `ops` report lists the units, the resolved order, each op's bones and window, the events, the clamps, the diagnostics and the conflicts.
+
+## Audit an exported GLB: `motion audit`
+
+```sh
+pf rust motion audit GAME.glb [--recipe RECIPE] [--clips a,b] [--out FILE]
+```
+
+The audit samples each clip at every key and at every key midpoint, plus the plant and release events. It reports findings with the clip, the chain and the interval in seconds:
+
+| Kind | Meaning |
+| --- | --- |
+| `slip` | A planted contact drifts more than 2 % of body height during a stance window. Drift is measured in travel space: the in-place clips add speed × t, and root-motion clips use world space. Windows wrap the loop. |
+| `doubledRoot` | On a root-motion clip, the supports travel with the root. The ratio of support travel to root travel is reported. |
+| `reversedAxis` | A bend joint bends past rest against its reference for longer than a sample. The peak and its interval are reported. |
+| `jointLimit` | A bend exceeds the authored limit by more than 8°. |
+| `betweenKeyCrossing` | Clear at the keys, but the deformed LOD0 surface passes below the ground at a midpoint. The chain comes from the dominant bone. |
+| `conflict` | With `--recipe`: the recipe's ambiguous op or track writes, even when the build refuses them. |
+
+`strides` reports each clip's measured travel per cycle in metres and in recipe units:
+
+- for root-motion clips, the root translation;
+- for in-place clips, the planted contact speed.
+
+## Check deformation on every LOD: `motion deform`
+
+```sh
+pf rust motion deform GAME.glb [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]
+```
+
+The command samples every key on every LOD. For each owning bone it measures the triangle area scale, √(A/A₀), and reports `p99Stretch`, `p01Compression`, the extremes, and the clip and time of the worst sample.
+
+With `--against`, it adds `weightChange`:
+
+- LOD vertices are matched by rest position, because simplification depends on the weights.
+- It reports the changed vertices and the summed weight change per bone.
+
+`corrections` lists what the engine can repair:
+
+- weight paint and diffusion, and twist distribution: supported;
+- auxiliary bones and corrective shapes: unsupported, with the reason.
+
+Recheck every LOD after a weight repair. Simplification moves with the weights, so a repair that helps LOD0 can make a coarse LOD worse. The phase 7 evidence shows nearby repair settings landing between 0.8× and 2× the clean knee stretch on the coarsest LOD.
+
+## Independent playback: `motion samples` and Three.js
+
+```sh
+pf rust motion samples GAME.glb --out SAMPLES.json [--clips a,b] [--every 16]
+node rust/tools/three_motion_parity.mjs THREE_DIR GAME.glb SAMPLES.json OUT.json [1e-4]
+```
+
+`samples` records the engine sampler's skinned vertices and markers for every LOD at these times:
+
+- keys, midpoints, plant and release;
+- the loop wrap.
+
+The showcase gates already run `tools/three_playback.mjs`, which compares sampled vertices and bones at keys and midpoints. This script adds the contact events, the loop wrap and the seam on every LOD, for both in-place and root-motion builds. It loads the same file with Three.js `GLTFLoader` and plays each clip with an `AnimationMixer`. It compares world-space positions at those times and reports the maximum error per clip, per LOD and per kind of time. It also checks that each looping clip's last frame meets its first. `THREE_DIR` must contain `node_modules/three`. `rust/tools` pins it as a dev dependency, so `npm ci --prefix rust/tools` and `THREE_DIR=rust/tools` work. The phase 7 test uses that copy unless `GB_THREE_DIR` names another.

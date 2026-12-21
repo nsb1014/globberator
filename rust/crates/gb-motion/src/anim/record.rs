@@ -395,6 +395,12 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             "sweepPair":correction.closest_pair, "sweepEndFrame":worst_sweep,
             "maxPenetration": correction.max_penetration, "maxSweptPenetration": correction.max_swept_penetration,
             "maxBodyShift": correction.max_body_shift, "maxSwingShift": correction.max_swing_shift,
+            // The correction runs at most passBudget passes per frame; when a frame
+            // uses them all, what is left is reported, not hidden.
+            "passBudget": super::clearance::MAX_PASSES,
+            "budgetExhausted": correction.passes >= super::clearance::MAX_PASSES,
+            "residual": {"plantedError": correction.max_planted_error, "reachError": correction.max_reach_error,
+                "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
     Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report }, travel })

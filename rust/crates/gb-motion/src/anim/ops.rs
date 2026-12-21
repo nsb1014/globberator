@@ -11,6 +11,10 @@
 //! bone at the same time are ambiguous unless one of them is blend "add", or
 //! one is blend "override" with a strictly higher priority. Ambiguous writes
 //! are rejected with the chain, bone, ops and time interval.
+//!
+//! Exclusive and add ops compose on top of the base clip's rotation. An
+//! override op replaces that rotation over its envelope, so its angles are
+//! measured from the rest pose.
 use super::animator::Animator;
 use super::m3::smooth;
 use super::rig::AnimRig;
@@ -160,7 +164,11 @@ fn resolve_chain(rig: &AnimRig, parents: &[Option<usize>], v: &Value, path: &str
 }
 
 /// Bend reference per bone of a limb: (bone, axis, rest bend, limits) for inner joints.
-fn bends(rig: &AnimRig, li: usize) -> Vec<(usize, Option<V3>, f64, Option<(f64, f64)>)> {
+/// A bend joint: bone, local bend axis (none for a straight chain), rest bend
+/// in degrees and the authored limits.
+pub type Bend = (usize, Option<V3>, f64, Option<(f64, f64)>);
+
+pub fn bends(rig: &AnimRig, li: usize) -> Vec<Bend> {
     let l = &rig.limbs[li];
     let refs = Animator::bend_references(&l.joints, l);
     let mut out = vec![];
@@ -207,6 +215,8 @@ fn per_bone_axis(rig: &AnimRig, parents: &[Option<usize>], name: &Value, fixed: 
         return if right { mirror_axis(a) } else { a };
     }
     let along = along(rig, parents, b);
+    // A bone named on its own still bends about its limb's hinge.
+    let li = li.or_else(|| rig.limbs.iter().position(|l| l.bones.contains(&b)));
     let bend = li
         .and_then(|li| bends(rig, li).into_iter().find(|x| x.0 == b).and_then(|x| x.1))
         .unwrap_or_else(|| {
@@ -281,6 +291,12 @@ impl Compiled {
 
     /// The resolved local rotation offset of one bone at time t.
     pub fn sample(&self, bone: usize, t: f64) -> Quat {
+        self.resolve(bone, t).0
+    }
+
+    /// The offset, and how much of the base clip's rotation the winning
+    /// override replaces (its envelope; 0 without an override).
+    fn resolve(&self, bone: usize, t: f64) -> (Quat, f64) {
         let mut active: Vec<(usize, &Write)> = vec![];
         for &oi in &self.order {
             for w in self.ops[oi].writes.iter().filter(|w| w.bone == bone) {
@@ -295,6 +311,7 @@ impl Compiled {
             .map(|(oi, _)| self.ops[*oi].priority)
             .max();
         let mut q = QID;
+        let mut fade: f64 = 0.;
         for (oi, w) in active {
             let op = &self.ops[oi];
             let keep = match (top, op.blend) {
@@ -304,10 +321,13 @@ impl Compiled {
                 (Some(_), Blend::Exclusive) => false,
             };
             if keep {
+                if op.blend == Blend::Override {
+                    fade = fade.max(op.envelope(t, self.phase));
+                }
                 q = quat_mul(q, self.value(oi, w, t, 0));
             }
         }
-        q
+        (q, fade.min(1.))
     }
 
     pub fn bones(&self) -> Vec<usize> {
@@ -325,7 +345,11 @@ impl Compiled {
         for (i, rot) in q.iter_mut().enumerate() {
             let time = period * i as f64 / frames as f64;
             for &b in &bones {
-                rot[b] = quat_mul(rot[b], self.sample(b, time));
+                let (q, fade) = self.resolve(b, time);
+                // An override replaces the base clip's rotation of the bone
+                // over its envelope; exclusive and add ops compose with it.
+                let base = if fade > 0. { quat_slerp(rot[b], QID, fade) } else { rot[b] };
+                rot[b] = quat_mul(base, q);
             }
         }
     }

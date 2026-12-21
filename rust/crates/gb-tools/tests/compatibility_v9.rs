@@ -352,3 +352,95 @@ fn package_cli_refuses_untargeted_or_mismatched_target_binary() {
     assert!(stderr.contains("Missing exact target binary"), "{stderr}");
     assert!(stderr.contains("x86_64-unknown-linux-musl"), "{stderr}");
 }
+
+#[test]
+fn package_cli_excludes_untracked_examples_and_rejects_external_symlinks() {
+    let dir = scratch("v9-pkg-manifest");
+    let fake_rust = dir.join("rust");
+    let real_rust = repo_root().join("rust");
+
+    // Copy the minimal workspace layout needed by `cargo metadata` and `package_cli.py`.
+    fn copy_dir(src: &Path, dst: &Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap() {
+            let p = e.unwrap().path();
+            let q = dst.join(p.file_name().unwrap());
+            if p.is_dir() { copy_dir(&p, &q); } else { std::fs::copy(&p, &q).unwrap(); }
+        }
+    }
+    std::fs::create_dir_all(fake_rust.join("tools")).unwrap();
+    for f in ["Cargo.toml", "Cargo.lock", "LICENSE"] {
+        std::fs::copy(real_rust.join(f), fake_rust.join(f)).unwrap();
+    }
+    std::fs::copy(real_rust.join("tools/package_cli.py"), fake_rust.join("tools/package_cli.py")).unwrap();
+    std::fs::copy(real_rust.join("tools/cli-guide.md"), fake_rust.join("tools/cli-guide.md")).unwrap();
+    std::fs::write(fake_rust.join("viewer.html"), "<!doctype html><script id=\"asset\" type=\"application/octet-stream\"></script>").unwrap();
+    copy_dir(&real_rust.join("crates"), &fake_rust.join("crates"));
+    copy_dir(&real_rust.join("examples"), &fake_rust.join("examples"));
+
+    // Seed a tiny valid library with matching LOCK.json so the test stays fast.
+    std::fs::create_dir_all(fake_rust.join("library/parts")).unwrap();
+    let sample_part = b"{\"id\":\"sample\"}\n";
+    std::fs::write(fake_rust.join("library/parts/sample.json"), sample_part).unwrap();
+    let lock_sha = common::digest(&fake_rust.join("library/parts/sample.json"));
+    write_json(&fake_rust.join("library/LOCK.json"), &json!({"parts/sample.json": lock_sha}));
+
+    // Plant an untracked nested output inside `examples/` (and an extra unlocked file in `library/`).
+    std::fs::create_dir_all(fake_rust.join("examples/temporary-run")).unwrap();
+    std::fs::write(fake_rust.join("examples/temporary-run/untracked-test.glb"), b"untracked-secret-glb").unwrap();
+    std::fs::write(fake_rust.join("library/parts/untracked.json"), b"{}").unwrap();
+
+    // Seed exact-target binaries for both Linux GNU (.tar.gz) and Windows GNU (.zip).
+    let target_dir = dir.join("target");
+    std::fs::create_dir_all(target_dir.join("x86_64-unknown-linux-gnu/release")).unwrap();
+    std::fs::create_dir_all(target_dir.join("x86_64-pc-windows-gnu/release")).unwrap();
+    std::fs::write(target_dir.join("x86_64-unknown-linux-gnu/release/globberator"), b"linux-bin").unwrap();
+    std::fs::write(target_dir.join("x86_64-pc-windows-gnu/release/globberator.exe"), b"win-bin").unwrap();
+
+    // Run package_cli.py for both formats and inspect archive members directly.
+    for (target, is_zip) in [("x86_64-unknown-linux-gnu", false), ("x86_64-pc-windows-gnu", true)] {
+        let out = std::process::Command::new("python3")
+            .arg("tools/package_cli.py")
+            .arg(target)
+            .current_dir(&fake_rust)
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{target} failed: {}", String::from_utf8_lossy(&out.stderr));
+        let archive = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let list_py = if is_zip {
+            "import sys, zipfile; print('\\n'.join(i.filename for i in zipfile.ZipFile(sys.argv[1]).infolist() if not i.is_dir()))"
+        } else {
+            "import sys, tarfile; print('\\n'.join(m.name for m in tarfile.open(sys.argv[1], 'r:gz').getmembers() if m.isfile()))"
+        };
+        let listing = std::process::Command::new("python3").args(["-c", list_py, &archive]).output().unwrap();
+        assert!(listing.status.success());
+        let names = String::from_utf8_lossy(&listing.stdout);
+        assert!(!names.contains("untracked-test.glb"), "{target} leaked untracked example:\n{names}");
+        assert!(!names.contains("temporary-run"), "{target} leaked temporary-run:\n{names}");
+        assert!(!names.contains("untracked.json"), "{target} leaked unlocked library file:\n{names}");
+        for approved in ["examples/beagle/recipe.json", "examples/moth/recipe.json", "examples/ray/study.json"] {
+            assert!(names.contains(approved), "{target} missing {approved}:\n{names}");
+        }
+    }
+
+    // Negative control: a symlink pointing outside `rust/` must be rejected.
+    #[cfg(unix)]
+    {
+        let outside = dir.join("outside-secret.json");
+        std::fs::write(&outside, b"{\"secret\":true}").unwrap();
+        let victim = fake_rust.join("examples/ray/study.json");
+        std::fs::remove_file(&victim).unwrap();
+        std::os::unix::fs::symlink(&outside, &victim).unwrap();
+        let out = std::process::Command::new("python3")
+            .arg("tools/package_cli.py")
+            .arg("x86_64-unknown-linux-gnu")
+            .current_dir(&fake_rust)
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "package_cli.py must reject symlinks");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("symlink"), "{stderr}");
+    }
+}

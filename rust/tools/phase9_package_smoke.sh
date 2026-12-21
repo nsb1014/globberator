@@ -29,13 +29,29 @@ test -d "$PKG_DIR/library/parts"
 test -f "$PKG_DIR/AGENTS.md"
 test -f "$PKG_DIR/LICENSE"
 
-# Ensure private assets and benchmark runs are excluded from the archive.
+# Ensure private assets, benchmark runs, and unexpected example files are excluded from the archive.
 for banned in docs/benchmarks work .globberator; do
   if [ -e "$PKG_DIR/$banned" ]; then
     echo "FAIL: banned path present in archive: $banned" >&2
     exit 1
   fi
 done
+python3 - "$PKG_DIR" <<'PY'
+from pathlib import Path
+import sys
+pkg = Path(sys.argv[1])
+found = sorted(p.relative_to(pkg).as_posix() for p in (pkg / "examples").rglob("*") if p.is_file())
+expected = [
+    "examples/beagle/recipe.json",
+    "examples/beagle/study.json",
+    "examples/moth/recipe.json",
+    "examples/moth/study.json",
+    "examples/ray/recipe.json",
+    "examples/ray/study.json",
+]
+if found != expected:
+    raise SystemExit(f"Unexpected examples inventory: {found} != {expected}")
+PY
 
 # Run every CLI and MCP check with no developer env vars from outside the checkout.
 RUN=(env -i PATH=/usr/bin:/bin HOME="$WORK/home")

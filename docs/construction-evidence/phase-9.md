@@ -6,7 +6,7 @@ This PR opens Phase 9 on the reconciled integration baseline for review. **It is
 ## Exact integration baseline
 
 - **Stack base:** `claude/phase-8-benchmarks` at `5cf7a7e` ([PR #66](https://github.com/nsb1014/globberator/pull/66))
-- **Reconciled roadmap updates:** preserves both [PR #58](https://github.com/nsb1014/globberator/pull/58)'s reduced-scope closeout and disposition (`27501da`, `e6fcc7d`) and PR #66's Phase 8 harness and carried dispositions in `docs/construction-roadmap.md`.
+- **Reconciled roadmap updates:** preserves both [PR #58](https://github.com/nsb1014/globberator/pull/58)'s `#agent-review` procedure, Phase 7 item 7 & follow-up limits, Phase 8 development trials & reduced-scope closeout (`27501da`, `e6fcc7d`), and Phase 9 item 6 (`Verify the agent workflow`) alongside PR #59–#66's implementation dispositions in `docs/construction-roadmap.md`.
 - **Reconciled distribution tooling:** ports offline HTML preview, `--version`, executable-adjacent library discovery, MCP `preview`, and packaging tools from [`release/cli-v0.1.1`](https://github.com/nsb1014/globberator/tree/release/cli-v0.1.1) (`f972bc4`) without enabling any automated release publication workflow.
 
 ## Verified in this PR
@@ -26,7 +26,7 @@ Addresses the workflow obstacle surfaced in the Phase 8 Pass B edit probes (`bon
 - `compatibility_v9.rs` verifies:
   - **v1→v2 migration idempotence** (second migration reports `unchanged: true` and is byte-identical) on six recipes: `blank`, `quadruped`, a spine-only partial draft, `beagle`, `moth`, and `ray`.
   - **v1 vs. migrated v2 GLB parity** on **`quadruped`** (`idle,walk`) and **`moth`** (`wingbeat`): identical clip names, identical joint parent hierarchy and socket set, identical LOD0 dominant-bone skin ownership set, rest and `t = 0.25 s` joint/socket positions within `0.02 m`, clean `motion audit`, and identical `stanceWindows`.
-  - **Exact-target packaging guard:** `package_cli.py x86_64-unknown-linux-musl` exits non-zero when only an untargeted `target/release/globberator` or a GNU binary exists.
+  - **Exact-target packaging, explicit manifest & symlink guards:** `package_cli.py` requires the exact target binary (`x86_64-unknown-linux-musl` fails when only an untargeted or GNU binary exists), packages only the explicit 6-file showcase manifest (`APPROVED_EXAMPLES`) and locked library entries, rejects symlinks, verifies exact archive member inventory against expected files, and excludes nested untracked files (`examples/temporary-run/untracked-test.glb`) in both `.tar.gz` and `.zip` formats.
 
 ### 3. Clean Linux package smoke (`rust/tools/phase9_package_smoke.sh`)
 
@@ -49,7 +49,7 @@ cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools --lib
 cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools \
   --test library_lock --test compatibility_v9 --test benchmark_rules \
   --test benchmark_v8 --test benchmark_preflight_v8 -- --test-threads 2
-# 33 passed, 0 failed (1 + 5 + 3 + 11 + 13)
+# 34 passed, 0 failed (1 + 6 + 3 + 11 + 13)
 
 cargo test --manifest-path rust/Cargo.toml --locked --release -p gb-tools --test gates showcases_pass_hard_gates
 # 1 passed, 0 failed (beagle maxErrorM 3.4e-8, moth 7.1e-9, ray 1.3e-7; tol 1e-4)
@@ -62,6 +62,7 @@ rust/tools/phase9_package_smoke.sh rust/target/dist/globberator-v0.1.0-linux-gnu
 
 ## Remaining Phase 9 items (not yet complete)
 
+- **Packaged agent workflow verification (Phase 9 item 6):** the current smoke exercises blank construction, literal-dot `apply`, local preset, animated export, offline preview, and MCP `new`/`preview`; before Phase 9 exit, replay the full [agent review](../construction-roadmap.md#agent-review) cases (diagnosis, single-control edit, static before/after comparison, and undo recovery) through **both** packaged CLI and MCP on Linux and Windows targets, retaining fault locations, image paths, timings, call counts, and remaining workarounds.
 - **Expanded compatibility parity:** add v1 vs. migrated v2 GLB playback/weight/socket/contact parity checks for `beagle` and `ray`, plus local presets, native cores, and custom skeletons.
 - **Linux musl & Windows package smoke:** build and smoke-test `x86_64-unknown-linux-musl` and `x86_64-pc-windows-gnu` archives outside the checkout with spaces in paths and no developer env vars.
 - **Standalone viewer browser check:** verify empty start, missing WebGL 2 fallback message, and single/multi-LOD switching in a browser runtime.

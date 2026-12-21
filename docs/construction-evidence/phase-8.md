@@ -1,12 +1,11 @@
 # Phase 8 acceptance: independent construction benchmarks (harness and pilots)
 
 Evidence for [phase 8 of the construction roadmap](../construction-roadmap.md#phase-8).
-This page covers what could be built and checked without the benchmark's
-agent. **No unattended run has happened and no baseline exists.** The series
-is pinned to `gpt-6.3-astra` at `medium`; the team that built the harness does
-not have that model, so the runs are handed to the reviewer (see
-[the handoff](#handoff-for-the-unattended-runs)). Nothing here substitutes
-another model or estimates how that agent would score.
+This page records harness and pilot evidence, plus a separate shared-author
+roster review. **There is no valid frozen independent baseline.** The series is
+pinned to `gpt-6.3-astra` at `medium`; see [the handoff](#handoff-for-the-unattended-runs)
+for the launch and scoring protocol. The shared-author roster is not a
+substitute for that protocol.
 
 ```sh
 cargo test --manifest-path rust/Cargo.toml --locked --release --workspace
@@ -339,7 +338,10 @@ Points of uncertainty:
 
 ## Handoff for the unattended runs
 
-Nothing was run with the benchmark's agent. For the reviewer to coordinate:
+The independent launch was interrupted by a cloud executor reset. Three
+starts were observed, but the original ledger and deliveries did not survive;
+this is an infrastructure interruption, not scored model failures. Nick
+chose not to restart. This handoff remains the procedure for a future run:
 
 1. Check out the revision this PR names and build the engine:
    `cargo build --release --locked -p gb-cli`. `benchmark validate` must pass.
@@ -359,12 +361,62 @@ Nothing was run with the benchmark's agent. For the reviewer to coordinate:
 6. `globberator benchmark ledger RUNNER`. Holdout briefs are not in this
    repository and stay with the reviewer until tuning is closed.
 
+## Shared-author roster: visual findings and next tests
+
+[Separate roster trial](https://github.com/nsb1014/globberator/pull/66#issuecomment-7914039230)
+at `1dd7abd`: one author built 12 assets in sequence and exported 39 requested
+clips. This is useful for reviewing a game roster's cohesion and spotting
+repeated modeling or motion problems. It does not isolate the effect of reuse
+on quality or cost. Playback parity is not a motion-quality verdict. The notes
+below came from inspecting the shipped GLBs and real-time previews; the
+specialist review is separate and these findings do not change any score.
+
+- **Spider walk: bend direction first.** In the rest pose the legs arch outward.
+  In side-view walk playback, the middle legs can appear nearly upright and the
+  front legs sweep together, making the stride look like paddling. Compare
+  matched side and three-quarter poses with the joint chains overlaid to see
+  whether the gait is rotating the bend plane or the skin is distorting around
+  it. On a copy, improve outward leg arches and the foot reach/tuck while
+  preserving eight distinct foot plants. The [previous clearance finding](https://github.com/nsb1014/globberator/pull/66#issuecomment-7918420173)
+  is separate: the underside reached about 2.4 mm below the floor and counted
+  as an extra region. Fixing belly clearance alone would not fix the stride.
+- **Frog hop and landing: separate pose from skinning.** Around 0.38 s into the
+  hop, the hind-leg silhouette stretches into a broad shape that appears
+  fused to the body instead of unfolding clearly at the knee and ankle. The
+  landing view does not clearly show the forefeet reaching to catch the body
+  before the crouch. Check joints and skin weights at extension and first
+  contact; do not infer the root cause from a side view alone. Preserve a
+  readable folded pose, a clear hind-leg push and an observable catch and
+  compression on landing.
+- **Repeated rear bulge: address the engine default, not twelve recipes.**
+  The protrusion is visible at rest on several assets, notably the frog and
+  spider, with a related lump near some tail roots. These recipes use
+  `spine_body`. The default [end cap](https://github.com/nsb1014/globberator/blob/1dd7abd/rust/crates/gb-parts/src/body.rs)
+  extends a rounded section beyond the terminal ring using that ring's radii,
+  without matching the taper into the ring. This is a source-backed candidate
+  for the repeated bump, not yet a confirmed cause on every asset. Test an
+  engine-level cap that continues the local taper, using the **unchanged**
+  frog, spider and horse recipes and matched rest views. Include an uncovered
+  end and a tail join; check for a continuous silhouette, no flat cut or open
+  seam, and unchanged tail attachment and clip playback. Use a baseline
+  control before considering a default change. Do not disable caps globally
+  or patch the roster recipes individually to mask the default.
+
+Keep the original roster exports untouched. In specialist review, record
+natural motion and shared style separately; after the first impressions,
+try one grounded and one non-grounded motion-only adjustment on copies.
+Record the control used, time to a usable result and one preserved constraint.
+An adjustment is evidence about editability, not a replacement for a first
+export or approval to begin Phase 9.
+
 ## What this does not claim
 
-- No baseline, success rate or support matrix exists; every brief is `not_run`.
-- The scorer has not seen an agent-built GLB. Its readings are checked on the
-  stock quadruped, a six-leg fixture and synthetic scenes.
-- The support protocol and the action gates are checked on controls built from one six-leg fixture, not on agent-built creatures. The gates leave out the geometry gate and joint limits, which need the agent's recipe.
+- No valid frozen baseline, success rate or support matrix exists. Neither the
+  interrupted launch nor the shared-author trial fills that gap.
+- The frozen support protocol and action gates were checked on controlled
+  fixtures. Separate shared-roster diagnostics exposed additional failure modes
+  without changing the lock. The GLB gates leave out geometry and joint limits
+  that need the agent's recipe.
 - The pilots use one host, one library part, one local part and one reference
   built from the engine itself.
 - The deferrals recorded in the roadmap carry over: the 1 cm clearance

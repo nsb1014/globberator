@@ -23,7 +23,7 @@ echo "node $(node --version), three $(python3 -I -c "import json; print(json.loa
 echo "== Motion tests =="
 log=tests.log
 TMPDIR="$W/t" GB_THREE_DIR="$TOOLS" cargo test --manifest-path "$ROOT/rust/Cargo.toml" --locked --release -p gb-tools \
-  --test motion_v7 --test legacy_controls -- --test-threads 2 > "$log" 2>&1 \
+  --test motion_v7 --test legacy_controls -- --test-threads 2 --show-output > "$log" 2>&1 \
   || { grep -E "^test |panicked" "$log"; echo "tests failed; see $W/$log"; exit 1; }
 grep -oE "^test [a-z0-9_]+ \.\.\. ok$" "$log" | sort
 echo "tests: $(grep -cE '^test [a-z0-9_]+ \.\.\. ok$' "$log") passed"
@@ -126,14 +126,15 @@ F=$(one "gb-v7-faults-*")
 "$G" motion audit "$(ls "$F"/ip/*.glb)" --recipe "$F/faults.json" --out faults_ip.json > /dev/null
 "$G" motion audit "$(ls "$F"/h/*.glb)" --recipe "$F/clash.json" --out faults_clash.json > /dev/null
 "$G" motion audit "$(ls "$F"/x/*.glb)" --recipe "$F/cross.json" --out faults_cross.json > /dev/null
+"$G" motion audit "$(ls "$F"/x30/*.glb)" --recipe "$F/cross.json" --out faults_cross30.json > /dev/null
 ( "$G" build "$F/clash.json" --out clash_build 2>&1 || true ) | grep -oE "motion.conflict[^\"]*" | head -1 | sed 's/^/build refuses: /'
 py "
 import json
-for f, label in (('faults_rm.json', 'root motion'), ('faults_ip.json', 'in place'), ('faults_clash.json', 'clash recipe'), ('faults_cross.json', 'kick, 4 keys/s')):
+for f, label in (('faults_rm.json', 'root motion'), ('faults_ip.json', 'in place'), ('faults_clash.json', 'clash recipe'), ('faults_cross.json', 'kick, 4 keys/s'), ('faults_cross30.json', 'kick, 30 keys/s (control)')):
     a = json.load(open(f))
     print('%s: %d findings' % (label, len(a['findings'])))
     for x in a['findings']:
-        extra = {k: x[k] for k in ('drift', 'ratioToRootTravel', 'peakBendDeg', 'depth', 'clearAtKeys', 'joint', 'ops', 'supports') if k in x}
+        extra = {k: x[k] for k in ('drift', 'ratioToRootTravel', 'directionCos', 'pelvis', 'againstRoot', 'hypothesis', 'peakBendDeg', 'depth', 'clearAtKeys', 'keys', 'worstKey', 'joint', 'ops', 'supports') if k in x}
         print('  %-12s %-18s chain %-8s interval %s %s' % (x['clip'], x['kind'], x.get('chain'), x.get('interval'), json.dumps(extra)))
     clean = [c['clip'] for c in a['clips'] if not any(x['clip'] == c['clip'] for x in a['findings'])]
     print('  clean clips:', clean)
@@ -208,9 +209,75 @@ for m, label in (('ip', 'in place'), ('rm', 'root motion')):
     for c in r['clips']:
         kinds = ' '.join('%s %d/%.1e' % (k, v['samples'], v['maxError']) for k, v in sorted(c['byKind'].items()))
         seam = ' '.join('%.1e' % x for x in c.get('loopSeam') or [])
-        travel = ' root travel %.4f m' % c['rootTravel'][0] if c.get('rootTravel') else ''
-        print('  %-12s max %.2e m  %s  loop seam per LOD %s%s' % (c['name'], c['maxError'], kinds, seam, travel))
+        rep = ' '.join('%s@%.3fs %.1e' % (x['side'].split()[0], x['playedTime'], x['maxError']) for x in c['repeat']['samples'])
+        print('  %-12s max %.2e m  %s' % (c['name'], c['maxError'], kinds))
+        print('  %-12s cycle delta %.4f m (%s); seam per LOD %s; seam travel %.4f m; repeat %s' % ('', c['cycleDelta']['length'], c['cycleDelta']['source'], seam, c['seamTravel'][0], rep))
+for m, label in (('ip', 'broken in place (one bone key turned 30 deg)'), ('rm', 'broken root motion (pelvis carries the travel too)')):
+    r = json.load(open('$TH/%s-broken.three.json' % m))
+    print('%s: pass %s' % (label, r['pass']))
+    for c in r['clips']:
+        print('  %-12s pass %s %s seam travel %.4f m, cycle delta %.4f m' % (c['name'], c['pass'], c.get('error') or '', c['seamTravel'][0], c['cycleDelta']['length']))
 "
+
+echo
+echo "== Gait schedule: exact support gaps and the solver's duty range =="
+for d in 0.4999 0.5 0.97; do
+  py "
+import json
+v = json.load(open('$ROOT/rust/crates/gb-tools/tests/fixtures/phase7/hexapod.recipe.json'))
+v['motion']['clips']['g'] = {'gait': {'groups': 'alternating', 'duty': $d, 'frequencyHz': 1.2}}
+v['motion']['include'] = ['idle', 'g']
+json.dump(v, open('duty.json', 'w'))
+"
+  out=$("$G" motion plan duty.json 2>&1 || true)
+  echo "duty $d: $(echo "$out" | python3 -I -c "
+import json, sys
+t = sys.stdin.read()
+try:
+    c = [c for c in json.loads(t)['clips'] if c['name'] == 'g'][0]
+    print(c.get('error') or 'accepted, aerial intervals %s' % c['gait']['aerialIntervals'])
+except ValueError:
+    print(t.strip().splitlines()[-1])
+")"
+done
+
+echo
+echo "== Legacy gallop on the six-leg recipe, pinned against the bf874d9 engine =="
+grep -E "six_leg_gallop_keeps_the_legacy_fallback" "$log"
+
+echo
+echo "== Typed contacts checked against the baked pose =="
+TC=$(one "gb-v7-contacts-*")
+py "
+import json
+import glob
+rep = json.load(open(glob.glob('$TC/keep/*.report.json')[0]))
+c = [c for c in rep['clips'] if c['name'] == 'g'][0]
+print('keep (plant fore_L 0.1-0.5 + tail sway): stance %s' % c['stance'])
+for t in c['typedContacts']:
+    print('  ', json.dumps(t))
+"
+for case in swing lift; do
+  ( "$G" build "$TC/$case.json" --out "contacts_$case" 2>&1 || true ) | grep -oE "motion.typedContact[^\"]*" | head -1 | sed "s/^/$case refused: /"
+done
+
+echo
+echo "== Carryovers: clearance outward on the mount frame, authored contacts =="
+TU=$(one "gb-v7-turned-*")
+"$G" motion plan "$TU/turned.json" > turned_plan.json
+"$G" motion plan "$(one "gb-v7-patch-*")/patch.json" > patch_plan.json
+py "
+import json
+p = json.load(open('turned_plan.json'))
+for ch in p['capability']['chains']:
+    if ch['key'] in ('fore_L', 'fore_R'):
+        print('turned 45 deg: %s mountLateral %s' % (ch['key'], [round(x, 4) for x in ch['mountLateral']]))
+c = [c for c in p['clips'] if c['name'] == 'walk_fwd_left'][0]
+print('walk_fwd_left diagnostics:', [ (d['code'], d.get('yawDeg')) for d in c.get('diagnostics', []) ])
+a = json.load(open('patch_plan.json'))['capability']['authoredContacts']
+print('authored contacts:', json.dumps(a))
+"
+grep -E "turned trunk, not supported" "$log" || true
 
 echo
 echo "== Baseline (not a gate): one motion edit to a baked preview =="

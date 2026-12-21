@@ -623,8 +623,10 @@ impl Animator {
                 // gait still owns touchdown, foot roll and every planted foot.
                 let base = targets[si].unwrap();
                 let goal = corrected[si].unwrap();
+                // Outward in the limb's own mount frame, carried by the posed
+                // spine bone: on a turned or bent trunk, not world X.
                 let side = self.st[si].side;
-                let outward = scale(RIGHTV, if side == 0.0 { 1.0 } else { side.signum() });
+                let outward = scale(self.local_lateral(si), if side == 0.0 { 1.0 } else { side.signum() });
                 let mut away = clearance.normal;
                 away[1] = away[1].max(0.0);
                 let directions = [

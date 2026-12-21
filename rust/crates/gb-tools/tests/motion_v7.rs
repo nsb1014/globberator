@@ -781,3 +781,179 @@ fn typed_contacts_are_checked_against_the_baked_pose() {
     let e = format!("{:#}", build("lift", json!(ops)).unwrap_err());
     assert!(e.contains("plant \"hold\" holds fore_L") && e.contains("rear lifts it"), "{e}");
 }
+
+/// The hexapod as a version 2 recipe whose mounts follow the trunk frame,
+/// with the whole trunk turned `yaw` degrees to the left.
+fn turned_hexapod(tmp: &Path, yaw: f64) -> Value {
+    let v1 = tmp.join(format!("h1-{yaw}.json"));
+    write_json(&v1, &hexapod());
+    let v2 = tmp.join(format!("h2-{yaw}.json"));
+    cli(&["migrate", v1.to_str().unwrap(), "--to", "2", "--out", v2.to_str().unwrap()]).unwrap();
+    let mut v = read_json(&v2);
+    let (s, c) = yaw.to_radians().sin_cos();
+    for st in v["spine"].as_array_mut().unwrap() {
+        let (x, z) = (st["x"].as_f64().unwrap_or(0.), st["z"].as_f64().unwrap_or(0.));
+        st["x"] = json!(x * c + z * s);
+        st["z"] = json!(-x * s + z * c);
+    }
+    for list in ["limbs", "parts"] {
+        for item in v[list].as_array_mut().unwrap() {
+            if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) {
+                m.remove("frame");
+            }
+        }
+    }
+    v
+}
+
+/// Footprint symmetry about the transported midplane: each pair's sockets in
+/// the frame its mount bone carries, the right side half a cycle later.
+fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
+    let times = glb_clip_times(glb, clip);
+    let d = *times.last().unwrap();
+    let rest = glb_world_at(glb, None, 0.);
+    let (s, c) = yaw.to_radians().sin_cos();
+    let n_rest = [c, 0., -s];
+    let parents = glb_parents(glb);
+    let n = 32;
+    let mut out = vec![];
+    for pair in ["fore", "middle", "hind"] {
+        let host = parents[&format!("{pair}_upper_L")].clone().unwrap();
+        let local = |t: f64, side: &str| -> [f64; 3] {
+            let w = glb_world_at(glb, Some(clip), t);
+            let (o, axes) = w[&host];
+            let r = rest[&host].0;
+            // Carry the rest midplane point and normal with the host bone.
+            let apply = |v: [f64; 3]| [0, 1, 2].map(|i| axes[0][i] * v[0] + axes[1][i] * v[1] + axes[2][i] * v[2]);
+            let normal = apply(n_rest);
+            let tangent = apply([s, 0., c]);
+            let p = w[&format!("socket_{pair}_{side}")].0;
+            let q = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+            let _ = r;
+            let sign = if side == "L" { 1. } else { -1. };
+            [sign * (q[0] * normal[0] + q[1] * normal[1] + q[2] * normal[2]), q[1], q[0] * tangent[0] + q[1] * tangent[1] + q[2] * tangent[2]]
+        };
+        let mut worst = 0f64;
+        for k in 0..n {
+            let t = d * k as f64 / n as f64;
+            let a = local(t, "L");
+            let b = local((t + 0.5 * d) % d, "R");
+            worst = worst.max(((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt());
+        }
+        out.push((pair.to_owned(), worst));
+    }
+    out
+}
+
+/// Phase 2 carryover, in part: the swing clearance pushes a support outward
+/// along its own mount frame's lateral axis (carried by the posed spine
+/// bone), not world X. A straight version 2 trunk walks symmetrically about
+/// its midplane. A turned trunk is reported, not supported: the walk solver
+/// still travels and places footprints along +Z.
+#[test]
+fn clearance_outward_follows_the_mount_frame() {
+    let tmp = scratch("v7-turned");
+    let mut sym = vec![];
+    for (name, yaw, clip) in [("straight", 0., "walk"), ("turned", 45., "walk_fwd_left")] {
+        let mut v = turned_hexapod(&tmp, yaw);
+        v["motion"]["include"] = json!(["idle", clip]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        let p = plan(&r);
+        let (s, c) = yaw.to_radians().sin_cos();
+        for ch in p["capability"]["chains"].as_array().unwrap().iter().filter(|c| c["support"] == true) {
+            let l: Vec<f64> = serde_json::from_value(ch["mountLateral"].clone()).unwrap();
+            assert!((l[0] - c).abs() < 1e-6 && l[1].abs() < 1e-6 && (l[2] + s).abs() < 1e-6, "{}: {l:?}", ch["key"]);
+        }
+        let heading = clip_diags(&p, clip).into_iter().find(|d| d["code"] == "motion.trunkHeading");
+        assert_eq!(heading.is_some(), yaw != 0., "{name}");
+        if let Some(h) = heading {
+            assert!((h["yawDeg"].as_f64().unwrap() - yaw).abs() < 0.5, "{h}");
+        }
+        let glb = game(&r, &tmp.join(name), false);
+        sym.push(pair_asymmetry(&glb, clip, yaw));
+    }
+    // Straight: each pair's footprint mirrors the other side half a cycle later.
+    for (pair, a) in &sym[0] {
+        assert!(*a < 0.01, "straight {pair}: {a}");
+    }
+    eprintln!("turned trunk, not supported: pair asymmetry {:?}", sym[1]);
+}
+
+/// The deferred acceptance test (Phase 2 carryover): on a turned trunk, a
+/// gait whose swing clearance engages strokes and clears symmetrically about
+/// the transported midplane after reimport. Needs locomotion planned in the
+/// trunk's heading.
+#[test]
+#[ignore = "deferred: the walk solver plans along +Z; see docs/construction-evidence/phase-7.md"]
+fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
+    let tmp = scratch("v7-turned-deferred");
+    let mut v = turned_hexapod(&tmp, 45.);
+    v["motion"]["include"] = json!(["idle", "trot"]);
+    let r = tmp.join("turned.json");
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("t"), false);
+    let report = read_json(&glb.with_extension("report.json"));
+    let c = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "trot").unwrap();
+    assert!(c["wholeBodyCorrection"]["maxSwingShift"].as_f64().unwrap() > 0., "clearance must engage");
+    for (pair, a) in pair_asymmetry(&glb, "trot", 45.) {
+        assert!(a < 0.01, "{pair}: {a}");
+    }
+}
+
+fn clip_diags<'a>(plan: &'a Value, name: &str) -> Vec<&'a Value> {
+    clip(plan, name)["diagnostics"].as_array().map(|d| d.iter().collect()).unwrap_or_default()
+}
+
+/// Phase 3 carryover, reported: contacts on an authored joint are listed by
+/// the plan as points that are not supports, with the reason.
+#[test]
+fn authored_contact_patches_are_reported_not_supported() {
+    let tmp = scratch("v7-patch");
+    let r = tmp.join("patch.json");
+    write_json(&r, &patch_hexapod(&tmp));
+    let p = plan(&r);
+    let a = &p["capability"]["authoredContacts"];
+    assert_eq!(a.as_array().unwrap().len(), 1, "{a}");
+    assert_eq!(a[0]["joint"], "prop_foot");
+    assert_eq!(a[0]["contacts"], json!(["heel", "toe"]));
+    assert_eq!(a[0]["support"], false);
+    assert!(!p["capability"]["supports"].as_array().unwrap().iter().any(|s| s.as_str().unwrap().starts_with("prop")));
+}
+
+/// The straight version 2 hexapod with a mirrored authored prop under the
+/// pelvis, ending in a heel-to-toe contact patch 4 cm long on the ground.
+fn patch_hexapod(tmp: &Path) -> Value {
+    let mut v = turned_hexapod(tmp, 0.);
+    v["skeleton"] = json!({"joints": [
+        {"id": "prop", "parent": "pelvis", "station": "r1", "at": [0.08, -0.1, -0.05], "mirror": true, "radius": 0.03,
+         "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -40, "max": 40}},
+        {"id": "prop_foot", "parent": "prop", "at": [0, -0.6, 0], "radius": 0.025,
+         "contacts": {"heel": [0, -0.02, -0.02], "toe": [0, -0.02, 0.02]}}
+    ]});
+    v
+}
+
+/// The deferred acceptance test (Phase 3 carryover): the authored prop's
+/// patch joins a support group and plants in a reimported gait clip with
+/// bounded drift across the patch.
+#[test]
+#[ignore = "deferred: authored joints are not supports yet; see docs/construction-evidence/phase-7.md"]
+fn authored_contact_patch_plants_in_a_support_group() {
+    let tmp = scratch("v7-patch-deferred");
+    let mut v = patch_hexapod(&tmp);
+    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+        "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
+    v["motion"]["include"] = json!(["idle", "g"]);
+    let r = tmp.join("patch.json");
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("b"), false);
+    let report = audit(&glb, &r);
+    assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
+    let c = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap();
+    for side in ["L", "R"] {
+        let s = &c["supports"][format!("prop_foot_{side}")];
+        assert_eq!(s["markers"].as_array().unwrap().len(), 2, "both ends of the patch: {s}");
+        assert!(s["maxDrift"].as_f64().unwrap() < report["tolerance"]["slip"].as_f64().unwrap(), "{s}");
+    }
+}

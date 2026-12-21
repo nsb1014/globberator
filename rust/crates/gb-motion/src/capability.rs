@@ -112,7 +112,7 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
             json!({"key":l.key,"uid":l.uid,"role":l.role,"side":side_name(l.side),"bones":bones,
                 "effector":bones.last(),"support":support.contains(&l.key.as_str()),
                 "contacts":l.contacts.as_ref().map(|_|json!(["heel","sole","toe"])).unwrap_or(json!([])),
-                "supportRadius":l.support_radius,"mirror":mirror,
+                "supportRadius":l.support_radius,"mirror":mirror,"mountLateral":l.lateral,
                 "limits":l.joint_limits.iter().map(|x|x.map(|(a,b)|json!([a,b])).unwrap_or(Value::Null)).collect::<Vec<_>>(),
                 "axes":l.joint_axes.iter().map(|x|x.map(|v|json!(v)).unwrap_or(Value::Null)).collect::<Vec<_>>(),
                 "bends":crate::anim::ops::bends(rig, rig.limbs.iter().position(|o| o.key == l.key).unwrap()).into_iter()
@@ -145,7 +145,18 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
         .collect();
     let quadruped = legacy_quadruped(an, recipe);
     let roles = legacy_roles(recipe);
+    // Contacts on authored joints are reported points, not supports: the
+    // walk solver plans footprints only for generated leg chains.
+    let authored_contacts: Vec<Value> = j::arr(recipe.get("skeleton"), "joints")
+        .iter()
+        .filter_map(|jt| {
+            let names: Vec<&String> = jt.get("contacts")?.as_object()?.keys().collect();
+            Some(json!({"joint": j::s(jt, "id"), "contacts": names, "support": false,
+                "reason": "Authored joints are not supports: support groups, gaits and the walk solver use generated leg chains only."}))
+        })
+        .collect();
     json!({
+        "authoredContacts": authored_contacts,
         "chains": chains,
         "axial": {"spine": rig.spine.iter().map(|&b| &rig.names[b]).collect::<Vec<_>>(), "tails": tails, "fins": fins,
             "locomotion": rig.locomotion},
@@ -337,8 +348,30 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     Ok((out, report, diagnostics))
 }
 
-/// Route one clip. Errors name the missing prerequisite.
+/// Yaw of the trunk at rest, tail to head, in degrees from +Z (positive
+/// toward +X, the left).
+pub fn trunk_yaw(an: &Animator) -> Option<f64> {
+    let (a, b) = (*an.rig.spine.first()?, *an.rig.spine.last()?);
+    let d = gb_core::math::sub(an.rest[b], an.rest[a]);
+    (d[0].hypot(d[2]) > 1e-9).then(|| d[0].atan2(d[2]).to_degrees())
+}
+
+/// Route one clip. Errors name the missing prerequisite. Ground locomotion
+/// on a trunk that does not face +Z carries a `motion.trunkHeading` warning:
+/// the walk solver travels and plans footprints along +Z.
 pub fn route(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<Route> {
+    let mut r = route_clip(an, recipe, name, raw)?;
+    let ground = r.gait.is_some() || matches!(name.split('_').next(), Some("walk" | "run" | "trot" | "gallop" | "hop"));
+    if let (true, Some(yaw)) = (ground && !an.legs.is_empty(), trunk_yaw(an)) {
+        if yaw.abs() > 10. {
+            r.diagnostics.push(json!({"code":"motion.trunkHeading","severity":"warning","id":name,"yawDeg":(yaw * 10.).round() / 10.,
+                "next":"The walk solver plans footprints and travel along +Z. This trunk faces another way, so the gait crabs and paired legs are not symmetric about the trunk's midplane. Turn the trunk to face +Z."}));
+        }
+    }
+    Ok(r)
+}
+
+fn route_clip(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<Route> {
     let generated_curl = name == "curl" && !authored(raw) && crate::native::actions(recipe).iter().any(|a| a == name);
     if raw.get("gait").is_some() {
         let (spec, gait, diagnostics) = compile_gait(an, name, raw)?;

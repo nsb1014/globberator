@@ -55,6 +55,10 @@ pub struct LimbInfo {
     pub length: f64,
     /// The spine bone the limb hangs from (through its girdle, if any).
     pub spine_bone: usize,
+    /// The mount frame's lateral axis at rest (toward the left), in rest
+    /// space: the transported lateral on a version 2 trunk whose mount
+    /// follows the frame, else world X. Posed with `spine_bone`.
+    pub lateral: V3,
     /// The limb's girdle bone and the share of the limb's swing it follows.
     pub girdle: Option<(usize, f64)>,
 }
@@ -370,9 +374,11 @@ impl AnimRig {
             let girdle = gb_parts::limb::is_girdle(&e.parent_bone).then(|| (parent_bone, j::f(&limb, "girdleFollow", 0.3)));
             let mut spine_bone = parent_bone;
             while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
+            let lateral = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null))
+                .ok().flatten().map_or(RIGHTV, |a| a[0]);
             limbs.push(LimbInfo {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
-                parent_bone, spine_bone, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
+                parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
                 tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, family: fam, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
                 membrane_guides: false, finger_guides: false, joint_support: vec![], length,

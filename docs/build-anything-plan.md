@@ -23,7 +23,10 @@ Finished shapes got in the way. Shared behavior helped. So:
 
 - **Put engine work into general tools and shared motion.** A feature request
   should first ask which general ability is missing.
-- **Add no new library parts.** Share worked examples as ordinary recipes.
+- **Add no new parts to the engine library.** Share worked examples as ordinary
+  recipes.
+- **Keep reusable parts in the project that needs them.** A game's shared horn,
+  hoof or wing belongs with that game. See [local parts](#local-parts).
 - **Treat existing parts as first-draft material.** See the next section.
 
 ## What happens to the part library
@@ -53,6 +56,28 @@ before deleting its part.
 
 Removal makes the project smaller and simpler. Whether it makes previews faster is
 unmeasured. The [fast edit loop](fast-edit-loop.md) targets speed directly.
+
+## Local parts
+
+Local parts suit a set of similar models, or one game whose creatures share a
+trait. They stay in the project's `.globberator/` folder and never enter the engine
+library.
+
+[Project presets](../rust/docs/presets.md) already cover most of this at `cabed18`.
+They can save a limb, part, clip or joint assembly from a finished recipe. An
+assembly can also have named settings with tested ranges.
+
+- **Make one from a finished model**, when a second model needs the same thing.
+  Do not design it in advance.
+- **Expose what varies.** Name the few settings that change between models, such as
+  horn length, and test their ranges.
+- **Record the shared trait.** Note what must stay the same and which game it is for.
+- **Keep it editable.** A model may reshape its copy freely.
+
+Missing today: applying a preset makes a plain copy, so improving a shared horn does
+not reach the creatures already using it. Record the preset and version in each
+recipe, list the models that are behind, and offer the update as a previewed edit.
+Never overwrite a model's own changes silently.
 
 ## Research comes first
 
@@ -133,9 +158,10 @@ Start after the construction stack merges. The first-draft rule can go into
 | 3. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. |
 | 4. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
 | 5. Retire the library | The showcases build without library parts, and no engine behavior depends on a part ID. |
-| 6. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
+| 6. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
+| 7. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
 
-Step 6 is the main test. If any of them needs engine code named after an animal,
+Step 7 is the main test. If any of them needs engine code named after an animal,
 the tools are not general enough.
 
 ## Limits

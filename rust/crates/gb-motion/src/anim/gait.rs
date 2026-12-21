@@ -5,6 +5,10 @@ use gb_rig::Asset;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
+/// The stance fractions the walk solver bakes. `motion.clips.*.gait.duty`
+/// outside this range is rejected rather than silently clamped.
+pub const AUTHORED_DUTY: (f64, f64) = (0.05, 0.95);
+
 const GRAVITY_METERS: f64 = 9.81;
 const DYNAMIC_FROUDE: f64 = 0.12;
 const SAMPLES: usize = 48;
@@ -135,7 +139,7 @@ impl WalkPlan {
             0.89,
         );
         let duties = if let Some(duty) = authored_duty {
-            vec![clamp(duty, 0.05, 0.95)]
+            vec![clamp(duty, AUTHORED_DUTY.0, AUTHORED_DUTY.1)]
         } else {
             vec![
                 default_duty,

@@ -149,3 +149,51 @@ fn legacy_controls_resolve_plan_and_export_as_pinned() {
     assert_eq!(e["zero_radius"]["bones"], json!([["root", null], ["tail_tip", "root"], ["pelvis", "tail_tip"], ["chest", "pelvis"]]));
     assert_eq!(e["zero_radius"]["exportedClips"], json!(["idle", "walk", "run", "roar"]));
 }
+
+/// World positions of every node at every key of `gallop`.
+fn gallop_positions(glb: &Path) -> Value {
+    let times = glb_clip_times(glb, "gallop");
+    let mut bones = serde_json::Map::new();
+    for &t in &times {
+        // Rig nodes only: the mesh nodes depend on the LOD settings.
+        for (name, (p, _)) in glb_world_at(glb, Some("gallop"), t).into_iter().filter(|(n, _)| !n.starts_with("Creature_")) {
+            let row = bones.entry(name).or_insert_with(|| json!([]));
+            row.as_array_mut().unwrap().push(json!(p.map(|x| (x * 1e7).round() / 1e7)));
+        }
+    }
+    json!({"times": times, "positions": bones})
+}
+
+/// Compatibility control: before support groups (bf874d9), an unversioned
+/// recipe with foreleg and hindleg roles could bake the stock gallop on the
+/// quadruped engine even with extra supports. The phase 1 six-leg recipe,
+/// with gallop requested, still does, with the same warnings, and its gallop
+/// matches the capture made with the bf874d9 engine.
+#[test]
+fn six_leg_gallop_keeps_the_legacy_fallback() {
+    let tmp = scratch("legacy-gallop");
+    ensure_recipes(&tmp);
+    let mut v = read_json(&legacy("six_leg.recipe.json"));
+    v["motion"]["include"].as_array_mut().unwrap().push(json!("gallop"));
+    let r = tmp.join("six_gallop.json");
+    write_json(&r, &v);
+    let plan = cli(&["motion", "plan", r.to_str().unwrap()]).unwrap();
+    let g = plan["clips"].as_array().unwrap().iter().find(|c| c["name"] == "gallop").unwrap();
+    assert_eq!((g["engine"].as_str(), g["reason"].as_str()), (Some("quadruped"), Some("quadruped fallback")), "{g}");
+    let codes: Vec<&str> = g["diagnostics"].as_array().unwrap().iter().filter_map(|d| d["code"].as_str()).collect();
+    assert!(codes.contains(&"motion.legacyFallback") && codes.contains(&"motion.legacyFallbackSharedRole"), "{codes:?}");
+    assert_eq!(plan["capability"]["legacy"]["fallbackClips"], json!(["gallop", "sniff"]));
+    let pinned = legacy("six_leg_gallop.expect.json");
+    if let (true, Ok(old)) = (blessing(), std::env::var("GB_GALLOP_CAPTURE")) {
+        // Written only from a GLB built by the bf874d9 engine.
+        let mut e = gallop_positions(Path::new(&old));
+        e["capturedWith"] = json!("bf874d9");
+        write_json(&pinned, &e);
+    }
+    let glb = build(&r, &tmp.join("b"));
+    assert!(glb_animations(&glb).contains(&"gallop".to_owned()));
+    let mut want = read_json(&pinned);
+    assert_eq!(want["capturedWith"], "bf874d9");
+    want.as_object_mut().unwrap().remove("capturedWith");
+    assert_close("gallop", &gallop_positions(&glb), &want);
+}

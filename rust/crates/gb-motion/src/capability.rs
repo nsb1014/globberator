@@ -156,8 +156,8 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
             .find(|o| o.uid == l.uid && o.side == -l.side).map(|o| json!([l.key, o.key]))).collect::<Vec<_>>(),
         "clips": an.clips,
         "legacy": {"quadruped": quadruped, "roles": roles,
-            "fallbackClips": if quadruped { json!(["trot","gallop","sniff"]) } else if roles { json!(["sniff"]) } else { json!([]) },
-            "note": "Recipes with foreleg and hindleg roles keep the quadruped engine for clips the animator cannot play. Rigs with three or more support pairs use support groups for trot."},
+            "fallbackClips": if quadruped { json!(["trot","gallop","sniff"]) } else if roles { json!(["gallop","sniff"]) } else { json!([]) },
+            "note": "Recipes with foreleg and hindleg roles keep the quadruped engine for clips the animator cannot play. Rigs with three or more support pairs use support groups for trot; their gallop and sniff keep the quadruped engine with a partial-fallback warning, as before support groups."},
     })
 }
 
@@ -206,27 +206,27 @@ fn resolve_groups(an: &Animator, value: &Value) -> Result<(String, Vec<Vec<Strin
     Ok(groups)
 }
 
-/// Supported intervals of the cycle: phases where fewer than `min` supports
-/// are planted, as [start, end] fractions of the cycle.
+/// Intervals of the cycle where fewer than `min` supports are planted, as
+/// [start, end] fractions of the cycle. Support `i` is planted while
+/// `(p + offset_i) mod 1 < duty`, so the count changes only at the touchdown
+/// and liftoff phases. Each interval between consecutive boundaries is
+/// checked at its midpoint: exact, with no sampling grid.
 fn gaps(offsets: &[f64], duty: f64, min: usize) -> Vec<[f64; 2]> {
-    let n = 720;
-    let low: Vec<bool> = (0..n)
-        .map(|i| {
-            let p = i as f64 / n as f64;
-            offsets.iter().filter(|&&o| (p + o).rem_euclid(1.) < duty).count() < min
-        })
+    let mut cuts: Vec<f64> = offsets
+        .iter()
+        .flat_map(|&o| [(-o).rem_euclid(1.), (duty - o).rem_euclid(1.)])
+        .chain([0., 1.])
         .collect();
-    let mut out = vec![];
-    let mut i = 0;
-    while i < n {
-        if low[i] {
-            let a = i;
-            while i < n && low[i] {
-                i += 1;
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+    let mut out: Vec<[f64; 2]> = vec![];
+    for w in cuts.windows(2) {
+        let p = 0.5 * (w[0] + w[1]);
+        if offsets.iter().filter(|&&o| (p + o).rem_euclid(1.) < duty).count() < min {
+            match out.last_mut() {
+                Some(last) if (last[1] - w[0]).abs() < 1e-12 => last[1] = w[1],
+                _ => out.push([w[0], w[1]]),
             }
-            out.push([a as f64 / n as f64, i as f64 / n as f64]);
-        } else {
-            i += 1;
         }
     }
     out
@@ -253,7 +253,11 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     let n = groups.len();
     let default_duty = if n == 1 { 0.6 } else { (1. / n as f64 + 0.05).min(0.9) };
     let duty = j::fo(gait, "duty").unwrap_or(default_duty);
-    ensure!(duty > 0. && duty < 1., "motion.clips.{name}.gait.duty: expected 0 < duty < 1");
+    let (lo, hi) = crate::anim::gait::AUTHORED_DUTY;
+    ensure!(
+        (lo..=hi).contains(&duty),
+        "motion.clips.{name}.gait.duty: {duty} is outside the range the walk solver bakes ({lo}–{hi})"
+    );
     let natural = an.natural_freq("walk");
     let hz = match (j::fo(gait, "frequencyHz"), j::fo(gait, "period")) {
         (Some(_), Some(_)) => bail!("motion.clips.{name}.gait: give frequencyHz or period, not both"),
@@ -363,7 +367,7 @@ pub fn route(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<
     }
     let quadruped = legacy_quadruped(an, recipe);
     let legacy = legacy_roles(recipe);
-    if (quadruped && matches!(name, "trot" | "gallop" | "sniff")) || (legacy && name == "sniff") {
+    if (quadruped && name == "trot") || (legacy && matches!(name, "gallop" | "sniff")) {
         let mut diagnostics = vec![json!({"code":"motion.legacyFallback","severity":"info","id":name,
             "next":"The quadruped engine bakes this clip from foreleg and hindleg roles."})];
         if !quadruped {

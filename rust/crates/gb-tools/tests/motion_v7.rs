@@ -586,3 +586,41 @@ fn three_js_playback_matches_the_engine_sampler() {
         }
     }
 }
+
+#[test]
+fn gait_schedule_is_checked_at_contact_boundaries() {
+    let tmp = scratch("v7-schedule");
+    let with = |name: &str, gait: Value| {
+        let mut v = hexapod();
+        v["motion"]["clips"]["g"] = json!({"gait": gait});
+        v["motion"]["include"] = json!(["idle", "g"]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        cli(&["motion", "plan", r.to_str().unwrap()])
+    };
+    let err = |r: anyhow::Result<Value>| match r {
+        Ok(v) => clip(&v, "g")["error"].as_str().map(str::to_owned).unwrap_or_else(|| panic!("accepted: {}", clip(&v, "g"))),
+        Err(e) => format!("{e:#}"),
+    };
+    // Two alternating groups just short of half: two gaps of 0.0001 cycles,
+    // just before 0.5 and 1.0. A sampling grid misses them.
+    let e = err(with("short", json!({"groups": "alternating", "duty": 0.4999, "frequencyHz": 1.2})));
+    assert!(e.contains("leaves 2 interval(s) with no support"), "{e}");
+    let p = with("aerial", json!({"groups": "alternating", "duty": 0.4999, "frequencyHz": 1.2, "aerial": true})).unwrap();
+    let iv: Vec<[f64; 2]> = serde_json::from_value(clip(&p, "g")["gait"]["aerialIntervals"].clone()).unwrap();
+    assert_eq!(iv.len(), 2, "{iv:?}");
+    for (got, want) in iv.iter().zip([[0.4999, 0.5], [0.9999, 1.0]]) {
+        assert!((got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9, "{iv:?}");
+    }
+    // Exactly half: each group lifts as the other lands, no gap.
+    let p = with("half", json!({"groups": "alternating", "duty": 0.5, "frequencyHz": 1.2})).unwrap();
+    assert_eq!(clip(&p, "g")["gait"]["aerialIntervals"], json!([]), "{}", clip(&p, "g"));
+    // Duty outside what the walk solver bakes is refused, not clamped.
+    for d in [0.03, 0.97] {
+        let e = err(with("range", json!({"groups": "alternating", "duty": d, "frequencyHz": 1.2})));
+        assert!(e.contains("outside the range the walk solver bakes (0.05–0.95)"), "{e}");
+    }
+    // In range, the plan's duty is the one the bake uses.
+    let p = with("ok", json!({"groups": "tripod", "duty": 0.9, "frequencyHz": 1.2})).unwrap();
+    assert_eq!(clip(&p, "g")["gait"]["duty"], 0.9);
+}

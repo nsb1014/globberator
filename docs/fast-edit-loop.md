@@ -4,7 +4,8 @@ Status: proposal. Nothing here is implemented yet.
 
 The Rust engine exists to make edit, view, edit as short as possible. This plan
 adds a free edit mode that runs no checks while you work, then checks the edits
-you decide to keep.
+you decide to keep. The [general building tools plan](build-anything-plan.md)
+covers what a recipe should be able to build.
 
 ## Evidence
 

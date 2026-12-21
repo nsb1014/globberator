@@ -4,8 +4,10 @@
 #
 # Extracts the candidate Linux archive into a fresh directory with spaces in its
 # path outside the checkout, strips developer environment variables (`env -i`),
-# and exercises library discovery, CLI/MCP parity, blank construction, literal-dot
-# `apply` editing, project-local parts, animated export, and offline HTML preview.
+# and exercises library discovery, default/explicit blank, rejection of the
+# removed quadruped starter (CLI and MCP), literal-dot `apply` editing,
+# project-local parts, a blank-derived synthetic animated control, legacy
+# four-legged showcase playback, offline HTML preview, and CLI/MCP parity.
 set -euo pipefail
 ARCHIVE=$(realpath "$1")
 WORK=$2
@@ -62,9 +64,18 @@ echo "== 1. Version & library discovery =="
 "${RUN[@]}" "$APP" search hoof > search.json
 grep -q '"foot_hoof"' search.json
 
-echo "== 2. Blank construction & literal-dot apply workflow =="
+echo "== 2. Default & explicit blank, removed quadruped rejection, and literal-dot apply =="
 "${RUN[@]}" "$APP" new --name "Blank Smoke" --out "blank smoke.json" > blank_new.json
+"${RUN[@]}" "$APP" new --name "Blank Smoke" --template blank --out "blank explicit.json" > blank_explicit.json
 grep -q '"template": "blank"' blank_new.json
+cmp "blank smoke.json" "blank explicit.json"
+if "${RUN[@]}" "$APP" new --template quadruped --out "removed quad.json" 2>quad_err.json >/dev/null; then
+  echo "FAIL: removed quadruped starter should have failed" >&2
+  exit 1
+fi
+grep -q 'new --template blank' quad_err.json
+test ! -e "removed quad.json"
+
 python3 - <<'PY'
 import json
 r = json.load(open("blank smoke.json"))
@@ -85,25 +96,50 @@ echo "== 3. Project-local part preset derive & apply =="
 "${RUN[@]}" "$APP" preset derive part unicorn_spiral_horn --project "my proj" --out "local horn.json" > /dev/null
 "${RUN[@]}" "$APP" preset apply blank_edited.json "local horn.json" --uid horn --out blank_with_horn.json > /dev/null
 
-echo "== 4. Animated export, audit & offline preview =="
-"${RUN[@]}" "$APP" new --name Scout --template quadruped --out "scout model.json" > /dev/null
-"${RUN[@]}" "$APP" animations list "scout model.json" > animations.json
-grep -q 'pawed_quadruped' animations.json
-"${RUN[@]}" "$APP" build "scout model.json" --out "game out" --lods 6000,3000 --clips idle,walk > build.json
-test -s "game out/scout.glb"
-"${RUN[@]}" "$APP" motion audit "game out/scout.glb" --clips walk > audit.json
+echo "== 4. Blank-derived synthetic animated export, legacy four-legged showcase check & offline preview =="
+python3 - <<'PY'
+import json
+r = json.load(open("blank smoke.json"))
+r["name"] = "SynthSwimmer"
+r["spine"].insert(1, {"id": "mid", "y": 0.63, "z": 0.0, "w": 0.16, "h": 0.18})
+r["rig"]["spine"].insert(1, {"name": "bend", "station": "mid"})
+r["motion"] = {"locomotion": "axial_lateral", "include": ["swim"]}
+r["expectations"] = {"clips": ["swim"]}
+json.dump(r, open("synth swimmer.json", "w"), indent=2)
+PY
+"${RUN[@]}" "$APP" build "synth swimmer.json" --out "game out" --lods 6000,3000 --clips swim > build.json
+test -s "game out/synthswimmer.glb"
+"${RUN[@]}" "$APP" motion audit "game out/synthswimmer.glb" --clips swim > audit.json
 grep -q '"clean": true' audit.json
-"${RUN[@]}" "$APP" preview "game out/scout.glb" --out "offline preview.html" > preview.json
-python3 "$ROOT/rust/tools/test_preview.py" "$VIEWER" "game out/scout.glb" "offline preview.html"
+"${RUN[@]}" "$APP" preview "game out/synthswimmer.glb" --out "offline preview.html" > preview.json
+python3 "$ROOT/rust/tools/test_preview.py" "$VIEWER" "game out/synthswimmer.glb" "offline preview.html"
 
-echo "== 5. CLI / MCP parity (tools/list + new + preview) =="
+# Retain legacy four-legged coverage via opt-in Beagle showcase bundled in examples/.
+"${RUN[@]}" "$APP" animations list "$PKG_DIR/examples/beagle/recipe.json" > beagle_anims.json
+grep -q 'pawed_quadruped' beagle_anims.json
+"${RUN[@]}" "$APP" build "$PKG_DIR/examples/beagle/recipe.json" --out "beagle out" --lods 6000 --clips walk > /dev/null
+"${RUN[@]}" "$APP" motion audit "beagle out/beagle.glb" --clips walk > beagle_audit.json
+grep -q '"clean": true' beagle_audit.json
+
+echo "== 5. CLI / MCP parity (tools/list + blank new + removed quadruped rejection + preview) =="
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
   "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"new\",\"arguments\":{\"out\":\"$PROJ/mcp blank.json\"}}}" \
-  "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"preview\",\"arguments\":{\"glb\":\"$PROJ/game out/scout.glb\",\"out\":\"$PROJ/mcp preview.html\"}}}" \
+  "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"new\",\"arguments\":{\"out\":\"$PROJ/mcp quad.json\",\"template\":\"quadruped\"}}}" \
+  "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"preview\",\"arguments\":{\"glb\":\"$PROJ/game out/synthswimmer.glb\",\"out\":\"$PROJ/mcp preview.html\"}}}" \
   | "${RUN[@]}" "$APP" mcp > mcp.jsonl
-grep -q '"preview"' mcp.jsonl
-test -s "$PROJ/mcp blank.json"
-python3 "$ROOT/rust/tools/test_preview.py" "$VIEWER" "game out/scout.glb" "$PROJ/mcp preview.html"
+python3 - "$PROJ" <<'PY'
+import json, sys
+from pathlib import Path
+proj = Path(sys.argv[1])
+rows = [json.loads(l) for l in open("mcp.jsonl") if l.strip()]
+assert len(rows) == 4
+assert any(t["name"] == "preview" for t in rows[0]["result"]["tools"])
+assert rows[1]["result"]["isError"] is False and (proj / "mcp blank.json").is_file()
+assert rows[2]["result"]["isError"] is True and "new --template blank" in rows[2]["result"]["content"][0]["text"]
+assert not (proj / "mcp quad.json").exists()
+assert rows[3]["result"]["isError"] is False
+PY
+python3 "$ROOT/rust/tools/test_preview.py" "$VIEWER" "game out/synthswimmer.glb" "$PROJ/mcp preview.html"
 
 echo "PASS: clean Linux package smoke succeeded in paths with spaces and stripped env."

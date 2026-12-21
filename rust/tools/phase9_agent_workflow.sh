@@ -26,8 +26,18 @@ ARCHIVE_SHA=$(sha256sum "$ARCHIVE" | awk '{print $1}')
 ARCHIVE_COUNT=$(tar tzf "$ARCHIVE" | grep -v '/$' | wc -l)
 echo "archive: $(basename "$ARCHIVE") sha256=$ARCHIVE_SHA files=$ARCHIVE_COUNT"
 
-echo "== B. Packaged CLI vs MCP agent-review replay (diagnose -> edit -> compare -> undo) =="
-"${RUN[@]}" "$APP" new --template quadruped --out "ref.json" > /dev/null
+echo "== B. Packaged CLI vs MCP agent-review replay (diagnose -> edit -> compare -> undo, built from blank) =="
+"${RUN[@]}" "$APP" new --template blank --out "blank_base.json" > /dev/null
+python3 - <<'PY'
+import json
+r = json.load(open("blank_base.json"))
+r["parts"] = [
+    {"uid": "head", "part": "blob", "mount": {"bind": ["r0", "r1", 1.0], "theta": 90, "depth": 0.2}, "params": {"offset": [0, 0.12, 0.08], "radii": [0.11, 0.11, 0.12]}},
+    {"uid": "snout", "part": "blob", "on": "head", "params": {"offset": [0, -0.02, 0.13], "radii": [0.065, 0.06, 0.11]}},
+]
+r["motion"] = {"include": ["bob"], "clips": {"bob": {"tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 0]]}, "length": 1.0, "loop": True}}}
+json.dump(r, open("ref.json", "w"), indent=2)
+PY
 mkdir -p refs
 for v in side front; do
   "${RUN[@]}" "$APP" reference render "ref.json" --view "$v" --scale 400 --out refs --id "$v" > "refs/$v.src.json"
@@ -40,24 +50,23 @@ for v, holdout in (("side", False), ("front", True)):
     s["approved"] = True
     s["holdout"] = holdout
     srcs.append(s)
-json.dump({"format": "globberator.references", "version": 1, "brief": "phase9 workflow control", "sources": srcs}, open("refs/manifest.json", "w"))
+json.dump({"format": "globberator.references", "version": 1, "brief": "phase9 blank-derived workflow control", "sources": srcs}, open("refs/manifest.json", "w"))
 PY
 "${RUN[@]}" "$APP" reference lock refs/manifest.json --recipe ref.json --out refs.lock.json > /dev/null
 
-# Seed both a silhouette fault (long snout radii.2 0.11 -> 0.16) and a dotted overlay track.
+# Seed both a silhouette fault (long snout radii.2 0.11 -> 0.18) and a dotted track edit.
 python3 - <<'PY'
 import json
 r = json.load(open("ref.json"))
-next(p for p in r["parts"] if p["uid"] == "snout")["params"]["radii"] = [0.065, 0.06, 0.16]
-r["motion"]["clips"] = {"walk": {"base": "walk", "overlay": {"bone:tail_1.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]}}}
+next(p for p in r["parts"] if p["uid"] == "snout")["params"]["radii"] = [0.065, 0.06, 0.18]
 json.dump(r, open("fault.json", "w"))
 json.dump([
     {"op": "set", "path": "/parts/1/params/radii/2", "value": 0.11},
-    {"op": "set", "path": "/motion/clips/walk/overlay/bone:tail_1.rotation", "value": {"keys": [[0, 5, 0, 0], [0.5, -5, 0, 0], [1, 5, 0, 0]], "chain": ["tail_2"], "delay": 0.08}}
+    {"op": "set", "path": "/motion/clips/bob/tracks/bone:pelvis.translation", "value": [[0, 0, 0, 0], [0.5, 0, 0.04, 0], [1, 0, 0, 0]]}
 ], open("fix_ops.json", "w"))
 json.dump([
-    {"op": "set", "path": "/parts/1/params/radii/2", "value": 0.16},
-    {"op": "set", "path": "/motion/clips/walk/overlay/bone:tail_1.rotation", "value": [[0, 0, 0, 0], [1, 0, 0, 0]]}
+    {"op": "set", "path": "/parts/1/params/radii/2", "value": 0.18},
+    {"op": "set", "path": "/motion/clips/bob/tracks/bone:pelvis.translation", "value": [[0, 0, 0, 0], [1, 0, 0, 0]]}
 ], open("undo_ops.json", "w"))
 PY
 

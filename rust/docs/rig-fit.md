@@ -1,6 +1,6 @@
 # Build a starting rig from measured landmarks
 
-Choose the hierarchy first. Start with `globberator new --template TEMPLATE` or a local recipe
+Choose the hierarchy first. Start with `globberator new --template blank` or an existing recipe
 with the right joints and parent relationships. Check the joint names in
 a [draft study](research.md). If a joint is missing or an extra hinge
 causes a bend, edit the chain before fitting. Moving points cannot fix
@@ -15,7 +15,7 @@ and save its JSON output. For example, use named landmarks `hip`, `rib`,
 inference. Keep all working files in the project's local study folder.
 
 ```sh
-globberator new --template quadruped --out seed.json
+cp rust/examples/beagle/recipe.json seed.json
 globberator reference measure --spec side-points.json > side.json
 globberator rig fit seed.json --spec fit.json --out first
 ```

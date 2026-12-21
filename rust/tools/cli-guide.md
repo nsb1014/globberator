@@ -19,10 +19,10 @@ count alone gives little guidance about body shape or gait.
 ## Build and inspect
 
 Work in a writable project directory. Run `globberator help` for commands.
-Choose a template explicitly when creating a recipe. The default
-`blank` is a minimal trunk with no limbs, parts or clips. `quadruped` has
-digitigrade paws, a snout, a tail and stock clips. This example explores
-feet for a grazing animal.
+The default and only starting template `blank` is a minimal trunk with no
+limbs, parts or clips. Opt-in showcases under `examples/` (`beagle`, `moth`,
+`ray`) show complete rigs when you want a reference or variant. This example
+starts from `blank` and explores feet for a grazing animal.
 
 ```sh
 globberator new --template blank --out base.json

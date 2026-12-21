@@ -39,8 +39,10 @@ PY
 echo "blank + authored swim: $(clips "$(build swim.json swim)")"
 
 echo "## Legacy parity"
-"$G" new --template quadruped --out quadruped.json >/dev/null
-cmp quadruped.json "$FIX/quadruped.recipe.json" && echo "explicit quadruped == pinned fixture (byte-identical)"
+if "$G" new --template quadruped --out quadruped.json 2>quad_err.json >/dev/null; then
+  echo "UNEXPECTED: removed quadruped starter succeeded" >&2; exit 1
+fi
+grep -q 'new --template blank' quad_err.json && echo "removed quadruped starter rejected cleanly"
 for n in quadruped old_blank native_core six_leg zero_radius; do
   echo "$n: $(clips "$(build "$FIX/$n.recipe.json" "legacy_$n")")"
 done

@@ -409,41 +409,73 @@ Record the control used, time to a usable result and one preserved constraint.
 An adjustment is evidence about editability, not a replacement for a first
 export or approval to begin Phase 9.
 
-## Reduced-scope closeout status
+## Reduced-scope closeout evidence
 
-The [owner-approved roadmap amendment](https://github.com/nsb1014/globberator/blob/27501da11e89e76940c05af71981a1e3908a9c4c/docs/construction-roadmap.md#phase-8)
-allows Phase 8 to close on harness, pilot and independently reviewed roster
-evidence. This is **not a clearance decision**. The roster review and the
-two motion-only edit trials are still pending. Phase 9 remains held.
+The [roadmap amendment](https://github.com/nsb1014/globberator/blob/27501da11e89e76940c05af71981a1e3908a9c4c/docs/construction-roadmap.md#phase-8)
+allows closeout on harness, pilot and independently reviewed roster evidence.
+The blind review, brief comparison and edit probes are recorded below.
+Explicit clearance remains pending. Phase 9 remains held.
 
 The [shared-author run record](https://github.com/nsb1014/globberator/pull/66#issuecomment-7914039230)
-covers all rows below: Globberator `1dd7abd`, Rust 1.100.1, one
-`gpt-6.3-astra` Medium author session, and separate Three.js r180 playback.
-The same author could reuse parts across briefs. There was no human
-hand-fitting. Twelve rigged GLBs and all 39 requested clip names were
-delivered; zero met every requirement or verification item. Those are
-descriptive results for this batch, not a reliability estimate.
+covers every row: Globberator `1dd7abd`, Rust 1.100.1, one
+`gpt-6.3-astra` Medium author session, and Three.js r180 playback.
+No human hand-fitting or per-creature engine changes were reported. The
+author's sealed `run.json` records report the cross-brief reuse shown here
+and no assistance on any row. This was not independent authoring.
+All 12 rigged exports and 39 requested clip names were delivered, but no
+case met all requirements or verification items. No holdouts ran.
 
-| Brief | Shared-author roster disposition | Frozen first-run result | Holdout |
-| --- | --- | --- | --- |
-| Cat | Exported; motion and support review pending | Unavailable (interrupted) | Not run |
-| Elephant | Exported; motion and support review pending | Not scored | Not run |
-| Horse | Exported; motion and support review pending | Not scored | Not run |
-| Frog | Exported; hind-leg extension and landing flagged | Not scored | Not run |
-| Crocodile | Exported; motion and support review pending | Unavailable (interrupted) | Not run |
-| Snake | Exported; wave and body-shape review pending | Not scored | Not run |
-| Bat | Exported; motion and membrane review pending | Unavailable (interrupted) | Not run |
-| Octopus | Exported; curl and reach review pending | Not scored | Not run |
-| Spider | Exported; walk leg angles and extra support region flagged | Not scored | Not run |
-| Mantis | Exported; grasp and attachment review pending | Not scored | Not run |
-| Jellyfish | Exported; bell and trailing motion review pending | Not scored | Not run |
-| Fictional six-legged dragon | Exported; mixed locomotion and membrane review pending | Not scored | Not run |
+| Brief | Cross-brief reuse reported | Build / export scorer | Main unresolved findings | Frozen first run |
+| --- | --- | --- | --- | --- |
+| Cat | None | Fail / fail | Planted-contact gate; stalk stays too high; scapular slide unverified | Unavailable (interrupted) |
+| Elephant | Cat leg layout | Fail / fail | 5 vs 4 contact regions and floor penetration; feeding tip stops short of mouth | Not scored |
+| Horse | Cat legs and pinnae | Pass / blocked | Exact canter three-beat timing unverified; limited tail/neck follow-through | Not scored |
+| Frog | None | Fail / fail | 5 vs 4 contact regions plus plant and floor gates; stretched hind legs and no clear forefoot catch | Not scored |
+| Crocodile | Frog sprawled chains | Fail / fail | 6 vs 4 contact regions plus plant and floor gates; tail dips in walk and jumps at sweep seam | Unavailable (interrupted) |
+| Snake | Crocodile sweep timing | Pass / blocked | In-place slither; lateral wave not established by side view | Not scored |
+| Bat | Cat ear geometry | Fail / fail | Floor gate; rigid wingbeat and fold membrane deformation | Unavailable (interrupted) |
+| Octopus | Crocodile delayed sweep | Fail / fail | Floor gate; in-place crawl and independent arm motion not verified | Not scored |
+| Spider | None | Pass / fail | 9 vs 8 support regions including underside; walk leg angles break; paths not verified from side | Not scored |
+| Mantis | Spider arched legs | Fail / blocked | Detached-geometry build gate; stiff walking and strike lacks torso follow-through | Not scored |
+| Jellyfish | Octopus arm chains | Fail / fail | Floor and planted-contact gates; subtle pulse, radial symmetry not established by side view | Not scored |
+| Fictional six-legged dragon | Cat legs, spider timing, bat wing web | Fail / blocked | Folding-web deformation; wing-open never reaches readable span | Not scored |
 
-“Not scored” means no durable independent result; it is not a model failure.
-Visual notes here are preliminary, not the specialist team's verdict.
-Preserve the blind packet until their first observations are recorded. Add
-the final findings, evidence links and the two edit outcomes here after the
-review. No row currently supports a claim of reliable one-brief construction.
+No durable frozen result exists for any row. The interrupted launches are
+not model failures. Build and scorer statuses above describe the original roster, not
+the edits below. Side-view findings are not a substitute for world-space
+contact, top-view wave, or 3D clearance verification.
+
+### Independent review and editability
+
+- [Blind playback review](https://github.com/nsb1014/globberator/pull/66#issuecomment-7924579832):
+  all 12 were recognizable; the reviewer found the clay style mostly
+  cohesive, with the mantis an outlier. Motion quality was uneven, notably
+  frog hop, spider walk, crocodile tail and dragon wing fold. The reviewer
+  independently noted the repeated rear cap bulge. The cap's root cause
+  still needs the unchanged-recipe A/B test; do not patch assets individually.
+- [Brief-by-brief review after reveal](https://github.com/nsb1014/globberator/pull/66#issuecomment-7924629310)
+  separates visible defects from requirements the side camera did not
+  establish. The original visual observations and scores stayed unchanged.
+- [Two motion-only probes](https://github.com/nsb1014/globberator/pull/66#issuecomment-7924979774)
+  on copies at `1dd7abd`, with 73 s of setup logged separately. The reviewer
+  reports matched frame strips and preserves the original checksums:
+  - Horse `canter`: a chained pitch/yaw tail overlay gave visible
+    follow-through in 99.1 s to first usable preview. Hoof stance windows
+    and measured drift were unchanged; floor and loop checks passed. No
+    neck, gait or rig edit was needed for this probe.
+  - Jellyfish `pulse`: eight additive waves improved tentacle lag in 125.3 s
+    to first usable preview. Rim joins remained connected across all three
+    LODs and the measured loop-seam vertex gap was about 1 micrometre.
+    The unrelated original `idle` floor failure remains. No rig rebuild or
+    edit to the 137 original tracks was needed.
+
+The probes demonstrate two bounded edits, not general repairability. The
+first workflow friction to fix is silent mutation of the wrong field when
+a literal dot appears in an overlay key. Prefer tools that target literal
+keys and show the exact edited path, then test grouped timing/amplitude and
+radial-axis controls on more than one morphology. Keep the original asset
+defects, deferred capabilities and support claims separate from this
+closeout.
 
 ## What this does not claim
 

@@ -596,26 +596,29 @@ pub fn ledger(repo: &Path, dirs: &[PathBuf], across_revisions: bool) -> Result<V
             Err(e) => {
                 card["status"] = json!("invalid_record");
                 card["problems"] = json!([format!("invalid collected self-report record: {e:#}")]);
+                // The runner-owned binary flag still proves assistance; an
+                // unverified note or stale scorecard cannot establish it.
+                card["recorded"]["runRecord"]["assisted_with"] = json!(assistance(&Value::Null, finish.as_ref()));
             }
         }
         card["record"] = json!(name);
         card["startedAt"] = start["started_at"].clone();
         cards.push(card);
     }
-    // One unassisted first result per brief: the earliest start keeps it.
+    // One unassisted first attempt per brief: the earliest start keeps
+    // the slot even if its collected record cannot be verified.
     cards.sort_by(|a, b| a["startedAt"].as_str().cmp(&b["startedAt"].as_str()));
-    let mut seen_first: Vec<String> = vec![];
+    let mut seen_first = std::collections::HashSet::new();
     let mut kept: Vec<Value> = vec![];
     for c in cards {
         let first_kind = c["kind"].as_str().unwrap_or("first") == "first";
         let assisted = c["recorded"]["runRecord"]["assisted_with"].as_array().is_some_and(|a| !a.is_empty());
-        if first_kind && !assisted && c["status"] != "invalid_record" {
+        if first_kind && !assisted {
             let b = c["brief"].as_str().unwrap_or("").to_owned();
-            if seen_first.contains(&b) {
+            if !seen_first.insert(b) && c["status"] != "invalid_record" {
                 rejected.push(json!({"record": c["record"], "brief": c["brief"], "problems": ["a second first run for this brief: only the earliest is the unassisted first result"]}));
                 continue;
             }
-            seen_first.push(b);
         }
         kept.push(c);
     }

@@ -88,7 +88,12 @@ globberator benchmark ledger RUNNER                    # first, assisted, correc
   timed out, crashed or left no export or score still counts. Its status
   comes from the records when no current scorecard exists. Agent mismatches
   and duplicate firsts are listed under `rejected`, readiness under
-  `excluded`. `ledger` refuses to total two engine revisions unless
+  `excluded`. A missing or mismatched author note with a runner-recorded digest
+  is an `invalid_record`: the ledger counts it separately, cannot support the
+  brief from it, and still reserves its original first-attempt slot if no
+  runner-owned evidence marks it assisted. An intact malformed note is
+  advisory, and a note never collected at finish is optional.
+  `ledger` refuses to total two engine revisions unless
   `--across-revisions` is given.
 
 ### How `ground_contacts` is read

@@ -421,3 +421,28 @@ fn a_finish_without_an_author_note_can_still_be_scored() {
     assert_eq!(ledger["summary"]["first"]["crash"], 1);
     assert_eq!(ledger["summary"]["invalid_record"]["started"], 0);
 }
+
+#[test]
+fn invalid_first_record_reserves_the_attempt_across_runner_directories() {
+    let earlier = flow("v8-invalid-first-early");
+    let later = flow("v8-invalid-first-late");
+    let first = earlier.start("frog", "first", "gpt-6.3-astra", "medium").unwrap();
+    let later_first = later.start("frog", "first", "gpt-6.3-astra", "medium").unwrap();
+    // The launcher timestamps whole seconds; make ordering independent of wall time.
+    let p = later.record(&later_first).join("start.json");
+    let mut start = read_json(&p);
+    start["started_at"] = json!("2099-01-01T00:00:00Z");
+    write_json(&p, &start);
+    benchmark::finish(&earlier.runner, &first, "crash", Some(1), None).unwrap();
+    std::fs::remove_file(earlier.record(&first).join("self_report.json")).unwrap();
+
+    let ledger = benchmark::ledger(&earlier.repo, &[later.runner, earlier.runner], false).unwrap();
+    assert_eq!(ledger["summary"]["invalid_record"]["started"], 1, "{ledger}");
+    assert_eq!(ledger["summary"]["first"]["started"], 0, "{ledger}");
+    assert_eq!(ledger["rejected"].as_array().unwrap().len(), 1, "{ledger}");
+    assert_eq!(ledger["rejected"][0]["record"], later_first);
+    assert!(ledger["rejected"][0]["problems"].to_string().contains("second first"), "{ledger}");
+    let frog = ledger["rows"].as_array().unwrap().iter().find(|r| r["brief"] == "frog").unwrap();
+    assert_eq!(frog["invalid_record"]["records"], json!([first]));
+    assert_eq!(frog["supported"], false);
+}

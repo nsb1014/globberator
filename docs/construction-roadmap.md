@@ -700,34 +700,58 @@ The rules and briefs are frozen in [docs/benchmarks](benchmarks/README.md).
    a matrix row, with changed proportions or joint counts. Run each once
    under the frozen rules.
 
-**Exit tests.** Publish a row for every brief with the source revision, tool
-versions, reproducible evidence, assistance used and unresolved findings.
-Every case in the claimed support set must have an unassisted first-run
-build and independent review of its required actions in the exported GLB.
-Score at least one fresh holdout per distinct construction challenge. A single successful demonstration
-does not establish general coverage. If a row stays blocked, list it explicitly
-in the support matrix and narrow the release claim.
+**Phase 8 closeout (reduced scope).** The reviewable deliverables are the
+benchmark harness, the two development pilots, and the existing 12-asset
+shared-author roster as a workflow trial. The owner chose not to restart the
+interrupted independent baseline. Do not substitute roster results for
+independent runs, change the frozen inputs, or run holdouts for this closeout.
 
-**Phase 8 status (harness and pilots).** The harness is built; the unattended
-benchmark has not been run and no baseline exists. The series is frozen as
+Before asking for clearance:
+
+1. Publish a disposition row for all 12 briefs with the known revision,
+   tools, evidence links, assistance, and unresolved findings. Mark each
+   independent first-run result and holdout result as unavailable or not run.
+2. Have the independent team review the exact existing exported roster at
+   real speed. Record per-action naturalness, including relevant support and
+   body coordination, and assess style consistency across the roster separately.
+   Mark what the views do not establish; a passing playback check is not a
+   visual pass.
+3. After the visual review, try one grounded and one non-grounded motion-only
+   edit on copies. Record the before/after, controls used, time to a usable
+   preview, and a constraint to preserve for each. Report blocked attempts as
+   such. Keep original exports and scores unchanged, and carry actionable
+   findings into the handoff rather than hiding failures with per-creature fixes.
+
+This closes the evidence-gathering phase only after independent review and
+explicit clearance. It does not establish reliable one-brief delivery,
+supported body-plan coverage, or a release success rate. Those claims still
+require unassisted first-run evidence and independent GLB action review for
+each claimed case, with at least one unseen holdout per distinct challenge
+under the frozen protocol above. Keep unverified capabilities out of release
+claims. Phase 9 still requires a separate go-ahead.
+
+**Disposition.** Phase 8 is closed under the reduced scope. The independent
+[review at `5cf7a7e`](https://github.com/nsb1014/globberator/pull/66#issuecomment-7925060256)
+found no closeout blockers and linked the before/after comparisons.
+[The evidence](construction-evidence/phase-8.md#reduced-scope-closeout-evidence)
+records the 12 brief dispositions and both motion edits. None of the original
+roster exports passed all requirements. This is not evidence of reliable
+one-brief delivery and does not merge or release the stack.
+
+**Phase 8 harness and carried dispositions.** The series remains frozen as
 `astra-medium-2` (`rules.json`, `briefs.json` and `runner.json`, hashed in
-`lock.json`; `astra-medium-1` was relocked after the Phase 8 preflight, before
-any run, so no baseline was invalidated) and pinned to `gpt-6.3-astra` at `medium`. The team building the
-engine does not have that model, so the runs are coordinated separately by
-the reviewer from an exact revision and a prepared run pack, with no
-substitute model and no alternate full matrix. Scoring decodes the delivered
-GLB on its own and holds each required action to the export's blocking gates, a
-run needs an independent reviewer's record to pass and cannot pass with a
-requirement listed as blocked, the runner records each start and finish
-outside the agent's folder, and the ledger counts every started run and keeps
-first, assisted, corrected and regression columns apart
+`lock.json`; pinned to `gpt-6.3-astra` at `medium`). Scoring decodes the
+delivered GLB on its own and holds each required action to the export's
+blocking gates, requires an independent reviewer's record to pass, cannot pass
+with a requirement listed as blocked, records start and finish outside the
+agent's folder, and totals every started run across `first`, `assisted`,
+`corrected`, `regression` and `invalid_record` columns
 ([evidence](construction-evidence/phase-8.md)). The two dev-only pilots reuse
 the existing reference tools; the one new command, `mount review`, stays a
 pilot until Phase 9 decides whether to keep it, fold it into `render` or drop
-it. Holdouts are not in the repository and stay unrevealed until tuning
-closes. Phase 9 needs its own clearance.
+it. Holdouts remain outside the repository.
 
-Dispositions carried into the benchmark, so no brief is revised to avoid them:
+Dispositions carried from earlier phases (no brief is revised to avoid them):
 
 - The absolute 1 cm per-pair clearance symmetry is deferred, not met.
 - Sliding attachments and their auxiliary bones are unsupported, a contact

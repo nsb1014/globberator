@@ -269,7 +269,7 @@ fn curved_swimmer_axial_wave_and_folding_fin_tips() {
         let spread = gaps.iter().cloned().fold(f64::MIN, f64::max);
         assert!(folded < 0.8 * open && spread > 0.95 * open, "{side}: folded {folded}, spread {spread}, rest {open}");
     }
-    // The axial wave travels: the head and tail sway out of phase.
+    // The axial wave reaches every spine bone.
     let sway = |bone: &str| -> Vec<f64> { d.iter().map(|&t| glb_world_at(&glb, Some("cruise"), t)[bone].0[0]).collect() };
     let names: Vec<String> = glb_world_at(&glb, None, 0.).keys().cloned().collect();
     let spine: Vec<&String> = names.iter().filter(|n| ["pelvis", "bend", "chest", "head"].contains(&n.as_str())).collect();

@@ -284,6 +284,24 @@ fn playback(glb: &GlbAsset, name: &str) -> Value {
     json!({"plays": true, "duration": round_dp(d, 4), "samples": times.len(), "keys": keys.len()})
 }
 
+fn collected_report(run: &Path, finish: Option<&Value>) -> Result<Value> {
+    let Some(finish) = finish else { return Ok(Value::Null); };
+    let Some(expected) = finish["delivery"]["self_report_sha256"].as_str() else { return Ok(Value::Null); };
+    let bytes = std::fs::read(run.join("self_report.json"))?;
+    ensure!(expected == sha256(&bytes), "self-report differs from recorded digest");
+    let report: Value = serde_json::from_slice(&bytes)?;
+    ensure!(report.is_object(), "self-report must be a JSON object");
+    Ok(report)
+}
+
+fn assistance(report: &Value, finish: Option<&Value>) -> Vec<Value> {
+    let mut entries = report["assisted_with"].as_array().cloned().unwrap_or_default();
+    if finish.is_some_and(|f| f["engine_binary_changed"] == true) {
+        entries.push(json!("an engine change made for the subject"));
+    }
+    entries
+}
+
 /// Score one run record under the runner's directory. The record holds what the
 /// runner wrote (`start.json`, `finish.json`), the delivery it collected from
 /// the agent's folder (`delivery/`, `self_report.json`), and the reviewer's
@@ -293,30 +311,42 @@ pub fn score(run: &Path, repo: &Path, render: bool) -> Result<Value> {
     let rules = read_json(&bench(repo).join("rules.json"))?;
     let start = read_json(&run.join("start.json")).context("start.json is the runner's record of the start; see `benchmark start`")?;
     let finish = if run.join("finish.json").is_file() { Some(read_json(&run.join("finish.json"))?) } else { None };
-    let selfr = if run.join("self_report.json").is_file() { read_json(&run.join("self_report.json"))? } else { Value::Null };
     let id = start["brief"].as_str().context("start.json brief")?.to_owned();
     let b = brief(repo, &id)?;
     let mut problems: Vec<String> = vec![];
+    let selfr = collected_report(run, finish.as_ref()).unwrap_or_else(|e| {
+        problems.push(format!("ignoring unusable author self-report: {e}"));
+        Value::Null
+    });
     // The series is the frozen agent; a different one is not scored into it.
     let agent_ok = start["agent"]["model"] == rules["agent"]["model"] && start["agent"]["effort"] == rules["agent"]["effort"];
     if !agent_ok { problems.push(format!("agent {} / {} is not the frozen {} / {}", start["agent"]["model"], start["agent"]["effort"], rules["agent"]["model"], rules["agent"]["effort"])); }
     let outcome = match &finish { None => "unfinished".to_owned(), Some(f) => f["outcome"].as_str().unwrap_or("fail").to_owned() };
     let engine_changed = finish.as_ref().is_some_and(|f| f["engine_binary_changed"] == true);
     if engine_changed { problems.push("the engine binary in the agent's folder differs from the prepared one: an engine change marks the run assisted".into()); }
-    let mut assisted_with: Vec<Value> = selfr["assisted_with"].as_array().cloned().unwrap_or_default();
-    if engine_changed { assisted_with.push(json!("an engine change made for the subject")); }
+    let assisted_with = assistance(&selfr, finish.as_ref());
     let blocked: Vec<Value> = selfr["blocked_requirements"].as_array().cloned().unwrap_or_default();
     let glb_path = run.join("delivery/creature.glb");
     let actions: Vec<&str> = b["actions"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let mut run_record: serde_json::Map<String, Value> = ["attempts", "build_minutes", "review_minutes", "tool_calls", "peak_memory_mb",
+        "feedback_before_first_score", "external_interventions", "unsupported_controls", "first_geometry_choice"]
+        .iter().map(|k| (k.to_string(), selfr[*k].clone())).collect();
+    run_record.insert("kind".into(), start["kind"].clone());
+    run_record.insert("assisted_with".into(), json!(assisted_with));
+    run_record.insert("blocked_requirements".into(), json!(&blocked));
+    run_record.insert("wall_clock_minutes".into(), finish.as_ref().map(|f| f["elapsed_minutes"].clone()).unwrap_or(Value::Null));
+    run_record.insert("hardware".into(), start["hardware"].clone());
     let mut card = json!({"format": "globberator.benchmark-score", "version": 1, "brief": id, "outcome": outcome, "kind": start["kind"],
         "engineRevision": start["engine"]["revision"], "libraryLock": start["library_lock"], "problems": problems,
         "runner": {"startedAt": start["started_at"], "finishedAt": finish.as_ref().map(|f| f["finished_at"].clone()), "elapsedMinutes": finish.as_ref().map(|f| f["elapsed_minutes"].clone()),
             "claimedOutcome": finish.as_ref().map(|f| f["claimed_outcome"].clone()), "agent": start["agent"], "hardware": start["hardware"]}});
+    card["recorded"] = json!({"runRecord": &run_record});
+    let collected_bytes = glb_path.is_file().then(|| std::fs::read(&glb_path)).transpose()?;
     // The collected export must be the one the runner hashed when it finished the run.
     if let Some(f) = &finish {
-        if glb_path.is_file() && f["delivery"]["glb_sha256"].as_str().is_some_and(|h| h != sha256(&std::fs::read(&glb_path).unwrap_or_default())) {
+        if collected_bytes.as_ref().is_some_and(|bytes| f["delivery"]["glb_sha256"].as_str() != Some(sha256(bytes).as_str())) {
             card["problems"].as_array_mut().unwrap().push(json!("delivery/creature.glb differs from the digest the runner recorded at finish"));
-            card["status"] = json!("fail");
+            card["status"] = json!(if agent_ok { "fail" } else { "invalid_series" });
             card["automatic"] = json!({"pass": false, "reason": "the collected export does not match the runner's digest"});
             card["review"] = json!({"state": "not_applicable"});
             std::fs::write(run.join("score.json"), crate::jsfmt::pretty(&card) + "\n")?;
@@ -332,7 +362,7 @@ pub fn score(run: &Path, repo: &Path, render: bool) -> Result<Value> {
         std::fs::write(run.join("score.json"), crate::jsfmt::pretty(&card) + "\n")?;
         return Ok(card);
     }
-    let bytes = std::fs::read(&glb_path)?;
+    let bytes = collected_bytes.context("missing collected GLB")?;
     let decoded = GlbAsset::load(&bytes).and_then(|g| g.scene(0, None, 0., false).map(|r| (g, r)));
     let (glb, rest) = match decoded {
         Ok(x) => x,
@@ -427,14 +457,6 @@ pub fn score(run: &Path, repo: &Path, render: bool) -> Result<Value> {
     let status = if !agent_ok { "invalid_series" } else if !all_pass { "fail" } else if !blocked.is_empty() { "blocked" } else {
         match review["state"].as_str() { Some("passed") => "pass", Some("failed") => "fail", _ => "pending_review" }
     };
-    let mut run_record: serde_json::Map<String, Value> = ["attempts", "build_minutes", "review_minutes", "tool_calls", "peak_memory_mb",
-        "feedback_before_first_score", "external_interventions", "unsupported_controls", "first_geometry_choice"]
-        .iter().map(|k| (k.to_string(), selfr[*k].clone())).collect();
-    run_record.insert("kind".into(), start["kind"].clone());
-    run_record.insert("assisted_with".into(), json!(assisted_with));
-    run_record.insert("blocked_requirements".into(), json!(blocked));
-    run_record.insert("wall_clock_minutes".into(), finish.as_ref().map(|f| f["elapsed_minutes"].clone()).unwrap_or(Value::Null));
-    run_record.insert("hardware".into(), start["hardware"].clone());
     card["status"] = json!(status);
     card["automatic"] = automatic;
     card["review"] = review;
@@ -550,6 +572,8 @@ pub fn ledger(repo: &Path, dirs: &[PathBuf], across_revisions: bool) -> Result<V
                 "problems": [], "derived": "no current scorecard: status read from the runner's records"}),
         };
         let mut card = card;
+        let report = collected_report(&r, finish.as_ref()).unwrap_or(Value::Null);
+        card["recorded"]["runRecord"]["assisted_with"] = json!(assistance(&report, finish.as_ref()));
         card["record"] = json!(name);
         card["startedAt"] = start["started_at"].clone();
         cards.push(card);
@@ -652,6 +676,28 @@ fn tree_digest(dir: &Path) -> Result<(usize, String)> {
 
 fn file_sha(p: &Path) -> Option<String> { std::fs::read(p).ok().map(|b| sha256(&b)) }
 
+fn resolved_directory(path: &Path) -> Result<PathBuf> {
+    use std::path::Component;
+    let abs = std::path::absolute(path)?;
+    let mut resolved = PathBuf::new();
+    for c in abs.components() {
+        match c {
+            Component::ParentDir => { resolved.pop(); }
+            Component::CurDir => {}
+            _ => {
+                resolved.push(c.as_os_str());
+                match resolved.symlink_metadata() {
+                    Ok(_) if resolved.is_absolute() => resolved = resolved.canonicalize()?,
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e).with_context(|| format!("resolving {}", resolved.display())),
+                }
+            }
+        }
+    }
+    Ok(resolved)
+}
+
 /// Prepare one pack per brief for the agent, and the runner's expectations for
 /// it. The pack (`out/BRIEF`) is the agent's sandbox: the allowed context only,
 /// the brief, the instructions, the engine binary and a self-report to fill in.
@@ -669,7 +715,7 @@ pub fn prepare(repo: &Path, out: &Path, runner: &Path, ids: Option<Vec<String>>,
     ensure!(!chosen.is_empty(), "no brief matches {ids:?}");
     let skip: Vec<String> = runner_cfg["context"]["exclude"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
     let library = sha256(&std::fs::read(repo.join("rust/library/LOCK.json")).context("rust/library/LOCK.json")?);
-    let (out_c, runner_c) = (out.canonicalize().unwrap_or_else(|_| out.to_path_buf()), runner.canonicalize().unwrap_or_else(|_| runner.to_path_buf()));
+    let (out_c, runner_c) = (resolved_directory(out)?, resolved_directory(runner)?);
     ensure!(!runner_c.starts_with(&out_c) && !out_c.starts_with(&runner_c), "the runner directory must be outside the packs: {} and {} overlap", runner.display(), out.display());
     let mut made = vec![];
     for b in chosen {
@@ -734,6 +780,7 @@ pub fn start(repo: &Path, runner: &Path, pack: &Path, kind: &str, model: &str, e
     let prepared = read_json(&runner.join("prepared").join(format!("{brief_id}.json"))).with_context(|| format!("{} has no prepared/{brief_id}.json: run `benchmark prepare --runner` first", runner.display()))?;
     ensure!(prepared["series"] == read_json(&bench(repo).join("lock.json"))?["series"], "the pack was prepared for series {}", prepared["series"]);
     ensure!(Path::new(prepared["pack"].as_str().unwrap_or("")) == pack.canonicalize()?.as_path(), "{} is not the pack prepared for {brief_id} ({})", pack.display(), prepared["pack"]);
+    ensure!(std::fs::read_dir(pack.join("delivery"))?.next().transpose()?.is_none(), "the pack delivery directory is not empty; prepare a fresh pack");
     let bin = file_sha(&pack.join("bin/globberator"));
     ensure!(bin == prepared["engine"]["binary_sha256"].as_str().map(String::from), "the engine binary in the pack is not the prepared one");
     let (files, digest) = tree_digest(&pack.join("workspace"))?;
@@ -744,6 +791,7 @@ pub fn start(repo: &Path, runner: &Path, pack: &Path, kind: &str, model: &str, e
     if let Ok(rd) = std::fs::read_dir(runner.join("runs")) {
         for e in rd.flatten() {
             let Ok(s) = read_json(&e.path().join("start.json")) else { continue };
+            ensure!(s["pack"] != prepared["pack"], "the pack was already started; prepare a fresh pack");
             if s["brief"] == brief_id.as_str() { n += 1; }
             if s["brief"] == brief_id.as_str() && s["kind"] == "first" && s["agent"]["model"] == rules["agent"]["model"] && s["agent"]["effort"] == rules["agent"]["effort"] { earlier_first = true; }
         }

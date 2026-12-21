@@ -79,9 +79,9 @@ fn run_folder(root: &Path, name: &str, brief: &str, glb: &Path, kind: &str, bloc
         "started_at": benchmark::rfc3339(t), "agent": {"model": "gpt-6.3-astra", "effort": "medium", "matches_series": true},
         "engine": {"revision": "probe", "binary_sha256": null, "digest": "probe"}, "library_lock": "probe", "hardware": null,
         "limits": {"wall_clock_minutes": 120}, "pack": "/nowhere"}));
-    write_json(&run.join("finish.json"), &json!({"finished_at": benchmark::rfc3339(t + 600), "elapsed_minutes": 10.0, "claimed_outcome": "completed", "outcome": "completed",
-        "engine_binary_changed": false, "delivery": {"glb_sha256": common::digest(glb)}}));
     write_json(&run.join("self_report.json"), &json!({"assisted_with": [], "blocked_requirements": blocked}));
+    write_json(&run.join("finish.json"), &json!({"finished_at": benchmark::rfc3339(t + 600), "elapsed_minutes": 10.0, "claimed_outcome": "completed", "outcome": "completed",
+        "engine_binary_changed": false, "delivery": {"glb_sha256": common::digest(glb), "self_report_sha256": common::digest(&run.join("self_report.json"))}}));
     run
 }
 
@@ -260,8 +260,11 @@ fn the_runner_owns_the_outcome_the_agent_and_the_clock() {
     assert!(read_json(&f.record(&name).join("start.json"))["engine"]["revision"] == "REV");
     // A second first run for the same brief is refused by the runner.
     assert!(f.start("frog", "first", "gpt-6.3-astra", "medium").is_err());
-    // A rerun is its own kind.
-    assert!(f.start("frog", "assisted", "gpt-6.3-astra", "medium").is_ok());
+    // Any rerun needs a fresh pack, even under its own kind.
+    assert!(f.start("frog", "assisted", "gpt-6.3-astra", "medium").is_err());
+    let redo = f.packs.with_file_name("redo-packs");
+    benchmark::prepare(&f.repo, &redo, &f.runner, Some(vec!["frog".into()]), "REV", None).unwrap();
+    assert!(benchmark::start(&f.repo, &f.runner, &redo.join("frog"), "assisted", "gpt-6.3-astra", "medium", None).is_ok());
     // A binary the agent replaced is caught at finish, and the run is assisted.
     let snake = f.start("snake", "first", "gpt-6.3-astra", "medium").unwrap();
     f.deliver("snake", &c.hexapod);
@@ -269,7 +272,7 @@ fn the_runner_owns_the_outcome_the_agent_and_the_clock() {
     let fin = benchmark::finish(&f.runner, &snake, "completed", Some(0), None).unwrap();
     assert_eq!(fin["finish"]["engine_binary_changed"], true);
     let card = benchmark::score(&f.record(&snake), &f.repo, false).unwrap();
-    assert!(card["runner"]["recorded"]["runRecord"]["assisted_with"].to_string().contains("engine") || card["status"] != "pass", "{card}");
+    assert!(card["recorded"]["runRecord"]["assisted_with"].to_string().contains("engine"), "{card}");
     // A delivery replaced after finish no longer matches the recorded digest.
     let tampered = f.record(&name).join("delivery/creature.glb");
     std::fs::copy(&c.four, &tampered).unwrap();
@@ -319,7 +322,9 @@ fn started_runs_without_an_export_or_a_score_are_counted() {
     let done = f.start("snake", "first", "gpt-6.3-astra", "medium").unwrap();
     f.deliver("snake", &c.hexapod);
     benchmark::finish(&f.runner, &done, "completed", Some(0), None).unwrap(); // finished, never scored
-    f.start("snake", "readiness", "gpt-6.3-astra", "medium").unwrap();
+    let smoke = f.packs.with_file_name("smoke-packs");
+    benchmark::prepare(&f.repo, &smoke, &f.runner, Some(vec!["snake".into()]), "REV", None).unwrap();
+    benchmark::start(&f.repo, &f.runner, &smoke.join("snake"), "readiness", "gpt-6.3-astra", "medium", None).unwrap();
     let l = benchmark::ledger(&f.repo, &[f.runner.clone()], false).unwrap();
     let first = &l["summary"]["first"];
     assert_eq!(first["started"], 3, "{first}");
@@ -333,7 +338,42 @@ fn started_runs_without_an_export_or_a_score_are_counted() {
     let l = benchmark::ledger(&f.repo, &[f.runner.clone()], false).unwrap();
     assert_eq!(l["summary"]["first"]["unscored"], 0, "{}", l["summary"]["first"]);
     // A model other than the series' is rejected, not counted.
-    f.start("cat", "assisted", "other-model", "medium").unwrap();
+    benchmark::prepare(&f.repo, &smoke, &f.runner, Some(vec!["cat".into()]), "REV", None).unwrap();
+    benchmark::start(&f.repo, &f.runner, &smoke.join("cat"), "assisted", "other-model", "medium", None).unwrap();
     let l = benchmark::ledger(&f.repo, &[f.runner.clone()], false).unwrap();
     assert!(l["rejected"].to_string().contains("cat-assisted-2"), "{}", l["rejected"]);
+}
+
+
+#[test]
+fn failed_assisted_runs_keep_their_ledger_column_before_and_after_scoring() {
+    let f = flow("v8-assisted-crash");
+    let name = f.start("frog", "first", "gpt-6.3-astra", "medium").unwrap();
+    write_json(&f.packs.join("frog/run.json"), &json!({"assisted_with": ["author requested help"]}));
+    benchmark::finish(&f.runner, &name, "crash", Some(1), None).unwrap();
+    let check = || {
+        let l = benchmark::ledger(&f.repo, &[f.runner.clone()], false).unwrap();
+        assert_eq!(l["summary"]["assisted"]["crash"], 1, "{l}");
+        assert_eq!(l["summary"]["first"]["started"], 0, "{l}");
+    };
+    check();
+    let card = benchmark::score(&f.record(&name), &f.repo, false).unwrap();
+    assert_eq!(card["recorded"]["runRecord"]["assisted_with"], json!(["author requested help"]));
+    check();
+    let fresh = f.packs.with_file_name("first-unassisted-packs");
+    benchmark::prepare(&f.repo, &fresh, &f.runner, Some(vec!["frog".into()]), "REV", None).unwrap();
+    assert!(benchmark::start(&f.repo, &f.runner, &fresh.join("frog"), "first", "gpt-6.3-astra", "medium", None).is_err());
+}
+
+#[test]
+fn incomplete_author_note_does_not_prevent_export_scoring() {
+    let c = controls();
+    let f = flow("v8-partial-note");
+    let name = f.start("frog", "first", "gpt-6.3-astra", "medium").unwrap();
+    f.deliver("frog", &c.hexapod);
+    std::fs::write(f.packs.join("frog/run.json"), b"{").unwrap();
+    benchmark::finish(&f.runner, &name, "completed", Some(0), None).unwrap();
+    let card = benchmark::score(&f.record(&name), &f.repo, false).unwrap();
+    assert!(card["automatic"]["measurements"].is_array(), "{card}");
+    assert!(card["problems"].to_string().contains("unusable author self-report"), "{card}");
 }

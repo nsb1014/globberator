@@ -54,12 +54,12 @@ fn run_folder(root: &Path, name: &str, brief: &str, glb: Option<&Path>, outcome:
         "started_at": benchmark::rfc3339(t), "agent": {"model": "gpt-6.3-astra", "effort": "medium", "matches_series": true},
         "engine": {"revision": "probe", "binary_sha256": null, "digest": "probe"}, "library_lock": "probe", "hardware": null,
         "limits": {"wall_clock_minutes": 120}, "pack": "/nowhere"}));
+    write_json(&run.join("self_report.json"), &json!({"assisted_with": [], "blocked_requirements": []}));
     if outcome != "unfinished" {
         let sha = glb.map(|g| common::digest(g));
         write_json(&run.join("finish.json"), &json!({"finished_at": benchmark::rfc3339(t + 600), "elapsed_minutes": 10.0, "claimed_outcome": outcome, "outcome": outcome,
-            "engine_binary_changed": false, "delivery": {"glb_sha256": sha}}));
+            "engine_binary_changed": false, "delivery": {"glb_sha256": sha, "self_report_sha256": common::digest(&run.join("self_report.json"))}}));
     }
-    write_json(&run.join("self_report.json"), &json!({"assisted_with": [], "blocked_requirements": []}));
     run
 }
 
@@ -329,6 +329,8 @@ fn the_ledger_counts_every_started_run_and_keeps_columns_apart() {
     let mk = |name: &str, brief: &str, glb: Option<&Path>, outcome: &str, kind: &str, assisted: &[&str]| {
         let run = run_folder(&tmp, name, brief, glb, outcome, kind);
         edit(&run, "self_report.json", |r| r["assisted_with"] = json!(assisted));
+        let digest = common::digest(&run.join("self_report.json"));
+        edit(&run, "finish.json", |r| r["delivery"]["self_report_sha256"] = json!(digest));
         score(&run, &repo());
     };
     mk("cat-first", "cat", Some(quad), "completed", "first", &[]);

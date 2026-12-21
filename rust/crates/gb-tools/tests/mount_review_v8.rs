@@ -72,3 +72,40 @@ fn an_unknown_part_is_an_error_not_an_empty_report() {
     std::fs::create_dir_all(&out).unwrap();
     assert!(cli(&["mount", "review", host.to_str().unwrap(), "nothing", "--out", out.to_str().unwrap()]).is_err());
 }
+
+#[test]
+fn a_fully_buried_shell_has_a_seat_but_no_exposed_tip() {
+    let r = review(&host_with("buried", json!([horn(json!({"scale": 0.25, "inset": 11.0}))])), "horn", "buried");
+    assert_eq!(r["seating"]["separateShell"], true, "{r}");
+    assert_eq!(r["seating"]["seatedAreaFraction"], 1.0, "{r}");
+    assert_eq!(r["seating"]["exposedAreaFraction"], 0.0, "{r}");
+    assert_eq!(r["seating"]["seatedVertices"], r["seating"]["vertices"], "{r}");
+    assert!(r["tip"]["seat"][0].is_number());
+    assert!(r["tip"]["point"].is_null());
+    assert!(r["tip"]["direction"].is_null());
+    assert!(r["tip"]["reason"].as_str().unwrap().contains("fully buried"));
+}
+
+#[test]
+fn a_zero_area_shell_reports_an_error() {
+    let recipe = gb_core::Recipe::load(&host_with("zero_area", json!([horn(json!({}))]))).unwrap();
+    let mut asset = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions::default()).unwrap();
+    let region_id = asset.regions.iter().position(|r| r == "horn").unwrap() as u32;
+    for (xyz, region) in asset.positions.chunks_exact_mut(3).zip(&asset.region) {
+        if *region == region_id { xyz.fill(0.0); }
+    }
+    let out = scratch("degenerate_mount_review");
+    let err = gb_tools::mount_review::review(&asset, &["horn".into()], None, &out).unwrap_err();
+    assert!(format!("{err:#}").contains("horn: part has no finite positive surface area"), "{err:#}");
+}
+
+#[test]
+fn a_cutaway_uses_canonical_axes_for_each_plane() {
+    let recipe = host_with("axes", json!([horn(json!({}))]));
+    let out = recipe.parent().unwrap().join("axes_renders");
+    for (plane, right, up) in [("x=0", "z", "y"), ("y=0.5", "x", "z"), ("z=0", "x", "y")] {
+        let r = cli(&["mount", "review", recipe.to_str().unwrap(), "horn", "--plane", plane, "--out", out.to_str().unwrap()]).unwrap();
+        assert_eq!(r["section"]["axes"], json!({"right": right, "up": up}), "{plane}");
+        assert!(std::path::Path::new(r["section"]["image"].as_str().unwrap()).is_file());
+    }
+}

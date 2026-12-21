@@ -72,9 +72,14 @@ fn point_tri(p: V3, t: &Tri) -> f64 {
     len(sub(p, q))
 }
 
+// Keep world Y vertical in side/elevation sections, and Z vertical in top views.
+fn section_axes(axis: usize) -> (usize, usize) {
+    [(2, 1), (0, 2), (0, 1)][axis]
+}
+
 /// Segment of triangle `t` cut by the plane `x[axis] = value`, in the other two axes.
 fn cut(t: &Tri, axis: usize, value: f64) -> Option<([f64; 2], [f64; 2])> {
-    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let (u, v) = section_axes(axis);
     let mut pts = vec![];
     for k in 0..3 {
         let (a, b) = (t[k], t[(k + 1) % 3]);
@@ -128,6 +133,7 @@ pub fn review(asset: &Asset, uids: &[String], plane: Option<(usize, f64)>, out: 
         let seam = tris.iter().filter(|(_, r)| r.iter().any(|x| ids.contains(x)) && !r.iter().all(|x| ids.contains(x))).count();
         ensure!(!mine.is_empty(), "{uid}: no triangle of its own");
         let area: f64 = mine.iter().map(|(_, t)| tri_area(t)).sum();
+        ensure!(area.is_finite() && area > 0.0, "{uid}: part has no finite positive surface area");
         let fused = seam > 0;
         // Seating: only a separate shell has an inside to measure.
         let (mut in_area, mut depth, mut seated_vertices) = (0.0, 0.0f64, vec![]);
@@ -156,13 +162,22 @@ pub fn review(asset: &Asset, uids: &[String], plane: Option<(usize, f64)>, out: 
             let n = join.len() as f64;
             join.iter().fold([0.0; 3], |a, &v| add(a, scale(p(v), 1.0 / n)))
         };
-        let tip = verts.iter().map(|&v| p(v)).filter(|q| !seated_vertices.iter().any(|&s| p(s) == *q)).max_by(|a, b| len(sub(*a, root)).total_cmp(&len(sub(*b, root)))).unwrap();
-        let axis = norm(sub(tip, root));
-        // The host's outward normal where the part leaves it: the nearest host vertex.
-        let host_vertex = (0..asset.vertex_count()).filter(|&v| !all_part_regions.contains(&asset.region[v]))
-            .min_by(|&a, &b| len(sub(p(a as u32), root)).total_cmp(&len(sub(p(b as u32), root)))).unwrap();
-        let n = norm(nrm(host_vertex));
-        let cosine = dot(axis, n).clamp(-1.0, 1.0);
+        let tip = verts.iter().filter(|v| seated_vertices.binary_search(v).is_err()).map(|&v| p(v))
+            .max_by(|a, b| len(sub(*a, root)).total_cmp(&len(sub(*b, root))));
+        let seat = root.map(|x| round_dp(x, 4));
+        let tip = if let Some(tip) = tip {
+            let axis = norm(sub(tip, root));
+            // The host's outward normal where the part leaves it: the nearest host vertex.
+            let host_vertex = (0..asset.vertex_count()).filter(|&v| !all_part_regions.contains(&asset.region[v]))
+                .min_by(|&a, &b| len(sub(p(a as u32), root)).total_cmp(&len(sub(p(b as u32), root)))).unwrap();
+            let n = norm(nrm(host_vertex));
+            let cosine = dot(axis, n).clamp(-1.0, 1.0);
+            json!({"seat": seat, "point": tip.map(|x| round_dp(x, 4)), "length": round_dp(len(sub(tip, root)), 5), "direction": axis.map(|x| round_dp(x, 4)),
+                "hostNormal": n.map(|x| round_dp(x, 4)), "angleFromNormalDeg": round_dp(cosine.acos().to_degrees(), 2),
+                "elevationDeg": round_dp(axis[1].asin().to_degrees(), 2), "splayFromMidplaneDeg": round_dp(axis[0].atan2(axis[2]).to_degrees(), 2)})
+        } else {
+            json!({"seat": seat, "point": null, "direction": null, "reason": "the part is fully buried; there is no exposed tip"})
+        };
         parts.push(json!({"uid": uid, "regions": ids.iter().map(|&i| asset.regions[i as usize].clone()).collect::<Vec<_>>(),
             "triangles": mine.len(), "area": round_dp(area, 6),
             "seating": if fused { json!({"separateShell": false, "reason": "the part is fused into the host's clay (surface joined or continuous); there is no separate inside to cut, only the seam",
@@ -170,15 +185,13 @@ pub fn review(asset: &Asset, uids: &[String], plane: Option<(usize, f64)>, out: 
                 else { json!({"separateShell": true, "seatedAreaFraction": round_dp(in_area / area, 4), "exposedAreaFraction": round_dp(1.0 - in_area / area, 4),
                     "seatedArea": round_dp(in_area, 6), "exposedArea": round_dp(area - in_area, 6), "depth": round_dp(depth, 5), "seatedVertices": seated_vertices.len(), "vertices": verts.len(),
                     "depthIs": "the deepest seated vertex's distance to the host surface, in clay units"}) },
-            "tip": {"seat": root.map(|x| round_dp(x, 4)), "point": tip.map(|x| round_dp(x, 4)), "length": round_dp(len(sub(tip, root)), 5), "direction": axis.map(|x| round_dp(x, 4)),
-                "hostNormal": n.map(|x| round_dp(x, 4)), "angleFromNormalDeg": round_dp(cosine.acos().to_degrees(), 2),
-                "elevationDeg": round_dp(axis[1].asin().to_degrees(), 2), "splayFromMidplaneDeg": round_dp(axis[0].atan2(axis[2]).to_degrees(), 2)}}));
+            "tip": tip}));
         sections.push((uid.clone(), mine.into_iter().map(|(_, t)| t).collect(), fused));
     }
     // The section: through the first part's seat unless a plane is given.
     let first = &parts[0]["tip"]["seat"];
     let (axis, value) = plane.unwrap_or((0, first[0].as_f64().unwrap_or(0.0)));
-    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let (u, v) = section_axes(axis);
     let host_segs: Vec<_> = host.iter().filter_map(|t| cut(t, axis, value)).collect();
     let part_segs: Vec<(String, bool, Vec<_>)> = sections.iter().map(|(n, ts, f)| (n.clone(), *f, ts.iter().filter_map(|t| cut(t, axis, value).map(|s| (s, scale(add(add(t[0], t[1]), t[2]), 1.0 / 3.0)))).collect())).collect();
     let all: Vec<[f64; 2]> = host_segs.iter().flat_map(|s| [s.0, s.1]).chain(part_segs.iter().flat_map(|(_, _, v)| v.iter().flat_map(|(s, _)| [s.0, s.1]))).collect();
@@ -217,7 +230,7 @@ pub fn review(asset: &Asset, uids: &[String], plane: Option<(usize, f64)>, out: 
     img.text(20, h - 24, &format!("section {}={:.4}  axes {} right, {} up", ["x", "y", "z"][axis], value, ["x", "y", "z"][u], ["x", "y", "z"][v]), 2, [60, 60, 60]);
     let name = format!("section_{}{:+.3}.png", ["x", "y", "z"][axis], value);
     img.save(&out.join(&name))?;
-    Ok(json!({"parts": parts, "section": {"plane": format!("{}={}", ["x", "y", "z"][axis], round_dp(value, 5)), "image": out.join(&name).display().to_string(), "parts": drawn,
+    Ok(json!({"parts": parts, "section": {"plane": format!("{}={}", ["x", "y", "z"][axis], round_dp(value, 5)), "axes": {"right": (["x", "y", "z"][u]), "up": (["x", "y", "z"][v])}, "image": out.join(&name).display().to_string(), "parts": drawn,
         "note": "blue where the part's cut outline lies inside the host's shell, orange where it is exposed; a fused part has no inside and is drawn exposed"},
         "units": "clay units of the assembled recipe"}))
 }

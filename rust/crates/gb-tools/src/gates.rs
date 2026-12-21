@@ -23,6 +23,10 @@ fn height(glb: &GlbAsset) -> Result<f64> {
 
 /// Gate 2: expected clips present; looping clips end where they start (relative to root).
 fn clips_gate(glb: &GlbAsset, expected: &[String], tol: f64) -> Result<Value> {
+    clips_gate_for(glb, expected, tol, None)
+}
+
+fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&str>) -> Result<Value> {
     // Floating-point roundoff is several orders smaller than these allowances.
     // Pose closure checks terminal rotations as well as joint locations.
     const ORIENTATION_TOLERANCE_DEGREES: f64 = 0.1;
@@ -35,7 +39,7 @@ fn clips_gate(glb: &GlbAsset, expected: &[String], tol: f64) -> Result<Value> {
     // Mesh nodes are scene roots and stay still when the skeleton encodes
     // travel. Only skeleton nodes can participate in root-relative closure.
     let mesh_nodes: HashSet<_> = glb.mesh_nodes().iter().map(|(i,_)| *i).collect();
-    for n in &names {
+    for n in names.iter().filter(|n| only.is_none_or(|name| n.as_str() == name)) {
         // One-shot actions (extras loop: false) need not close.
         let looping = anims.iter().find(|a| a["name"].as_str() == Some(n)).map_or(true, |a| a["extras"]["globberator"]["loop"].as_bool() != Some(false));
         if !looping { loops.insert(n.clone(), json!({"loop": false, "pass": true})); continue; }
@@ -74,13 +78,17 @@ fn clips_gate(glb: &GlbAsset, expected: &[String], tol: f64) -> Result<Value> {
 /// planted while either one holds the place it had at mid-stance (feet roll
 /// heel to toe); without markers its sole socket must hold still.
 fn feet_gate(glb: &GlbAsset, tol_slide: f64, tol_sink: f64) -> Result<Value> {
+    feet_gate_for(glb, tol_slide, tol_sink, None)
+}
+
+fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&str>) -> Result<Value> {
     let anims = glb.glb.json["animations"].as_array().cloned().unwrap_or_default();
     let mut ok = true;
     let mut per = serde_json::Map::new();
     let joint_names: Vec<String> = glb.joint_positions(None, 0.0)?.into_iter().map(|(n, _)| n).collect();
     let feet: Vec<String> = joint_names.iter().filter(|n| n.starts_with("socket_") && (n.contains("fore") || n.contains("hind") || n.ends_with("_L") || n.ends_with("_R"))).cloned().collect();
     if feet.is_empty() { return Ok(gate("planted feet neither slide nor sink", true, json!({"note": "no foot sockets: nothing to check"}))); }
-    for a in &anims {
+    for a in anims.iter().filter(|a| only.is_none_or(|name| a["name"].as_str() == Some(name))) {
         let name = a["name"].as_str().unwrap_or("").to_string();
         let meta = &a["extras"]["globberator"];
         let d = glb.animation_duration(&name).unwrap_or(0.0);
@@ -269,22 +277,42 @@ fn socket_findings(glb: &GlbAsset) -> Vec<Value> {
 /// clipping depth between parts and every audit finding stay advisory.
 pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
     let h = height(glb)?;
-    let loops = clips_gate(glb, &[], h * 1e-3)?;
-    let feet = feet_gate(glb, h * 0.01, h * 0.01)?;
-    let floor = floor::measure(glb)?;
     let structure = socket_findings(glb);
+    let names = glb.animation_names();
     let mut out = serde_json::Map::new();
     for name in clips {
         let mut failures: Vec<Value> = vec![];
-        let l = &loops["detail"]["clips"][name];
-        if l["pass"] == false {
-            failures.push(json!({"gate": "loop closure", "class": "structural", "detail": l}));
-        }
-        for (foot, row) in feet["detail"]["clips"][name].as_object().into_iter().flatten() {
-            if row["pass"] == false { failures.push(json!({"gate": "planted feet neither slide nor sink", "class": "physical", "foot": foot, "detail": row})); }
-        }
-        for row in floor["clips"].as_array().into_iter().flatten().filter(|r| r["clip"] == name.as_str()) {
-            if row["pass"] == false { failures.push(json!({"gate": "skin stays above the floor", "class": "physical", "detail": row})); }
+        let sampling_failure = |gate: &str, class: &str, error: anyhow::Error| {
+            json!({"gate": gate, "class": class, "detail": {"error": format!("{error:#}")}})
+        };
+        if !names.contains(name) {
+            failures.push(json!({"gate":"requested clip exists","class":"structural","detail":{"missing":name}}));
+        } else {
+            match clips_gate_for(glb, &[], h * 1e-3, Some(name)) {
+                Ok(loops) => {
+                    let l = &loops["detail"]["clips"][name];
+                    if l["pass"] == false {
+                        failures.push(json!({"gate": "loop closure", "class": "structural", "detail": l}));
+                    }
+                }
+                Err(e) => failures.push(sampling_failure("loop closure", "structural", e)),
+            }
+            match feet_gate_for(glb, h * 0.01, h * 0.01, Some(name)) {
+                Ok(feet) => {
+                    for (foot, row) in feet["detail"]["clips"][name].as_object().into_iter().flatten() {
+                        if row["pass"] == false { failures.push(json!({"gate": "planted feet neither slide nor sink", "class": "physical", "foot": foot, "detail": row})); }
+                    }
+                }
+                Err(e) => failures.push(sampling_failure("planted feet neither slide nor sink", "physical", e)),
+            }
+            match floor::measure_for(glb, Some(name)) {
+                Ok(floor) => {
+                    for row in floor["clips"].as_array().into_iter().flatten() {
+                        if row["pass"] == false { failures.push(json!({"gate": "skin stays above the floor", "class": "physical", "detail": row})); }
+                    }
+                }
+                Err(e) => failures.push(sampling_failure("skin stays above the floor", "physical", e)),
+            }
         }
         out.insert(name.clone(), json!({"pass": failures.is_empty(), "failures": failures}));
     }
@@ -489,5 +517,63 @@ mod grading_tests {
         assert_eq!(flags[0]["severity"], "warning");
         rom["joints"][0]["range"] = json!("chain");
         assert_eq!(rom_flags(&rom)[0]["severity"], "info");
+    }
+}
+
+#[cfg(test)]
+mod export_gate_tests {
+    use super::*;
+    use gb_gltf::{Animation, Channel, Document, Joint, Material, MeshData, Track};
+
+    #[test]
+    fn malformed_motion_blocks_only_its_own_requested_clip() {
+        let animation = |name: &str| Animation {
+            name: name.into(),
+            extras: Some(json!({"grounded":true,"loop":true})),
+            tracks: vec![Track {
+                joint: 0,
+                times: vec![0., 0.25],
+                channel: Channel::Translation(vec![[0., 0., 0.], [0., 0., 0.]]),
+            }],
+        };
+        let doc = Document {
+            scene_name: "isolated clips".into(),
+            joints: vec![
+                Joint { name: "root".into(), parent: None, rest: [0.; 3] },
+                Joint { name: "socket_fore_L".into(), parent: Some(0), rest: [0.; 3] },
+            ],
+            meshes: vec![MeshData {
+                name: "test".into(),
+                positions: vec![-0.05, 0., 0., 0., 0.05, 0.05, 0.05, 0., 0.],
+                normals: [0., 1., 0.].repeat(3),
+                joints: vec![0; 12],
+                weights: [1., 0., 0., 0.].repeat(3),
+                indices: vec![0, 1, 2],
+                ..Default::default()
+            }],
+            animations: vec![animation("walk"), animation("unrecognized")],
+            material: Material::Clay { name: "test".into(), roughness: 0.5 },
+            scene_extras: None,
+        };
+        let mut glb = GlbAsset::load(&doc.to_glb().unwrap()).unwrap();
+        let walk = "walk".to_owned();
+        let other = "unrecognized".to_owned();
+        let before = export_clip_gates(&glb, &[walk.clone(), other.clone()]).unwrap();
+        assert_eq!(before["clips"][&walk]["pass"], true, "{before}");
+        assert_eq!(before["clips"][&other]["pass"], true, "{before}");
+
+        // A standard target not implemented by this reader: decoding the clip
+        // returns an ordinary sampling error without affecting the rest mesh.
+        glb.glb.json["animations"][1]["channels"][0]["target"]["path"] = json!("weights");
+        let walk_only = export_clip_gates(&glb, &[walk.clone()]).unwrap();
+        assert_eq!(walk_only["clips"][&walk], before["clips"][&walk]);
+        let mixed = export_clip_gates(&glb, &[walk.clone(), other.clone()]).unwrap();
+        assert_eq!(mixed["clips"][&walk], before["clips"][&walk]);
+        assert_eq!(mixed["clips"][&other]["pass"], false, "{mixed}");
+        let failures = mixed["clips"][&other]["failures"].as_array().unwrap();
+        for gate in ["loop closure", "planted feet neither slide nor sink", "skin stays above the floor"] {
+            assert!(failures.iter().any(|f| f["gate"] == gate
+                && f["detail"]["error"] == "unsupported animation path"), "{gate}: {mixed}");
+        }
     }
 }

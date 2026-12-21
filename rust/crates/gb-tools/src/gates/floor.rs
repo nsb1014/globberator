@@ -6,9 +6,13 @@ use anyhow::Context;
 const LIMIT_M: f64 = 0.003;
 
 pub(super) fn measure(glb: &GlbAsset) -> Result<Value> {
+    measure_for(glb, None)
+}
+
+pub(super) fn measure_for(glb: &GlbAsset, only: Option<&str>) -> Result<Value> {
     let mut rows = vec![];
     let mut pass = true;
-    for anim in j::arr(&glb.glb.json, "animations") {
+    for anim in j::arr(&glb.glb.json, "animations").iter().filter(|a| only.is_none_or(|name| a["name"].as_str() == Some(name))) {
         let name = anim["name"].as_str().context("unnamed animation")?;
         // A clip that cannot be sampled fails on its own row; it does not stop
         // the measurement of the clips that can.

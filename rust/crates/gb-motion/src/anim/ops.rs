@@ -73,6 +73,19 @@ pub struct Op {
     pub chain: String,
 }
 
+impl Op {
+    /// Whether the op writes a bone for which `f` holds.
+    pub fn writes_any(&self, f: impl Fn(usize) -> bool) -> bool {
+        self.writes.iter().any(|w| f(w.bone))
+    }
+    /// Whether the op is inside its interval at cycle phase `ph`
+    /// (`duration` converts for ops timed in seconds).
+    pub fn active(&self, ph: f64, duration: f64, phase: bool) -> bool {
+        let t = if phase { ph } else { ph * duration };
+        (self.start..=self.end).contains(&t)
+    }
+}
+
 pub struct Compiled {
     pub ops: Vec<Op>,
     /// Indices into ops in dependency order.

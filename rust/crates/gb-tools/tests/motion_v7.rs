@@ -325,12 +325,30 @@ fn seeded_faults_name_the_chain_and_interval() {
     assert_eq!(s[0]["space"], "travel");
     assert!(s[0]["interval"][1].as_f64().unwrap() != s[0]["interval"][0].as_f64().unwrap());
     // Doubled root: with root motion, the supports travel with the root.
-    let d = findings(&rm, "doubled");
-    assert_eq!(d.len(), 1, "{d:?}");
-    assert_eq!((d[0]["kind"].as_str(), d[0]["chain"].as_str()), (Some("doubledRoot"), Some("root")));
-    assert!(d[0]["supports"].as_array().unwrap().len() >= 3);
-    let ratio = d[0]["ratioToRootTravel"].as_f64().unwrap();
-    assert!((0.6..1.4).contains(&ratio), "{ratio}");
+    // The seeded pelvis travels 0.3 per cycle and snaps back at the seam, so
+    // the tripod planted across the seam moves against the root there: those
+    // are slips, with the direction reported.
+    let all = findings(&rm, "doubled");
+    let d: Vec<&Value> = all.iter().copied().filter(|f| f["kind"] == "doubledRoot").collect();
+    assert_eq!(d.len(), 1, "{all:?}");
+    assert_eq!(d[0]["chain"], "root");
+    assert!(d[0]["supports"].as_array().unwrap().len() >= 2, "{}", d[0]);
+    for f in all.iter().filter(|f| f["kind"] != "doubledRoot") {
+        assert_eq!(f["kind"], "slip", "{f}");
+        assert!(f["againstRoot"]["directionCos"].as_f64().unwrap() < 0.9, "{f}");
+    }
+    // Several supports agree in direction and speed, and the pelvis travels
+    // about one extra root displacement per cycle.
+    for r in d[0]["ratioToRootTravel"].as_array().unwrap() {
+        assert!((0.6..1.4).contains(&r.as_f64().unwrap()), "{}", d[0]);
+    }
+    assert!(d[0]["directionCos"].as_f64().unwrap() > 0.9, "{}", d[0]);
+    let pelvis = &d[0]["pelvis"];
+    assert!(pelvis["alongRoot"].as_f64().unwrap() > 0.5 * pelvis["rootTravel"].as_f64().unwrap(), "{pelvis}");
+    // Multi-support control: one dragged paw with root motion is a slip, never
+    // a doubled root, whatever its ratio to the root's travel.
+    let s = findings(&rm, "slip");
+    assert!(!s.is_empty() && s.iter().all(|f| f["kind"] == "slip" && f["chain"] == "fore_L"), "{s:?}");
     // Reversed axis: the seeded knee, for the whole clip.
     // The locked-back knee also drags its foot, so a slip on the same chain may
     // accompany it; nothing else may.
@@ -373,8 +391,17 @@ fn seeded_faults_name_the_chain_and_interval() {
         assert_eq!(h["chain"], "middle_L", "{h}");
         let (a, b) = (h["interval"][0].as_f64().unwrap(), h["interval"][1].as_f64().unwrap());
         assert!((b - a - 0.25).abs() < 1e-3, "one key interval: {h}");
-        assert!(h["clearAtKeys"].as_f64().unwrap() > -h["depth"].as_f64().unwrap());
+        assert!(h["clearAtKeys"].as_f64().unwrap() > -k["tolerance"]["crossing"].as_f64().unwrap(), "{h}");
     }
+    assert!(findings(&k, "kick").iter().all(|f| f["kind"] != "keyPenetration"), "{}", k["findings"]);
+    // Control: the same kick keyed densely is already below the ground at
+    // keys. That is a key penetration, not a between-key crossing.
+    cross["motion"]["fps"] = json!(30);
+    write_json(&rx, &cross);
+    let k = audit(&game(&rx, &tmp.join("x30"), false), &rx);
+    let kick = findings(&k, "kick");
+    assert!(kick.iter().any(|f| f["kind"] == "keyPenetration" && f["chain"] == "middle_L"), "{kick:?}");
+    assert!(kick.iter().all(|f| f["kind"] != "betweenKeyCrossing"), "{kick:?}");
 }
 
 #[test]
@@ -623,4 +650,48 @@ fn gait_schedule_is_checked_at_contact_boundaries() {
     // In range, the plan's duty is the one the bake uses.
     let p = with("ok", json!({"groups": "tripod", "duty": 0.9, "frequencyHz": 1.2})).unwrap();
     assert_eq!(clip(&p, "g")["gait"]["duty"], 0.9);
+}
+
+#[test]
+fn typed_contacts_are_checked_against_the_baked_pose() {
+    let tmp = scratch("v7-contacts");
+    let build = |name: &str, ops: Value| {
+        let mut v = hexapod();
+        let mut g = gait(0.3);
+        g["ops"] = ops;
+        v["motion"]["clips"]["g"] = g;
+        v["motion"]["include"] = json!(["idle", "g"]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        cli(&["build", r.to_str().unwrap(), "--out", tmp.join(name).to_str().unwrap(), "--voxel", "0.016", "--lods", "3000"])
+            .map(|out| PathBuf::from(out["glb"].as_str().unwrap()))
+    };
+    // fore_L's tripod lands at phase 0 with duty 0.6: in stance until 0.6.
+    let hold = json!([{"id": "hold", "op": "plant", "limb": "fore_L", "at": 0.1},
+                      {"id": "let", "op": "release", "limb": "fore_L", "at": 0.5}]);
+    // A body edit that keeps the support: the tail sways, the plant holds.
+    let mut ops = hold.as_array().unwrap().clone();
+    ops.push(json!({"id": "sway", "op": "oscillate", "chain": "tail", "axis": "yaw", "amp": 12, "cycles": 1}));
+    let glb = build("keep", json!(ops)).unwrap();
+    let report = read_json(&glb.with_extension("report.json"));
+    let c = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "g").unwrap();
+    assert_eq!(c["stance"], "measured on the final pose");
+    let plant = c["typedContacts"].as_array().unwrap().iter().find(|t| t["op"] == "hold").unwrap();
+    assert_eq!(plant["verified"], true, "{plant}");
+    assert!(plant["maxDrift"].as_f64().unwrap() < 1e-3, "{plant}");
+    // Footfall events are the measured stance only: no typed event is copied in.
+    let meta = glb_json(&glb);
+    let events = meta["animations"].as_array().unwrap().iter().find(|a| a["name"] == "g").unwrap()["extras"]["globberator"]["events"].clone();
+    assert!(events.as_array().unwrap().iter().all(|e| e.get("source").is_none()), "{events}");
+    let audit = audit(&glb, &tmp.join("keep.json"));
+    assert!(findings(&audit, "g").is_empty(), "{}", audit["findings"]);
+    // A plant while the base clip swings the foot is refused, with the reason.
+    let e = format!("{:#}", build("swing", json!([{"id": "late", "op": "plant", "limb": "fore_L", "at": 0.7},
+        {"id": "up", "op": "release", "limb": "fore_L", "at": 0.9}])).unwrap_err());
+    assert!(e.contains("motion.typedContact") && e.contains("plant \"late\" holds fore_L") && e.contains("base clip swings it"), "{e}");
+    // A body edit that lifts the planted foot is refused and named.
+    let mut ops = hold.as_array().unwrap().clone();
+    ops.push(json!({"id": "rear", "op": "oscillate", "chain": "spine", "axis": "pitch", "amp": 25, "cycles": 1}));
+    let e = format!("{:#}", build("lift", json!(ops)).unwrap_err());
+    assert!(e.contains("plant \"hold\" holds fore_L") && e.contains("rear lifts it"), "{e}");
 }

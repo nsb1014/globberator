@@ -211,7 +211,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
             let declared: f64 = windows.iter().map(|w| w.1 - w.0).sum();
             // Measured duty: samples whose lowest marker is on the ground.
             let low = times.iter().enumerate().filter(|(i, _)| points.iter().filter_map(|p| poses[*i].get(p)).map(|p| p[1]).fold(f64::INFINITY, f64::min) <= tol.crossing * height).count();
-            let mut worst: Option<(f64, f64, f64, f64)> = None; // drift, t0, t1, ratio
+            let mut worst: Option<(f64, f64, f64, f64, f64)> = None; // drift, t0, t1, ratio, cos
             for &(a, b) in &windows {
                 // Interior of the window: contact events can land a key early or late.
                 let (a2, b2) = (a + 0.03 * (b - a), b - 0.03 * (b - a));
@@ -259,40 +259,73 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
                     planted_speed.push((p0[2] - p1[2]) / span);
                 }
                 let ratio = if rootd > 1e-9 { world / rootd } else { 0. };
+                // Direction: does the support move the way the root does?
+                let cos = if rootd > 1e-9 && world > 1e-9 { ((p1[0] - p0[0]) * rootw[0] + (p1[2] - p0[2]) * rootw[2]) / (world * rootd) } else { 0. };
                 if worst.is_none_or(|w| drift > w.0) {
-                    worst = Some((drift, first.0 * d, last.0 * d, ratio));
+                    worst = Some((drift, first.0 * d, last.0 * d, ratio, cos));
                 }
             }
             let mut entry = json!({"stanceWindows":windows.iter().map(|w| interval(w.0, w.1)).collect::<Vec<_>>(),
                 "declaredDuty":round_dp(declared, 4),"measuredDuty":round_dp(low as f64 / times.len() as f64, 4),
                 "markers":points});
-            if let Some((drift, t0, t1, ratio)) = worst {
+            if let Some((drift, t0, t1, ratio, cos)) = worst {
                 entry["maxDrift"] = json!(round_dp(drift, 5));
                 if grounded && drift > tol.slip * height {
                     let (t0, t1) = (t0.rem_euclid(d), t1.rem_euclid(d));
-                    if root_motion && root_distance > tol.slip * height && (0.6..1.4).contains(&ratio) {
+                    if root_motion && root_distance > tol.slip * height && (0.6..1.4).contains(&ratio) && cos > 0.9 {
+                        // A candidate only: a doubled root needs several supports agreeing.
                         clip_findings.push(json!({"kind":"doubledRoot","clip":name,"chain":"root","supports":[foot],
-                            "interval":interval(t0, t1),"units":"s","drift":round_dp(drift, 5),"driftUnits":"m","ratioToRootTravel":round_dp(ratio, 3),
-                            "detail":"A planted support travels with the root in world space: root displacement is applied in the bones and again on the root."}));
+                            "interval":interval(t0, t1),"units":"s","drift":round_dp(drift, 5),"driftUnits":"m","tolerance":round_dp(tol.slip * height, 5),
+                            "ratioToRootTravel":round_dp(ratio, 3),"directionCos":round_dp(cos, 3)}));
                     } else {
-                        clip_findings.push(json!({"kind":"slip","clip":name,"chain":foot,"interval":interval(t0, t1),"units":"s",
+                        let mut f = json!({"kind":"slip","clip":name,"chain":foot,"interval":interval(t0, t1),"units":"s",
                             "drift":round_dp(drift, 5),"driftUnits":"m","tolerance":round_dp(tol.slip * height, 5),
-                            "space":if root_motion {"world"} else {"travel"}}));
+                            "space":if root_motion {"world"} else {"travel"}});
+                        if root_motion {
+                            f["againstRoot"] = json!({"ratio":round_dp(ratio, 3),"directionCos":round_dp(cos, 3)});
+                        }
+                        clip_findings.push(f);
                     }
                 }
             }
             supports.insert(foot.clone(), entry);
         }
-        // Merge a doubled root reported by several supports into one finding.
+        // A doubled root is claimed only when two or more supports each travel
+        // with the root, in its direction and at about its speed. With one
+        // support it stays a slip, and the root comparison is a hypothesis.
         let doubled: Vec<Value> = clip_findings.iter().filter(|f| f["kind"] == "doubledRoot").cloned().collect();
-        if doubled.len() > 1 {
-            clip_findings.retain(|f| f["kind"] != "doubledRoot");
+        clip_findings.retain(|f| f["kind"] != "doubledRoot");
+        if doubled.len() >= 2 {
             let mut f = doubled[0].clone();
             f["supports"] = json!(doubled.iter().map(|x| x["supports"][0].clone()).collect::<Vec<_>>());
             let a = doubled.iter().map(|x| x["interval"][0].as_f64().unwrap()).fold(f64::INFINITY, f64::min);
             let b = doubled.iter().map(|x| x["interval"][1].as_f64().unwrap()).fold(0., f64::max);
             f["interval"] = interval(a, b);
+            let r: Vec<f64> = doubled.iter().filter_map(|x| x["ratioToRootTravel"].as_f64()).collect();
+            let c: Vec<f64> = doubled.iter().filter_map(|x| x["directionCos"].as_f64()).collect();
+            f["ratioToRootTravel"] = json!([r.iter().cloned().fold(f64::INFINITY, f64::min), r.iter().cloned().fold(0., f64::max)]);
+            f["directionCos"] = json!(c.iter().cloned().fold(f64::INFINITY, f64::min));
+            // Pelvis control: over the same window, how far the pelvis moves
+            // relative to the root, against how far the root moves.
+            let near = |t: f64| (0..times.len()).min_by(|&x, &y| (times[x] - t).abs().total_cmp(&(times[y] - t).abs())).unwrap();
+            let (i0, i1) = (near(a), near(b));
+            if let (true, Some(p0), Some(p1)) = (b > a, poses[i0].get("pelvis"), poses[i1].get("pelvis")) {
+                let rw = sub(root(i1), root(i0));
+                let rel = sub(sub(*p1, *p0), rw);
+                let along = (rel[0] * rw[0] + rel[2] * rw[2]) / rw[0].hypot(rw[2]).max(1e-9);
+                f["pelvis"] = json!({"window":interval(times[i0], times[i1]),"relativeToRoot":round_dp(rel[0].hypot(rel[2]), 5),
+                    "alongRoot":round_dp(along, 5),"rootTravel":round_dp(rw[0].hypot(rw[2]), 5),"units":"m"});
+            }
+            f["detail"] = json!("Several planted supports travel with the root in its direction and at about its speed: root displacement is likely applied in the bones and again on the root.");
             clip_findings.push(f);
+        } else {
+            for x in doubled {
+                let mut f = json!({"kind":"slip","clip":name,"chain":x["supports"][0],"interval":x["interval"],"units":"s",
+                    "drift":x["drift"],"driftUnits":"m","tolerance":x["tolerance"],"space":"world"});
+                f["hypothesis"] = json!({"cause":"root displacement applied twice","ratioToRootTravel":x["ratioToRootTravel"],"directionCos":x["directionCos"],
+                    "why":"Only this support travels with the root, so the cause is not attributed to the root."});
+                clip_findings.push(f);
+            }
         }
         // Joints bending against their axis or past their limits.
         for (limb, above, joint, below, axis, (low, high)) in &chains.hinges {
@@ -349,15 +382,39 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         };
         if grounded {
             let key_low: Vec<(f64, usize)> = keys.iter().map(|&t| lowest(t)).collect::<Result<_>>()?;
+            let bone_of = |vertex: usize| skin_joints.get(vertex).zip(skin_weights.get(vertex)).map(|(js, ws)| {
+                let k = (0..4).max_by(|&a, &b| ws[a].total_cmp(&ws[b])).unwrap();
+                skin_names.get(js[k]).cloned().unwrap_or_default()
+            }).unwrap_or_default();
+            // Penetration already present at keys: runs of keys below the ground.
+            let below: Vec<bool> = key_low.iter().map(|k| k.0 < -tol.crossing * height).collect();
+            let mut i = 0;
+            while i < keys.len() {
+                if !below[i] {
+                    i += 1;
+                    continue;
+                }
+                let a = i;
+                while i < keys.len() && below[i] {
+                    i += 1;
+                }
+                let deepest = (a..i).min_by(|&x, &y| key_low[x].0.total_cmp(&key_low[y].0)).unwrap();
+                let bone = bone_of(key_low[deepest].1);
+                clip_findings.push(json!({"kind":"keyPenetration","clip":name,"chain":chain_of(&bone),"bone":bone,
+                    "interval":interval(keys[a], keys[i - 1]),"units":"s","keys":i - a,"depth":round_dp(-key_low[deepest].0, 5),"depthUnits":"m",
+                    "worstKey":round_dp(keys[deepest], 4),"vertex":key_low[deepest].1,"lod":0}));
+            }
+            // Crossings between keys: below the ground at a midpoint while
+            // both keys around it are clear.
             let mut crossings: Vec<Value> = vec![];
             for (k, w) in keys.windows(2).enumerate() {
+                if below[k] || below[k + 1] {
+                    continue;
+                }
                 let (mid, vertex) = lowest(0.5 * (w[0] + w[1]))?;
                 let clear = key_low[k].0.min(key_low[k + 1].0);
-                if mid < -tol.crossing * height && mid < clear - tol.crossing * height {
-                    let bone = skin_joints.get(vertex).zip(skin_weights.get(vertex)).map(|(js, ws)| {
-                        let k = (0..4).max_by(|&a, &b| ws[a].total_cmp(&ws[b])).unwrap();
-                        skin_names.get(js[k]).cloned().unwrap_or_default()
-                    }).unwrap_or_default();
+                if mid < -tol.crossing * height {
+                    let bone = bone_of(vertex);
                     crossings.push(json!({"kind":"betweenKeyCrossing","clip":name,"chain":chain_of(&bone),"bone":bone,
                         "interval":interval(w[0], w[1]),"units":"s","depth":round_dp(-mid, 5),"depthUnits":"m",
                         "clearAtKeys":round_dp(clear, 5),"vertex":vertex,"lod":0}));

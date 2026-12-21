@@ -19,8 +19,10 @@ line (`motion plan`, `motion audit`, `motion deform`, `motion deform --diagnose`
 playback reports, and through a separate Three.js reading of the swimmer's fin
 tips. Nothing it writes is committed: the crop sheets and the body-transfer
 image named below are written under `WORK_DIR`. The values below are from
-checkout `7ff4f3d`, node v22.23.5 and three 0.180.0. The workspace suite at
-that commit had 293 passed, 0 failed and 1 ignored.
+checkout `116a7de` (the evidence script's last change), node v22.23.5 and
+three 0.180.0. The workspace suite at `5d3be7d`, the last code change, had 298
+passed, 0 failed and 3 ignored. The three ignored are the Phase 7 deferrals
+below plus one earlier ignored test. This page changes no code.
 
 ## The rigs
 
@@ -104,12 +106,15 @@ All seeded clips use the hexapod at stride 0.30. The unseeded `stride_short` in 
 | Seed | Build | Findings |
 | --- | --- | --- |
 | `slip`: overlay drags `fore_paw_L` 0.08 forward mid-cycle | in place and root motion | one `slip`, chain `fore_L`, 0.0195–0.4883 s, drift 0.0395 m in travel space |
-| `doubled`: overlay adds 0.3 pelvis travel per cycle on top of the root | root motion | one `doubledRoot`, chain `root`, 0.0195–0.4883 s: all six supports travel with the root (ratio 1.137) |
+| `doubled`: overlay adds 0.3 pelvis travel per cycle on top of the root | root motion | one `doubledRoot`, chain `root`, 0.0195–0.4883 s. Three supports (`fore_L`, `hind_L`, `middle_R`) travel with the root: ratio 1.13–1.14, direction cosine 1.0. Over that window the pelvis moves 0.0999 m relative to the root, along it, against the root's 0.0814 m. The other tripod, planted across the loop seam, moves against the root (cosine −1.0). It is reported as three `slip`s with `againstRoot`, not as a doubled root |
 | | in place | six `slip`s, one per support, each in its own stance window: the same fault without a root to compare against |
 | `reversed`: override op holds `middle_lower_L` 45° past straight | in place and root motion | `reversedAxis`, chain `middle_L`, joint `middle_lower_L`, 0.0–0.8333 s (the whole clip), peak −45.0°, plus the `slip` it causes on the same chain, 0.4362→0.0716 s (wrapping) |
 | `clash`: `compress` and `oscillate` on `middle_L` overlapping 0.4–0.6 s | build | refused with `motion.conflict: clip clash: chain middle_L bone middle_lower_L is written by "a" and "b" during 0.4–0.6 s; …` |
 | | audit with `--recipe` | one `conflict`, chain `middle_L`, 0.4–0.6 s, ops `a`, `b` |
 | `kick`: 4 keys per second, a straight leg swinging through the ground | in place | four `betweenKeyCrossing`s, chain `middle_L`, one per key interval (0–0.25, …, 0.75–1.0 s), 3.1 cm below the ground at the midpoint and clear at the keys |
+| `kick` keyed at 30 per second (control) | in place | four `keyPenetration`s, chain `middle_L`, each a run of two keys already 3.9 cm below the ground, and no `betweenKeyCrossing`; plus a `slip` |
+
+A `doubledRoot` is claimed only when two or more supports agree. One support that moves with the root stays a `slip` and carries the comparison under `hypothesis`; the single dragged paw above is such a control (ratio 0.455, so it is not mistaken for the root).
 
 The reversed knee needed one fix. An op adds to the walk's knee rotation, so a bias measured from rest only straightened the knee and never reversed it. `blend: "override"` now replaces the base clip's rotation over its envelope, so the angle counts from rest.
 
@@ -154,11 +159,17 @@ The report keeps the remaining hind-thigh change visible: one vertex, 0.067 move
 
 `corrections` reports weights and twist as supported. Auxiliary bones and corrective shapes are reported as unsupported, with the reason.
 
-## Diagnosis of one seeded fault
+## Targeted diagnosis of one seeded fault
 
-This follows the [agent review workflow](../construction-roadmap.md#agent-review): baseline, locate, change one control, compare at the same pose and camera, undo and verify recovery. The fault is the weight seed from the previous section (`middle_lower` painted to 1 within 0.6 bone lengths of the knee).
+This follows the agent review workflow in the roadmap amendment [`ca1dcf3`](https://github.com/nsb1014/globberator/blob/ca1dcf3/docs/construction-roadmap.md#agent-review) (this branch does not have that anchor yet): baseline, locate, change one control, compare at the same pose and camera, undo and verify recovery. The fault is the weight seed from the previous section (`middle_lower` painted to 1 within 0.6 bone lengths of the knee).
 
-`motion deform GLB --diagnose DIR --recipe RECIPE` searches every clip, key and bone without being told where the fault is. It writes `diagnosis.json` and one crop sheet, `diagnosis.png`.
+The command, with the flags the test and the evidence script pass:
+
+```sh
+motion deform GLB --diagnose DIR --recipe seeded.json --clips walk,trot --bones middle_lower_L,middle_lower_R
+```
+
+This is a **targeted** diagnosis. The agent narrows the search to the two knees and two gaits it suspects. Inside that filter the tool picks the clip, key, bone, interval and region by the highest owned-triangle stretch. The filter is not automatic localization. Without the filters, on the same seeded LOD0 GLB, the tool selects `stride_short`, bone `hind_upper_L`, chain `hind_L`, 0.6901 s, and also calls the cause weights. I have not changed the ranking, and no unfiltered regression is claimed. The evidence script prints this result beside the targeted one. Each run writes `diagnosis.json` and one crop sheet, `diagnosis.png`.
 
 **Location**
 
@@ -219,6 +230,51 @@ For the hexapod trot:
 
 The walk shows no lateral sway at all. This is recorded for the author, not gated: the roadmap leaves the amount and character of sway to them.
 
+## Review items from the PR #65 comments
+
+Each runs in `phase7_evidence.sh` and, where noted, in `motion_v7.rs` or `legacy_controls.rs`.
+
+**Gait schedule** (`gait_schedule_is_checked_at_contact_boundaries`). Support gaps are now found at each support's touchdown and liftoff phase, not on a grid.
+
+| Gait on the hexapod | Result |
+| --- | --- |
+| two alternating groups, duty 0.4999 | refused: two intervals with no support, the first [0.4999, 0.5] |
+| the same with `aerial: true` | accepted, intervals [0.4999, 0.5] and [0.9999, 1.0] |
+| duty 0.5 | accepted, no gap |
+| duty 0.03 or 0.97 | refused: outside the 0.05–0.95 range the walk solver bakes. The solver used to clamp silently |
+
+The `aerial` case is checked in the plan only. No aerial gait has been baked and played.
+
+**Gallop compatibility** (`six_leg_gallop_keeps_the_legacy_fallback`). The new route required exactly two support pairs for `gallop`. It now keeps the old fallback for recipes with foreleg and hindleg roles, as at `bf874d9`. `trot` still uses support groups on three or more pairs. On the phase 1 six-leg recipe with `gallop` requested, the plan reports the quadruped engine with `motion.legacyFallback` and `motion.legacyFallbackSharedRole`, and the baked clip matches a capture made with the `bf874d9` engine (`legacy/six_leg_gallop.expect.json`: every rig node at every key, within 1e-5).
+
+**Typed contacts** (`typed_contacts_are_checked_against_the_baked_pose`). `plant` and `release` were labels appended to the baked stance, so a plant during base swing advertised a foot that was not held. They are now checks, not solvers:
+
+- With bone tracks or typed ops, stance is measured again on the final pose. An edit can lift a support the base clip planted. It cannot plant one.
+- The clip's footfall events come from that stance only. The audit and the Three.js plant and release samples read the same events.
+- Plant `fore_L` from 0.1 to 0.5 beside a tail sway: verified, 25 frames, height 0, drift 0. The audit is clean.
+- Plant `fore_L` at 0.7 where the base clip swings it: refused with `motion.typedContact`, naming the op, the support, the time and "the base clip swings it there".
+- Plant `fore_L` and add a 25° spine pitch that lifts it: refused, naming the pitch op as the cause.
+
+**Not a hold.** A typed plant does not hold a foot. A foot the base clip does not plant is refused, not corrected.
+
+**Local outward direction** (`clearance_outward_follows_the_mount_frame`). The swing clearance and the stance-width lift used world X as outward. They now use the support's mount frame lateral axis, carried by the posed spine bone, and chains report it as `mountLateral`. On the hexapod migrated to version 2 and turned 45°, `mountLateral` is [0.7071, 0, −0.7071] for every support. The straight version 2 hexapod's pairs mirror each other half a cycle apart to within 1 cm.
+
+The turned trunk is not supported. The walk solver plans footprints and travel along +Z, so a gait on a 45° trunk crabs, and its pairs are 2–8 cm asymmetric about the midplane. The plan warns with `motion.trunkHeading` (yaw 45°). The acceptance test, a paired stroke that triggers clearance on a turned trunk and is symmetric after reimport, is kept and ignored.
+
+**Contact patch.** Contacts on an authored joint are reported by the plan under `authoredContacts` with `support: false` and the reason. They do not join a support group: a gait that names one is refused with "is not a support". The acceptance test is kept and ignored.
+
+**Sliding attachment.** Not started.
+
+## Proposed deferrals
+
+The three carryover items need more than this phase's review. Each proposal gives a destination, the reason, the retained acceptance test and the limit on support claims in the meantime. Phase 8 stays on hold. These are for review before clearance.
+
+| Item | Proposed destination | Why | Retained acceptance test | Limit on claims until then |
+| --- | --- | --- | --- | --- |
+| Gait and clearance in the trunk's own heading (the Phase 2 carryover) | A new Phase 7 follow-up, before the quadruped-turn briefs in Phase 8 (cat, crocodile) | The walk solver plans footprints, speed and travel along +Z, so a heading change is a change to the solver, not to the clearance direction. The direction is fixed; the planning is not | `paired_legs_clear_symmetrically_on_a_turned_trunk` (ignored): clearance engages on a 45° trunk and each pair is symmetric about the transported midplane after reimport, each side to within 1 cm | Only trunks facing +Z support gaits. Turned trunks warn with `motion.trunkHeading` |
+| Contact patches on authored joints in support groups (Phase 3 carryover) | The same follow-up | Supports are generated leg chains in the animator's rig, the plan, the gait groups and the audit's markers. An authored branch needs its own support record with a patch, not a special case | `authored_contact_patch_plants_in_a_support_group` (ignored): both heel and toe markers plant, drift under the 2 % tolerance, audit clean | Authored contacts are reported, not supports |
+| Bounded sliding attachments (Phase 4 carryover) | Phase 9 compatibility matrix, with auxiliary bones, as already noted for auxiliary bones | A slide needs an auxiliary bone and a rest-pose limit in the export, and corrections report both as unsupported | Not written. It would be a part bound to a slide range that reaches both limits in a reimported clip and stays seated on every LOD | Sliding attachments are not supported |
+
 ## Three.js playback of the serialized GLBs
 
 `motion samples` records the engine sampler's skinned vertices and markers on every LOD. `rust/tools/three_motion_parity.mjs` loads the same file with `GLTFLoader` and plays it with an `AnimationMixer`. For all five clips on all three LODs, in place and with root motion:
@@ -227,8 +283,11 @@ The walk shows no lateral sway at all. This is recorded for the author, not gate
 | --- | --- |
 | Largest error | 8.7e-7 m (tolerance 1e-4) |
 | Sample counts per clip | keys 65–181, midpoints 64–180, plants and releases 2–6, plus both wrap frames |
-| Loop seam, in place | 0 |
-| Loop seam, root motion | 1e-8 m or less after removing the cycle's root travel |
+| Continuous repeat | Each loop plays with `LoopRepeat` through one real repeat and is sampled before the seam, after it and before the second seam. Error against the engine's first cycle at the same clip time: 8.5e-7 m or less on every clip |
+| Cycle delta | The root translation track's last key minus its first: 0 in place and for `idle`, otherwise the root travel below |
+| Loop seam, in place | 0: every vertex closes to the start |
+| Loop seam, root motion | 1.7e-8 m or less: every vertex at the end equals the start plus the cycle delta, so travel is added once (`seamTravel` equals the delta) |
+| Broken loop controls | An in-place `stride_short` with one bone's last key turned 30° fails with a 0.157 m seam. A root-motion `stride_short` whose pelvis also carries the root's travel fails with a 0.145 m seam, and its seam travel is 0.2893 m, twice the 0.1447 m delta. The untouched `stride_long` in each file passes. The run exits 1 |
 | Root travel per cycle | `stride_short` 0.1447 m, `stride_long` 0.2652 m, `trot` 0.2585 m and `walk` 0.3966 m: the strides the audit measures |
 
 The showcase gate's existing `three_playback.mjs` (keys and midpoints) is unchanged and still passes.
@@ -239,16 +298,19 @@ Changing `stride_long` from 0.55 to 0.45 and rebuilding that clip at one LOD too
 
 | Step | Time |
 | --- | --- |
-| Build | 8.58 s |
-| `inspect` preview | 0.16 s |
-| Audit | 0.62 s |
+| Build | 8.74 s |
+| `inspect` preview | 0.21 s |
+| Audit | 0.66 s |
 
 The audit then measured 0.4431 recipe units per cycle, and the build was clean. This is one run on this container and sets no limit.
 
 ## Not done in this phase
 
 - **Corrective shapes and auxiliary bones** are reported as unsupported, not implemented. Weight paint, diffusion and twist distribution are the only repairs.
-- **Seam locks.** Secondary motion locks the bones typed ops write or name, and planted effectors keep their plants (planted error 1e-16). Protected seams are not yet a lock target.
+- **Protected seam locks.** Secondary motion locks the bones typed ops write or name, and planted effectors keep their plants (planted error 1e-16). Protected seams are not yet a lock target.
 - **Distinct audit categories.** The audit has no separate categories for slow support, dynamic recovery, intentional shell overlap or self-collision. Inter-limb penetration appears only as the correction residual.
-- **Untested gait shapes.** No test exercises a one-chain gait or a deliberate aerial gait. `aerial: true` turns the no-support error into an allowance and lists the intervals.
+- **Untested gait shapes.** No test exercises a one-chain gait. An aerial gait is checked in the plan only; none is baked or played back.
+- **Typed contacts do not hold a foot.** They are checks against the baked pose. A foot the base clip does not plant is refused, not corrected.
+- **Turned trunks, authored contact patches and sliding attachments** are not supported; see the proposed deferrals.
+- **Targeted diagnosis only.** Unfiltered, the same fixture ranks a different fault first.
 - **The legacy six-leg middle limb** still sinks in the phase 1 capture. The hexapod works around it rather than fixing the generator leg.

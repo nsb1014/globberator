@@ -159,6 +159,31 @@ def main():
     report["stages"]["dense_beagle_full_anim"] = bench([gb, "build", str(beagle), "--lods", "20000,8000,3000", "--texture", "256", "--out", str(work / "out_beagle_full")], runs=3, env=env_all)
     report["stages"]["dense_beagle_full_anim"]["outputBytes"] = (work / "out_beagle_full/beagle.glb").stat().st_size
 
+    def load_report(out_dir: Path):
+        matches = sorted(out_dir.glob("*.report.json"))
+        if len(matches) != 1:
+            raise RuntimeError(f"expected one *.report.json in {out_dir}, got {matches}")
+        return json.loads(matches[0].read_text())
+
+    # High-resolution valid workload (voxel 0.004 on blank).
+    high_res = work / "blank_high_res.json"
+    hr = json.loads(blank.read_text())
+    hr["clay"]["voxel"] = 0.004
+    high_res.write_text(json.dumps(hr))
+    report["stages"]["high_res_blank_v004"] = bench([gb, "build", str(high_res), "--no-anim", "--lods", "20000", "--texture", "256", "--out", str(work / "out_high_res")], runs=3, env=env_all)
+    hr_rep = load_report(work / "out_high_res")
+    report["stages"]["high_res_blank_v004"]["grid"] = hr_rep.get("grid")
+    report["stages"]["high_res_blank_v004"]["vertices"] = hr_rep.get("vertices")
+    report["stages"]["high_res_blank_v004"]["triangles"] = hr_rep.get("triangles")
+
+    # Capture internal per-stage timings (ms) directly from build *.report.json.
+    report["internalTimingsMs"] = {
+        "small_blank_static": load_report(work / "out_blank").get("timings"),
+        "sculpt_bounded": load_report(work / "out_sc_on").get("timings"),
+        "high_res_blank_v004": hr_rep.get("timings"),
+        "dense_beagle_full": load_report(work / "out_beagle_full").get("timings"),
+    }
+
     for label, recipe, extra in [
         ("dense_beagle_full", beagle, ["--lods", "20000,8000,3000", "--texture", "256"]),
         ("many_appendage_moth", moth, ["--lods", "20000,8000,3000", "--texture", "256"]),
@@ -190,12 +215,22 @@ def main():
     ht = json.loads(blank.read_text())
     ht["motion"] = {"include": ["long"], "clips": {"long": {"tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1000000, 0, 0, 0]]}, "length": 1000000.0, "loop": False}}, "fps": 30}
     huge_track.write_text(json.dumps(ht))
+    max_res_sparse = work / "over_res_sparse.json"
+    ms = json.loads(blank.read_text())
+    ms["clay"]["voxel"] = 0.0002
+    max_res_sparse.write_text(json.dumps(ms))
+    max_res_sculpt = work / "over_res_sculpt.json"
+    msc = json.loads(sculpted.read_text())
+    msc["clay"]["voxel"] = 0.001
+    max_res_sculpt.write_text(json.dumps(msc))
 
     for case, cmd, expected_msg in [
         ("malformed_json", [gb, "build", str(bad_json), "--out", str(work / "err_bad")], "key must be a string"),
         ("zero_voxel", [gb, "build", str(zero_vox), "--out", str(work / "err_zero")], "voxel size must be finite and positive"),
         ("negative_voxel", [gb, "build", str(neg_vox), "--out", str(work / "err_neg")], "voxel size must be finite and positive"),
         ("oversized_motion_budget", [gb, "build", str(huge_track), "--out", str(work / "err_huge")], "more than 8 million bone samples"),
+        ("max_resolution_sparse_exceeded", [gb, "build", str(max_res_sparse), "--no-anim", "--out", str(work / "err_sparse")], "is too large; raise the voxel size"),
+        ("max_resolution_sculpt_exceeded", [gb, "build", str(max_res_sculpt), "--no-anim", "--out", str(work / "err_sculpt")], "sculpted grid of"),
     ]:
         rc, dt, _, _, err, cancelled = run_timed(cmd, env=env_all, timeout=30.0)
         parsed = None

@@ -583,3 +583,36 @@ fn perf_profiler_handles_verbose_output_and_timeout_cancellation() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("\"ok\": true") && stdout.contains("123456"), "{stdout}");
 }
+
+#[test]
+fn build_reports_internal_stage_timings_and_rejects_over_limit_resolution() {
+    let dir = scratch("v9-stage-timings");
+    let blank = dir.join("blank.json");
+    cli(&["new", "--template", "blank", "--out", blank.to_str().unwrap()]).unwrap();
+    let out_dir = dir.join("out");
+    let build_summary = cli(&["build", blank.to_str().unwrap(), "--no-anim", "--lods", "3000", "--texture", "128", "--out", out_dir.to_str().unwrap()]).unwrap();
+    let report = read_json(std::path::Path::new(build_summary["report"].as_str().expect("report path")));
+    let t = report["timings"].as_object().expect("timings object");
+    for key in ["layout", "field", "sculpt", "sculptRepair", "mesh", "skin", "rom", "motion", "lod", "unwrap", "bake", "export", "build"] {
+        assert!(t.get(key).and_then(|v| v.as_u64()).is_some(), "missing internal timing {key}: {t:?}");
+    }
+
+    // Over-limit sparse grid (>1B cells) fails cleanly with actionable error.
+    let mut sparse = read_json(&blank);
+    sparse["clay"]["voxel"] = json!(0.0002);
+    let sparse_path = dir.join("over_sparse.json");
+    write_json(&sparse_path, &sparse);
+    let err = format!("{:#}", cli(&["build", sparse_path.to_str().unwrap(), "--no-anim", "--out", dir.join("err_sparse").to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("is too large; raise the voxel size"), "{err}");
+
+    // Over-limit dense sculpted grid (>64M cells) fails cleanly with actionable error.
+    let v2 = dir.join("blank_v2.json");
+    cli(&["migrate", blank.to_str().unwrap(), "--to", "2", "--out", v2.to_str().unwrap()]).unwrap();
+    let mut sc = read_json(&v2);
+    sc["clay"]["voxel"] = json!(0.001);
+    sc["sculpt"] = json!({"ops": [{"id": "ridge", "op": "inflate", "mask": {"sphere": [0.0, 0.55, 0.0], "radius": 0.12}, "strength": 0.02}]});
+    let sc_path = dir.join("over_sculpt.json");
+    write_json(&sc_path, &sc);
+    let err = format!("{:#}", cli(&["build", sc_path.to_str().unwrap(), "--no-anim", "--out", dir.join("err_sculpt").to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("sculpted grid of") && err.contains("is too large; raise the voxel size"), "{err}");
+}

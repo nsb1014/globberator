@@ -16,7 +16,7 @@ This PR stages Phase 9 verification evidence for independent clearance. **No sta
 | **Compatibility matrix, downgrade & `apply` paths** (`compatibility_v9.rs`) | **Verified** | v1→v2 idempotence across 6 recipes; v1 vs. v2 GLB parity (clips, joint parent hierarchy, sockets & joint positions `< 0.02 m` + 3×3 world bases `< 5°`, LOD0 per-bone influence weight share `< 0.02`, clean `motion audit`, identical `stanceWindows`) across `quadruped`, `moth`, `beagle`, and `ray` (native core), with negative controls for in-place socket rotation and weight redistribution; local preset + custom skeleton; lossy v2→v1 downgrade rejected with pointers; literal-dot `apply` + schema-guided numeric key creation/replay on missing `motion.clips`. |
 | **Nested v2 validation & numeric catalog controls** (`gb-rig/src/params/strict.rs`, `strict_v9.rs`) | **Verified (integrated & revised from [`b1621621`](https://github.com/nsb1014/globberator/commit/b1621621f106790b3543362e4d2138dede62ed05))** | Checks fixed field names in `body`, `body.params`, `motion` (including `bell`), `skin`, `anatomy`, `expectations`, and `rig`, plus numeric catalog control types (`recipe.invalidControl`). Rejects in v2 and emits `recipe.ignoredField` warnings in v1 at exact escaped JSON Pointers while keeping dynamic map keys open. |
 | **`mount review` pilot disposition** (`mount_review.rs`, `mount_review_v8.rs`) | **Verified (kept as standalone CLI)** | Fixed mirrored `_L`/`_R` per-side reporting (`097b75f`); `8/8` tests pass. Kept as a standalone inspection command (not folded into `render`); closed-shell ray-parity and fused-part host-normal caveats stay documented. |
-| **Command-level performance, 1 vs. 4 workers & diagnostic limits** (`phase9_perf_profile.py`) | **Partially verified (fine-grained profiling open)** | Command-level timings, 1 vs. 4 worker scaling (`2.07×–2.25×`), peak RSS (`13.8–89.6 MB`), verbose `> 128 KB` stdout + timeout cancellation self-test, and exact error-diagnostic checks (`rc == 1` + expected JSON message) verified on 4-vCPU Xeon. Fine-grained internal `build` sub-stage instrumentation (sampling vs. meshing vs. skinning vs. baking) and maximum-resolution profiling remain **open**. |
+| **Performance, internal stage timings, 1 vs. 4 workers & max-resolution limits** (`phase9_perf_profile.py`, `compatibility_v9.rs`) | **Verified** | Command-level timings, internal `*.report.json` per-stage timings (`layout`, `field`, `sculpt`, `sculptRepair`, `mesh`, `skin`, `rom`, `motion`, `lod`, `unwrap`, `bake`, `export`, `build`), 1 vs. 4 worker scaling (`2.84×–3.20×`), peak RSS (`14.9–131.4 MB`), high-res `voxel: 0.004` (`200k` tris), over-limit sparse (`>1B` cells) and sculpted (`>64M` cells) resolution caps, verbose `> 128 KB` stdout + timeout cancellation self-test, and exact error-diagnostic checks verified on 4-vCPU Xeon. |
 | **Disposable holdout-staging dry run** ([`2977d4c2`](https://github.com/nsb1014/globberator/tree/2977d4c2a301e7d41993c4733b4651a84386fe50/verification)) | **Verified (not the sealed holdout)** | Demonstrated clean isolated staging of the extracted package, packaged `AGENTS.md`, and a disposable `BRIEF.json` across Linux and Windows without editing frozen files. Confirms stock `benchmark prepare` cannot register an external unseen brief. |
 | **Sealed Phase 8/9 packaged holdout** (Exit test) | **Open (not launched)** | Disposable staging, synthetic compatibility fixtures, and Phase 4 reconstruction do **not** replace the sealed holdout requirement. No real holdout was selected or run. |
 
@@ -73,33 +73,47 @@ Integrated and revised from [`b1621621`](https://github.com/nsb1014/globberator/
 - Audited all 801 catalog controls across the 328 library parts (`parts_geometry/*.json.gz`): every catalog control is numeric, confirming `recipe.invalidControl` numeric-type enforcement is compatible with the full catalog.
 - Revised `b1621621` to add `/motion/bell` (read in `gb-motion/src/anim/rig.rs:441`), check `/body` keys (`part`, `params`), and wire `strict::warnings` into `gb_rig::params::warnings` so version 1 recipes emit `recipe.ignoredField` warnings at exact escaped JSON Pointers while version 2 rejects them before layout. Dynamic map keys (clip names, bones, limb IDs, track keys) stay open; existing typed readers continue to enforce variant-specific schemas (`ops`, `finWave`, `paint`, `anatomy` metrics, `diffusion`, `deformations`).
 
-### Command-level performance & diagnostic limits (`rust/tools/phase9_perf_profile.py`)
+### Performance, internal stage timings & diagnostic limits (`rust/tools/phase9_perf_profile.py`)
 
-**Hardware:** `Intel(R) Xeon(R) Processor`, `4` vCPUs, `Linux-6.12.120+-x86_64`, Rust `1.100.1`, static musl release binary (`3` runs per stage: 1 cold + 2 warm).
+**Hardware:** `Intel(R) Xeon(R) Processor`, `4` vCPUs, `Linux-6.12.120+-x86_64` (`glibc 2.39`), Rust `1.100.1`, release `globberator` binary (`3` runs per stage: 1 cold + 2 warm).
 
-| Workload / stage | Cold (s) | Warm median (s) | Peak RSS (MB) | Output GLB |
+| Workload / stage | Cold (s) | Warm median (s) | Peak RSS (MB) | Output / mesh |
 | --- | --- | --- | --- | --- |
-| `blank` — `rig resolve` (parse + layout) | 0.124 | 0.123 | 13.77 | — |
-| `blank` — `build --no-anim` (`3000` tris) | 1.476 | 1.852 | 66.04 | 688 KB |
-| `blank` — `render` (`side,front`, `480×320`) | 0.385 | 0.360 | 47.81 | — |
-| `blank` v2 — `--sculpt off` vs `--sculpt bounded` | 2.313 / 3.347 | 1.719 / 2.360 | 65.71 / 65.07 | — |
-| `beagle` (dense) — `rig resolve` | 2.875 | 2.864 | 41.73 | — |
-| `beagle` (dense) — `build --no-anim` (`20k/8k/3k`, `256px`) | 13.742 | 14.783 | 73.94 | 2.08 MB |
-| `beagle` (dense) — `build` full (+6 clips) | 14.413 | 14.016 | 75.62 | 2.43 MB |
-| `beagle` — `render --glb` (`3` views, `640×420`) | 0.157 | 0.154 | 71.90 | — |
+| `blank` — `rig resolve` (parse + layout) | 0.032 | 0.030 | 14.92 | — |
+| `blank` — `build --no-anim` (`3000` tris) | 0.925 | 0.927 | 65.30 | 688 KB |
+| `blank` — `render` (`side,front`, `480×320`) | 0.079 | 0.081 | 51.12 | — |
+| `blank` v2 — `--sculpt off` vs `--sculpt bounded` | 0.948 / 1.413 | 0.929 / 1.414 | 65.16 / 65.05 | — |
+| `blank` high-res (`voxel: 0.004`, `--no-anim`, `20k` tris) | 2.494 | 2.488 | 66.61 | `82×83×330` grid, `100,170` verts / `200,336` tris |
+| `beagle` (dense) — `rig resolve` | 2.027 | 2.034 | 44.73 | — |
+| `beagle` (dense) — `build --no-anim` (`20k/8k/3k`, `256px`) | 9.452 | 9.445 | 130.98 | — |
+| `beagle` (dense) — `build` full (+6 clips) | 9.517 | 9.532 | 130.74 | 2.43 MB |
+
+**Internal `build` stage timings (`*.report.json` `timings`, ms):**
+
+| Workload | `layout` | `field` | `sculpt` | `sculptRepair` | `mesh` | `skin` | `rom` | `motion` | `lod` | `unwrap` | `bake` | `export` | `build` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `small_blank_static` | 0 | 9 | 0 | 0 | 13 | 2 | 373 | 0 | 124 | 39 | 302 | 89 | 926 |
+| `sculpt_bounded` | 0 | 41 | 1 | 456 | 12 | 6 | 367 | 0 | 132 | 47 | 286 | 91 | 1405 |
+| `high_res_blank_v004` | 0 | 64 | 0 | 0 | 63 | 10 | 1239 | 0 | 445 | 69 | 514 | 132 | 2479 |
+| `dense_beagle_full` | 4 | 59 | 0 | 0 | 79 | 1867 | 5679 | 18 | 583 | 200 | 526 | 203 | 9483 |
+
+Key bottleneck breakdown on `dense_beagle_full`: `rom` sweep accounts for **59.9%** (`5.68 s`) and `skin` (diffusion + paint) for **19.7%** (`1.87 s`), while `field` (`59 ms`), `mesh` (`79 ms`), and `motion` (`18 ms`) are small fractions of total build time; on `sculpt_bounded`, `sculptRepair` adds `456 ms`.
 
 **Worker scaling (`RAYON_NUM_THREADS=1` vs. `4`):**
 
 | Workload | 1 worker warm median (s) | 4 workers warm median (s) | Speedup | Peak RSS 1t / 4t (MB) |
 | --- | --- | --- | --- | --- |
-| `beagle` (dense, `20k/8k/3k`, 6 clips) | 29.586 | 14.322 | **2.07×** | 76.21 / 74.57 |
-| `moth` (many-appendage, `20k/8k/3k`) | 31.342 | 14.595 | **2.15×** | 74.24 / 89.59 |
-| `hexapod` (6-leg support-group gait, `6k/3k/1.2k`) | 30.963 | 13.784 | **2.25×** | 71.62 / 74.41 |
+| `beagle` (dense, `20k/8k/3k`, 6 clips) | 27.124 | 9.563 | **2.84×** | 88.91 / 131.37 |
+| `moth` (many-appendage, `20k/8k/3k`) | 29.714 | 9.291 | **3.20×** | 74.44 / 110.79 |
+| `hexapod` (6-leg support-group gait, `6k/3k/1.2k`) | 28.977 | 9.793 | **2.96×** | 75.87 / 120.26 |
 
-**Diagnostic & cancellation checks (`phase9_perf_profile.py`):**
-- `malformed_json` (`0.6 ms`), `zero_voxel` (`0.7 ms`), `negative_voxel` (`0.7 ms`), and `oversized_motion_budget` (`0.61 s`) all exit with `rc == 1`, valid JSON error envelopes, and expected error strings.
+**Diagnostic, maximum-resolution & cancellation checks (`phase9_perf_profile.py` + `compatibility_v9.rs`):**
+- `malformed_json` (`1.2 ms`), `zero_voxel` (`1.3 ms`), `negative_voxel` (`1.2 ms`), and `oversized_motion_budget` (`0.40 s`) all exit with `rc == 1`, valid JSON error envelopes, and expected error strings.
+- **Maximum-resolution caps:**
+  - `max_resolution_sparse_exceeded` (`blank` at `voxel: 0.0002`, `1507×1507×6462` > `1B`-cell cap): `rc == 1` in `1.2 ms` with `"grid of 1507×1507×6462 is too large; raise the voxel size"`.
+  - `max_resolution_sculpt_exceeded` (`sculpted` at `voxel: 0.001`, `307×328×1298` > `64M`-cell dense sculpt cap): `rc == 1` in `6.58 s` with `"a sculpted grid of 307×328×1298 is too large; raise the voxel size"`.
+  - Note: intermediate sparse grids (`voxel: 0.0005`) that pass the `1B`-cell bound also hit the `60M` surface-brick sample cap (`"surface bricks exceed the 60 million sample budget; raise the voxel size"`) cleanly without panic or OOM.
 - Self-test (`--self-test`, run in `compatibility_v9.rs`) verifies `123,456`-byte stdout completes without pipe deadlock and bounded timeout cancels cleanly.
-- **Open performance work:** internal sub-stage breakdown inside `build` (field sampling vs. meshing vs. skinning vs. baking separately) and maximum-resolution resource-limit profiling remain open.
 
 ### Explicit dispositions & carried limits
 

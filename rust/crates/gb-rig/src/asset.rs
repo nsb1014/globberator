@@ -269,8 +269,12 @@ fn foot_heading(spine: Option<&gb_core::Spine>, limb: &Value) -> [f64; 2] {
 }
 
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
+    let t_layout = std::time::Instant::now();
     let lay = layout(recipe)?;
-    assemble_layout(recipe, opts, lay)
+    let layout_ms = t_layout.elapsed().as_millis() as u64;
+    let mut asset = assemble_layout(recipe, opts, lay)?;
+    asset.report["timings"]["layout"] = json!(layout_ms);
+    Ok(asset)
 }
 
 /// Complete the build after inspecting its resolved layout for blockers.
@@ -308,6 +312,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let (mut skin_index, mut skin_weight, mut tones) = (vec![], vec![], vec![]);
     let mut field_time = t0.elapsed();
     let mut mesh_time = std::time::Duration::ZERO;
+    let mut skin_time = std::time::Duration::ZERO;
     let mut dims = [0; 3];
     let mut shells = vec![];
     let mut applied: Vec<Value> = vec![];
@@ -353,11 +358,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             if mesh.indices.is_empty() { anyhow::bail!("independent surface {name} has no triangles, check its shapes or decrease the voxel size"); }
             shells.push(json!({"name": name, "grid": grid.dims, "vertices": mesh.positions.len()/3, "triangles": mesh.indices.len()/3}));
         }
+        let start = std::time::Instant::now();
         let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
         let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
         if let Some(d) = &diffusion {
             d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, Some(&transfer))?;
         }
+        skin_time += start.elapsed();
         let offset = (positions.len() / 3) as u32;
         lost.extend(skin.lost.iter().map(|&(v, a, b, w)| (v + offset, a, b, w)));
         positions.extend(mesh.positions);
@@ -388,7 +395,9 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         indices.extend(m.indices.iter().map(|i| i + vo));
     }
     // Painted weights: the recipe's `skin.paint` strokes, in order.
+    let t_paint = std::time::Instant::now();
     let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &mut skin_index, &mut skin_weight)?;
+    skin_time += t_paint.elapsed();
     let colors: Vec<f32> = tones.iter().flat_map(|&t| { let c = srgb_to_linear(t) as f32; [c, c, c] }).collect();
 
     let mut min_y = f32::INFINITY;
@@ -473,7 +482,14 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         "bones": bones.len(),
         "groundShift": ground,
         "bounds": {"min": lo, "max": hi},
-        "timings": {"field": field_time.as_millis() as u64, "mesh": mesh_time.as_millis() as u64, "total": t0.elapsed().as_millis() as u64},
+        "timings": {
+            "layout": 0,
+            "field": field_time.as_millis() as u64,
+            "sculpt": sculpt_ms.round() as u64,
+            "mesh": mesh_time.as_millis() as u64,
+            "skin": skin_time.as_millis() as u64,
+            "total": t0.elapsed().as_millis() as u64,
+        },
     });
     if !lay.sculpt_entries.is_empty() {
         let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };

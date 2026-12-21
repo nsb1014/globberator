@@ -1,38 +1,101 @@
 #!/usr/bin/env python3
-"""Phase 9 per-stage performance profiling, 1 vs N worker comparison, and resource-limit checks.
-Usage: python3 rust/tools/phase9_perf_profile.py GLOBBERATOR_BIN WORK_DIR
+"""Phase 9 command-level performance profiling, 1 vs N worker comparison,
+resource-limit diagnostic verification, and bounded cancellation checks.
+
+Note: this script profiles command-level boundaries (parse/resolve, static
+build, animated build, sculpt replay, and render review). Fine-grained internal
+sub-stage instrumentation inside `build` (field sampling vs. meshing vs.
+skinning vs. texture/motion baking) is tracked separately in phase-9.md.
+
+Usage:
+  python3 rust/tools/phase9_perf_profile.py --self-test
+  python3 rust/tools/phase9_perf_profile.py GLOBBERATOR_BIN WORK_DIR
 """
 import json
 import os
 from pathlib import Path
 import platform
-import resource
+import signal
 import statistics
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 
-def run_timed(cmd, env=None):
+def run_timed(cmd, env=None, timeout=180.0):
+    """Run `cmd` with temporary-file stdout/stderr capture (avoiding pipe
+    buffer deadlocks on verbose output), exact Linux per-child peak RSS via
+    `os.wait4`, and a bounded timeout that terminates hung children."""
     t0 = time.perf_counter()
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
-    _, status, rusage = os.wait4(proc.pid, 0)
-    dt = time.perf_counter() - t0
-    out = proc.stdout.read()
-    err = proc.stderr.read()
-    proc.stdout.close()
-    proc.stderr.close()
-    rc = os.waitstatus_to_exitcode(status)
-    return rc, dt, rusage.ru_maxrss, out, err
+    cancelled = False
+    with tempfile.TemporaryFile(mode="w+b") as out_f, tempfile.TemporaryFile(mode="w+b") as err_f:
+        proc = subprocess.Popen(cmd, stdout=out_f, stderr=err_f, env=env)
+
+        def kill_child():
+            nonlocal cancelled
+            cancelled = True
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                return
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+
+        timer = threading.Timer(timeout, kill_child) if timeout is not None else None
+        if timer is not None:
+            timer.daemon = True
+            timer.start()
+        try:
+            _, status, rusage = os.wait4(proc.pid, 0)
+        finally:
+            if timer is not None:
+                timer.cancel()
+        dt = time.perf_counter() - t0
+        out_f.seek(0)
+        err_f.seek(0)
+        out = out_f.read().decode("utf-8", errors="replace")
+        err = err_f.read().decode("utf-8", errors="replace")
+        rc = os.waitstatus_to_exitcode(status)
+        return rc, dt, rusage.ru_maxrss, out, err, cancelled
 
 
-def bench(cmd, runs=3, env=None):
+def self_test():
+    """Verify verbose output (>128 KB) never deadlocks and timeout cancels cleanly."""
+    rc, dt, rss, out, err, cancelled = run_timed(
+        [sys.executable, "-c", "print(123456 * 'x')"], timeout=5.0
+    )
+    assert rc == 0 and not cancelled, f"verbose test failed: rc={rc} cancelled={cancelled} err={err}"
+    assert len(out.strip()) == 123456, f"unexpected stdout len: {len(out.strip())}"
+    assert rss > 0
+
+    rc2, dt2, _, _, _, cancelled2 = run_timed(
+        [sys.executable, "-c", "import time; time.sleep(10)"], timeout=0.3
+    )
+    assert cancelled2 and rc2 != 0 and dt2 < 3.0, f"cancellation failed: rc={rc2} dt={dt2} cancelled={cancelled2}"
+    print(json.dumps({
+        "verboseStdoutBytes": len(out.strip()),
+        "verboseSeconds": round(dt, 4),
+        "cancelExitCode": rc2,
+        "cancelSeconds": round(dt2, 4),
+        "cancelled": cancelled2,
+        "ok": True,
+    }, indent=2))
+
+
+def bench(cmd, runs=3, env=None, timeout=180.0):
     times, rss = [], []
     last_out = ""
     for _ in range(runs):
-        rc, dt, rkb, out, err = run_timed(cmd, env=env)
-        if rc != 0:
-            raise RuntimeError(f"Command failed ({rc}): {cmd}\n{err}")
+        rc, dt, rkb, out, err, cancelled = run_timed(cmd, env=env, timeout=timeout)
+        if rc != 0 or cancelled:
+            raise RuntimeError(f"Command failed (rc={rc}, cancelled={cancelled}): {cmd}\n{err}")
         times.append(round(dt, 4))
         if rkb is not None:
             rss.append(rkb)
@@ -47,13 +110,15 @@ def bench(cmd, runs=3, env=None):
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
+        self_test()
+        return
+
     gb = str(Path(sys.argv[1]).resolve())
     work = Path(sys.argv[2]).resolve()
     root = Path(__file__).resolve().parents[2]
     work.mkdir(parents=True, exist_ok=True)
 
-    # Prepare representative workloads: small (blank), sculpted (v2 blank+sculpt),
-    # dense (beagle), many-appendage (moth + hexapod).
     blank = work / "blank.json"
     subprocess.run([gb, "new", "--template", "blank", "--out", str(blank)], check=True, stdout=subprocess.DEVNULL)
     sculpted = work / "sculpted.json"
@@ -78,27 +143,22 @@ def main():
         "resourceLimits": [],
     }
 
-    # 1. Per-stage profiling (default worker pool = all CPUs)
     env_all = dict(os.environ)
     env_one = dict(os.environ, RAYON_NUM_THREADS="1")
 
-    # Small (blank): parse/resolve, build static, render
     report["stages"]["small_blank_resolve"] = bench([gb, "rig", "resolve", str(blank)], runs=3, env=env_all)
     report["stages"]["small_blank_build_static"] = bench([gb, "build", str(blank), "--no-anim", "--lods", "3000", "--out", str(work / "out_blank")], runs=3, env=env_all)
     report["stages"]["small_blank_build_static"]["outputBytes"] = (work / "out_blank/creature.glb").stat().st_size
     report["stages"]["small_blank_render"] = bench([gb, "render", str(blank), "--views", "side,front", "--size", "480x320", "--out", str(work / "ren_blank")], runs=3, env=env_all)
 
-    # Sculpt replay: bounded vs off
     report["stages"]["sculpt_replay_off"] = bench([gb, "build", str(sculpted), "--no-anim", "--sculpt", "off", "--lods", "3000", "--out", str(work / "out_sc_off")], runs=3, env=env_all)
     report["stages"]["sculpt_replay_bounded"] = bench([gb, "build", str(sculpted), "--no-anim", "--sculpt", "bounded", "--lods", "3000", "--out", str(work / "out_sc_on")], runs=3, env=env_all)
 
-    # Dense (beagle): resolve, static mesh+skin (no-anim), full build (+6 clips baking), review render
     report["stages"]["dense_beagle_resolve"] = bench([gb, "rig", "resolve", str(beagle)], runs=3, env=env_all)
     report["stages"]["dense_beagle_mesh_skin"] = bench([gb, "build", str(beagle), "--no-anim", "--lods", "20000,8000,3000", "--texture", "256", "--out", str(work / "out_beagle_static")], runs=3, env=env_all)
     report["stages"]["dense_beagle_full_anim"] = bench([gb, "build", str(beagle), "--lods", "20000,8000,3000", "--texture", "256", "--out", str(work / "out_beagle_full")], runs=3, env=env_all)
     report["stages"]["dense_beagle_full_anim"]["outputBytes"] = (work / "out_beagle_full/beagle.glb").stat().st_size
 
-    # Many-appendage (moth & hexapod): 1 worker vs all workers
     for label, recipe, extra in [
         ("dense_beagle_full", beagle, ["--lods", "20000,8000,3000", "--texture", "256"]),
         ("many_appendage_moth", moth, ["--lods", "20000,8000,3000", "--texture", "256"]),
@@ -114,7 +174,8 @@ def main():
     for v in report["stages"].values():
         v.pop("lastStdout", None)
 
-    # 2. Invalid input & resource-limit checks (useful structured errors, no panics)
+    # Invalid input & resource-limit checks: verify ordinary exit code 1, valid JSON
+    # error envelope, and expected diagnostic text (so crashes cannot pass).
     bad_json = work / "malformed.json"
     bad_json.write_text("{not json")
     zero_vox = work / "zero_voxel.json"
@@ -130,19 +191,33 @@ def main():
     ht["motion"] = {"include": ["long"], "clips": {"long": {"tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1000000, 0, 0, 0]]}, "length": 1000000.0, "loop": False}}, "fps": 30}
     huge_track.write_text(json.dumps(ht))
 
-    for case, cmd in [
-        ("malformed_json", [gb, "build", str(bad_json), "--out", str(work / "err_bad")]),
-        ("zero_voxel", [gb, "build", str(zero_vox), "--out", str(work / "err_zero")]),
-        ("negative_voxel", [gb, "build", str(neg_vox), "--out", str(work / "err_neg")]),
-        ("oversized_motion_budget", [gb, "build", str(huge_track), "--out", str(work / "err_huge")]),
+    for case, cmd, expected_msg in [
+        ("malformed_json", [gb, "build", str(bad_json), "--out", str(work / "err_bad")], "key must be a string"),
+        ("zero_voxel", [gb, "build", str(zero_vox), "--out", str(work / "err_zero")], "voxel size must be finite and positive"),
+        ("negative_voxel", [gb, "build", str(neg_vox), "--out", str(work / "err_neg")], "voxel size must be finite and positive"),
+        ("oversized_motion_budget", [gb, "build", str(huge_track), "--out", str(work / "err_huge")], "more than 8 million bone samples"),
     ]:
-        rc, dt, _, out, err = run_timed(cmd, env=env_all)
+        rc, dt, _, _, err, cancelled = run_timed(cmd, env=env_all, timeout=30.0)
+        parsed = None
+        try:
+            parsed = json.loads(err.strip())
+        except Exception:
+            pass
+        ok = (
+            rc == 1
+            and not cancelled
+            and isinstance(parsed, dict)
+            and isinstance(parsed.get("error"), str)
+            and expected_msg in parsed["error"]
+        )
+        if not ok:
+            raise RuntimeError(f"Diagnostic check failed for {case}: rc={rc} cancelled={cancelled} stderr={err!r}")
         report["resourceLimits"].append({
             "case": case,
             "exitCode": rc,
             "elapsedSeconds": round(dt, 4),
-            "rejected": rc != 0,
-            "stderrSample": err.strip()[:240],
+            "expectedDiagnosticMatched": True,
+            "error": parsed["error"],
         })
 
     out_path = work / "perf_report.json"

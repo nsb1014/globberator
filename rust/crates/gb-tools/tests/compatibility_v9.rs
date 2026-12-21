@@ -3,7 +3,8 @@
 mod common;
 use common::{cli, read_json, scratch, write_json};
 use gb_core::diagnostic::Diagnostic;
-use gb_render::scene::GlbAsset;
+use gb_core::math::{dot, len, norm, sub};
+use gb_render::scene::{GlbAsset, JointTransform};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -34,8 +35,8 @@ fn joint_hierarchy(glb: &GlbAsset) -> BTreeMap<String, Option<String>> {
     }).collect()
 }
 
-/// Dominant-bone vertex counts on LOD 0 from `JOINTS_0` / `WEIGHTS_0`.
-fn lod0_skin_owners(glb: &GlbAsset) -> BTreeMap<String, usize> {
+/// Per-bone normalized influence weight share on LOD 0 from all four `JOINTS_0` / `WEIGHTS_0` slots.
+fn lod0_skin_weight_shares(glb: &GlbAsset) -> BTreeMap<String, f64> {
     let j = &glb.glb.json;
     let joints: Vec<String> = j["skins"][0]["joints"].as_array().unwrap()
         .iter().map(|x| j["nodes"][x.as_u64().unwrap() as usize]["name"].as_str().unwrap().to_owned()).collect();
@@ -43,15 +44,80 @@ fn lod0_skin_owners(glb: &GlbAsset) -> BTreeMap<String, usize> {
     let prim = &j["meshes"][mesh_idx]["primitives"][0];
     let (js, _) = glb.glb.read(prim["attributes"]["JOINTS_0"].as_u64().unwrap() as usize).unwrap();
     let (ws, _) = glb.glb.read(prim["attributes"]["WEIGHTS_0"].as_u64().unwrap() as usize).unwrap();
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let n_verts = (js.len() / 4).max(1) as f64;
+    let mut totals: BTreeMap<String, f64> = BTreeMap::new();
     for v in 0..js.len() / 4 {
-        let k = (0..4).max_by(|&a, &b| ws[4 * v + a].total_cmp(&ws[4 * v + b])).unwrap();
-        *counts.entry(joints[js[4 * v + k] as usize].clone()).or_default() += 1;
+        for slot in 0..4 {
+            let w = ws[4 * v + slot];
+            if w > 0.0 {
+                *totals.entry(joints[js[4 * v + slot] as usize].clone()).or_default() += w / n_verts;
+            }
+        }
     }
-    counts
+    totals
 }
 
-fn assert_glb_migration_parity(dir: &Path, tag: &str, v1: &Path, v2: &Path, lods: &str, clips: &str, sample_clip: &str, max_joint_delta: f64) {
+fn check_weight_share_parity(
+    a: &BTreeMap<String, f64>,
+    b: &BTreeMap<String, f64>,
+    max_delta: f64,
+) -> Result<(), String> {
+    let ka: Vec<&String> = a.keys().collect();
+    let kb: Vec<&String> = b.keys().collect();
+    if ka != kb {
+        return Err(format!("weighted bone sets differ: {ka:?} vs {kb:?}"));
+    }
+    for (bone, &wa) in a {
+        let wb = b[bone];
+        let diff = (wa - wb).abs();
+        if diff > max_delta {
+            return Err(format!("bone {bone} weight share shifted by {diff:.5} ({wa:.5} vs {wb:.5}, limit {max_delta})"));
+        }
+    }
+    Ok(())
+}
+
+fn check_joint_transform_parity(
+    a: &[JointTransform],
+    b: &[JointTransform],
+    max_pos_delta: f64,
+    max_basis_deg: f64,
+) -> Result<(), String> {
+    if a.len() != b.len() {
+        return Err(format!("joint transform count mismatch: {} vs {}", a.len(), b.len()));
+    }
+    for (ja, jb) in a.iter().zip(b) {
+        if ja.name != jb.name {
+            return Err(format!("joint order mismatch: {} vs {}", ja.name, jb.name));
+        }
+        let d = len(sub(ja.position, jb.position));
+        if d > max_pos_delta {
+            return Err(format!("joint {} position drifted by {d:.6} m (limit {max_pos_delta})", ja.name));
+        }
+        for (axis_idx, (ua, ub)) in ja.basis.into_iter().zip(jb.basis).enumerate() {
+            if len(ua) > 1e-8 && len(ub) > 1e-8 {
+                let deg = dot(norm(ua), norm(ub)).clamp(-1.0, 1.0).acos().to_degrees();
+                if deg > max_basis_deg {
+                    return Err(format!("joint {} basis axis {axis_idx} rotated by {deg:.3} deg (limit {max_basis_deg})", ja.name));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn assert_glb_migration_parity(
+    dir: &Path,
+    tag: &str,
+    v1: &Path,
+    v2: &Path,
+    lods: &str,
+    clips: &str,
+    sample_clip: &str,
+    max_joint_delta: f64,
+    max_basis_deg: f64,
+    max_weight_delta: f64,
+) {
     let b1 = cli(&["build", v1.to_str().unwrap(), "--out", dir.join(format!("{tag}_v1")).to_str().unwrap(), "--lods", lods, "--clips", clips]).unwrap();
     let b2 = cli(&["build", v2.to_str().unwrap(), "--out", dir.join(format!("{tag}_v2")).to_str().unwrap(), "--lods", lods, "--clips", clips]).unwrap();
     let g1 = GlbAsset::load(&std::fs::read(b1["glb"].as_str().unwrap()).unwrap()).unwrap();
@@ -63,24 +129,18 @@ fn assert_glb_migration_parity(dir: &Path, tag: &str, v1: &Path, v2: &Path, lods
     let h2 = joint_hierarchy(&g2);
     assert_eq!(h1, h2, "{tag}: joint parent hierarchy differs");
 
-    // Skin owning-bone set must match (and no bone loses ownership across migration).
-    let o1 = lod0_skin_owners(&g1);
-    let o2 = lod0_skin_owners(&g2);
-    let k1: Vec<&String> = o1.keys().collect();
-    let k2: Vec<&String> = o2.keys().collect();
-    assert_eq!(k1, k2, "{tag}: LOD0 skin owning-bone set differs");
+    // Per-bone LOD0 influence weight shares must stay within tolerance.
+    let w1 = lod0_skin_weight_shares(&g1);
+    let w2 = lod0_skin_weight_shares(&g2);
+    check_weight_share_parity(&w1, &w2, max_weight_delta).unwrap_or_else(|e| panic!("{tag}: {e}"));
 
-    // Socket and joint rest + animated positions stay within documented migration bound.
+    // Joint and socket world positions AND 3x3 orientation bases stay within documented tolerances.
     for clip in [None, Some(sample_clip)] {
         for t in [0.0, 0.25] {
-            let j1 = g1.joint_positions(clip, t).unwrap();
-            let j2 = g2.joint_positions(clip, t).unwrap();
-            assert_eq!(j1.len(), j2.len(), "{tag}: joint count mismatch");
-            for ((n1, p1), (n2, p2)) in j1.iter().zip(&j2) {
-                assert_eq!(n1, n2);
-                let d = ((p1[0] - p2[0]).powi(2) + (p1[1] - p2[1]).powi(2) + (p1[2] - p2[2]).powi(2)).sqrt();
-                assert!(d < max_joint_delta, "{tag}: joint {n1} at {clip:?} t={t} drifted by {d} (limit {max_joint_delta})");
-            }
+            let t1 = g1.joint_transforms(clip, t).unwrap();
+            let t2 = g2.joint_transforms(clip, t).unwrap();
+            check_joint_transform_parity(&t1, &t2, max_joint_delta, max_basis_deg)
+                .unwrap_or_else(|e| panic!("{tag} at {clip:?} t={t}: {e}"));
         }
     }
 
@@ -303,12 +363,13 @@ fn migration_idempotence_and_glb_parity_across_showcases_and_custom_rigs() {
         }
     }
 
-    // Full GLB parity (clip names, joint parent hierarchy, LOD0 skin owning-bone set,
-    // rest/animated joint & socket positions, and audit stance windows) on quadruped and all 3 showcases.
-    assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("quadruped_v2_a.json"), "6000", "idle,walk", "walk", 0.02);
-    assert_glb_migration_parity(&dir, "moth", &moth, &dir.join("moth_v2_a.json"), "20000", "wingbeat", "wingbeat", 0.02);
-    assert_glb_migration_parity(&dir, "beagle", &root.join("rust/examples/beagle/recipe.json"), &dir.join("beagle_v2_a.json"), "20000", "idle,walk", "walk", 0.02);
-    assert_glb_migration_parity(&dir, "ray", &root.join("rust/examples/ray/recipe.json"), &dir.join("ray_v2_a.json"), "20000", "pelagic_cruise", "pelagic_cruise", 0.02);
+    // GLB migration parity (clip names, joint parent hierarchy, LOD0 per-bone influence weight shares,
+    // rest/animated joint & socket positions + 3x3 orientation bases, and audit stance windows) on
+    // quadruped legacy fixture and all 3 showcases.
+    assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("quadruped_v2_a.json"), "6000", "idle,walk", "walk", 0.02, 5.0, 0.02);
+    assert_glb_migration_parity(&dir, "moth", &moth, &dir.join("moth_v2_a.json"), "20000", "wingbeat", "wingbeat", 0.02, 5.0, 0.02);
+    assert_glb_migration_parity(&dir, "beagle", &root.join("rust/examples/beagle/recipe.json"), &dir.join("beagle_v2_a.json"), "20000", "idle,walk", "walk", 0.02, 5.0, 0.02);
+    assert_glb_migration_parity(&dir, "ray", &root.join("rust/examples/ray/recipe.json"), &dir.join("ray_v2_a.json"), "20000", "pelagic_cruise", "pelagic_cruise", 0.02, 5.0, 0.02);
 
     // Local preset derive/apply and custom authored skeleton on migrated v2.
     let preset_path = dir.join("local_horn.json");
@@ -483,4 +544,42 @@ fn package_cli_excludes_untracked_examples_and_rejects_external_symlinks() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains("symlink"), "{stderr}");
     }
+}
+
+#[test]
+fn parity_checks_catch_in_place_socket_rotation_and_weight_redistribution() {
+    // 1. Negative control: rotating a socket basis 30 deg in place (zero position delta) must fail basis parity.
+    let base = vec![JointTransform {
+        name: "socket_fore_L".into(),
+        position: [0.1, 0.0, 0.2],
+        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    }];
+    let a = 30.0_f64.to_radians();
+    let rotated = vec![JointTransform {
+        name: "socket_fore_L".into(),
+        position: [0.1, 0.0, 0.2],
+        basis: [[a.cos(), 0.0, a.sin()], [0.0, 1.0, 0.0], [-a.sin(), 0.0, a.cos()]],
+    }];
+    assert!(check_joint_transform_parity(&base, &base, 1e-6, 1e-3).is_ok());
+    let err = check_joint_transform_parity(&base, &rotated, 1e-6, 5.0).unwrap_err();
+    assert!(err.contains("socket_fore_L") && err.contains("rotated"), "{err}");
+
+    // 2. Negative control: shifting influence weights while keeping the exact same bone keys must fail weight parity.
+    let w_before = BTreeMap::from([("pelvis".into(), 0.50), ("chest".into(), 0.50)]);
+    let w_shifted = BTreeMap::from([("pelvis".into(), 0.65), ("chest".into(), 0.35)]);
+    assert!(check_weight_share_parity(&w_before, &w_before, 1e-6).is_ok());
+    let err = check_weight_share_parity(&w_before, &w_shifted, 0.02).unwrap_err();
+    assert!(err.contains("weight share shifted"), "{err}");
+}
+
+#[test]
+fn perf_profiler_handles_verbose_output_and_timeout_cancellation() {
+    let out = std::process::Command::new("python3")
+        .args(["rust/tools/phase9_perf_profile.py", "--self-test"])
+        .current_dir(repo_root())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "self-test failed: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("\"ok\": true") && stdout.contains("123456"), "{stdout}");
 }

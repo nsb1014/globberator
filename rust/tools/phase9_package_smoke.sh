@@ -59,8 +59,15 @@ PY
 RUN=(env -i PATH=/usr/bin:/bin HOME="$WORK/home")
 cd "$PROJ"
 
-echo "== 1. Version & library discovery =="
+echo "== 1. Version, help text & library discovery =="
 "${RUN[@]}" "$APP" --version
+"${RUN[@]}" "$APP" help > help.txt
+grep -q 'new --out RECIPE.json \[--name NAME\] \[--template blank\]' help.txt
+grep -q 'migrate RECIPE --to 1|2 --out NEW.json' help.txt
+if grep -q 'quadruped includes' help.txt; then
+  echo "FAIL: stale quadruped starter wording found in packaged help" >&2
+  exit 1
+fi
 "${RUN[@]}" "$APP" search hoof > search.json
 grep -q '"foot_hoof"' search.json
 

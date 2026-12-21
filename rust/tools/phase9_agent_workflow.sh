@@ -55,11 +55,13 @@ PY
 "${RUN[@]}" "$APP" reference lock refs/manifest.json --recipe ref.json --out refs.lock.json > /dev/null
 
 # Seed both a silhouette fault (long snout radii.2 0.11 -> 0.18) and a dotted track edit.
+# Normalize fault.json via a no-op apply so undo output can be compared byte-for-byte.
 python3 - <<'PY'
 import json
 r = json.load(open("ref.json"))
 next(p for p in r["parts"] if p["uid"] == "snout")["params"]["radii"] = [0.065, 0.06, 0.18]
-json.dump(r, open("fault.json", "w"))
+json.dump(r, open("fault_raw.json", "w"))
+json.dump([{"op": "set", "path": "/parts/1/params/radii/2", "value": 0.18}], open("norm_ops.json", "w"))
 json.dump([
     {"op": "set", "path": "/parts/1/params/radii/2", "value": 0.11},
     {"op": "set", "path": "/motion/clips/bob/tracks/bone:pelvis.translation", "value": [[0, 0, 0, 0], [0.5, 0, 0.04, 0], [1, 0, 0, 0]]}
@@ -69,6 +71,7 @@ json.dump([
     {"op": "set", "path": "/motion/clips/bob/tracks/bone:pelvis.translation", "value": [[0, 0, 0, 0], [1, 0, 0, 0]]}
 ], open("undo_ops.json", "w"))
 PY
+"${RUN[@]}" "$APP" apply fault_raw.json norm_ops.json --out fault.json > /dev/null
 
 # B1. Packaged CLI replay (4 tool calls: compare -> apply fix -> compare --against -> apply undo + compare)
 T0=$(python3 -c 'import time; print(time.time())')
@@ -122,8 +125,8 @@ assert any(s["path"] == "/parts/1/params/radii/2" for s in c_f0["suggest"])
 assert any(s["path"] == "/parts/1/params/radii/2" for s in m_f0["suggest"])
 assert c_iou1 == m_iou1 == 1.0 and c_f1 is None and m_f1 is None
 assert abs(c_iou2 - c_iou0) < 1e-6 and abs(m_iou2 - m_iou0) < 1e-6
-assert json.load(open("cli_undone.json")) == json.load(open("fault.json"))
-assert json.load(open("mcp_undone.json")) == json.load(open("fault.json"))
+assert Path("cli_undone.json").read_bytes() == Path("fault.json").read_bytes(), "CLI undo not byte-identical to baseline"
+assert Path("mcp_undone.json").read_bytes() == Path("fault.json").read_bytes(), "MCP undo not byte-identical to baseline"
 assert (proj / "cli_before/overlay_side.png").is_file() and (proj / "cli_after/overlay_side.png").is_file()
 assert (proj / "mcp_before/overlay_side.png").is_file() and (proj / "mcp_after/overlay_side.png").is_file()
 

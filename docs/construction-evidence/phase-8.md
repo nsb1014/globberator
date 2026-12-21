@@ -409,6 +409,42 @@ Record the control used, time to a usable result and one preserved constraint.
 An adjustment is evidence about editability, not a replacement for a first
 export or approval to begin Phase 9.
 
+## Reduced-scope closeout status
+
+The [owner-approved roadmap amendment](https://github.com/nsb1014/globberator/blob/27501da11e89e76940c05af71981a1e3908a9c4c/docs/construction-roadmap.md#phase-8)
+allows Phase 8 to close on harness, pilot and independently reviewed roster
+evidence. This is **not a clearance decision**. The roster review and the
+two motion-only edit trials are still pending. Phase 9 remains held.
+
+The [shared-author run record](https://github.com/nsb1014/globberator/pull/66#issuecomment-7914039230)
+covers all rows below: Globberator `1dd7abd`, Rust 1.100.1, one
+`gpt-6.3-astra` Medium author session, and separate Three.js r180 playback.
+The same author could reuse parts across briefs. There was no human
+hand-fitting. Twelve rigged GLBs and all 39 requested clip names were
+delivered; zero met every requirement or verification item. Those are
+descriptive results for this batch, not a reliability estimate.
+
+| Brief | Shared-author roster disposition | Frozen first-run result | Holdout |
+| --- | --- | --- | --- |
+| Cat | Exported; motion and support review pending | Unavailable (interrupted) | Not run |
+| Elephant | Exported; motion and support review pending | Not scored | Not run |
+| Horse | Exported; motion and support review pending | Not scored | Not run |
+| Frog | Exported; hind-leg extension and landing flagged | Not scored | Not run |
+| Crocodile | Exported; motion and support review pending | Unavailable (interrupted) | Not run |
+| Snake | Exported; wave and body-shape review pending | Not scored | Not run |
+| Bat | Exported; motion and membrane review pending | Unavailable (interrupted) | Not run |
+| Octopus | Exported; curl and reach review pending | Not scored | Not run |
+| Spider | Exported; walk leg angles and extra support region flagged | Not scored | Not run |
+| Mantis | Exported; grasp and attachment review pending | Not scored | Not run |
+| Jellyfish | Exported; bell and trailing motion review pending | Not scored | Not run |
+| Fictional six-legged dragon | Exported; mixed locomotion and membrane review pending | Not scored | Not run |
+
+“Not scored” means no durable independent result; it is not a model failure.
+Visual notes here are preliminary, not the specialist team's verdict.
+Preserve the blind packet until their first observations are recorded. Add
+the final findings, evidence links and the two edit outcomes here after the
+review. No row currently supports a claim of reliable one-brief construction.
+
 ## What this does not claim
 
 - No valid frozen baseline, success rate or support matrix exists. Neither the

@@ -15,11 +15,12 @@ rust/tools/phase7_evidence.sh rust/target/release/globberator work/phase7-eviden
 The script runs the phase 7 tests and the legacy controls with their scratch
 directories inside `WORK_DIR`, so every recipe and serialized GLB the tests
 assert on stays there. It then reads those files back through the command
-line (`motion plan`, `motion audit`, `motion deform`), through the Three.js
+line (`motion plan`, `motion audit`, `motion deform`, `motion deform --diagnose`), through the Three.js
 playback reports, and through a separate Three.js reading of the swimmer's fin
-tips. Nothing it writes is committed. The values below are from checkout
-`c1e8427`, node v22.23.5 and three 0.180.0. The workspace suite at that commit
-had 291 passed, 0 failed and 1 ignored.
+tips. Nothing it writes is committed: the crop sheets and the body-transfer
+image named below are written under `WORK_DIR`. The values below are from
+checkout `7ff4f3d`, node v22.23.5 and three 0.180.0. The workspace suite at
+that commit had 293 passed, 0 failed and 1 ignored.
 
 ## The rigs
 
@@ -153,6 +154,71 @@ The report keeps the remaining hind-thigh change visible: one vertex, 0.067 move
 
 `corrections` reports weights and twist as supported. Auxiliary bones and corrective shapes are reported as unsupported, with the reason.
 
+## Diagnosis of one seeded fault
+
+This follows the [agent review workflow](../construction-roadmap.md#agent-review): baseline, locate, change one control, compare at the same pose and camera, undo and verify recovery. The fault is the weight seed from the previous section (`middle_lower` painted to 1 within 0.6 bone lengths of the knee).
+
+`motion deform GLB --diagnose DIR --recipe RECIPE` searches every clip, key and bone without being told where the fault is. It writes `diagnosis.json` and one crop sheet, `diagnosis.png`.
+
+**Location**
+
+| Field | Value |
+| --- | --- |
+| Clip, LOD | `trot`, `Hexapod_LOD0` |
+| Bone, chain | `middle_lower_R`, `middle_R` |
+| Worst sample | 0.4083 s, with keys at 0.4000 s and 0.4167 s on either side |
+| Affected interval | 0.0000–0.5444 s: every key of the clip is above the threshold (halfway between no stretch and the peak) |
+| Mesh region | 64 triangles, centred at [-0.0718, 0.2560, -0.1263] at rest, radius 0.046 m |
+| Weights in the region | `middle_lower_R` 0.64, `middle_upper_R` 0.35 |
+
+**Cause.** Three indicators are reported. A score above 1 is a candidate cause.
+
+| Indicator | Measure | Score |
+| --- | --- | --- |
+| weights | median weight jump across a region edge 0.965, against 0.029 over the whole bone | 2.76 |
+| geometry | region aspect 4.18, against the mesh's 2.64 | 0.53 |
+| motion | knee 75.0° from rest, largest key step 2.2°, no audit `reversedAxis` or `jointLimit` on the chain | 0.05 |
+
+The likely cause is the weights. The editable control is `skin.paint` with `smooth` on `middle_lower` (40 iterations, strength 1, within 0.9 bone lengths).
+
+**Crops.** The sheet has five matched crops:
+
+- the rest surface, with the region in pink;
+- the `middle_lower_R` weight overlay, which shows a hard seam at the knee;
+- triangle stretch at the previous, worst and next samples, with the bone path drawn in blue.
+
+The three posed crops share one camera on the posed region. The rest crop uses the same camera, shifted to the region's rest position.
+
+**One reversible edit.** `--like` reads the previous diagnosis back. It then measures the same clip, the nearest keys, the same region and the same camera.
+
+| Build | p95 stretch, prev / worst / next | Change | Key shift |
+| --- | --- | --- | --- |
+| seeded (baseline) | 2.613 / 2.599 / 2.590 | — | — |
+| seeded + smooth (edit) | 1.530 / 1.539 / 1.518 | −1.08 / −1.06 / −1.07 | 0.0004 s |
+| seed restored (undo) | 2.613 / 2.599 / 2.590 | 0 / 0 / 0 | 0 |
+
+The undo build is byte-identical to the seeded build. After the edit the sheet keeps the same framing, and the stretch heat at the knee drops from red to green. A weight edit changes the simplified mesh, so the nearest key times move by up to 0.0004 s. The report gives that shift rather than claiming identical samples.
+
+## Six-leg body transfer
+
+`inspect RECIPE --clips trot` now writes `body-0.png` beside its frames, and adds `bodyTransfer` to `playback.json`. The image has:
+
+- front and side views of the creature, with pelvis (orange) and chest (blue) paths magnified ×5 after removing the forward drift;
+- one timeline with each foot's planted interval and the lateral, vertical and forward traces of both paths, with gridlines every 25 % of the cycle.
+
+For the hexapod trot:
+
+- **Support.** Three to six feet are down. The tripods overlap for about 5 % of the cycle at each change.
+- **Lateral.** Each tripod's stance shifts the body about 1 mm towards its two-foot side, and the body crosses over during the overlap.
+- **Vertical.** The body rises through each stance and dips at the exchange.
+
+| Path | Lateral | Vertical | Forward |
+| --- | --- | --- | --- |
+| pelvis | 1.4 mm | 15.7 mm | 1.7 mm |
+| chest | 2.0 mm | 16.4 mm | 1.8 mm |
+
+The walk shows no lateral sway at all. This is recorded for the author, not gated: the roadmap leaves the amount and character of sway to them.
+
 ## Three.js playback of the serialized GLBs
 
 `motion samples` records the engine sampler's skinned vertices and markers on every LOD. `rust/tools/three_motion_parity.mjs` loads the same file with `GLTFLoader` and plays it with an `AnimationMixer`. For all five clips on all three LODs, in place and with root motion:
@@ -173,8 +239,8 @@ Changing `stride_long` from 0.55 to 0.45 and rebuilding that clip at one LOD too
 
 | Step | Time |
 | --- | --- |
-| Build | 9.26 s |
-| `inspect` preview | 0.12 s |
+| Build | 8.58 s |
+| `inspect` preview | 0.16 s |
 | Audit | 0.62 s |
 
 The audit then measured 0.4431 recipe units per cycle, and the build was clean. This is one run on this container and sets no limit.

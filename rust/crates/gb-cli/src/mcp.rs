@@ -1,6 +1,7 @@
 //! MCP server over stdio (JSON-RPC 2.0, one message per line). Tools mirror
 //! the CLI commands; results are JSON text, and renders attach their contact
 //! sheet as an image so the agent sees it directly.
+use gb_tools::preview::b64;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
@@ -32,6 +33,7 @@ pub fn tools() -> Vec<Value> {
         tool("inspect", "Render selected clipping frames with affected regions highlighted.", json!({"recipe":s("recipe path"),"out":s("directory"),"clips":s("clip names separated by commas"),"top":n("maximum events"),"glb":s("inspect exported support and motion"),"video":b("render normal speed playback")}), &["recipe","out"]),
         tool("study", "Preview skeleton motion, trajectories and projected angles against optional observations.", json!({"recipe":s("recipe path"),"spec":s("study JSON path"),"out":s("directory"),"draft":b("use layout without meshing, with approximate grounding and pivots")}), &["recipe","spec","out"]),
         tool("optimize", "Search bounded recipe variables against quality objectives. Review candidate.json and optimization.json.", json!({"recipe":s("recipe path"),"spec":s("optimization specification file"),"out":s("directory")}), &["recipe","spec","out"]),
+        tool("preview", "Write a self-contained offline HTML viewer for a GLB.", json!({"glb":s("input GLB path"), "out":s("new HTML path")}), &["glb","out"]),
         tool("new", "Start a new recipe. Choose anatomy from the brief and check the silhouette before detailing. Use finished showcases for technique or requested variants.", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("blank (default: two-station trunk, bones pelvis and chest, no limbs, parts or clips) | quadruped (digitigrade paws, snout, tail and stock clips)")}), &["out"]),
         tool("migrate", "Write a version 2 copy of a recipe: station x, roll and section extents are applied, unknown fields rejected. Lists each applied field and every bone the new trunk evaluator moves.", json!({"recipe": s("recipe path"), "to": n("target version, 2"), "out": s("new recipe path (must not exist)")}), &["recipe", "to", "out"]),
         tool("catalog", "Run the locked geometry and socket audit.", json!({"action":s("audit"),"seed":n("combined control seed")}), &["action"]),
@@ -68,6 +70,7 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
     let mut argv = vec![name.to_string()];
     let mut used: Vec<&str> = vec![];
     match name {
+        "preview" => { argv.push(g("glb").unwrap_or_default()); used.push("glb"); }
         "reference" => {
             let action = g("action").unwrap_or_default();
             argv.push(action.clone());
@@ -110,16 +113,6 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
         }
     }
     argv
-}
-
-fn b64(data: &[u8]) -> String {
-    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for c in data.chunks(3) {
-        let v = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 { if i <= c.len() { out.push(T[(v >> (18 - 6 * i) & 63) as usize] as char) } else { out.push('=') } }
-    }
-    out
 }
 
 fn call(name: &str, args: &Value) -> Value {
@@ -252,6 +245,7 @@ mod tests {
     }
     #[test]
     fn argv_mapping() {
+        assert_eq!(to_argv("preview",&json!({"glb":"a.glb","out":"v.html"})),["preview","a.glb","--out","v.html"]);
         assert_eq!(to_argv("anatomy",&json!({"action":"validate","recipe":"r","views":"top"})),["anatomy","validate","r","--views","top"]);
         assert_eq!(to_argv("reference",&json!({"action":"measure","spec":"m"})),["reference","measure","--spec","m"]);
         assert_eq!(to_argv("reference",&json!({"action":"lock","manifest":"m.json","recipe":"r.json","out":"l.json"})),["reference","lock","m.json","--recipe","r.json","--out","l.json"]);

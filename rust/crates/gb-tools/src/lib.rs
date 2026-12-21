@@ -48,4 +48,5 @@ pub mod benchmark;
 pub mod mount_review;
 pub mod motion_diagnose;
 pub mod components;
+pub mod preview;
 mod seams;

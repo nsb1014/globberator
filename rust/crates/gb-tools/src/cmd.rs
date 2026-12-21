@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  preview MODEL.glb --out VIEWER.html
   mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
                                        tip direction (against the host's normal at the seat) apart, and a cross-section
@@ -81,8 +82,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   surface RECIPE.json X Y Z
   attach RECIPE.json SHAPE.json --out NEXT.json [--uid UID]
          [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID]
-  apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; keep a part's uid when
-                                       you revise it, so the parts mounted on it keep their host
+  apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; paths accept JSON Pointer
+                                       (/motion/clips/.../bone:tail_1.rotation), segment arrays, or dot-paths
+                                       (\\. escapes literal dots); keep a part's uid when you revise it
   build RECIPE.json --out DIR [--name N] [--no-anim] [--clips a,b] [--root-motion] [--dense]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
         [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
@@ -305,6 +307,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
+        "preview" => {
+            need(a.pos.len() == 1, "preview MODEL.glb --out VIEWER.html")?;
+            let out = a.get("out").context("preview needs --out VIEWER.html")?;
+            crate::preview::write(Path::new(&a.pos[0]), Path::new(out))
+        }
         "benchmark" => crate::benchmark::command(&a),
         "mount" => {
             need(a.pos.len() == 3 && a.pos[0] == "review" && a.get("out").is_some(), "mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]")?;

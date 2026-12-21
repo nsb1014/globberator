@@ -534,46 +534,91 @@ fn get_at<'a>(v: &'a Value, segs: &[Seg]) -> Option<&'a Value> {
     Some(o)
 }
 
-fn fresh_container(next_seg: Option<&Seg>) -> Value {
+/// Schema-guided container creation for a missing intermediate parent.
+/// When `next_seg` is an explicit `Seg::Index` or `Seg::Field`, the container kind is unambiguous.
+/// When `next_seg` is a string `Seg::Token` that looks like a canonical array index (e.g. `"0"`),
+/// resolve known recipe map vs. array paths and reject ambiguous unknown missing parents instead
+/// of silently creating the wrong container shape.
+fn fresh_container(prefix: Option<(&str, usize)>, parent_segs: &[Seg], next_seg: Option<&Seg>) -> Result<Value> {
     match next_seg {
-        Some(Seg::Index(_)) => json!([]),
-        Some(Seg::Token(s)) if canonical_index(s).is_some() => json!([]),
-        _ => json!({}),
+        Some(Seg::Index(_)) => Ok(json!([])),
+        Some(Seg::Field(_)) => Ok(json!({})),
+        Some(Seg::Token(s)) if canonical_index(s).is_some() => {
+            let names: Vec<Option<&str>> = prefix.map(|(l, _)| vec![Some(l), None]).unwrap_or_default()
+                .into_iter().chain(parent_segs.iter().map(Seg::as_str)).collect();
+            let last = names.last().copied().flatten();
+            let prev = names.len().checked_sub(2).and_then(|i| names[i]);
+            let is_known_map = matches!(
+                (prev, last),
+                (Some("motion"), Some("clips"))
+                    | (_, Some("overlay" | "tracks" | "offsets" | "landmarks" | "ratios"))
+                    | (Some("offsets"), Some(_))
+            );
+            if is_known_map {
+                return Ok(json!({}));
+            }
+            let is_known_array = matches!(
+                (prev, last),
+                (None, Some("spine" | "limbs" | "parts" | "sockets"))
+                    | (Some("rig"), Some("spine"))
+                    | (Some("motion"), Some("include"))
+                    | (Some("expectations"), Some("clips"))
+                    | (Some("sculpt"), Some("ops"))
+                    | (Some("skeleton"), Some("joints"))
+                    | (_, Some(
+                        "radii" | "offset" | "rot" | "segments" | "joints" | "shapes"
+                            | "keys" | "chain" | "ops" | "anchors" | "rails" | "connect"
+                            | "bind" | "forward" | "up" | "bendLimits" | "girdleCycle"
+                            | "pasternCycle" | "bulges" | "contour" | "paint"
+                    ))
+            );
+            if is_known_array {
+                return Ok(json!([]));
+            }
+            let parent_ptr = format_pointer(prefix, parent_segs);
+            bail!(
+                "ambiguous missing parent {parent_ptr:?} for numeric segment {s:?}: initialize {parent_ptr:?} as {{}} or [] first, or pass an explicit path array (string for object key, integer for array index)"
+            );
+        }
+        _ => Ok(json!({})),
     }
 }
 
-fn set_at(v: &mut Value, segs: &[Seg], value: Value) -> Result<()> {
+fn set_at(v: &mut Value, prefix: Option<(&str, usize)>, segs: &[Seg], value: Value) -> Result<()> {
     let mut o = v;
     for (i, k) in segs.iter().enumerate() {
         let last = i == segs.len() - 1;
         let next_seg = segs.get(i + 1);
+        let parent_segs = &segs[..=i];
         match k {
             Seg::Field(n) => {
                 let obj = o.as_object_mut().ok_or_else(|| anyhow!("cannot set string key {n:?} on a non-object"))?;
                 if last { obj.insert(n.clone(), value); return Ok(()); }
-                let e = obj.entry(n.clone()).or_insert_with(|| fresh_container(next_seg));
-                if e.is_null() { *e = fresh_container(next_seg); }
-                o = e;
+                if !obj.contains_key(n) || obj[n].is_null() {
+                    obj.insert(n.clone(), fresh_container(prefix, parent_segs, next_seg)?);
+                }
+                o = obj.get_mut(n).unwrap();
             }
             Seg::Index(ix) => {
                 let arr = o.as_array_mut().ok_or_else(|| anyhow!("cannot index a non-array with {ix}"))?;
                 while arr.len() <= *ix { arr.push(Value::Null); }
                 if last { arr[*ix] = value; return Ok(()); }
-                if arr[*ix].is_null() { arr[*ix] = fresh_container(next_seg); }
+                if arr[*ix].is_null() { arr[*ix] = fresh_container(prefix, parent_segs, next_seg)?; }
                 o = &mut arr[*ix];
             }
             Seg::Token(s) => match o {
                 Value::Object(obj) => {
                     if last { obj.insert(s.clone(), value); return Ok(()); }
-                    let e = obj.entry(s.clone()).or_insert_with(|| fresh_container(next_seg));
-                    if e.is_null() { *e = fresh_container(next_seg); }
-                    o = e;
+                    if !obj.contains_key(s) || obj[s].is_null() {
+                        obj.insert(s.clone(), fresh_container(prefix, parent_segs, next_seg)?);
+                    }
+                    o = obj.get_mut(s).unwrap();
                 }
                 Value::Array(arr) => {
                     let ix = canonical_index(s).ok_or_else(|| anyhow!("invalid array index {s:?}"))?;
                     while arr.len() <= ix { arr.push(Value::Null); }
                     if last { arr[ix] = value; return Ok(()); }
-                    if arr[ix].is_null() { arr[ix] = fresh_container(next_seg); }
+                    if arr[ix].is_null() { arr[ix] = fresh_container(prefix, parent_segs, next_seg)?; }
                     o = &mut arr[ix];
                 }
                 _ => bail!("cannot traverse {s:?} on a non-container"),
@@ -627,7 +672,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             _ => bail!("{pointer} is not numeric"),
                         }
                     } else { op.get("value").cloned().unwrap_or(Value::Null) };
-                    set_at(target, &keys, value.clone())?;
+                    set_at(target, prefix, &keys, value.clone())?;
                     changes.push(json!({"op": name, "uid": uid, "path": raw_path, "pointer": pointer, "before": before.unwrap_or(Value::Null), "after": value}));
                 }
                 "add" | "addPair" => {

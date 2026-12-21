@@ -188,12 +188,14 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
     let dir = scratch("v9-pointer-roundtrip");
     let base = dir.join("quad.json");
     cli(&["new", "--out", base.to_str().unwrap(), "--template", "quadruped"]).unwrap();
+    // Baseline intentionally has NO `motion.clips` key so creation + replay on the same baseline are both tested.
     let mut r = read_json(&base);
-    r["motion"]["clips"] = json!({});
+    r["motion"].as_object_mut().unwrap().remove("clips");
     let seeded = dir.join("seeded.json");
     write_json(&seeded, &r);
 
-    // 1. Numeric object keys ("01" and "0") created via segment array emit pointers that replay cleanly.
+    // 1. Numeric object keys ("01" and "0") created via segment array on a baseline WITHOUT `motion.clips`
+    //    emit pointers that replay identically on BOTH the same baseline (creation) and the edited file (update).
     for key in ["01", "0"] {
         let create_ops = dir.join(format!("create_{key}.json"));
         let step1 = dir.join(format!("step1_{key}.json"));
@@ -201,9 +203,19 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
         let res1 = cli(&["apply", seeded.to_str().unwrap(), create_ops.to_str().unwrap(), "--out", step1.to_str().unwrap()]).unwrap();
         let ptr = res1["changes"][0]["pointer"].as_str().unwrap();
         assert_eq!(ptr, format!("/motion/clips/{key}/base"));
+        assert!(read_json(&step1)["motion"]["clips"].is_object(), "segment array must create clips object");
         assert_eq!(read_json(&step1)["motion"]["clips"][key]["base"], "walk");
 
-        // Replay the reported pointer directly on the updated recipe.
+        // Replay the emitted pointer on the SAME baseline (missing `motion.clips`): must create an Object, not an Array.
+        let replay_same_ops = dir.join(format!("replay_same_{key}.json"));
+        let step1_replay = dir.join(format!("step1_replay_{key}.json"));
+        write_json(&replay_same_ops, &json!([{"op": "set", "path": ptr, "value": "walk"}]));
+        let res_same = cli(&["apply", seeded.to_str().unwrap(), replay_same_ops.to_str().unwrap(), "--out", step1_replay.to_str().unwrap()]).unwrap();
+        assert_eq!(res_same["changes"][0]["pointer"], ptr);
+        assert!(read_json(&step1_replay)["motion"]["clips"].is_object(), "replaying {ptr} on missing motion.clips must create an object");
+        assert_eq!(read_json(&step1_replay), read_json(&step1));
+
+        // Replay the reported pointer on the already-created recipe to update the existing numeric key.
         let replay_ops = dir.join(format!("replay_{key}.json"));
         let step2 = dir.join(format!("step2_{key}.json"));
         write_json(&replay_ops, &json!([{"op": "set", "path": ptr, "value": "trot"}]));
@@ -212,6 +224,14 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
         assert_eq!(res2["changes"][0]["before"], "walk");
         assert_eq!(read_json(&step2)["motion"]["clips"][key]["base"], "trot");
     }
+
+    // 1b. Ambiguous missing parent outside the known recipe schema must be rejected with guidance instead of guessing.
+    let ambig_ops = dir.join("ambig.json");
+    write_json(&ambig_ops, &json!([{"op": "set", "path": "/custom_meta/unknown_bag/0/x", "value": 1}]));
+    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), ambig_ops.to_str().unwrap(), "--out", dir.join("ambig_out.json").to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("ambiguous missing parent"), "{err}");
+    assert!(err.contains("/custom_meta/unknown_bag"), "{err}");
+    assert!(!dir.join("ambig_out.json").exists());
 
     // 2. Normal array index via JSON Pointer works, while non-canonical leading-zero index ("01") fails on an array.
     let ok_arr = dir.join("ok_arr.json");

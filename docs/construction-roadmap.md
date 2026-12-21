@@ -161,6 +161,25 @@ sign, paint mirroring, `rig inspect` pairs) and debug overlays.
   user references and large reports in the build directory. Record differences
   in a short acceptance table alongside the tests.
 
+<a id="agent-review"></a>
+### Agent review across phases 7–9
+
+Start with the existing [inspection](../rust/docs/inspect.md),
+[rig views](../rust/docs/rig-inspect.md), and [phase 6](#phase-6)
+reference and candidate reports. Extend them before adding commands.
+For each exercise, keep a baseline, locate the fault, change one control,
+compare at the same pose and camera, then undo the edit and verify recovery.
+Return compact structured findings with links to static images by default.
+Keep generated evidence in the run directory outside the repository.
+The agent must be able to complete the review without a browser.
+
+[Phase 7](#phase-7) exercises motion diagnosis, [phase 8](#phase-8)
+tests the workflow on development examples, and [phase 9](#phase-9)
+checks it in the packages. Each phase still needs separate clearance.
+Reserve hard failures for objective contracts such as a broken binding
+or an exceeded contact tolerance. Record style and likeness observations
+for human review.
+
 <a id="phase-1"></a>
 ## Phase 1 · Motion-free blank default and legacy controls
 
@@ -557,6 +576,13 @@ available actions. Keep specialized solvers for cases they already handle well.
    playback. Inspect both in-place and root-motion versions. Keep slow
    support, dynamic recovery, intentional shell overlap and self-collision
    as distinct findings.
+7. **Diagnose one seeded fault.** Follow the [agent review](#agent-review)
+   workflow. Report clip, affected interval, worst sample time, LOD,
+   chain and mesh region. Provide matched crops of the worst baked pose
+   and the preceding and following samples. Compare the rest surface,
+   bone paths and weight overlay to explain whether geometry, motion or
+   weights are the likely cause. Name the editable control and show the
+   measured effect of one reversible edit on the same clip and samples.
 
 **Exit tests.** Animate the curved swimmer with an axial wave and folded fin
 tips. Produce a staggered six-leg gait without calling a four-leg fallback, and
@@ -567,11 +593,37 @@ conflicting tracks and a between-key crossing. Each must identify the
 affected chain and time interval. A rigid control must remain clean.
 Recheck deformation after an intentional weight repair across all LODs.
 
+Include the diagnosis and before/after crops in the handoff. For the
+six-leg control, align front and side views with planted intervals and
+chest and pelvis trajectories on one timeline. Use these to inspect body
+transfer. Leave the amount and character of sway to the author.
+
 <a id="phase-8"></a>
 ## Phase 8 · Independent construction benchmarks
 
 **Goal.** Measure how much an agent can accomplish from an unfamiliar brief.
 Separate tests of the engine from tests of the instructions an agent receives.
+
+### Development trials for agent review
+
+Run these two pilots separately from the frozen unattended benchmark.
+Use development inputs only. Keep the final holdouts unseen and exclude
+pilot results from benchmark scores. Follow the [agent review](#agent-review)
+workflow and reuse representative parts without expanding to a catalog audit.
+
+- **Mounting.** Use one simple host and seat a library part and a
+  project-local part in turn. For each, show a cutaway distinguishing
+  exposed geometry from the portion inside the host. Hold the section
+  plane fixed and compare one inset, angle or scale adjustment.
+- **Shape editing.** Use the reference and candidate reports to locate a
+  silhouette mismatch. Identify the contributing region, part and editable
+  controls. Compare one edit against the original locked reference at
+  the same camera and pose. Show the local discrepancy before and after.
+
+For each comparison, record elapsed time from submitting the edit to
+the first usable preview, tool calls and any step where the agent had
+to guess. Include the evidence and rank the obstacles by their impact
+on diagnosis and correction for the phase 9 handoff.
 
 ### Benchmark matrix
 
@@ -682,6 +734,14 @@ and that a user can reproduce, inspect, edit and ship an asset.
    exact source revision and known limitations. Retain prior artifacts and
    demonstrate recovery by replaying an unchanged source recipe on the
    previous compatible version.
+6. **Verify the agent workflow.** Fix the highest-impact obstacles from
+   the development trials. From clean Linux and Windows installations,
+   replay the [agent review](#agent-review) cases through both the packaged
+   CLI and MCP. Use the same inputs and edits. Verify that each interface
+   identifies the same fault and owner, exposes the relevant control,
+   produces readable static comparisons and restores the baseline on undo.
+   Include the findings, image paths, timings, call counts and remaining
+   workarounds in the package verification report.
 
 **Exit tests.** Download the candidate archives and verify checksums.
 Repeat the phase 4 construction task and one phase 8 holdout with the

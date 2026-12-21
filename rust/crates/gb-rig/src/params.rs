@@ -8,14 +8,13 @@
 //! and each shape's keys; `paw_digitigrade` against `size` and `dewclaw`), and
 //! part params (library parts as library tips; `prims` parts as prims tips plus
 //! `joints`; `membrane` parts against the membrane keys and each anchor's). `blob` params and the structural keys around these blocks are
-//! checked in `gb_core::recipe`. Not inventoried here: `body.params`,
-//! `motion`, `skin`, `anatomy`, `expectations` and `rig`, and the inside of a
-//! catalog control's own value.
+//! checked in `gb_core::recipe`. Additional version 2 blocks are checked in `strict`.
 //!
 //! Version 2 rejects every unknown key. Version 1 keeps the outcome it always
 //! had: library and prims params already refused unknown keys (now with this
 //! code and pointer), while native limb and paw params ignored them and now
 //! warn.
+mod strict;
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::json;
 use gb_parts as parts;
@@ -139,6 +138,7 @@ pub fn refuse(recipe: &gb_core::Recipe) -> anyhow::Result<()> {
     let strict = recipe.version() >= gb_core::recipe::STRICT_VERSION;
     match unknown(&recipe.0).into_iter().find(|u| strict || u.v1_rejects) {
         Some(u) => Err(u.diagnostic(true).into()),
+        None if strict => strict::validate(&recipe.0),
         None => Ok(()),
     }
 }

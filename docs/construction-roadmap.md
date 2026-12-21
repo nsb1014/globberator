@@ -708,6 +708,33 @@ Score at least one fresh holdout per distinct construction challenge. A single s
 does not establish general coverage. If a row stays blocked, list it explicitly
 in the support matrix and narrow the release claim.
 
+**Phase 8 status (harness and pilots).** The harness is built; the unattended
+benchmark has not been run and no baseline exists. The series is frozen as
+`astra-medium-1` (`rules.json`, `briefs.json` and `runner.json`, hashed in
+`lock.json`) and pinned to `gpt-6.3-astra` at `medium`. The team building the
+engine does not have that model, so the runs are coordinated separately by
+the reviewer from an exact revision and a prepared run pack, with no
+substitute model and no alternate full matrix. Scoring decodes the delivered
+GLB on its own, a run needs an independent reviewer's record to pass, and the
+ledger keeps first, assisted, corrected and regression columns apart
+([evidence](construction-evidence/phase-8.md)). The two dev-only pilots reuse
+the existing reference tools; the one new command, `mount review`, stays a
+pilot until Phase 9 decides whether to keep it, fold it into `render` or drop
+it. Holdouts are not in the repository and stay unrevealed until tuning
+closes. Phase 9 needs its own clearance.
+
+Dispositions carried into the benchmark, so no brief is revised to avoid them:
+
+- The absolute 1 cm per-pair clearance symmetry is deferred, not met.
+- Sliding attachments and their auxiliary bones are unsupported, a contact
+  patch carries no solved load (no pressure or friction), the hinge on an
+  authored branch's first joint is not enforced, and the game-LOD foot
+  contact recheck covers generated legs only. A brief that needs one reports
+  the requirement as `blocked_requirements`.
+- `ground_contacts` is read at the first locomotion frame, which undercounts
+  a staggered gait. The cycle range is recorded beside it, and the gate
+  choice waits on the reviewer.
+
 <a id="phase-9"></a>
 ## Phase 9 · Compatibility, performance and release
 

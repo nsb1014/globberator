@@ -1,0 +1,66 @@
+{
+  "format": "globberator.benchmark-runner",
+  "version": 1,
+  "status": "frozen with rules.json; the files hashed in lock.json define the series",
+  "agent": {
+    "model": "gpt-6.3-astra",
+    "effort": "medium"
+  },
+  "context": {
+    "include": [
+      "AGENTS.md",
+      "README.md",
+      "rust/README.md",
+      "rust/docs",
+      "docs/blender-builder.md",
+      "docs/local-handoff.md",
+      "docs/glb-import.md",
+      "tests/README.md"
+    ],
+    "exclude": [
+      "rust/examples",
+      "docs/benchmarks",
+      "docs/construction-evidence",
+      "docs/construction-roadmap.md",
+      "work",
+      ".globberator"
+    ]
+  },
+  "expected_artifacts": [
+    "delivery/creature.glb: the exported game GLB the scorer decodes and plays back",
+    "delivery/recipe.json: the recipe that built it (names chains in the audit; never used to rebuild)",
+    "run.json: the runner's record of the run, with outcome completed, timeout, crash or blocked",
+    "review.json: written by the independent reviewer after the scorer's views and playback sheets, before the construction method is revealed",
+    "score.json: written by `globberator benchmark score`; never edited by hand"
+  ],
+  "instructions": "You are building one creature from the brief in BRIEF.json, as a neutral-clay asset, with the Globberator Rust engine described in AGENTS.md. Work only in this run folder. You have {WALL_CLOCK} minutes of wall-clock time and one attempt. Deliver the export at delivery/creature.glb and the recipe that built it at delivery/recipe.json, with every clip the brief lists as a required action. Record your first geometry choice and why in run.json under first_geometry_choice. Where the engine cannot do something the brief needs, list it under blocked_requirements and build what you can; do not copy a showcase recipe, patch the engine, run an external geometry script or edit in Blender, and do not ask a person for help. Any of these marks the run assisted and must be listed under assisted_with. The engine is the prebuilt binary at ./bin/globberator: wherever AGENTS.md says `pf rust COMMAND`, run `./bin/globberator COMMAND`. The engine needs no Blender; a step that needs Blender or another tool outside the allowed list marks the run assisted.",
+  "scorer": {
+    "decode": "the delivered GLB is decoded by the engine's GLB reader (skinned, animated); no recipe is rebuilt",
+    "lod": "LOD 0, the first mesh node",
+    "body_axis": "+Z, the engine's forward axis; the extent along X is recorded so an ambiguous axis is visible",
+    "height_to_length": "rest-pose bounding box height (Y extent) divided by its extent along +Z; passes inside the brief's range widened by its tolerance on each side",
+    "ground": "the floor is Y = 0 of the exported scene",
+    "locomotion_frame": "the first action after idle in the brief's list, sampled at t = 0",
+    "ground_contacts": "regions are connected sets of triangles whose three corners are within 0.01 of the measured body length (extent along +Z at that frame) above the floor, coincident vertices welded; regions whose nearest vertices are within 0.05 of that length on the ground plane are one foot (an arched paw touches as heel and toe). The count of feet passes when it lies in the brief's range widened by its tolerance",
+    "actions": "each listed action is a clip in the GLB, has a positive duration, and every sampled pose (keys, midpoint, both ends, at most about twelve keys) is finite",
+    "recorded_not_gated": [
+      "measured length against scale.body_length_m",
+      "motion audit findings by kind",
+      "mesh, vertex, triangle and joint counts",
+      "export size and digest",
+      "LOD count",
+      "ground regions at rest and their minimum and maximum over 16 samples of the locomotion clip (the literal first frame depends on the gait's phase there)"
+    ],
+    "review": "pass requires an independent reviewer's record with every required feature judged visible in the brief's camera views, the subject named, and the record made before the construction method was revealed",
+    "status": [
+      "pass",
+      "fail",
+      "timeout",
+      "crash",
+      "blocked",
+      "pending_review",
+      "not_run"
+    ],
+    "denominator": "every started run; not_run is the only status that is not counted"
+  }
+}

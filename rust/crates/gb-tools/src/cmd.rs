@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  benchmark validate|lock|score|ledger|prepare ...
+                                       the frozen construction benchmark (docs/benchmarks): validate the series against its lock,
+                                       score a delivered GLB (measures, clips, reviewer record), prepare run folders with only the
+                                       allowed context, and total the runs per brief (first, assisted, corrected, regression)
   motion plan RECIPE [--clips a,b] [--strict]
                                        the rig's capabilities and, per clip, the route the bake takes: engine, gait,
                                        support schedule, typed ops (units, order, events, conflicts) and diagnostics
@@ -295,6 +299,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
+        "benchmark" => crate::benchmark::command(&a),
         "motion" => {
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;

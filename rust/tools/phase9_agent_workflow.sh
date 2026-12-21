@@ -32,8 +32,8 @@ python3 - <<'PY'
 import json
 r = json.load(open("blank_base.json"))
 r["parts"] = [
-    {"uid": "head", "part": "blob", "mount": {"bind": ["r0", "r1", 1.0], "theta": 90, "depth": 0.2}, "params": {"offset": [0, 0.12, 0.08], "radii": [0.11, 0.11, 0.12]}},
-    {"uid": "snout", "part": "blob", "on": "head", "params": {"offset": [0, -0.02, 0.13], "radii": [0.065, 0.06, 0.11]}},
+    {"uid": "head", "part": "blob", "mirror": False, "mount": {"bind": ["r0", "r1", 1.0], "theta": 90, "depth": 0.2}, "params": {"offset": [0, 0.12, 0.08], "radii": [0.11, 0.11, 0.12]}},
+    {"uid": "snout", "part": "blob", "mirror": False, "on": "head", "params": {"offset": [0, -0.02, 0.13], "radii": [0.065, 0.06, 0.11]}},
 ]
 r["motion"] = {"include": ["bob"], "clips": {"bob": {"tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 0]]}, "length": 1.0, "loop": True}}}
 json.dump(r, open("ref.json", "w"), indent=2)

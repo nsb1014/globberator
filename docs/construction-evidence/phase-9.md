@@ -7,8 +7,9 @@ This PR stages Phase 9 verification evidence for independent clearance. **No sta
 
 | Phase 9 area | Status | Summary / owner decision |
 | --- | --- | --- |
-| **Linux musl & GNU candidate packages** (`package_cli.py`, `phase9_package_smoke.sh`) | **Verified** | Exact-target enforcement, explicit 6-file showcase manifest, locked library check, symlink rejection, post-archive member inventory verified on `.tar.gz` and `.zip`; clean `env -i` smoke in paths with spaces passed on static musl (`globberator-v0.1.0-linux-x64.tar.gz`) and GNU (`globberator-v0.1.0-linux-gnu-x64.tar.gz`). |
-| **Packaged CLI & MCP agent workflow (Linux)** (`phase9_agent_workflow.sh`) | **Verified** | Identical diagnosis (`reference.region`, `snout`, `/parts/1`), single-control JSON Pointer + literal-dot overlay fix, matched before/after comparison (`IoU 0.995271 → 1.0`), and byte-identical undo across packaged CLI (5 calls, `4.04 s`) and MCP (5 calls, `3.99 s`). |
+| **Linux musl & GNU candidate packages** (`package_cli.py`, `phase9_package_smoke.sh`) | **Verified** | Exact-target enforcement, explicit 6-file showcase manifest, locked library check, symlink rejection, post-archive member inventory verified on `.tar.gz` and `.zip`; clean `env -i` smoke in paths with spaces passed on static musl (`globberator-v0.1.0-linux-x64.tar.gz`) using a blank-derived synthetic animated control + opt-in Beagle showcase playback. |
+| **Blank-only public starter (scope change)** (`ops.rs`, `cmd.rs`, `mcp.rs`, `blank_default.rs`, `legacy_controls.rs`) | **Verified** | Removed public `new --template quadruped` (`templates/quadruped.json` deleted); `blank` is default and only public starter; explicit `--template quadruped` fails cleanly via CLI and MCP pointing to `new --template blank` without writing output; legacy four-legged loading/rigging/animation/export (`legacy/quadruped.recipe.json` + `examples/beagle/recipe.json`) remains unchanged. |
+| **Packaged CLI & MCP agent workflow (Linux)** (`phase9_agent_workflow.sh`) | **Verified** | Built from `blank`: identical diagnosis (`reference.region`, `snout`, `/parts/1`), JSON Pointer + literal-dot track fix, matched before/after comparison (`IoU 0.987213 → 1.0`), and byte-identical undo across packaged CLI (5 calls, `0.749 s`) and MCP (5 calls, `0.731 s`). |
 | **Browser viewer verification** (`test_viewer_browser.mjs`, Chrome 157) | **Verified** | Empty viewer prompt, missing WebGL 2 fallback message, single-LOD (`#lod` hidden), and multi-LOD (`LOD 0/1/2` switching) verified in headless Chrome with 0 uncaught errors. |
 | **Packaged Phase 4 reconstruction & non-overwriting recovery** (`phase9_agent_workflow.sh`) | **Verified** | Curved v2 swimmer with sail, hinged mirrored fin tree, and anchored membrane built (single + 3-LOD) and passed `motion audit` (`clean: true`) + `check` (`pass: true`); `migrate` refused overwriting existing files (`sha256` unchanged); unchanged v1 `moth` rebuilt cleanly. |
 | **Compatibility matrix & downgrade rejection** (`compatibility_v9.rs`) | **Verified** | v1→v2 idempotence across 6 recipes; full v1 vs. v2 GLB parity (clips, full joint parent hierarchy, sockets, LOD0 skin owners, rest/animated positions, `motion audit`, `stanceWindows`) across `quadruped`, `moth`, `beagle`, and `ray` (native core); local preset + custom skeleton verified; lossy v2→v1 downgrade rejected with pointers; literal-dot `apply` + numeric key creation/replay on missing `motion.clips` verified. |
@@ -32,24 +33,24 @@ This PR stages Phase 9 verification evidence for independent clearance. **No sta
 - Symlink rejection (`ensure_no_symlink_in_tree`) and post-archive inventory assertion matching exact `.tar.gz` / `.zip` file members to expected entries.
 - Negative test `package_cli_excludes_untracked_examples_and_rejects_external_symlinks` confirms nested untracked files (`examples/temporary-run/untracked-test.glb`) and unlocked library files are excluded in **both** `.tar.gz` and `.zip`, and external symlinks fail packaging.
 
-Verified Linux static musl candidate build (at commit `097b75f`, rebuilt with `rust/tools/package_cli.py x86_64-unknown-linux-musl`):
+Verified Linux static musl candidate build (at commit `a946f22`, built with `rust/tools/package_cli.py x86_64-unknown-linux-musl`):
 - **Archive:** `globberator-v0.1.0-linux-x64.tar.gz`
 - **Target:** `x86_64-unknown-linux-musl`
-- **SHA-256:** `606c5f6c0d7bb804ae55f5737b354943bcc20888295381b3e390d64b567aab36`
+- **SHA-256:** `e6e5c0a62334741fc83036203ecc58fa4f5f447d1c4f4feaa62912b4fbe47172`
 - **Archive file count:** `1131` (binary, `LICENSE`, `AGENTS.md`, `viewer.html`, 6 approved showcase files, locked `library/` + `LOCK.json`, crate `licenses/`; zero banned `docs/benchmarks`, `work`, or `.globberator` entries).
-- **Clean extraction smoke (`rust/tools/phase9_package_smoke.sh`):** extracted outside checkout into paths with spaces under `env -i PATH=/usr/bin:/bin` — **PASS** (`--version`, `search hoof` → `foot_hoof`, `blank` default, literal-dot `apply` JSON Pointer + unescaped split rejection, local preset derive/apply, animated `quadruped` build + `motion audit clean: true`, offline HTML `preview` + `test_preview.py`, CLI/MCP `tools/list` + `new` + `preview`).
+- **Clean extraction smoke (`rust/tools/phase9_package_smoke.sh`):** extracted outside checkout into paths with spaces under `env -i PATH=/usr/bin:/bin` — **PASS** (`--version`, `search hoof` → `foot_hoof`, default & explicit `blank` byte-identical, CLI & MCP rejection of `--template quadruped` pointing to `new --template blank` with no output written, literal-dot `apply` JSON Pointer + unescaped split rejection, local preset derive/apply, blank-derived synthetic animated swimmer export + `motion audit clean: true`, opt-in Beagle four-legged showcase playback + `motion audit clean: true`, offline HTML `preview` + `test_preview.py`, CLI/MCP `tools/list` + `new` + `preview`).
 - **Native Windows execution:** **Blocked** (no Windows host on this Linux VM; `.zip` archive-inventory test does not claim Windows runtime verification).
 
 ### Packaged CLI vs. MCP agent-review replay (`rust/tools/phase9_agent_workflow.sh`)
 
-Executed from the extracted musl archive outside the checkout (`env -i PATH=/usr/bin:/bin`, paths with spaces) using a locked quadruped reference (`side` + held-out `front`), a seeded snout length fault (`radii.2: 0.11 → 0.16`), and a literal-dot overlay (`bone:tail_1.rotation`):
+Executed from the extracted musl archive outside the checkout (`env -i PATH=/usr/bin:/bin`, paths with spaces) starting from `new --template blank` with a synthetic `head` + `snout` blob rig locked on `side` + held-out `front`, a seeded snout length fault (`radii.2: 0.11 → 0.18`), and a literal-dot track (`bone:pelvis.translation`):
 
 | Interface | Fault detected | Owner & control | Side IoU (before → after → undo) | Tool calls | Elapsed | Static evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Packaged CLI** | `reference.region` (`snout`) | `/parts/1`, `/parts/1/params/radii/2` | `0.995271 → 1.0 → 0.995271` | 5 | `4.039 s` | `cli_before/overlay_side.png`, `cli_after/overlay_side.png` |
-| **Packaged MCP** | `reference.region` (`snout`) | `/parts/1`, `/parts/1/params/radii/2` | `0.995271 → 1.0 → 0.995271` | 5 | `3.994 s` | `mcp_before/overlay_side.png`, `mcp_after/overlay_side.png` |
+| **Packaged CLI** | `reference.region` (`snout`) | `/parts/1`, `/parts/1/params/radii/2` | `0.987213 → 1.0 → 0.987213` | 5 | `0.749 s` | `cli_before/overlay_side.png`, `cli_after/overlay_side.png` |
+| **Packaged MCP** | `reference.region` (`snout`) | `/parts/1`, `/parts/1/params/radii/2` | `0.987213 → 1.0 → 0.987213` | 5 | `0.731 s` | `mcp_before/overlay_side.png`, `mcp_after/overlay_side.png` |
 
-- Both CLI and MCP applied the snout fix and literal-dot `/motion/clips/walk/overlay/bone:tail_1.rotation` edit cleanly via JSON Pointer, reported identical findings and owners, cleared the fault at the same `lockId`, and restored the baseline recipe byte-for-byte on undo. No workarounds were needed.
+- Both CLI and MCP applied the snout fix and literal-dot `/motion/clips/bob/tracks/bone:pelvis.translation` edit cleanly via JSON Pointer, reported identical findings and owners, cleared the fault at the same `lockId`, and restored the baseline recipe byte-for-byte on undo. No workarounds were needed.
 
 ### Headless Chrome browser viewer check (`rust/tools/test_viewer_browser.mjs`)
 
@@ -118,7 +119,9 @@ Verified in `Google Chrome 157.0.8103.50` (headless with SwiftShader WebGL 2 + C
 
 - **`mount review`:** **Kept** as a standalone CLI command (`mount review RECIPE UID[,UID...] --out DIR`). Mirrored `_L`/`_R` parts now report per-side seats/tips (`097b75f`, `8/8` tests pass). Closed-shell ray-parity assumption and approximate fused-part host normals stay documented.
 - **Phase 3 nested-validation deferral (`body.params`, `motion`, `skin`, `anatomy`, `expectations`, `rig`, catalog control values):** **Proposed for explicit deferral** to a post-Phase-9 unified schema registry pass. Existing strict v2 checks cover top-level, spine, limb, part, mount, tip, connect, blob, skeleton, membrane, volume, sculpt, and catalog control keys.
-- **Intentional behavior change (`apply`):** unescaped dot-paths targeting literal dotted keys (e.g., `bone:tail_1.rotation` in `overlay`/`tracks`) are now rejected with JSON Pointer guidance instead of silently creating a nested sub-object, and ambiguous numeric tokens on unknown missing parents are rejected with guidance.
+- **Intentional behavior changes:**
+  - `new --template quadruped` was removed as a public starter (`templates/quadruped.json` deleted); `blank` is the default and only public starter, explicit `--template quadruped` fails cleanly via CLI and MCP pointing to `new --template blank`, and existing four-legged recipes (`tests/fixtures/legacy/quadruped.recipe.json`, `rust/examples/beagle/recipe.json`) and quadruped gait support remain unchanged.
+  - `apply`: unescaped dot-paths targeting literal dotted keys (e.g., `bone:tail_1.rotation` in `overlay`/`tracks`) are now rejected with JSON Pointer guidance instead of silently creating a nested sub-object, and ambiguous numeric tokens on unknown missing parents are rejected with guidance.
 - **Optional Blender handoff:** **Blocked** on this VM (`blender` absent); metadata round-trip loss reporting remains to be verified on a Blender host.
 - **Carried unsupported capabilities (excluded from release claims):** bounded sliding attachments & auxiliary bones (cat sliding shoulder remains blocked), 1 cm per-pair clearance symmetry (deferred at 2 cm bound), authored root hinge limits, authored-branch game-LOD foot rechecks, and contact-patch pressure/friction.
 

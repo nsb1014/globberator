@@ -172,8 +172,16 @@ print('corrections:', {k: v['supported'] for k, v in r['corrections'].items()})
 "
 
 echo
-echo "== Diagnosis of one seeded fault, one reversible edit and its undo =="
+echo "== Targeted diagnosis of one seeded fault, one reversible edit and its undo =="
 DG=$(one "gb-v7-diagnose-*")
+echo "flags: motion deform GLB --diagnose DIR --recipe seeded.json --clips walk,trot --bones middle_lower_L,middle_lower_R"
+echo "(the agent narrows to the two knees it suspects; the tool then picks the clip, key, interval and region inside that filter)"
+"$G" motion deform "$(ls "$DG"/base/*.glb)" --diagnose unfiltered --recipe "$DG/seeded.json" > /dev/null
+py "
+import json
+u = json.load(open('unfiltered/diagnosis.json'))
+print('unfiltered, same GLB, no --clips or --bones: clip %s, bone %s, chain %s, worst %.4f s (not the seeded knee; the ranking is unchanged)' % (u['clip'], u['bone'], u['chain'], u['worstTime']))
+"
 py "
 import json
 d, e, u = (json.load(open('$DG/%s/diagnosis.json' % k)) for k in ('d-base', 'd-edit', 'd-undo'))
@@ -232,12 +240,12 @@ json.dump(v, open('duty.json', 'w'))
   out=$("$G" motion plan duty.json 2>&1 || true)
   echo "duty $d: $(echo "$out" | python3 -I -c "
 import json, sys
-t = sys.stdin.read()
-try:
-    c = [c for c in json.loads(t)['clips'] if c['name'] == 'g'][0]
+t = json.loads(sys.stdin.read())
+if 'error' in t:
+    print('refused:', t['error'])
+else:
+    c = [c for c in t['clips'] if c['name'] == 'g'][0]
     print(c.get('error') or 'accepted, aerial intervals %s' % c['gait']['aerialIntervals'])
-except ValueError:
-    print(t.strip().splitlines()[-1])
 ")"
 done
 

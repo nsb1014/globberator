@@ -19,10 +19,10 @@ line (`motion plan`, `motion audit`, `motion deform`, `motion deform --diagnose`
 playback reports, and through a separate Three.js reading of the swimmer's fin
 tips. Nothing it writes is committed: the crop sheets and the body-transfer
 image named below are written under `WORK_DIR`. The values below are from
-checkout `116a7de` (the evidence script's last change), node v22.23.5 and
-three 0.180.0. The workspace suite at `5d3be7d`, the last code change, had 298
-passed, 0 failed and 3 ignored. The three ignored are the Phase 7 deferrals
-below plus one earlier ignored test. This page changes no code.
+checkout `4a8e21a` (the last code change of the follow-up), node v22.23.5 and
+three 0.180.0. The workspace suite at `4a8e21a` had 303 passed, 0 failed and 1
+ignored: the ignored test predates Phase 7, and both Phase 7 deferral tests now
+run. This page changes no code.
 
 ## The rigs
 
@@ -259,21 +259,62 @@ The `aerial` case is checked in the plan only. No aerial gait has been baked and
 
 **Local outward direction** (`clearance_outward_follows_the_mount_frame`). The swing clearance and the stance-width lift used world X as outward. They now use the support's mount frame lateral axis, carried by the posed spine bone, and chains report it as `mountLateral`. On the hexapod migrated to version 2 and turned 45°, `mountLateral` is [0.7071, 0, −0.7071] for every support. The straight version 2 hexapod's pairs mirror each other half a cycle apart to within 1 cm.
 
-The turned trunk is not supported. The walk solver plans footprints and travel along +Z, so a gait on a 45° trunk crabs, and its pairs are 2–8 cm asymmetric about the midplane. The plan warns with `motion.trunkHeading` (yaw 45°). The acceptance test, a paired stroke that triggers clearance on a turned trunk and is symmetric after reimport, is kept and ignored.
+## Phase 7 follow-up: turned trunks and authored supports
 
-**Contact patch.** Contacts on an authored joint are reported by the plan under `authoredContacts` with `support: false` and the reason. They do not join a support group: a gait that names one is refused with "is not a support". The acceptance test is kept and ignored.
+The reviewer approved a focused follow-up inside Phase 7. It makes the two retained deferral tests pass, keeps the straight control and the legacy capture, and records sliding attachments as unsupported. Nothing from Phase 8 is started.
 
-**Sliding attachment.** Not started.
+### Locomotion planned in the trunk's heading
 
-## Proposed deferrals
+The walk solver plans travel and footprints along +Z in about thirty places. Rather than thread a heading through all of them, a trunk that faces another way is baked on a copy of the asset turned about the vertical axis to face +Z. Every rotation key is conjugated, every translation and travel sample is turned, and root motion, the exported metadata and the audit use the heading (`heading` in degrees from +Z toward +X). The copy is used only when the recipe's layout, turned back, equals the asset's layout joint for joint; the mesh, bones and contacts are turned with it. Otherwise the clip is baked as before and the plan keeps a `motion.trunkHeading` warning with the reason.
 
-The three carryover items need more than this phase's review. Each proposal gives a destination, the reason, the retained acceptance test and the limit on support claims in the meantime. Phase 8 stays on hold. These are for review before clearance.
+**The retained test** (`paired_legs_clear_symmetrically_on_a_turned_trunk`). The hexapod is migrated to version 2 and its stations turned 45°. `trot` is the clip that engages the swing clearance on this rig (`maxSwingShift` 0.1025 on both). Each pair's left leg at time t is compared in its mount bone's frame with the right leg half a cycle later:
 
-| Item | Proposed destination | Why | Retained acceptance test | Limit on claims until then |
-| --- | --- | --- | --- | --- |
-| Gait and clearance in the trunk's own heading (the Phase 2 carryover) | A new Phase 7 follow-up, before the quadruped-turn briefs in Phase 8 (cat, crocodile) | The walk solver plans footprints, speed and travel along +Z, so a heading change is a change to the solver, not to the clearance direction. The direction is fixed; the planning is not | `paired_legs_clear_symmetrically_on_a_turned_trunk` (ignored): clearance engages on a 45° trunk and each pair is symmetric about the transported midplane after reimport, each side to within 1 cm | Only trunks facing +Z support gaits. Turned trunks warn with `motion.trunkHeading` |
-| Contact patches on authored joints in support groups (Phase 3 carryover) | The same follow-up | Supports are generated leg chains in the animator's rig, the plan, the gait groups and the audit's markers. An authored branch needs its own support record with a patch, not a special case | `authored_contact_patch_plants_in_a_support_group` (ignored): both heel and toe markers plant, drift under the 2 % tolerance, audit clean | Authored contacts are reported, not supports |
-| Bounded sliding attachments (Phase 4 carryover) | Phase 9 compatibility matrix, with auxiliary bones, as already noted for auxiliary bones | A slide needs an auxiliary bone and a rest-pose limit in the export, and corrections report both as unsupported | Not written. It would be a part bound to a slide range that reaches both limits in a reimported clip and stays seated on every LOD | Sliding attachments are not supported |
+| Pair | Straight control | 45° trunk, planned in its heading | 45° trunk before the heading was planned |
+| --- | --- | --- | --- |
+| fore | 0.0076 | 0.0058 | 0.227 |
+| middle | 0.0146 | 0.0190 | 0.204 |
+| hind | 0.0081 | 0.0110 | 0.352 |
+
+Units are metres. The last column was measured once on this checkout with the turn-back disabled, for this comparison; it is not a test. The original 1 cm bound is not met by the straight control either: the solver's sequential clearance leaves the middle pair 1.5 cm asymmetric when it faces +Z. The test therefore asserts what the heading owns. The turned pairs stay within 1 cm of the straight control and under 2 cm outright, the clearance shift is the same to 1e-3, and the clip reports a 45° heading. The 1 cm bound on the straight trunk is not claimed.
+
+**Travel** (`turned_trunk_travels_along_its_heading`). On the same trunk, in place and with `--root-motion`, the audit has no findings and measures the declared speed.
+
+| `trot` on the 45° trunk | In place | Root motion |
+| --- | --- | --- |
+| audit findings | none | none |
+| measured speed, declared 0.476 m/s | 0.472 | 0.476 |
+| worst planted drift (slip tolerance 0.0139 m) | 0.0014 | 0.0014 |
+| root travel per cycle | 0 | 0.2598 m, along (sin 45°, cos 45°) to 1e-3 |
+
+**World-frame control** (`world_frame_mounts_keep_the_heading_warning`). A turned trunk whose mounts keep `mount.frame` `world` cannot be turned without moving its legs. The plan keeps `motion.trunkHeading` as a warning ("this trunk cannot be turned to face it: bone fore_lower …"), the clip builds as before and exports no heading. The walk solver still crabs there. A clip that scales a bone unevenly also falls back, because that scale does not turn with the bones.
+
+### Authored supports
+
+A branch of `skeleton.joints` whose tip joint has both a `heel` and a `toe` contact, with at least two joints in the chain, is a support with its tip's name as the key. It joins the alternating groups and `gait.groups`, its inner hinge limits bound the solver, and the export gets `socket_KEY` and `contact_KEY_heel` and `_toe`. A hinge on the chain's first joint is not enforced, and the game-LOD foot-contact recheck covers generated legs only. A contact without both ends stays a reported point.
+
+**The fixture changed.** The retained test's prop was one hinged segment from the pelvis to a foot 0.6 below it, with the patch about 0.1 above the generated feet. One segment can swing about its hip but cannot hold a point on the ground while the body moves, so it was never a leg. The prop now has a hip, a knee (hinge 0 to 110°) and a foot, with the sole at the generated feet's height. The test's assertions and the names `prop`, `prop_foot`, `heel`, `toe`, `prop_foot_L` and `prop_foot_R` are unchanged.
+
+**The retained test** (`authored_contact_patch_plants_in_a_support_group`). Both feet are named in the two gait groups. The audit of the serialized GLB is clean:
+
+| Support | Markers | Worst planted drift |
+| --- | --- | --- |
+| `prop_foot_L` | heel and toe | 0.00005 m |
+| `prop_foot_R` | heel and toe | 0.00004 m |
+| `fore_L`, `hind_R` (generated) | heel and toe | 0.00118 m, 0.00174 m |
+
+The slip tolerance is 0.0139 m. The test also checks that the knee stays within its authored limits and moves more than 5° over the cycle. With no groups named, `trot` alternates the authored pair with the generated ones and the audit is clean. On a trunk turned 45° (`authored_support_plants_on_a_turned_trunk`) the audit has no findings and the prop's drift is 0.00005 m and 0.00004 m.
+
+**Plan** (`authored_contact_patches_are_supports_and_lone_points_are_reported`). `authoredContacts` lists `prop_foot` with `support: true` and `supports: ["prop_foot_L", "prop_foot_R"]`; the chain is `prop_L`, `prop_knee_L`, `prop_foot_L`. A `whisker` joint with one `tip` contact is `support: false`, with the reason.
+
+### Disposition of the carryovers
+
+| Item | Status | Limit on claims |
+| --- | --- | --- |
+| Gait and clearance in the trunk's heading (Phase 2 carryover) | Done for version 2 trunks whose mounts follow the trunk frame | World-frame mounts and clips with uneven bone scale still crab and warn |
+| Contact patches on authored joints in support groups (Phase 3 carryover) | Done for branches of two or more joints with a heel and a toe | Typed plants and gait groups see them as supports. The first joint's hinge limit is not enforced. The game-LOD foot recheck skips them |
+| Bounded sliding attachments (Phase 4 carryover) | Unsupported | A slide needs an auxiliary bone and a rest-pose limit in the export. The acceptance test is retained in the roadmap: a part bound to a slide range reaches both limits in a reimported clip and stays seated on every game LOD. Phase 9 may verify this; the Phase 8 cat's sliding-shoulder requirement is reported blocked, not passing |
+
+Typed plants remain checks of the baked pose, not a solver. A frozen brief that needs an unsupported feature is kept unchanged and the requirement is reported blocked.
 
 ## Three.js playback of the serialized GLBs
 
@@ -311,6 +352,6 @@ The audit then measured 0.4431 recipe units per cycle, and the build was clean. 
 - **Distinct audit categories.** The audit has no separate categories for slow support, dynamic recovery, intentional shell overlap or self-collision. Inter-limb penetration appears only as the correction residual.
 - **Untested gait shapes.** No test exercises a one-chain gait. An aerial gait is checked in the plan only; none is baked or played back.
 - **Typed contacts do not hold a foot.** They are checks against the baked pose. A foot the base clip does not plant is refused, not corrected.
-- **Turned trunks, authored contact patches and sliding attachments** are not supported; see the proposed deferrals.
+- **Sliding attachments** are not supported. Turned trunks with world-frame mounts, and authored supports' first-joint limits and game-LOD foot recheck, are also outside the claims above.
 - **Targeted diagnosis only.** Unfiltered, the same fixture ranks a different fault first.
 - **The legacy six-leg middle limb** still sinks in the phase 1 capture. The hexapod works around it rather than fixing the generator leg.

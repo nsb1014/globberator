@@ -2,6 +2,9 @@
 import hashlib
 import json
 import os
+import stat
+import math
+from pathlib import PureWindowsPath
 from pathlib import Path
 import platform
 import re
@@ -48,15 +51,117 @@ def record(path, obj):
         os.fsync(f.fileno())
 
 
+def scan(root, target=None):
+    """Walk the stopped, exclusively held tree without dereferencing links."""
+    files, anomalies = {}, []
+
+    def visit(p):
+        name = p.relative_to(root).as_posix()
+        info = p.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            problem = "symlink"
+        elif getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            problem = "reparse_point"
+        elif stat.S_ISDIR(info.st_mode):
+            if target:
+                (target / name).mkdir()
+            for child in sorted(p.iterdir()):
+                visit(child)
+            return
+        elif not stat.S_ISREG(info.st_mode):
+            problem = "special"
+        elif info.st_nlink != 1:
+            problem = "hardlink"
+        else:
+            if target:
+                shutil.copyfile(p, target / name, follow_symlinks=False)
+            files[name] = digest(p)
+            return
+        anomalies.append({"path": name, "type": problem})
+
+    visit(root)
+    return files, anomalies
+
+
 def inventory(root):
-    result = {}
-    for p in sorted(root.rglob("*")):
-        require(not p.is_symlink() and not getattr(p, "is_junction", lambda: False)(),
-                "link in evidence tree")
-        if not p.is_dir():
-            require(p.is_file() and p.stat().st_nlink == 1, "special or linked file")
-            result[p.relative_to(root).as_posix()] = digest(p)
-    return result
+    files, anomalies = scan(root)
+    require(not anomalies, "link or special file in tree")
+    return files
+
+
+def check_members(archive):
+    seen = set()
+    if isinstance(archive, zipfile.ZipFile):
+        entries = archive.infolist()
+    else:
+        entries = archive.getmembers()
+    for entry in entries:
+        if isinstance(entry, zipfile.ZipInfo):
+            raw = entry.orig_filename
+            mode = stat.S_IFMT(entry.external_attr >> 16)
+            require(mode in (0, stat.S_IFDIR if entry.is_dir() else stat.S_IFREG)
+                    and not entry.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                    "non-regular ZIP member")
+        else:
+            raw = entry.name
+            require(entry.isfile() or entry.isdir(), "non-regular tar member")
+        name = raw.removesuffix("/")
+        require(name and not PureWindowsPath(name).anchor and "\\" not in name
+                and all(part not in ("", ".", "..") and not part.endswith((" ", "."))
+                        and not PureWindowsPath(part).is_reserved()
+                        and not re.search(r'[<>:"|?*\x00-\x1f]', part)
+                        for part in name.split("/")), "invalid archive path")
+        require(name.casefold() not in seen, "duplicate archive path")
+        seen.add(name.casefold())
+
+
+def validate_brief(brief, files):
+    def number(v):
+        return type(v) in (float, int) and math.isfinite(v)
+
+    def names(v):
+        return isinstance(v, list) and v and all(isinstance(x, str) and x.strip()
+                                                 for x in v) and len(set(v)) == len(v)
+
+    require(isinstance(brief, dict) and isinstance(brief.get("id"), str)
+            and brief["id"].strip() and isinstance(brief.get("brief"), str)
+            and brief["brief"].strip(), "missing identity or brief")
+    actions = brief.get("actions")
+    require(names(actions) and actions[0] == "idle"
+            and all(re.fullmatch("[A-Za-z0-9_-]+", x) for x in actions), "actions")
+    require(names(brief.get("required_features")), "features")
+    require(names(brief.get("cameras")) and set(brief["cameras"]) <=
+            {"side", "front", "top", "three_quarter"}, "camera")
+    scale = brief.get("scale")
+    require(isinstance(scale, dict) and number(scale.get("body_length_m"))
+            and scale["body_length_m"] > 0, "scale")
+    rules = brief.get("acceptance")
+    require(isinstance(rules, list) and rules, "acceptance")
+    for rule in rules:
+        require(isinstance(rule, dict) and rule.get("id") in
+                ("height_to_length", "ground_contacts"), "measure")
+        bounds = rule.get("range")
+        require(isinstance(bounds, list) and len(bounds) == 2 and all(map(number, bounds))
+                and bounds[0] <= bounds[1] and number(rule.get("tolerance"))
+                and rule["tolerance"] >= 0, "range or tolerance")
+        # Same first non-idle rule as benchmark::locomotion_action.
+        require(rule["id"] != "ground_contacts" or len(actions) > 1, "locomotion")
+    refs = brief.get("references", [])
+    if isinstance(refs, dict):
+        require(set(refs) <= {"images", "text_only"} and isinstance(refs.get("images"), list)
+                and refs.get("text_only", not refs["images"]) is (not refs["images"]),
+                "reference declaration")
+        refs = refs["images"]
+    require(isinstance(refs, list), "references")
+    paths = set()
+    for ref in refs:
+        require(isinstance(ref, dict) and all(isinstance(ref.get(k), str) and ref[k].strip()
+                for k in ("path", "source", "permission")), "reference attribution")
+        path = ref["path"]
+        require(path.startswith("references/") and path in files and path not in paths,
+                "missing or duplicate reference")
+        paths.add(path)
+    require(paths == set(files) - {"BRIEF.json"}, "undeclared reference")
 
 
 def install(repo, archive, pin, tool):
@@ -72,9 +177,11 @@ def install(repo, archive, pin, tool):
     with tempfile.TemporaryDirectory(dir=tool.parent) as tmp:
         if exe.endswith(".exe"):
             with zipfile.ZipFile(archive) as z:
+                check_members(z)
                 z.extractall(tmp)
         else:
             with tarfile.open(archive, "r:gz") as t:
+                check_members(t)
                 t.extractall(tmp, filter="data")
         root, = Path(tmp).iterdir()
         require(root.name.endswith("-" + pin["target"]), "target mismatch")
@@ -101,12 +208,7 @@ def stage(vault, tool, pin, envelope, expected, hardware):
     require(all(k == "BRIEF.json" or k.startswith("references/") for k in files),
             "unexpected author context")
     brief = read(envelope / "BRIEF.json")
-    require(isinstance(brief["id"], str) and brief["id"].strip(), "missing identity")
-    require(brief["actions"][0] == "idle" and brief["required_features"] and
-            brief["acceptance"] and brief["scale"]["body_length_m"] > 0, "incomplete brief")
-    require(brief["cameras"] and set(brief["cameras"]) <=
-            {"side", "front", "top", "three_quarter"}, "camera")
-    require(all(re.fullmatch("[A-Za-z0-9_-]+", a) for a in brief["actions"]), "clip")
+    validate_brief(brief, files)
     # The same private ID has one attempt per target, across tool revisions.
     key = sha(json.dumps([SERIES, pin["target"], brief["id"]]).encode())
     run = vault / key
@@ -186,12 +288,15 @@ def supervise(run, tool, probe, seconds=LIMIT):
         finish = dict(id=pre["id"], start=digest(run / "start.json"), utc=time.time(),
                       elapsed=elapsed, exit_code=code, outcome=outcome, collected=False)
         try:
-            finish["context_intact"] = intact(run, tool, pre)
-            files = inventory(pack)
+            finish["log"] = digest(run / "process.log")
             keep = run / "collected"
-            shutil.copytree(pack, keep)
+            files, anomalies = scan(pack, keep)
+            finish["anomalies"] = anomalies
+            finish["context_intact"] = (inventory(run / "input") == pre["inputs"]
+                and inventory(tool) == pre["tools"]
+                and {k: v for k, v in files.items() if k.startswith("workspace/")} == pre["context"])
             require(inventory(keep) == files, "snapshot changed")
-            finish.update(collected=True, evidence=files, log=digest(run / "process.log"))
+            finish.update(collected=True, evidence=files)
         finally:
             record(run / "finish.json", finish)
     return finish
@@ -208,20 +313,56 @@ def bound(run):
     return end
 
 
-def ledger(vault):
-    rows = []
-    for run in sorted(vault.iterdir()):
-        if not (run / "start.json").exists():
-            continue
-        status = "unfinished"
-        if (run / "finish.json").exists():
-            try:
-                end = bound(run)
-                status = end["outcome"] if end["context_intact"] else "invalid"
-            except (ValueError, OSError, KeyError, TypeError):
-                status = "invalid"
-        rows.append({"key": run.name, "outcome": status, "eligible": False})
-    return rows
+def publish(run, name, build):
+    """One custodian writer. Rename only a complete, sealed directory."""
+    destination = run / name
+    require(not destination.exists(), "receipt already committed")
+    with tempfile.TemporaryDirectory(dir=run, prefix=".pending-") as tmp:
+        stage = Path(tmp) / name
+        stage.mkdir()
+        build(stage)
+        record(stage / "seal.json", inventory(stage))
+        stage.rename(destination)
+
+
+def sealed(folder):
+    actual = inventory(folder)
+    expected = read(folder / "seal.json")
+    del actual["seal.json"]
+    require(actual == expected, "receipt contents changed")
+
+
+def author_report(run, end):
+    note = {"blocked_requirements": [], "assisted_with": [], "diagnostics": []}
+    try:
+        if "run.json" not in end["evidence"]:
+            raise ValueError("missing run.json")
+        raw = read(run / "collected/run.json")
+        json.dumps(raw, allow_nan=False)
+        require(isinstance(raw, dict), "expected author report object")
+        for key in ("blocked_requirements", "assisted_with", "external_interventions"):
+            values = raw.get(key, [])
+            if not isinstance(values, list):
+                note["diagnostics"].append("invalid " + key)
+            else:
+                note[key] = values
+        if raw.get("feedback_before_first_score") is not None and raw["feedback_before_first_score"] is not False:
+            note["diagnostics"].append("feedback reported before scoring")
+    except (ValueError, RecursionError) as exc:
+        note["diagnostics"].append("unusable author report: " + str(exc))
+    return note
+
+
+def disposition(result, note):
+    if not result["automatic"]:
+        return "failed"
+    if note["blocked_requirements"]:
+        return "blocked"
+    if note["assisted_with"] or note.get("external_interventions"):
+        return "assisted"
+    if note["diagnostics"]:
+        return "needs_adjudication"
+    return "pending_review"
 
 
 def verify(run, tool, verifier):
@@ -229,55 +370,118 @@ def verify(run, tool, verifier):
     pre = read(run / "prepared.json")
     require(end["outcome"] == "completed" and end["context_intact"] and
             inventory(tool) == pre["tools"], "ineligible delivery")
+    note = author_report(run, end)
+    if end["anomalies"]:
+        note["diagnostics"].append("snapshot anomalies require adjudication")
     glb = run / "collected/delivery/creature.glb"
-    require({"delivery/recipe.json", "run.json"} <= end["evidence"].keys(), "missing artifacts")
-    expected = end["evidence"]["delivery/creature.glb"]
+    expected = end["evidence"].get("delivery/creature.glb")
     brief = run / "input/BRIEF.json"
-    out = run / "review"
-    out.mkdir()
-    views = out / "blind"
-    result = json.loads(subprocess.check_output([verifier, glb, expected, brief, views], timeout=120))
-    require(result["glb_sha256"] == expected, "verification mismatch")
-    record(run / "verification.json", dict(verifier=digest(verifier), result=result,
-           finish=digest(run / "finish.json"), state="pending_review" if result["automatic"] else "failed"))
-    if not result["automatic"]:
-        return result
-    spec = read(brief)
-    require(len(inventory(views)) == 24 + len(set(spec["cameras"])) + 12*len(spec["actions"]),
-            "incomplete render set")
-    require(all(k.endswith(".png") for k in inventory(views)), "review metadata leak")
-    shutil.copytree(run / "input", out / "reveal")
-    bound(run)
-    record(run / "handoff.json", dict(id=pre["id"], glb=expected,
-           verification=digest(run / "verification.json"), review=inventory(out)))
-    return result
+
+    def build(stage):
+        views = stage / "review/blind"
+        if expected is None or "delivery/recipe.json" not in end["evidence"]:
+            result = dict(automatic=False, reason="missing delivery GLB or recipe", glb_sha256=expected)
+        else:
+            work = stage / "rendered"
+            result = json.loads(subprocess.check_output(
+                [verifier, glb, expected, brief, work], timeout=120))
+            require(result["glb_sha256"] == expected and type(result["automatic"]) is bool,
+                    "verification mismatch")
+        state = disposition(result, note)
+        record(stage / "verification.json", dict(verifier=digest(verifier), result=result,
+               finish=digest(run / "finish.json"), state=state, author=note, eligible=False))
+        if state == "pending_review":
+            spec = read(brief)
+            require(len(inventory(work)) == 24 + len(spec["cameras"]) + 12*len(spec["actions"]),
+                    "incomplete render set")
+            require(all(k.endswith(".png") for k in inventory(work)), "review metadata leak")
+            views.parent.mkdir()
+            work.rename(views)
+            shutil.copytree(run / "input", stage / "review/reveal")
+            record(stage / "handoff.json", dict(id=pre["id"], glb=expected,
+                   verification=digest(stage / "verification.json"), review=inventory(stage / "review")))
+        elif (stage / "rendered").exists():
+            shutil.rmtree(stage / "rendered")
+        bound(run)
+
+    publish(run, "assessment", build)
+    return read(run / "assessment/verification.json")["result"]
 
 
-def blind_receipt(run, reviewer, observation):
-    """Custodian records blind response first, before releasing the brief."""
-    bound(run)
-    h = read(run / "handoff.json")
-    require(h["review"] == inventory(run / "review"), "review bytes changed")
-    require(reviewer.strip() and observation.strip(), "missing blind response")
-    record(run / "recognition.json", dict(handoff=digest(run / "handoff.json"),
-           reviewer=reviewer, observation=observation, utc=time.time()))
-    return run / "review/reveal"
-
-
-def review_receipt(run, response):
-    bound(run)
-    blind = read(run / "recognition.json")
-    h = read(run / "handoff.json")
-    require(blind["handoff"] == digest(run / "handoff.json") and
-            h["review"] == inventory(run / "review") and
-            h["verification"] == digest(run / "verification.json") and
-            read(run / "verification.json")["finish"] == digest(run / "finish.json"),
-            "review chain changed")
+def check_response(run, blind, response):
     require(response["reviewer"] == blind["reviewer"] and
             response["recorded_before_reveal"] is True and
             isinstance(response["names_subject"], bool) and response["observations"].strip(),
             "incomplete review")
     for feature in read(run / "input/BRIEF.json")["required_features"]:
         require(isinstance(response["features"].get(feature), bool), "missing feature")
-    record(run / "review.json", dict(receipt=response, utc=time.time(),
-           recognition=digest(run / "recognition.json"), eligible=False))
+
+
+def status(run):
+    end = bound(run)
+    a, b, c = (run / key for key in ("assessment", "recognition", "decision"))
+    if not a.exists():
+        require(not b.exists() and not c.exists(), "missing assessment")
+        if end["outcome"] != "completed":
+            return end["outcome"]
+        return "unverified" if end["context_intact"] else "invalid"
+    require(end["context_intact"] and end["outcome"] == "completed", "unexpected assessment")
+    sealed(a)
+    v = read(a / "verification.json")
+    expected = end["evidence"].get("delivery/creature.glb")
+    require(v["finish"] == digest(run / "finish.json") and v["result"]["glb_sha256"] == expected
+            and v["state"] == disposition(v["result"], v["author"]), "verification changed")
+    if v["state"] != "pending_review":
+        require(not (a / "handoff.json").exists() and not b.exists() and not c.exists(),
+                "unexpected review")
+        return v["state"]
+    h = read(a / "handoff.json")
+    require(h["id"] == end["id"] and h["glb"] == expected and
+            h["review"] == inventory(a / "review") and
+            h["verification"] == digest(a / "verification.json"), "handoff mismatch")
+    if not b.exists():
+        require(not c.exists(), "missing recognition")
+        return "pending_review"
+    sealed(b)
+    blind = read(b / "recognition.json")
+    require(blind["handoff"] == digest(a / "handoff.json"), "blind receipt changed")
+    if not c.exists():
+        return "pending_features"
+    sealed(c)
+    decision = read(c / "review.json")
+    require(decision["recognition"] == digest(b / "recognition.json"), "decision changed")
+    response = decision["receipt"]
+    check_response(run, blind, response)
+    return "reviewed" if response["names_subject"] and all(response["features"].values()) else "review_failed"
+
+
+def ledger(vault):
+    rows = []
+    for run in sorted(vault.iterdir()):
+        if not (run / "start.json").exists():
+            continue
+        state = "unfinished"
+        if (run / "finish.json").exists():
+            try:
+                state = status(run)
+            except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError):
+                state = "invalid"
+        rows.append({"key": run.name, "outcome": state, "eligible": False})
+    return rows
+
+
+def blind_receipt(run, reviewer, observation):
+    require(status(run) == "pending_review", "not ready for recognition")
+    require(reviewer.strip() and observation.strip(), "missing blind response")
+    publish(run, "recognition", lambda folder: record(folder / "recognition.json",
+            dict(handoff=digest(run / "assessment/handoff.json"),
+                 reviewer=reviewer, observation=observation, utc=time.time())))
+    return run / "assessment/review/reveal"
+
+
+def review_receipt(run, response):
+    require(status(run) == "pending_features", "not ready for feature review")
+    path = run / "recognition/recognition.json"
+    check_response(run, read(path), response)
+    publish(run, "decision", lambda folder: record(folder / "review.json",
+            dict(receipt=response, utc=time.time(), recognition=digest(path), eligible=False)))

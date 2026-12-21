@@ -757,6 +757,14 @@ each claimed case, with at least one unseen holdout per distinct challenge
 under the frozen protocol above. Keep unverified capabilities out of release
 claims. Phase 9 still requires a separate go-ahead.
 
+**Disposition.** Phase 8 is closed under the reduced scope. The independent
+[review at `5cf7a7e`](https://github.com/nsb1014/globberator/pull/66#issuecomment-7925060256)
+found no closeout blockers and linked the before/after comparisons.
+[The evidence](https://github.com/nsb1014/globberator/blob/5cf7a7ee5ea3845ba5fa1d88707feb81181be202/docs/construction-evidence/phase-8.md#reduced-scope-closeout-evidence)
+records the 12 brief dispositions and both motion edits. None of the original
+roster exports passed all requirements. This is not evidence of reliable
+one-brief delivery and does not merge or release the stack.
+
 <a id="phase-9"></a>
 ## Phase 9 · Compatibility, performance and release
 

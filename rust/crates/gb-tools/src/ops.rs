@@ -349,13 +349,25 @@ pub const DEFAULT_TEMPLATE: &str = "blank";
 
 pub fn new_recipe(name: &str, template: &str) -> Result<Value> {
     let text = match template {
-        "quadruped" => include_str!("../templates/quadruped.json"),
         "blank" => include_str!("../templates/blank.json"),
-        other => bail!("unknown template {other}; have quadruped, blank"),
+        "quadruped" => bail!(
+            "template \"quadruped\" was removed; start with `new --template blank` (default) and author the target anatomy, or inspect an opt-in showcase under rust/examples/"
+        ),
+        other => bail!("unknown template {other}; have blank (use `new --template blank`)"),
     };
     let mut v: Value = serde_json::from_str(text)?;
     v["name"] = json!(name);
     Ok(v)
+}
+
+/// Internal legacy quadruped fixture used only by regression tests and catalog
+/// host checks. Not a public starter template.
+#[doc(hidden)]
+pub fn legacy_quadruped_fixture(name: &str) -> Value {
+    let mut v: Value = serde_json::from_str(include_str!("../tests/fixtures/legacy/quadruped.recipe.json"))
+        .expect("valid legacy quadruped fixture");
+    v["name"] = json!(name);
+    v
 }
 
 fn find_item<'a>(r: &'a mut Value, uid: &str) -> Result<(&'static str, usize)> {

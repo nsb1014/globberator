@@ -32,8 +32,7 @@ fn exports() -> &'static (PathBuf, PathBuf, PathBuf) {
     static E: std::sync::OnceLock<(PathBuf, PathBuf, PathBuf)> = std::sync::OnceLock::new();
     E.get_or_init(|| {
         let tmp = scratch("v8-exports");
-        let quad = tmp.join("quad.json");
-        cli(&["new", "--out", quad.to_str().unwrap(), "--template", "quadruped"]).unwrap();
+        let quad = common::fixture_dir().join("legacy/quadruped.recipe.json");
         let hex = common::fixture_dir().join("phase7/hexapod.recipe.json");
         let (q, h) = (game(&quad, &tmp.join("q")), game(&hex, &tmp.join("h")));
         (q, h, hex)

@@ -3,7 +3,7 @@ use gb_render::scene::GlbAsset;
 use serde_json::json;
 
 fn walker() -> Recipe {
-    let mut r = gb_tools::ops::new_recipe("walker", "quadruped").unwrap();
+    let mut r = gb_tools::ops::legacy_quadruped_fixture("walker");
     r["clay"]["voxel"] = json!(0.016);
     r["motion"]["include"] = json!(["walk"]);
     for limb in r["limbs"].as_array_mut().unwrap() {

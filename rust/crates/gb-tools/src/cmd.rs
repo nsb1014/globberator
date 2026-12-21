@@ -68,7 +68,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
-  new --out RECIPE.json [--name NAME] [--template blank|quadruped]
+  new --out RECIPE.json [--name NAME] [--template blank]
     Choose by anatomy. blank (default) is a two-station trunk with bones pelvis and chest,
     no limbs, parts or clips. quadruped includes digitigrade paws, snout, tail and stock clips.
   migrate RECIPE --to 2 --out NEW.json
@@ -628,7 +628,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.get("template").is_none() {
                 res["defaulted"] = json!(true);
                 res["note"] = json!(format!("no --template given: wrote {t}, which has no limbs, parts or clips. \
-                    Earlier versions defaulted to quadruped; pass --template quadruped for that anatomy."));
+                    Pass --template blank explicitly, or inspect opt-in showcases under rust/examples/."));
             }
             Ok(res)
         }

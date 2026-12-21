@@ -24,8 +24,14 @@ fn default_is_the_blank_template_with_no_clips() {
 
     assert_eq!(res_a["template"], "blank");
     assert_eq!(res_a["defaulted"], true);
-    assert!(res_a["note"].as_str().unwrap().contains("--template quadruped"), "{res_a}");
+    assert!(res_a["note"].as_str().unwrap().contains("--template blank"), "{res_a}");
     assert!(res_b.get("defaulted").is_none() && res_b.get("note").is_none(), "{res_b}");
+
+    // Explicitly requesting the removed quadruped starter must fail clearly without writing output.
+    let removed = tmp.join("removed_quad.json");
+    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", removed.to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    assert!(!removed.exists(), "removed quadruped starter must not write a recipe");
 
     let r = read_json(&a);
     assert_eq!(r["limbs"], json!([]));

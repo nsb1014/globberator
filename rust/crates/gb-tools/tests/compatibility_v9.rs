@@ -101,7 +101,7 @@ fn assert_glb_migration_parity(dir: &Path, tag: &str, v1: &Path, v2: &Path, lods
 fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
     let dir = scratch("v9-apply-dotted");
     let base = dir.join("quad.json");
-    cli(&["new", "--out", base.to_str().unwrap(), "--template", "quadruped"]).unwrap();
+    write_json(&base, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
     let mut r = read_json(&base);
     r["motion"]["include"] = json!(["idle", "walk", "canter"]);
     r["motion"]["clips"] = json!({
@@ -187,7 +187,7 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
 fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_escapes() {
     let dir = scratch("v9-pointer-roundtrip");
     let base = dir.join("quad.json");
-    cli(&["new", "--out", base.to_str().unwrap(), "--template", "quadruped"]).unwrap();
+    write_json(&base, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
     // Baseline intentionally has NO `motion.clips` key so creation + replay on the same baseline are both tested.
     let mut r = read_json(&base);
     r["motion"].as_object_mut().unwrap().remove("clips");
@@ -264,9 +264,8 @@ fn migration_idempotence_and_glb_parity_across_showcases_and_custom_rigs() {
     let root = repo_root();
 
     let blank = dir.join("blank.json");
-    let quad = dir.join("quad.json");
+    let quad = common::fixture_dir().join("legacy/quadruped.recipe.json");
     cli(&["new", "--out", blank.to_str().unwrap(), "--template", "blank"]).unwrap();
-    cli(&["new", "--out", quad.to_str().unwrap(), "--template", "quadruped"]).unwrap();
     let draft = dir.join("partial_draft.json");
     write_json(&draft, &json!({
         "format": "globberator3js.recipe",

@@ -34,7 +34,7 @@ pub fn tools() -> Vec<Value> {
         tool("study", "Preview skeleton motion, trajectories and projected angles against optional observations.", json!({"recipe":s("recipe path"),"spec":s("study JSON path"),"out":s("directory"),"draft":b("use layout without meshing, with approximate grounding and pivots")}), &["recipe","spec","out"]),
         tool("optimize", "Search bounded recipe variables against quality objectives. Review candidate.json and optimization.json.", json!({"recipe":s("recipe path"),"spec":s("optimization specification file"),"out":s("directory")}), &["recipe","spec","out"]),
         tool("preview", "Write a self-contained offline HTML viewer for a GLB.", json!({"glb":s("input GLB path"), "out":s("new HTML path")}), &["glb","out"]),
-        tool("new", "Start a new recipe. Choose anatomy from the brief and check the silhouette before detailing. Use finished showcases for technique or requested variants.", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("blank (default: two-station trunk, bones pelvis and chest, no limbs, parts or clips) | quadruped (digitigrade paws, snout, tail and stock clips)")}), &["out"]),
+        tool("new", "Start a new recipe. Choose anatomy from the brief and check the silhouette before detailing. Use finished showcases for technique or requested variants.", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("blank (default and only starter: two-station trunk, bones pelvis and chest, no limbs, parts or clips)")}), &["out"]),
         tool("migrate", "Write a version 2 copy of a recipe: station x, roll and section extents are applied, unknown fields rejected. Lists each applied field and every bone the new trunk evaluator moves.", json!({"recipe": s("recipe path"), "to": n("target version, 2"), "out": s("new recipe path (must not exist)")}), &["recipe", "to", "out"]),
         tool("catalog", "Run the locked geometry and socket audit.", json!({"action":s("audit"),"seed":n("combined control seed")}), &["action"]),
         tool("search", "Rank library parts for a term.", json!({"term": s("shape, function or host"), "role":s("motion role"), "socket":s("declared socket class"), "evidence":s("saved catalog audit JSON"), "controls":s("exact sampled control assignment as JSON text, requires evidence"), "verified":s("require verified geometry, attachment, binding, articulation, behavior or export"), "category": s("filter"), "host": s("filter"), "limit": n("max results")}), &["term"]),
@@ -187,7 +187,7 @@ mod tests {
     }
     #[test]
     fn paired_preview_matches_cli_and_rejects_invalid_tip() {
-        let mut recipe=gb_tools::ops::new_recipe("paired","quadruped").unwrap();
+        let mut recipe=gb_tools::ops::legacy_quadruped_fixture("paired");
         recipe["clay"]["voxel"]=json!(0.016);
         let path=std::env::temp_dir().join(format!("paired-{}.json",std::process::id()));
         std::fs::write(&path,serde_json::to_vec(&recipe).unwrap()).unwrap();
@@ -241,6 +241,12 @@ mod tests {
         assert_eq!(text["note"], cli["note"]);
         let text: Value = serde_json::from_str(explicit["content"][0]["text"].as_str().unwrap()).unwrap();
         assert!(text.get("defaulted").is_none());
+        let removed_out = dir.join("removed_quad.json");
+        let removed = call("new", &json!({"out": removed_out, "template": "quadruped"}));
+        assert_eq!(removed["isError"], true, "{removed}");
+        let err_text = removed["content"][0]["text"].as_str().unwrap();
+        assert!(err_text.contains("new --template blank"), "{err_text}");
+        assert!(!removed_out.exists(), "removed quadruped starter must not write output");
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]

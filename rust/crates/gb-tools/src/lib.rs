@@ -44,5 +44,6 @@ pub mod connections;
 pub mod sculpt;
 pub mod reference;
 pub mod motion_audit;
+pub mod motion_diagnose;
 pub mod components;
 mod seams;

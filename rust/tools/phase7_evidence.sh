@@ -171,6 +171,33 @@ print('corrections:', {k: v['supported'] for k, v in r['corrections'].items()})
 "
 
 echo
+echo "== Diagnosis of one seeded fault, one reversible edit and its undo =="
+DG=$(one "gb-v7-diagnose-*")
+py "
+import json
+d, e, u = (json.load(open('$DG/%s/diagnosis.json' % k)) for k in ('d-base', 'd-edit', 'd-undo'))
+print('fault: clip %s, %s, bone %s, chain %s, worst %.4f s, interval %.4f-%.4f s, region %d triangles at %s (radius %.4f m)' % (d['clip'], d['lodName'], d['bone'], d['chain'], d['worstTime'], d['interval']['from'], d['interval']['to'], d['region']['triangles'], d['region']['restCenter'], d['region']['restRadius']))
+print('weight mix in the region:', d['region']['weights'])
+for k, v in d['indicators'].items():
+    print('  %-8s %s' % (k, {x: y for x, y in v.items() if x != 'chainFindings'}))
+print('likely:', d['likely'], ' control:', d['control']['path'], json.dumps(d['control'].get('edit')))
+print('crops:', [c.split('/')[-1] for c in d['crops']])
+for name, r in (('edit', e), ('undo', u)):
+    c = r['comparison']
+    print('%-4s region p95 stretch prev/worst/next: before %s after %s change %s, max key shift %s s' % (name, c['before'], c['after'], c['change'], c['maxTimeShift']))
+"
+cmp "$(ls "$DG"/undo/*.glb)" "$(ls "$DG"/base/*.glb)" && echo "undo build is byte-identical to the seeded build"
+
+echo
+echo "== Six-leg body transfer: views and one timeline =="
+BD=$(one "gb-v7-body-*")
+py "
+import json
+b = json.load(open('$BD/inspect/playback.json'))['playback'][0]['bodyTransfer']
+print('image %s; support %s..%s feet; path ranges (m): %s' % (b['image'].split('/')[-1], b['supportCount']['min'], b['supportCount']['max'], json.dumps(b['rangeMetres'])))
+"
+
+echo
 echo "== Three.js playback of the serialized GLBs against the engine sampler =="
 TH=$(one "gb-v7-three-*")
 py "

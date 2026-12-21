@@ -21,6 +21,11 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]
                                        per-LOD triangle stretch and compression per bone over every key, the weight change
                                        against an earlier export, and which correction paths are supported
+  motion deform GLB --diagnose DIR [--recipe RECIPE] [--clips a,b] [--bones a,b] [--lod N] [--like DIAGNOSIS.json]
+                                       the worst deformation: clip, interval, sample, LOD, chain and region, matched crops of
+                                       the rest surface, weight overlay and worst pose with its neighbours, weight, geometry
+                                       and motion indicators and the control to edit; --like repeats an earlier diagnosis
+                                       on the same samples and camera to measure one edit and its undo
   rig resolve RECIPE [--limb UID --tip ID --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
@@ -308,10 +313,16 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 return Ok(json!({"out":a.get("out"),"clips":report["clips"].as_array().map(|c| c.len()),"lods":report["lods"]}));
             }
             if a.pos.first().map(String::as_str) == Some("deform") {
-                need(a.pos.len() == 2, "motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]")?;
+                need(a.pos.len() == 2, "motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE] | --diagnose DIR [--recipe R] [--lod N] [--like DIAGNOSIS.json]")?;
                 let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
                 let before = a.get("against").map(|p| std::fs::read(p).map_err(anyhow::Error::from).and_then(|b| gb_render::scene::GlbAsset::load(&b))).transpose()?;
                 let bones = a.list("bones");
+                if let Some(dir) = a.get("diagnose") {
+                    let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                    let like = a.get("like").map(read_json).transpose()?;
+                    let lod = a.get("lod").map(|v| v.parse()).transpose()?;
+                    return crate::motion_diagnose::diagnose(&glb, recipe.as_ref(), a.list("clips"), bones.as_deref(), lod, like.as_ref(), Path::new(dir));
+                }
                 let report = crate::motion_audit::deformation(&glb, a.list("clips"), bones.as_deref(), before.as_ref())?;
                 if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
                 return Ok(report);

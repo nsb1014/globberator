@@ -468,6 +468,89 @@ fn secondary_motion_is_bounded_locked_and_reports_residuals() {
     assert!(w["budgetExhausted"].is_boolean() && w["residual"]["penetration"].is_number() && w["residual"]["plantedError"].is_number(), "{w}");
 }
 
+/// One seeded fault, diagnosed: where and when, matched crops, the likely
+/// cause and its control, then one reversible edit measured on the same
+/// samples and camera, and its undo.
+#[test]
+fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
+    let tmp = scratch("v7-diagnose");
+    let seed = json!({"op": "set", "bone": "middle_lower", "value": 1, "region": {"along": [-0.25, 0.3], "within": 0.6, "edge": 0.0}});
+    let mut seeded = hexapod();
+    seeded["skin"] = json!({"paint": [seed.clone()]});
+    let rs = tmp.join("seeded.json");
+    write_json(&rs, &seeded);
+    let base = game(&rs, &tmp.join("base"), false);
+    let diag = |glb: &Path, recipe: &Path, dir: &str, like: Option<&Path>| {
+        let out = tmp.join(dir);
+        let mut a = vec!["motion", "deform", glb.to_str().unwrap(), "--diagnose", out.to_str().unwrap(), "--recipe", recipe.to_str().unwrap(),
+            "--clips", "walk,trot", "--bones", "middle_lower_L,middle_lower_R"];
+        if let Some(l) = like {
+            a.extend(["--like", l.to_str().unwrap()]);
+        }
+        cli(&a).unwrap()
+    };
+    let d = diag(&base, &rs, "d-base", None);
+    // Where and when.
+    assert!(["walk", "trot"].contains(&d["clip"].as_str().unwrap()));
+    assert_eq!(d["lodName"], "Hexapod_LOD0");
+    assert!(d["bone"].as_str().unwrap().starts_with("middle_lower_"));
+    assert_eq!(d["chain"].as_str().unwrap(), format!("middle_{}", &d["bone"].as_str().unwrap()[13..]));
+    let (from, to, worst) = (d["interval"]["from"].as_f64().unwrap(), d["interval"]["to"].as_f64().unwrap(), d["worstTime"].as_f64().unwrap());
+    assert!(from <= worst && worst <= to, "{}", d["interval"]);
+    assert!(d["region"]["triangles"].as_u64().unwrap() >= 4);
+    // Matched crops: rest, weight overlay, previous, worst and next sample.
+    let crops = d["crops"].as_array().unwrap();
+    assert_eq!(crops.len(), 5);
+    assert!(crops.iter().all(|c| Path::new(c.as_str().unwrap()).is_file()));
+    let samples: Vec<f64> = d["samples"].as_array().unwrap().iter().map(|s| s["time"].as_f64().unwrap()).collect();
+    assert!(samples[0] < samples[1] && samples[1] < samples[2] || samples[1] == worst, "{samples:?}");
+    // The cause: a weight seam, not the motion or the rest geometry.
+    assert_eq!(d["likely"], "weights", "{}", d["indicators"]);
+    let w = &d["indicators"]["weights"];
+    assert!(w["regionEdgeJump"].as_f64().unwrap() > 5. * w["boneEdgeJump"].as_f64().unwrap(), "{w}");
+    assert_eq!(d["control"]["path"], "skin.paint");
+    assert_eq!(d["control"]["bone"], "middle_lower");
+    // One reversible edit: the suggested smoothing stroke, then its removal.
+    let mut edited = seeded.clone();
+    edited["skin"]["paint"].as_array_mut().unwrap().push(d["control"]["edit"].clone());
+    let re = tmp.join("edited.json");
+    write_json(&re, &edited);
+    let like = tmp.join("d-base/diagnosis.json");
+    let e = diag(&game(&re, &tmp.join("edit"), false), &re, "d-edit", Some(&like));
+    let c = &e["comparison"];
+    assert_eq!((e["clip"].clone(), e["bone"].clone(), e["camera"].clone()), (d["clip"].clone(), d["bone"].clone(), d["camera"].clone()));
+    assert!(c["maxTimeShift"].as_f64().unwrap() < 1e-3, "{c}");
+    for (b, a) in c["before"].as_array().unwrap().iter().zip(c["after"].as_array().unwrap()) {
+        assert!(a.as_f64().unwrap() < b.as_f64().unwrap() - 0.3, "{c}");
+    }
+    // Undo: the original recipe rebuilds byte for byte and measures the same.
+    let undo = game(&rs, &tmp.join("undo"), false);
+    assert_eq!(std::fs::read(&undo).unwrap(), std::fs::read(&base).unwrap());
+    let u = diag(&undo, &rs, "d-undo", Some(&like));
+    assert_eq!(u["comparison"]["change"], json!([0.0, 0.0, 0.0]), "{}", u["comparison"]);
+}
+
+/// Body transfer on the six-leg control: front and side views and one
+/// timeline of supports and chest and pelvis paths, from the exported clip.
+#[test]
+fn six_leg_body_transfer_views_share_one_timeline() {
+    let tmp = scratch("v7-body");
+    let r = tmp.join("hexapod.json");
+    write_json(&r, &hexapod());
+    let glb = game(&r, &tmp.join("b"), false);
+    let out = tmp.join("inspect");
+    let rep = cli(&["inspect", r.to_str().unwrap(), "--glb", glb.to_str().unwrap(), "--clips", "trot", "--out", out.to_str().unwrap()]).unwrap();
+    let b = &rep["playback"][0]["bodyTransfer"];
+    assert!(Path::new(b["image"].as_str().unwrap()).is_file());
+    assert_eq!((b["pelvis"].as_str(), b["chest"].as_str()), (Some("pelvis"), Some("chest")));
+    assert!(b["supportCount"]["min"].as_u64().unwrap() >= 3, "{b}");
+    for j in ["pelvis", "chest"] {
+        // The body rises and falls with the tripods; sway is left to the author.
+        assert!(b["rangeMetres"][j]["vertical"].as_f64().unwrap() > 1e-3, "{b}");
+        assert!(b["rangeMetres"][j]["lateral"].is_number() && b["rangeMetres"][j]["forward"].is_number());
+    }
+}
+
 /// Three.js playback of the serialized GLB matches the engine sampler, in
 /// place and with root motion. Needs node and the pinned Three.js dev
 /// dependency (`npm ci --prefix rust/tools`), or GB_THREE_DIR naming another

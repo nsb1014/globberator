@@ -181,6 +181,45 @@ With `--against`, it adds `weightChange`:
 
 Recheck every LOD after a weight repair. Simplification moves with the weights, so a repair that helps LOD0 can make a coarse LOD worse. The phase 7 evidence shows nearby repair settings landing between 0.8× and 2× the clean knee stretch on the coarsest LOD.
 
+## Diagnose one fault and measure one edit
+
+```sh
+pf rust motion deform GAME.glb --diagnose DIR [--recipe RECIPE] [--clips a,b] [--bones a,b] [--lod N]
+pf rust motion deform EDITED.glb --diagnose DIR2 --recipe EDITED.json --like DIR/diagnosis.json
+```
+
+`--diagnose` finds the clip, key and bone with the highest p99 stretch on its own triangles (LOD0 unless `--lod`). `DIR/diagnosis.json` reports:
+
+- the clip, the worst sample time, the LOD, the bone and its chain;
+- the interval: the keys around the worst one where the region's p95 stretch stays above half the peak's excess;
+- the region: a rest-space sphere, with its triangle count and weight mix;
+- the region's p95 stretch at the previous, worst and next keys.
+
+It renders five crops with one camera on the region:
+
+- the rest surface, with the region marked;
+- the bone's weight overlay;
+- the previous, worst and next baked poses, as stretch heat with the bone's path over the clip.
+
+Three indicators separate the likely causes:
+
+- **weights**: the median change of the bone's weight across the region's edges, against the rest of the bone;
+- **geometry**: the median rest triangle aspect in the region, against the whole LOD;
+- **motion**: the bone's rotation from rest, its largest step between neighbouring keys, and any `reversedAxis` or `jointLimit` finding on its chain in the clip.
+
+`likely` names the highest score, and `control` names what to edit. For weights, that is a starting `skin.paint` stroke. These are review heuristics, not a gate.
+
+`--like` repeats an earlier diagnosis on another export with the same clip, keys, LOD, region and camera. It reports the before, after and change in the region's stretch, plus `maxTimeShift` when the rebuild moved the keys. To verify recovery, run it again after an undo.
+
+## Body transfer on a gait
+
+`pf rust inspect RECIPE --glb GAME.glb --clips trot --out DIR` adds `body-N.png` for each clip:
+
+- front and side views with the pelvis and chest paths, drift removed and magnified ×5;
+- one timeline of the support intervals, with the paths' lateral, vertical and forward offsets in millimetres.
+
+`playback.json` reports each path's range in metres and the minimum and maximum support count. How much the body sways, and how, is the author's choice.
+
 ## Independent playback: `motion samples` and Three.js
 
 ```sh

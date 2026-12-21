@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
+                                       pilot: per part, seating (how much of it is inside the host's shell, how deep) and
+                                       tip direction (against the host's normal at the seat) apart, and a cross-section
+                                       drawing; a part fused into the host's clay reports that it has no inside to cut
   benchmark validate|lock|score|ledger|prepare ...
                                        the frozen construction benchmark (docs/benchmarks): validate the series against its lock,
                                        score a delivered GLB (measures, clips, reviewer record), prepare run folders with only the
@@ -300,6 +304,14 @@ fn run_command(argv: &[String]) -> Result<Value> {
     let a = Args::parse(rest);
     match cmd.as_str() {
         "benchmark" => crate::benchmark::command(&a),
+        "mount" => {
+            need(a.pos.len() == 3 && a.pos[0] == "review" && a.get("out").is_some(), "mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]")?;
+            let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+            let asset = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: a.num("voxel")?, ..Default::default() })?;
+            let uids: Vec<String> = a.pos[2].split(',').filter(|s| !s.is_empty()).map(String::from).collect();
+            let plane = a.get("plane").map(crate::mount_review::parse_plane).transpose()?;
+            crate::mount_review::review(&asset, &uids, plane, Path::new(a.get("out").unwrap()))
+        }
         "motion" => {
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;

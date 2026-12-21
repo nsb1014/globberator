@@ -153,6 +153,4 @@ The synthetic compatibility fixtures, Phase 4 swimmer reconstruction, and CLI/MC
 **Ready environment & exact launch steps for owner/coordinator:**
 1. Build and verify the candidate archives on Linux (`x86_64-unknown-linux-musl`) and Windows (`x86_64-pc-windows-gnu`) from the reviewed Phase 9 revision, recording `sha256sum` checksums.
 2. Prepare a clean holdout pack outside the repository using `benchmark prepare --out PACKS --runner RUNNER --revision <REV> --engine <EXTRACTED_BINARY>` (supplying the unseen holdout brief outside the repo under frozen `astra-medium-2` rules, `gpt-6.3-astra` / `medium`, 120-minute wall clock, and the packaged `AGENTS.md` instructions).
-3. **Owner decision required before merge/release:**
-   - Whether to execute the Windows package smoke, optional Blender handoff, and paid packaged holdout before Phase 9 clearance, **or**
-   - Approve an explicit reduced-scope Phase 9 disposition narrowing release claims to Linux static CLI + verified synthetic compatibility/workflow coverage while holding Windows, Blender, and general one-brief holdout claims out of the release.
+3. **Owner ruling (recorded):** The original Phase 9 exit requirements remain intact—a Linux-only reduced-scope closeout is **not** approved. Native Windows execution, optional Blender round-trip verification, and the packaged holdout remain open exit requirements tracked separately from the Linux smoke evidence above.

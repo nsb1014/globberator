@@ -727,13 +727,35 @@ on diagnosis and correction for the phase 9 handoff.
    a matrix row, with changed proportions or joint counts. Run each once
    under the frozen rules.
 
-**Exit tests.** Publish a row for every brief with the source revision, tool
-versions, reproducible evidence, assistance used and unresolved findings.
-Every case in the claimed support set must have an unassisted first-run
-build and independent review of its required actions in the exported GLB.
-Score at least one fresh holdout per distinct construction challenge. A single successful demonstration
-does not establish general coverage. If a row stays blocked, list it explicitly
-in the support matrix and narrow the release claim.
+**Phase 8 closeout (reduced scope).** The reviewable deliverables are the
+benchmark harness, the two development pilots, and the existing 12-asset
+shared-author roster as a workflow trial. The owner chose not to restart the
+interrupted independent baseline. Do not substitute roster results for
+independent runs, change the frozen inputs, or run holdouts for this closeout.
+
+Before asking for clearance:
+
+1. Publish a disposition row for all 12 briefs with the known revision,
+   tools, evidence links, assistance, and unresolved findings. Mark each
+   independent first-run result and holdout result as unavailable or not run.
+2. Have the independent team review the exact existing exported roster at
+   real speed. Record per-action naturalness, including relevant support and
+   body coordination, and assess style consistency across the roster separately.
+   Mark what the views do not establish; a passing playback check is not a
+   visual pass.
+3. After the visual review, try one grounded and one non-grounded motion-only
+   edit on copies. Record the before/after, controls used, time to a usable
+   preview, and a constraint to preserve for each. Report blocked attempts as
+   such. Keep original exports and scores unchanged, and carry actionable
+   findings into the handoff rather than hiding failures with per-creature fixes.
+
+This closes the evidence-gathering phase only after independent review and
+explicit clearance. It does not establish reliable one-brief delivery,
+supported body-plan coverage, or a release success rate. Those claims still
+require unassisted first-run evidence and independent GLB action review for
+each claimed case, with at least one unseen holdout per distinct challenge
+under the frozen protocol above. Keep unverified capabilities out of release
+claims. Phase 9 still requires a separate go-ahead.
 
 <a id="phase-9"></a>
 ## Phase 9 · Compatibility, performance and release

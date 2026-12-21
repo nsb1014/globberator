@@ -66,6 +66,46 @@ review answers **whether the asset is ready**. A candidate can win its
 comparison and still be far from ready. Do not turn the qualitative
 decision into a single score or allow good form to cancel a broken action.
 
+## Rust tools should shorten the edit loop
+
+The Rust CLI and MCP should make **inspect → edit → preview → compare →
+keep or undo** cheaper than juggling files by hand. Let the builder choose
+the approach and let the reviewer judge the result. The tools should handle
+bookkeeping and make problems easier to locate, not impose a fixed modeling
+sequence or turn review findings into new build gates.
+
+- **Inspect the region that matters.** Point to the actual part, bone,
+  control, clip and time range when known. Let an agent request a close-up,
+  joint overlay or short playback at that location without rebuilding or
+  rerendering the entire creature. Return the evidence and candidate ID
+  through both CLI and MCP. Distinguish a measured fault from an uncertain
+  diagnosis.
+- **Make a small edit cheap and reversible.** Use the existing recipe tools.
+  Preview the exact change on a copy, show which values and targets changed,
+  and retain a known-good baseline. Reuse unchanged work where valid. A
+  failed check must not erase the candidate or prevent a diagnostic preview;
+  it still blocks delivery when the defect violates a required condition.
+  Reject ambiguous edit targets before writing and report a usable fix.
+- **Produce comparable evidence by default.** Generate matching views or
+  playback from the exact candidate exports with one call, without making
+  the agent rebuild camera settings or stitch screenshots together. For
+  blind review, withhold candidate identity, edit history and check results.
+  Partial previews can guide an edit; only review of the actual export can
+  justify delivery.
+- **Keep state in the project workspace.** Store candidate revisions,
+  previews and review evidence outside the source repository. Give the
+  agent clear operations to keep, reject and restore a candidate, without
+  requiring it to maintain its own set of `NEXT.json` files or use a browser
+  by default. CLI and MCP should expose the same controls and results.
+
+Start by measuring one local fit edit and one motion edit, with the same
+input, affected region and output on the current and proposed paths. Log
+tool calls, manual file steps, and cold and warm time from edit to a usable
+matched comparison. Verify that undo restores the exact baseline and that
+cached evidence goes stale when its inputs change. Keep changes that save
+time or remove a meaningful failure mode without weakening the comparison.
+Do not add a wrapper or approval step that simply makes the same edit longer.
+
 ## Build in stages
 
 1. **Prototype the loop with existing tools.** Keep candidate recipes,

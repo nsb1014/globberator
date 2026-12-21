@@ -87,6 +87,15 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
         put(&mut wanted, format!("socket_{key}"), key.clone(), find("sole").unwrap_or([at[0], h[1].min(t[1]), at[2]]));
         put(&mut wanted, format!("contact_{key}_heel"), key.clone(), h);
         put(&mut wanted, format!("contact_{key}_toe"), key.clone(), t);
+        // Every other authored point of the patch (an outer or inner edge, a
+        // ball) is a marker too, so a patch with width is audited off its
+        // heel-to-toe line. Names stay one word so `contact_KEY_NAME` is unambiguous.
+        let own = format!("{key}.");
+        for (k, p) in asset.contacts.iter().filter(|(k, _)| k.starts_with(&own)) {
+            let name = &k[own.len()..];
+            if matches!(name, "heel" | "toe" | "sole") || name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) { continue; }
+            put(&mut wanted, format!("contact_{key}_{name}"), key.clone(), *p);
+        }
     }
     for sk in j::arr(&recipe.0, "sockets") {
         let name = j::s(sk, "name").unwrap_or("socket");

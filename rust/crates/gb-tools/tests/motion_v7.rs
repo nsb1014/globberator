@@ -788,6 +788,7 @@ fn turned_hexapod(tmp: &Path, yaw: f64) -> Value {
     let v1 = tmp.join(format!("h1-{yaw}.json"));
     write_json(&v1, &hexapod());
     let v2 = tmp.join(format!("h2-{yaw}.json"));
+    let _ = std::fs::remove_file(&v2);
     cli(&["migrate", v1.to_str().unwrap(), "--to", "2", "--out", v2.to_str().unwrap()]).unwrap();
     let mut v = read_json(&v2);
     let (s, c) = yaw.to_radians().sin_cos();
@@ -806,9 +807,14 @@ fn turned_hexapod(tmp: &Path, yaw: f64) -> Value {
     v
 }
 
-/// Footprint symmetry about the transported midplane: each pair's sockets in
-/// the frame its mount bone carries, the right side half a cycle later.
-fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
+/// Footprints in the frame each pair's mount bone carries, relative to the
+/// transported midplane: lateral distance outward, height and distance along
+/// the heading. For each pair and each of 32 phases: the left support at that
+/// phase and the right support half a cycle later (the mirror image if the
+/// gait is symmetric).
+type Pairs = Vec<(String, Vec<([f64; 3], [f64; 3])>)>;
+
+fn pair_samples(glb: &Path, clip: &str, yaw: f64) -> Pairs {
     let times = glb_clip_times(glb, clip);
     let d = *times.last().unwrap();
     let rest = glb_world_at(glb, None, 0.);
@@ -822,27 +828,35 @@ fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
         let local = |t: f64, side: &str| -> [f64; 3] {
             let w = glb_world_at(glb, Some(clip), t);
             let (o, axes) = w[&host];
-            let r = rest[&host].0;
-            // Carry the rest midplane point and normal with the host bone.
+            let _ = rest[&host].0;
+            // Carry the rest midplane normal and heading with the host bone.
             let apply = |v: [f64; 3]| [0, 1, 2].map(|i| axes[0][i] * v[0] + axes[1][i] * v[1] + axes[2][i] * v[2]);
             let normal = apply(n_rest);
             let tangent = apply([s, 0., c]);
             let p = w[&format!("socket_{pair}_{side}")].0;
             let q = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
-            let _ = r;
             let sign = if side == "L" { 1. } else { -1. };
             [sign * (q[0] * normal[0] + q[1] * normal[1] + q[2] * normal[2]), q[1], q[0] * tangent[0] + q[1] * tangent[1] + q[2] * tangent[2]]
         };
-        let mut worst = 0f64;
-        for k in 0..n {
+        let samples = (0..n).map(|k| {
             let t = d * k as f64 / n as f64;
-            let a = local(t, "L");
-            let b = local((t + 0.5 * d) % d, "R");
-            worst = worst.max(((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt());
-        }
-        out.push((pair.to_owned(), worst));
+            (local(t, "L"), local((t + 0.5 * d) % d, "R"))
+        }).collect();
+        out.push((pair.to_owned(), samples));
     }
     out
+}
+
+fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Footprint symmetry about the transported midplane: the largest distance
+/// between each pair's left support and its mirrored right support.
+fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
+    pair_samples(glb, clip, yaw).into_iter()
+        .map(|(pair, s)| (pair, s.iter().map(|(a, b)| dist(*a, *b)).fold(0., f64::max)))
+        .collect()
 }
 
 /// Phase 2 carryover, in part: the swing clearance pushes a support outward
@@ -882,19 +896,39 @@ fn clearance_outward_follows_the_mount_frame() {
     eprintln!("turned trunk, a turning clip (asymmetric by design): pair asymmetry {:?}", sym[1]);
 }
 
-/// The Phase 2 acceptance test, retained: on a version 2 trunk turned 45
-/// degrees, a gait whose swing clearance engages strokes and clears
-/// symmetrically about the transported midplane after reimport. The straight
-/// trunk is the control: the solver's sequential clearance leaves it a few
-/// millimetres to 1.5 cm of asymmetry, so the turned trunk must stay within
-/// 1 cm of the control (before the heading was planned it was 0.20 to 0.35 m
-/// off, a crab) and under 2 cm outright, with the same clearance shift.
+/// The Phase 2 acceptance test, retained, with the heading separated from the
+/// baseline. On a version 2 trunk turned 45 degrees, a gait whose swing
+/// clearance engages strokes and clears symmetrically about the transported
+/// midplane after reimport.
+///
+/// Two things differ from the straight trunk and they are bounded apart:
+///
+/// * The heading. `heading_bake_is_an_exact_rotation_of_the_straight_clip`
+///   shows the baked clip equals the straight clip turned, key for key, to
+///   float rounding. Here, at the GLB level, each pair's left support and the
+///   right support half a cycle later are sampled at 32 phases in the frame
+///   its mount bone carries, and compared with the straight trunk's samples at
+///   the same phase. The remainder is the mesh: a turned creature voxelises
+///   differently and its sampled heel and toe move by up to about a voxel and
+///   a half, so the per-phase difference is bounded by 2 cm, not hidden in a
+///   maximum.
+/// * The baseline. The straight control itself leaves up to 1.5 cm of pair
+///   asymmetry from the solver's sequential clearance (issue 58 asks for an
+///   absolute 1 cm). That is not a heading effect and it is not claimed fixed:
+///   it is bounded at 2 cm and carried in the roadmap as a deferral.
+///
+/// Before the heading was planned the turned trunk was 0.20 to 0.35 m off.
 #[test]
 fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
     const CLIP: &str = "trot";
+    /// Heading-induced per-phase difference at the GLB level, metres.
+    const PER_PHASE: f64 = 0.02;
+    /// Straight baseline pair asymmetry, metres (issue 58 asks 0.01).
+    const BASELINE: f64 = 0.02;
     let tmp = scratch("v7-turned-deferred");
     let mut got = vec![];
-    for (name, yaw) in [("straight", 0.), ("turned", 45.)] {
+    let mut samples = vec![];
+    for (name, yaw) in [("straight", 0.), ("turned", 45.), ("quarter", 90.)] {
         let mut v = turned_hexapod(&tmp, yaw);
         v["motion"]["include"] = json!(["idle", CLIP]);
         let r = tmp.join(format!("{name}.json"));
@@ -905,14 +939,81 @@ fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
         let shift = c["wholeBodyCorrection"]["maxSwingShift"].as_f64().unwrap();
         assert!(shift > 0., "{name}: clearance must engage");
         assert!((c["heading"].as_f64().unwrap_or(0.) - yaw).abs() < 0.5, "{name}: {}", c["heading"]);
-        got.push((shift, pair_asymmetry(&glb, CLIP, yaw)));
+        let sp = pair_samples(&glb, CLIP, yaw);
+        got.push((shift, sp.iter().map(|(p, s)| (p.clone(), s.iter().map(|(a, b)| dist(*a, *b)).fold(0., f64::max))).collect::<Vec<_>>()));
+        samples.push(sp);
     }
-    eprintln!("pair asymmetry, straight then turned: {got:?}");
-    assert!((got[0].0 - got[1].0).abs() < 1e-3 * got[0].0, "same clearance shift: {} vs {}", got[0].0, got[1].0);
-    for ((pair, straight), (_, turned)) in got[0].1.iter().zip(&got[1].1) {
-        assert!(*straight < 0.02 && *turned < 0.02, "{pair}: straight {straight}, turned {turned}");
-        assert!((turned - straight).abs() < 0.01, "{pair}: straight {straight}, turned {turned}");
+    eprintln!("pair asymmetry (straight, 45, 90): {got:?}");
+    let worst_of = |a: &Pairs, b: &Pairs| -> Vec<(String, f64, usize, &'static str)> {
+        a.iter().zip(b).map(|((pair, x), (_, y))| {
+            let mut w = (pair.clone(), 0f64, 0usize, "L");
+            for (k, ((xl, xr), (yl, yr))) in x.iter().zip(y).enumerate() {
+                for (d, side) in [(dist(*xl, *yl), "L"), (dist(*xr, *yr), "R")] {
+                    if d > w.1 { w = (pair.clone(), d, k, side); }
+                }
+            }
+            w
+        }).collect()
+    };
+    for (v, name) in [(1, "45"), (2, "90")] {
+        for turned in worst_of(&samples[0], &samples[v]) {
+            eprintln!("per-phase difference from straight at {name}: {} {:.4} m at phase {}/32 ({})", turned.0, turned.1, turned.2, turned.3);
+            assert!(turned.1 <= PER_PHASE, "{name} {}: {:.4} m at phase {}/32 ({})", turned.0, turned.1, turned.2, turned.3);
+        }
     }
+    for g in &got[1..] {
+        assert!((got[0].0 - g.0).abs() < 1e-3 * got[0].0, "same clearance shift: {} vs {}", got[0].0, g.0);
+    }
+    // The straight baseline is not the heading's. Bounded, not hidden.
+    for g in &got {
+        for (pair, a) in &g.1 {
+            assert!(*a < BASELINE, "{pair}: {a}");
+        }
+    }
+}
+
+/// The heading bake is an exact rotation. Take one assembled straight
+/// hexapod and turn that same asset 45 degrees (same voxels, bones and
+/// contacts, rotated; the layout rebuilt from the turned recipe). Baking the
+/// turned copy plans on the copy turned back, so each key must equal the
+/// straight clip's key turned about the vertical axis: rotation keys by
+/// conjugation, translations directly. Only float rounding is left. (Ground travel
+/// along the heading is `turned_trunk_travels_along_its_heading`.)
+#[test]
+fn heading_bake_is_an_exact_rotation_of_the_straight_clip() {
+    use gb_motion::{heading::{turn, turn_asset}, Channel};
+    let tmp = scratch("v7-heading-exact");
+    let mut v = turned_hexapod(&tmp, 0.);
+    v["motion"]["include"] = json!(["trot"]);
+    let recipe = gb_core::Recipe::from_value(v).unwrap();
+    let opts = gb_rig::AssembleOptions { voxel: Some(0.016), ..Default::default() };
+    let straight = gb_rig::assemble(&recipe, &opts).unwrap();
+    let yaw = 45f64.to_radians();
+    let (turned, turned_recipe) = turn_asset(&straight, &recipe, yaw).unwrap();
+    let a = gb_motion::build_clips(&straight, &recipe, None).unwrap();
+    let b = gb_motion::build_clips(&turned, &turned_recipe, None).unwrap();
+    let (a, b) = (&a[0], &b[0]);
+    assert_eq!(a.times, b.times);
+    assert_eq!(a.tracks.len(), b.tracks.len());
+    assert!((b.report["heading"].as_f64().unwrap() - 45.).abs() < 1e-3, "{}", b.report["heading"]);
+    let mut worst = 0f64;
+    for ta in &a.tracks {
+        let tb = b.tracks.iter().find(|t| t.bone == ta.bone && std::mem::discriminant(&t.channel) == std::mem::discriminant(&ta.channel))
+            .unwrap_or_else(|| panic!("bone {} has no matching track on the turned clip", ta.bone));
+        match (&ta.channel, &tb.channel) {
+            (Channel::Rotation(x), Channel::Rotation(y)) => for (p, q) in x.iter().zip(y) {
+                let r = turn([p[0] as f64, p[1] as f64, p[2] as f64], yaw);
+                worst = worst.max((r[0] - q[0] as f64).abs()).max((r[1] - q[1] as f64).abs()).max((r[2] - q[2] as f64).abs()).max((p[3] - q[3]).abs() as f64);
+            },
+            (Channel::Translation(x), Channel::Translation(y)) => for (p, q) in x.iter().zip(y) {
+                let r = turn([p[0] as f64, p[1] as f64, p[2] as f64], yaw);
+                worst = worst.max((r[0] - q[0] as f64).abs()).max((r[1] - q[1] as f64).abs()).max((r[2] - q[2] as f64).abs());
+            },
+            _ => {}
+        }
+    }
+    eprintln!("heading bake against the straight clip, largest key difference: {worst:e}");
+    assert!(worst < 1e-4, "largest key difference {worst}");
 }
 
 /// Ground travel follows the trunk's heading: the exported travel metadata,
@@ -996,7 +1097,7 @@ fn authored_support_plants_on_a_turned_trunk() {
     let clip = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap();
     for side in ["L", "R"] {
         let support = &clip["supports"][format!("prop_foot_{side}")];
-        assert_eq!(support["markers"].as_array().unwrap().len(), 2, "{support}");
+        assert_eq!(support["markers"].as_array().unwrap().len(), 4, "{support}");
         assert!(support["maxDrift"].as_f64().unwrap() < report["tolerance"]["slip"].as_f64().unwrap(), "{support}");
     }
     let json = glb_json(&glb);
@@ -1022,7 +1123,9 @@ fn authored_contact_patches_are_supports_and_lone_points_are_reported() {
     let p = plan(&r);
     let a = p["capability"]["authoredContacts"].as_array().unwrap();
     let prop = a.iter().find(|c| c["joint"] == "prop_foot").unwrap();
-    assert_eq!(prop["contacts"], json!(["heel", "toe"]));
+    let mut names: Vec<&str> = prop["contacts"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    names.sort();
+    assert_eq!(names, ["heel", "inner", "outer", "toe"], "{prop}");
     assert_eq!(prop["support"], true, "{prop}");
     assert_eq!(prop["supports"], json!(["prop_foot_L", "prop_foot_R"]));
     let whisker = a.iter().find(|c| c["joint"] == "whisker").unwrap();
@@ -1033,12 +1136,15 @@ fn authored_contact_patches_are_supports_and_lone_points_are_reported() {
     // The chain is the hip, knee and foot, with the tip's contacts.
     let chain = p["capability"]["chains"].as_array().unwrap().iter().find(|c| c["key"] == "prop_foot_L").unwrap();
     assert_eq!(chain["bones"], json!(["prop_L", "prop_knee_L", "prop_foot_L"]));
-    assert_eq!(chain["contacts"], json!(["heel", "sole", "toe"]));
+    let mut names: Vec<&str> = chain["contacts"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    names.sort();
+    assert_eq!(names, ["heel", "inner", "outer", "sole", "toe"], "{chain}");
     assert_eq!(chain["mirror"], "prop_foot_R");
 }
 
 /// The straight version 2 hexapod with a mirrored authored prop under the
-/// pelvis, ending in a heel-to-toe contact patch 4 cm long on the ground.
+/// pelvis, ending in a contact patch on the ground: heel and toe 4 cm apart, outer and
+/// inner edges 6 cm apart, so the patch has width as well as length.
 fn patch_hexapod(tmp: &Path) -> Value {
     let mut v = turned_hexapod(tmp, 0.);
     // A hip, a knee and a foot with a 4 cm heel-to-toe patch whose sole sits at
@@ -1051,7 +1157,7 @@ fn patch_hexapod(tmp: &Path) -> Value {
         {"id": "prop_knee", "parent": "prop", "at": [0, -0.33, 0.06], "radius": 0.028,
          "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": 0, "max": 110}},
         {"id": "prop_foot", "parent": "prop_knee", "at": [0, -0.32, -0.06], "radius": 0.025,
-         "contacts": {"heel": [0, -0.02, -0.02], "toe": [0, -0.02, 0.02]}}
+         "contacts": {"heel": [0, -0.02, -0.02], "toe": [0, -0.02, 0.02], "outer": [0.03, -0.02, 0], "inner": [-0.03, -0.02, 0]}}
     ]});
     v
 }
@@ -1078,7 +1184,7 @@ fn authored_contact_patch_plants_in_a_support_group() {
     let c = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap();
     for side in ["L", "R"] {
         let s = &c["supports"][format!("prop_foot_{side}")];
-        assert_eq!(s["markers"].as_array().unwrap().len(), 2, "both ends of the patch: {s}");
+        assert_eq!(s["markers"].as_array().unwrap().len(), 4, "heel, toe and both edges of the patch: {s}");
         assert!(s["maxDrift"].as_f64().unwrap() < report["tolerance"]["slip"].as_f64().unwrap(), "{s}");
     }
     // The authored knee hinge (0 to 110 degrees from rest) holds in the clip,
@@ -1103,4 +1209,67 @@ fn authored_contact_patch_plants_in_a_support_group() {
     let (lo, hi) = (bends.iter().cloned().fold(f64::INFINITY, f64::min), bends.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
     assert!(lo >= rest - 0.5 && hi <= rest + 110.5, "knee bend {lo:.1}..{hi:.1} from rest {rest:.1}, limits 0..110");
     assert!(hi - lo > 5., "the gait bends the knee: {lo:.1}..{hi:.1}");
+}
+
+/// The contact patch has width. The prop's patch is heel and toe 4 cm apart
+/// and an outer and inner edge 6 cm apart: a polygon with area, not a line.
+/// Through the serialized stance (the clip's own footdown and footup events,
+/// read back from the GLB) every marker, the two off-axis ones included,
+/// holds the ground: it stays within the slip tolerance horizontally, and the
+/// patch stays flat on it (no roll about the heel-to-toe axis lifting an edge,
+/// no pitch lifting the heel or toe) within the crossing tolerance.
+#[test]
+fn authored_contact_patch_has_width_and_every_marker_plants() {
+    let tmp = scratch("v7-patch-width");
+    let mut v = patch_hexapod(&tmp);
+    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+        "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
+    v["motion"]["include"] = json!(["idle", "g"]);
+    let r = tmp.join("width.json");
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("b"), false);
+    let report = audit(&glb, &r);
+    assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
+    let slip = report["tolerance"]["slip"].as_f64().unwrap();
+    let crossing = report["tolerance"]["crossing"].as_f64().unwrap();
+    let json = glb_json(&glb);
+    let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "g").unwrap()["extras"]["globberator"];
+    let d = *glb_clip_times(&glb, "g").last().unwrap();
+    let rest = glb_world_at(&glb, None, 0.);
+    for side in ["L", "R"] {
+        let foot = format!("prop_foot_{side}");
+        let marker = |n: &str| format!("contact_{foot}_{n}");
+        let names = ["heel", "outer", "toe", "inner"];
+        // Rest: the polygon heel, outer, toe, inner has area.
+        let pts: Vec<[f64; 3]> = names.iter().map(|n| rest[&marker(n)].0).collect();
+        let area = 0.5 * (0..4).map(|i| { let (a, b) = (pts[i], pts[(i + 1) % 4]); a[0] * b[2] - b[0] * a[2] }).sum::<f64>().abs();
+        let (length, width) = (dist(pts[0], pts[2]), dist(pts[1], pts[3]));
+        assert!(width > length && area > 0.5 * length * length, "{foot}: patch {length:.4} long by {width:.4} wide, area {area:.5} m2");
+        // The audit reports every marker, each within the slip tolerance.
+        let s = &report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap()["supports"][&foot];
+        for n in names {
+            let drift = s["markerDrift"][marker(n)].as_f64().unwrap_or_else(|| panic!("{foot}: no drift for {n}: {s}"));
+            assert!(drift < slip, "{foot} {n}: drift {drift} m, tolerance {slip}");
+        }
+        // The serialized stance: footdown to footup, interior samples.
+        let events = meta["events"].as_array().unwrap();
+        let mark = |kind: &str| events.iter().find(|e| e["foot"] == foot.as_str() && e["type"] == kind).and_then(|e| e["phase"].as_f64()).unwrap_or_else(|| panic!("{foot}: no {kind}"));
+        let (down, up) = (mark("footdown"), mark("footup"));
+        let up = if up <= down { up + 1. } else { up };
+        let mut flat = 0f64;
+        let mut lowest = 0f64;
+        for k in 1..10 {
+            let ph = down + (up - down) * k as f64 / 10.;
+            let w = glb_world_at(&glb, Some("g"), (ph.rem_euclid(1.)) * d);
+            let y: Vec<f64> = names.iter().map(|n| w[&marker(n)].0[1]).collect();
+            let low = y.iter().cloned().fold(f64::INFINITY, f64::min);
+            // The floor of a grounded export is y = 0, as the audit measures it.
+            lowest = lowest.max(low.abs());
+            // Roll: the edges differ. Pitch: heel and toe differ.
+            flat = flat.max((y[1] - y[3]).abs()).max((y[0] - y[2]).abs());
+        }
+        eprintln!("{foot}: patch {length:.5} long by {width:.5} wide, area {area:.5} m2; lowest marker off the floor by {lowest:.4} m, patch off flat by {flat:.4} m (crossing {crossing:.4})");
+        assert!(lowest <= crossing, "{foot}: stance lowest marker {lowest:.4} m above the ground, tolerance {crossing:.4}");
+        assert!(flat <= crossing, "{foot}: the patch is off flat by {flat:.4} m, tolerance {crossing:.4}");
+    }
 }

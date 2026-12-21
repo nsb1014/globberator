@@ -207,12 +207,23 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         let mut planted_speed = vec![];
         for foot in &feet {
             let markers = [format!("contact_{foot}_heel"), format!("contact_{foot}_toe")];
-            let points: Vec<String> = if markers.iter().all(|x| poses[0].contains_key(x)) { markers.to_vec() } else { vec![format!("socket_{foot}")] };
+            let points: Vec<String> = if markers.iter().all(|x| poses[0].contains_key(x)) {
+                // Heel and toe first, then any further point of the patch
+                // (`contact_FOOT_NAME`, a single word, so another foot's
+                // markers are not taken for this one's).
+                let prefix = format!("contact_{foot}_");
+                let mut more: Vec<String> = poses[0].keys()
+                    .filter(|k| k.strip_prefix(&prefix).is_some_and(|n| !n.is_empty() && !n.contains('_') && n != "heel" && n != "toe"))
+                    .cloned().collect();
+                more.sort();
+                markers.into_iter().chain(more).collect()
+            } else { vec![format!("socket_{foot}")] };
             let windows = stance_windows(&events, foot, looping);
             let declared: f64 = windows.iter().map(|w| w.1 - w.0).sum();
             // Measured duty: samples whose lowest marker is on the ground.
             let low = times.iter().enumerate().filter(|(i, _)| points.iter().filter_map(|p| poses[*i].get(p)).map(|p| p[1]).fold(f64::INFINITY, f64::min) <= tol.crossing * height).count();
             let mut worst: Option<(f64, f64, f64, f64, f64)> = None; // drift, t0, t1, ratio, cos
+            let mut marker_drift: BTreeMap<String, f64> = BTreeMap::new();
             for &(a, b) in &windows {
                 // Interior of the window: contact events can land a key early or late.
                 let (a2, b2) = (a + 0.03 * (b - a), b - 0.03 * (b - a));
@@ -241,10 +252,14 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
                 let mut drift = 0f64;
                 for p in &points {
                     let anchor = ground(first.1, p, first.0);
+                    let mut d = 0f64;
                     for &(u, i) in &ordered {
                         let g = ground(i, p, u);
-                        drift = drift.max(((g[0] - anchor[0]).powi(2) + (g[2] - anchor[2]).powi(2)).sqrt());
+                        d = d.max(((g[0] - anchor[0]).powi(2) + (g[2] - anchor[2]).powi(2)).sqrt());
                     }
+                    let e = marker_drift.entry(p.clone()).or_insert(0f64);
+                    *e = e.max(d);
+                    drift = drift.max(d);
                 }
                 // World motion of the support against the root's over the same window.
                 let p0 = poses[first.1][&points[0]];
@@ -269,6 +284,9 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
             let mut entry = json!({"stanceWindows":windows.iter().map(|w| interval(w.0, w.1)).collect::<Vec<_>>(),
                 "declaredDuty":round_dp(declared, 4),"measuredDuty":round_dp(low as f64 / times.len() as f64, 4),
                 "markers":points});
+            if points.len() > 1 {
+                entry["markerDrift"] = json!(marker_drift.iter().map(|(k, v)| (k.clone(), json!(round_dp(*v, 5)))).collect::<serde_json::Map<_, _>>());
+            }
             if let Some((drift, t0, t1, ratio, cos)) = worst {
                 entry["maxDrift"] = json!(round_dp(drift, 5));
                 if grounded && drift > tol.slip * height {

@@ -255,6 +255,19 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     })
 }
 
+/// The ground direction a limb's foot faces, as (x, z): +Z unless its mount
+/// frame is turned more than a degree about the vertical axis.
+fn foot_heading(spine: Option<&gb_core::Spine>, limb: &Value) -> [f64; 2] {
+    let axes = crate::layout::mount_axes(spine, limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
+    match axes {
+        Some(a) if a[2][0].hypot(a[2][2]) > 1e-9 && (a[2][0].atan2(a[2][2]).to_degrees()).abs() > 1.0 => {
+            let n = a[2][0].hypot(a[2][2]);
+            [a[2][0] / n, a[2][2] / n]
+        }
+        _ => [0.0, 1.0],
+    }
+}
+
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
     let lay = layout(recipe)?;
     assemble_layout(recipe, opts, lay)
@@ -425,8 +438,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
             let nb = band.len() as f64;
             let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
-            let heel = **band.iter().min_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
-            let toe = **band.iter().max_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
+            // Heel and toe are the rearmost and foremost points of the sole along
+            // the way the foot faces: +Z, or on a turned trunk the heading its
+            // mount frame carries (a world-frame mount keeps +Z).
+            let facing = foot_heading(lay.spine.as_deref(), &limb.resolved);
+            let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
+            let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
+            let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
             let mut measured=json!({"state":"measured","samples":pts.len()});
             for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
                 let k = format!("{key}.{name}");

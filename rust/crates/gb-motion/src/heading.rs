@@ -47,45 +47,35 @@ pub struct Canonical {
     pub yaw: f64,
 }
 
-/// The heading in degrees a turned trunk is planned in, `Ok(None)` when it
-/// faces +Z or has no legs. An error names why it cannot be.
-pub fn planned(asset: &Asset, recipe: &Recipe) -> Result<Option<f64>> {
-    Ok(turned(asset, recipe)?.map(|t| t.0.to_degrees()))
-}
-
-fn turned(asset: &Asset, recipe: &Recipe) -> Result<Option<(f64, Recipe, gb_rig::Layout)>> {
-    let Some(yaw) = asset_yaw(asset) else { return Ok(None) };
-    if yaw.to_degrees().abs() <= MIN_YAW_DEG || !has_legs(asset) { return Ok(None) }
+/// The asset and recipe turned about the vertical axis by `angle` radians
+/// (positive carries +Z toward +X): the mesh, bones and contacts rotate, and
+/// the layout is rebuilt from the recipe with its trunk stations turned. The
+/// rebuilt layout must equal the asset's layout turned, joint for joint, or
+/// the turned copy would not be the same creature (a trunk whose mounts keep a
+/// world frame, say) and this fails with the bone that differs.
+pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, Recipe)> {
     anyhow::ensure!(recipe.version() >= 2, "a version 1 trunk cannot turn");
     let mut v = recipe.0.clone();
     let stations = v.get_mut("spine").and_then(Value::as_array_mut)
         .ok_or_else(|| anyhow::anyhow!("the recipe has no spine stations to turn"))?;
     for s in stations {
-        let p = turn([s["x"].as_f64().unwrap_or(0.), 0., s["z"].as_f64().unwrap_or(0.)], -yaw);
+        let p = turn([s["x"].as_f64().unwrap_or(0.), 0., s["z"].as_f64().unwrap_or(0.)], angle);
         s["x"] = json!(p[0]);
         s["z"] = json!(p[2]);
     }
-    let canon = Recipe::from_value(v)?;
-    let layout = gb_rig::layout(&canon)?;
-    // The turned layout must be the asset's layout, joint for joint.
+    let turned = Recipe::from_value(v)?;
+    let layout = gb_rig::layout(&turned)?;
     anyhow::ensure!(layout.bones.len() == asset.layout.bones.len(), "the turned recipe has {} bones, the asset {}", layout.bones.len(), asset.layout.bones.len());
     let tol = 1e-6 * asset.layout.spine.as_ref().map_or(1., |s| s.length().max(1.));
     for (a, b) in asset.layout.bones.iter().zip(&layout.bones) {
-        let back = turn(b.position, yaw);
+        let back = turn(b.position, -angle);
         anyhow::ensure!(a.name == b.name && len(sub(back, a.position)) <= tol,
             "bone {} does not follow the trunk's heading (the mounts keep a world frame); set mount.frame to \"local\"", a.name);
     }
-    Ok(Some((yaw, canon, layout)))
-}
-
-/// Turn the asset to face +Z. `Ok(None)` when it already does, or has no legs.
-/// An error names why the copy cannot stand in for the asset.
-pub fn canonical(asset: &Asset, recipe: &Recipe) -> Result<Option<Canonical>> {
-    let Some((yaw, canon, layout)) = turned(asset, recipe)? else { return Ok(None) };
     let rotate_f32 = |v: &[f32]| -> Vec<f32> {
-        v.chunks_exact(3).flat_map(|c| turn([c[0] as f64, c[1] as f64, c[2] as f64], -yaw).map(|x| x as f32)).collect()
+        v.chunks_exact(3).flat_map(|c| turn([c[0] as f64, c[1] as f64, c[2] as f64], angle).map(|x| x as f32)).collect()
     };
-    let canon_asset = Asset {
+    let out = Asset {
         name: asset.name.clone(),
         positions: rotate_f32(&asset.positions),
         normals: rotate_f32(&asset.normals),
@@ -93,9 +83,9 @@ pub fn canonical(asset: &Asset, recipe: &Recipe) -> Result<Option<Canonical>> {
         indices: asset.indices.clone(),
         skin_index: asset.skin_index.clone(),
         skin_weight: asset.skin_weight.clone(),
-        bones: asset.bones.iter().map(|b| gb_rig::Bone { rest: turn(b.rest, -yaw), ..b.clone() }).collect(),
+        bones: asset.bones.iter().map(|b| gb_rig::Bone { rest: turn(b.rest, angle), ..b.clone() }).collect(),
         bone_index: asset.bone_index.clone(),
-        contacts: asset.contacts.iter().map(|(k, p)| (k.clone(), turn(*p, -yaw))).collect(),
+        contacts: asset.contacts.iter().map(|(k, p)| (k.clone(), turn(*p, angle))).collect(),
         layout,
         report: asset.report.clone(),
         ground: asset.ground,
@@ -104,7 +94,27 @@ pub fn canonical(asset: &Asset, recipe: &Recipe) -> Result<Option<Canonical>> {
         mesh_start: asset.mesh_start.clone(),
         unsculpted: None,
     };
-    Ok(Some(Canonical { asset: canon_asset, recipe: canon, yaw }))
+    Ok((out, turned))
+}
+
+/// The trunk's heading when it turns and has legs to plan.
+fn heading_of(asset: &Asset) -> Option<f64> {
+    let yaw = asset_yaw(asset)?;
+    (yaw.to_degrees().abs() > MIN_YAW_DEG && has_legs(asset)).then_some(yaw)
+}
+
+/// The heading in degrees a turned trunk is planned in, `Ok(None)` when it
+/// faces +Z or has no legs. An error names why it cannot be.
+pub fn planned(asset: &Asset, recipe: &Recipe) -> Result<Option<f64>> {
+    Ok(canonical(asset, recipe)?.map(|c| c.yaw.to_degrees()))
+}
+
+/// Turn the asset to face +Z. `Ok(None)` when it already does, or has no legs.
+/// An error names why the copy cannot stand in for the asset.
+pub fn canonical(asset: &Asset, recipe: &Recipe) -> Result<Option<Canonical>> {
+    let Some(yaw) = heading_of(asset) else { return Ok(None) };
+    let (asset, recipe) = turn_asset(asset, recipe, -yaw)?;
+    Ok(Some(Canonical { asset, recipe, yaw }))
 }
 
 impl Canonical {

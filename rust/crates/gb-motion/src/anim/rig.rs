@@ -506,11 +506,15 @@ fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[
     let parent_bone = bi(&chain[0].parent)?;
     let mut spine_bone = parent_bone;
     while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
-    let patch = (heel[0] - toe[0]).hypot(heel[2] - toe[2]);
+    // The patch is every authored point but the sole; its radius is the
+    // farthest of them from the sole point (heel to toe alone when no more).
+    let own = format!("{}.", tip.name);
+    let spread = asset.contacts.iter().filter(|(k, _)| k.starts_with(&own) && &k[own.len()..] != "sole")
+        .map(|(_, p)| (p[0] - sole[0]).hypot(p[2] - sole[2])).fold(0.5 * (heel[0] - toe[0]).hypot(heel[2] - toe[2]), f64::max);
     let sole_local = contacts.sole;
     Ok(LimbInfo {
         uid: tip.id.clone(), key: tip.name.clone(), role: "leg".into(), joints: joints.clone(), bones, side, u: project(joints[0]),
-        sole_local, support_radius: (0.5 * patch).max(0.002 * length), parent_bone, spine_bone, lateral: tip.axes[0], girdle: None,
+        sole_local, support_radius: spread.max(0.002 * length), parent_bone, spine_bone, lateral: tip.axes[0], girdle: None,
         radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any: vec![false; joint_limits.len()], joint_limits, joint_axes,
         states: HashMap::new(), has_states: false, root_range: None,
         tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,

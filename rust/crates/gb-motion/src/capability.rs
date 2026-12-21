@@ -111,7 +111,15 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
                 .map(|o| o.key.clone());
             json!({"key":l.key,"uid":l.uid,"role":l.role,"side":side_name(l.side),"bones":bones,
                 "effector":bones.last(),"support":support.contains(&l.key.as_str()),
-                "contacts":l.contacts.as_ref().map(|_|json!(["heel","sole","toe"])).unwrap_or(json!([])),
+                "contacts":l.contacts.as_ref().map(|_| {
+                    // An authored support lists the points its tip joint declares.
+                    let mut names = vec!["heel".to_owned(), "sole".to_owned(), "toe".to_owned()];
+                    if let Some(c) = j::arr(recipe.get("skeleton"), "joints").iter().find(|jt| j::s(jt, "id") == Some(l.uid.as_str())).and_then(|jt| jt.get("contacts")).and_then(Value::as_object) {
+                        let extra: Vec<String> = c.keys().filter(|k| !names.contains(k)).cloned().collect();
+                        names.extend(extra);
+                    }
+                    json!(names)
+                }).unwrap_or(json!([])),
                 "supportRadius":l.support_radius,"mirror":mirror,"mountLateral":l.lateral,
                 "limits":l.joint_limits.iter().map(|x|x.map(|(a,b)|json!([a,b])).unwrap_or(Value::Null)).collect::<Vec<_>>(),
                 "axes":l.joint_axes.iter().map(|x|x.map(|v|json!(v)).unwrap_or(Value::Null)).collect::<Vec<_>>(),

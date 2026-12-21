@@ -3,7 +3,7 @@
 Status: proposal. Nothing here is implemented yet.
 
 Creatures should be built from general tools, guided by research, not limited to
-the finished parts we happen to ship. This plan lists the tools a goose wing
+a library of finished parts. This plan lists the tools a goose wing
 needed and uses that wing as the worked example. It complements the
 [fast edit loop](fast-edit-loop.md).
 
@@ -23,13 +23,36 @@ Finished shapes got in the way. Shared behavior helped. So:
 
 - **Put engine work into general tools and shared motion.** A feature request
   should first ask which general ability is missing.
-- **Keep existing parts** as quick starts and worked examples. Add a new one only
-  when several creatures have needed the same thing.
-- **Make every example open.** It should be an ordinary recipe that can be read,
-  copied and changed, with no behavior reserved for its part ID.
+- **Add no new library parts.** Share worked examples as ordinary recipes.
+- **Treat existing parts as first-draft material.** See the next section.
 
-The last point is a real limit today. Separate stiff feathers and the
-flight-specific wing pose both depend on the `wing_feathered` ID.
+## What happens to the part library
+
+At `cabed18` the library holds 328 parts in 41 MB. The Beagle, moth and ray
+recipes use one of them between them, the Beagle's `paw_digitigrade`.
+
+**Recommended: first drafts only now, then remove in stages.**
+
+1. **State the rule.** A library part may block out a first version. Before
+   delivery it must be reshaped to the brief or replaced. Update `AGENTS.md`,
+   which currently says to use a stock part when it fits.
+2. **Make parts editable.** Most of a part's shape is stored as fixed geometry
+   behind a few sliders, so "modify it" is often impossible. Add an `unpack`
+   command that turns a placed part into ordinary shapes, joints and settings in
+   the recipe. Once unpacked, nothing links back to the library.
+3. **Show leftovers.** Have `check` list library parts that were never unpacked, as
+   information, not a failure.
+4. **Remove what is left.** Delete parts that cannot be unpacked or that no recipe
+   needs. Keep the shared walk, flight and other motion.
+
+Removing everything at once is simpler to explain but riskier. Engine source names
+34 part IDs, and 23 of 41 Rust test files name at least one. Some of that is
+behavior worth keeping, such as separate stiff feathers and the flight wing pose,
+which both depend on the `wing_feathered` ID. Move such behavior to recipe settings
+before deleting its part.
+
+Removal makes the project smaller and simpler. Whether it makes previews faster is
+unmeasured. The [fast edit loop](fast-edit-loop.md) targets speed directly.
 
 ## Research comes first
 
@@ -100,7 +123,8 @@ named poses with their own coverings.
 
 ## Order and proof
 
-Start after the construction stack merges. Build only what each step needs.
+Start after the construction stack merges. The first-draft rule can go into
+`AGENTS.md` at any time. Build only what each step needs.
 
 | Step | Done when |
 | --- | --- |
@@ -108,9 +132,10 @@ Start after the construction stack merges. Build only what each step needs.
 | 2. Stiff thin pieces and rows | A recipe with no library wing matches the prototype's open wing, and the same tools make a row of back plates. |
 | 3. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. |
 | 4. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
-| 5. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
+| 5. Retire the library | The showcases build without library parts, and no engine behavior depends on a part ID. |
+| 6. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
 
-Step 5 is the main test. If any of them needs engine code named after an animal,
+Step 6 is the main test. If any of them needs engine code named after an animal,
 the tools are not general enough.
 
 ## Limits

@@ -329,7 +329,7 @@ measured spans and bind transforms. Migrating twice produces the same file.
 | Closed custom section contours (item 3): winding, seam origin, resampling between dissimilar contours and self-crossing rings | Phase 4 item 2, with sampled width/depth profiles | A version 2 station with a closed contour lofts through a neighbour with a different point count without twisting its seam. A self-crossing contour fails at its station pointer and writes nothing. Ellipse and superellipse stations keep their phase 2 output |
 | Strict validation of fields nested in limbs, parts, mounts and params | Phase 3 item 1, with the joint-tree schema | An unknown key inside a limb, mount or part in a version 2 recipe fails with `recipe.unknownField` at its full pointer and writes nothing. Version 1 keeps warning only. Every template, showcase and `describe --examples` recipe migrates and validates |
 | Library tips, `on`/`onLimb` children, tip hinge invariants and motion capability frames that mirror world X | Phase 3 item 5, per-branch local frames | A library tip, a child on a paired part and its capability frame on a bent version 2 trunk sit at the local mirror, and both sides pass `rig.reflection` |
-| Motion strokes, outward and clearance directions that use world X per side | Phase 7 | A paired fin or leg on a bent trunk strokes and clears symmetrically about the local midplane in a reimported clip |
+| Motion strokes, outward and clearance directions that use world X per side | Phase 7, finished in the Phase 7 follow-up (outward on the mount frame in Phase 7; ground travel and footprints planned in the trunk's heading in the follow-up) | A paired fin or leg on a bent trunk strokes and clears symmetrically about the local midplane in a reimported clip |
 
 <a id="phase-3"></a>
 ## Phase 3 · Skeleton authoring, branching limbs and constraints
@@ -390,7 +390,7 @@ frames for library tips, children and capability frames
 | --- | --- | --- |
 | Swept section profiles along an authored branch, and an authored girdle (item 5) | Phase 4 item 2, with sampled width/depth profiles | A mirrored authored branch with a sampled profile and a girdle builds both sides as local mirrors, and its clay follows a station move with the joints |
 | Sockets on authored joints that `attach`, `swapTip` and search can target (item 5) | Phase 4 item 1, anchor contract | A library tip seated on an authored joint's socket follows a reparent with world rest preserved, and its preview names the socket |
-| Contact patches with area on authored branches (item 5) | Phase 7 item 1, with support groups | A patch on an authored foot plants in a reimported gait clip with bounded drift |
+| Contact patches with area on authored branches (item 5) | Phase 7 item 1, with support groups; done in the Phase 7 follow-up for branches of two or more joints with a heel and a toe | A patch on an authored foot plants in a reimported gait clip with bounded drift |
 | Strict validation inside `body.params`, `motion`, `skin`, `anatomy`, `expectations` and `rig`, and inside a catalog control's own value | Phase 9 item 1, compatibility matrix | An unknown key in each block fails at its full pointer in version 2 and writes nothing; version 1 loads it with a warning at that pointer; every template, showcase and example still validates |
 
 <a id="phase-4"></a>
@@ -455,7 +455,7 @@ bulging volumes, subtracted for a groove
 
 | Item | Moves to | Acceptance evidence |
 | --- | --- | --- |
-| Bounded sliding attachments (item 4) | Phase 7 item 4, with auxiliary bones | A part bound to a slide range on its host moves along it in a reimported clip, stops at both bounds and stays seated on every game LOD |
+| Bounded sliding attachments (item 4) | Not supported after Phase 7. A slide needs an auxiliary bone and a rest-pose limit in the export, which the Phase 7 deformation work did not build. Phase 9 verifies the limitation and does not hide it in compatibility work; the Phase 8 cat's sliding shoulder is reported blocked until it passes | A part bound to a slide range on its host moves along it in a reimported clip, stops at both bounds and stays seated on every game LOD. Both endpoints must be reached and the seating checked on every LOD |
 | A soft outer envelope over a group of shapes, as its own operation (item 2) | Phase 5 item 3, broad edits | An envelope offset round a named group builds one continuous surface, keeps every joint transform and lists its region on every LOD |
 
 <a id="phase-5"></a>
@@ -608,6 +608,16 @@ Seed a slipping support, double root displacement, reversed joint axis,
 conflicting tracks and a between-key crossing. Each must identify the
 affected chain and time interval. A rigid control must remain clean.
 Recheck deformation after an intentional weight repair across all LODs.
+
+**Phase 7 follow-up (after review).** Two carryovers finished without a new
+phase: locomotion on a version 2 trunk turned away from +Z is planned in the
+trunk's heading, and an authored branch of two or more joints with a heel and a
+toe is a support in the same schedule as the generated legs
+([evidence](construction-evidence/phase-7.md)). Typed plants remain checks of
+the baked pose, not a solver. Bounded sliding attachments and their auxiliary
+bones are unsupported; protected seam locks, corrective-shape export and
+untested gait shapes stay out of the support claims. If a frozen brief needs
+an unsupported feature, the benchmark reports the requirement as blocked.
 
 <a id="phase-8"></a>
 ## Phase 8 · Independent construction benchmarks

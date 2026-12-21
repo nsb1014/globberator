@@ -121,6 +121,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["stabilityCriterion"] = rp["dispatch"]["schedule"]["stability"]["criterion"].clone();
         }
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
+        if rp["heading"].as_f64().is_some_and(|h| h != 0.0) { m["heading"] = rp["heading"].clone(); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());
         }
@@ -130,7 +131,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["gait"] = g;
         }
         clip_meta.insert(c.name.clone(), m);
-        out_clips.push(if root_motion { gb_game::with_root_motion(c, speed) } else { c.clone() });
+        out_clips.push(if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() });
     }
 
     let name = asset.name.clone();

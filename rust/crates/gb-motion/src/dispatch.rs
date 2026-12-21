@@ -220,6 +220,7 @@ pub fn select(
     );
     let parents: Vec<_> = asset.bones.iter().map(|b| b.parent).collect();
     let fallback_specs = super::quadruped::clip_specs(recipe);
+    let mut heading_cache: Option<Result<Option<f64>>> = None;
     for name in names {
         let raw = &specs[&name];
         let route = crate::capability::route(&probe, recipe, &name, raw)?;
@@ -408,6 +409,20 @@ pub fn select(
             ensure!(seconds*fps*rig.names.len() as f64 <= 8_000_000., "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
         }
         let mut diagnostics:Vec<_> = route.diagnostics.clone();
+        // A trunk that turns is planned facing +Z and turned back, when its
+        // layout allows; the warning stays only when it does not.
+        let heading = if diagnostics.iter().any(|d| d["code"] == "motion.trunkHeading") { heading_cache.get_or_insert_with(|| crate::heading::planned(asset, recipe)).as_ref().map_err(|e| e.to_string()).copied() } else { Ok(None) };
+        for d in diagnostics.iter_mut().filter(|d| d["code"] == "motion.trunkHeading") {
+            match &heading {
+                Ok(Some(yaw)) => {
+                    d["severity"] = json!("info");
+                    d["yawDeg"] = json!((*yaw * 10.).round() / 10.);
+                    d["next"] = json!("Footprints and ground travel are planned along the trunk's heading: the clip is baked facing +Z, then turned about the vertical axis. Root motion and the audit follow the same heading.");
+                }
+                Err(e) => d["next"] = json!(format!("The walk solver plans along +Z and this trunk cannot be turned to face it: {e}")),
+                Ok(None) => {}
+            }
+        }
         diagnostics.extend(unused.iter().map(|path|json!({"code":"motion.unused","severity":"warning","path":path,
             "next":"Remove this field or use a supported base clip with style or overlay controls."})));
         if schedule["unsupportedWalk"] == true {

@@ -45,7 +45,15 @@ A clip's route is chosen in this order:
 | `quadruped fallback` | Older recipes with `foreleg` and `hindleg` roles get `gallop` and `sniff` this way, and `trot` too when they have exactly two support pairs, reported as `motion.legacyFallback`. A six-leg recipe with those roles keeps the stock `gallop` it had before support groups. Two more warnings can follow. `motion.legacyFallbackPartial` names supports with no leg role, which the engine does not pose. `motion.legacyFallbackSharedRole` names extra pairs of a repeated role, which copy the first pair's controls with no phase of their own. |
 | error | `motion.unavailable` names what the clip needs. |
 
-Ground locomotion on a trunk that does not face +Z carries `motion.trunkHeading` with the trunk's yaw. The walk solver travels and places footprints along +Z, so such a gait crabs and its pairs are not symmetric about the trunk's midplane. Each chain reports `mountLateral`, the lateral axis of its mount frame at rest. The swing clearance pushes a support outward along that axis, carried by the posed spine bone. Version 1 recipes and world-frame mounts use world X, as before.
+### Turned trunks
+
+The walk solver plans ground travel and footprints along +Z. A version 2 trunk that faces another way is planned in its own heading: the engine bakes the clip on a copy of the asset turned about the vertical axis to face +Z, then turns every rotation and translation key, the travel samples and the root motion back. The clip reports `heading` (degrees from +Z toward +X), the exported clip metadata carries it, and root motion and the audit's in-place travel follow it. The plan notes this as `motion.trunkHeading` with severity `info`.
+
+The turned copy is used only when the recipe's layout, turned back, matches the asset's joint for joint, which holds when mounts follow the trunk frame (`mount.frame` `local`, the default in version 2). A trunk whose mounts keep a world frame, or a clip that scales a bone unevenly, is baked in place as before: the note stays a `warning`, the gait crabs and its pairs are not symmetric about the trunk's midplane. Each chain reports `mountLateral`, the lateral axis of its mount frame at rest. The swing clearance pushes a support outward along that axis, carried by the posed spine bone. Version 1 recipes and world-frame mounts use world X, as before.
+
+### Authored supports
+
+A branch of `skeleton.joints` whose tip joint carries both a `heel` and a `toe` contact, and which has at least two joints from its tree's top, is a ground support. It appears in the plan under `chains` and `supports` with the tip joint's name as its key (`prop_foot_L`), joins the `alternating` groups with the generated legs (the `wave` order is built from the same pairs), and can be named in `gait.groups`. The export gets `socket_KEY` and `contact_KEY_heel` and `_toe`, so the audit measures drift across both ends of the patch. A hinge constraint on an inner joint becomes the support's signed bend limit; an inner joint without one bends freely. A hinge on the first joint is not enforced. A contact point without both a heel and a toe stays a reported point (`authoredContacts` with `support: false`). The game-LOD surface recheck of foot contacts covers generated legs only.
 
 ## Gaits with support groups
 

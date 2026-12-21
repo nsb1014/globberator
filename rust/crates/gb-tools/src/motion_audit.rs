@@ -184,6 +184,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         let root_motion = m["rootMotion"] == true;
         let events: Vec<Value> = j::arr(m, "events").to_vec();
         let frame = GroundFrame::new(m);
+        let heading = frame.forward();
         let keys = key_times(glb, name)?;
         let mut times: Vec<f64> = keys.clone();
         for w in keys.windows(2) {
@@ -233,7 +234,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
                     } else if root_motion {
                         add(g, root_travel)
                     } else {
-                        add(g, [0., 0., j::f(m, "speed", 0.) * d])
+                        add(g, frame.advance(d))
                     }
                 };
                 let (first, last) = (ordered[0], *ordered.last().unwrap());
@@ -256,7 +257,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
                 let rootd = rootw[0].hypot(rootw[2]);
                 if span > 0. && !root_motion {
                     // In place, a planted support moves backward at the travel speed.
-                    planted_speed.push((p0[2] - p1[2]) / span);
+                    planted_speed.push(-((p1[0] - p0[0]) * heading[0] + (p1[2] - p0[2]) * heading[2]) / span);
                 }
                 let ratio = if rootd > 1e-9 { world / rootd } else { 0. };
                 // Direction: does the support move the way the root does?

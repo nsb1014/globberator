@@ -270,22 +270,64 @@ for case in swing lift; do
 done
 
 echo
-echo "== Carryovers: clearance outward on the mount frame, authored contacts =="
-TU=$(one "gb-v7-turned-*")
+echo "== Turned trunk (45 deg) planned in its heading =="
+TU=$(one "gb-v7-turned-[0-9]*")
 "$G" motion plan "$TU/turned.json" > turned_plan.json
-"$G" motion plan "$(one "gb-v7-patch-*")/patch.json" > patch_plan.json
 py "
 import json
 p = json.load(open('turned_plan.json'))
 for ch in p['capability']['chains']:
     if ch['key'] in ('fore_L', 'fore_R'):
-        print('turned 45 deg: %s mountLateral %s' % (ch['key'], [round(x, 4) for x in ch['mountLateral']]))
+        print('%s mountLateral %s' % (ch['key'], [round(x, 4) for x in ch['mountLateral']]))
 c = [c for c in p['clips'] if c['name'] == 'walk_fwd_left'][0]
-print('walk_fwd_left diagnostics:', [ (d['code'], d.get('yawDeg')) for d in c.get('diagnostics', []) ])
-a = json.load(open('patch_plan.json'))['capability']['authoredContacts']
-print('authored contacts:', json.dumps(a))
+print('walk_fwd_left diagnostics:', [(d['code'], d['severity'], d.get('yawDeg')) for d in c.get('diagnostics', [])])
 "
-grep -E "turned trunk, not supported" "$log" || true
+grep -E "^pair asymmetry, straight then turned" "$log" || true
+TR=$(one "gb-v7-turned-travel-[0-9]*")
+for mode in ip rm; do
+  "$G" motion audit "$TR/$mode/hexapod.glb" --recipe "$TR/turned.json" > "turned_audit_$mode.json"
+done
+py "
+import json, math
+for mode, name in (('ip', 'in place'), ('rm', 'root motion')):
+    r = json.load(open('turned_audit_%s.json' % mode))
+    c = [c for c in r['clips'] if c['clip'] == 'trot'][0]
+    print('%s: findings %s, speed %s, declared %s, rootTravel %s' % (name, [f['kind'] for f in r['findings'] if f['clip'] == 'trot'], c['speed']['measured'], c['speed']['declared'], c['rootTravel']))
+    print('   worst support drift %.5f m (slip tolerance %.5f)' % (max(s.get('maxDrift', 0) for s in c['supports'].values()), r['tolerance']['slip']))
+"
+echo "the world-frame control keeps its warning:"
+"$G" motion plan "$(one "gb-v7-turned-world-[0-9]*")/world.json" | py "
+import json, sys
+p = json.load(sys.stdin)
+c = [c for c in p['clips'] if c['name'] == 'trot'][0]
+print([(d['severity'], d['next'][:90]) for d in c['diagnostics'] if d['code'] == 'motion.trunkHeading'])
+"
+
+echo
+echo "== Authored support: a hip, knee and foot with a heel-to-toe patch =="
+PA=$(one "gb-v7-patch-[0-9]*")
+"$G" motion plan "$PA/patch.json" > patch_plan.json
+PD=$(one "gb-v7-patch-deferred-[0-9]*")
+"$G" motion audit "$PD/b/hexapod.glb" --recipe "$PD/patch.json" > patch_audit.json
+py "
+import json
+a = json.load(open('patch_plan.json'))['capability']
+print('authored contacts:', json.dumps(a['authoredContacts']))
+print('supports:', a['supports'])
+r = json.load(open('patch_audit.json'))
+c = [c for c in r['clips'] if c['clip'] == 'g'][0]
+print('audit clean:', r['clean'], 'findings:', len(r['findings']), 'slip tolerance %.5f m' % r['tolerance']['slip'])
+for k in ('prop_foot_L', 'prop_foot_R', 'fore_L', 'hind_R'):
+    s = c['supports'][k]
+    print('  %-12s markers %d maxDrift %.5f' % (k, len(s['markers']), s['maxDrift']))
+"
+PT=$(one "gb-v7-patch-turned-[0-9]*")
+"$G" motion audit "$PT/b/hexapod.glb" --recipe "$PT/turned-patch.json" | py "
+import json, sys
+r = json.load(sys.stdin)
+c = [c for c in r['clips'] if c['clip'] == 'g'][0]
+print('on the 45 deg trunk: findings', len(r['findings']), ' prop drift', c['supports']['prop_foot_L']['maxDrift'], c['supports']['prop_foot_R']['maxDrift'])
+"
 
 echo
 echo "== Baseline (not a gate): one motion edit to a baked preview =="

@@ -848,8 +848,9 @@ fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
 /// Phase 2 carryover, in part: the swing clearance pushes a support outward
 /// along its own mount frame's lateral axis (carried by the posed spine
 /// bone), not world X. A straight version 2 trunk walks symmetrically about
-/// its midplane. A turned trunk is reported, not supported: the walk solver
-/// still travels and places footprints along +Z.
+/// its midplane. A turned trunk is planned in its heading (see
+/// `paired_legs_clear_symmetrically_on_a_turned_trunk`); this test checks the
+/// plan's frame and its note.
 #[test]
 fn clearance_outward_follows_the_mount_frame() {
     let tmp = scratch("v7-turned");
@@ -869,6 +870,7 @@ fn clearance_outward_follows_the_mount_frame() {
         assert_eq!(heading.is_some(), yaw != 0., "{name}");
         if let Some(h) = heading {
             assert!((h["yawDeg"].as_f64().unwrap() - yaw).abs() < 0.5, "{h}");
+            assert_eq!(h["severity"], "info", "planned in its heading: {h}");
         }
         let glb = game(&r, &tmp.join(name), false);
         sym.push(pair_asymmetry(&glb, clip, yaw));
@@ -877,83 +879,228 @@ fn clearance_outward_follows_the_mount_frame() {
     for (pair, a) in &sym[0] {
         assert!(*a < 0.01, "straight {pair}: {a}");
     }
-    eprintln!("turned trunk, not supported: pair asymmetry {:?}", sym[1]);
+    eprintln!("turned trunk, a turning clip (asymmetric by design): pair asymmetry {:?}", sym[1]);
 }
 
-/// The deferred acceptance test (Phase 2 carryover): on a turned trunk, a
-/// gait whose swing clearance engages strokes and clears symmetrically about
-/// the transported midplane after reimport. Needs locomotion planned in the
-/// trunk's heading.
+/// The Phase 2 acceptance test, retained: on a version 2 trunk turned 45
+/// degrees, a gait whose swing clearance engages strokes and clears
+/// symmetrically about the transported midplane after reimport. The straight
+/// trunk is the control: the solver's sequential clearance leaves it a few
+/// millimetres to 1.5 cm of asymmetry, so the turned trunk must stay within
+/// 1 cm of the control (before the heading was planned it was 0.20 to 0.35 m
+/// off, a crab) and under 2 cm outright, with the same clearance shift.
 #[test]
-#[ignore = "deferred: the walk solver plans along +Z; see docs/construction-evidence/phase-7.md"]
 fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
+    const CLIP: &str = "trot";
     let tmp = scratch("v7-turned-deferred");
-    let mut v = turned_hexapod(&tmp, 45.);
+    let mut got = vec![];
+    for (name, yaw) in [("straight", 0.), ("turned", 45.)] {
+        let mut v = turned_hexapod(&tmp, yaw);
+        v["motion"]["include"] = json!(["idle", CLIP]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        let glb = game(&r, &tmp.join(name), false);
+        let report = read_json(&glb.with_extension("report.json"));
+        let c = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == CLIP).unwrap();
+        let shift = c["wholeBodyCorrection"]["maxSwingShift"].as_f64().unwrap();
+        assert!(shift > 0., "{name}: clearance must engage");
+        assert!((c["heading"].as_f64().unwrap_or(0.) - yaw).abs() < 0.5, "{name}: {}", c["heading"]);
+        got.push((shift, pair_asymmetry(&glb, CLIP, yaw)));
+    }
+    eprintln!("pair asymmetry, straight then turned: {got:?}");
+    assert!((got[0].0 - got[1].0).abs() < 1e-3 * got[0].0, "same clearance shift: {} vs {}", got[0].0, got[1].0);
+    for ((pair, straight), (_, turned)) in got[0].1.iter().zip(&got[1].1) {
+        assert!(*straight < 0.02 && *turned < 0.02, "{pair}: straight {straight}, turned {turned}");
+        assert!((turned - straight).abs() < 0.01, "{pair}: straight {straight}, turned {turned}");
+    }
+}
+
+/// Ground travel follows the trunk's heading: the exported travel metadata,
+/// the root-motion track and the audit all agree with it, and the audit finds
+/// no slip, doubled root or stride mismatch that a +Z assumption would raise.
+#[test]
+fn turned_trunk_travels_along_its_heading() {
+    let tmp = scratch("v7-turned-travel");
+    let yaw = 45f64;
+    let mut v = turned_hexapod(&tmp, yaw);
     v["motion"]["include"] = json!(["idle", "trot"]);
     let r = tmp.join("turned.json");
     write_json(&r, &v);
-    let glb = game(&r, &tmp.join("t"), false);
-    let report = read_json(&glb.with_extension("report.json"));
-    let c = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "trot").unwrap();
-    assert!(c["wholeBodyCorrection"]["maxSwingShift"].as_f64().unwrap() > 0., "clearance must engage");
-    for (pair, a) in pair_asymmetry(&glb, "trot", 45.) {
-        assert!(a < 0.01, "{pair}: {a}");
+    let (s, c) = yaw.to_radians().sin_cos();
+    for root_motion in [false, true] {
+        let glb = game(&r, &tmp.join(if root_motion { "rm" } else { "ip" }), root_motion);
+        let json = glb_json(&glb);
+        let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "trot").unwrap()["extras"]["globberator"];
+        assert!((meta["heading"].as_f64().unwrap() - yaw).abs() < 0.5, "{meta}");
+        if root_motion {
+            let d = *glb_clip_times(&glb, "trot").last().unwrap();
+            let (a, b) = (glb_world_at(&glb, Some("trot"), 0.)["root"].0, glb_world_at(&glb, Some("trot"), d)["root"].0);
+            let go = [b[0] - a[0], b[2] - a[2]];
+            let dist = go[0].hypot(go[1]);
+            assert!(dist > 0.1, "{go:?}");
+            assert!((go[0] / dist - s).abs() < 1e-3 && (go[1] / dist - c).abs() < 1e-3, "root travels {go:?}, heading ({s}, {c})");
+        }
+        let report = audit(&glb, &r);
+        let f = findings(&report, "trot");
+        assert!(f.is_empty(), "{root_motion}: {f:?}");
+        let clip = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "trot").unwrap();
+        let (measured, declared) = (clip["speed"]["measured"].as_f64().unwrap(), clip["speed"]["declared"].as_f64().unwrap());
+        assert!((measured - declared).abs() < 0.1 * declared, "{root_motion}: measured {measured}, declared {declared}");
     }
+}
+
+/// A turned trunk whose mounts keep a world frame cannot be turned to face
+/// +Z without moving its legs: the plan says so and still builds.
+#[test]
+fn world_frame_mounts_keep_the_heading_warning() {
+    let tmp = scratch("v7-turned-world");
+    let mut v = turned_hexapod(&tmp, 45.);
+    for item in v["limbs"].as_array_mut().unwrap() {
+        if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) {
+            m.insert("frame".into(), json!("world"));
+        }
+    }
+    v["motion"]["include"] = json!(["idle", "trot"]);
+    let r = tmp.join("world.json");
+    write_json(&r, &v);
+    let p = plan(&r);
+    let h = clip_diags(&p, "trot").into_iter().find(|d| d["code"] == "motion.trunkHeading").expect("heading note");
+    assert_eq!(h["severity"], "warning", "{h}");
+    assert!(h["next"].as_str().unwrap().contains("cannot be turned"), "{h}");
+    let glb = game(&r, &tmp.join("w"), false);
+    let json = glb_json(&glb);
+    let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "trot").unwrap()["extras"]["globberator"];
+    assert!(meta.get("heading").is_none(), "{meta}");
+}
+
+/// The two follow-ups together: an authored support on a trunk turned 45
+/// degrees plans in the heading, plants, and leaves the audit clean.
+#[test]
+fn authored_support_plants_on_a_turned_trunk() {
+    let tmp = scratch("v7-patch-turned");
+    let mut v = patch_hexapod(&tmp);
+    let (s, c) = 45f64.to_radians().sin_cos();
+    for st in v["spine"].as_array_mut().unwrap() {
+        let (x, z) = (st["x"].as_f64().unwrap_or(0.), st["z"].as_f64().unwrap_or(0.));
+        st["x"] = json!(x * c + z * s);
+        st["z"] = json!(-x * s + z * c);
+    }
+    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+        "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
+    v["motion"]["include"] = json!(["idle", "g"]);
+    let r = tmp.join("turned-patch.json");
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("b"), false);
+    let report = audit(&glb, &r);
+    assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
+    let clip = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap();
+    for side in ["L", "R"] {
+        let support = &clip["supports"][format!("prop_foot_{side}")];
+        assert_eq!(support["markers"].as_array().unwrap().len(), 2, "{support}");
+        assert!(support["maxDrift"].as_f64().unwrap() < report["tolerance"]["slip"].as_f64().unwrap(), "{support}");
+    }
+    let json = glb_json(&glb);
+    let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "g").unwrap()["extras"]["globberator"];
+    assert!((meta["heading"].as_f64().unwrap() - 45.).abs() < 0.5, "{meta}");
 }
 
 fn clip_diags<'a>(plan: &'a Value, name: &str) -> Vec<&'a Value> {
     clip(plan, name)["diagnostics"].as_array().map(|d| d.iter().collect()).unwrap_or_default()
 }
 
-/// Phase 3 carryover, reported: contacts on an authored joint are listed by
-/// the plan as points that are not supports, with the reason.
+/// Phase 3 carryover: a branch ending in a heel-to-toe patch is a support the
+/// plan lists with the generated legs; a contact point without both ends is
+/// reported, not planted.
 #[test]
-fn authored_contact_patches_are_reported_not_supported() {
+fn authored_contact_patches_are_supports_and_lone_points_are_reported() {
     let tmp = scratch("v7-patch");
     let r = tmp.join("patch.json");
-    write_json(&r, &patch_hexapod(&tmp));
+    let mut v = patch_hexapod(&tmp);
+    v["skeleton"]["joints"].as_array_mut().unwrap().push(json!(
+        {"id": "whisker", "parent": "head", "at": [0.02, 0.0, 0.1], "mirror": true, "radius": 0.01, "contacts": {"tip": [0, 0, 0.02]}}));
+    write_json(&r, &v);
     let p = plan(&r);
-    let a = &p["capability"]["authoredContacts"];
-    assert_eq!(a.as_array().unwrap().len(), 1, "{a}");
-    assert_eq!(a[0]["joint"], "prop_foot");
-    assert_eq!(a[0]["contacts"], json!(["heel", "toe"]));
-    assert_eq!(a[0]["support"], false);
-    assert!(!p["capability"]["supports"].as_array().unwrap().iter().any(|s| s.as_str().unwrap().starts_with("prop")));
+    let a = p["capability"]["authoredContacts"].as_array().unwrap();
+    let prop = a.iter().find(|c| c["joint"] == "prop_foot").unwrap();
+    assert_eq!(prop["contacts"], json!(["heel", "toe"]));
+    assert_eq!(prop["support"], true, "{prop}");
+    assert_eq!(prop["supports"], json!(["prop_foot_L", "prop_foot_R"]));
+    let whisker = a.iter().find(|c| c["joint"] == "whisker").unwrap();
+    assert_eq!(whisker["support"], false, "{whisker}");
+    let supports: Vec<&str> = p["capability"]["supports"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(supports.contains(&"prop_foot_L") && supports.contains(&"prop_foot_R"), "{supports:?}");
+    assert!(!supports.iter().any(|s| s.starts_with("whisker")), "{supports:?}");
+    // The chain is the hip, knee and foot, with the tip's contacts.
+    let chain = p["capability"]["chains"].as_array().unwrap().iter().find(|c| c["key"] == "prop_foot_L").unwrap();
+    assert_eq!(chain["bones"], json!(["prop_L", "prop_knee_L", "prop_foot_L"]));
+    assert_eq!(chain["contacts"], json!(["heel", "sole", "toe"]));
+    assert_eq!(chain["mirror"], "prop_foot_R");
 }
 
 /// The straight version 2 hexapod with a mirrored authored prop under the
 /// pelvis, ending in a heel-to-toe contact patch 4 cm long on the ground.
 fn patch_hexapod(tmp: &Path) -> Value {
     let mut v = turned_hexapod(tmp, 0.);
+    // A hip, a knee and a foot with a 4 cm heel-to-toe patch whose sole sits at
+    // the generated feet's height, so that the prop stands with the other legs.
+    // A single hinged segment could only swing about its hip: it cannot hold a
+    // point on the ground while the body moves, so the prop is a real leg.
     v["skeleton"] = json!({"joints": [
         {"id": "prop", "parent": "pelvis", "station": "r1", "at": [0.08, -0.1, -0.05], "mirror": true, "radius": 0.03,
          "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -40, "max": 40}},
-        {"id": "prop_foot", "parent": "prop", "at": [0, -0.6, 0], "radius": 0.025,
+        {"id": "prop_knee", "parent": "prop", "at": [0, -0.33, 0.06], "radius": 0.028,
+         "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": 0, "max": 110}},
+        {"id": "prop_foot", "parent": "prop_knee", "at": [0, -0.32, -0.06], "radius": 0.025,
          "contacts": {"heel": [0, -0.02, -0.02], "toe": [0, -0.02, 0.02]}}
     ]});
     v
 }
 
-/// The deferred acceptance test (Phase 3 carryover): the authored prop's
+/// The Phase 3 acceptance test, retained: the authored prop's
 /// patch joins a support group and plants in a reimported gait clip with
 /// bounded drift across the patch.
 #[test]
-#[ignore = "deferred: authored joints are not supports yet; see docs/construction-evidence/phase-7.md"]
 fn authored_contact_patch_plants_in_a_support_group() {
     let tmp = scratch("v7-patch-deferred");
     let mut v = patch_hexapod(&tmp);
     v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
         "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
-    v["motion"]["include"] = json!(["idle", "g"]);
+    v["motion"]["include"] = json!(["idle", "g", "trot"]);
     let r = tmp.join("patch.json");
     write_json(&r, &v);
     let glb = game(&r, &tmp.join("b"), false);
     let report = audit(&glb, &r);
     assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
+    // Without named groups the authored pair alternates with the generated ones.
+    assert!(findings(&report, "trot").is_empty(), "{}", report["findings"]);
+    let t = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "trot").unwrap();
+    assert!(t["supports"]["prop_foot_L"]["stanceWindows"] != t["supports"]["prop_foot_R"]["stanceWindows"], "{}", t["supports"]["prop_foot_L"]);
     let c = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap();
     for side in ["L", "R"] {
         let s = &c["supports"][format!("prop_foot_{side}")];
         assert_eq!(s["markers"].as_array().unwrap().len(), 2, "both ends of the patch: {s}");
         assert!(s["maxDrift"].as_f64().unwrap() < report["tolerance"]["slip"].as_f64().unwrap(), "{s}");
     }
+    // The authored knee hinge (0 to 110 degrees from rest) holds in the clip,
+    // and the gait actually bends it.
+    let d = *glb_clip_times(&glb, "g").last().unwrap();
+    let bend = |t: f64| {
+        let w = glb_world_at(&glb, Some("g"), t);
+        let (h, k, f) = (w["prop_L"].0, w["prop_knee_L"].0, w["prop_foot_L"].0);
+        let (a, b) = ([k[0] - h[0], k[1] - h[1], k[2] - h[2]], [f[0] - k[0], f[1] - k[1], f[2] - k[2]]);
+        let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        // Positive about the hinge axis (+X): the sign of the cross product's x.
+        let cx = a[1] * b[2] - a[2] * b[1];
+        (dot / (a[0].hypot(a[1]).hypot(a[2]) * b[0].hypot(b[1]).hypot(b[2]))).clamp(-1., 1.).acos().to_degrees() * cx.signum()
+    };
+    let rest = {
+        let w = glb_world_at(&glb, None, 0.);
+        let (h, k, f) = (w["prop_L"].0, w["prop_knee_L"].0, w["prop_foot_L"].0);
+        let (a, b) = ([k[1] - h[1], k[2] - h[2]], [f[1] - k[1], f[2] - k[2]]);
+        (a[0] * b[1] - a[1] * b[0]).signum() * ((a[0] * b[0] + a[1] * b[1]) / (a[0].hypot(a[1]) * b[0].hypot(b[1]))).acos().to_degrees()
+    };
+    let bends: Vec<f64> = (0..48).map(|k| bend(d * k as f64 / 48.)).collect();
+    let (lo, hi) = (bends.iter().cloned().fold(f64::INFINITY, f64::min), bends.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
+    assert!(lo >= rest - 0.5 && hi <= rest + 110.5, "knee bend {lo:.1}..{hi:.1} from rest {rest:.1}, limits 0..110");
+    assert!(hi - lo > 5., "the gait bends the knee: {lo:.1}..{hi:.1}");
 }

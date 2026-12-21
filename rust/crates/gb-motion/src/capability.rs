@@ -145,14 +145,18 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
         .collect();
     let quadruped = legacy_quadruped(an, recipe);
     let roles = legacy_roles(recipe);
-    // Contacts on authored joints are reported points, not supports: the
-    // walk solver plans footprints only for generated leg chains.
+    // Contacts on authored joints. A branch whose tip carries both a heel and
+    // a toe is a support (its chain is listed in `chains`, under the tip's
+    // name); any other contact is a reported point, not planted.
     let authored_contacts: Vec<Value> = j::arr(recipe.get("skeleton"), "joints")
         .iter()
         .filter_map(|jt| {
             let names: Vec<&String> = jt.get("contacts")?.as_object()?.keys().collect();
-            Some(json!({"joint": j::s(jt, "id"), "contacts": names, "support": false,
-                "reason": "Authored joints are not supports: support groups, gaits and the walk solver use generated leg chains only."}))
+            let id = j::s(jt, "id")?;
+            let keys: Vec<&str> = rig.limbs.iter().filter(|l| l.uid == id && l.role == "leg").map(|l| l.key.as_str()).collect();
+            Some(json!({"joint": id, "contacts": names, "support": !keys.is_empty(), "supports": keys,
+                "reason": if keys.is_empty() { "A contact point without both a heel and a toe is reported, not planted: give the tip joint both to make the branch a ground support." }
+                    else { "A branch ending in a heel-to-toe patch is a ground support: gaits and the walk solver plan its footprints with the generated legs." }}))
         })
         .collect();
     json!({
@@ -357,15 +361,16 @@ pub fn trunk_yaw(an: &Animator) -> Option<f64> {
 }
 
 /// Route one clip. Errors name the missing prerequisite. Ground locomotion
-/// on a trunk that does not face +Z carries a `motion.trunkHeading` warning:
-/// the walk solver travels and plans footprints along +Z.
+/// on a trunk that does not face +Z carries a `motion.trunkHeading` note: the
+/// walk solver plans along +Z, so `dispatch::select` says whether the clip is
+/// baked facing +Z and turned back (`info`) or cannot be (`warning`).
 pub fn route(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<Route> {
     let mut r = route_clip(an, recipe, name, raw)?;
     let ground = r.gait.is_some() || matches!(name.split('_').next(), Some("walk" | "run" | "trot" | "gallop" | "hop"));
     if let (true, Some(yaw)) = (ground && !an.legs.is_empty(), trunk_yaw(an)) {
         if yaw.abs() > 10. {
             r.diagnostics.push(json!({"code":"motion.trunkHeading","severity":"warning","id":name,"yawDeg":(yaw * 10.).round() / 10.,
-                "next":"The walk solver plans footprints and travel along +Z. This trunk faces another way, so the gait crabs and paired legs are not symmetric about the trunk's midplane. Turn the trunk to face +Z."}));
+                "next":"The walk solver plans footprints and travel along +Z. This trunk faces another way, so the gait crabs and paired legs are not symmetric about the trunk's midplane."}));
         }
     }
     Ok(r)

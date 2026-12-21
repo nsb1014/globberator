@@ -339,7 +339,7 @@ impl Animator {
         }
         a.humanoid = a.legs.len() == 2 && a.upright();
         a.setup_gait();
-        if a.rig.whole_body && a.legs.len() >= 3 {
+        if a.rig.style.whole_body.unwrap_or(a.rig.whole_body) && a.legs.len() >= 3 {
             a.setup_adaptive_walk();
         }
         for ai in a.arms.clone() {
@@ -596,7 +596,7 @@ impl Animator {
     fn setup_adaptive_walk(&mut self) {
         let length = self.leg_len;
         let frequency = self.freq("walk").max(0.01);
-        let speed = self.rig.requested_walk_speed.unwrap_or(self.walk_speed).max(1e-6 * length);
+        let speed = self.rig.style.speed.or(self.rig.requested_walk_speed).unwrap_or(self.walk_speed).max(1e-6 * length);
         let drop = (self.standing_clearance("walk") + (self.rig.style.settle + 0.045) * length)
             .clamp(0., MAX_PELVIS_DROP * length);
         let supports = self.legs.iter().map(|&si| {
@@ -755,7 +755,7 @@ impl Animator {
         self.natural_freq(p) * self.rig.style.frequency
     }
 
-    fn natural_freq(&self, p: &str) -> f64 {
+    pub fn natural_freq(&self, p: &str) -> f64 {
         if p == "crawl" { return 0.67 * self.natural_freq("walk"); }
         if self.humanoid { return 1.0 / ((if p == "run" { 0.77 } else { 1.1 }) * self.leg_len.sqrt()); }
         let mut s = (if p == "walk" { 1.1 } else { 1.75 }) * self.step_boost;

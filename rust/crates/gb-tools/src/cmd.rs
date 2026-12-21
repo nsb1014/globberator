@@ -280,18 +280,35 @@ fn run_command(argv: &[String]) -> Result<Value> {
     let a = Args::parse(rest);
     match cmd.as_str() {
         "motion" => {
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan RECIPE [--clips a,b] [--strict]")?;
+            if a.pos.first().map(String::as_str) == Some("audit") {
+                need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;
+                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
+                let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                let report = crate::motion_audit::audit(&glb, recipe.as_ref(), a.list("clips"), &Default::default())?;
+                if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
+                return Ok(report);
+            }
+            if a.pos.first().map(String::as_str) == Some("samples") {
+                need(a.pos.len() == 2 && a.get("out").is_some(), "motion samples GLB --out FILE [--clips a,b] [--every N]")?;
+                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
+                let every = a.get("every").map(|v| v.parse()).transpose()?.unwrap_or(16);
+                let report = crate::motion_audit::samples(&glb, a.list("clips"), every)?;
+                std::fs::write(a.get("out").unwrap(), serde_json::to_string(&report)?)?;
+                return Ok(json!({"out":a.get("out"),"clips":report["clips"].as_array().map(|c| c.len()),"lods":report["lods"]}));
+            }
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }
             let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
-            let (_, mut plans) = gb_motion::dispatch::select(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
-            for plan in &mut plans {
-                if let Some(speed) = plan.report["schedule"]["speed"].as_f64() {
-                    plan.report["schedule"]["speedMetersPerSecond"] = json!(speed * scale);
+            let mut plan = gb_motion::dispatch::plan(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
+            for clip in plan["clips"].as_array_mut().into_iter().flatten() {
+                if let Some(speed) = clip["schedule"]["speed"].as_f64() {
+                    clip["schedule"]["speedMetersPerSecond"] = json!(speed * scale);
                 }
             }
-            Ok(json!({"metersPerUnit":scale,"clips": plans.into_iter().map(|p| p.report).collect::<Vec<_>>()}))
+            plan["metersPerUnit"] = json!(scale);
+            Ok(plan)
         }
         "rig" => {
             need(

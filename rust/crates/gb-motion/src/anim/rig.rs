@@ -83,9 +83,16 @@ pub struct Style {
     pub duty_walk: Option<f64>, pub duty_run: Option<f64>,
     /// Phase offsets by limb key (fore_L) or uid (both sides): (walk, run).
     pub offsets: HashMap<String, (Option<f64>, Option<f64>)>,
+    /// Requested walk speed in grounded recipe units per second. It replaces
+    /// motion.walkSpeed for one clip; the walk plan may still reduce it.
+    pub speed: Option<f64>,
+    /// Scale on heel strike and toe-off roll (1 = the runtime's roll).
+    pub foot_roll: f64,
+    /// Per-clip override of motion.wholeBody (coordinated support planning).
+    pub whole_body: Option<bool>,
 }
 impl Default for Style {
-    fn default() -> Self { Style { stride: 1.0, lift: 1.0, frequency: 1.0, bob: 1.0, settle: 0.0, duty_walk: None, duty_run: None, offsets: HashMap::new() } }
+    fn default() -> Self { Style { stride: 1.0, lift: 1.0, frequency: 1.0, bob: 1.0, settle: 0.0, duty_walk: None, duty_run: None, offsets: HashMap::new(), speed: None, foot_roll: 1.0, whole_body: None } }
 }
 impl Style {
     /// Overlay a JSON style ({stride, lift, frequency, bob, settle, duty: {walk, run}, offsets: {limb: phase | {walk, run}}}).
@@ -107,6 +114,18 @@ impl Style {
                 "frequency" => &mut self.frequency,
                 "bob" => &mut self.bob,
                 "settle" => &mut self.settle,
+                "footRoll" => &mut self.foot_roll,
+                "wholeBody" => {
+                    record(&[key], value.is_boolean());
+                    if let Some(b) = value.as_bool() { self.whole_body = Some(b); }
+                    continue;
+                }
+                "speed" => {
+                    let ok = value.as_f64().is_some_and(|v| v.is_finite() && v > 0.);
+                    record(&[key], ok);
+                    if ok { self.speed = value.as_f64(); }
+                    continue;
+                }
                 "duty" => {
                     let (walk, run) = phase_pair(value, |field, ok| match field {
                         Some(k) => record(&[key, k], ok),

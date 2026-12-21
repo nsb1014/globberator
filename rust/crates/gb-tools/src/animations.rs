@@ -117,11 +117,6 @@ fn binding(entry: &Value) -> Option<(String, &'static str)> {
     j::s(entry, "native_clip").map(|c| (c.to_string(), "native"))
 }
 
-fn quadruped(recipe: &Recipe) -> bool {
-    let roles: Vec<&str> = recipe.limbs().iter().filter_map(|l| j::s(l, "role")).collect();
-    roles.contains(&"foreleg") && roles.contains(&"hindleg")
-}
-
 /// Status and reason for one entry on this rig.
 pub fn assess(entry: &Value, an: &Animator, archetypes: &[String], recipe: &Recipe) -> Value {
     let arch = j::s(entry, "archetype").unwrap_or("");
@@ -133,7 +128,8 @@ pub fn assess(entry: &Value, an: &Animator, archetypes: &[String], recipe: &Reci
     } else {
         let clip = b.as_ref().unwrap().0.as_str();
         let rig = &an.rig;
-        let legacy = matches!(clip, "trot" | "gallop") && quadruped(recipe);
+        let routed = gb_motion::capability::route(an, recipe, clip, &recipe.get("motion")["clips"][clip]);
+        let legacy = matches!(clip, "trot" | "gallop") && routed.is_ok();
         if clip == "crawl" && rig.locomotion.as_deref() != Some("crawl") {
             ("incompatible", "Set motion.locomotion to crawl to enable this clip".into())
         } else if j::s(entry, "id") == Some("cetacean.flipper_bank_left") && !(rig.parts.iter().any(|p| p.cap == "paddle") || rig.limbs.iter().any(gb_motion::anim::animator::paddles)) {
@@ -216,8 +212,12 @@ impl Discovery {
                 Some(an) if name=="walk" && an.walk_plan.as_ref().is_some_and(|p| p.to_json()["feasible"]==false) =>
                     ("provisional","Support schedule is infeasible. Inspect motion plan."),
                 Some(_) if self.clips.contains(&name) => ("available","Resolved anatomy supports this action"),
-                Some(_) if matches!(name.as_str(),"trot"|"gallop"|"sniff") && quadruped(recipe) =>
-                    ("provisional","Quadruped fallback. Check chain lengths and inspect the bake."),
+                Some(an) if matches!(name.as_str(),"trot"|"gallop"|"sniff") => match gb_motion::capability::route(an,recipe,&name,&recipe.get("motion")["clips"][name.as_str()]) {
+                    Ok(r) if r.reason=="support groups" => ("available","Support-group gait from the rig's supports. Inspect motion plan."),
+                    Ok(r) if r.engine=="quadruped" => ("provisional","Quadruped fallback. Check chain lengths and inspect the bake."),
+                    Ok(_) => ("available","Resolved anatomy supports this action"),
+                    Err(_) => ("blocked",if name=="trot" {"Requires foreleg and hindleg roles or three or more support pairs"} else {"Requires foreleg and hindleg roles"}),
+                },
                 _ => ("blocked", match name.as_str() {
                     "grasp"=>"Requires an articulated grip or digits",
                     "bite"=>"Requires an articulated mouth",

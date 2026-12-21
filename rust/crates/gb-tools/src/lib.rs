@@ -43,5 +43,6 @@ pub mod membranes;
 pub mod connections;
 pub mod sculpt;
 pub mod reference;
+pub mod motion_audit;
 pub mod components;
 mod seams;

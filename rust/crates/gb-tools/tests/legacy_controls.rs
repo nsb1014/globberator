@@ -137,8 +137,12 @@ fn legacy_controls_resolve_plan_and_export_as_pinned() {
     assert_eq!(e["old_blank"]["exportedClips"], json!(["idle", "walk", "run", "roar"]));
     assert_eq!(e["quadruped"]["exportedClips"], json!(["idle", "walk", "trot", "run", "sniff"]));
     assert_eq!(e["native_core"]["bones"], json!([["root", null], ["core", "root"]]));
-    // Phase 7 must replace this: six legs still reach the quadruped fallback.
-    assert!(e["six_leg"]["plan"].as_array().unwrap().iter().any(|c| c[2] == "quadruped fallback"));
+    // Six legs trot on support groups (phase 7); sniff keeps the reported
+    // quadruped fallback, and a true quadruped keeps it for trot.
+    let six_plan = e["six_leg"]["plan"].as_array().unwrap();
+    assert!(six_plan.contains(&json!(["trot", "animator", "support groups"])));
+    assert!(six_plan.contains(&json!(["sniff", "quadruped", "quadruped fallback"])));
+    assert!(e["quadruped"]["plan"].as_array().unwrap().contains(&json!(["trot", "quadruped", "quadruped fallback"])));
     assert_eq!(e["six_leg"]["archetypes"], json!(["hexapod"]));
     // Captured with the engine before phase 1 (38a27c6): a version 1 recipe
     // with an explicit zero radius still loads, resolves and exports.

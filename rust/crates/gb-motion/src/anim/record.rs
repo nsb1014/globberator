@@ -102,9 +102,21 @@ fn last_key(tracks: &std::collections::HashMap<String, Vec<(f64, f64)>>, bones: 
 }
 
 /// Check clip tracks before baking, and return the last timed key in seconds.
-pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<f64> {
+/// Also compiles typed ops, rejecting ambiguous writes; returns their report.
+pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<(f64, Value)> {
     let bones = check_tracks(rig, parents, clip, spec)?;
-    Ok(last_key(&parse_tracks(&spec["tracks"]), &bones))
+    let last = last_key(&parse_tracks(&spec["tracks"]), &bones).max(ops_end(spec));
+    let phase = spec.get("base").is_some();
+    let length = if phase { 1. } else { j::f(spec, "length", last.max(0.1)) };
+    let looped = if phase { true } else { spec["loop"].as_bool() == Some(true) };
+    let ops = super::ops::compile_checked(rig, parents, clip, spec, phase, length, looped)?;
+    Ok((last, ops.map_or(Value::Null, |o| o.report)))
+}
+
+/// The latest op end or contact time in seconds (for a clip authored from tracks).
+fn ops_end(spec: &Value) -> f64 {
+    if spec.get("base").is_some() { return 0.; }
+    j::arr(spec, "ops").iter().map(|o| j::f(o, "end", 0.).max(j::f(o, "at", 0.))).fold(0., f64::max)
 }
 
 /// Bake one clip. `parents` is the asset hierarchy the tracks are written against.
@@ -119,9 +131,9 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         bone_tracks = check_tracks(rig, parents, name, spec)?;
         rig2.style = rig2.style.clone().with(spec.get("style").unwrap_or(&Value::Null));
         if let Some(b) = j::s(spec, "base") { base = b.to_string(); }
-        else if spec.get("tracks").is_some() {
+        else if spec.get("tracks").is_some() || spec.get("ops").is_some() {
             let tracks = parse_tracks(&spec["tracks"]);
-            let last = last_key(&tracks, &bone_tracks);
+            let last = last_key(&tracks, &bone_tracks).max(ops_end(spec));
             let length = j::f(spec, "length", last.max(0.1));
             anyhow::ensure!(length.is_finite() && length > 0., "motion.clips.{name}.length: expected positive duration");
             // Each frame retains full local TRS for every bone until baking.
@@ -131,6 +143,14 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             authored = Some((Action { length, tracks }, spec["loop"].as_bool() == Some(true), j::s(spec, "from").unwrap_or("idle").to_string()));
         } else { anyhow::bail!("motion.clips.{name}: give \"base\" (a clip to restyle) or \"tracks\" (a new action)"); }
     }
+    let compiled_ops = match custom {
+        Some(spec) if spec.get("ops").is_some() => {
+            let phase = spec.get("base").is_some();
+            let (length, looped) = match &authored { Some((a, lp, _)) => (a.length, *lp), None => (1., true) };
+            super::ops::compile_checked(rig, parents, name, spec, phase, length, looped)?
+        }
+        _ => None,
+    };
     let mut an = Animator::new(rig2);
     if let Some(wave) = custom.and_then(|v| v.get("finWave")) {
         let wave: super::fin_wave::FinWave = serde_json::from_value(wave.clone()).context("invalid finWave")?;
@@ -282,6 +302,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let frames = quats.len() - 1;
     let duration = if turning { frames as f64 / fps } else { length };
     for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans); }
+    if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }
     if looped {
         quats[frames] = quats[0].clone();
         trans[frames] = trans[0].clone();
@@ -346,6 +367,15 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             events.push(json!({"time": 0.0, "phase": 0.0, "type": "footup", "foot": key}));
         }
     }
+    if let Some(ops) = &compiled_ops {
+        for e in &ops.events {
+            let mut e = e.clone();
+            let ph = e["phase"].as_f64().unwrap_or(0.);
+            e["time"] = json!(round_dp(ph * duration, 6));
+            e["phase"] = json!(round_dp(ph.rem_euclid(1.0), 6));
+            events.push(e);
+        }
+    }
     events.sort_by(|a, b| a["time"].as_f64().partial_cmp(&b["time"].as_f64()).unwrap().then_with(|| a["foot"].as_str().cmp(&b["foot"].as_str())));
     let mut report = json!({
         "name": name, "duration": duration, "frames": frames + 1, "loop": looped, "speed": speed, "type": ty,
@@ -354,6 +384,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         "gait": {"walkSpeed": an.walk_speed, "runSpeed": an.run_speed, "duty": an.duty, "legs": an.legs.len(), "humanoid": an.humanoid},
         "secondary": secondary.iter().map(|(c, d)| json!({"chain": c, "peakDeg": (d * 100.0).round() / 100.0})).collect::<Vec<_>>(),
     });
+    if let Some(ops) = &compiled_ops { report["ops"] = ops.report.clone(); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();
         report["secondarySupportCheck"] = coordinated_secondary["supportCheck"].clone();

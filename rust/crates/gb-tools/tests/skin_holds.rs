@@ -1,0 +1,184 @@
+//! `hold` ops on skin: a grip that stays on a surface that bends, swells and
+//! turns, and one that slides. Read from the exported file.
+mod common;
+use common::point_triangle;
+use gb_core::math::*;
+use gb_core::Recipe;
+use gb_render::scene::GlbAsset;
+use serde_json::{json, Value};
+
+/// A trunk with two arms, a boneless tail, and a bar and a ball that move.
+fn recipe(ops: Value, more: Value) -> Value {
+    let mut r = gb_tools::ops::new_recipe("holder", "blank").unwrap();
+    let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+    let bind = |t: f64| json!([ids[0], ids[ids.len() - 1], t]);
+    r["clay"]["voxel"] = json!(0.02);
+    r["limbs"] = json!([
+        {"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": bind(0.8), "theta": 0},
+         "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "bendLimits": [[5, 150], null]},
+        {"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind(0.05), "theta": 90},
+         "segments": [[0, 0.05, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15]], "radii": [0.04, 0.035, 0.03, 0.025, 0.02, 0.015]}]);
+    let solid = |uid: &str, shape: Value| json!({"uid": uid, "part": "prims", "orient": "surface", "mount": {"bind": bind(0.9), "theta": 90}, "params": {"joint": true, "shapes": [shape]}});
+    r["parts"] = json!([solid("bar", json!({"type": "cone", "a": [0.3, 0.1, 0], "b": [-0.3, 0.1, 0], "r": [0.02, 0.02]})), solid("ball", json!({"type": "ellipsoid", "center": [0, 0.05, 0], "radii": [0.04, 0.04, 0.04]}))]);
+    let mut clip = json!({"length": 2, "loop": true, "ops": ops, "tracks": {
+        "bone:bar.translation": [[0, 0, 0, 0], [0.7, 0.06, 0.05, 0.03], [1.4, -0.05, 0.08, -0.04], [2, 0, 0, 0]],
+        "bone:bar.rotation": [[0, 0, 0, 0], [0.5, 10, 25, 15], [1.2, -10, -20, -15], [2, 0, 0, 0]],
+        "bone:chest.rotation": [[0, 0, 0, 0], [1, 6, 8, 0], [2, 0, 0, 0]]}});
+    for (k, v) in more.as_object().unwrap() { clip[k] = v.clone(); }
+    r["motion"] = json!({"include": ["grip"], "clips": {"grip": clip}});
+    r
+}
+
+
+struct Clip { glb: GlbAsset, row: Vec<Value>, scale: f64 }
+
+fn build(r: Value) -> anyhow::Result<Clip> {
+    let opts = gb_tools::BuildOptions { texture: 64, ao_rays: 4, clips: Some(vec!["grip".into()]), ..Default::default() };
+    let b = gb_tools::pipeline::build_asset(&Recipe::from_value(r)?, &opts)?;
+    let glb = GlbAsset::load(&b.glb)?;
+    let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "grip").unwrap()["holds"].as_array().cloned().unwrap_or_default();
+    let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
+    Ok(Clip { glb, row, scale })
+}
+
+impl Clip {
+    fn at(&self, bone: &str, t: f64) -> (V3, [V3; 3]) {
+        let j = self.glb.joint_transforms(Some("grip"), t).unwrap();
+        let j = j.iter().find(|j| j.name == bone).unwrap_or_else(|| panic!("no {bone}"));
+        (j.position, j.basis)
+    }
+    /// Every triangle of the finest skin at `t`, in recipe units. None is the rest pose.
+    fn faces(&self, t: Option<f64>) -> Vec<[V3; 3]> {
+        let s = self.glb.scene(0, t.map(|_| "grip"), t.unwrap_or(0.0), false).unwrap();
+        s.meshes.iter().flat_map(|m| {
+            let at = |i: u32| { let k = 3 * i as usize; [0, 1, 2].map(|c| m.positions[k + c] as f64 / self.scale) };
+            m.indices.chunks_exact(3).map(|f| [at(f[0]), at(f[1]), at(f[2])]).collect::<Vec<_>>()
+        }).collect()
+    }
+    /// How far a point of `bone`, `out` from its joint in recipe units at rest, is
+    /// from the skin that rests where `there` says, at each of 40 moments.
+    fn off(&self, bone: &str, out: V3, span: (f64, f64), there: &dyn Fn(V3) -> bool) -> Vec<f64> {
+        let on: Vec<usize> = self.faces(None).iter().enumerate().filter(|(_, f)| f.iter().all(|p| there(*p))).map(|f| f.0).collect();
+        assert!(!on.is_empty());
+        (0..=40).map(|i| {
+            let t = span.0 + (span.1 - span.0) * i as f64 / 40.0;
+            let (p, b) = self.at(bone, t);
+            let p = add(scale(p, 1.0 / self.scale), add(add(scale(b[0], out[0]), scale(b[1], out[1])), scale(b[2], out[2])));
+            let f = self.faces(Some(t));
+            on.iter().map(|&i| point_triangle(p, f[i][0], f[i][1], f[i][2])).fold(f64::INFINITY, f64::min)
+        }).collect()
+    }
+}
+
+fn most(v: &[f64]) -> f64 { v.iter().copied().fold(0.0, f64::max) }
+fn near(at: V3, r: f64) -> impl Fn(V3) -> bool { move |p| len(sub(p, at)) < r }
+
+/// The side of the belly, halfway between the two bones that bend it.
+#[test]
+fn a_grip_stays_on_skin_that_bends_and_swells() {
+    let place = [0.13, 0.2, 0.15];
+    let on = |to: &str| {
+        let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": to, "at": place, "end": 2}]), json!({}));
+        r["version"] = json!(2);
+        r["shapes"] = json!({"swell": {"ops": [{"op": "inflate", "mask": {"sphere": [0.1, 0.15, 0.15]}, "radius": 0.1, "falloff": 0.15, "strength": 0.05}]}});
+        let t = &mut r["motion"]["clips"]["grip"]["tracks"];
+        t["bone:chest.rotation"] = json!([[0, 0, 0, 0], [1, 12, 25, 15], [2, 0, 0, 0]]);
+        t["shape:swell"] = json!([[0, 0], [0.7, 1], [2, 0]]);
+        build(r).unwrap()
+    };
+    let c = on("skin:body");
+    let off = most(&c.off("arm_end_L", [0.0; 3], (0.0, 2.0), &near(place, 0.09)));
+    assert!(off < 0.004 && c.row[0]["reached"] == true, "{off} {:?}", c.row);
+    assert_eq!(c.row[0]["rides"], json!(["pelvis", "chest"]));
+    // One bone is not the skin.
+    let bone = on("bone:chest");
+    let off = most(&bone.off("arm_end_L", [0.0; 3], (0.0, 2.0), &near(place, 0.09)));
+    assert!(off > 0.02, "{off}");
+}
+
+#[test]
+fn a_hand_slides_along_a_bar_that_moves() {
+    let way = json!([[0, 0.05, 0.55, 0.38], [0.8, 0.1, 0.55, 0.38], [2, 0.22, 0.55, 0.38]]);
+    for (to, gap) in [("skin:bar", 0.02), ("bone:bar", 0.0)] {
+        let mut op = json!({"id": "h", "op": "hold", "limb": "arm_L", "to": to, "at": way, "end": 2});
+        if gap > 0.0 { op["gap"] = json!(gap); }
+        let c = build(recipe(json!([op]), json!({"loop": false}))).unwrap();
+        assert_eq!(c.row[0]["reached"], true, "{:?}", c.row);
+        assert!(c.row[0].get("jumps").is_none(), "{:?}", c.row);
+        // How far along the bar it is, in the bar's own axes.
+        let along = |t: f64| { let ((p, _), (o, b)) = (c.at("arm_end_L", t), c.at("bar", t)); dot(sub(p, o), b[0]) / c.scale };
+        for (t, x) in [(0.0, 0.05), (0.8, 0.1), (2.0, 0.22)] { assert!((along(t) - x).abs() < 0.006, "{to} {t}: {} for {x}", along(t)); }
+        let went: Vec<f64> = (0..=40).map(|i| along(i as f64 / 20.0)).collect();
+        assert!(went.windows(2).all(|w| w[1] >= w[0] - 1e-4), "{went:?}");
+        // It passes the middle row without stopping there.
+        assert!(along(0.85) - along(0.75) > 0.004, "{went:?}");
+        if gap > 0.0 {
+            let off = c.off("arm_end_L", [0.0; 3], (0.0, 2.0), &|p| (p[1] - 0.521).abs() < 0.03 && (p[2] - 0.4).abs() < 0.03);
+            assert!(off.iter().all(|d| (d - gap).abs() < 0.004), "{off:?}");
+        }
+    }
+}
+
+#[test]
+fn what_slides_round_a_body_turns_with_its_surface() {
+    let still = json!({"loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0]]}});
+    // From the top of the trunk to its side.
+    let c = build(recipe(json!([{"id": "h", "op": "hold", "bone": "ball", "to": "skin:body", "at": [[0, 0, 0.45, 0], [1, 0.13, 0.39, 0], [2, 0.18, 0.271, 0]], "end": 2}]), still)).unwrap();
+    for (t, up) in [(0.0, [0.0, 1.0, 0.0]), (2.0, [1.0, 0.0, 0.0])] {
+        let b = c.at("ball", t).1;
+        assert!(dot(b[1], up) > 0.97, "{t}: {b:?}");
+    }
+}
+
+#[test]
+fn a_foot_stands_on_another_back_and_two_limbs_can_share_a_skin() {
+    let mut r = gb_tools::ops::legacy_quadruped_fixture("rider");
+    let legs: Vec<String> = r["limbs"].as_array().unwrap().iter().filter(|l| l["mirror"] != false).map(|l| l["uid"].as_str().unwrap().to_string()).collect();
+    let spine: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "log", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": [spine[0], spine[spine.len() - 1], 0.8], "theta": -90},
+        "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.35, 0], "radii": [0.3, 0.05, 0.12]}]}}));
+    let ops: Vec<Value> = ["L", "R"].iter().map(|s| json!({"id": s, "op": "hold", "limb": format!("{}_{s}", legs[0]), "to": "skin:log", "at": [if *s == "L" { 0.1 } else { -0.1 }, 0.57, 0.68], "turn": true, "end": 2})).collect();
+    r["motion"] = json!({"include": ["grip"], "clips": {"grip": {"length": 2, "ops": ops, "tracks": {"bone:log.rotation": [[0, 0, 0, 0], [1, 12, 0, 10], [2, 0, 0, 0]]}}}});
+    let c = build(r).unwrap();
+    for h in &c.row { assert_eq!((&h["reached"], &h["rides"]), (&json!(true), &json!(["log"])), "{h}"); }
+    // The sole is on it, not the ankle: that stays as far above it as it stands above the ground.
+    let foot = c.glb.joint_positions(None, 0.0).unwrap().into_iter().find(|j| j.0 == "fore_paw_L").unwrap().1;
+    let from = |out: V3| c.off("fore_paw_L", out, (0.0, 2.0), &|p| p[1] < 0.6 && p[2] > 0.3)[0];
+    // The middle of the sole can be a little ahead of the ankle.
+    let sole = (-2..=5).map(|i| from([0.0, -foot[1] / c.scale, 0.02 * i as f64])).fold(f64::INFINITY, f64::min);
+    let ankle = from([0.0; 3]);
+    assert!(sole < 0.005 && ankle > 0.04, "{sole} {ankle}");
+}
+
+#[test]
+fn mistakes_are_named() {
+    let hold = |more: Value| { let mut op = json!({"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:body", "end": 2}); for (k, v) in more.as_object().unwrap() { op[k] = v.clone(); } op };
+    for (want, more) in [
+        ("no skin called \"back\"; there is body", json!({"to": "skin:back"})),
+        ("moves with what would hold it", json!({"to": "skin:arm_L"})),
+        ("only a hold to \"skin\" has a gap", json!({"to": "bone:bar", "gap": 0.1})),
+        ("the times must increase", json!({"at": [[1, 0, 0, 0], [0.5, 0, 0, 0]]})),
+        ("the times must be within", json!({"at": [[1, 0, 0, 0], [3, 0, 0, 0]]})),
+        ("to slide", json!({"at": [1, 2]}))] {
+        let e = format!("{:#}", build(recipe(json!([hold(more)]), json!({}))).err().unwrap_or_else(|| panic!("{want}: built")));
+        assert!(e.contains(want), "{want}: {e}");
+    }
+}
+
+#[test]
+fn a_slide_across_a_hollow_says_where_it_jumps_and_a_mirror_copy_names_the_other_side() {
+    // Straight under the bar from one end to the other hand's side, well off the skin.
+    let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "tail", "to": "skin", "at": [[0, 0.1, 0.47, 0.3], [2, 0.1, 0.47, 0.5]], "end": 2}]), json!({"loop": false}));
+    r["parts"][0]["params"]["shapes"] = json!([{"type": "cone", "a": [0.3, 0.1, -0.05], "b": [-0.3, 0.1, -0.05], "r": [0.02, 0.02]}]);
+    let c = build(r).unwrap();
+    let j = &c.row[0]["jumps"];
+    assert!(j["by"].as_f64().unwrap() > 0.03 && (0.0..2.0).contains(&j["at"].as_f64().unwrap()), "{:?}", c.row);
+
+    let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:arm_R", "end": 2}]), json!({"loop": false}));
+    r["motion"]["clips"]["other"] = json!({"copy": "grip", "mirror": true});
+    r["motion"]["include"] = json!(["grip", "other"]);
+    let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
+    let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "other").unwrap()["holds"][0].clone();
+    assert_eq!((&row["holds"], &row["by"]), (&json!("skin:arm_L"), &json!("arm_end_R")), "{row}");
+    assert!(row["rides"].as_array().unwrap().iter().all(|n| n.as_str().unwrap().ends_with("_L")), "{row}");
+}

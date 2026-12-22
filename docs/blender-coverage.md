@@ -28,7 +28,7 @@ In suggested order. The order is a judgment.
 
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
-| Part that stays on a moving surface | Shrinkwrap constraint | `hold` keeps to one point | A foot on a back, a belly on the ground, a hand sliding on a bar |
+| Body that rests its weight on a surface | Shrinkwrap constraint | A limb or a prop can `hold` skin; a belly on the ground is keyed by hand | Lying down, crawling, a chest on a branch |
 | Bend a region with a cage | Lattice, Mesh Deform | Sculpt `grab`, one place at a time | Change a head's proportions without moving every shape |
 | Crease and pinch | Crease, Pinch, Draw Sharp brushes | `inflate`, `flatten` | Lids, lips, wrinkles and muscle edges |
 | Groove or ridge along a path | Strokes, Bevel | A row of sculpt operations | Mouth lines, seams and shell sutures |
@@ -48,6 +48,7 @@ In suggested order. The order is a judgment.
 | Bend, twist, taper, smooth, displace | [Sculpting](../rust/docs/sculpting.md) |
 | Weight paint and smoothing | `skin.paint` and [diffusion](../rust/docs/rig-controls.md) |
 | Shape keys | [Shapes](../rust/docs/shapes.md) |
+| Shrinkwrap constraint, for a limb or a prop | [`hold` on `skin`](../rust/docs/motion-ops.md#hold-onto-skin) |
 | IK, Limit Rotation, Track To, Child Of | [Joints](../rust/docs/skeleton.md), `track` and [`hold`](../rust/docs/motion-ops.md) |
 | Motion Paths, onion skins | [`try --paths`](../rust/docs/try.md#a-whole-clip-in-one-picture) |
 | Spline IK, Follow Path | [`along`](../rust/docs/motion-ops.md#follow-a-curve) |

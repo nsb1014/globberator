@@ -3,7 +3,8 @@
 //! grip afterward. Lengths never change: what is out of reach is reported.
 use super::ops::{bends, Compiled};
 use super::rig::AnimRig;
-use anyhow::{ensure, Result};
+use super::skin::{Patch, Posed, Spot};
+use anyhow::{ensure, Context, Result};
 use gb_core::math::*;
 use serde_json::{json, Value};
 
@@ -11,14 +12,77 @@ pub struct Hold {
     /// What moves: a limb by its joints, or one bone carried rigidly.
     pub limb: Option<usize>,
     pub bones: Vec<usize>,
-    /// The bone held onto. None is the scene.
+    /// The bone held onto. None is the scene, or the skin.
     pub to: Option<usize>,
+    /// `skin` or `skin:PART` as written, and the skin itself once there is one.
+    pub skin: Option<String>,
+    pub patch: Option<Patch>,
     /// The place held, in the rest frame. None keeps the place at the start.
-    pub at: Option<V3>,
+    pub at: Option<Way>,
     /// The gripping point, in the rest frame. None is the last bone's own place.
     pub point: Option<V3>,
     /// Keep the end's direction on the thing held, as it was at the start.
     pub turn: bool,
+}
+
+/// Where a grip is over time: one place, or several it slides between.
+pub struct Way { rows: Vec<[f64; 4]>, linear: bool }
+
+impl Way {
+    pub fn new(v: &Value, linear: bool, full: f64) -> Result<Way> {
+        if let Ok([x, y, z]) = serde_json::from_value::<V3>(v.clone()) { return Ok(Way { rows: vec![[0., x, y, z]], linear }); }
+        let rows: Vec<[f64; 4]> = serde_json::from_value(v.clone()).ok().filter(|r: &Vec<_>| !r.is_empty())
+            .with_context(|| "expected [x, y, z] in rest-frame recipe units, or [[time, x, y, z], ...] to slide")?;
+        ensure!(rows.windows(2).all(|w| w[1][0] > w[0][0]), "the times must increase");
+        ensure!(rows[0][0] >= 0. && rows[rows.len() - 1][0] <= full + 1e-9, "the times must be within 0..{full}");
+        Ok(Way { rows, linear })
+    }
+
+    fn slides(&self) -> bool { self.rows.len() > 1 }
+
+    /// The place at `t`. It eases out of the first row and into the last, and
+    /// passes the others without stopping or going past them.
+    fn at(&self, t: f64) -> V3 {
+        let r = &self.rows;
+        let i = r.partition_point(|x| x[0] <= t);
+        if i == 0 || i == r.len() { let x = r[if i == 0 { 0 } else { i - 1 }]; return [x[1], x[2], x[3]]; }
+        let (a, b) = (r[i - 1], r[i]);
+        let (h, u) = (b[0] - a[0], (t - a[0]) / (b[0] - a[0]));
+        [1, 2, 3].map(|c| {
+            if self.linear { return a[c] + (b[c] - a[c]) * u; }
+            let slope = |k: usize| (r[k + 1][c] - r[k][c]) / (r[k + 1][0] - r[k][0]);
+            let pass = |k: usize| {
+                if k == 0 || k + 1 == r.len() { return 0.; }
+                let (x, y) = (slope(k - 1), slope(k));
+                if x * y <= 0. { 0. } else { 2. * x * y / (x + y) }
+            };
+            let (u2, u3) = (u * u, u * u * u);
+            (2. * u3 - 3. * u2 + 1.) * a[c] + (u3 - 2. * u2 + u) * h * pass(i - 1) + (3. * u2 - 2. * u3) * b[c] + (u3 - u2) * h * pass(i)
+        })
+    }
+}
+
+/// What a hold keeps to.
+#[derive(Clone, Copy)]
+enum Place {
+    /// In the axes of the bone held, or in the scene.
+    Fixed(V3),
+    /// Wherever its `Way` has got to.
+    Along,
+    /// One point of the skin.
+    Skin(Spot),
+}
+
+/// How far on each shape is, at every frame.
+pub type Shapes = [(usize, Vec<f32>)];
+
+/// The shapes `x` frames in.
+fn shapes_at(shapes: &Shapes, x: f64) -> Vec<(usize, f64)> {
+    shapes.iter().map(|(s, w)| {
+        let k = (x as usize).min(w.len() - 1);
+        let (a, b) = (w[k] as f64, w[(k + 1).min(w.len() - 1)] as f64);
+        (*s, a + (b - a) * (x - k as f64))
+    }).filter(|s| s.1 != 0.).collect()
 }
 
 /// A grip further off than this share of the limb's length is reported.
@@ -30,9 +94,36 @@ struct PoseMut<'a> { q: &'a mut Vec<Quat>, t: &'a mut Vec<V3>, s: &'a [V3] }
 /// The same, only read.
 pub(super) struct Pose<'a> { pub q: &'a [Quat], pub t: &'a [V3], pub s: &'a [V3] }
 
-type World = ([V3; 3], Quat, V3);
+pub(super) type World = ([V3; 3], Quat, V3);
+
+impl Hold {
+    /// The gripping point, from the last bone. On skin, a leg stands on its sole.
+    fn grip(&self, rig: &AnimRig) -> V3 {
+        let end = *self.bones.last().unwrap();
+        match (self.point, self.limb) {
+            (Some(p), _) => sub(p, rig.rest[end]),
+            (None, Some(li)) if self.skin.is_some() && rig.limbs[li].role == "leg" => rig.limbs[li].sole_local,
+            _ => [0.; 3],
+        }
+    }
+
+    /// Where the grip belongs at `t`, in the op's own time, and how what it is on has turned.
+    #[allow(clippy::too_many_arguments)]
+    fn goal(&self, rig: &AnimRig, place: Place, from: Option<&Spot>, pose: &PoseMut, parents: &[Option<usize>], t: f64, shapes: &[(usize, f64)]) -> (V3, Quat) {
+        if let (Some(patch), Some(from)) = (&self.patch, from) {
+            let spot = match place { Place::Skin(s) => s, _ => patch.nearest(self.at.as_ref().unwrap().at(t)) };
+            return patch.posed(&spot, from, &pose.posed(rig, parents, shapes.to_vec()));
+        }
+        let p = match place { Place::Fixed(p) => p, _ => { let p = self.at.as_ref().unwrap().at(t); self.to.map_or(p, |b| sub(p, rig.rest[b])) } };
+        self.to.map_or((p, QID), |b| { let w = pose.world(parents, b); (point(&w, p), w.1) })
+    }
+}
 
 impl PoseMut<'_> {
+    fn posed<'a>(&self, rig: &'a AnimRig, parents: &[Option<usize>], shapes: Vec<(usize, f64)>) -> Posed<'a> {
+        Posed { bones: (0..parents.len()).map(|b| self.world(parents, b)).collect(), rest: &rig.rest, shapes }
+    }
+
     fn world(&self, parents: &[Option<usize>], bone: usize) -> World { Pose { q: self.q, t: self.t, s: self.s }.world(parents, bone) }
 }
 
@@ -46,7 +137,7 @@ impl Pose<'_> {
     }
 }
 
-fn point(w: &World, v: V3) -> V3 { add(w.2, add(add(scale(w.0[0], v[0]), scale(w.0[1], v[1])), scale(w.0[2], v[2]))) }
+pub(super) fn point(w: &World, v: V3) -> V3 { add(w.2, add(add(scale(w.0[0], v[0]), scale(w.0[1], v[1])), scale(w.0[2], v[2]))) }
 
 /// The place `p` in the axes of `w`.
 fn local(w: &World, p: V3) -> V3 {
@@ -60,13 +151,13 @@ fn local(w: &World, p: V3) -> V3 {
 pub(super) fn turned(w: &World, d: V3) -> V3 { local(w, add(w.2, d)) }
 
 /// The order to solve holds in: by start, but after any hold they depend on.
-fn order(rig: &AnimRig, ops: &Compiled, parents: &[Option<usize>]) -> Result<Vec<usize>> {
+fn order(rig: &AnimRig, ops: &Compiled, parents: &[Option<usize>], rides: &[Vec<usize>]) -> Result<Vec<usize>> {
     let above = |b: Option<usize>| { let mut out = vec![]; let mut b = b; while let Some(i) = b { out.push(i); b = parents[i]; } out };
-    let mut left: Vec<usize> = (0..ops.ops.len()).filter(|&i| ops.ops[i].hold.is_some()).collect();
+    let mut left: Vec<usize> = (0..ops.ops.len()).filter(|&i| ops.ops[i].hold.as_ref().is_some_and(|h| h.skin.is_none() || h.patch.is_some())).collect();
     left.sort_by(|&a, &b| ops.ops[a].start.total_cmp(&ops.ops[b].start));
     let needs = |a: usize, b: usize| {
         let (x, y) = (ops.ops[a].hold.as_ref().unwrap(), ops.ops[b].hold.as_ref().unwrap());
-        let reads: Vec<usize> = above(x.to).into_iter().chain(above(parents[x.bones[0]])).collect();
+        let reads: Vec<usize> = above(x.to).into_iter().chain(rides[a].iter().flat_map(|&b| above(Some(b)))).chain(above(parents[x.bones[0]])).collect();
         // What it moves includes the bars of a loop that one of its bones drives.
         let led = rig.links.led_by(&y.bones);
         a != b && y.bones.iter().chain(&led).any(|w| reads.contains(w)) && ops.together(a, b)
@@ -97,11 +188,11 @@ fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)
 }
 
 /// A hold as solved, to be measured once every hold is.
-pub struct Solved { op: usize, place: V3, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
+pub struct Solved { op: usize, place: Place, from: Option<Spot>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
 
 /// The largest miss of a hold on the clip as it will play, and when: at both
 /// ends of each firm span, on every key in it and between the keys.
-fn measure(h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>]) -> (f64, f64, usize) {
+fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize) {
     let frames = quats.len() - 1;
     let (mut off, mut when, mut keys) = (0f64, 0., 0);
     for &(a, b) in &s.spans {
@@ -118,7 +209,7 @@ fn measure(h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, quats
             let mut q: Vec<Quat> = quats[k].iter().zip(&quats[n]).map(|(p, q)| quat_slerp(*p, *q, u)).collect();
             let (mut t3, s3) = (mix(trans), mix(scales));
             let pose = PoseMut { q: &mut q, t: &mut t3, s: &s3 };
-            let goal = h.to.map_or(s.place, |b| point(&pose.world(parents, b), s.place));
+            let goal = h.goal(rig, s.place, s.from.as_ref(), &pose, parents, t / duration * period, &shapes_at(shapes, x)).0;
             let miss = len(sub(point(&pose.world(parents, *h.bones.last().unwrap()), s.grip), goal));
             if miss > off { (off, when) = (miss, t); }
         }
@@ -127,26 +218,54 @@ fn measure(h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, quats
 }
 
 /// Solve every hold on the finished clip.
-pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) -> Result<Vec<Solved>> {
+pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> Result<Vec<Solved>> {
     let frames = quats.len() - 1;
     let period = if ops.phase { 1. } else { duration };
     let mut solved = vec![];
-    for i in order(rig, ops, parents)? {
+    let (mut spots, mut rides, mut jumps) = (vec![None; ops.ops.len()], vec![vec![]; ops.ops.len()], vec![None; ops.ops.len()]);
+    for (i, op) in ops.ops.iter().enumerate() {
+        let Some((h, patch)) = op.hold.as_ref().and_then(|h| Some((h, h.patch.as_ref()?))) else { continue };
+        let first = ((op.start / period * frames as f64).round() as usize).min(frames);
+        let path: Vec<(f64, Spot)> = match &h.at {
+            Some(way) if way.slides() => (0..=2 * frames).map(|f| period * f as f64 / (2 * frames) as f64).filter(|&t| op.envelope(t, ops.phase) > 0.).map(|t| (t, patch.nearest(way.at(t)))).collect(),
+            Some(way) => vec![(op.start, patch.nearest(way.at(op.start)))],
+            // Nearest to the grip in the clip as it stands before any hold.
+            None => {
+                let pose = PoseMut { q: &mut quats[first], t: &mut trans[first], s: &scales[first] };
+                let hand = pose.world(parents, *h.bones.last().unwrap());
+                vec![(op.start, patch.nearest_posed(point(&hand, h.grip(rig)), &pose.posed(rig, parents, shapes_at(shapes, first as f64))))]
+            }
+        };
+        let mut on: Vec<usize> = path.iter().flat_map(|p| patch.rides(&p.1)).collect();
+        on.sort();
+        on.dedup();
+        rides[i] = on;
+        spots[i] = match &h.at { Some(way) if way.slides() => Some(patch.nearest(way.at(op.start))), _ => path.first().map(|p| p.1) };
+        // The nearest skin can be across a hollow from where it was a moment ago.
+        if let Some(way) = &h.at {
+            jumps[i] = path.windows(2).filter(|w| w[1].0 - w[0].0 < 0.75 * period / frames as f64).map(|w| (len(sub(w[1].1.place, w[0].1.place)), len(sub(way.at(w[1].0), way.at(w[0].0))), w[1].0))
+                .filter(|j| j.0 > 4. * j.1 + 0.01 * rig.body_len).max_by(|a, b| a.0.total_cmp(&b.0)).map(|j| (j.0, j.2));
+        }
+    }
+    for i in order(rig, ops, parents, &rides)? {
         let op = &ops.ops[i];
         let h = op.hold.as_ref().unwrap();
         let end = *h.bones.last().unwrap();
-        let grip = h.point.map_or([0.; 3], |p| sub(p, rig.rest[end]));
+        let grip = h.grip(rig);
         // Where it takes hold, from the clip itself.
         let first = ((op.start / period * frames as f64).round() as usize).min(frames);
         let (place, facing) = {
             let pose = PoseMut { q: &mut quats[first], t: &mut trans[first], s: &scales[first] };
-            let (hand, held) = (pose.world(parents, end), h.to.map(|b| pose.world(parents, b)));
-            let place = match (h.at, h.to) {
-                (Some(at), Some(b)) => sub(at, rig.rest[b]),
-                (Some(at), None) => at,
-                (None, _) => held.as_ref().map_or(point(&hand, grip), |w| local(w, point(&hand, grip))),
+            let hand = pose.world(parents, end);
+            let place = match (spots[i], &h.at) {
+                (Some(s), None) => Place::Skin(s),
+                (_, Some(way)) if way.slides() => Place::Along,
+                (Some(s), _) => Place::Skin(s),
+                (None, Some(way)) => Place::Fixed(h.to.map_or(way.at(0.), |b| sub(way.at(0.), rig.rest[b]))),
+                (None, None) => Place::Fixed(h.to.map_or(point(&hand, grip), |b| local(&pose.world(parents, b), point(&hand, grip)))),
             };
-            (place, held.map_or(hand.1, |w| quat_mul(quat_conj(w.1), hand.1)))
+            let held = h.goal(rig, place, spots[i].as_ref(), &pose, parents, op.start, &shapes_at(shapes, first as f64)).1;
+            (place, quat_mul(quat_conj(held), hand.1))
         };
         let length = h.limb.map_or(rig.body_len, |li| rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).max(1e-9);
         let limits = h.limb.map(|li| bends(rig, li)).unwrap_or_default();
@@ -175,9 +294,8 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             let w = strength(f);
             if w <= 0. { continue; }
             let mut pose = PoseMut { q: &mut quats[f], t: &mut trans[f], s: &scales[f] };
-            let held = h.to.map(|b| pose.world(parents, b));
-            let goal = held.as_ref().map_or(place, |t| point(t, place));
-            let turned = held.as_ref().map_or(facing, |t| quat_mul(t.1, facing));
+            let (goal, held) = h.goal(rig, place, spots[i].as_ref(), &pose, parents, period * f as f64 / frames as f64, &shapes_at(shapes, f as f64));
+            let turned = quat_mul(held, facing);
             let hand = pose.world(parents, end);
             if h.limb.is_none() {
                 // Carried: it moves with what it is held by, turning about the grip.
@@ -199,16 +317,17 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             let first = on.next()?;
             Some([first, on.next_back().unwrap_or(first)].map(|f| round_dp(key * f as f64, 6)))
         }).collect();
-        solved.push(Solved { op: i, place, grip, length, spans, baked });
+        solved.push(Solved { op: i, place, from: spots[i], rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked });
     }
     Ok(solved)
 }
 
 /// The bones that place a grip or what it holds. Moving one moves the grip.
-pub fn placing(ops: &Compiled, parents: &[Option<usize>]) -> std::collections::BTreeSet<usize> {
+pub fn placing(ops: &Compiled, parents: &[Option<usize>], solved: &[Solved]) -> std::collections::BTreeSet<usize> {
     let mut out = std::collections::BTreeSet::new();
-    for h in ops.ops.iter().filter_map(|o| o.hold.as_ref()) {
-        for start in h.to.into_iter().chain(h.bones.last().copied()) {
+    for s in solved {
+        let h = ops.ops[s.op].hold.as_ref().unwrap();
+        for start in h.to.into_iter().chain(s.rides.iter().copied()).chain(h.bones.last().copied()) {
             let mut b = Some(start);
             while let Some(i) = b { out.insert(i); b = parents[i]; }
         }
@@ -218,14 +337,20 @@ pub fn placing(ops: &Compiled, parents: &[Option<usize>]) -> std::collections::B
 
 /// One report row for each hold, measured on the poses that are exported: a
 /// later hold or the loop can move what an earlier one settled.
-pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: &[Solved], duration: f64, looped: bool, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>]) -> Vec<Value> {
+pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: &[Solved], duration: f64, looped: bool, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> Vec<Value> {
+    let period = if ops.phase { 1. } else { duration };
     solved.iter().map(|s| {
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
-        let (off, when, keys) = measure(h, s, parents, duration, quats, trans, scales);
-        let mut row = json!({"id": op.id, "holds": h.to.map_or("scene", |b| &rig.names[b]), "start": op.start, "end": op.end,
+        let (off, when, keys) = measure(rig, h, s, parents, duration, period, quats, trans, scales, shapes);
+        let mut row = json!({"id": op.id, "holds": h.skin.as_deref().unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
             "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
         if ops.phase { row["phase"] = json!(true); }
+        if h.patch.is_some() { row["rides"] = json!(s.rides.iter().map(|&b| &rig.names[b]).collect::<Vec<_>>()); }
+        if let Some((far, t)) = s.jump {
+            row["jumps"] = json!({"by": round_dp(far, 5), "at": round_dp(t / period * duration, 4),
+                "reason": "the nearest skin moved far more than the path did, as across a hollow or round an edge; add rows closer to the skin there"});
+        }
         let Some(&(firm, _)) = s.spans.first() else {
             row["partial"] = json!(true);
             row["reached"] = Value::Null;

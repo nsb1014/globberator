@@ -389,18 +389,26 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     }
     // Linked bars where the pose leaves them, so grips can hold them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
+    // Shapes from several tracks add up, and none goes past full.
+    let mut on = std::collections::BTreeMap::new();
+    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
+    for w in on.values_mut() {
+        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
+        if looped { w[frames] = w[0]; }
+    }
+    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
     // Grips last, so that nothing above moves them again.
     let solved = match &compiled_ops {
-        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales).with_context(|| format!("clip {name}"))?,
+        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes).with_context(|| format!("clip {name}"))?,
         None => vec![],
     };
     // Layers move only pieces that no grip depends on.
-    let fixed = compiled_ops.as_ref().map(|ops| super::hold::placing(ops, parents)).unwrap_or_default();
+    let fixed = compiled_ops.as_ref().map(|ops| super::hold::placing(ops, parents, &solved)).unwrap_or_default();
     let layers = super::layer::apply(&an.rig, parents, &fixed, duration, looped, &mut quats, &mut trans, &scales);
     // A grip may have moved a driving bar. Close the loops first, so that the
     // grips are measured where the clip leaves them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
-    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales)).unwrap_or_default();
+    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales, &shapes)).unwrap_or_default();
     // Stance on the final pose. Bone tracks and typed ops can lift a support
     // the base clip planted; they never plant one it did not. Typed plant and
     // release ops are checked against this measured stance, not added to it.
@@ -500,14 +508,6 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         if lo < least - 1e-6 || hi > most + 1e-6 { row["pastLimit"] = json!(true); }
         Some((an.rig.names[p.bone].clone(), row))
     }).collect();
-    // Shapes from several tracks add up, and none goes past full.
-    let mut on = std::collections::BTreeMap::new();
-    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
-    for w in on.values_mut() {
-        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
-        if looped { w[frames] = w[0]; }
-    }
-    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
     if !shapes.is_empty() { report["shapes"] = json!(shapes.iter().map(|(s, w)| (an.rig.shapes[*s].clone(), json!(w.iter().fold([1f32, 0.], |[a, b], x| [a.min(*x), b.max(*x)])))).collect::<serde_json::Map<_, _>>()); }
     let drivers = custom.map(super::drivers::used).unwrap_or_default();
     if !drivers.is_empty() { report["drivers"] = json!(drivers); }

@@ -206,10 +206,11 @@ runs after every other op and after springs, so nothing moves the grip afterward
 | Key | Meaning |
 | --- | --- |
 | `limb` or `bone` | A limb that turns its joints to keep its grip, or one bone carried rigidly, such as a prop. |
-| `to` | `bone:NAME`, a limb key for that limb's end, or `scene` for a fixed place in the clip. |
-| `at` | The place held, as a rest-frame point. Left out, it is wherever the grip is when the hold starts. |
-| `point` | The gripping point on the limb's last bone or on the carried bone, as a rest-frame point. The default is that bone's own position. |
+| `to` | `bone:NAME`, a limb key for that limb's end, `skin:PART` or `skin` for a [surface](#hold-onto-skin), or `scene` for a fixed place in the clip. |
+| `at` | The place held, as a rest-frame point. Left out, it is wherever the grip is when the hold starts. Rows of `[time, x, y, z]` [slide](#slide-a-grip) it. |
+| `point` | The gripping point on the limb's last bone or on the carried bone, as a rest-frame point. The default is that bone's own position, or a leg's sole when it holds skin. |
 | `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. |
+| `gap` | With `skin`, how far out from the surface the grip stays, in recipe units. The default is 0. |
 
 - **To hold a prop with both hands,** animate the prop and let the hands follow it. To
   have one hand lead, hold the prop to that hand and the other hand to the prop.
@@ -239,6 +240,41 @@ runs after every other op and after springs, so nothing moves the grip afterward
   still counts as held. `holdGapsM` gives that distance from skin to skin, in meters; 0
   means they touch or overlap. It is a number to read, not a check. A hold to `scene`,
   or to a bone with no skin of its own, has none.
+
+#### Hold onto skin
+
+`bone:NAME` follows one bone. A back that bends, a belly that breathes or a cheek that fills
+moves with several bones and with [shapes](shapes.md), so hold the skin itself:
+
+```json
+{"op": "hold", "limb": "hind_L", "to": "skin:log", "at": [0.1, 0.57, 0.68], "turn": true, "end": 2}
+```
+
+- **`skin:PART`** is the skin of one part or limb by its uid, with `_L` or `_R` for one of a pair.
+  `skin:body` is the trunk, and `skin` is any skin that doesn't move with the limb.
+- **The grip goes to the point of the skin nearest `at`,** at rest, and stays on that point. `at`
+  only has to be close: `pf rust surface` gives exact places. Without `at` it is the
+  point nearest the grip when the hold starts, before any other hold moves it.
+- **Use `turn` for a foot,** so the sole tilts with the surface. Without it, the foot follows the leg.
+- **`rides`** in the report lists the bones that move that skin.
+- [Loose skin](loose.md) is held still where it is gripped.
+
+#### Slide a grip
+
+Give `at` rows of `[time, x, y, z]`, in the op's own time:
+
+```json
+{"op": "hold", "limb": "arm_L", "to": "skin:bar", "gap": 0.02, "end": 2,
+ "at": [[0, 0.05, 0.55, 0.38], [0.8, 0.1, 0.55, 0.38], [2, 0.22, 0.55, 0.38]]}
+```
+
+- **It works with any `to`.** On skin, the grip stays on the surface between the rows. On a bone or the
+  scene it goes from row to row in a smooth line.
+- **It eases out of the first row and into the last,** and passes the others without stopping.
+  `"ease": "linear"` keeps an even pace between rows.
+- **With `turn`, or a carried bone,** the grip turns with the surface as it goes round it.
+- **`jumps`** in the report gives a time when the nearest skin moved much further than the path did,
+  as across a hollow or round a sharp edge. Add rows closer to the skin there.
 
 A hold doesn't stop the hand from passing through what it holds, and it doesn't
 close the fingers. Use `grip` or bone tracks for those.

@@ -209,6 +209,8 @@ pub struct AnimRig {
     pub layers: Vec<super::layer::Piece>,
     /// Limits authored on the skeleton's joints, by bone.
     pub joint_limits: HashMap<usize, JointLimit>,
+    /// The finished skin, when some clip holds onto it.
+    pub skin: Option<std::sync::Arc<super::skin::Skin>>,
     /// Bars that follow others round a closed loop.
     pub links: crate::links::Links,
     /// `motion.drivers`, as written.
@@ -510,6 +512,7 @@ impl AnimRig {
             layers: super::layer::pieces(asset),
             joint_limits: JointLimit::all(asset),
             links: crate::links::Links::new(asset),
+            skin: super::skin::Skin::of(asset, motion),
             drivers: motion["drivers"].clone(),
             gait_humanoid: j::s(&recipe.0, "gait") == Some("humanoid") || j::s(motion, "gait") == Some("humanoid"),
             metaball: false,

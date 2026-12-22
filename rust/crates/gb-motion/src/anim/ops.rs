@@ -531,7 +531,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             "balance" => &["swings", "amount", "chain"],
             "lock" => &["chain"],
             "along" => &["chain", "path", "keys", "repeat", "cycles"],
-            "hold" => &["limb", "bone", "to", "at", "point", "turn"],
+            "hold" => &["limb", "bone", "to", "at", "point", "turn", "gap"],
             _ => &[],
         };
         for k in r.as_object().with_context(|| format!("{path}: expected an object"))?.keys() {
@@ -745,8 +745,9 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     (None, Some(b)) => (None, vec![bone("bone", b)?]),
                     _ => bail!("{path}: name either a limb that grips or a bone that is carried"),
                 };
-                let to = match j::s(r, "to").with_context(|| format!("{path}.to: expected \"scene\", \"bone:NAME\" or a limb key"))? {
+                let to = match j::s(r, "to").with_context(|| format!("{path}.to: expected \"scene\", \"skin\", \"skin:PART\", \"bone:NAME\" or a limb key"))? {
                     "scene" => None,
+                    s if s == "skin" || s.starts_with("skin:") => None,
                     b if b.starts_with("bone:") => Some(bone("to", b)?),
                     l => Some(*rig.limbs[limb("to", l)?].bones.last().unwrap()),
                 };
@@ -755,6 +756,15 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     ensure!(!bones.contains(&b), "{path}.to: {:?} moves with what would hold it", rig.names[to.unwrap()]);
                     up = parents[b];
                 }
+                let gap = r.get("gap").map(|v| v.as_f64().filter(|g| g.is_finite()).with_context(|| format!("{path}.gap: expected a distance in recipe units"))).transpose()?;
+                let skin = j::s(r, "to").filter(|s| *s == "skin" || s.starts_with("skin:"));
+                ensure!(gap.is_none() || skin.is_some(), "{path}.gap: only a hold to \"skin\" has a gap");
+                // A rig checked before it has a skin holds nothing.
+                let patch = match (skin, &rig.skin) {
+                    (Some(s), Some(k)) => Some(super::skin::Patch::new(k, s.strip_prefix("skin:").unwrap_or(""), &bones, parents, gap.unwrap_or(0.)).with_context(|| format!("{path}.to"))?),
+                    _ => None,
+                };
+                let at = r.get("at").map(|v| super::hold::Way::new(v, linear, full)).transpose().with_context(|| format!("{path}.at"))?;
                 let place = |k: &str| -> Result<Option<V3>> {
                     r.get(k).map(|v| serde_json::from_value(v.clone()).with_context(|| format!("{path}.{k}: expected [x, y, z] in rest-frame recipe units"))).transpose()
                 };
@@ -762,7 +772,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 ensure!(blend == Blend::Exclusive, "{path}.blend: a hold has the last word on its bones, so it takes no blend");
                 label = li.map_or_else(|| rig.names[bones[0]].clone(), |li| rig.limbs[li].key.clone());
                 locks.extend(&bones);
-                hold = Some(super::hold::Hold { limb: li, bones, to, at: place("at")?, point: place("point")?, turn: r["turn"] == true });
+                hold = Some(super::hold::Hold { limb: li, bones, to, skin: skin.map(str::to_owned), patch, at, point: place("point")?, turn: r["turn"] == true });
             }
             "plant" | "release" => {
                 let key = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key"))?;

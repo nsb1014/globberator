@@ -43,7 +43,7 @@ const EASE: f64 = 0.2;
 
 /// When a `hold` in the clip is firm on `bone`, or by it.
 fn grips(clip: &Clip, bone: &str) -> Vec<(f64, f64)> {
-    clip.report["holds"].as_array().into_iter().flatten().filter(|h| h["holds"] == bone || h["by"] == bone)
+    clip.report["holds"].as_array().into_iter().flatten().filter(|h| h["holds"] == bone || h["by"] == bone || h["rides"].as_array().is_some_and(|r| r.iter().any(|b| b == bone)))
         .flat_map(|h| h["firmKeys"].as_array().into_iter().flatten().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?)))).collect()
 }
 

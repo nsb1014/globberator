@@ -72,12 +72,8 @@ impl Copy {
     /// How many times as fast it runs, if that is the same all through.
     fn even(&self, lasts: f64) -> Option<f64> { match &self.pace { Pace::Even(x) => Some(*x), Pace::Lasting(x) => Some(lasts / x), Pace::Curve(_) => None } }
 
-    /// The source's time at time `t` here, before a loop is wrapped.
-    fn at(c: &[(f64, f64)], t: f64) -> f64 {
-        Self::on(c, c.partition_point(|r| r.0 <= t).clamp(1, c.len() - 1) - 1, t)
-    }
-
-    /// The same on row `i` and the way to the next.
+    /// The source's time at time `t` here, before a loop is wrapped, on row `i`
+    /// and the way to the next.
     fn on(c: &[(f64, f64)], i: usize, t: f64) -> f64 {
         let pace = |i: usize| (c[i + 1].1 - c[i].1) / (c[i + 1].0 - c[i].0);
         // Eased through the rows without passing them: a flat stretch stays flat.
@@ -507,7 +503,9 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
         for r in rows { for k in [0, 3] { if let Some(x) = r[k].as_f64() { r[k] = json!(if x == 0. { 0. } else { -x }); } } }
     }
     let known = |s: &str| if let (None, Some(&b)) = (other(s), asset.bone_index.get(s)) { Some(bones[twin(b)].name.clone()) } else { other(s).filter(|n| asset.bone_index.contains_key(n) || asset.layout.limbs.iter().any(|l| l.0 == *n) || asset.shapes.iter().any(|x| x.name == *n)) };
-    swap(&mut clip.report, &known);
+    // `skin:PART` names a part of the skin.
+    let skin = |s: &str| s.strip_prefix("skin:").and_then(other).filter(|n| asset.regions.contains(n)).map(|n| format!("skin:{n}"));
+    swap(&mut clip.report, &|s| skin(s).or_else(|| known(s)));
     for (names, code, next) in [
         (told, "motion.mirrorAmbiguous", "More than one joint could stand opposite these, so they keep their own motion, turned the other way. Name the pairs with _L and _R."),
         (lost, "motion.mirrorNoPartner", "These have no partner on the other side, so their motion is left out. Author it on what the copy should move instead."),

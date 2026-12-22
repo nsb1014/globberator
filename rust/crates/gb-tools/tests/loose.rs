@@ -322,3 +322,17 @@ fn a_copy_with_crowded_keys_swings_like_its_source() {
     // The swing overshoots by about 0.15. Other steps through a sudden stop shift it by a few thousandths.
     assert!(most < 0.012, "{most}");
 }
+
+#[test]
+fn a_grip_on_the_skin_itself_steadies_a_loose_area_under_it() {
+    let shake: Vec<Value> = (0..=16).map(|i| json!([i as f64 / 4.0, if i % 2 == 1 { 0.12 } else { 0.0 }, 0, 0])).collect();
+    let mut r = recipe(json!({}), json!({"length": 4, "tracks": {"bone:pelvis.translation": shake},
+        "ops": [{"id": "press", "op": "hold", "limb": "arm_L", "to": "skin:body", "at": [0.08, 0.13, 0.05], "start": 1.5, "end": 2.5, "ramp": 0.1}]}));
+    r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r0", "r1", 0.8], "theta": 0},
+        "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "bendLimits": [[5, 150], null]}]);
+    let b = build(r).unwrap();
+    let hold = &b.report["holds"][0];
+    assert!(hold["reached"] == true && hold["rides"].as_array().unwrap().iter().any(|n| n == "loose_belly"), "{hold}");
+    assert_eq!(b.report["loose"]["belly"]["held"].as_array().unwrap().len(), 1);
+    assert!(len(b.furthest(0, 2.0)) < 1e-5 && [1.1, 1.2, 3.2, 3.3].iter().any(|t| len(b.furthest(0, *t)) > 0.02));
+}

@@ -287,7 +287,12 @@ pub fn buried(asset: &Asset, v: &View, clips: &[Clip]) -> Vec<String> {
 /// of a bar stays short of it.
 pub fn grip_gap(asset: &Asset, v: &View, clip: &Clip, hold: &Value) -> Option<f64> {
     let bone = |k: &str| hold[k].as_str().and_then(|n| asset.bones.iter().position(|b| b.name == n));
-    let (end, held) = (bone("by")?, bone("holds")?);
+    let end = bone("by")?;
+    // The bones that move the skin it stands on, or the one bone it holds.
+    let held: Vec<usize> = match hold["rides"].as_array() {
+        Some(r) => r.iter().filter_map(|n| asset.bone_index.get(n.as_str()?).copied()).collect(),
+        None => vec![bone("holds")?],
+    };
     let owner = |k: usize| (0..4).max_by(|&a, &b| v.skin_weight[4 * k + a].total_cmp(&v.skin_weight[4 * k + b])).map(|s| v.skin_index[4 * k + s] as usize);
     // The hand and whatever hangs from it, such as fingers.
     let under = |hand: usize, mut b: usize| loop { if b == hand { return true; } match asset.bones[b].parent { Some(p) => b = p, None => return false } };
@@ -295,8 +300,8 @@ pub fn grip_gap(asset: &Asset, v: &View, clip: &Clip, hold: &Value) -> Option<f6
         v.indices.chunks_exact(3).filter(|t| t.iter().all(|&k| owner(k as usize).is_some_and(on))).flatten().map(|&k| k as usize).collect()
     };
     // A limb can end in a marker with no skin: then its last bone that has some.
-    let mine = std::iter::successors(Some(end), |&b| asset.bones[b].parent).take(3).map(|h| faces(&|b| under(h, b) && b != held)).find(|f| !f.is_empty()).unwrap_or_default();
-    let theirs = faces(&|b| b == held);
+    let mine = std::iter::successors(Some(end), |&b| asset.bones[b].parent).take(3).map(|h| faces(&|b| under(h, b) && !held.contains(&b))).find(|f| !f.is_empty()).unwrap_or_default();
+    let theirs = faces(&|b| held.contains(&b));
     if mine.is_empty() || theirs.is_empty() { return None; }
     let at = pose_at(asset, Some(clip), hold["firmAt"].as_f64()?);
     let tris = |f: &[usize]| -> Vec<[V3; 3]> { posed(asset, v, &at, f).chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect() };

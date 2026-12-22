@@ -9,6 +9,7 @@ pub(crate) mod clearance;
 pub mod gait;
 mod fin_wave;
 mod hold;
+mod skin;
 mod layer;
 pub mod m3;
 pub mod ops;

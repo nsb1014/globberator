@@ -146,7 +146,7 @@ as the piece goes in.
 
 Each grid point blends the weights of its two rail points, and each rail
 point blends its neighbouring anchors. The weights are normalised. Each anchor gets its own
-column if there are enough, so corners stay sharp. At rest the build refuses rails that cross
+column, so corners stay sharp: a rail with more anchors than `columns` raises the number. At rest the build refuses rails that cross
 (`membrane.crossedRails`), faces that invert (`membrane.invertedFace`),
 spans that collapse (`membrane.collapsedSpan`) and coincident consecutive
 anchors (`membrane.collapsedRail`). These fail at the rails' pointer. A
@@ -157,7 +157,9 @@ lists, per membrane, its anchors, the largest root gap and bow, the samples
 per clip and any fault with its clip, time and grid cell.
 
 A sheet that crosses itself, turns over or closes in a clip is a fault, unless you set
-`folds`. Then each clip lists when it first closes under `closesAt`. It must still be open
+`folds`. Then each clip lists when it first closes under `closesAt`,
+and what closed, crossed or turned over under `folded`, by column, time and size. Look there
+if a fold looks mangled. `neverOpen` marks a clip in which no sample is free of these. It must still be open
 at rest and stay on its anchors. Model a wing open and fold it with a
 [driver](drivers.md), turning each finger from the wrist with a `bone:` move.
 

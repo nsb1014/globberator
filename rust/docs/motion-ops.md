@@ -174,8 +174,12 @@ runs after every other op and after springs, so nothing moves the grip afterward
   fails its `holds` gate with the worst time. The grip is measured on the finished clip, at
   and between keys. In the report, `firmAt` and `worstAt` are in seconds, even when the
   op's own times are phases of a base clip.
-- **A hold that is never at full strength** (a `weight` under 1, or ramps that meet) can't
-  claim a grip. It is listed under `partialHolds` as not measured and fails nothing.
+- **A hold that is never at full strength** (a `weight` under 1, or ramps that
+  meet or leave only an instant between them) can't claim a grip. It is listed under `partialHolds` as not measured and fails nothing.
+- **A clip has poses only on its keys,** 30 a second by default. A firm grip that starts or
+  ends between two keys also takes the key on either side, so the hand can arrive or let
+  go up to one key early or late. `firmKeys` lists the first and last key it is firm on, in
+  seconds. Start and end on keys for exact timing.
 - **In a looping clip,** a hold that runs to the end must also be there at the start,
   because the last pose is the first one.
 - **Holds on holds** are solved in the order they depend on each other. Two that depend

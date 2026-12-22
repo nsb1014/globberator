@@ -235,3 +235,74 @@ fn an_area_follows_its_bone_to_a_new_name() {
     assert_eq!((&r["loose"]["belly"]["host"], &r["loose"]["belly"]["mask"]["intersect"][0]["bone"]), (&json!("loin"), &json!("loin")));
     assert!(changed.contains(&"/loose/belly/host".to_string()), "{changed:?}");
 }
+
+#[test]
+fn a_stiff_piece_off_the_skin_or_on_another_part_stays_out() {
+    let plate = |uid: &str| json!({"uid": uid, "part": "prims", "orient": "surface", "mirror": false, "mount": {"bind": ["r0", "r1", 0.5], "theta": -90}, "params": {"shapes": [{"type": "plate", "length": 0.1, "width": 0.08}]}});
+    let mut r = recipe(json!({}), stop());
+    let mut afar = plate("afar");
+    afar["inset"] = json!(-0.12);
+    // A lid carried by a rod that has its own bone, and lying against the belly.
+    let rod = json!({"uid": "rod", "part": "prims", "orient": "native", "mirror": false, "mount": {"bind": ["r0", "r1", 0.8], "theta": -60}, "params": {"joint": true, "shapes": [
+        {"type": "cone", "a": [0, 0, 0], "b": [0, -0.1, 0], "r": [0.03, 0.03]}, {"type": "cone", "a": [0, -0.1, 0], "b": [0, -0.08, -0.3], "r": [0.03, 0.03]}]}});
+    let lid = json!({"uid": "lid", "part": "prims", "mirror": false, "orient": "native", "on": "rod", "params": {"offset": [-0.075, -0.02, -0.28], "shapes": [{"type": "plate", "length": 0.1, "width": 0.08}]}});
+    r["parts"] = json!([plate("scute"), afar, rod, lid]);
+    let weights = |r: Value| {
+        let asset = gb_rig::assemble(&Recipe::from_value(r).unwrap(), &Default::default()).unwrap();
+        move |part: &str| -> Vec<Vec<(String, u32)>> {
+            let own = asset.regions.iter().position(|r| r == part).unwrap_or_else(|| panic!("no {part} in {:?}", asset.regions)) as u32;
+            (0..asset.vertex_count()).filter(|&v| asset.region[v] == own).map(|v| (0..4).filter(|k| asset.skin_weight[4 * v + k] > 0.0)
+                .map(|k| (asset.bones[asset.skin_index[4 * v + k] as usize].name.clone(), asset.skin_weight[4 * v + k].to_bits())).collect()).collect()
+        }
+    };
+    let mut plain = r.clone();
+    plain.as_object_mut().unwrap().remove("loose");
+    let (with, without) = (weights(r), weights(plain));
+    for part in ["afar", "lid"] { assert_eq!(with(part), without(part), "{part}"); }
+    assert_ne!(with("scute"), without("scute"));
+}
+
+#[test]
+fn a_grip_on_loose_skin_stays_firm_and_the_skin_swings_either_side() {
+    let shake: Vec<Value> = (0..=16).map(|i| json!([i as f64 / 4.0, if i % 2 == 1 { 0.12 } else { 0.0 }, 0, 0])).collect();
+    let mut r = recipe(json!({}), json!({"length": 4, "tracks": {"bone:pelvis.translation": shake},
+        "ops": [{"id": "press", "op": "hold", "limb": "arm_L", "to": "bone:loose_belly", "start": 1.5, "end": 2.5, "ramp": 0.1}]}));
+    r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r0", "r1", 0.8], "theta": 0},
+        "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "bendLimits": [[5, 150], null]}]);
+    let b = build(r).unwrap();
+    let hold = &b.report["holds"][0];
+    let by = hold["by"].as_str().unwrap();
+    let at = |t: f64| {
+        let j = b.glb.joint_transforms(Some("act"), t).unwrap();
+        let (hand, skin) = (j.iter().find(|j| j.name == by).unwrap(), j.iter().find(|j| j.name == "loose_belly").unwrap());
+        let d = sub(hand.position, skin.position);
+        skin.basis.map(|a| dot(d, a) / b.scale)
+    };
+    let off = (0..=100).map(|i| len(sub(at(1.6 + 0.8 * i as f64 / 100.0), at(2.0)))).fold(0.0, f64::max);
+    let row = &b.report["loose"]["belly"];
+    assert!(hold["reached"] == true && (off - hold["maxError"].as_f64().unwrap()).abs() < 0.002 && off < 0.003, "{off} {hold}");
+    assert!(row["moves"].as_f64().unwrap() > 0.02 && row["held"].as_array().unwrap().len() == 1, "{row}");
+    assert!(len(b.furthest(0, 2.0)) < 1e-5 && [1.1, 1.2, 3.2, 3.3].iter().any(|t| len(b.furthest(0, *t)) > 0.02));
+}
+
+#[test]
+fn a_shape_that_swells_a_neighbour_pushes_loose_skin_too() {
+    let mut r = beside();
+    r["shapes"] = json!({"swell": {"ops": [{"op": "inflate", "mask": {"region": "post"}, "falloff": 0.02, "strength": 0.04}]}});
+    let thin = deepest(&r, "flap");
+    r["motion"]["clips"]["act"]["tracks"]["shape:swell"] = json!([[0, 1], [4, 1]]);
+    let swollen = deepest(&r, "flap");
+    // Left out of the contact, the swelling cuts 0.063 deep.
+    assert!(thin < 1.5 * VOXEL && swollen < 2.2 * VOXEL, "{thin} {swollen}");
+}
+
+#[test]
+fn skin_left_inside_the_body_is_reported() {
+    let mut r = beside();
+    r["parts"][1]["mount"] = json!({"bind": ["r0", "r1", 0.9], "theta": 15});
+    let ear = |r: &Value| build(r.clone()).unwrap().report["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "ear").unwrap().clone();
+    let row = ear(&r);
+    let (by, seen) = (row["stillInside"]["by"].as_f64().unwrap(), deepest(&r, "ear"));
+    // The report allows a voxel before it counts.
+    assert!(by > 0.1 && (seen - by) < 2.0 * VOXEL && seen > by, "{row} {seen}");
+}

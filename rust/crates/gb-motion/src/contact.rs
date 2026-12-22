@@ -5,12 +5,12 @@ use gb_rig::Asset;
 
 /// A skin vertex, and how much of a loose area's motion it takes.
 #[derive(Clone, Debug)]
-pub struct Point { pub rest: V3, pub normal: V3, pub on: [(usize, f64); 4], pub share: f64 }
+pub struct Point { pub vertex: usize, pub rest: V3, pub normal: V3, pub on: [(usize, f64); 4], pub share: f64 }
 
 impl Point {
     fn of(asset: &Asset, v: usize, share: f64) -> Point {
         let at = |a: &[f32]| [a[3 * v] as f64, a[3 * v + 1] as f64, a[3 * v + 2] as f64];
-        Point { rest: at(&asset.positions), normal: at(&asset.normals), share,
+        Point { vertex: v, rest: at(&asset.positions), normal: at(&asset.normals), share,
             on: [0, 1, 2, 3].map(|k| (asset.skin_index[4 * v + k] as usize, asset.skin_weight[4 * v + k] as f64)) }
     }
 }
@@ -42,15 +42,18 @@ impl Contact {
         }
     }
 
+    /// Less than this is within what the samples can tell.
+    pub fn enough(&self) -> f64 { 0.25 * self.slack }
+
     /// The body near the moving points in one pose, when none of them goes
-    /// further than `reach`.
-    pub fn around(&self, at: &[V3], reach: f64, wm: &[[f64; 9]], wp: &[V3], rest: &[V3]) -> Around {
+    /// further than `reach`. `shape` says how far the clip's shapes move a vertex.
+    pub fn around(&self, at: &[V3], reach: f64, wm: &[[f64; 9]], wp: &[V3], rest: &[V3], shape: impl Fn(usize) -> V3) -> Around {
         if at.is_empty() || self.others.is_empty() { return Around(vec![]); }
         let far = reach + self.slack;
         let lo = [0, 1, 2].map(|k| at.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min) - far);
         let hi = [0, 1, 2].map(|k| at.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max) + far);
         let skin: Vec<(V3, V3)> = self.others.iter().filter_map(|o| {
-            let (p, n) = posed_point(o, wm, wp, rest);
+            let (p, n) = posed_point(&Point { rest: add(o.rest, shape(o.vertex)), ..o.clone() }, wm, wp, rest);
             (0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k]).then_some((p, n))
         }).collect();
         Around(at.iter().enumerate().filter_map(|(point, &from)| {

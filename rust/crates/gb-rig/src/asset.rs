@@ -494,7 +494,8 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let areas: Vec<(usize, &crate::loose::Area)> = lay.loose.iter().map(|a| (bone_index[&a.bone], a)).collect();
     let skin = crate::loose::Skin { indices: &indices, pieces: &mesh_start, region: &region, regions: &lay.regions,
         rest: if areas.is_empty() { vec![] } else { positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64 - ground, p[2] as f64]).collect() },
-        bones: bones.iter().map(|b| [b.rest[0], b.rest[1] - ground, b.rest[2]]).collect() };
+        bones: bones.iter().map(|b| [b.rest[0], b.rest[1] - ground, b.rest[2]]).collect(),
+        parents: bones.iter().map(|b| b.parent).collect(), voxel };
     let loose = crate::loose::bind(&areas, &skin, &mut skin_index, &mut skin_weight)?;
     let normals = vertex_normals(&positions, &indices);
     let (lo, hi) = bounds_of(&positions);

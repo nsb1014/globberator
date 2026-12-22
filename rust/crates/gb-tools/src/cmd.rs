@@ -243,10 +243,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         let strain: Vec<_> = crate::strain::find(&res.asset, &res.clips, &rules).into_iter().map(|f| f.flag).collect();
         diag["deformation"]["events"] = json!(strain);
         flags.extend(strain);
-        if summary["buried"].is_array() {
-            flags.push(json!({"severity": "warning", "class": "design", "blocking": false, "source": "buried", "pieces": summary["buried"],
-                "message": "wholly inside the model at rest and in every clip built: move out or remove, unless meant"}));
-        }
+        flags.extend(crate::gates::buried_flags(&summary["buried"]));
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
         let declared = crate::deformations::summary(flags.iter());
         if let Some(physical) = gates["gates"].as_array_mut().unwrap().iter_mut().find(|g| g["class"] == "physical") {

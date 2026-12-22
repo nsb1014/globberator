@@ -85,8 +85,8 @@ fn a_piece_nobody_can_see_is_a_warning_unless_a_clip_brings_it_out() {
     let (v, report) = check(&dir("among"), &recipe(0.12));
     assert_eq!(report["buried"], json!(["quill_1_L", "quill_1_R"]));
     assert_eq!(v["pass"], true, "{v}");
-    let flag = report["flags"].as_array().unwrap().iter().find(|f| f["source"] == "buried").unwrap();
-    assert_eq!((&flag["pieces"], &flag["blocking"]), (&report["buried"], &json!(false)));
+    let flags: Vec<&Value> = report["flags"].as_array().unwrap().iter().filter(|f| f["source"] == "buried").collect();
+    assert_eq!(flags.iter().map(|f| (&f["piece"], &f["blocking"])).collect::<Vec<_>>(), [(&json!("quill_1_L"), &json!(false)), (&json!("quill_1_R"), &json!(false))]);
     // Clear of the shoulder, all of them show.
     assert_eq!(check(&dir("clear"), &recipe(0.4)).1["buried"], json!([]));
     // A pin inside the trunk, still, then slid out of its back in a clip.

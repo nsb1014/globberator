@@ -12,8 +12,7 @@ writable project directory.
 
 ```sh
 globberator new --template blank --out base.json
-globberator describe --examples
-globberator try base.json --watch
+globberator try base.json ops.json --views side,front
 ```
 
 ## Runtime and MCP

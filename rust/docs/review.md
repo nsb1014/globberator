@@ -3,6 +3,20 @@
 Choose the checks that fit what changed. A local edit needs a look at the changed
 feature on its host. A finished animated creature needs all of this page.
 
+**Checks find broken files. They don't say the creature fits the brief or looks
+good.** Only looking does.
+
+## When it is finished
+
+1. Edit and look with `try` until nothing you can still improve matters to the brief.
+   You don't need to compare or check every edit.
+2. Run every check on that version, with `globberator keep` or `run finish`.
+3. If you change anything after that, go back to step 1.
+4. Deliver the file that was checked. Don't build it again.
+
+Ask the person when a problem that matters is left and you can't settle it, when more
+edits no longer help, or to accept a check that fails. Don't ask about every edit.
+
 ## Look at it
 
 - Draw the reference angle and one other at the same scale. Compare the outline,

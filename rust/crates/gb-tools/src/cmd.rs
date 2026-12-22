@@ -301,6 +301,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         if plan.wants("stretch") { diag["deformation"]["events"] = json!(strain); }
         flags.extend(strain);
         flags.extend(crate::gates::buried_flags(&summary["buried"]));
+        flags.extend(crate::gates::object_flags(&report["objects"]));
         flags.extend(crate::gates::slide_flags(&report["connections"]));
         flags.extend(crate::gates::layer_flags(&report["layers"]));
         flags.extend(crate::gates::link_flags(&report["clips"]));

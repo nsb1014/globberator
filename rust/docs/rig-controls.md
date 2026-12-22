@@ -47,10 +47,16 @@ be without:
   animal's texture.
 - **Whatever hangs from its bone goes with it,** such as an anemone on the shell. Skin
   that joins the object to the animal stays with the animal.
-- `check` lets it stand apart from the animal. It still fails if the object itself is in
-  loose bits.
+- `check` judges the animal and each object alone. Either fails if it is in loose bits,
+  even where a bit rests on the other. An object with no surface left at some detail
+  level fails too.
+- `check` warns when painted or smoothed skin makes an object follow the animal's bones,
+  because it would stretch when the two part.
 
-A `--dense` build and the Blender handoff keep everything in one mesh.
+A `--dense` build and the Blender handoff keep everything in one mesh. If you edit the
+exported file elsewhere, keep an object on the same skeleton with the same shape keys, or
+remove the `globberator` extras from its node. The engine refuses a marked mesh it
+can't put back in its detail level.
 
 ## Declare how each connection must hold
 

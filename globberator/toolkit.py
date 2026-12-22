@@ -1065,6 +1065,9 @@ def _pose_clip(arm, name, seconds):
     for t in ad.nla_tracks:
         t.is_solo = False
         t.mute = t != track
+    # Bones this clip leaves alone would otherwise keep the last clip's pose.
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
     if action is None:
         first = track.strips[0].frame_start
     else:

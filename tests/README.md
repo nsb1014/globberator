@@ -10,6 +10,7 @@ Pillow, or through a regular Blender with
 | `python3 tests/glb_import_cli.py` | `pf glb import` refuses bad inputs before it needs Blender, and `verify` catches changed files. NumPy only |
 | `python3 tests/glb_animation.py` | GLB comparison, and with Blender the exact round trip |
 | `python3 tests/blender/toolkit_glb.py` | `ship`, `look` and `audit` on a small authored rig. Needs `blender` on PATH |
+| `python3 tests/clip_switch.py` | A clip preview shows no pose left over from another clip |
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring |
 | `python3 -m unittest tests.test_surface_strain tests.test_local_engine` | Surface strain, and launcher failures |
 

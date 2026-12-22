@@ -56,6 +56,7 @@ def create(source, baseline, output):
     import bpy
     import numpy as np
     from .glb import Glb
+    from .pose_probes import play_only
 
     output = Path(output)
     if output.exists():
@@ -74,8 +75,7 @@ def create(source, baseline, output):
             for track in [None, *tracks]:
                 for bone in arm.pose.bones:
                     bone.matrix_basis.identity()
-                for t in tracks:
-                    t.mute = t != track
+                play_only(arm, track)
                 start, end = (track.strips[0].frame_start, track.strips[0].frame_end) if track else (0, 0)
                 for time in np.linspace(start, end, 9 if track else 1):
                     yield snapshot(time)
@@ -123,8 +123,7 @@ def create(source, baseline, output):
         try:
             ad.action = None
             for track in tracks:
-                for t in tracks:
-                    t.mute = t != track
+                play_only(arm, track)
                 for bone in arm.pose.bones:
                     bone.matrix_basis.identity()
                 start = math.ceil(track.strips[0].frame_start)
@@ -139,8 +138,7 @@ def create(source, baseline, output):
                 action = ad.action
                 if "FINISHED" not in status or action is None or action == original:
                     raise ValueError(f"Could not rebake {track.name}")
-                for t in tracks:
-                    t.mute = True
+                play_only(arm, None)
                 delta = float(np.max(np.abs(np.array(reference) - np.array([snapshot(t) for t in times]))))
                 if not math.isfinite(delta) or delta > 1e-4:
                     raise ValueError(f"Rebake changed {track.name} by {delta}")

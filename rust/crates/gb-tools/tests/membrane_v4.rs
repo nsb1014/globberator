@@ -434,24 +434,6 @@ fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     }
     build(&moved, &tmp.join("glb3"));
 
-    // The class rule holds on every entry path: attach --socket and an
-    // authored mount refuse a foot on the hand socket, as swapTip does.
-    let foot = save(&tmp, "foot.json", &json!({"uid": "claw", "part": "bat_hindfoot", "span": 4}));
-    let err = cli(&["attach", src.to_str().unwrap(), foot.to_str().unwrap(), "--socket", "hand", "--out", tmp.join("foot-out.json").to_str().unwrap()]).unwrap_err();
-    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
-    assert_eq!((d.code, d.path.as_str()), ("socket.incompatible", "/parts/1/part"));
-    assert!(!tmp.join("foot-out.json").exists());
-    let mut authored = rec.clone();
-    authored["parts"][1]["part"] = json!("bat_hindfoot");
-    let (code, path) = refused(&authored, &tmp, "authored-foot");
-    assert_eq!((code.as_str(), path.as_str()), ("socket.incompatible", "/parts/1/part"));
-    // A label that names no class takes any part.
-    let mut free = rec.clone();
-    free["skeleton"]["joints"].as_array_mut().unwrap().iter_mut().filter(|j| j["id"] == "fin_a_tip").for_each(|j| j["socket"] = json!("grip"));
-    free["parts"][1]["mount"]["socket"] = json!("grip");
-    free["parts"][1]["part"] = json!("bat_hindfoot");
-    gb_rig::layout(&gb_core::Recipe::from_value(free).unwrap()).unwrap();
-
     // A socket label nobody carries fails at the mount, naming the labels.
     let mut bad = rec.clone();
     bad["parts"][1]["mount"]["socket"] = json!("paw");

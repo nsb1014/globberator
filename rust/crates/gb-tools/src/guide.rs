@@ -112,7 +112,10 @@ fn index() -> String {
 }
 
 /// The index, a page, a section of one, or the sections that mention some words.
-pub fn guide(topic: Option<&str>) -> anyhow::Result<String> {
+/// The pages are also read in a checkout, where the command is `pf rust`.
+pub fn guide(topic: Option<&str>) -> anyhow::Result<String> { Ok(read(topic)?.replace("pf rust ", "globberator ")) }
+
+fn read(topic: Option<&str>) -> anyhow::Result<String> {
     let Some(topic) = topic.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(index()) };
     let (name, part) = topic.split_once('#').map_or((topic, None), |(n, p)| (n, Some(p)));
     let name = name.rsplit('/').next().unwrap_or(name).trim_end_matches(".md");
@@ -165,6 +168,8 @@ mod tests {
 
     #[test]
     fn a_topic_a_section_or_words() {
+        // One name for the command, on every page.
+        for p in pages() { assert!(!guide(Some(p.0)).unwrap().contains("pf rust "), "{}", p.0); }
         assert!(guide(None).unwrap().contains("rows "));
         assert!(guide(Some("rows")).unwrap().starts_with("# Thin pieces"));
         assert_eq!(guide(Some("rust/docs/rows.md")).unwrap(), guide(Some("rows")).unwrap());

@@ -6,6 +6,7 @@ use super::rig::AnimRig;
 use gb_core::math::*;
 use gb_rig::layer::{clear, Sheet};
 use rayon::prelude::*;
+use std::collections::BTreeSet;
 use serde_json::{json, Map, Value};
 
 /// A layered piece: its shape about its bone.
@@ -55,18 +56,24 @@ fn open(s: &Sheet, root: V3, axis: V3, short: impl Fn(&Sheet) -> f64, gap: f64) 
     next
 }
 
-/// Lift or open the pieces on every key. Returns each layer's
-/// largest moves, and when.
-pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) -> Map<String, Value> {
+/// Lift or open the pieces on every key, except on the `fixed` bones, which
+/// something holds or is held by. Returns each layer's largest moves, and when.
+pub fn apply(rig: &AnimRig, parents: &[Option<usize>], fixed: &BTreeSet<usize>, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) -> Map<String, Value> {
     let mut out = Map::new();
     if rig.layers.is_empty() { return out; }
     let keys = trans.len();
     let ease = ((EASE * (keys - 1) as f64 / duration).round() as isize).max(1);
-    // Every piece as it stands on each key, before any lift.
-    let mut at: Vec<Vec<Sheet>> = (0..keys).into_par_iter().map(|f| rig.layers.iter().map(|p| {
-        let pose = Pose { q: &quats[f], t: &trans[f], s: &scales[f] };
+    let stands = |p: &Piece, pose: Pose| {
         let w = pose.world(parents, p.bone);
         p.sheet.moved(norm(quat_rotate(w.1, p.sheet.up)), |v| add(w.2, add(add(scale(w.0[0], v[0]), scale(w.0[1], v[1])), scale(w.0[2], v[2]))))
+    };
+    // Every piece as it stands on each key, before any lift.
+    let mut at: Vec<Vec<Sheet>> = (0..keys).into_par_iter().map(|f| rig.layers.iter().map(|p| stands(p, Pose { q: &quats[f], t: &trans[f], s: &scales[f] })).collect()).collect();
+    // The pieces mounted on each piece, which go where it goes.
+    let on: Vec<Vec<usize>> = rig.layers.iter().enumerate().map(|(i, p)| (0..rig.layers.len()).filter(|&j| {
+        let mut b = Some(rig.layers[j].bone);
+        while b.is_some_and(|k| k != p.bone) { b = parents[b.unwrap()]; }
+        j != i && b.is_some()
     }).collect()).collect();
     // Two pieces that start to overlap would jump. Make room beforehand,
     // and smoothly, without ever moving less than each key needs.
@@ -85,8 +92,13 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bo
             row[name] = json!({"by": round_dp(most * unit, 5), "time": round_dp(duration * f as f64 / (keys - 1) as f64, 4)});
         }
     };
+    let mut still: Vec<(String, String)> = vec![];
     for (i, p) in rig.layers.iter().enumerate() {
         if !p.own || p.over.is_empty() { continue; }
+        if fixed.contains(&p.bone) {
+            still.push((p.layer.clone(), rig.names[p.bone].clone()));
+            continue;
+        }
         // A piece that follows the ones in its row opens to clear them, and
         // lifts to clear any others.
         let (row, rest): (Vec<usize>, Vec<usize>) = p.over.iter().partition(|&&j| p.hinge.is_some() && rig.layers[j].layer == p.layer);
@@ -105,6 +117,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bo
                     parents[p.bone].map_or(axis, |b| norm(super::hold::turned(&pose.world(parents, b), axis)))
                 };
                 quats[f][p.bone] = quat_normalize(quat_mul(quat_axis_angle(axis, by), quats[f][p.bone]));
+                for &j in &on[i] { at[f][j] = stands(&rig.layers[j], Pose { q: &quats[f], t: &trans[f], s: &scales[f] }); }
             }
         }
         if rest.is_empty() { continue; }
@@ -118,7 +131,13 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bo
                 parents[p.bone].map_or(up, |b| super::hold::turned(&pose.world(parents, b), up))
             };
             trans[f][p.bone] = add(trans[f][p.bone], step);
+            for &j in &on[i] { at[f][j] = stands(&rig.layers[j], Pose { q: &quats[f], t: &trans[f], s: &scales[f] }); }
         }
+    }
+    for (layer, bone) in still {
+        let row = out.entry(layer).or_insert(json!({}));
+        if row["held"].is_null() { row["held"] = json!([]); }
+        row["held"].as_array_mut().unwrap().push(json!(bone));
     }
     out.retain(|_, row| row.as_object().is_some_and(|r| !r.is_empty()));
     out

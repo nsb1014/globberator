@@ -187,6 +187,23 @@ fn renaming_a_limb_or_a_row_keeps_its_driver() {
     build(r).unwrap();
 }
 
+/// A web spans the limb's bones, so the limb and the web are renamed as one,
+/// and a limb whose name only starts the same is left alone.
+#[test]
+fn a_rename_carries_the_web_on_a_limb() {
+    let mut r = recipe(json!({}));
+    let mut other = r["limbs"][0].clone();
+    other["uid"] = json!("arm_low");
+    other["mount"]["bind"][2] = json!(0.3);
+    r["limbs"].as_array_mut().unwrap().push(other);
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "web", "part": "membrane", "mirror": true, "params": {
+        "rails": [[{"joint": "arm_0"}, {"joint": "arm_1"}, {"joint": "arm_2"}], [{"joint": "arm_low_0"}, {"joint": "arm_low_1"}, {"joint": "arm_low_2"}]]}}));
+    gb_rig::layout(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    let (next, _) = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "wing"})]).unwrap();
+    let rails = &next["parts"][2]["params"]["rails"];
+    assert_eq!((&rails[0][2]["joint"], &rails[1][2]["joint"], &next["limbs"][1]["uid"]), (&json!("wing_2"), &json!("arm_low_2"), &json!("arm_low")));
+}
+
 #[test]
 fn renames_reach_one_sided_poses_and_the_bones_down_a_chain() {
     let mut r = recipe(json!({"driver:tuck": [[0, 0], [1, 1], [2, 0]], "driver:wave": [[0, 0], [1, 1], [2, 0]]}));
@@ -194,11 +211,18 @@ fn renames_reach_one_sided_poses_and_the_bones_down_a_chain() {
     let chain = json!({"keys": [[0, 0, 0, 0], [1, 0, 20, 0]], "chain": ["arm_1", "arm_2"], "delay": 0.1});
     r["motion"]["drivers"]["wave"] = json!({"pair": true, "moves": {"bone:arm_0.rotation": {"keys": chain["keys"], "chain": ["arm_1_L", "arm_2_L"], "delay": 0.1}}});
     build(r.clone()).unwrap();
-    r = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "wing"})]).unwrap().0;
+    r["motion"]["clips"]["held"] = json!({"length": 1, "ops": [{"id": "a", "op": "hold", "limb": "arm_L", "to": "scene"}, {"id": "b", "op": "hold", "limb": "arm_R", "to": "bone:arm_2_L"}, {"id": "c", "op": "lock", "chain": ["arm_0_L", "arm_1_L"]}]});
+    r["motion"]["clips"]["act"]["overlay"] = json!({"bone:arm_1_L.rotation": [[0, 0, 0, 0], [0.5, 5, 0, 0], [1, 0, 0, 0]]});
+    let old = r.clone();
+    let (next, changes) = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "wing"})]).unwrap();
+    assert_eq!(changes[0]["bones"]["arm_1_L"], "wing_1_L");
+    // Nothing is left that names the old limb or its bones.
+    assert!(!next.to_string().contains("arm_"), "{next}");
+    r = next;
+    assert_eq!(r["motion"]["clips"]["held"]["ops"][1], json!({"id": "b", "op": "hold", "limb": "wing_R", "to": "bone:wing_2_L"}));
     assert_eq!(r["motion"]["drivers"]["tuck"]["moves"].as_object().unwrap().keys().collect::<Vec<_>>(), ["pose:wing_L"]);
-    let map: std::collections::BTreeMap<String, String> = (0..3).flat_map(|k| ["_L", "_R"].map(|s| (format!("arm_{k}{s}"), format!("wing_{k}{s}")))).collect();
-    let mut crossed = r.clone();
-    gb_tools::topology::remap_references(&mut r, &map, false).unwrap();
+    let mut crossed = old;
+    r["motion"]["clips"].as_object_mut().unwrap().remove("held");
     assert_eq!(r["motion"]["drivers"]["wave"]["moves"]["bone:wing_0.rotation"]["chain"], json!(["wing_1_L", "wing_2_L"]));
     let b = build(r).unwrap();
     assert!(b.turned("wing_2_R", "wing_1_R", 1.0) > 5.0 && b.turned("wing_0_L", "wing_0_R", 1.0) > 5.0);

@@ -315,7 +315,8 @@ pub fn layers(asset: &Asset, views: &[View], clips: &[Clip], voxel: f64) -> Valu
     let mut poses: Vec<(Option<&Clip>, f64)> = vec![(None, 0.0)];
     for c in clips { poses.extend((0..=24).map(|i| (Some(c), c.duration * i as f64 / 24.0))); }
     // Every pair that cuts, by view and pose, and how deep.
-    let cuts: Vec<(usize, usize, usize, usize, f64)> = views.iter().enumerate().flat_map(|(vi, v)| {
+    // A depth is None where two cross too steeply for one to lie over the other.
+    let cuts: Vec<(usize, usize, usize, usize, Option<f64>)> = views.iter().enumerate().flat_map(|(vi, v)| {
         let corners: Vec<Vec<usize>> = all.iter().map(|p| {
             let region = asset.regions.iter().position(|r| *r == p.name);
             v.indices.chunks_exact(3).filter(|t| Some(v.region[t[0] as usize] as usize) == region).flatten().map(|&k| k as usize).collect()
@@ -334,7 +335,9 @@ pub fn layers(asset: &Asset, views: &[View], clips: &[Clip], voxel: f64) -> Valu
                     Sheet::new(points, &tris, norm({ let m = &pose.0[b]; [0, 1, 2].map(|r| m[r] * up[0] + m[3 + r] * up[1] + m[6 + r] * up[2]) }))
                 };
                 // Simplified pieces graze each other by less than anyone sees.
-                if let Some(depth) = gb_rig::layer::lift(&sheet(i), &sheet(j), 0.25 * voxel) { out.push((vi, pi, i, j, depth)); }
+                let (top, under) = (sheet(i), sheet(j));
+                let depth = gb_rig::layer::lift(&top, &under, 0.25 * voxel);
+                if depth.is_some() || gb_rig::layer::steep(&top, &under) { out.push((vi, pi, i, j, depth)); }
             } } }
             out
         }).collect::<Vec<_>>()
@@ -346,9 +349,13 @@ pub fn layers(asset: &Asset, views: &[View], clips: &[Clip], voxel: f64) -> Valu
         pairs.dedup();
         let most = |f: fn(&gb_rig::layer::Settled) -> f64| all.iter().zip(lifts).filter(|(p, _)| p.layer == name).map(|(_, l)| f(l)).fold(0.0, f64::max);
         let mut row = json!({"pieces": all.iter().filter(|p| p.layer == name).count(), "tilt": r(most(|l| l.tilt)), "restLift": r(most(|l| l.lift)), "cutting": pairs.len()});
-        if let Some(c) = mine.iter().max_by(|a, b| a.4.total_cmp(&b.4)) {
+        let mut steep: Vec<(usize, usize)> = mine.iter().filter(|c| c.4.is_none()).map(|c| (c.2, c.3)).collect();
+        steep.sort_unstable();
+        steep.dedup();
+        if !steep.is_empty() { row["steep"] = json!(steep.len()); }
+        if let Some(c) = mine.iter().max_by(|a, b| a.4.partial_cmp(&b.4).unwrap()) {
             let (clip, t) = poses[c.1];
-            row["worst"] = json!({"lod": views[c.0].name, "clip": clip.map(|c| &c.name), "time": r(t), "depth": r(c.4), "pieces": [all[c.2].name, all[c.3].name]});
+            row["worst"] = json!({"lod": views[c.0].name, "clip": clip.map(|c| &c.name), "time": r(t), "depth": c.4.map(r), "pieces": [all[c.2].name, all[c.3].name]});
         }
         (name, row)
     }).collect())

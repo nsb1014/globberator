@@ -617,8 +617,10 @@ pub fn layer_flags(layers: &Value) -> Vec<Value> {
     layers.as_object().into_iter().flatten().filter(|(_, l)| l["cutting"].as_u64().unwrap_or(0) > 0).map(|(name, l)| {
         let (w, n) = (&l["worst"], l["cutting"].as_u64().unwrap_or(0));
         let when = w["clip"].as_str().map_or("at rest".to_string(), |c| format!("{c} at {:.4}s", w["time"].as_f64().unwrap_or(0.0)));
+        let deep = w["depth"].as_f64().map_or("at too steep an angle for one to lie on the other".to_string(), |d| format!("{d:.3} deep"));
         json!({"severity": "warning", "class": "design", "blocking": false, "source": "layer", "layer": name, "clip": w["clip"], "time": w["time"],
-            "look": format!("{when}: {n} pair{} in layer {name} cut through each other, such as {} and {}, {:.3} deep", if n == 1 { "" } else { "s" }, w["pieces"][0].as_str().unwrap_or(""), w["pieces"][1].as_str().unwrap_or(""), w["depth"].as_f64().unwrap_or(0.0))})
+            "cutting": n, "steep": l["steep"].as_u64().unwrap_or(0), "depth": w["depth"],
+            "look": format!("{when}: {n} pair{} in layer {name} cut through each other, such as {} and {}, {deep}", if n == 1 { "" } else { "s" }, w["pieces"][0].as_str().unwrap_or(""), w["pieces"][1].as_str().unwrap_or(""))})
     }).collect()
 }
 

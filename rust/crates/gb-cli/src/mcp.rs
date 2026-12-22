@@ -152,7 +152,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "Neutral-clay creature builder for game assets. Call guide with topic start for the loop, and guide with no topic for a page on each task. In short: new -> try (look at the sheet, repeat) -> keep (check a version in the background) -> build, or run for a reviewed delivery.",
+            "instructions": "Neutral-clay creature builder for game assets. Call guide with topic start for the loop, and guide with no topic for a page on each task. In short: new -> try (look at the sheet, edit, repeat until nothing you can improve matters to the brief) -> keep (runs every check on that version) -> deliver the file keep exported. Edit again and you check again. Checks find broken files; they do not show that the creature fits the brief or looks good.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),

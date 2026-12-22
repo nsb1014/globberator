@@ -1,8 +1,13 @@
 # Build a creature
 
-`globberator COMMAND` below is `python3 pf.py rust COMMAND` in a checkout. Run
+`globberator COMMAND` in these guides is `python3 pf.py rust COMMAND` in a checkout. Run
 `globberator help` for every command, and `globberator guide TOPIC` for how to do
 one thing. A link to `rows.md` in a guide is the topic `rows`.
+
+The work is the silhouette and form in plain clay, the rig, and natural motion.
+Leave fur and fine surface detail for the optional [Blender step](blender.md), unless
+it shapes the outline. Keep recipes, tries and exports in a folder of your
+project made for this run, outside its versioned source.
 
 ## The loop
 
@@ -16,11 +21,14 @@ one thing. A link to `rows.md` in a guide is the topic `rows`.
 
    ```sh
    globberator new --out base.json --template blank
-   globberator describe --examples
-   globberator try base.json --watch
+   globberator try base.json ops.json --views side,front
    ```
 
-   `try` redraws on every save and runs no checks. See `try`.
+   `ops.json` holds the edit. `try` draws the result once, runs no checks and saves
+   the edited recipe for the next `try`. See `try`. If you edit the recipe file
+   yourself in a terminal, `try base.json --watch` stays open and redraws on every
+   save. When you want to see how a technique is written, `describe --examples`
+   lists a few small worked edits.
 4. **Compare with the reference** from its own angle and one other. Fix the
    proportions before adding detail. See `reference-measure` and `anatomy`.
 5. **Check the skeleton before animating.** Bend the joints to their limits. See
@@ -28,7 +36,9 @@ one thing. A link to `rows.md` in a guide is the topic `rows`.
 6. **Animate,** then watch the clips at normal speed.
 7. **Keep the versions worth checking** with `globberator keep`, and go on editing
    while the checks run. See `keep`.
-8. **Review and deliver.** See `review`.
+8. **Stop when it is done.** Keep looking and fixing until nothing you can still
+   improve matters to the brief. Then run every check on that version and deliver
+   that file. See `review`.
 
 To continue an existing creature or make a variant, start from its recipe. Use an
 earlier render as a design reference only when the user picks it.
@@ -51,7 +61,7 @@ earlier render as a design reference only when the user picks it.
 | Fold, raise or curl many bones from one value | `drivers` |
 | Fill a pouch, move a face or flex a muscle | `shapes` |
 | Reuse a part on several creatures in a project | `presets` |
-| Finish in Blender | `blender` |
+| Finish in Blender, which needs a checkout | `blender` |
 
 ## Edit without breaking what is attached
 

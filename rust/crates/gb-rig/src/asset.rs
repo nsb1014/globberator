@@ -346,6 +346,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         let prims = if lay.independent.is_empty() { &lay.primitives } else { field };
         let prim_regions = if lay.independent.is_empty() { &lay.prim_region } else { &field_regions[id] };
         if id == 0 && prims.is_empty() && !lay.independent.is_empty() { continue; }
+        if id > 0 && prims.is_empty() {
+            // Plates and kept models bring their own surface, so there may be no clay.
+            let name = &lay.independent[id - 1];
+            if lay.meshes.iter().any(|m| m.tag == *name) { continue; }
+            anyhow::bail!("independent surface {name} has no shapes");
+        }
         let start = std::time::Instant::now();
         let ops: Vec<&crate::sculpt::SculptOp> = if opts.sculpt == SculptMode::Off { vec![] } else {
             lay.sculpt.iter().filter(|o| sculpt_field(&lay, o) == id).collect()

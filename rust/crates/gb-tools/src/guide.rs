@@ -134,6 +134,7 @@ fn read(topic: Option<&str>) -> anyhow::Result<String> {
 pub fn for_warning(flag: &serde_json::Value) -> Option<&'static str> {
     Some(match flag["source"].as_str()? {
         "buried" => "rows",
+        "object" => "rig-controls#separate-objects",
         "layer" => "rows#keep-overlapping-pieces-in-order",
         "slide" => "rig-controls#slide-a-part-along-a-line",
         "link" => "links",
@@ -162,7 +163,7 @@ mod tests {
                 assert!(part.is_empty() || section(target.2, part).is_some(), "{name} links to {link}");
             }
         }
-        for source in ["buried", "layer", "slide", "link", "clipping", "deformation", "rom", "lock", "design"] {
+        for source in ["buried", "object", "layer", "slide", "link", "clipping", "deformation", "rom", "lock", "design"] {
             guide(for_warning(&serde_json::json!({"source": source}))).unwrap();
         }
         // The start and review pages send people to topics by name.

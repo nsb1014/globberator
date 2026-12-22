@@ -91,3 +91,97 @@ fn an_object_needs_a_bone() {
     let e = build(&r).err().unwrap().to_string();
     assert!(e.contains("ball") && e.contains("bone of its own"), "{e}");
 }
+
+/// Triangles of every mesh in a file: the creature's levels first, then the objects'.
+fn triangles(file: &Glb) -> Vec<(String, usize)> {
+    file.json["nodes"].as_array().unwrap().iter().filter(|n| n.get("mesh").is_some()).map(|n| {
+        let i = file.json["meshes"][n["mesh"].as_u64().unwrap() as usize]["primitives"][0]["indices"].as_u64().unwrap();
+        (n["name"].as_str().unwrap().to_string(), file.read(i as usize).unwrap().0.len() / 3)
+    }).collect()
+}
+
+/// Objects and the triangles in each level, checked to add up with the creature's.
+fn objects(b: &gb_tools::pipeline::BuildResult) -> Value {
+    let (file, report) = (Glb::parse(&b.glb).unwrap(), &b.report);
+    let t = triangles(&file);
+    for (lod, l) in report["game"]["lods"].as_array().unwrap().iter().enumerate() {
+        let all: usize = t.iter().filter(|(n, _)| n.ends_with(&format!("_LOD{lod}"))).map(|x| x.1).sum();
+        assert_eq!(all as u64, l["triangles"].as_u64().unwrap(), "{t:?}");
+    }
+    for o in report["objects"].as_array().unwrap() {
+        for (lod, n) in o["triangles"].as_array().unwrap().iter().enumerate() {
+            let name = format!("{}_LOD{lod}", o["name"].as_str().unwrap());
+            assert!(n.as_u64().unwrap() > 0 && t.iter().any(|x| x.0 == name && x.1 as u64 == n.as_u64().unwrap()), "{name} {t:?}");
+        }
+    }
+    report["objects"].clone()
+}
+
+#[test]
+fn an_object_stays_apart_where_it_touches_or_shares_weights() {
+    assert!(objects(&build(&worm()).unwrap())[0].get("alsoMovedBy").is_none());
+    // A plate on the worm and a separate one in the very same place: every vertex coincides.
+    let mut r = worm();
+    let plate = |uid: &str, surface: &str| json!({"uid": uid, "part": "prims", "surface": surface, "mount": {"bind": ["mid", "front", 0.5], "theta": 90, "depth": 1},
+        "params": {"joint": true, "shapes": [{"type": "plate", "length": 0.2, "width": 0.1}]}});
+    let shell = r["parts"][0].clone();
+    r["parts"] = json!([plate("fixed", "independent"), plate("tag", "separate"), shell]);
+    let o = objects(&build(&r).unwrap());
+    assert_eq!(o.as_array().unwrap().len(), 2, "{o}");
+    // Skin painted over to the worm keeps the shell a mesh of its own, and is told.
+    let mut r = worm();
+    r["skin"] = json!({"paint": [{"op": "transfer", "bone": "shell", "to": "chest", "value": 0.3}]});
+    let o = objects(&build(&r).unwrap());
+    assert!(o[0]["alsoMovedBy"]["bones"] == json!(["chest"]) && (o[0]["alsoMovedBy"]["share"].as_f64().unwrap() - 0.3).abs() < 0.02, "{o}");
+    let flag = &gb_tools::gates::object_flags(&o)[0];
+    assert!(flag["severity"] == "warning" && flag["look"].as_str().unwrap().contains("chest"), "{flag}");
+}
+
+#[test]
+fn the_creature_and_its_objects_must_each_hold_together() {
+    assert_eq!(pieces(&worm(), "whole"), "passed");
+    // A bit of shell that sits on the worm, far from the shell.
+    let mut r = worm();
+    r["parts"][0]["params"]["shapes"].as_array_mut().unwrap().push(json!({"type": "ellipsoid", "center": [0, 0.05, 0.8], "radii": [0.08, 0.08, 0.08]}));
+    assert_eq!(pieces(&r, "seated"), "failed");
+    // A bit of worm that only the shell joins to the rest.
+    let mut r = worm();
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "bit", "part": "prims", "surface": "independent", "mount": {"bind": ["tail", "mid", 0], "theta": 90, "depth": 0},
+        "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, -0.27, 0], "radii": [0.05, 0.06, 0.05]}]}}));
+    assert_eq!(pieces(&r, "bridged"), "failed");
+}
+
+fn rewritten(glb: &[u8], change: impl Fn(&mut Value)) -> Vec<u8> {
+    let mut g = Glb::parse(glb).unwrap();
+    change(&mut g.json);
+    let mut j = g.json.to_string().into_bytes();
+    while j.len() % 4 != 0 { j.push(b' '); }
+    let mut out = b"glTF".to_vec();
+    for n in [2, (28 + j.len() + g.bin.len()) as u32, j.len() as u32] { out.extend(n.to_le_bytes()); }
+    out.extend(b"JSON");
+    out.extend(&j);
+    out.extend((g.bin.len() as u32).to_le_bytes());
+    out.extend(b"BIN\0");
+    out.extend(&g.bin);
+    out
+}
+
+#[test]
+fn an_edited_object_is_read_as_a_viewer_would_or_refused() {
+    let glb = build(&worm()).unwrap().glb;
+    let node = |j: &Value, name: &str| j["nodes"].as_array().unwrap().iter().position(|n| n["name"] == name).unwrap();
+    let load = |change: &dyn Fn(&mut Value)| GlbAsset::load(&rewritten(&glb, change));
+    let seen = |g: &GlbAsset| g.scene(0, Some("leave"), 0.5, false).unwrap().meshes.iter().map(|m| m.positions.clone()).collect::<Vec<_>>();
+    let plain = seen(&load(&|_| {}).unwrap());
+    // The format has viewers ignore a skinned mesh's own place.
+    let moved = load(&|j| { let k = node(j, "shell_LOD0"); j["nodes"][k]["translation"] = json!([5, 0, 0]); }).unwrap();
+    assert_eq!(seen(&moved), plain);
+    for (name, key, value, say) in [("shell_LOD1", "extras", json!({"globberator": {"object": "shell", "lod": 9}}), "no detail level 9"), ("shell_LOD0", "skin", Value::Null, "skeleton"),
+        ("shell_LOD2", "extras", json!({"globberator": {"object": 3, "lod": 2}}), "no name")] {
+        let e = load(&|j| { let k = node(j, name); j["nodes"][k][key] = value.clone(); }).err().unwrap().to_string();
+        assert!(e.contains(name) && e.contains(say) && e.contains("extras"), "{e}");
+    }
+    // Without the mark it is a mesh like any other.
+    let bare = load(&|j| for n in j["nodes"].as_array_mut().unwrap() { if let Some(o) = n.as_object_mut() { o.remove("extras"); } }).unwrap();
+    assert_eq!(bare.mesh_nodes().len(), 6);
+}

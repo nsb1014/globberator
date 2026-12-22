@@ -10,7 +10,14 @@
 - your own shapes: `{"part": "prims", "params": {"shapes": [...]}}`.
 
 Your own shapes use the fields in `describe --part prims`, with the origin at
-the limb's last joint, y up and z forward. `forward` and `up` turn that frame.
+the limb's last joint, y up and z forward.
+
+`tip.forward` and `tip.up` turn a stock shape or your own shapes. The z axis
+follows `forward` exactly, and the y axis stays as close to `up` as it can. They
+default to `[0, 0, 1]` and `[0, 1, 0]`. Shapes, hinges, contact points and
+`params.offset` all turn together, and any `pitch`, `yaw` or `roll` in `params` is
+applied inside the turned frame. Write both for the left side. The right side is
+mirrored.
 
 ## Move a piece on a hinge
 

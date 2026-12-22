@@ -113,13 +113,20 @@ impl Links {
             let mut u = vec![0.0; link.free.len()];
             let rest: Vec<V3> = (0..self.rest.len()).map(|b| self.arm(b)).collect();
             let mut was = (vec![QID; rest.len()], rest);
+            let mut pace = vec![0.0; u.len()];
             for f in 0..quats.len() {
                 let steps = if f == 0 { 24 } else { 4 };
+                // The last pace is for a different share of a key.
+                if f == 1 { pace.fill(0.0); }
                 for s in 1..=steps {
+                    let before = u.clone();
+                    // On at the same pace, which carries bars that line up straight through.
+                    for (i, free) in link.free.iter().enumerate() { u[i] = clamp(u[i] + pace[i], free.range[0], free.range[1]); }
                     let x = s as f64 / steps as f64;
                     let q: Vec<Quat> = was.0.iter().zip(&quats[f]).map(|(a, b)| quat_slerp(*a, *b, x)).collect();
                     let t: Vec<V3> = was.1.iter().zip(&trans[f]).map(|(a, b)| lerp3(*a, *b, x)).collect();
                     self.close(link, &Pose { q: &q, t: &t }, &mut u);
+                    for i in 0..u.len() { pace[i] = u[i] - before[i]; }
                 }
                 was = (quats[f].clone(), trans[f].clone());
                 for (i, free) in link.free.iter().enumerate() {

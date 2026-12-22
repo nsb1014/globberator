@@ -121,8 +121,10 @@ fn a_turning_wheel_drives_a_piston_along_its_line() {
     let rod = hypot2(0.2, 0.3793);
     let stroke = ((rod + 0.05).powi(2) - 0.15f64.powi(2)).sqrt() - ((rod - 0.05).powi(2) - 0.15f64.powi(2)).sqrt();
     assert!((went[1] - went[0] - stroke).abs() < 5e-4 && row.get("open").is_none(), "{row}");
-    let at = |t: f64| b.joint("rider", Some("bite"), t).0;
-    let from = b.joint("rider", None, 0.0).0;
+    // Seen from the bone it slides on, which sways with the body.
+    let seen = |clip: Option<&str>, t: f64| { let (p, h) = (b.joint("rider", clip, t).0, b.joint("pelvis", clip, t)); h.1.map(|a| dot(a, sub(p, h.0))) };
+    let at = |t: f64| seen(Some("bite"), t);
+    let from = seen(None, 0.0);
     for i in 0..40 { let d = sub(at(i as f64 / 40.0), from); assert!(d[0].abs() < 1e-5 && d[1].abs() < 1e-5, "{d:?}"); }
     assert!(len(sub(at(0.0), at(1.0))) < 1e-5);
 }
@@ -163,4 +165,28 @@ fn a_link_follows_a_new_name_and_mistakes_are_named() {
     let mut both = jaw(10.0);
     both["rig"]["links"]["again"] = both["rig"]["links"]["jaw"].clone();
     assert!(format!("{:#}", build(both).err().unwrap()).contains("already follows in"));
+}
+
+#[test]
+fn bars_that_line_up_go_straight_through() {
+    // Two pairs of equal bars. Twice a turn they lie in one line, where they could cross.
+    let turned = |crank: Value| {
+        let mut r = jaw(0.0);
+        r["skeleton"]["joints"] = json!([
+            {"id": "crank", "parent": "chest", "at": [0, 0, 0.1]},
+            {"id": "rod", "parent": "crank", "at": [0, 0.1, 0]},
+            {"id": "beak", "parent": "chest", "at": [0, 0, 0.3]}]);
+        r["rig"]["links"]["jaw"]["pins"][0]["at"] = json!([0, 0.6, 0.8]);
+        r["motion"]["clips"]["bite"]["tracks"] = json!({"bone:crank.rotation": crank});
+        build(r).unwrap().report["links"]["jaw"].clone()
+    };
+    // Kept moving, they go straight through.
+    let on = turned(json!([[0, 0, 0, 0], [0.5, 180, 0, 0], [1, 360, 0, 0]]));
+    let back = turned(json!([[0, 0, 0, 0], [0.5, 120, 0, 0], [1, 0, 0, 0]]));
+    for row in [&on, &back] { assert!(row["gap"].as_f64().unwrap() < 1e-4 && row.get("flipped").is_none(), "{row}"); }
+    let beak = [0, 1].map(|i| on["moves"]["beak"][i].as_f64().unwrap());
+    assert!(beak[1] - beak[0] > 350.0, "{on}");
+    // No such clip turned up, so this row is written by hand.
+    let flags = gb_tools::gates::link_flags(&json!([{"name": "bite", "links": {"jaw": {"moves": {}, "gap": 0.0, "flipped": true}}}]));
+    assert!(flags.len() == 1 && flags[0]["look"].as_str().unwrap().contains("bend the other way"));
 }

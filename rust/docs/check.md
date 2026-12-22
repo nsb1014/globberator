@@ -38,7 +38,8 @@ share them. When you deliver, only what you haven't checked yet runs.
 - `--fresh` runs them again.
 - `pass` is `null` while some checks have not run, or `false` if one that ran failed.
   `gates.complete` says whether all of them have a result. A partial check can't be
-  used with `--against`, passed or failed.
+  used with `--against`, passed or failed. If the new version is the one with results
+  missing, `changes.notCompared` says so.
 
 `rebuild` builds the recipe twice and compares the files. It tests the engine, not
 your creature, so it runs only when you name it.

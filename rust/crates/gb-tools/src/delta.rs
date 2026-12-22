@@ -184,7 +184,13 @@ fn changed(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> Value 
 
 /// New, worse and cleared findings, and which meshes and clips differ.
 /// Failures both builds share are listed too, so they are never hidden.
+/// What a check never looked for is not fixed, so an incomplete check is not
+/// compared at all.
 pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
+    if after.report["gates"]["complete"] != true {
+        let without: Vec<&String> = after.report["checks"].as_object().into_iter().flatten().filter(|(n, c)| c["result"] == "not run" && *n != "rebuild").map(|(n, _)| n).collect();
+        return Ok(json!({"notCompared": "this version doesn't have a result for every check, so what is missing can't be called fixed; see failures", "without": without}));
+    }
     let (old, new) = (failed(&before.report), failed(&after.report));
     let (a, b) = (content(&before.glb)?, content(&after.glb)?);
     let nothing = |v: &Value| v.as_object().is_some_and(Map::is_empty);
@@ -277,6 +283,17 @@ mod tests {
         assert_eq!(count(&base, &r(&[("tiles", "nod", 3, Some(0.02), 0)])), [0, 1, 0], "more pairs");
         assert_eq!(count(&base, &r(&[("tiles", "nod", 2, None, 1)])), [0, 1, 0], "now straight through");
         assert_eq!(count(&base, &r(&[("tiles", "sway", 2, Some(0.02), 0)])), [0, 0, 0], "as bad, in another clip");
+    }
+
+    #[test]
+    fn what_was_never_looked_for_is_not_fixed() {
+        let failing = json!({"gates": {"complete": true, "pass": false, "gates": [{"gate": "valid GLB", "pass": true}, {"gate": "planted feet", "pass": false}]}, "flags": crate::gates::buried_flags(&json!(["stud"]))});
+        // The next file is too broken to read, so nothing looked at its feet.
+        let broken = json!({"gates": {"complete": false, "pass": false, "gates": [{"gate": "valid GLB", "pass": false}]}, "flags": [], "checks": {"ground": {"result": "not run"}, "bend": {"result": "passed"}, "rebuild": {"result": "not run"}}});
+        let checked = |report: &Value| Checked { report: report.clone(), glb: b"not a model".to_vec() };
+        let d = compare(&checked(&failing), &checked(&broken)).unwrap();
+        assert!(d["notCompared"].is_string() && d["without"] == json!(["ground"]) && d.get("gates").is_none() && d.get("flags").is_none(), "{d}");
+        assert_eq!(failures(&broken)[0]["gate"], "valid GLB");
     }
 
     #[test]

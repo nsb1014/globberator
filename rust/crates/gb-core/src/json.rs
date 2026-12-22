@@ -27,8 +27,17 @@ pub fn rows(v: &Value) -> Vec<Vec<f64>> {
 }
 /// Whether a clip stands on the ground at `t` seconds, from its report or its
 /// exported metadata: always, never (`grounded` false), or within `groundTimes`.
-pub fn on_ground(clip: &Value, t: f64) -> bool {
-    clip["grounded"] != false && clip["groundTimes"].as_array().is_none_or(|a| a.iter().any(|w| w[0].as_f64().is_some_and(|x| t >= x - 1e-6) && w[1].as_f64().is_some_and(|x| t <= x + 1e-6)))
+pub fn on_ground(clip: &Value, t: f64) -> bool { ground_span(clip, t).is_some() }
+/// Which of a clip's times on the ground `t` falls in.
+pub fn ground_span(clip: &Value, t: f64) -> Option<usize> {
+    if clip["grounded"] == false { return None; }
+    let Some(spans) = clip["groundTimes"].as_array() else { return Some(0) };
+    spans.iter().position(|w| w[0].as_f64().is_some_and(|x| t >= x - 1e-6) && w[1].as_f64().is_some_and(|x| t <= x + 1e-6))
+}
+/// Moments to look at in each of a clip's `groundTimes`, both ends included, so
+/// that a short one never falls between a check's own samples.
+pub fn ground_moments(clip: &Value) -> Vec<f64> {
+    rows(&clip["groundTimes"]).iter().filter(|w| w.len() == 2).flat_map(|w| (0..=8).map(|k| w[0] + (w[1] - w[0]) * k as f64 / 8.0).collect::<Vec<_>>()).collect()
 }
 /// Null-safe object view.
 pub fn obj(v: &Value, key: &str) -> Value { v.get(key).cloned().unwrap_or(Value::Null) }

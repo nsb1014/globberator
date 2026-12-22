@@ -223,6 +223,9 @@ pub(super) fn report(
     }
     let steps = frames.len() - 1;
     let dt = duration / steps as f64;
+    if !(0..=steps).any(|i| j::on_ground(meta, i as f64 * dt)) {
+        return json!({"status":"inapplicable","reason":"the clip's ground times fall between these samples; see the ground gate"});
+    }
     let ground = GroundFrame::new(meta);
     let mut supports = vec![Vec::new(); frames.len()];
     let mut rows = Vec::with_capacity(feet.len());

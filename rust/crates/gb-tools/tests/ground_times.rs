@@ -70,10 +70,46 @@ fn a_copy_is_on_the_ground_when_its_source_is() {
     assert_eq!(meta["dive"]["grounded"], false);
 }
 
+/// Letting go of a foot is not a promise to stand on it.
+#[test]
+fn only_a_plant_says_it_stands_on_the_ground() {
+    let said = |ops: Value, ground: Value| {
+        let mut r: Value = serde_json::from_str(include_str!("fixtures/phase7/hexapod.recipe.json")).unwrap();
+        r["clay"]["voxel"] = json!(0.03);
+        let mut c = json!({"length": 1, "tracks": {"head_pitch": [[0, 0], [0.5, 5], [1, 0]]}, "ops": ops});
+        if !ground.is_null() { c["ground"] = ground; }
+        r["motion"]["include"] = json!(["act"]);
+        r["motion"]["clips"] = json!({"act": c});
+        let r = Recipe::from_value(r).unwrap();
+        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+        let report = gb_motion::build_clips(&asset, &r, Some(&["act".to_string()])).unwrap()[0].report.clone();
+        assert!(!report["typedContacts"].as_array().unwrap().is_empty());
+        report["groundAssumed"] == true
+    };
+    let release = json!([{"id": "let", "op": "release", "limb": "fore_L", "at": 0.5}]);
+    assert!(said(release.clone(), Value::Null));
+    assert!(!said(release, json!(true)));
+    assert!(!said(json!([{"id": "down", "op": "plant", "limb": "fore_L", "at": 0.1}]), Value::Null));
+}
+
 #[test]
 fn mistakes_are_named() {
     for (ground, says) in [(json!("ice"), "expected true, false, or the times"), (json!([]), "use false"), (json!([[1, 3]]), "within the clip, from 0 to 2"), (json!([[1, 0.5]]), "must run forward"), (json!([[0, 1], [0.5, 2]]), "after the one before it ends")] {
         let e = format!("{:#}", judged(&named(ground.clone())).err().unwrap_or_else(|| panic!("{ground} built")));
         assert!(e.contains("motion.clips.haul.ground") && e.contains(says), "{e}");
     }
+}
+
+/// A time on the ground shorter than the gap between samples still gets its
+/// foot surfaces measured, inside that time.
+#[test]
+fn a_short_time_on_the_ground_keeps_its_contact_report() {
+    let mut r: Value = serde_json::from_str(include_str!("fixtures/phase7/hexapod.recipe.json")).unwrap();
+    r["clay"]["voxel"] = json!(0.03);
+    r["motion"]["include"] = json!(["act"]);
+    r["motion"]["clips"] = json!({"act": {"length": 2, "ground": [[0.803, 0.809]], "tracks": {"head_pitch": [[0, 0], [1, 5], [2, 0]]}}});
+    let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &opts()).unwrap();
+    let rows: Vec<&Value> = b.report["game"]["deformedContacts"].as_array().unwrap().iter().filter(|c| c["clip"] == "act").collect();
+    assert!(!rows.is_empty());
+    for c in rows { assert!((0.803..=0.809).contains(&c["minimumTime"].as_f64().unwrap()), "{c}"); }
 }

@@ -545,7 +545,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 report["groundTimes"] = json!(spans.iter().map(|s| s.map(|t| round_dp(if phase { t * duration } else { t }, 6))).collect::<Vec<_>>());
             }
             // A generated clip knows. A hand-made one that plants nothing has not said.
-            Ground::Unsaid if !phase && typed_contacts.is_empty() => report["groundAssumed"] = json!(true),
+            Ground::Unsaid if !phase && !typed_contacts.iter().any(|c| c["type"] == "plant") => report["groundAssumed"] = json!(true),
             Ground::Unsaid => {}
         }
     }

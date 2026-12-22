@@ -59,8 +59,8 @@ fn clip_rows(glb: &GlbAsset, anim: &Value, name: &str) -> Result<(Vec<Value>, bo
     let duration = *keys.last().context("animation without keys")?;
     let mut times = keys.clone();
     times.extend(keys.windows(2).map(|w| (w[0] + w[1]) * 0.5));
-    // Only while it stands on the ground, and at each end of that.
-    times.extend(j::rows(&meta["groundTimes"]).into_iter().flatten().filter(|t| (0. ..=duration).contains(t)));
+    // Only while it stands on the ground, however short that is.
+    times.extend(j::ground_moments(meta).into_iter().filter(|t| (0. ..=duration).contains(t)));
     times.retain(|&t| j::on_ground(meta, t));
     let assumed = meta["groundAssumed"] == true;
     for (lod, (_, mesh)) in glb.mesh_nodes().iter().enumerate() {

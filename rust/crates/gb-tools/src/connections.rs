@@ -170,6 +170,48 @@ pub(crate) fn crosses(a: &[[V3; 3]], b: &[[V3; 3]]) -> bool {
     a.iter().any(|t| { let k = bounds(t); near.iter().any(|(u, q)| meet(&k, q) && (cuts(t, u) || cuts(u, t))) })
 }
 
+/// How many times closed surfaces wrap around a point: 0 outside, 1 or more inside.
+fn wraps(p: V3, tris: &[[V3; 3]]) -> f64 {
+    let sum: f64 = tris.iter().map(|t| {
+        let [a, b, c] = t.map(|q| sub(q, p));
+        let (la, lb, lc) = (len(a), len(b), len(c));
+        dot(a, cross(b, c)).atan2(la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb)
+    }).sum();
+    sum / (2.0 * std::f64::consts::PI)
+}
+
+/// Separate pieces nobody can see: wholly inside the rest of the model at
+/// rest and at 16 even steps of every clip. A piece that comes out in a clip,
+/// such as a claw, is not one.
+pub fn buried(asset: &Asset, v: &View, clips: &[Clip]) -> Vec<String> {
+    let mut regions = asset.layout.mesh_region.clone();
+    regions.sort_unstable();
+    regions.dedup();
+    let all: Vec<usize> = (0..v.region.len()).collect();
+    let hidden = |region: u32, at: &[V3]| -> bool {
+        let own: Vec<V3> = (0..at.len()).filter(|&k| v.region[k] as u32 == region).map(|k| at[k]).collect();
+        if own.is_empty() { return false; }
+        let (mut mine, mut rest) = (vec![], vec![]);
+        for t in v.indices.chunks_exact(3) {
+            let q = [0, 1, 2].map(|i| at[t[i] as usize]);
+            if v.region[t[0] as usize] as u32 == region { mine.push(q) } else { rest.push(q) }
+        }
+        // From the far end back, where a piece that shows most likely shows.
+        own.iter().rev().all(|&p| wraps(p, &rest) > 0.5) && !crosses(&mine, &rest)
+    };
+    let pose = |c: Option<&Clip>, t: f64| { let (m, p) = pose_at(asset, c, t); posed(asset, v, &m, &p, &all) };
+    let rest = pose(None, 0.0);
+    let mut left: Vec<u32> = regions.into_iter().filter(|&g| hidden(g, &rest)).collect();
+    for c in clips {
+        for i in 0..=16 {
+            if left.is_empty() { return vec![]; }
+            let at = pose(Some(c), c.duration * i as f64 / 16.0);
+            left.retain(|&g| hidden(g, &at));
+        }
+    }
+    left.iter().map(|&g| asset.regions[g as usize].clone()).collect()
+}
+
 /// Every times sample of a clip.
 fn times(c: &Clip, frames: usize) -> Vec<f64> {
     let mut t: Vec<f64> = c.times.iter().map(|&x| x as f64).collect();
@@ -391,6 +433,13 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_is_wrapped_only_inside_a_closed_surface() {
+        let (o, x, y, z) = ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        let solid = [[o, y, x], [o, x, z], [o, z, y], [x, y, z]];
+        assert!((wraps([0.2; 3], &solid) - 1.0).abs() < 1e-9 && wraps([0.5; 3], &solid).abs() < 1e-9);
+    }
 
     #[test]
     fn a_broad_piece_through_a_surface_is_not_loose() {

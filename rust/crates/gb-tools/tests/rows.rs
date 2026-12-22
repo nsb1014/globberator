@@ -79,22 +79,27 @@ fn pieces_stay_stiff_on_their_own_joint_through_every_detail_level() {
 }
 
 #[test]
-fn a_piece_that_touches_nothing_outside_is_named() {
+fn a_piece_nobody_can_see_is_a_warning_unless_a_clip_brings_it_out() {
     // The first quill starts so near the shoulder that the trunk swallows it.
-    let mut r = recipe(0.12);
-    // Among close neighbours it touches the next one, so the file check calls
-    // it attached. Its own connection still says that it misses its host.
-    let (v, report) = check(&dir("among"), &r);
+    // It touches the next one, so it is not loose.
+    let (v, report) = check(&dir("among"), &recipe(0.12));
+    assert_eq!(report["buried"], json!(["quill_1_L", "quill_1_R"]));
     assert_eq!(v["pass"], true, "{v}");
-    assert_eq!(report["connections"]["implied"], json!(["quill_1_L", "quill_1_R"]));
-    // Alone in there, it touches nothing at all.
-    r["parts"][1]["row"]["count"] = json!(2);
-    r["motion"] = json!({"include": []});
-    let (v, report) = check(&dir("buried"), &r);
-    assert_eq!(v["pass"], false);
-    let gate = v["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "no detached or missing geometry").unwrap();
-    assert_eq!(gate["detail"]["lods"][0]["detached"], json!(["quill_1_L", "quill_1_R"]), "{gate}");
-    assert_eq!(report["connections"]["implied"], json!(["quill_1_L", "quill_1_R"]));
+    let flag = report["flags"].as_array().unwrap().iter().find(|f| f["source"] == "buried").unwrap();
+    assert_eq!((&flag["pieces"], &flag["blocking"]), (&report["buried"], &json!(false)));
+    // Clear of the shoulder, all of them show.
+    assert_eq!(check(&dir("clear"), &recipe(0.4)).1["buried"], json!([]));
+    // A pin inside the trunk, still, then slid out of its back in a clip.
+    let pin = |y: f64| {
+        let mut r = recipe(0.4);
+        let bind = r["parts"][0]["mount"]["bind"].clone();
+        r["parts"] = json!([{"uid": "pin", "part": "prims", "orient": "native", "inset": 0.12, "mount": {"bind": bind, "theta": 90},
+            "params": {"joint": true, "shapes": [{"type": "plate", "length": 0.03, "width": 0.02, "thickness": 0.005}]}}]);
+        r["motion"] = json!({"include": ["out"], "clips": {"out": {"length": 1, "loop": true, "tracks": {"bone:pin.translation": [[0, 0, 0, 0], [0.5, 0, y, 0], [1, 0, 0, 0]]}}}});
+        let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
+        b.report["buried"].clone()
+    };
+    assert_eq!((pin(0.0), pin(0.5)), (json!(["pin"]), json!([])));
 }
 
 #[test]

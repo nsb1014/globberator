@@ -202,6 +202,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
     let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
     if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
+    let buried = connection_views.first().filter(|_| !asset.layout.mesh_region.is_empty()).map(|v| crate::connections::buried(&asset, v, &clips));
     drop(connection_views);
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let material_info = if opts.dense { json!({"vertexColors": true}) } else {
@@ -236,6 +237,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     report["rom"] = rom;
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
+    if let Some(b) = buried { report["buried"] = json!(b); }
     report["metersPerUnit"] = json!(s);
     report["restProportions"] = rest_proportions;
     report["skinnedBones"] = json!(skinned_bones);

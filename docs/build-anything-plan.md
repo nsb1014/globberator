@@ -31,8 +31,10 @@ Finished shapes got in the way. Shared behavior helped. So:
 
 ## Remove the part library and showcases
 
-Decision: remove both, and put the effort into a fast Rust suite for modeling and
-animation.
+Decision: remove both from the Rust engine and from the Blender builder, and put the
+effort into a fast Rust suite for modeling and animation.
+
+### Rust engine
 
 At `cabed18` the library holds 328 parts in 22 MB. The Beagle, moth and ray
 recipes use one of them between them, the Beagle's `paw_digitigrade`. New recipes
@@ -55,6 +57,33 @@ Do it in this order:
    build the showcases. Rewrite tests of engine behavior with small fixtures. Delete
    tests that only check the catalog. Do not drop coverage of anything that stays.
 3. **Delete the showcases, then the parts,** with their commands and docs.
+
+### Blender side
+
+The Blender builder has its own 328 part cards, about 14,800 lines of part code, part
+thumbnails and references, and the `examples/land`, `flight` and `swim` assets. All of
+these go.
+
+| Keep | Goes with the parts |
+| --- | --- |
+| Open a GLB in Blender, edit it, export it and compare it (`glb`, `ship`) | Part search, describe, preview and thumbnails |
+| Rust handoff and additive animation controls | Part code, cards, examples and the tools and tests that serve them |
+| Viewing and auditing any GLB (`look`, `audit`) | Humanoid one-shot builds and the recipe editor, which assemble parts |
+
+The kept tools do not load parts today, except `audit`, which loads them through
+the builder's bake and deformation code. Separate that first. Prove the round trip before and after removal by
+importing, exporting and comparing the same GLB.
+
+The builder uses parts even for the body, so it has little left without them.
+**Recommended:** remove the builder too and keep Blender for finishing work. Old Blender
+recipes would then need an earlier release to rebuild. Their exported GLBs and saved
+scenes still open.
+
+`research/` (10 MB) and `animation_library/` (20 MB) are separate. Remove research that
+only supports parts. The animation library matches the copy under
+`rust/library/animations/` apart from its README and REVIEW notes, so keep the Rust copy.
+
+### Order with the open stack
 
 Phases 8 and 9 (#66 and #67) build on the library and showcases. Phase 9 tests and
 packages them, and promises that existing creature recipes keep building. Removal
@@ -183,7 +212,7 @@ needs.
 | Step | Done when |
 | --- | --- |
 | 1. Research note | A new creature's run records its sources, rules and tests before the first build. |
-| 2. Remove the showcases and library | The engine builds and its remaining tests pass with neither present. No engine behavior depends on a part ID. |
+| 2. Remove the showcases and library | Both sides pass their remaining tests with neither present. No engine behavior depends on a part ID. The Blender round trip still matches its source. |
 | 3. `check --glb` | An exported file and its recipe give the same results for every shared test. |
 | 4. Stiff thin pieces and rows | A recipe matches the prototype's open wing, and the same tools make a row of back plates. |
 | 5. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. |

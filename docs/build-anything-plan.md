@@ -27,35 +27,63 @@ Finished shapes got in the way. Shared behavior helped. So:
   recipes.
 - **Keep reusable parts in the project that needs them.** A game's shared horn,
   hoof or wing belongs with that game. See [local parts](#local-parts).
-- **Treat existing parts as first-draft material.** See the next section.
+- **Remove the parts that exist.** See the next section.
 
-## What happens to the part library
+## Remove the part library and showcases
 
-At `cabed18` the library holds 328 parts in 41 MB. The Beagle, moth and ray
-recipes use one of them between them, the Beagle's `paw_digitigrade`.
+Decision: remove both, and put the effort into a fast Rust suite for modeling and
+animation.
 
-**Recommended: first drafts only now, then remove in stages.**
+At `cabed18` the library holds 328 parts in 22 MB. The Beagle, moth and ray
+recipes use one of them between them, the Beagle's `paw_digitigrade`. New recipes
+already start from `blank`, and parts load from files on disk, so new work does not
+depend on the library.
 
-1. **State the rule.** A library part may block out a first version. Before
-   delivery it must be reshaped to the brief or replaced. Update `AGENTS.md`,
-   which currently says to use a stock part when it fits.
-2. **Make parts editable.** Most of a part's shape is stored as fixed geometry
-   behind a few sliders, so "modify it" is often impossible. Add an `unpack`
-   command that turns a placed part into ordinary shapes, joints and settings in
-   the recipe. Once unpacked, nothing links back to the library.
-3. **Show leftovers.** Have `check` list library parts that were never unpacked, as
-   information, not a failure.
-4. **Remove what is left.** Delete parts that cannot be unpacked or that no recipe
-   needs. Keep the shared walk, flight and other motion.
+| Remove | Keep |
+| --- | --- |
+| Part shapes and cards | Shapes, joint chains, membranes and volumes written in the recipe |
+| Generators that load library shapes | Walk, flight and other shared motion |
+| Commands and tests that only serve the catalog | Project presets and local parts |
+| The Beagle, moth and ray recipes and guides | Small test fixtures that prove engine behavior |
 
-Removing everything at once is simpler to explain but riskier. Engine source names
-34 part IDs, and 23 of 41 Rust test files name at least one. Some of that is
-behavior worth keeping, such as separate stiff feathers and the flight wing pose,
-which both depend on the `wing_feathered` ID. Move such behavior to recipe settings
-before deleting its part.
+Do it in this order:
+
+1. **Save the useful behavior.** Engine source names 34 part IDs. Turn anything
+   general into a recipe setting first. Separate stiff feathers and the flight wing
+   pose both depend on `wing_feathered` today.
+2. **Replace test dependencies.** 23 of 41 Rust test files name a part, and others
+   build the showcases. Rewrite tests of engine behavior with small fixtures. Delete
+   tests that only check the catalog. Do not drop coverage of anything that stays.
+3. **Delete the showcases, then the parts,** with their commands and docs.
+
+Phases 8 and 9 (#66 and #67) build on the library and showcases. Phase 9 tests and
+packages them, and promises that existing creature recipes keep building. Removal
+ends that promise for recipes that use library parts, so release notes must say so.
+
+Until removal lands, library parts are only for blocking out a first version, as
+`AGENTS.md` now says.
 
 Removal makes the project smaller and simpler. Whether it makes previews faster is
 unmeasured. The [fast edit loop](fast-edit-loop.md) targets speed directly.
+
+## Accept any GLB for review
+
+At `cabed18` GLB support is uneven:
+
+| Task | Accepts a GLB |
+| --- | --- |
+| Rust render, video, motion audit, deformation report, reference compare | Yes |
+| Open in Blender, edit, export and compare with the source | Yes, with one skinned mesh |
+| Three.js playback compared with the engine | Yes, for testing |
+| Full `check` | No, recipes only |
+| Turn a GLB back into an editable recipe | No |
+
+Add `check --glb`. Run every test that needs only the file, and list the ones skipped
+because there is no recipe. Models edited in Blender or made by a script then get the
+same review. The motion audit already shows the value: on the prototype goose it found a
+wingtip feather passing 13 cm through the ground while folding, which visual review
+had missed. Rebuilding a recipe from a GLB is a much harder problem and is out of
+scope. A GLB used as a fixed piece inside a recipe could come later.
 
 ## Local parts
 
@@ -148,20 +176,22 @@ named poses with their own coverings.
 
 ## Order and proof
 
-Start after the construction stack merges. The first-draft rule can go into
-`AGENTS.md` at any time. Build only what each step needs.
+Start after the construction stack merges, with `try` and `try --watch` from the
+[fast edit loop](fast-edit-loop.md) alongside step 2. Build only what each step
+needs.
 
 | Step | Done when |
 | --- | --- |
 | 1. Research note | A new creature's run records its sources, rules and tests before the first build. |
-| 2. Stiff thin pieces and rows | A recipe with no library wing matches the prototype's open wing, and the same tools make a row of back plates. |
-| 3. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. |
-| 4. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
-| 5. Retire the library | The showcases build without library parts, and no engine behavior depends on a part ID. |
-| 6. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
-| 7. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
+| 2. Remove the showcases and library | The engine builds and its remaining tests pass with neither present. No engine behavior depends on a part ID. |
+| 3. `check --glb` | An exported file and its recipe give the same results for every shared test. |
+| 4. Stiff thin pieces and rows | A recipe matches the prototype's open wing, and the same tools make a row of back plates. |
+| 5. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. |
+| 6. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
+| 7. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
+| 8. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
 
-Step 7 is the main test. If any of them needs engine code named after an animal,
+Step 8 is the main test. If any of them needs engine code named after an animal,
 the tools are not general enough.
 
 ## Limits
@@ -171,6 +201,8 @@ the tools are not general enough.
 - It used 93 bones, up from 35, and about 67,000 triangles with no lighter detail
   levels. Rows need a way to group or drop small pieces at a distance.
 - Feathers still cut through each other, as the table shows.
+- Its `fold` clip sends a wingtip feather through the ground. A named pose needs a
+  ground check along the whole path, not only at each end.
 - A detailed body coat is out of scope.
 - Several source pages were blocked during research and were read only as search
   summaries. Recheck these before setting exact feather angles.

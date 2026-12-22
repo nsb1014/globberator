@@ -15,18 +15,21 @@ serves as a design reference only when the user selects it.
 ## Choose a starting point
 
 For a [new design](rust/docs/designing-a-creature.md), use the brief to
-choose the silhouette, stance and movement. Reuse parts, generators, rig
-structures and motion techniques wherever they fit. The default
-`quadruped` includes digitigrade paws, a snout and a tail. Choose it when
-those proportions and joints help, or use `blank` for a minimal spine and
-body. A request for four legs alone leaves the anatomy open.
+choose the silhouette, stance and movement. Start from `blank`, a minimal
+spine and body, and build the target anatomy in the recipe. Reuse rig
+structures and motion techniques wherever they fit.
 
-The Beagle, moth and ray in [rust/examples](rust/examples) are finished
-showcases. Study how they solve specific problems such as shoulder binding.
-Use a complete recipe as the base when continuing an existing asset,
-reproducing a showcase or making a requested variant. For an original
-creature, build its own recipe around the target anatomy. Keep test
-fixtures for testing.
+Before building a hard feature, such as a wing that folds, research how the
+real thing works and how animators or modelers build it. Save the sources,
+the few rules that matter and a test for each rule with the run. If a recipe
+can't express a rule, log the missing ability instead of hiding it with pose
+adjustments.
+
+Use a complete recipe as the base when continuing an existing asset or making
+a requested variant. The library parts and the showcases in
+[rust/examples](rust/examples) are being
+[removed](docs/build-anything-plan.md). Don't base new work on a showcase or
+add library parts. Keep test fixtures for testing.
 
 `pf` stands for `python3 pf.py` from the active checkout. `pf rust COMMAND`
 runs the engine in this checkout through Cargo, which builds it when the
@@ -40,7 +43,7 @@ with paths or IDs for the current build.
 
 | Task | Start here | Done when |
 | --- | --- | --- |
-| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Choose `blank` or `quadruped` as above. Run `pf rust new --out RECIPE --template TEMPLATE`, then `pf rust run init RUN --recipe RECIPE --brief TEXT`. Add `--reference IMAGE` when supplied. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
+| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Research hard features as above. Run `pf rust new --out RECIPE --template blank`, then `pf rust run init RUN --recipe RECIPE --brief TEXT`. Add `--reference IMAGE` when supplied. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
 | Assemble limbs or swap tips | Follow [creature assembly](rust/docs/creature-assembly.md). Search by socket, resolve the host and preview the paired change with its revision. | Confirm both sides, contacts and actions. Use `motion plan` and inspect the reimported GLB. |
 | Edit a fitted part | Find the instance UID with `pf rust describe RECIPE`. Render it with `pf rust render RECIPE --views part:UID --out DIR`. Revise it with `pf rust apply RECIPE OPS.json --out NEXT`, keeping the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
 | Add or revise motion | Run `pf rust animations list RECIPE` and bake ready studies with `pf rust animations bake`. For clip-specific changes, use [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop. |
@@ -88,23 +91,25 @@ landmarks, and `rig edit` to move joints or pivots.
 
 ## Fit each feature
 
-Search by shape, function or host with `pf rust search TERM` when you need a
-part. Inspect the closest candidates with `pf rust describe --part ID`. Use
-their proportions, mount, controls and motion to choose a fit.
+Build features in the recipe by default. When several creatures in a project
+share a trait, reuse a local part.
 
-- **Use a stock part** when its form and articulation match the target. Locate
-  the mount with `pf rust surface RECIPE X Y Z` and attach the shape with
+- **Build in the recipe.** Author the limb chain or shape, choose how it meets
+  the body with [surface controls](rust/docs/rig-controls.md), and check which
+  tip families have native rigging in
+  [native tip rigging](rust/docs/native-tip-rig.md). Locate a mount with
+  `pf rust surface RECIPE X Y Z` and attach the shape with
   `pf rust attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`. For a
   limb tip, use `--on-limb LIMB_UID`. To mount on another part, use
   `--on PART_UID`.
-- **Adapt an instance** when placement, scale or shape controls can reach the
-  target. Preserve its UID when revising it so attached features follow.
-  Reuse a fitted part, limb or motion from another recipe with
-  [presets](rust/docs/presets.md).
-- **Build locally** when the available shapes or motion fall short. Author the
-  limb chain or shape in the recipe, choose how it meets the body with
-  [surface controls](rust/docs/rig-controls.md), and check which tip
-  families have native rigging in [native tip rigging](rust/docs/native-tip-rig.md).
+- **Revise an instance** by keeping its UID so attached features follow.
+- **Reuse a local part** for a set of similar models or a game with a shared
+  trait. Save it from a finished recipe as a [preset](rust/docs/presets.md) once
+  a second model needs it. Note what must stay the same and what can vary. Each
+  model may reshape its copy.
+- **Use a library part only to block out a first version.** Find one with
+  `pf rust search TERM` and `pf rust describe --part ID`. Reshape it to the brief
+  or replace it before delivery, and list any that remain in the handoff.
 
 After fitting, render the assembled asset in the reference pose and view.
 Remeasure the same ratios using the same endpoints and correct visible

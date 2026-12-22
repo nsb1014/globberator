@@ -36,6 +36,9 @@ on seam ownership, post-bake contacts, channel conflicts, calibration and
 handoff. Link each new result to the affected audit row and its reproducer.
 The [connectivity](body-connectivity-plan.md) and [asset review](asset-review-plan.md)
 plans supply detailed cases for phases 4 and 6.
+The [autonomous iteration follow-up](autonomous-iteration-follow-up.md)
+plans blind candidate comparison and human review only at a quality plateau.
+It does not change the current Phase 9 scope.
 
 | System | Working baseline | Missing proof or capability | Phase |
 | --- | --- | --- | --- |
@@ -701,6 +704,52 @@ test, and a benchmark that needs mirror-symmetric clearance reports the pair
 asymmetry it measures. An authored support's patch may have width: every
 declared contact point is exported as a marker and audited, but the solver
 plants heel, sole and toe only, and no pressure or friction is modelled.
+
+Include the diagnosis and before/after crops in the handoff. For the
+six-leg control, align front and side views with planted intervals and
+chest and pelvis trajectories on one timeline. Use these to inspect body
+transfer. Leave the amount and character of sway to the author.
+
+<a id="phase-7-follow-up"></a>
+### Phase 7 follow-up and support limits
+
+The [Phase 7 decision](https://github.com/nsb1014/globberator/pull/58#issuecomment-7903365513)
+accepts [the revised controls at ad7cc9e](https://github.com/nsb1014/globberator/pull/65#issuecomment-7903346426).
+Keep these as ordinary regression tests alongside the legacy capture.
+
+- Rotate the same assembled asset 45° and compare every baked translation
+  and rotation key against the rotated straight clip within 0.0001.
+  Separately rebuild at 45° and 90° with swing clearance active. After GLB
+  reimport, compare each side to the straight control in the mount frame
+  at 32 matching phases. Allow at most 0.02 m difference per pair.
+- Measure left and right clearance half a cycle apart on the straight and
+  turned builds. Keep each pair below 0.02 m. **The original 0.01 m target
+  remains unmet.** The straight control already shows about 0.015 m on
+  the middle pair with sequential clearance. Defer that target to a
+  clearance solver change. Report measured asymmetry by pair whenever
+  a benchmark requires mirror symmetry and flag unmet requirements.
+- Put an authored foot in the same support schedule as generated legs.
+  Verify a nonzero patch area and measure heel, toe, inner and outer
+  marker drift through serialized stance. Check slip, ground contact
+  and flatness. The solver plants heel, sole and toe. The side markers
+  measure motion only. Pressure and friction remain unsupported.
+
+Keep authored root hinge limits and authored support checks on game LODs
+out of support claims until verified. Report the heading fallback for
+world-frame mounts and uneven bone scales.
+
+**Bounded sliding remains unsupported.** Track implementation and
+the required auxiliary bone and export work separately from phase 9.
+Retain the following test for future support claims. Bind a part to a slide
+range on its host, reimport the baked clip and show it reaches both limits,
+stays within them and remains seated throughout playback on every game LOD.
+Phase 9 verifies the documented limitation. Keep the frozen briefs intact
+and mark any unmet requirement, including the cat's sliding shoulder,
+blocked in the [phase 8](#phase-8) results.
+
+Report typed plant and release as assertions on baked contacts. Exclude
+protected seam locking, corrective shape export and unverified one-chain
+or aerial playback from support claims until demonstrated.
 
 <a id="phase-8"></a>
 ## Phase 8 · Independent construction benchmarks

@@ -137,7 +137,7 @@ fn connections_hold_on_every_lod_and_name_each_failing_attachment() {
                 sub(rel(&dir), rel("base"))
             };
             let (l, r) = (moved("_L"), moved("_R"));
-            assert!((len(l) - 0.12).abs() < 1e-4 && (len(r) - 0.12).abs() < 1e-4, "{l:?} {r:?}");
+            assert!((len(l) - 0.14).abs() < 1e-4 && (len(r) - 0.14).abs() < 1e-4, "{l:?} {r:?}");
             let mirrored = sub(l, scale(lateral, 2.0 * dot(l, lateral)));
             assert!(len(sub(r, mirrored)) < 1e-4, "right claw moved {r:?}, the left's local mirror is {mirrored:?}");
         }

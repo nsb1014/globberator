@@ -101,6 +101,19 @@ impl Grid {
             bricks: sparse.then(|| crate::sparse::Bricks::new(dims)) })
     }
 
+    /// A grid that always keeps every value, for sculpting: operations read
+    /// and write cells away from the surface. Bounded at 64 million cells.
+    pub fn new_dense(bounds: Bounds, voxel: f64) -> Result<Self> {
+        let mut g = Self::new(bounds, voxel)?;
+        if g.bricks.is_some() {
+            let count = g.dims[0] * g.dims[1] * g.dims[2];
+            if count > 64_000_000 { bail!("a sculpted grid of {}×{}×{} is too large; raise the voxel size", g.dims[0], g.dims[1], g.dims[2]); }
+            g.bricks = None;
+            g.values = vec![OUTSIDE; count];
+        }
+        Ok(g)
+    }
+
     /// Sample the primitives: the base group by smooth union in primitive
     /// order, then each joined group on its own, merged in through its join.
     pub fn sample(&mut self, prims: &[Prim], joins: &[Join]) -> Result<()> {

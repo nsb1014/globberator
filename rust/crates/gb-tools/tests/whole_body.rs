@@ -4,7 +4,7 @@ use serde_json::json;
 #[test]
 fn support_transfer_is_opt_in_and_repeatable() {
     for pairs in [1, 2, 3] {
-        let mut v = gb_tools::ops::new_recipe("transfer", "quadruped").unwrap();
+        let mut v = gb_tools::ops::legacy_quadruped_fixture("transfer");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"]["include"] = json!(["walk"]);
         if pairs == 1 {
@@ -76,7 +76,7 @@ fn lengthening_one_pair_replans_four_and_six_support_walks() {
     use gb_motion::anim::{AnimRig, Animator};
 
     for pairs in [2, 3] {
-        let mut v = gb_tools::ops::new_recipe("fitted walk", "quadruped").unwrap();
+        let mut v = gb_tools::ops::legacy_quadruped_fixture("fitted walk");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"]["wholeBody"] = json!(true);
         v["motion"]["include"] = json!(["walk"]);
@@ -135,7 +135,7 @@ fn lengthening_one_pair_replans_four_and_six_support_walks() {
 
 #[test]
 fn brisk_walk_separates_opposite_hind_legs_without_moving_stance_feet() {
-    let mut v = gb_tools::ops::new_recipe("brisk walk", "quadruped").unwrap();
+    let mut v = gb_tools::ops::legacy_quadruped_fixture("brisk walk");
     v["clay"]["voxel"] = json!(0.019);
     v["motion"] = json!({
         "include":["walk"], "wholeBody":true, "walkSpeed":1.4, "style":{"frequency":2.1}

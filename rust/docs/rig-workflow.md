@@ -45,6 +45,9 @@ globberator rig edit work/recipe.json --mode construct --bone fore_lower_L --del
   `spine_body`, or also in X in a version 2 recipe
   ([trunk frames](trunk-frames.md)). A traced profile has its own contour
   controls.
+- Joints declared in `skeleton.joints` move through their own `at` and
+  `rotate`, or through the topology edits in [joint trees](skeleton.md).
+  `rig reach` poses their limits and solves reach targets.
 - Construction edits precede absolute pivot overrides. Start from a copy
   without `rig.pivots` when you want to change proportions again.
 

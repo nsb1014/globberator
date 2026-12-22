@@ -59,6 +59,14 @@ pub struct Curve {
     pub samples: Vec<Sample>,
     /// Worst fold: (ratio, arc position, curvature, reach).
     fold: Option<(f64, f64, f64, f64)>,
+    /// Canonical contours through the stations (see `contour.rs`), present
+    /// only when some station has a custom contour: [`crate::contour::SAMPLES`]
+    /// (u, v) pairs per row.
+    contours: Option<Pchip>,
+}
+
+fn section_of(s: &Station) -> Section {
+    Section { left: s.left, right: s.right, dorsal: s.dorsal, ventral: s.ventral, exponent: s.exponent, roll: s.roll }
 }
 
 fn row(s: &Station) -> Vec<f64> {
@@ -119,7 +127,14 @@ impl Curve {
         let f = Pchip::new(arc, &rows);
         let length = *arc.last().unwrap();
         let n = (32 * (stations.len() - 1)).max(128);
-        let mut curve = Curve { f, arc: arc.to_vec(), ids, samples: Vec::with_capacity(n + 1), fold: None };
+        let contours = stations.iter().any(|s| s.contour.is_some()).then(|| {
+            let rows: Vec<Vec<f64>> = stations.iter().map(|st| {
+                let c = match &st.contour { Some(c) => crate::contour::canonical(c), None => crate::contour::of_section(&section_of(st)) };
+                c.into_iter().flatten().collect()
+            }).collect();
+            Pchip::new(arc, &rows)
+        });
+        let mut curve = Curve { f, arc: arc.to_vec(), ids, samples: Vec::with_capacity(n + 1), fold: None, contours };
         for k in 0..=n {
             let s = length * k as f64 / n as f64;
             let (center, tangent) = (curve.center(s), curve.tangent(s));
@@ -143,6 +158,16 @@ impl Curve {
     pub fn tangent(&self, s: f64) -> V3 {
         let s = s.clamp(0.0, self.length());
         norm([self.f.derivative(X, s), self.f.derivative(Y, s), self.f.derivative(Z, s)])
+    }
+
+    /// Whether the trunk lofts through custom contours.
+    pub fn has_contours(&self) -> bool { self.contours.is_some() }
+
+    /// The canonical contour at arc position `s`, in the rolled section
+    /// frame, when the trunk has custom contours.
+    pub fn contour(&self, s: f64) -> Option<Vec<crate::contour::P2>> {
+        let v = self.contours.as_ref()?.eval(s.clamp(0.0, self.length()));
+        Some(v.chunks(2).map(|c| [c[0], c[1]]).collect())
     }
 
     pub fn section(&self, s: f64) -> Section {
@@ -285,7 +310,7 @@ mod tests {
     use serde_json::json;
 
     fn st(id: &str, x: f64, y: f64, z: f64) -> Station {
-        Station { id: id.into(), x, y, z, w: 0.1, h: 0.1, roll: 0.0, left: 0.1, right: 0.1, dorsal: 0.1, ventral: 0.1, exponent: 2.0 }
+        Station { id: id.into(), x, y, z, w: 0.1, h: 0.1, roll: 0.0, left: 0.1, right: 0.1, dorsal: 0.1, ventral: 0.1, exponent: 2.0, contour: None }
     }
     /// The roadmap's resolver tolerance, in recipe units.
     const RESOLVER: f64 = 1e-5;

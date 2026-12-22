@@ -339,7 +339,7 @@ impl Animator {
         }
         a.humanoid = a.legs.len() == 2 && a.upright();
         a.setup_gait();
-        if a.rig.whole_body && a.legs.len() >= 3 {
+        if a.rig.style.whole_body.unwrap_or(a.rig.whole_body) && a.legs.len() >= 3 {
             a.setup_adaptive_walk();
         }
         for ai in a.arms.clone() {
@@ -370,6 +370,13 @@ impl Animator {
     }
 
     pub fn limb(&self, si: usize) -> &LimbInfo { &self.rig.limbs[self.st[si].l] }
+    /// A support's mount lateral (toward the left) in body space, carried by
+    /// its posed spine bone. World X on a version 1 or straight trunk.
+    pub fn local_lateral(&self, si: usize) -> V3 {
+        let l = self.limb(si);
+        if l.lateral == RIGHTV { return RIGHTV; }
+        unit(self.g[l.spine_bone].b.mv(l.lateral))
+    }
 
     pub fn active_walk_plan(&self) -> Option<&WalkPlan> {
         self.walk_plan.as_ref().filter(|_| self.clip == "walk" && self.run_progress == 0.)
@@ -596,7 +603,7 @@ impl Animator {
     fn setup_adaptive_walk(&mut self) {
         let length = self.leg_len;
         let frequency = self.freq("walk").max(0.01);
-        let speed = self.rig.requested_walk_speed.unwrap_or(self.walk_speed).max(1e-6 * length);
+        let speed = self.rig.style.speed.or(self.rig.requested_walk_speed).unwrap_or(self.walk_speed).max(1e-6 * length);
         let drop = (self.standing_clearance("walk") + (self.rig.style.settle + 0.045) * length)
             .clamp(0., MAX_PELVIS_DROP * length);
         let supports = self.legs.iter().map(|&si| {
@@ -755,7 +762,7 @@ impl Animator {
         self.natural_freq(p) * self.rig.style.frequency
     }
 
-    fn natural_freq(&self, p: &str) -> f64 {
+    pub fn natural_freq(&self, p: &str) -> f64 {
         if p == "crawl" { return 0.67 * self.natural_freq("walk"); }
         if self.humanoid { return 1.0 / ((if p == "run" { 0.77 } else { 1.1 }) * self.leg_len.sqrt()); }
         let mut s = (if p == "walk" { 1.1 } else { 1.75 }) * self.step_boost;
@@ -1198,7 +1205,7 @@ impl Animator {
                 let mut lift = (mv && crossed) || (!mv && drift > 0.12 * self.leg_len && !self.neighbor_swinging(si));
                 if mv && !planned && !lift && self.st[si].side != 0.0 && !self.neighbor_swinging(si) {
                     let width = self.stance_half_width();
-                    let outward = scale(self.world.b.mv(RIGHTV), self.st[si].side);
+                    let outward = scale(self.world.b.mv(self.local_lateral(si)), self.st[si].side);
                     lift = width.map_or(false, |w| dot(sub(home, self.st[si].plant), outward) > 0.75 * STANCE_SHARE * w);
                 }
                 if mv && !planned && !lift && !self.neighbor_swinging(si) { lift = self.out_of_reach(si, posed_world); }

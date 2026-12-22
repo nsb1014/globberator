@@ -11,6 +11,9 @@ impl Bounds {
     pub fn padded(min: V3, max: V3, pad: f64) -> Self {
         Bounds { min: [min[0] - pad, min[1] - pad, min[2] - pad], max: [max[0] + pad, max[1] + pad, max[2] + pad] }
     }
+    /// No point lies inside: some axis has min above max (e.g. the
+    /// intersection of disjoint boxes).
+    #[inline] pub fn is_empty(&self) -> bool { (0..3).any(|k| self.min[k].partial_cmp(&self.max[k]).is_none_or(|o| o.is_gt())) }
     #[inline] pub fn contains(&self, p: V3, pad: f64) -> bool {
         !(p[0] < self.min[0] - pad || p[1] < self.min[1] - pad || p[2] < self.min[2] - pad
             || p[0] > self.max[0] + pad || p[1] > self.max[1] + pad || p[2] > self.max[2] + pad)

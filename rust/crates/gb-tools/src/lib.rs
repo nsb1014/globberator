@@ -37,4 +37,16 @@ mod study_plot;
 pub mod rig_fit;
 
 pub mod resolve;
+pub mod topology;
+pub mod reach;
+pub mod membranes;
+pub mod connections;
+pub mod sculpt;
+pub mod reference;
+pub mod motion_audit;
+pub mod benchmark;
+pub mod mount_review;
+pub mod motion_diagnose;
+pub mod components;
+pub mod preview;
 mod seams;

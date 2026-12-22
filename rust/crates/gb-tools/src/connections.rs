@@ -1,0 +1,387 @@
+//! Each limb's and part's connection rechecked on the exported meshes: every
+//! LOD, at rest and (for an authored overlap or clear) at sampled clip poses.
+//! Regions come from the `_REGION` tag each exported vertex carries, so the
+//! check names the seam that fails rather than counting mesh components.
+use gb_core::math::*;
+use gb_core::recipe::Recipe;
+use gb_motion::skinning::pose_at;
+use gb_motion::Clip;
+use gb_rig::Asset;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+fn r(v: f64) -> f64 { round_dp(v, 6) }
+
+/// A welded seam edge may stretch to this many times its rest length, or
+/// shrink to its inverse, beyond what the target surface beside it does in
+/// the same sampled pose, before the weld counts as torn. The swimmer slice's
+/// welds peak at 2.6 (a barbel on the swimming bend); one reweighted to the
+/// wrong spine bone reaches 5.3.
+pub const SEAM_STRETCH: f64 = 4.0;
+
+/// One exported mesh: a LOD, or the dense mesh in a dense build.
+pub struct View<'a> {
+    pub name: String,
+    pub positions: &'a [f32],
+    pub indices: &'a [u32],
+    pub skin_index: &'a [u16],
+    pub skin_weight: &'a [f32],
+    pub region: Vec<u16>,
+}
+
+type Conn = gb_rig::connect::Planned;
+
+fn plan(asset: &Asset, recipe: &Recipe) -> Vec<Conn> { gb_rig::connect::plan(&asset.layout, recipe) }
+
+/// Dense vertices on each authored weld's seam (every vertex of a triangle
+/// shared by the instance and its target), for the LODs to keep, so the
+/// declared seam and the instance's region survive simplification.
+pub fn seam_vertices(asset: &Asset, recipe: &Recipe) -> Vec<usize> {
+    if asset.region.len() != asset.vertex_count() { return vec![]; }
+    let welds: Vec<(u32, Vec<u32>)> = plan(asset, recipe).into_iter().filter(|c| c.spec.declared && c.spec.mode == "weld")
+        .map(|c| (c.region, c.targets.iter().map(|t| t.1).collect())).collect();
+    let mut out = vec![];
+    for t in asset.indices.chunks(3) {
+        let r = [t[0], t[1], t[2]].map(|k| asset.region[k as usize]);
+        if welds.iter().any(|(own, targets)| r.contains(own) && r.iter().any(|x| targets.contains(x))) {
+            out.extend(t.iter().map(|&k| k as usize));
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Posed positions of the listed vertices of a view.
+fn posed(asset: &Asset, v: &View, wm: &[[f64; 9]], wp: &[V3], which: &[usize]) -> Vec<V3> {
+    which.iter().map(|&k| {
+        let x = [v.positions[3 * k] as f64, v.positions[3 * k + 1] as f64, v.positions[3 * k + 2] as f64];
+        let mut out = [0.0; 3];
+        let mut total = 0.0;
+        for s in 0..4 {
+            let w = v.skin_weight[4 * k + s] as f64;
+            if w == 0.0 { continue; }
+            let b = v.skin_index[4 * k + s] as usize;
+            let m = &wm[b];
+            let d = sub(x, asset.bones[b].rest);
+            let p = add(wp[b], [m[0] * d[0] + m[3] * d[1] + m[6] * d[2], m[1] * d[0] + m[4] * d[1] + m[7] * d[2], m[2] * d[0] + m[5] * d[1] + m[8] * d[2]]);
+            out = add(out, scale(p, w));
+            total += w;
+        }
+        if total == 0.0 { x } else { out }
+    }).collect()
+}
+
+pub(crate) fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0.0 && d2 <= 0.0 { return len(ap); }
+    let bp = sub(p, b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 { return len(bp); }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { return len(sub(p, add(a, scale(ab, d1 / (d1 - d3))))); }
+    let cp = sub(p, c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 { return len(cp); }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { return len(sub(p, add(a, scale(ac, d2 / (d2 - d6))))); }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return len(sub(p, add(b, scale(sub(c, b), w))));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    len(sub(p, add(a, add(scale(ab, vb * denom), scale(ac, vc * denom)))))
+}
+
+/// The target's surface, as triangles of vertex indices, and the count of
+/// triangles this instance shares with it. The target's own triangles count
+/// whole. A triangle it shares with a third region keeps only its target
+/// part: the edge between two target corners (as a degenerate triangle), or
+/// a lone target corner (as a point). A long triangle that merely touches the
+/// target on a reduced LOD is not the target's surface, but an edge that
+/// belongs to the target at both ends is.
+pub(crate) fn target_faces(indices: &[u32], mine: &dyn Fn(usize) -> bool, target: &dyn Fn(usize) -> bool) -> (Vec<[usize; 3]>, usize) {
+    let mut faces = vec![];
+    let mut shared = 0;
+    for t in indices.chunks(3) {
+        let t = [t[0] as usize, t[1] as usize, t[2] as usize];
+        let is_mine = t.iter().any(|&k| mine(k));
+        let on: Vec<usize> = t.iter().copied().filter(|&k| target(k)).collect();
+        if is_mine && !on.is_empty() { shared += 1; }
+        if on.is_empty() || is_mine { continue; }
+        faces.push(match on[..] { [a, b, c] => [a, b, c], [a, b] => [a, b, b], [a] => [a, a, a], _ => unreachable!() });
+    }
+    (faces, shared)
+}
+
+/// Smallest distance from any of `points` to the surface of `tris`: exact
+/// within `h` through a grid of cell `h`; beyond it, from a bounded sample
+/// of the points.
+fn nearest(points: &[V3], tris: &[[V3; 3]], h: f64) -> f64 {
+    if points.is_empty() || tris.is_empty() { return f64::INFINITY; }
+    let cell = |p: V3| [(p[0] / h).floor() as i64, (p[1] / h).floor() as i64, (p[2] / h).floor() as i64];
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for (k, t) in tris.iter().enumerate() {
+        let lo = cell([0, 1, 2].map(|i| t[0][i].min(t[1][i]).min(t[2][i])));
+        let hi = cell([0, 1, 2].map(|i| t[0][i].max(t[1][i]).max(t[2][i])));
+        if (0..3).map(|i| hi[i] - lo[i] + 1).product::<i64>() > 4096 { continue; } // left to the fallback
+        for x in lo[0]..=hi[0] { for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { grid.entry([x, y, z]).or_default().push(k); } } }
+    }
+    let mut best = f64::INFINITY;
+    for &p in points {
+        let c = cell(p);
+        for dx in -1..=1 { for dy in -1..=1 { for dz in -1..=1 {
+            if let Some(list) = grid.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) {
+                for &k in list { let t = &tris[k]; best = best.min(point_triangle(p, t[0], t[1], t[2])); }
+            }
+        }}}
+    }
+    if best <= h { return best; }
+    let step = (points.len() / 256).max(1);
+    points.iter().step_by(step).flat_map(|&p| tris.iter().map(move |t| point_triangle(p, t[0], t[1], t[2]))).fold(best, f64::min)
+}
+
+/// Every times sample of a clip.
+fn times(c: &Clip, frames: usize) -> Vec<f64> {
+    let mut t: Vec<f64> = c.times.iter().map(|&x| x as f64).collect();
+    t.extend((0..=frames).map(|i| c.duration * i as f64 / frames as f64));
+    t.sort_by(f64::total_cmp);
+    t.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    t
+}
+
+/// The connections report: one entry per connection with each LOD's
+/// measures and the faults that name it, plus the membranes' rail seams.
+/// `tolerance` is the seating allowance in the views' units (the clay
+/// voxel): an overlap may stand off its target by at most this much, and a
+/// clear connection without `gap` must keep at least this much.
+pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], membranes: &Value, tolerance: f64) -> Value {
+    let conns = plan(asset, recipe);
+    let mut rows = vec![];
+    // Rest and per-clip bone transforms, shared by every connection.
+    let rest = pose_at(asset, None, 0.0);
+    let mut sampled: Vec<(String, f64, (Vec<[f64; 9]>, Vec<V3>))> = vec![];
+    if conns.iter().any(|c| c.spec.declared) {
+        for c in clips { for t in times(c, 8) { sampled.push((c.name.clone(), t, pose_at(asset, Some(c), t))); } }
+    }
+    for c in &conns {
+        let target_set: Vec<u16> = c.targets.iter().map(|t| t.1 as u16).collect();
+        let mut lods = vec![];
+        let mut faults = vec![];
+        for v in views {
+            let own: Vec<usize> = (0..v.region.len()).filter(|&k| v.region[k] as u32 == c.region).collect();
+            let mut other: Vec<usize> = vec![];
+            let (faces, shared) = target_faces(&v.indices, &|k| v.region[k] as u32 == c.region, &|k| target_set.contains(&v.region[k]));
+            for f in &faces { other.extend_from_slice(f); }
+            other.sort_unstable();
+            other.dedup();
+            let slot: HashMap<usize, usize> = other.iter().enumerate().map(|(i, &k)| (k, i)).collect();
+            let surface = |pose: &(Vec<[f64; 9]>, Vec<V3>)| -> Vec<[V3; 3]> {
+                let at = posed(asset, v, &pose.0, &pose.1, &other);
+                faces.iter().map(|f| f.map(|k| at[slot[&k]])).collect()
+            };
+            let distance = |pose: &(Vec<[f64; 9]>, Vec<V3>), h: f64| nearest(&posed(asset, v, &pose.0, &pose.1, &own), &surface(pose), h);
+            let required = c.spec.gap.unwrap_or(tolerance);
+            let h = tolerance.max(required).max(1e-6);
+            let rest_distance = distance(&rest, h);
+            let mut row = json!({"lod": v.name, "vertices": own.len(), "sharedTriangles": shared, "tolerance": r(tolerance), "restDistance": r(rest_distance.min(1e6))});
+            if own.is_empty() {
+                faults.push(json!({"code": "attachment.missingRegion", "lod": v.name, "value": 0}));
+                lods.push(row);
+                continue;
+            }
+            // A weld is one piece with its target: every part of this
+            // instance's surface reaches the target through its triangles.
+            // A cut below a surviving stub leaves the stub welded and the rest
+            // loose.
+            let loose = if c.spec.mode == "weld" && shared > 0 {
+                let mut parent: HashMap<usize, usize> = HashMap::new();
+                fn find(p: &mut HashMap<usize, usize>, x: usize) -> usize {
+                    let mut r = x;
+                    while let Some(&q) = p.get(&r) { if q == r { break; } r = q; }
+                    p.insert(x, r);
+                    r
+                }
+                // Exported LODs split vertices along texture seams: weld by position.
+                let mut first: HashMap<[u32; 3], usize> = HashMap::new();
+                let weld = |k: usize, first: &mut HashMap<[u32; 3], usize>| -> usize {
+                    *first.entry([0, 1, 2].map(|a| v.positions[3 * k + a].to_bits())).or_insert(k)
+                };
+                for t in v.indices.chunks(3) {
+                    if !t.iter().any(|&k| v.region[k as usize] as u32 == c.region) { continue; }
+                    for &k in t { let w = weld(k as usize, &mut first); parent.entry(k as usize).or_insert(w); parent.entry(w).or_insert(w); }
+                    let a = find(&mut parent, t[0] as usize);
+                    for &k in &t[1..] { let b = find(&mut parent, k as usize); if a != b { parent.insert(b, a); } }
+                }
+                let keys: Vec<usize> = parent.keys().copied().collect();
+                let welded: std::collections::HashSet<usize> = keys.iter().filter(|&&k| target_set.contains(&v.region[k])).map(|&k| find(&mut parent, k)).collect();
+                let mut loose = 0;
+                for &k in &own { if parent.contains_key(&k) && !welded.contains(&find(&mut parent, k)) { loose += 1; } }
+                loose
+            } else { 0 };
+            if loose > 0 { row["looseVertices"] = json!(loose); }
+            match c.spec.mode {
+                "weld" => if shared == 0 {
+                    faults.push(json!({"code": "attachment.detached", "lod": v.name, "value": r(rest_distance.min(1e6))}));
+                } else if loose > 0 {
+                    faults.push(json!({"code": "attachment.detachedPiece", "lod": v.name, "value": loose, "required": 0}));
+                } else if c.spec.declared {
+                    // Seam edges join this instance's vertex to a target's.
+                    // Each is judged against the target surface beside it
+                    // (target edges at its target end), so a body that
+                    // stretches as it bends does not read as a torn weld.
+                    let mine = |k: usize| v.region[k] as u32 == c.region;
+                    let theirs = |k: usize| target_set.contains(&v.region[k]);
+                    let mut edges: Vec<(usize, usize)> = vec![];
+                    let mut beside: Vec<(usize, usize)> = vec![];
+                    for t in v.indices.chunks(3) {
+                        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                            let (a, b) = ((a as usize).min(b as usize), (a as usize).max(b as usize));
+                            if (mine(a) && theirs(b)) || (mine(b) && theirs(a)) { edges.push((a, b)); }
+                            else if theirs(a) && theirs(b) { beside.push((a, b)); }
+                        }
+                    }
+                    edges.sort_unstable();
+                    edges.dedup();
+                    let foot: std::collections::HashSet<usize> = edges.iter().map(|&(a, b)| if theirs(a) { a } else { b }).collect();
+                    beside.retain(|&(a, b)| foot.contains(&a) || foot.contains(&b));
+                    beside.sort_unstable();
+                    beside.dedup();
+                    let mut around: HashMap<usize, Vec<usize>> = HashMap::new();
+                    for (i, &(a, b)) in beside.iter().enumerate() {
+                        for k in [a, b] { if foot.contains(&k) { around.entry(k).or_default().push(i); } }
+                    }
+                    let ends: Vec<usize> = { let mut e: Vec<usize> = edges.iter().chain(&beside).flat_map(|&(a, b)| [a, b]).collect(); e.sort_unstable(); e.dedup(); e };
+                    let at: HashMap<usize, usize> = ends.iter().enumerate().map(|(i, &k)| (k, i)).collect();
+                    let lengths = |set: &[(usize, usize)], p: &[V3]| -> Vec<f64> {
+                        set.iter().map(|&(a, b)| len(sub(p[at[&a]], p[at[&b]]))).collect()
+                    };
+                    let rest_p = posed(asset, v, &rest.0, &rest.1, &ends);
+                    let (base, base_beside) = (lengths(&edges, &rest_p), lengths(&beside, &rest_p));
+                    let (mut raw, mut most, mut least) = (1f64, (1.0, None::<(String, f64)>), (1.0, None::<(String, f64)>));
+                    let mut opening = 0f64;
+                    for (clip, t, pose) in &sampled {
+                        let p = posed(asset, v, &pose.0, &pose.1, &ends);
+                        let (now, now_beside) = (lengths(&edges, &p), lengths(&beside, &p));
+                        let local: Vec<f64> = now_beside.iter().zip(&base_beside).map(|(l, l0)| if *l0 > 1e-9 { l / l0 } else { 1.0 }).collect();
+                        for (e, (l, l0)) in now.iter().zip(&base).enumerate() {
+                            opening = opening.max(l - l0);
+                            if *l0 < 0.5 * tolerance { continue; }
+                            let ratio = l / l0;
+                            raw = raw.max(ratio);
+                            let (a, b) = edges[e];
+                            let ring = around.get(&if theirs(a) { a } else { b }).map(Vec::as_slice).unwrap_or(&[]);
+                            let hi = ring.iter().map(|&i| local[i]).fold(1.0, f64::max);
+                            let lo = ring.iter().map(|&i| local[i]).fold(1.0, f64::min);
+                            if ratio / hi > most.0 { most = (ratio / hi, Some((clip.clone(), *t))); }
+                            if ratio / lo < least.0 { least = (ratio / lo, Some((clip.clone(), *t))); }
+                        }
+                    }
+                    row["seamEdges"] = json!(edges.len());
+                    row["maxSeamStretch"] = json!(r(raw));
+                    row["maxSeamOpening"] = json!(r(opening));
+                    row["seamTear"] = json!([r(least.0), r(most.0)]);
+                    for (ratio, at, bad) in [(most.0, &most.1, most.0 > SEAM_STRETCH), (least.0, &least.1, least.0 < 1.0 / SEAM_STRETCH)] {
+                        if !bad { continue; }
+                        let mut f = json!({"code": "attachment.seamStretch", "lod": v.name, "value": r(ratio), "allowed": [r(1.0 / SEAM_STRETCH), SEAM_STRETCH]});
+                        if let Some((clip, t)) = at { f["clip"] = json!(clip); f["time"] = json!(r(*t)); }
+                        faults.push(f);
+                    }
+                },
+                "overlap" => {
+                    let mut worst = (rest_distance, None::<(String, f64)>);
+                    if c.spec.declared {
+                        for (clip, t, pose) in &sampled {
+                            let d = distance(pose, h);
+                            if d > worst.0 { worst = (d, Some((clip.clone(), *t))); }
+                        }
+                    }
+                    row["maxDistance"] = json!(r(worst.0.min(1e6)));
+                    if worst.0 > tolerance {
+                        let mut f = json!({"code": "attachment.detached", "lod": v.name, "value": r(worst.0.min(1e6)), "allowed": r(tolerance)});
+                        if let Some((clip, t)) = worst.1 { f["clip"] = json!(clip); f["time"] = json!(r(t)); }
+                        faults.push(f);
+                    }
+                }
+                _ => {
+                    if shared > 0 { faults.push(json!({"code": "attachment.fused", "lod": v.name, "value": shared})); }
+                    let mut worst = (rest_distance, None::<(String, f64)>);
+                    if c.spec.declared {
+                        for (clip, t, pose) in &sampled {
+                            let d = distance(pose, h);
+                            if d < worst.0 { worst = (d, Some((clip.clone(), *t))); }
+                        }
+                    }
+                    row["minDistance"] = json!(r(worst.0.min(1e6)));
+                    if shared == 0 && worst.0 < required {
+                        let mut f = json!({"code": "attachment.tooClose", "lod": v.name, "value": r(worst.0), "required": r(required)});
+                        if let Some((clip, t)) = worst.1 { f["clip"] = json!(clip); f["time"] = json!(r(t)); }
+                        faults.push(f);
+                    }
+                }
+            }
+                        lods.push(row);
+        }
+        let mut row = json!({
+            "name": c.name, "uid": c.uid, "path": c.path, "kind": c.kind, "mode": c.spec.mode, "declared": c.spec.declared,
+            "targets": c.targets.iter().map(|t| t.0.clone()).collect::<Vec<_>>(),
+            "lods": lods, "faults": faults, "pass": faults.is_empty(),
+        });
+        if let Some(g) = c.spec.gap { row["gap"] = json!(g); }
+        rows.push(row);
+    }
+    // A membrane's connection is its rails: the membranes report checks them.
+    for m in membranes.as_array().into_iter().flatten() {
+        let mut faults: Vec<Value> = m["rest"]["faults"].as_array().cloned().unwrap_or_default();
+        for (clip, c) in m["clips"].as_object().into_iter().flatten() {
+            for f in c["faults"].as_array().into_iter().flatten() { let mut f = f.clone(); f["clip"] = json!(clip); faults.push(f); }
+        }
+        let mut anchors: Vec<String> = m["anchors"].as_array().into_iter().flatten().filter_map(|a| a["target"].as_str().map(String::from)).collect();
+        anchors.sort();
+        anchors.dedup();
+        rows.push(json!({"name": m["name"], "uid": m["uid"], "path": m["path"], "kind": "seam", "mode": "overlap", "declared": true, "membrane": true,
+            "targets": anchors, "maxRootGap": m["maxRootGap"], "faults": faults, "pass": m["pass"]}));
+    }
+    let failed: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == true).map(|c| c["name"].clone()).collect();
+    // The connections gate covers authored connect; the membranes gate covers rails.
+    let gated: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == true && c["membrane"] != true).map(|c| c["name"].clone()).collect();
+    let warnings: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == false).map(|c| c["name"].clone()).collect();
+    json!({"connections": rows, "pass": failed.is_empty(), "failed": failed, "gated": gated, "implied": warnings})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A reduced-LOD configuration: the target keeps an edge A–B whose
+    /// triangle's third corner is on another region, and a sliver with one
+    /// target corner D runs past the appendage.
+    fn measure(own: V3) -> (f64, f64) {
+        let pos: Vec<V3> = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, -1.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.5], [3.0, 0.2, 0.0]];
+        let region = [1, 1, 2, 1, 2, 2]; // 1: the target; 2: a third region
+        let indices = [0u32, 1, 2, 3, 4, 5];
+        let (faces, shared) = target_faces(&indices, &|_| false, &|k| region[k] == 1);
+        assert_eq!((faces.clone(), shared), (vec![[0, 1, 1], [3, 3, 3]], 0));
+        let tris: Vec<[V3; 3]> = faces.iter().map(|f| f.map(|k| pos[k])).collect();
+        // Everything a whole-triangle surface would have measured, for contrast.
+        let whole: Vec<[V3; 3]> = indices.chunks(3).map(|t| [pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]]).collect();
+        (nearest(&[own], &tris, 0.1), nearest(&[own], &whole, 0.1))
+    }
+
+    #[test]
+    fn a_target_edge_counts_where_a_one_corner_sliver_does_not() {
+        // Beside the edge's midpoint, clear of both its ends: too close for
+        // `clear` (gap 0.1) and seated for `overlap` (tolerance 0.1).
+        let (d, _) = measure([0.5, 0.05, 0.0]);
+        assert!((d - 0.05).abs() < 1e-12, "{d}");
+        assert!(len(sub([0.5, 0.05, 0.0], [0.0; 3])) > 0.4 && len(sub([0.5, 0.05, 0.0], [1.0, 0.0, 0.0])) > 0.4);
+        // Beside the sliver, far from its one target corner: the sliver is
+        // not the target's surface.
+        let q = [2.6, 0.35, 0.1];
+        let (d, whole) = measure(q);
+        assert!(whole < 0.1, "the control sits beside the sliver: {whole}");
+        assert!((d - len(sub(q, [2.0, 0.0, 0.0]))).abs() < 1e-12, "{d}");
+    }
+}

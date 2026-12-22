@@ -31,7 +31,7 @@ fn ensure_recipes(tmp: &Path) {
 fn create_recipes(tmp: &Path) {
     let quadruped = legacy("quadruped.recipe.json");
     if !quadruped.exists() {
-        cli(&["new", "--template", "quadruped", "--out", quadruped.to_str().unwrap()]).unwrap();
+        write_json(&quadruped, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
     }
     let old_blank = legacy("old_blank.recipe.json");
     if !old_blank.exists() {
@@ -108,14 +108,13 @@ fn assert_close(path: &str, got: &Value, want: &Value) {
 }
 
 #[test]
-fn explicit_quadruped_template_is_byte_identical() {
+fn removed_quadruped_template_is_rejected_while_legacy_fixture_remains_pinned() {
     let tmp = scratch("legacy-template");
     ensure_recipes(&tmp);
     let out = tmp.join("q.json");
-    let r = cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap();
-    assert_eq!(r["template"], "quadruped");
-    assert_eq!(std::fs::read(&out).unwrap(), std::fs::read(legacy("quadruped.recipe.json")).unwrap(),
-        "explicit --template quadruped output changed");
+    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    assert!(!out.exists(), "removed quadruped template must not write output");
 }
 
 #[test]
@@ -137,11 +136,63 @@ fn legacy_controls_resolve_plan_and_export_as_pinned() {
     assert_eq!(e["old_blank"]["exportedClips"], json!(["idle", "walk", "run", "roar"]));
     assert_eq!(e["quadruped"]["exportedClips"], json!(["idle", "walk", "trot", "run", "sniff"]));
     assert_eq!(e["native_core"]["bones"], json!([["root", null], ["core", "root"]]));
-    // Phase 7 must replace this: six legs still reach the quadruped fallback.
-    assert!(e["six_leg"]["plan"].as_array().unwrap().iter().any(|c| c[2] == "quadruped fallback"));
+    // Six legs trot on support groups (phase 7); sniff keeps the reported
+    // quadruped fallback, and a true quadruped keeps it for trot.
+    let six_plan = e["six_leg"]["plan"].as_array().unwrap();
+    assert!(six_plan.contains(&json!(["trot", "animator", "support groups"])));
+    assert!(six_plan.contains(&json!(["sniff", "quadruped", "quadruped fallback"])));
+    assert!(e["quadruped"]["plan"].as_array().unwrap().contains(&json!(["trot", "quadruped", "quadruped fallback"])));
     assert_eq!(e["six_leg"]["archetypes"], json!(["hexapod"]));
     // Captured with the engine before phase 1 (38a27c6): a version 1 recipe
     // with an explicit zero radius still loads, resolves and exports.
     assert_eq!(e["zero_radius"]["bones"], json!([["root", null], ["tail_tip", "root"], ["pelvis", "tail_tip"], ["chest", "pelvis"]]));
     assert_eq!(e["zero_radius"]["exportedClips"], json!(["idle", "walk", "run", "roar"]));
+}
+
+/// World positions of every node at every key of `gallop`.
+fn gallop_positions(glb: &Path) -> Value {
+    let times = glb_clip_times(glb, "gallop");
+    let mut bones = serde_json::Map::new();
+    for &t in &times {
+        // Rig nodes only: the mesh nodes depend on the LOD settings.
+        for (name, (p, _)) in glb_world_at(glb, Some("gallop"), t).into_iter().filter(|(n, _)| !n.starts_with("Creature_")) {
+            let row = bones.entry(name).or_insert_with(|| json!([]));
+            row.as_array_mut().unwrap().push(json!(p.map(|x| (x * 1e7).round() / 1e7)));
+        }
+    }
+    json!({"times": times, "positions": bones})
+}
+
+/// Compatibility control: before support groups (bf874d9), an unversioned
+/// recipe with foreleg and hindleg roles could bake the stock gallop on the
+/// quadruped engine even with extra supports. The phase 1 six-leg recipe,
+/// with gallop requested, still does, with the same warnings, and its gallop
+/// matches the capture made with the bf874d9 engine.
+#[test]
+fn six_leg_gallop_keeps_the_legacy_fallback() {
+    let tmp = scratch("legacy-gallop");
+    ensure_recipes(&tmp);
+    let mut v = read_json(&legacy("six_leg.recipe.json"));
+    v["motion"]["include"].as_array_mut().unwrap().push(json!("gallop"));
+    let r = tmp.join("six_gallop.json");
+    write_json(&r, &v);
+    let plan = cli(&["motion", "plan", r.to_str().unwrap()]).unwrap();
+    let g = plan["clips"].as_array().unwrap().iter().find(|c| c["name"] == "gallop").unwrap();
+    assert_eq!((g["engine"].as_str(), g["reason"].as_str()), (Some("quadruped"), Some("quadruped fallback")), "{g}");
+    let codes: Vec<&str> = g["diagnostics"].as_array().unwrap().iter().filter_map(|d| d["code"].as_str()).collect();
+    assert!(codes.contains(&"motion.legacyFallback") && codes.contains(&"motion.legacyFallbackSharedRole"), "{codes:?}");
+    assert_eq!(plan["capability"]["legacy"]["fallbackClips"], json!(["gallop", "sniff"]));
+    let pinned = legacy("six_leg_gallop.expect.json");
+    if let (true, Ok(old)) = (blessing(), std::env::var("GB_GALLOP_CAPTURE")) {
+        // Written only from a GLB built by the bf874d9 engine.
+        let mut e = gallop_positions(Path::new(&old));
+        e["capturedWith"] = json!("bf874d9");
+        write_json(&pinned, &e);
+    }
+    let glb = build(&r, &tmp.join("b"));
+    assert!(glb_animations(&glb).contains(&"gallop".to_owned()));
+    let mut want = read_json(&pinned);
+    assert_eq!(want["capturedWith"], "bf874d9");
+    want.as_object_mut().unwrap().remove("capturedWith");
+    assert_close("gallop", &gallop_positions(&glb), &want);
 }

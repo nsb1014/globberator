@@ -55,6 +55,10 @@ pub struct LimbInfo {
     pub length: f64,
     /// The spine bone the limb hangs from (through its girdle, if any).
     pub spine_bone: usize,
+    /// The mount frame's lateral axis at rest (toward the left), in rest
+    /// space: the transported lateral on a version 2 trunk whose mount
+    /// follows the frame, else world X. Posed with `spine_bone`.
+    pub lateral: V3,
     /// The limb's girdle bone and the share of the limb's swing it follows.
     pub girdle: Option<(usize, f64)>,
 }
@@ -83,9 +87,16 @@ pub struct Style {
     pub duty_walk: Option<f64>, pub duty_run: Option<f64>,
     /// Phase offsets by limb key (fore_L) or uid (both sides): (walk, run).
     pub offsets: HashMap<String, (Option<f64>, Option<f64>)>,
+    /// Requested walk speed in grounded recipe units per second. It replaces
+    /// motion.walkSpeed for one clip; the walk plan may still reduce it.
+    pub speed: Option<f64>,
+    /// Scale on heel strike and toe-off roll (1 = the runtime's roll).
+    pub foot_roll: f64,
+    /// Per-clip override of motion.wholeBody (coordinated support planning).
+    pub whole_body: Option<bool>,
 }
 impl Default for Style {
-    fn default() -> Self { Style { stride: 1.0, lift: 1.0, frequency: 1.0, bob: 1.0, settle: 0.0, duty_walk: None, duty_run: None, offsets: HashMap::new() } }
+    fn default() -> Self { Style { stride: 1.0, lift: 1.0, frequency: 1.0, bob: 1.0, settle: 0.0, duty_walk: None, duty_run: None, offsets: HashMap::new(), speed: None, foot_roll: 1.0, whole_body: None } }
 }
 impl Style {
     /// Overlay a JSON style ({stride, lift, frequency, bob, settle, duty: {walk, run}, offsets: {limb: phase | {walk, run}}}).
@@ -107,6 +118,18 @@ impl Style {
                 "frequency" => &mut self.frequency,
                 "bob" => &mut self.bob,
                 "settle" => &mut self.settle,
+                "footRoll" => &mut self.foot_roll,
+                "wholeBody" => {
+                    record(&[key], value.is_boolean());
+                    if let Some(b) = value.as_bool() { self.whole_body = Some(b); }
+                    continue;
+                }
+                "speed" => {
+                    let ok = value.as_f64().is_some_and(|v| v.is_finite() && v > 0.);
+                    record(&[key], ok);
+                    if ok { self.speed = value.as_f64(); }
+                    continue;
+                }
                 "duty" => {
                     let (walk, run) = phase_pair(value, |field, ok| match field {
                         Some(k) => record(&[key, k], ok),
@@ -204,7 +227,7 @@ fn limit_pair(v: &Value) -> Option<(f64, f64)> {
 
 /// Motion data from a library part spec (library/parts/ID.json), if present.
 fn library_motion(id: &str) -> Value {
-    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library/parts").join(format!("{id}.json"));
+    let p = gb_parts::library::root().join("parts").join(format!("{id}.json"));
     std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).map(|v| v["motion"].clone()).unwrap_or(Value::Null)
 }
 
@@ -351,13 +374,18 @@ impl AnimRig {
             let girdle = gb_parts::limb::is_girdle(&e.parent_bone).then(|| (parent_bone, j::f(&limb, "girdleFollow", 0.3)));
             let mut spine_bone = parent_bone;
             while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
+            let lateral = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null))
+                .ok().flatten().map_or(RIGHTV, |a| a[0]);
             limbs.push(LimbInfo {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
-                parent_bone, spine_bone, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
+                parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
                 tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, family: fam, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
                 membrane_guides: false, finger_guides: false, joint_support: vec![], length,
             });
+        }
+        for chain in lay.skeleton.support_chains() {
+            limbs.push(authored_support(asset, &chain, &spine, &|p| sp.project(at(p)) / body_len.max(1e-9))?);
         }
         let legs: Vec<&LimbInfo> = limbs.iter().filter(|l| l.role == "leg").collect();
         let n = spine.len();
@@ -380,11 +408,14 @@ impl AnimRig {
             if nchain < 2 { continue; }
             let uid = j::s(part, "uid").unwrap_or("");
             let cap = j::s(&params, "cap").unwrap_or("").to_string();
+            // On a turned version 2 trunk the capability axes turn with the
+            // mount on both sides; the right side mirrors through `mirrored`.
+            let axes = gb_rig::layout::host_axes(recipe, Some(sp), uid)?;
             for (suffix, mirrored) in [("", false), ("_L", false), ("_R", true)] {
                 let Some(&bone) = asset.bone_index.get(&format!("{uid}{suffix}")) else { continue };
                 let parent = asset.bones[bone].parent.unwrap_or(0);
                 let p = rest[bone];
-                let frame = I3;
+                let frame = axes.map(|a| M3::from_cols(a[0], a[1], a[2])).unwrap_or(I3);
                 parts.push(PartInfo {
                     uid: uid.into(), part: "prims".into(), cap: cap.clone(), bone, parent, frame, frame_inv: frame.inv(), mirrored,
                     jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
@@ -431,6 +462,65 @@ impl AnimRig {
             bell_rim: None,
         })
     }
+}
+
+/// An authored branch that ends in a heel-to-toe patch as a ground support:
+/// the same record a generated leg has, from the placed joints. Its key is
+/// the tip joint's name (`prop_foot_L`) and its uid the tip's authored id.
+/// Hinge limits on inner joints become signed bend limits; a joint without
+/// one bends freely.
+fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[usize], project: &dyn Fn(V3) -> f64) -> Result<LimbInfo> {
+    let tip = chain.last().unwrap();
+    let bi = |n: &str| asset.bone_index.get(n).copied().ok_or_else(|| anyhow!("missing bone {n}"));
+    let bones: Vec<usize> = chain.iter().map(|j| bi(&j.name)).collect::<Result<_>>()?;
+    let joints: Vec<V3> = bones.iter().map(|&b| asset.bones[b].rest).collect();
+    let lengths: Vec<f64> = joints.windows(2).map(|w| len(sub(w[1], w[0]))).collect();
+    let length: f64 = lengths.iter().sum();
+    let end = *joints.last().unwrap();
+    let find = |c: &str| asset.contacts.iter().find(|(k, _)| *k == format!("{}.{c}", tip.name)).map(|(_, p)| *p);
+    let (heel, toe) = (find("heel").ok_or_else(|| anyhow!("{} has no heel", tip.name))?, find("toe").ok_or_else(|| anyhow!("{} has no toe", tip.name))?);
+    let sole = find("sole").unwrap_or([(heel[0] + toe[0]) / 2.0, heel[1].min(toe[1]), (heel[2] + toe[2]) / 2.0]);
+    let contacts = Contacts { heel: sub(heel, end), sole: sub(sole, end), toe: sub(toe, end) };
+    let side = match tip.side { gb_core::identity::Side::Left => 1.0, gb_core::identity::Side::Right => -1.0, _ => 0.0 };
+    let radii: Vec<f64> = chain.iter().map(|j| j.radius.unwrap_or(0.03)).collect();
+    let inner = joints.len().saturating_sub(2);
+    let mut joint_limits: Vec<Option<(f64, f64)>> = vec![None; inner];
+    let mut joint_axes: Vec<Option<V3>> = vec![None; inner];
+    for k in 1..=inner {
+        let Some(gb_rig::skeleton::Constraint::Hinge { axis, min, max, reference }) = &chain[k].constraint else { continue };
+        let a = chain[k].axes;
+        let world = unit([0, 1, 2].map(|i| a[0][i] * axis[0] + a[1][i] * axis[1] + a[2][i] * axis[2]));
+        let (incoming, outgoing) = (sub(joints[k], joints[k - 1]), sub(joints[k + 1], joints[k]));
+        let r = cross(incoming, outgoing);
+        // Signed bend about the rest bend axis (the hinge axis when straight).
+        let (rest_bend, flip) = if len(r) > 1e-6 * len(incoming) * len(outgoing) {
+            (angle(incoming, outgoing), dot(r, world) < 0.0)
+        } else { (0.0, false) };
+        let s = if flip { -1.0 } else { 1.0 };
+        // `rest_bend` is in radians; limits are in degrees.
+        let rb = rest_bend.to_degrees();
+        let (a0, a1) = (rb + s * (min - reference), rb + s * (max - reference));
+        joint_limits[k - 1] = Some((a0.min(a1), a0.max(a1)));
+        joint_axes[k - 1] = Some(world);
+    }
+    let parent_bone = bi(&chain[0].parent)?;
+    let mut spine_bone = parent_bone;
+    while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
+    // The patch is every authored point but the sole; its radius is the
+    // farthest of them from the sole point (heel to toe alone when no more).
+    let own = format!("{}.", tip.name);
+    let spread = asset.contacts.iter().filter(|(k, _)| k.starts_with(&own) && &k[own.len()..] != "sole")
+        .map(|(_, p)| (p[0] - sole[0]).hypot(p[2] - sole[2])).fold(0.5 * (heel[0] - toe[0]).hypot(heel[2] - toe[2]), f64::max);
+    let sole_local = contacts.sole;
+    Ok(LimbInfo {
+        uid: tip.id.clone(), key: tip.name.clone(), role: "leg".into(), joints: joints.clone(), bones, side, u: project(joints[0]),
+        sole_local, support_radius: spread.max(0.002 * length), parent_bone, spine_bone, lateral: tip.axes[0], girdle: None,
+        radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any: vec![false; joint_limits.len()], joint_limits, joint_axes,
+        states: HashMap::new(), has_states: false, root_range: None,
+        tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,
+        knuckle_local: None, family: None, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
+        motion_cap: None, membrane_guides: false, finger_guides: false, joint_support: vec![], length,
+    })
 }
 
 fn part_motion(asset: &Asset, a: &Value) -> (M3, Vec<Jaw>) {

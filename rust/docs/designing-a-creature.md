@@ -9,13 +9,14 @@ A four-legged burrower might need wide shoulders, short forearms and a low
 head. Search for digging claws and examine the available mounts. A stock
 limb chain can work if the joints reach the ground in the intended stance.
 Changing the feet alone would leave the shoulder height and stride unresolved.
-Use a fitting template when it saves work. Choose `blank` when you would
-have to undo most of the anatomy.
+Start from `blank` and build the anatomy the brief calls for.
 
 ## The blank template
 
-`new` writes `blank` when no `--template` is given. Pass the flag anyway,
-because earlier engines default to `quadruped`. The blank has two
+`new` writes `blank` by default, and `blank` is the only built-in starter
+template (`--template blank`). Earlier versions also shipped a `quadruped`
+starter; that starter was removed so new projects do not default to one body
+plan. The blank has two
 spine stations, `r0` at the rear and `r1` at the front, carrying the
 bones `pelvis` and `chest`. These names are ordinary identifiers that you
 can rename or replace. It has no limbs, parts or face.
@@ -29,7 +30,9 @@ engine's stock clip selection.
 Stations in a version 1 recipe stay on the midline. To bend the trunk
 sideways, roll its section or give each side its own extent, set
 `"version": 2` or run `migrate`, as [trunk frames](trunk-frames.md)
-describes.
+describes. A version 2 recipe can also declare its own branched,
+mirrored or station-bound joints with limits, as
+[joint trees](skeleton.md) describes.
 
 To replace the trunk with a native core, preview `swapCore` with
 `rig resolve --ops OPS.json --revision SHA`, as

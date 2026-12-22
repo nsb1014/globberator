@@ -34,7 +34,8 @@ def verify(binary, folder, audit=None):
             print(json.dumps(dict(controls=controls, verifiedHoofAttachment=hit)))
 
     source = folder / "walker.json"
-    cli("new", "--template", "quadruped", "--out", source)
+    legacy = Path(__file__).resolve().parents[1] / "crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json"
+    source.write_text(legacy.read_text())
     recipe = json.loads(source.read_text())
     recipe["clay"]["voxel"] = 0.019
     recipe["motion"] = {"wholeBody": True, "include": ["walk"]}

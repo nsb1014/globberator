@@ -59,6 +59,7 @@ def main():
         source.write_text(json.dumps(recipe))
         handoff = root / "handoff"
         pf("rust", "handoff", source, "--out", handoff, "--controls")
+        subprocess.run([sys.executable, ROOT / "tests/clip_switch.py", handoff / "edit/creature.blend"], check=True)
         edited, baked = root / "edited.blend", root / "baked.blend"
         script = root / "edit.py"
         script.write_text('''

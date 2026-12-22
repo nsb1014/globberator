@@ -55,19 +55,84 @@ fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
     Ok(out)
 }
 
-/// `_LOD1`, `_LOD2`, ...: coarser copies of a mesh that is also in the file.
-fn coarser(name: &str) -> bool {
-    name.to_ascii_lowercase().rsplit_once("lod").is_some_and(|(_, n)| n.parse::<u32>().is_ok_and(|n| n > 0))
+/// What a name is a detail level of, and which: `horn_LOD1` is level 1 of
+/// `horn`. A name without a level is the finest one. A Blender copy number
+/// (`horn_LOD1.001`) stays with the piece.
+fn detail(name: &str) -> (String, u32) {
+    let name = name.to_ascii_lowercase();
+    let (body, copy) = match name.rsplit_once('.') { Some((b, c)) if !c.is_empty() && c.bytes().all(|x| x.is_ascii_digit()) => (b, c), _ => (name.as_str(), "") };
+    match body.rsplit_once("lod").and_then(|(piece, n)| Some((piece, n.parse::<u32>().ok()?))) {
+        Some((piece, n)) => (format!("{}.{copy}", piece.trim_end_matches(['_', '-', ' ', '.'])), n),
+        None => (format!("{body}.{copy}"), 0),
+    }
+}
+
+/// Extensions that change only how a surface looks, which import leaves behind.
+fn harmless(extension: &str) -> bool {
+    extension.starts_with("KHR_materials_") || extension.starts_with("KHR_texture_") || extension.starts_with("EXT_texture_")
+        || matches!(extension, "KHR_lights_punctual" | "KHR_xmp_json_ld" | "KHR_animation_pointer")
+}
+
+/// Cut a face into triangles, following concave outlines.
+fn triangulate(face: &[u32], verts: &[[f64; 3]]) -> Result<Vec<[u32; 3]>> {
+    let n = face.len();
+    let fan = || (1..n - 1).map(|k| [face[0], face[k], face[k + 1]]).collect();
+    if n == 3 { return Ok(fan()); }
+    // Newell's normal, then the plane the face is most square to.
+    let p = |i: usize| verts[face[i] as usize];
+    let mut normal = [0.; 3];
+    for i in 0..n {
+        let (a, b) = (p(i), p((i + 1) % n));
+        for k in 0..3 { normal[k] += (a[(k + 1) % 3] - b[(k + 1) % 3]) * (a[(k + 2) % 3] + b[(k + 2) % 3]); }
+    }
+    let axis = (0..3).max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs())).unwrap();
+    let crossed = || anyhow::anyhow!("a face with {n} corners crosses itself; triangulate the model and export it again");
+    // Without a direction the face is either a line, which adds nothing, or an
+    // outline whose loops cancel.
+    let (mut reach, mut widest) = (0f64, 0f64);
+    for i in 1..n {
+        let a: [f64; 3] = std::array::from_fn(|k| p(i)[k] - p(0)[k]);
+        reach = reach.max(gb_core::math::len(a));
+        for j in i + 1..n { widest = widest.max(gb_core::math::len(gb_core::math::cross(a, std::array::from_fn(|k| p(j)[k] - p(0)[k])))); }
+    }
+    let nothing = 1e-9 * reach * reach;
+    if normal[axis].abs() <= nothing { return if widest <= nothing { Ok(fan()) } else { Err(crossed()) }; }
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let sign = normal[axis].signum();
+    let flat: Vec<[f64; 2]> = (0..n).map(|i| [p(i)[u], p(i)[v] * sign]).collect();
+    let cross = |a: usize, b: usize, c: usize| (flat[b][0] - flat[a][0]) * (flat[c][1] - flat[a][1]) - (flat[b][1] - flat[a][1]) * (flat[c][0] - flat[a][0]);
+    let tiny = 1e-12 * normal[axis].abs();
+    if (0..n).all(|i| cross(0, i, (i + 1) % n) >= -tiny && cross(i, (i + 1) % n, (i + 2) % n) >= -tiny) { return Ok(fan()); }
+    let mut left: Vec<usize> = (0..n).collect();
+    let mut out = vec![];
+    while left.len() > 3 {
+        let m = left.len();
+        let ear = (0..m).find(|&i| {
+            let (a, b, c) = (left[(i + m - 1) % m], left[i], left[(i + 1) % m]);
+            cross(a, b, c) > tiny && !left.iter().any(|&q| {
+                ![a, b, c].iter().any(|&k| k == q || flat[k] == flat[q]) && cross(a, b, q) >= 0. && cross(b, c, q) >= 0. && cross(c, a, q) >= 0.
+            })
+        // Only corners on a straight edge are left: they add no area.
+        }).or_else(|| (0..m).find(|&i| cross(left[(i + m - 1) % m], left[i], left[(i + 1) % m]).abs() <= tiny));
+        let Some(i) = ear else { return Err(crossed()) };
+        out.push([left[(i + m - 1) % m], left[i], left[(i + 1) % m]]);
+        left.remove(i);
+    }
+    out.push([left[0], left[1], left[2]]);
+    // The pieces must cover the face exactly once.
+    let covered: f64 = out.iter().map(|t| cross(t[0], t[1], t[2]).abs()).sum();
+    if (covered - normal[axis].abs()).abs() > 1e-6 * normal[axis].abs() { return Err(crossed()); }
+    Ok(out.into_iter().map(|t| t.map(|i| face[i])).collect())
 }
 
 #[derive(Default)]
-struct Soup { verts: Vec<[f64; 3]>, tris: Vec<[u32; 3]>, names: Vec<String>, left: Vec<String> }
+struct Soup { verts: Vec<[f64; 3]>, tris: Vec<[u32; 3]>, names: Vec<String>, excluded: Vec<Value>, left: Vec<String> }
 
 fn glb(bytes: &[u8], node: Option<&str>) -> Result<Soup> {
     let g = Glb::parse(bytes)?;
     let doc = &g.json;
-    if let Some(x) = list(doc, "extensionsRequired").iter().filter_map(Value::as_str).find(|x| x.contains("compression") || x.contains("quantization")) {
-        bail!("the file needs {x}, which import cannot read; export it without compression");
+    if let Some(x) = list(doc, "extensionsRequired").iter().filter_map(Value::as_str).find(|x| !harmless(x)) {
+        bail!("the file needs {x}, which import cannot read; export it without compression or extensions");
     }
     let world = worlds(doc)?;
     let nodes = list(doc, "nodes");
@@ -76,14 +141,18 @@ fn glb(bytes: &[u8], node: Option<&str>) -> Result<Soup> {
     let mut out = Soup::default();
     let picked: Vec<usize> = match node {
         Some(n) => all.iter().copied().filter(|&i| name(i) == n).collect(),
+        // Each piece's own finest level; a piece with no finer copy stays.
         None => {
-            let fine: Vec<usize> = all.iter().copied().filter(|&i| !coarser(&name(i))).collect();
-            if fine.is_empty() { all.clone() } else {
-                if fine.len() < all.len() { out.left.push(format!("{} coarser detail levels", all.len() - fine.len())); }
-                fine
-            }
+            let mut finest: HashMap<String, u32> = HashMap::new();
+            for &i in &all { let (piece, n) = detail(&name(i)); finest.entry(piece).and_modify(|f| *f = n.min(*f)).or_insert(n); }
+            all.iter().copied().filter(|&i| { let (piece, n) = detail(&name(i)); n == finest[&piece] }).collect()
         }
     };
+    let why = if node.is_some() { "not the node that was asked for" } else { "a coarser detail level of a piece that was read" };
+    out.excluded = all.iter().filter(|i| !picked.contains(i)).map(|&i| json!({"node": name(i), "why": why})).collect();
+    if let Some(&i) = picked.iter().find(|&&i| nodes[i]["extensions"].get("EXT_mesh_gpu_instancing").is_some()) {
+        bail!("{} is drawn many times with EXT_mesh_gpu_instancing, which import cannot read; export real copies", name(i));
+    }
     ensure!(!picked.is_empty(), "no mesh to import; this file has: {}", all.iter().map(|&i| name(i)).collect::<Vec<_>>().join(", "));
     let mut morphs = false;
     for i in picked {
@@ -169,7 +238,8 @@ fn obj(text: &str, node: Option<&str>) -> Result<Soup> {
                 }).collect::<Result<_>>()?;
                 ensure!(f.len() >= 3, "line {}: a face needs three vertices", n + 1);
                 if !current.is_empty() && !out.names.contains(&current) { out.names.push(current.clone()); }
-                out.tris.extend((1..f.len() - 1).map(|k| [f[0], f[k], f[k + 1]]));
+                let cut = triangulate(&f, &out.verts).with_context(|| format!("line {}", n + 1))?;
+                out.tris.extend(cut);
             }
             _ => {}
         }
@@ -226,7 +296,7 @@ pub fn import(file: &Path, o: &Options) -> Result<(Value, Value)> {
     let thin = if keep { f64::INFINITY } else { m.thinnest() };
     let warnings = if thin < 0.016 { vec![format!("the thinnest piece averages {thin:.4} thick. Clay loses anything thinner than about two voxels (clay.voxel, 0.008 by default); pass --keep if it disappears")] } else { vec![] };
     Ok((json!({"uid": o.uid, "part": "prims", "params": {"shapes": [shape]}}), json!({
-        "meshes": soup.names, "vertices": m.verts.len(), "triangles": m.tris.len(), "size": dims, "openEdges": open,
+        "meshes": soup.names, "excluded": soup.excluded, "vertices": m.verts.len(), "triangles": m.tris.len(), "size": dims, "openEdges": open,
         "mode": if keep { "keep" } else { "fuse" },
         "why": if open > 0 { "the mesh is not closed, so its surface is kept as it is" } else if keep { "asked to keep its surface" } else { "a closed mesh blends into the clay; pass --keep to leave its surface as it is" },
         "leftBehind": soup.left, "warnings": warnings,

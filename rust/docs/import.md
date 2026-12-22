@@ -42,7 +42,22 @@ rotation, spring motion and contacts. See `pf rust describe --part prims`.
 
 Only geometry comes in. The report lists what does not: rigs, skin weights,
 clips, morph targets, materials and textures. A skinned model comes in standing
-as its file poses it. When a file has several detail levels, the finest is used.
+as its file poses it.
 
-Compressed files (Draco, Meshopt or quantized) are refused. Export them without
-compression. The limit is 200,000 triangles.
+When a piece has several detail levels, such as `horn_LOD0` and `horn_LOD1`, the
+finest one in the file is used. A piece with only a coarse level is kept. The
+report lists every mesh read under `meshes` and every one skipped under
+`excluded`. Use `--node` to choose one yourself.
+
+## What is refused
+
+Import stops, and says how to export again, when it would otherwise read the
+wrong shape:
+
+- compressed or quantized files, and any other required extension that could
+  change geometry
+- a GLB whose data sits in another file
+- a mesh repeated with GPU instancing
+- an OBJ face that crosses itself; concave faces are fine
+
+The limit is 200,000 triangles.

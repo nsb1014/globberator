@@ -29,6 +29,13 @@ impl Source {
             Source::Glb { glb, .. } => glb.animation_duration(clip).ok_or_else(|| anyhow!("no clip {clip}; have {:?}", self.clip_names())),
         }
     }
+    /// Whether a clip ends where it starts. A GLB does not say, so it counts as a loop.
+    pub fn loops(&self, clip: &str) -> bool {
+        match self {
+            Source::Asset { clips, .. } => clips.iter().find(|c| c.name == clip).is_none_or(|c| c.report["loop"] != false),
+            Source::Glb { .. } => true,
+        }
+    }
     pub fn scene(&self, clip: Option<&str>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
         match self {
             Source::Asset { asset, clips } => {

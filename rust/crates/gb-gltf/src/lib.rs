@@ -231,28 +231,59 @@ impl Glb {
         if u(8) != bytes.len() { bail!("GLB length header {} != file size {}", u(8), bytes.len()); }
         let jl = u(12);
         if &bytes[16..20] != b"JSON" { bail!("first chunk is not JSON"); }
-        let json: Value = serde_json::from_slice(&bytes[20..20 + jl])?;
+        let json: Value = serde_json::from_slice(bytes.get(20..20 + jl).context("the GLB is cut short: its JSON chunk runs past the end of the file")?).context("the GLB's JSON chunk is damaged")?;
         let mut bin = vec![];
         let o = 20 + jl;
         if o + 8 <= bytes.len() {
             let bl = u(o);
             if &bytes[o + 4..o + 8] != b"BIN\0" { bail!("second chunk is not BIN"); }
-            bin = bytes[o + 8..o + 8 + bl].to_vec();
+            bin = bytes.get(o + 8..o + 8 + bl).context("the GLB is cut short: its binary chunk runs past the end of the file")?.to_vec();
         }
         Ok(Glb { json, bin })
     }
     fn comps(ty: &str) -> usize { match ty { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, _ => 0 } }
-    /// Read any accessor as f64 values (flattened).
+    /// Read any accessor as f64 values (flattened), sparse overrides applied.
     pub fn read(&self, accessor: usize) -> Result<(Vec<f64>, usize)> {
         let a = &self.json["accessors"][accessor];
         let count = a["count"].as_u64().context("accessor count")? as usize;
         let comps = Self::comps(a["type"].as_str().unwrap_or(""));
+        if comps == 0 { bail!("accessor {accessor} has unknown type {}", a["type"]); }
         let ct = a["componentType"].as_u64().unwrap_or(0);
-        let v = &self.json["bufferViews"][a["bufferView"].as_u64().context("sparse/empty accessor")? as usize];
-        let off = v["byteOffset"].as_u64().unwrap_or(0) as usize + a["byteOffset"].as_u64().unwrap_or(0) as usize;
-        let size = match ct { 5126 | 5125 => 4, 5123 | 5122 => 2, 5121 | 5120 => 1, _ => bail!("component type {ct}") };
+        let mut out = match a.get("bufferView") {
+            Some(_) => self.values(a, ct, count, comps)?,
+            // No base view means zeros, normally with sparse values on top.
+            None => {
+                if count.saturating_mul(comps) > 1 << 27 { bail!("accessor {accessor} is too large"); }
+                component_size(ct)?;
+                vec![0.0; count * comps]
+            }
+        };
+        if let Some(sp) = a.get("sparse") {
+            let n = sp["count"].as_u64().context("sparse accessor count")? as usize;
+            let at = self.values(&sp["indices"], sp["indices"]["componentType"].as_u64().unwrap_or(0), n, 1).context("sparse accessor indices")?;
+            let to = self.values(&sp["values"], ct, n, comps).context("sparse accessor values")?;
+            for (k, i) in at.iter().map(|&i| i as usize).enumerate() {
+                if i >= count { bail!("sparse accessor {accessor} overrides element {i} of {count}"); }
+                out[i * comps..(i + 1) * comps].copy_from_slice(&to[k * comps..(k + 1) * comps]);
+            }
+        }
+        Ok((out, comps))
+    }
+    /// `count` elements from the buffer view that `at` names.
+    fn values(&self, at: &Value, ct: u64, count: usize, comps: usize) -> Result<Vec<f64>> {
+        let view = at["bufferView"].as_u64().context("no buffer view")? as usize;
+        let v = self.json["bufferViews"].get(view).with_context(|| format!("buffer view {view} is missing"))?;
+        // Only the GLB's own binary chunk is loaded, so data anywhere else
+        // must stop the read, not come from the wrong bytes.
+        let buffer = v["buffer"].as_u64().unwrap_or(0) as usize;
+        if buffer != 0 || self.json["buffers"][0].get("uri").is_some() {
+            bail!("buffer {buffer} is stored outside the GLB's binary chunk; export one self-contained .glb file");
+        }
+        let off = v["byteOffset"].as_u64().unwrap_or(0) as usize + at["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let size = component_size(ct)?;
         let stride = v["byteStride"].as_u64().map(|s| s as usize).unwrap_or(size * comps);
-        let mut out = Vec::with_capacity(count * comps);
+        if stride < size * comps { bail!("buffer view {view} has a stride of {stride} bytes for {} byte elements", size * comps); }
+        let mut out = vec![];
         for i in 0..count {
             for c in 0..comps {
                 let o = off + i * stride + c * size;
@@ -267,6 +298,10 @@ impl Glb {
                 });
             }
         }
-        Ok((out, comps))
+        Ok(out)
     }
+}
+
+fn component_size(ct: u64) -> Result<usize> {
+    Ok(match ct { 5126 | 5125 => 4, 5123 | 5122 => 2, 5121 | 5120 => 1, _ => bail!("component type {ct}") })
 }

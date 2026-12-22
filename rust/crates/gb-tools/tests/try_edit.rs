@@ -36,6 +36,46 @@ fn a_motion_edit_reuses_the_creature_and_draws_the_same_image_as_a_fresh_build()
 }
 
 #[test]
+fn an_edit_is_drawn_alone_unless_a_comparison_is_asked_for() {
+    let d = dir("alone");
+    let (r, ops) = (d.join("r.json"), d.join("ops.json"));
+    write(&r, &recipe(10.0));
+    write(&ops, &json!([{"op": "set", "path": "/parts", "value": [bump()]}]));
+    let (r, ops) = (r.to_str().unwrap(), ops.to_str().unwrap());
+    let small = ["--views", "side", "--voxel", "0.02", "--size", "240x160"];
+    let height = |v: &Value| gb_render::Image::load_png(&std::fs::read(v["sheet"].as_str().unwrap()).unwrap()).unwrap().1;
+    let alone = run(&[&["try", r, ops][..], &small].concat());
+    let pair = run(&[&["try", r, ops, "--compare"][..], &small].concat());
+    assert!(alone["changedPixels"].is_null() && pair["changedPixels"]["side"].as_f64().unwrap() > 0.0, "{alone} {pair}");
+    assert!(height(&pair) > height(&alone) + 150);
+    let bare: Vec<String> = ["try", r, "--compare"].map(String::from).to_vec();
+    assert!(dispatch(&bare).unwrap_err().to_string().contains("--against"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_one_shot_action_is_drawn_through_its_last_pose() {
+    // Only the key at the very end differs, so only the last frame can show it.
+    let reach = |end: f64, length: f64, looped: bool| {
+        let mut r = recipe(0.0);
+        r["motion"]["clips"]["nod"] = json!({"length": length, "loop": looped, "tracks": {"bone:chest.rotation":
+            [[0, 0, 0, 0], [0.8 * length, 0, 0, 0], [length, end, 0, 0]]}});
+        r
+    };
+    let a = args(Some("nod"));
+    let changed = |old: &Value, new: &Value| {
+        let d = Bench::default().draw(Some(old), new, &a, false).unwrap().report;
+        (d["changedPixels"]["side"].as_f64().unwrap(), d["notes"].to_string())
+    };
+    assert!(changed(&reach(0.0, 1.0, false), &reach(35.0, 1.0, false)).0 > 0.0);
+    let (_, notes) = changed(&reach(35.0, 1.0, false), &reach(35.0, 1.5, false));
+    assert!(notes.contains("lasts 1.00s before and 1.50s after"), "{notes}");
+    // A loop's last pose repeats its first, so it is not drawn twice.
+    let sheet = |r: &Value| Bench::default().draw(None, r, &a, false).unwrap().sheet.px;
+    assert!(sheet(&recipe(10.0)) != sheet(&{ let mut r = recipe(10.0); r["motion"]["clips"]["nod"]["loop"] = json!(false); r }));
+}
+
+#[test]
 fn any_change_outside_motion_rebuilds() {
     let a = args(None);
     let base = recipe(10.0);
@@ -66,7 +106,7 @@ fn tries_are_numbered_reopened_and_leave_the_recipe_alone() {
     write(&ops, &json!([{"op": "set", "path": "/parts", "value": [bump()]}]));
     let before = std::fs::read(&r).unwrap();
     let (r, ops) = (r.to_str().unwrap(), ops.to_str().unwrap());
-    let first = run(&["try", r, ops, "--views", "side,part:bump", "--voxel", "0.02", "--size", "240x160"]);
+    let first = run(&["try", r, ops, "--compare", "--views", "side,part:bump", "--voxel", "0.02", "--size", "240x160"]);
     assert_eq!((first["try"].as_u64(), first["checked"].as_bool()), (Some(1), Some(false)));
     assert!(first["changedPixels"]["side"].as_f64().unwrap() > 0.0);
     let saved = first["recipe"].as_str().unwrap();
@@ -95,7 +135,7 @@ fn watch_survives_a_broken_save_then_redraws_coarse_and_normal() {
     let mut a = args(Some("nod"));
     a.voxel = None;
     let mut seen: Vec<Value> = vec![];
-    let end = watch(&path, &d.join("tries"), &a, false, &mut |v| {
+    let end = watch(&path, &d.join("tries"), &a, false, true, &mut |v| {
         seen.push(v.clone());
         match seen.len() {
             1 => std::fs::write(&path, "{ half a sav").unwrap(),

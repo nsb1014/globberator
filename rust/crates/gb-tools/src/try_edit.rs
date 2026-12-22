@@ -1,5 +1,5 @@
-//! `try`: draw an edit beside what it replaced, with no checks, textures or
-//! detail levels. `Bench` keeps built creatures between draws, so a motion
+//! `try`: draw an edit, alone or under what it replaced, with no checks,
+//! textures or detail levels. `Bench` keeps built creatures between draws, so a motion
 //! edit does not rebuild one.
 use crate::render::{render_at, shared_frame, RenderArgs, Source};
 use anyhow::{Context, Result};
@@ -48,7 +48,7 @@ impl Bench {
         }
         let asset = Arc::new(gb_rig::assemble(&Recipe::from_value(recipe.clone())?, &gb_rig::AssembleOptions { voxel: Some(voxel), ..Default::default() })?);
         self.built.push(Built { key, voxel, asset: asset.clone() });
-        // Before and after, each at coarse and normal clay.
+        // Two versions, each at coarse and normal clay.
         if self.built.len() > 4 { self.built.remove(0); }
         Ok((asset, false))
     }
@@ -88,6 +88,14 @@ impl Bench {
         let build = t0.elapsed().as_secs_f64();
         let ra = RenderArgs { width: a.width, height: a.height, ..Default::default() };
         let n = if clip.is_some() { a.frames.max(1) } else { 1 };
+        // A loop ends where it starts. Anything else must show its last pose.
+        let once = |s: &Source| clip.is_some_and(|c| !s.loops(c));
+        let ends = once(&new) || old.as_ref().is_some_and(|(s, c)| c.is_some() && once(s));
+        let at = |i: usize| match (ends, n) { (true, 1) => 1.0, (true, _) => i as f64 / (n - 1) as f64, _ => i as f64 / n as f64 };
+        if let (Some(c), Some((s, Some(_)))) = (clip, &old) {
+            let (b, a) = (s.duration(c)?, new.duration(c)?);
+            if (b - a).abs() > 1e-6 { notes.push(format!("{c} lasts {b:.2}s before and {a:.2}s after; frames match by fraction of the clip, not by time")); }
+        }
         let mut rows: Vec<Vec<(String, Image)>> = vec![];
         let mut changed = serde_json::Map::new();
         for view in &a.views {
@@ -95,7 +103,7 @@ impl Bench {
             let strip = |src: &Source, clip: Option<&str>, who: &str| -> Result<Vec<(String, Image)>> {
                 let d = clip.map(|c| src.duration(c)).transpose()?.unwrap_or(0.0);
                 (0..n).map(|i| {
-                    let t = d * i as f64 / n as f64;
+                    let t = d * at(i);
                     let label = [who, view, &clip.map(|c| format!("{c} {t:.2}s")).unwrap_or_default()].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(" ");
                     Ok((label, render_at(src, &cam, clip, t, &ra)?))
                 }).collect()
@@ -157,9 +165,9 @@ fn update(dir: &Path, n: usize, d: &Drawing, extra: Value) -> Result<Value> {
     Ok(r)
 }
 
-/// Redraw on every save until the process is stopped or `emit` fails. Each
-/// save is compared with the version drawn before it.
-pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, emit: &mut dyn FnMut(&Value) -> Result<()>) -> Result<()> {
+/// Redraw on every save until the process is stopped or `emit` fails, under
+/// the version drawn before it when `compare` is set.
+pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: bool, emit: &mut dyn FnMut(&Value) -> Result<()>) -> Result<()> {
     let mut bench = Bench::default();
     let (mut text, mut before, mut now): (String, Option<Value>, Option<Value>) = (String::new(), None, None);
     let mut pending: Option<(PathBuf, usize, Instant)> = None;
@@ -171,7 +179,7 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, emit: &mut d
             pending = None;
             let drawn = serde_json::from_str::<Value>(&text).context("not valid JSON").and_then(|v| {
                 let fine = fine_only || a.voxel.is_none() && bench.holds(&v, voxel(&v, a, true));
-                Ok((bench.draw(now.as_ref(), &v, a, fine)?, v, fine))
+                Ok((bench.draw(now.as_ref().filter(|_| compare), &v, a, fine)?, v, fine))
             });
             match drawn {
                 Ok((d, v, fine)) => {
@@ -189,7 +197,7 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, emit: &mut d
         // Once saves pause, replace the coarse sheet with normal clay.
         if pending.as_ref().is_some_and(|p| p.2.elapsed().as_millis() > 1000) {
             let (dir, n, _) = pending.take().unwrap();
-            match bench.draw(before.as_ref(), now.as_ref().unwrap(), a, true) {
+            match bench.draw(before.as_ref().filter(|_| compare), now.as_ref().unwrap(), a, true) {
                 Ok(d) => emit(&update(&dir, n, &d, json!({"replaces": "coarse sheet"}))?)?,
                 Err(e) => emit(&json!({"error": format!("{e:#}"), "waiting": "for the next save"}))?,
             }

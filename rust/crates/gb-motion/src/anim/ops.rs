@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 pub const KINDS: &[&str] = &[
     "oscillate", "wave", "twist", "reach", "track", "grip", "compress", "extend", "follow", "swing",
-    "plant", "release", "balance", "lock",
+    "plant", "release", "balance", "lock", "hold",
 ];
 const COMMON: &[&str] = &["op", "id", "start", "end", "ramp", "weight", "blend", "priority", "after", "ease"];
 
@@ -71,6 +71,8 @@ pub struct Op {
     /// Bones a lock op keeps free of secondary motion (no rotation of its own).
     pub locks: Vec<usize>,
     pub chain: String,
+    /// What a hold op keeps in place, solved after everything else.
+    pub(super) hold: Option<super::hold::Hold>,
 }
 
 impl Op {
@@ -247,7 +249,7 @@ fn per_bone_axis(rig: &AnimRig, parents: &[Option<usize>], name: &Value, fixed: 
 }
 
 impl Op {
-    fn envelope(&self, t: f64, phase: bool) -> f64 {
+    pub(super) fn envelope(&self, t: f64, phase: bool) -> f64 {
         let (a, b) = (self.start, self.end);
         let inside = if phase && b - a >= 1. - 1e-9 {
             true
@@ -276,6 +278,12 @@ impl Op {
 }
 
 impl Compiled {
+    /// Whether two ops are ever active at once.
+    pub(super) fn together(&self, a: usize, b: usize) -> bool {
+        let w = |i: usize| (self.ops[i].start, self.ops[i].end);
+        overlaps(w(a), w(b), self.phase).is_some()
+    }
+
     fn value(&self, oi: usize, w: &Write, t: f64, depth: usize) -> Quat {
         let op = &self.ops[oi];
         let e = op.envelope(t, self.phase);
@@ -517,6 +525,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             "plant" | "release" => &["limb", "at"],
             "balance" => &["swings", "amount", "chain"],
             "lock" => &["chain"],
+            "hold" => &["limb", "bone", "to", "at", "point", "turn"],
             _ => &[],
         };
         for k in r.as_object().with_context(|| format!("{path}: expected an object"))?.keys() {
@@ -560,6 +569,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         };
         let mut writes = vec![];
         let mut locks: Vec<usize> = vec![];
+        let mut hold = None;
         let mut label = String::new();
         let mut deps = after.clone();
         match kind {
@@ -711,6 +721,43 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 events.push(json!({"time":start,"type":"footup","foot":key,"source":ids[i]}));
                 events.push(json!({"time":end,"type":"footdown","foot":key,"source":ids[i]}));
             }
+            "hold" => {
+                let bone = |k: &str, v: &str| -> Result<usize> {
+                    let n = v.strip_prefix("bone:").unwrap_or(v);
+                    let i = rig.names.iter().position(|s| s == n).with_context(|| format!("{path}.{k}: unknown bone {n:?}"))?;
+                    ensure!(i != 0, "{path}.{k}: the scene root is reserved for root motion; use \"scene\"");
+                    Ok(i)
+                };
+                let limb = |k: &str, v: &str| -> Result<usize> {
+                    let found: Vec<usize> = (0..rig.limbs.len()).filter(|&i| rig.limbs[i].key == v || rig.limbs[i].uid == v).collect();
+                    let sides: Vec<&str> = found.iter().map(|&i| rig.limbs[i].key.as_str()).collect();
+                    ensure!(found.len() < 2, "{path}.{k}: {v:?} has two sides; use {}", sides.join(" or "));
+                    found.first().copied().with_context(|| format!("{path}.{k}: no limb {v:?}"))
+                };
+                let (li, bones) = match (j::s(r, "limb"), j::s(r, "bone")) {
+                    (Some(l), None) => { let li = limb("limb", l)?; (Some(li), rig.limbs[li].bones.clone()) }
+                    (None, Some(b)) => (None, vec![bone("bone", b)?]),
+                    _ => bail!("{path}: name either a limb that grips or a bone that is carried"),
+                };
+                let to = match j::s(r, "to").with_context(|| format!("{path}.to: expected \"scene\", \"bone:NAME\" or a limb key"))? {
+                    "scene" => None,
+                    b if b.starts_with("bone:") => Some(bone("to", b)?),
+                    l => Some(*rig.limbs[limb("to", l)?].bones.last().unwrap()),
+                };
+                let mut up = to;
+                while let Some(b) = up {
+                    ensure!(!bones.contains(&b), "{path}.to: {:?} moves with what would hold it", rig.names[to.unwrap()]);
+                    up = parents[b];
+                }
+                let place = |k: &str| -> Result<Option<V3>> {
+                    r.get(k).map(|v| serde_json::from_value(v.clone()).with_context(|| format!("{path}.{k}: expected [x, y, z] in rest-frame recipe units"))).transpose()
+                };
+                ensure!(r.get("turn").is_none_or(Value::is_boolean), "{path}.turn: expected true or false");
+                ensure!(blend == Blend::Exclusive, "{path}.blend: a hold has the last word on its bones, so it takes no blend");
+                label = li.map_or_else(|| rig.names[bones[0]].clone(), |li| rig.limbs[li].key.clone());
+                locks.extend(&bones);
+                hold = Some(super::hold::Hold { limb: li, bones, to, at: place("at")?, point: place("point")?, turn: r["turn"] == true });
+            }
             "plant" | "release" => {
                 let key = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key"))?;
                 ensure!(rig.limbs.iter().any(|l| l.key == key), "{path}.limb: no limb {key:?}");
@@ -755,7 +802,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         }
         deps.sort();
         deps.dedup();
-        ops.push(Op { id: ids[i].clone(), kind: kind.to_owned(), start, end, ramp, weight, blend, priority, after: deps, linear, writes, locks, chain: label });
+        ops.push(Op { id: ids[i].clone(), kind: kind.to_owned(), start, end, ramp, weight, blend, priority, after: deps, linear, writes, locks, chain: label, hold });
     }
     // A follow without a named bone follows its source's first written bone.
     for i in 0..ops.len() {
@@ -826,6 +873,15 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 conflicts.push(json!({"code":"motion.conflict","chain":chain_label(rig, bone),"bone":rig.names[bone],
                     "bones":shared.iter().map(|&x| &rig.names[x]).collect::<std::collections::BTreeSet<_>>(),
                     "ops":[oa.id, ob.id],"interval":[window.0, window.1],"units":unit}));
+            }
+        }
+    }
+    // A bone can keep only one grip at a time.
+    for a in 0..n {
+        for b in a + 1..n {
+            let (Some(x), Some(y)) = (&compiled.ops[a].hold, &compiled.ops[b].hold) else { continue };
+            if let (Some(&bone), true) = (x.bones.iter().find(|b| y.bones.contains(b)), compiled.together(a, b)) {
+                bail!("motion.conflict: clip {clip}: {:?} and {:?} both hold {} at the same time; end one before the other starts", compiled.ops[a].id, compiled.ops[b].id, rig.names[bone]);
             }
         }
     }

@@ -1,6 +1,6 @@
 # General building tools plan
 
-Status: steps 1 to 4 are done.
+Status: steps 1 to 5 are done.
 
 Creatures should be built from general tools, guided by research, not limited to
 a library of finished parts. This plan lists the tools a goose wing
@@ -151,6 +151,24 @@ missing or closed to recipes:
 | **Named poses** | Aim limbs at a target pose against the body without changing bone lengths. A driver blends to it. | Folded wings, tucked legs, curled tails |
 | **Layer order** | Keep overlapping pieces in a set order with a small gap. | Feathers, scales, armor |
 
+| **Holds** | A limb keeps a point on another bone, a moving object or a wall, between two times. | Climbing, perching, carrying, wrestling, eating from a hand |
+| **Slides** | A part moves along a line on its host, between two limits, and stays seated. | Heads in shells, claws, telescoping necks, tongues, shoulder blades |
+| **Shape change** | A part swells or takes a second sculpted shape by a 0–1 value. | Throat pouches, puffing up, muscle bulge, breathing, faces |
+| **Loose material** | A surface lags, sags and settles, without cutting into the body. | Dewlaps, jowls, bellies, manes, big ears |
+| **Linked joints** | Bones that form a closed loop stay joined as one of them turns. | Some jaws and beaks, striking limbs, machines |
+
+The last five came from reading the engine for what it could not express, not from the
+goose. Judge a gap by how much it blocks and how poor the workaround is, not by how many
+test animals happen to need it.
+
+| Gap | Today |
+| --- | --- |
+| Holds | Built, see [holds](../rust/docs/motion-ops.md#holds). Before, `reach` aimed at one fixed point, and `plant` checked a contact without keeping it. |
+| Slides | A clip can move a bone, but nothing limits the slide or checks the seat along it. |
+| Shape change | Exports write no morph targets, and a clip cannot scale a bone. |
+| Loose material | Springs move chains of bones only. |
+| Linked joints | No way to close a loop was found. |
+
 A pose must hold for any limb. Today a custom stowed pose is used by the
 automatic fold only for skin wings.
 
@@ -201,13 +219,19 @@ needs.
 | 2. Remove the showcases and library | Both sides pass their remaining tests with neither present. No engine behavior depends on a part ID. The Blender round trip still matches its source. |
 | 3. Import and `check --glb` | A horn from a GLB fuses, mirrors and bends in a recipe. An exported file and its recipe give the same results for every shared test. |
 | 4. Stiff thin pieces and rows | A recipe matches the prototype's open wing, and the same tools make a row of back plates. |
-| 5. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. Both are measured for stretch and overlap across the whole range, not only at its ends. |
-| 6. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
-| 7. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
-| 8. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
-| 9. Detail material | One pattern is baked onto one creature with no slowdown to shape or motion edits. |
+| 5. Holds | A limb keeps its grip within 1% of its length on a bar that moves and turns, for the whole clip and between keys, in the reimported file. The same setting holds a wall, a second limb and a carried object. A grip out of reach is reported, not stretched. |
+| 6. Slides | A part goes to both limits on a reimported clip and stays seated at every detail level. A head enters a shell without cutting through it, and a claw uses the same setting. |
+| 7. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. Both are measured for stretch and overlap across the whole range, not only at its ends. |
+| 8. Shape change | A pouch fills and a face takes two expressions, from the same drivers. Both play the same after reimport and at every detail level. |
+| 9. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
+| 10. Loose material | An ear, a dewlap and a belly settle after a stop, loop cleanly and never sink into the body by more than two voxels. |
+| 11. Linked joints | A four-bar jaw opens through its full range with every bar's length unchanged and its pins together. |
+| 12. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
+| 13. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
+| 14. Detail material | One pattern is baked onto one creature with no slowdown to shape or motion edits. |
 
-Step 8 is the main test. If any of them needs engine code named after an animal,
+Holds come first because they block the most and have the worst workaround. Drivers follow
+slides so that one value can move both. Step 13 is the main test. If any of them needs engine code named after an animal,
 the tools are not general enough.
 
 ## Limits

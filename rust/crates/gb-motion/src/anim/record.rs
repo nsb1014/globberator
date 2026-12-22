@@ -355,6 +355,11 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         secondary = simulate_frames(poser, &mut lq, &trans, &free, frames as f64 / duration, speed);
         quats = lq;
     }
+    // Grips last, so that nothing above moves them again.
+    let holds = match &compiled_ops {
+        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales).with_context(|| format!("clip {name}"))?,
+        None => vec![],
+    };
     // Stance on the final pose. Bone tracks and typed ops can lift a support
     // the base clip planted; they never plant one it did not. Typed plant and
     // release ops are checked against this measured stance, not added to it.
@@ -437,6 +442,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         report["typedContacts"] = json!(typed_contacts);
     }
     if let Some(ops) = &compiled_ops { report["ops"] = ops.report.clone(); }
+    if !holds.is_empty() { report["holds"] = json!(holds); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();

@@ -6,6 +6,7 @@ mod bone_tracks;
 pub(crate) mod clearance;
 pub mod gait;
 mod fin_wave;
+mod hold;
 pub mod m3;
 pub mod ops;
 pub mod pose;

@@ -140,6 +140,44 @@ Raw `bone:NAME.rotation` tracks on the same bone are reported in the same way.
 | `plant`, `release` | `limb` | Contact checks, not a solver. Each limb's events must alternate. See [typed contacts](#typed-contacts). |
 | `balance` | `swings amount chain` | Leans the spine away from the lifted side during the named swings. |
 | `lock` | `chain` | Writes nothing. Keeps the chain, and the bones above it, free of secondary motion. |
+| `hold` | `limb` or `bone`, `to at point turn` | Keeps a grip on something that moves. See [holds](#holds). |
+
+### Holds
+
+`hold` keeps a limb's end on a bar, a wall, another limb or anything else with a bone. It
+runs after every other op and after springs, so nothing moves the grip afterward.
+
+```json
+"ops": [
+  {"id": "bar", "op": "hold", "bone": "bar", "to": "scene", "end": 2},
+  {"id": "left", "op": "hold", "limb": "arm_L", "to": "bone:bar", "end": 2, "turn": true},
+  {"id": "grab", "op": "hold", "limb": "arm_R", "to": "bone:bar", "start": 0.6, "end": 1.6, "ramp": 0.2}
+]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `limb` or `bone` | A limb that turns its joints to keep its grip, or one bone carried rigidly, such as a prop. |
+| `to` | `bone:NAME`, a limb key for that limb's end, or `scene` for a fixed place in the clip. |
+| `at` | The place held, as a rest-frame point. Left out, it is wherever the grip is when the hold starts. |
+| `point` | The gripping point on the limb's last bone or on the carried bone, as a rest-frame point. The default is that bone's own position. |
+| `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. |
+
+- **To hold a prop with both hands,** animate the prop and let the hands follow it. To
+  have one hand lead, hold the prop to that hand and the other hand to the prop.
+- **A prop** is a part with `"joint": true`, which gives it a bone of its own.
+- **After a hold ends,** a limb or prop goes back to its own tracks. Use `ramp` to ease in
+  and out. A carried prop doesn't stay where it was let go unless its own track puts
+  it there.
+- **Limbs never stretch.** Hinges stay within `bendLimits`. A grip more than 1% of the
+  limb's length off is out of reach: a build lists it under `missedHolds`, and `check`
+  fails its `holds` gate with the worst time.
+- **Holds on holds** are solved in the order they depend on each other. Two that depend
+  on each other at the same time are refused.
+- On a clip that walks in place, `scene` moves along with the body.
+
+A hold doesn't stop the hand from passing through what it holds, and it doesn't
+close the fingers. Use `grip` or bone tracks for those.
 
 ### Typed contacts
 

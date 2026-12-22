@@ -217,6 +217,8 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
+    let missed: Vec<Value> = held(&report).into_iter().filter(|h| h["reached"] != true).collect();
+    if !missed.is_empty() { summary["missedHolds"] = json!(missed); }
     if check {
         let again = crate::build_asset(recipe, opts)?;
         let mut gates = crate::gates::check(&res.glb, recipe, &res.report["validation"], Some(&again.glb))?;
@@ -913,12 +915,22 @@ fn motion_authoring() -> Value {
     })
 }
 
+/// Every `hold` op of a build, with its clip and how close the grip stayed.
+pub fn held(report: &Value) -> Vec<Value> {
+    report["clips"].as_array().into_iter().flatten().flat_map(|c| c["holds"].as_array().into_iter().flatten().map(|h| {
+        let mut h = h.clone();
+        h["clip"] = c["name"].clone();
+        h
+    })).collect()
+}
+
 /// The blocking gates on a build's seams and sculpt stack: membranes (no
 /// crossing, collapse or turned face at rest or in any sampled clip frame,
 /// roots seated), the sculpt repair checks (inside masks and bands, off
 /// protected zones, pieces, regions, faces and contacts kept) and authored
 /// connections (each weld, overlap or clear holds on every exported LOD;
-/// implied connections are reported, not gated). `check` and `run candidate`
+/// implied connections are reported, not gated) and `hold` ops (each grip
+/// within reach for as long as it lasts). `check` and `run candidate`
 /// both use them.
 pub fn seam_gates(report: &Value) -> Vec<Value> {
     let mut out = vec![];
@@ -930,6 +942,10 @@ pub fn seam_gates(report: &Value) -> Vec<Value> {
     if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {
         out.push(json!({"gate": "sculpt", "pass": repair["pass"] == true, "detail": {"faults": repair["faults"], "warnings": repair["warnings"], "maxLeak": repair["maxLeak"],
             "tolerance": repair["tolerance"], "band": repair["band"]}, "class": "structural", "blocking": true}));
+    }
+    let holds = held(report);
+    if !holds.is_empty() {
+        out.push(json!({"gate": "holds", "pass": holds.iter().all(|h| h["reached"] == true), "detail": holds, "class": "structural", "blocking": true}));
     }
     let authored = |c: &&Value| c["declared"] == true && c["membrane"] != true;
     if let Some(cs) = report["connections"]["connections"].as_array().filter(|c| c.iter().any(|c| authored(&c))) {

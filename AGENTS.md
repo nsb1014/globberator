@@ -130,8 +130,14 @@ attached.
 
 While shaping or animating, use [`pf rust try RECIPE OPS.json`](rust/docs/try.md)
 to see each edit in seconds, or `pf rust try RECIPE --watch` to
-redraw on every save. It runs no checks. Record a candidate when an edit is worth
-keeping, and judge small forms with `--fine`.
+redraw on every save. It runs no checks. Judge small forms with `--fine`.
+
+When an edit is worth keeping, run [`pf rust keep RECIPE --note TEXT`](rust/docs/keep.md).
+It checks that version in the background while you go on editing. Read
+`pf rust kept RECIPE` before you call anything checked: a newer edit is unchecked
+until it is kept too. Use `--override` on a failed check only when the user
+decides to accept the failure. Record a run candidate for a version you want
+reviewed against the brief.
 
 ## Review the fitted asset
 

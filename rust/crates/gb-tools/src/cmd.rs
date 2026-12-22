@@ -90,6 +90,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
         [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
   check RECIPE.json [--out DIR] [--references LOCK.json]
+  check RECIPE.json --against DIR|REPORT.json
+                                       only what changed since that check; the full list stays in the report file
                                        build, then the five hard gates, flags + diagnostics; with references, the
                                        exported GLB's declared design checks as the reference gate
   render RECIPE.json --out DIR [--views side,front,...] [--size 1200x800] [--clip NAME --frames 8]
@@ -104,6 +106,11 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk] [--frames 4] [--fine] [--voxel V] [--out DIR]
                                        draw an edit with no checks; saves a numbered recipe and sheet; coarse clay unless --fine;
                                        --compare also draws the version before the edit, above it
+  keep RECIPE.json [--note TEXT] [--wait] [--out DIR] [build options]
+                                       fix this version under an ID, then export and check that copy while you edit
+  kept RECIPE.json [--id N] [--wait]   each kept version: pending, passed or failed, and what changed since the last good one
+  kept RECIPE.json --id N --reject|--restore|--override --note TEXT
+                                       reject it, put its exact recipe back, or accept a failed check (the user's call)
   try RECIPE.json --watch              redraw on every save, one JSON line per draw; motion edits reuse the built creature
   video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
   run init DIR --recipe RECIPE.json [--brief TEXT] [--reference IMG.png]... [--ratios REF_RATIOS.json] [--project DIR] [--standard NAME|none]
@@ -240,6 +247,14 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             }
         }
         diag["declaredDeformations"] = declared;
+        // The proportions the recipe marks as required. `run accept` refuses these too.
+        let required: Vec<Value> = report["anatomy"]["checks"].as_array().into_iter().flatten().filter(|c| c["required"] == true).cloned().collect();
+        if !required.is_empty() {
+            let pass = report["anatomy"]["pass"] == true;
+            let failed: Vec<&Value> = required.iter().filter(|c| c["pass"] != true).collect();
+            if !pass { gates["pass"] = json!(false); }
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "required anatomy", "pass": pass, "detail": {"required": required.len(), "failed": failed}, "class": "design", "blocking": true}));
+        }
         for g in seam_gates(&report) {
             if g["pass"] != true { gates["pass"] = json!(false); }
             gates["gates"].as_array_mut().unwrap().push(g);
@@ -737,9 +752,16 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let out = match (cmd.as_str(), a.get("out")) { (_, Some(o)) => PathBuf::from(o), ("check", None) => std::env::temp_dir().join("globberator-check"), _ => bail!("build needs --out DIR") };
             let recipe = Recipe::load(Path::new(&a.pos[0]))?;
             let opts = build_options(&a)?;
+            need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
+            // Read first: the earlier check may be in the folder this one writes to.
+            let earlier = a.get("against").map(|p| crate::delta::Checked::load(Path::new(p))).transpose()?;
             let v = write_build(&recipe, &opts, &out, a.get("name"), cmd == "check" || a.flag("check"), a.flag("textures"))?;
             if cmd == "check" {
                 let report: Value = read_json(v["report"].as_str().unwrap())?;
+                if let Some(earlier) = &earlier {
+                    let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
+                    return Ok(json!({"pass": report["gates"]["pass"], "changes": changes, "failures": crate::delta::failures(&report), "glb": v["glb"], "report": v["report"]}));
+                }
                 if let Some(lock) = a.get("references") {
                     // The exported GLB's top LOD against the locked references.
                     let lock = read_json(lock)?;
@@ -758,6 +780,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
             }
             Ok(v)
+        }
+        "keep" => {
+            if let Some(dir) = a.get("check") { crate::keep::check(Path::new(dir))?; return Ok(Value::Null); }
+            need(a.pos.len() == 1, "keep needs RECIPE.json")?;
+            crate::keep::keep(Path::new(&a.pos[0]), &a)
+        }
+        "kept" => {
+            need(a.pos.len() == 1, "kept needs RECIPE.json")?;
+            crate::keep::kept(Path::new(&a.pos[0]), &a)
         }
         "try" => {
             need((1..=2).contains(&a.pos.len()), "try needs RECIPE.json [OPS.json]")?;

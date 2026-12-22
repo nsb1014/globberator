@@ -1,7 +1,8 @@
 # Fast edit loop plan
 
-Status: steps 1 and 2 are implemented. See [try](../rust/docs/try.md). The rest is a
-proposal.
+Status: steps 1 to 4 are implemented, apart from the two open items in step 4. So is
+the exact restore from step 5. See [try](../rust/docs/try.md) and
+[keep](../rust/docs/keep.md). The rest is a proposal.
 
 The Rust engine exists to make edit, view, edit as short as possible. This plan
 adds a free edit mode that runs no checks while you work, then checks the edits
@@ -80,22 +81,23 @@ frames, before and after.
 
 - List new, worse and cleared flags, and which clips and meshes changed. Keep the
   full list in the report file, and count the failures that were already there.
-- Include required anatomy checks in `pass`. Today `check` can report
-  `pass: true` for a recipe that `run accept` refuses.
+- Include required anatomy checks in `pass`. Before, `check` could report
+  `pass: true` for a recipe that `run accept` refused.
 - Name the failed check when `run accept` refuses.
-- Let an intentional shape change send an outline check to review. The Beagle's
+- Open: count which kinds of flag ever lead to a decision.
+- Open: let an intentional shape change send an outline check to review. The Beagle's
   `front outline` target was traced from its old model, so it refused a closer
   ear fit that a blind reviewer preferred.
 
 ## 5. Exact undo
 
-- Save the exact recipe bytes before each edit, and the IDs of the local files it
-  used. Undo restores those bytes. Inverse operations can't recover the original
-  spacing and field order.
+- Done for kept versions: `kept --restore` puts the exact recipe back and reuses
+  its saved export.
+- For single edits, save the exact recipe bytes first and restore those. Inverse
+  operations can't recover the original spacing and field order.
 - Let `remove` delete a path. It accepts only a uid today, so undoing a newly
   added setting leaves a `null` in the recipe.
 - Record what `remove` deleted.
-- Going back to a kept version reuses its saved export and builds nothing.
 
 ## 6. `review pair`: blind A/B packets
 

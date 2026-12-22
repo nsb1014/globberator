@@ -353,7 +353,11 @@ pub fn accept_with(dir: &Path, id: Option<&str>, note: Option<&str>, allow_regre
         }
         c["reference"]["regressionAccepted"] = json!(true);
     }
-    if c["anatomy"]["pass"] == false { bail!("correct required anatomy checks before accepting"); }
+    if c["anatomy"]["pass"] == false { 
+        let failed: Vec<String> = c["anatomy"]["checks"].as_array().into_iter().flatten().filter(|x| x["required"] == true && x["pass"] == false)
+            .map(|x| format!("{} is {} and should be {} ± {}", x["name"].as_str().unwrap_or(""), x["actual"], x["target"], x["tolerance"])).collect();
+        bail!("correct required anatomy checks before accepting: {}", failed.join("; "));
+    }
     // The last accepted candidate stays current until a replacement's
     // sculpt stack passes its repair checks.
     if c["sculpt"]["pass"] == false {

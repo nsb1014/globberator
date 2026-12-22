@@ -1,8 +1,7 @@
 # Try an edit
 
 `try` draws an edit in seconds and runs no checks. Use it while
-you shape or animate, then record a candidate or run `check` once you want to
-keep the result.
+you shape or animate, then [`keep`](keep.md) the versions worth checking.
 
 ```sh
 pf rust try RECIPE.json OPS.json --views side,head      # draw an edit

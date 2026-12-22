@@ -5,6 +5,8 @@ pub mod validate;
 pub mod library;
 pub mod import;
 pub mod try_edit;
+pub mod keep;
+pub mod delta;
 pub mod jsfmt;
 pub mod ops;
 pub mod migrate;

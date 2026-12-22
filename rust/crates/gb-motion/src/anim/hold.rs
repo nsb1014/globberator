@@ -132,7 +132,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         }
         if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
         let mut row = json!({"id": op.id, "holds": h.to.map_or("scene", |b| &rig.names[b]), "start": op.start, "end": op.end,
-            "keysHeld": held_for, "maxError": round_dp(off, 6), "maxErrorOfLength": round_dp(off / length, 5), "worstAt": round_dp(when, 4), "reached": off <= OFF * length});
+            "by": &rig.names[end], "firmAt": round_dp(period * firm as f64 / frames as f64, 4), "keysHeld": held_for, "maxError": round_dp(off, 6), "maxErrorOfLength": round_dp(off / length, 5), "worstAt": round_dp(when, 4), "reached": off <= OFF * length});
         if off > OFF * length {
             row["code"] = json!("motion.holdOutOfReach");
             row["reason"] = json!("the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner");

@@ -202,6 +202,12 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
     let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
     if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
+    if let Some(v) = connection_views.first() {
+        for c in &mut clips {
+            let gaps: Vec<Option<f64>> = c.report["holds"].as_array().into_iter().flatten().map(|h| crate::connections::grip_gap(&asset, v, c, h)).collect();
+            for (i, g) in gaps.into_iter().enumerate() { if let Some(g) = g { c.report["holds"][i]["surfaceGapM"] = json!(r(g, 4)); } }
+        }
+    }
     let buried = connection_views.first().filter(|_| !asset.layout.mesh_region.is_empty()).map(|v| crate::connections::buried(&asset, v, &clips));
     drop(connection_views);
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();

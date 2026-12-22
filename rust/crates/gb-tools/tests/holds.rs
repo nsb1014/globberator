@@ -34,7 +34,7 @@ fn build(r: Value) -> anyhow::Result<Clip> {
     let opts = gb_tools::BuildOptions { texture: 64, ao_rays: 4, clips: Some(vec!["grip".into()]), ..Default::default() };
     let b = gb_tools::pipeline::build_asset(&Recipe::from_value(r)?, &opts)?;
     let glb = GlbAsset::load(&b.glb)?;
-    let row = b.clips.iter().find(|c| c.name == "grip").unwrap().report["holds"].as_array().cloned().unwrap_or_default();
+    let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "grip").unwrap()["holds"].as_array().cloned().unwrap_or_default();
     let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
     Ok(Clip { rest: glb.joint_positions(None, 0.0)?, glb, row, scale })
 }
@@ -171,4 +171,20 @@ fn one_hand_can_lead_a_prop_that_the_other_follows_also_over_a_base_clip() {
             assert!(off < 0.01 * ARM * c.scale, "{a} slid {off} on {b}");
         }
     }
+}
+
+/// Reaching the held spot says nothing about touching: the report gives the gap.
+#[test]
+fn the_report_says_how_far_the_hand_is_from_what_it_holds() {
+    let on = |at: Value| {
+        let mut op = json!({"id": "h", "op": "hold", "limb": "arm_L", "to": "bone:bar", "end": 2});
+        if !at.is_null() { op["at"] = at; }
+        build(recipe(json!([op]), json!({}))).unwrap()
+    };
+    let short = on(Value::Null);
+    let gap = short.row[0]["surfaceGapM"].as_f64().unwrap_or_else(|| panic!("{:?}", short.row));
+    assert!(short.row[0]["reached"] == true && gap > 0.02, "{:?}", short.row);
+    let bar = short.rest("bar").map(|x| x / short.scale);
+    let touching = on(json!([bar[0] + 0.15, bar[1] + 0.1, bar[2]]));
+    assert_eq!((&touching.row[0]["reached"], &touching.row[0]["surfaceGapM"]), (&json!(true), &json!(0.0)), "{:?}", touching.row);
 }

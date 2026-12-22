@@ -176,6 +176,12 @@ runs after every other op and after springs, so nothing moves the grip afterward
   on each other at the same time are refused.
 - On a clip that walks in place, `scene` moves along with the body.
 
+- **Look at `holdGapsM` in the build output.** A hold with no `at` keeps whatever distance
+  the hand starts with, so a hand that starts 10 cm from a bar stays 10 cm from it and
+  still counts as held. `holdGapsM` gives that distance from skin to skin, in meters; 0
+  means they touch or overlap. It is a number to read, not a check. A hold to `scene`,
+  or to a bone with no skin of its own, has none.
+
 A hold doesn't stop the hand from passing through what it holds, and it doesn't
 close the fingers. Use `grip` or bone tracks for those.
 

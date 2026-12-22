@@ -126,19 +126,31 @@ class Glb:
 
     # ---------------------------------------------------------------- motion
 
-    def shape_weights(self, anim, mesh, times):
-        """{shape name: how far on it is at each time}; 0 where the clip leaves shapes alone."""
-        names = list(self.shapes(mesh))
+    def shape_channel(self, anim, mesh):
+        """The key times and sampler of the clip's shape weights for a mesh, or None."""
         for c in anim["channels"]:
             node = c["target"].get("node")
-            if c["target"]["path"] != "weights" or node is None or self.nodes[node].get("mesh") != mesh:
-                continue
-            s = anim["samplers"][c["sampler"]]
-            keys = self.accessor(s["input"]).ravel()
-            on = self.accessor(s["output"]).reshape(len(keys), -1, len(names))
-            on = on[:, on.shape[1] // 2]    # a cubic key is in-tangent, value, out-tangent
-            return {n: np.interp(times, keys, on[:, i]) for i, n in enumerate(names)}
-        return {n: np.zeros(len(times)) for n in names}
+            if c["target"]["path"] == "weights" and node is not None and self.nodes[node].get("mesh") == mesh:
+                s = anim["samplers"][c["sampler"]]
+                return self.accessor(s["input"]).ravel(), s
+        return None
+
+    def shape_weights(self, anim, mesh, times):
+        """{shape name: how far on it is at each time}, played as the file says to.
+
+        Where the clip leaves shapes alone they stand at the node's weights, else the mesh's.
+        """
+        names = list(self.shapes(mesh))
+        found = self.shape_channel(anim, mesh)
+        if found is None:
+            node = next((n for n in self.nodes if n.get("mesh") == mesh), {})
+            still = node.get("weights", self.json["meshes"][mesh].get("weights", [0.0] * len(names)))
+            return {n: np.full(len(times), float(still[i])) for i, n in enumerate(names)}
+        keys, s = found
+        how = s.get("interpolation", "LINEAR")
+        values = self.accessor(s["output"]).reshape(-1, len(names))
+        on = np.array([_sample(keys, values, how, t, False) for t in times])
+        return {n: on[:, i] for i, n in enumerate(names)}
 
     def animations(self):
         # Match the Blender importer's NLA track names, including collisions
@@ -214,7 +226,8 @@ class Glb:
 
 def _sample(times, values, interpolation, t, rotation):
     if interpolation == "CUBICSPLINE":
-        values = values[1::3]
+        # Each key is an in-tangent, a value and an out-tangent.
+        into, values, out = values[0::3], values[1::3], values[2::3]
     if len(times) == 1 or t <= times[0]:
         v = values[0]
     elif t >= times[-1]:
@@ -223,6 +236,11 @@ def _sample(times, values, interpolation, t, rotation):
         i = int(np.searchsorted(times, t, side="right")) - 1
         if interpolation == "STEP":
             v = values[i]
+        elif interpolation == "CUBICSPLINE":
+            span = times[i + 1] - times[i]
+            f = (t - times[i]) / span
+            v = ((2 * f**3 - 3 * f**2 + 1) * values[i] + span * (f**3 - 2 * f**2 + f) * out[i]
+                 + (3 * f**2 - 2 * f**3) * values[i + 1] + span * (f**3 - f**2) * into[i + 1])
         else:
             f = (t - times[i]) / (times[i + 1] - times[i])
             a, b = values[i], values[i + 1]

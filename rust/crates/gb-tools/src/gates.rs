@@ -80,11 +80,15 @@ fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&s
                 }
             }
         }
-        let loop_ok = gap <= tol && rotation.1 <= ORIENTATION_TOLERANCE_DEGREES && axis_scale.1 <= SCALE_TOLERANCE;
+        // Skin that ends in another shape jumps as surely as a bone does.
+        let shape = glb.shape_gap(n, 0.0, d)?;
+        let loop_ok = gap <= tol && shape.as_ref().is_none_or(|s| s.0 <= tol) && rotation.1 <= ORIENTATION_TOLERANCE_DEGREES && axis_scale.1 <= SCALE_TOLERANCE;
         ok &= loop_ok;
-        loops.insert(n.clone(), json!({"duration": round_dp(d, 6), "loopGap": round_dp(gap, 6), "loopGapBone":bone,
+        let mut row = json!({"duration": round_dp(d, 6), "loopGap": round_dp(gap, 6), "loopGapBone":bone,
             "orientationGapDegrees":rotation.1,"orientationGapBone":rotation.0,"axisScaleGap":axis_scale.1,"axisScaleGapBone":axis_scale.0,
-            "class":"structural","blocking":true,"pass": loop_ok}));
+            "class":"structural","blocking":true,"pass": loop_ok});
+        if let Some((by, mesh, name)) = shape { row["shapeGap"] = json!(round_dp(by, 6)); row["shapeGapMesh"] = json!(mesh); row["shapeGapShape"] = json!(name); }
+        loops.insert(n.clone(), row);
     }
     Ok(gate("clips exist and loop", ok, json!({"expected": expected, "missing": missing, "clips": loops, "tolerance": tol,
         "orientationToleranceDegrees":ORIENTATION_TOLERANCE_DEGREES,"axisScaleTolerance":SCALE_TOLERANCE})))
@@ -697,9 +701,9 @@ mod export_gate_tests {
         assert_eq!(before["clips"][&walk]["pass"], true, "{before}");
         assert_eq!(before["clips"][&other]["pass"], true, "{before}");
 
-        // A standard target not implemented by this reader: decoding the clip
+        // A target path this reader does not know: decoding the clip
         // returns an ordinary sampling error without affecting the rest mesh.
-        glb.glb.json["animations"][1]["channels"][0]["target"]["path"] = json!("weights");
+        glb.glb.json["animations"][1]["channels"][0]["target"]["path"] = json!("pointer");
         let walk_only = export_clip_gates(&glb, &[walk.clone()]).unwrap();
         assert_eq!(walk_only["clips"][&walk], before["clips"][&walk]);
         let mixed = export_clip_gates(&glb, &[walk.clone(), other.clone()]).unwrap();

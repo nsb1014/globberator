@@ -7,6 +7,7 @@ use gb_core::math::*;
 use gb_gltf::Glb;
 use gb_motion::{pose_at, posed_skin, Clip};
 use gb_rig::Asset;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub struct Scene {
@@ -141,22 +142,26 @@ impl GlbAsset {
     }
 
     /// Local TRS of every node at time t of an animation (None = rest).
-    fn locals(&self, anim: Option<&str>, t: f64) -> Result<Vec<(V3, Quat, V3)>> {
+    fn locals(&self, anim: Option<&str>, t: f64) -> Result<Vec<(V3, Quat, V3)>> { Ok(self.pose(anim, t)?.0) }
+
+    /// The same, with the weights the animation sets on each node's shapes.
+    fn pose(&self, anim: Option<&str>, t: f64) -> Result<(Vec<(V3, Quat, V3)>, BTreeMap<usize, Vec<f64>>)> {
         let nodes = self.glb.json["nodes"].as_array().cloned().unwrap_or_default();
         let v3 = |v: &serde_json::Value, d: V3| v.as_array().map(|a| [a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), a[2].as_f64().unwrap()]).unwrap_or(d);
         let mut out: Vec<(V3, Quat, V3)> = nodes.iter().map(|n| {
             let q = n["rotation"].as_array().map(|a| [a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), a[2].as_f64().unwrap(), a[3].as_f64().unwrap()]).unwrap_or(QID);
             (v3(&n["translation"], [0.0; 3]), q, v3(&n["scale"], [1.0; 3]))
         }).collect();
+        let mut weights = BTreeMap::new();
         for (node, path, v) in anim.map(|a| self.played(a, t)).transpose()?.into_iter().flatten() {
             match path.as_str() {
                 "rotation" => out[node].1 = [v[0], v[1], v[2], v[3]],
                 "translation" => out[node].0 = [v[0], v[1], v[2]],
                 "scale" => out[node].2 = [v[0], v[1], v[2]],
-                _ => {}
+                _ => { weights.insert(node, v); }
             }
         }
-        Ok(out)
+        Ok((out, weights))
     }
 
     fn worlds(&self, locals: &[(V3, Quat, V3)]) -> Vec<M4> {
@@ -190,10 +195,43 @@ impl GlbAsset {
         }).collect())
     }
 
+    /// The weights of a node's shapes where no animation sets them.
+    fn standing(&self, node: usize) -> Vec<f64> {
+        let nd = &self.glb.json["nodes"][node];
+        let mesh = &self.glb.json["meshes"][nd["mesh"].as_u64().unwrap_or(u64::MAX) as usize];
+        let set = nd["weights"].as_array().or(mesh["weights"].as_array());
+        let count = mesh["primitives"][0]["targets"].as_array().map_or(0, Vec::len);
+        (0..count).map(|i| set.and_then(|w| w.get(i)).and_then(|w| w.as_f64()).unwrap_or(0.0)).collect()
+    }
+
+    /// How far a clip's shapes leave the skin at time `b` from where they have
+    /// it at `a`, with the bones as they are at `a`: the furthest any point is
+    /// moved, on which mesh, and the shape whose weight differs most.
+    pub fn shape_gap(&self, anim: &str, a: f64, b: f64) -> Result<Option<(f64, String, String)>> {
+        let (from, to) = (self.pose(Some(anim), a)?.1, self.pose(Some(anim), b)?.1);
+        let mut worst: Option<(f64, String, String)> = None;
+        for (lod, (node, name)) in self.mesh_nodes().into_iter().enumerate() {
+            let (Some(p), Some(q)) = (from.get(&node), to.get(&node)) else { continue };
+            let Some((i, _)) = p.iter().zip(q).map(|(p, q)| (p - q).abs()).enumerate().max_by(|x, y| x.1.total_cmp(&y.1)).filter(|x| x.1 > 0.0) else { continue };
+            let (p, q) = (self.scene_shaped(lod, Some(anim), a, a, false)?, self.scene_shaped(lod, Some(anim), a, b, false)?);
+            let moved = p.meshes.iter().zip(&q.meshes).flat_map(|(p, q)| p.positions.chunks_exact(3).zip(q.positions.chunks_exact(3)))
+                .map(|(p, q)| len([0, 1, 2].map(|k| (p[k] - q[k]) as f64))).fold(0.0, f64::max);
+            if worst.as_ref().is_none_or(|w| moved > w.0) {
+                let mesh = &self.glb.json["meshes"][self.glb.json["nodes"][node]["mesh"].as_u64().unwrap() as usize];
+                worst = Some((moved, name, mesh["extras"]["targetNames"][i].as_str().map_or_else(|| format!("target_{i}"), String::from)));
+            }
+        }
+        Ok(worst)
+    }
+
     /// Skinned scene of one mesh node (by LOD index among mesh nodes) at time t.
-    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> {
+    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> { self.scene_shaped(lod, anim, t, t, textures) }
+
+    /// The bones at time `t` with the shapes they have at `shaped`.
+    fn scene_shaped(&self, lod: usize, anim: Option<&str>, t: f64, shaped: f64, textures: bool) -> Result<Scene> {
         let j = &self.glb.json;
-        let locals = self.locals(anim, t)?;
+        let (locals, mut set) = self.pose(anim, t)?;
+        if shaped != t { set = self.pose(anim, shaped)?.1; }
         let worlds = self.worlds(&locals);
         let mesh_nodes = self.mesh_nodes();
         let (node, _) = *mesh_nodes.get(lod).ok_or_else(|| anyhow!("GLB has {} mesh nodes; no LOD {lod}", mesh_nodes.len()))?;
@@ -208,8 +246,7 @@ impl GlbAsset {
             }
             None => vec![worlds[node]],
         };
-        let played = match anim { Some(a) => self.played(a, t)?.into_iter().find(|p| p.0 == node && p.1 == "weights").map(|p| p.2), None => None };
-        let morph = played.unwrap_or_else(|| nd["weights"].as_array().or(mesh["weights"].as_array()).into_iter().flatten().map(|w| w.as_f64().unwrap_or(0.0)).collect());
+        let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
         let mut meshes = vec![];
         for prim in mesh["primitives"].as_array().into_iter().flatten() {
             let attr = |n: &str| prim["attributes"][n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();

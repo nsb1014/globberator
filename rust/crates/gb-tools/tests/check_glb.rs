@@ -218,6 +218,58 @@ fn a_shape_set_by_morph_weights_is_the_shape_checked() {
     assert_eq!((low(&set), &run("morph-node", &set, &bin, &[]).unwrap()["pass"]), (0.0, &json!(true)));
 }
 
+/// The still square with two shapes, `up` by 0.4 and `down` by 0.25, played by
+/// `keys` rows of two weights at the times 0, 1, 2, ...
+fn shaped(how: &str, rows: &[[f32; 2]]) -> (Value, Vec<u8>) {
+    let (mut doc, mut bin) = outside();
+    let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let targets: Vec<Value> = [0.4f32, -0.25].iter().map(|y| {
+        json!({"POSITION": accessor(&mut doc, &mut bin, &points(&[[0., *y, 0.]; 4]), json!({"componentType": 5126, "count": 4, "type": "VEC3", "min": [0, y, 0], "max": [0, y, 0]}))})
+    }).collect();
+    doc["meshes"][0]["primitives"][0]["targets"] = json!(targets);
+    doc["meshes"][0]["extras"] = json!({"targetNames": ["up", "down"]});
+    let count = if how == "CUBICSPLINE" { rows.len() / 3 } else { rows.len() };
+    let times: Vec<f32> = (0..count).map(|i| i as f32).collect();
+    let input = accessor(&mut doc, &mut bin, &f32s(&times), json!({"componentType": 5126, "count": count, "type": "SCALAR", "min": [0], "max": [count - 1]}));
+    let output = accessor(&mut doc, &mut bin, &f32s(&rows.concat()), json!({"componentType": 5126, "count": rows.len() * 2, "type": "SCALAR"}));
+    let node = doc["nodes"].as_array().unwrap().iter().position(|n| n.get("mesh").is_some()).unwrap();
+    doc["animations"][0] = json!({"name": "swell", "samplers": [{"input": input, "output": output, "interpolation": how}],
+        "channels": [{"sampler": 0, "target": {"node": node, "path": "weights"}}], "extras": {"globberator": {"loop": true, "grounded": true}}});
+    (doc, bin)
+}
+
+#[test]
+fn a_clip_of_shapes_alone_has_to_close_its_loop_and_stay_off_the_floor() {
+    let (mut doc, bin) = shaped("LINEAR", &[[0., 0.], [1., 0.]]);
+    let v = run("snaps", &doc, &bin, &[]).unwrap();
+    let clip = &v["gates"][1]["detail"]["clips"]["swell"];
+    assert_eq!((&v["gates"][1]["pass"], &clip["shapeGap"], &clip["shapeGapShape"], &clip["loopGap"]), (&json!(false), &json!(0.4), &json!("up"), &json!(0.0)), "{v:#}");
+    // Played once, it may end in another shape.
+    doc["animations"][0]["extras"]["globberator"]["loop"] = json!(false);
+    assert_eq!(run("once", &doc, &bin, &[]).unwrap()["pass"], true);
+    let (doc, bin) = shaped("LINEAR", &[[0., 0.], [1., 0.], [0., 0.]]);
+    let v = run("closes", &doc, &bin, &[]).unwrap();
+    assert_eq!((&v["pass"], v["unplayedClips"].as_array().map_or(0, Vec::len)), (&json!(true), 0), "{v:#}");
+    // It closes, and goes under the floor on the way.
+    let (doc, bin) = shaped("LINEAR", &[[0., 0.], [0., 1.], [0., 0.]]);
+    let v = run("sinks", &doc, &bin, &[]).unwrap();
+    assert_eq!((&v["gates"][1]["pass"], &v["gates"][2]["pass"]), (&json!(true), &json!(false)), "{v:#}");
+}
+
+#[test]
+fn several_shapes_play_between_their_keys_as_the_file_says() {
+    let height = |(doc, bin): &(Value, Vec<u8>), t: f64| GlbAsset::load(&bytes(doc, bin)).unwrap().scene(0, Some("swell"), t, false).unwrap().meshes[0].positions[1] as f64;
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} is not {b}");
+    let line = shaped("LINEAR", &[[0., 1.], [1., 0.]]);
+    near(height(&line, 0.25), 0.25 * 0.4 - 0.75 * 0.25);
+    let step = shaped("STEP", &[[0., 1.], [1., 0.]]);
+    near(height(&step, 0.75), -0.25);
+    near(height(&step, 1.0), 0.4);
+    // In-tangents, values and out-tangents for each key: `up` arrives at speed 2.
+    let curve = shaped("CUBICSPLINE", &[[0., 0.], [0., 1.], [0., 0.], [2., 0.], [1., 0.], [0., 0.]]);
+    near(height(&curve, 0.5), (0.5 + (0.125 - 0.25) * 2.0) * 0.4 - 0.5 * 0.25);
+}
+
 #[test]
 fn a_rigid_moving_part_has_to_close_its_loop() {
     let (mut doc, bin) = outside();

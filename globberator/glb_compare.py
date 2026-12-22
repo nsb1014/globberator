@@ -152,6 +152,12 @@ def compare_mesh(a, b, report, allow_splits=True):
         for clip in sorted(set(clips_a) & set(clips_b)):
             (start_a, end_a), (start_b, end_b) = a.time_range(clips_a[clip]), b.time_range(clips_b[clip])
             t = np.linspace(0.0, max(end_a - start_a, end_b - start_b), SAMPLES)
+            # A step or a curve can differ only between two samples: look at each key and either side of it.
+            for g, clips, mesh, start in ((a, clips_a, ma_list[0][1], start_a), (b, clips_b, mb_list[0][1], start_b)):
+                keyed = g.shape_channel(clips[clip], mesh)
+                if keyed is not None:
+                    k = keyed[0] - start
+                    t = np.concatenate([t, k, 0.5 * (k[1:] + k[:-1])])
             wa = a.shape_weights(clips_a[clip], ma_list[0][1], start_a + t)
             wb = b.shape_weights(clips_b[clip], mb_list[0][1], start_b + t)
             played[clip] = max((float(np.abs(wa[n] - wb[n]).max()) for n in shared), default=0.0)

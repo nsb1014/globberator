@@ -314,7 +314,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     }
     let frames = quats.len() - 1;
     let duration = if turning { frames as f64 / fps } else { length };
-    let edited = !bone_tracks.is_empty() || compiled_ops.is_some();
+    let edited = bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
     for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans); }
     if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }

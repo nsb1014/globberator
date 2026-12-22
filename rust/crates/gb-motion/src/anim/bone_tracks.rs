@@ -2,7 +2,7 @@
 //! posing (including IK) and before spring simulation, for every locomotion mode.
 use super::m3::{euler, smooth};
 use anyhow::{ensure, Context, Result};
-use gb_core::math::{add, lerp3, quat_mul, quat_slerp, Quat, QID, V3};
+use gb_core::math::{add, lerp3, quat_conj, quat_mul, quat_slerp, Quat, QID, V3};
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -10,6 +10,7 @@ enum Channel {
     Rotation,
     Translation,
     /// Turns the bone to `turn`, more and more over the span of the two keys.
+    /// `turn` is in the axes the bones in `under` leave, wherever they are.
     Pose,
 }
 
@@ -20,6 +21,7 @@ pub(super) struct BoneTrack {
     delay: f64,
     pub(super) phase: bool,
     turn: Quat,
+    under: Vec<usize>,
     /// Read the keys at this driver value instead of at the time.
     by: Option<Vec<[f64; 2]>>,
 }
@@ -115,18 +117,28 @@ impl BoneTrack {
             delay,
             phase,
             turn: QID,
+            under: vec![],
             by: None,
         })
     }
 
     /// Turn `bone` from wherever the clip has it to `turn` as a driver goes
     /// from `range[0]` to `range[1]`.
-    pub(super) fn pose(bone: usize, turn: Quat, range: [f64; 2]) -> Self {
+    /// `under` are the bones just above it that the pose leaves alone, from the top.
+    pub(super) fn pose(bone: usize, turn: Quat, under: Vec<usize>, range: [f64; 2]) -> Self {
         let keys = vec![[range[0], 0., 0., 0.], [range[1], 1., 0., 0.]];
-        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, by: None }
+        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None }
     }
 
     pub(super) fn driven(self, curve: Vec<[f64; 2]>, phase: bool) -> Self { Self { by: Some(curve), phase, ..self } }
+
+    /// Whether a driver's move adds nothing at the driver's 0.
+    pub(super) fn starts_from_nothing(&self) -> bool { self.keys[0][1..] == [0.; 3] }
+
+    /// Driven by a value that stays at 0, so it moves and claims nothing.
+    pub(super) fn idle(&self) -> bool { self.by.as_ref().is_some_and(|c| c.iter().all(|k| k[1] == 0.)) }
+
+    pub(super) fn first(&self) -> usize { self.bones[0] }
 
     pub(super) fn end_time(&self) -> f64 {
         if let Some(curve) = &self.by { return curve.last().unwrap()[0]; }
@@ -155,6 +167,7 @@ impl BoneTrack {
         q: &mut [Vec<Quat>],
         t: &mut [Vec<V3>],
     ) {
+        if self.idle() { return; }
         let period = if self.phase { 1. } else { duration };
         let frames = q.len() - 1;
         for (i, (rot, pos)) in q.iter_mut().zip(t).enumerate() {
@@ -173,18 +186,21 @@ impl BoneTrack {
                         rot[b] = quat_mul(rot[b], euler(x, y, z).to_quat());
                     }
                     Channel::Translation => pos[b] = add(pos[b], value),
-                    Channel::Pose => rot[b] = quat_slerp(rot[b], self.turn, value[0]),
+                    Channel::Pose => {
+                        let above = self.under.iter().fold(QID, |q, &u| quat_mul(q, rot[u]));
+                        rot[b] = quat_slerp(rot[b], quat_mul(quat_conj(above), self.turn), value[0]);
+                    }
                 }
             }
         }
     }
 
     pub(super) fn translates(&self, bone: usize) -> bool {
-        self.channel == Channel::Translation && self.bones.contains(&bone)
+        !self.idle() && self.channel == Channel::Translation && self.bones.contains(&bone)
     }
 
     pub(super) fn rotates(&self, bone: usize) -> bool {
-        self.channel != Channel::Translation && self.bones.contains(&bone)
+        !self.idle() && self.channel != Channel::Translation && self.bones.contains(&bone)
     }
 }
 

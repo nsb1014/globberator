@@ -44,9 +44,14 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], slides: &Slides,
             } else { bail!("{}: expected bone:NAME.CHANNEL, row:UID.CHANNEL or pose:LIMB", at()); }
         }
     }
-    // A pose sets where a limb goes. Other moves add to it.
-    poses.extend(turns);
-    Ok(poses.into_iter().map(|t| t.driven(curve.clone(), phase)).collect())
+    for t in &turns { ensure!(t.starts_from_nothing(), "motion.drivers.{name}: every move starts from 0, because at 0 a driver changes nothing; build the part where it should rest"); }
+    // A pose sets where a limb goes, and reads the segments it leaves alone
+    // where the other moves put them. Those moves add to the ones it sets.
+    let set: Vec<usize> = poses.iter().map(|p| p.first()).collect();
+    let (mut all, over): (Vec<_>, Vec<_>) = turns.into_iter().partition(|t| !set.iter().any(|&b| t.rotates(b)));
+    all.extend(poses);
+    all.extend(over);
+    Ok(all.into_iter().map(|t| t.driven(curve.clone(), phase)).collect())
 }
 
 /// Keys written for the left side, for `side`.
@@ -107,9 +112,10 @@ fn pose(rig: &AnimRig, limb: &str, v: &Value) -> Result<Vec<BoneTrack>> {
         let segments = l.joints.len() - 1;
         ensure!(rows.len() <= segments, "{} has {segments} segments, not {}", l.key, rows.len());
         let across = if l.side < 0. { -1. } else { 1. };
-        let mut above = QID;
+        // The planned axes of the last segment set, and the bones left alone since.
+        let (mut above, mut under) = (QID, vec![]);
         for (k, row) in rows.iter().enumerate() {
-            if row.is_null() { continue; }
+            if row.is_null() { under.push(l.bones[k]); continue; }
             for f in row.as_object().with_context(|| format!("segment {k}: expected {{aim, face, from, to}}"))?.keys() {
                 ensure!(["aim", "face", "from", "to"].contains(&f.as_str()), "segment {k}: unknown field {f:?} (valid: aim, face, from, to)");
             }
@@ -133,7 +139,7 @@ fn pose(rig: &AnimRig, limb: &str, v: &Value) -> Result<Vec<BoneTrack>> {
             }
             let range = [row["from"].as_f64().unwrap_or(0.), row["to"].as_f64().unwrap_or(1.)];
             ensure!(0. <= range[0] && range[0] < range[1] && range[1] <= 1., "segment {k}: from and to are driver values, 0 <= from < to <= 1");
-            out.push(BoneTrack::pose(l.bones[k], quat_normalize(quat_mul(quat_conj(above), turn)), range));
+            out.push(BoneTrack::pose(l.bones[k], quat_normalize(quat_mul(quat_conj(above), turn)), std::mem::take(&mut under), range));
             above = turn;
         }
     }

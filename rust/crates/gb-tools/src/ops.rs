@@ -742,7 +742,8 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             let Some(moves) = d.get_mut("moves").and_then(Value::as_object_mut) else { continue };
                             *moves = std::mem::take(moves).into_iter().map(|(k, v)| {
                                 let row = k.strip_prefix("row:").and_then(|r| r.strip_prefix(uid.as_str())).filter(|r| r.starts_with('.')).map(|ch| format!("row:{name}{ch}"));
-                                let pose = (k == format!("pose:{uid}")).then(|| format!("pose:{name}"));
+                                // A driver for one side names it: pose:UID_L.
+                                let pose = ["", "_L", "_R"].iter().find(|s| k == format!("pose:{uid}{s}")).map(|s| format!("pose:{name}{s}"));
                                 (row.or(pose).unwrap_or(k), v)
                             }).collect();
                         }

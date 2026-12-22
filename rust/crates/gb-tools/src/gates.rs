@@ -334,15 +334,14 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
         let mut feet=feet_gate(glb,h*0.01,h*0.01)?;
         let rest:HashMap<_,_>=glb.joint_positions(None,0.)?.into_iter().collect();
         if let Some(per)=feet["detail"]["clips"].as_object_mut(){
-            for limb in recipe.limbs(){
-                let Ok(l)=gb_parts::native::resolve(limb) else {continue};
-                if !j::s(&l,"role").unwrap_or("").contains("leg"){continue;}
-                let uid=j::s(&l,"uid").unwrap_or("");
-                let segs=j::arr(&l,"segments");
+            for l in recipe.limbs(){
+                if !j::s(l,"role").unwrap_or("").contains("leg"){continue;}
+                let uid=j::s(l,"uid").unwrap_or("");
+                let segs=j::arr(l,"segments");
                 for suffix in ["","_L","_R"]{
                     let key=format!("{uid}{suffix}");
                     let names=(0..segs.len()).map(|i|l["joints"][i].as_str().map(String::from).unwrap_or_else(||i.to_string()))
-                        .chain(std::iter::once(j::s(&l,"terminal").unwrap_or("end").to_string()));
+                        .chain(std::iter::once(j::s(l,"terminal").unwrap_or("end").to_string()));
                     let Some(points)=names.map(|n|rest.get(&format!("{uid}_{n}{suffix}")).copied()).collect::<Option<Vec<_>>>()else{continue};
                     let length:f64=points.windows(2).map(|p|len(sub(p[1],p[0]))).sum();
                     if length<1e-8{continue;}
@@ -388,7 +387,7 @@ pub const CLIP_WARN_DEPTH: f64 = 0.05;
 /// rest-pose seam is graded a warning rather than info.
 pub const REST_WARN_REACH: f64 = 0.10;
 
-/// Range-of-motion grading, set against the strips of the three showcases.
+/// Range-of-motion grading, set against the strips of the three creature fixtures.
 /// Volume change is a share of the part the joint moves: a clean wrist or
 /// fin tip changes by about 10%, a hip that reads as a thigh moving under
 /// the skin about 13%, and a shoulder whose leg tears out of the chest or a

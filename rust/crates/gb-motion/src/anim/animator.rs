@@ -96,7 +96,7 @@ pub fn paddles(l: &LimbInfo) -> bool { l.role == "fin" || l.motion_cap.as_deref(
 pub fn grasps(l: &LimbInfo) -> bool { l.jaws.iter().any(|j| j.role == "grip" || j.role == "digit") }
 
 pub fn membrane_glider(rig: &AnimRig) -> bool {
-    rig.limbs.iter().filter(|l| l.role == "leg").count() == 4 && rig.parts.iter().any(|p| p.part == "multianchor_glide_membrane")
+    rig.limbs.iter().filter(|l| l.role == "leg").count() == 4 && rig.parts.iter().any(|p| p.cap == "glide")
 }
 
 /// Baked and previewable clips for the rig's motion profile and anatomy.
@@ -117,7 +117,7 @@ pub fn available_clips(rig: &AnimRig) -> Vec<String> {
     if legs { clips.extend(["landing", "startle", "scan", "walk_halt"]); }
     if legs && mouth { clips.push("peck"); }
     if mouth && matches!(profile, Some("axial_vertical" | "axial_lateral")) { clips.push("suction_feed"); }
-    if rig.parts.iter().any(|p| p.part == "cervical_rib_hood") { clips.push("display"); }
+    if rig.parts.iter().any(|p| p.cap == "hood") { clips.push("display"); }
     if profile == Some("flight") && membrane_glider(rig) { clips.push("glide"); }
     if rig.bell_center.is_some() { clips.push("bell_pulse"); }
     if rig.bell_rim.is_some() { clips.push("rim_retract"); }

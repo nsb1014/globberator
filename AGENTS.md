@@ -25,10 +25,8 @@ can't express a rule, log the missing ability instead of hiding it with pose
 adjustments.
 
 Use a complete recipe as the base when continuing an existing asset or making
-a requested variant. The library parts and the showcases in
-[rust/examples](rust/examples) are being
-[removed](docs/build-anything-plan.md). Don't base new work on a showcase or
-add library parts. Keep test fixtures for testing.
+a requested variant. The engine has no part library. `pf rust describe
+--examples` has a few small worked examples. Keep test fixtures for testing.
 
 `pf` stands for `python3 pf.py` from the active checkout. `pf rust COMMAND`
 runs the engine in this checkout through Cargo, which builds it when the
@@ -43,7 +41,7 @@ with paths or IDs for the current build.
 | Task | Start here | Done when |
 | --- | --- | --- |
 | New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Research hard features as above. Run `pf rust new --out RECIPE --template blank`, then `pf rust run init RUN --recipe RECIPE --brief TEXT`. Add `--reference IMAGE` when supplied. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
-| Assemble limbs or swap tips | Follow [creature assembly](rust/docs/creature-assembly.md). Search by socket, resolve the host and preview the paired change with its revision. | Confirm both sides, contacts and actions. Use `motion plan` and inspect the reimported GLB. |
+| Assemble limbs or swap tips | Follow [creature assembly](rust/docs/creature-assembly.md). Resolve the host and preview the paired change with its revision. | Confirm both sides, contacts and actions. Use `motion plan` and inspect the reimported GLB. |
 | Edit a fitted part | Find the instance UID with `pf rust describe RECIPE`. Render it with `pf rust render RECIPE --views part:UID --out DIR`. Revise it with `pf rust apply RECIPE OPS.json --out NEXT`, keeping the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
 | Add or revise motion | Run `pf rust animations list RECIPE` and `pf rust motion plan RECIPE` to see the rig's supports and each clip's route, and bake ready studies with `pf rust animations bake`. Author gaits, typed ops and clip-specific changes with [motion ops](rust/docs/motion-ops.md) or [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop, and `pf rust motion audit GLB --recipe RECIPE` reports no unexpected findings. |
 | Detail work or animation cleanup | Hand off with `pf rust handoff RECIPE --out DIR`. Edit a copy of the saved scene in Blender and export it with `pf ship SCENE.blend --exact`. See [the Blender stage](#finish-in-blender). | The untouched baseline verified before editing. The edited export keeps the rig and clip list, and only the intended surfaces and keys changed. |
@@ -100,9 +98,8 @@ Build features in the recipe by default. When several creatures in a project
 share a trait, reuse a local part.
 
 - **Build in the recipe.** Author the limb chain or shape, choose how it meets
-  the body with [surface controls](rust/docs/rig-controls.md), and check which
-  tip families have native rigging in
-  [native tip rigging](rust/docs/native-tip-rig.md). Locate a mount with
+  the body with [surface controls](rust/docs/rig-controls.md), and give it
+  [tips and hinged pieces](rust/docs/tips-and-hinges.md). Locate a mount with
   `pf rust surface RECIPE X Y Z` and attach the shape with
   `pf rust attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`. For a
   limb tip, use `--on-limb LIMB_UID`. To mount on another part, use
@@ -117,9 +114,6 @@ share a trait, reuse a local part.
   version 2 [sculpt stack](rust/docs/sculpting.md), protect membranes and
   neighbours, and review it with `pf rust sculpt preview RECIPE --out DIR`.
   Leave detail under two voxels to the Blender stage.
-- **Use a library part only to block out a first version.** Find one with
-  `pf rust search TERM` and `pf rust describe --part ID`. Reshape it to the brief
-  or replace it before delivery, and list any that remain in the handoff.
 
 After fitting, render the assembled asset in the reference pose and view.
 Remeasure the same ratios using the same endpoints and correct visible
@@ -177,7 +171,7 @@ new candidate. After inspecting the current candidate, run
 | Gate check of a recipe | `pf rust check RECIPE --out DIR`. Inspect the JSON `pass` field. |
 | Editable Blender rig | `pf rust handoff RECIPE --out DIR`. Add `--check-rig GAME.glb` to compare it with a game export. |
 
-Select library studies marked `ready`. Compare the built clip list with the
+Select motion studies marked `ready`. Compare the built clip list with the
 expected behaviors. Author missing actions with direct bone controls, and
 preserve the baseline clips when adding custom motion.
 

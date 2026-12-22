@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn manual_pose_works_without_motion_and_on_exported_lod() {
         let mut recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
         )
         .unwrap();
         recipe.0["clay"]["voxel"] = json!(0.024);

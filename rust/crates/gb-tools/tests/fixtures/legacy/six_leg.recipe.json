@@ -282,7 +282,7 @@
     },
     {
       "uid": "middle",
-      "generator": "leg_digitigrade",
+      "generator": "chain",
       "role": "foreleg",
       "mount": {
         "bind": [
@@ -293,7 +293,36 @@
         "theta": -27,
         "depth": 0.8
       },
-      "mirror": true
+      "mirror": true,
+      "segments": [
+        [
+          0.012,
+          -0.312,
+          -0.149
+        ],
+        [
+          0,
+          -0.325,
+          0.069
+        ],
+        [
+          0.004,
+          -0.21427990611460282,
+          0.040101394433573
+        ]
+      ],
+      "radii": [
+        0.105,
+        0.076,
+        0.052,
+        0.039
+      ],
+      "tip": {
+        "part": "paw_digitigrade",
+        "params": {
+          "size": 0.78
+        }
+      }
     }
   ],
   "parts": [

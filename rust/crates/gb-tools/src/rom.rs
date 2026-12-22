@@ -30,7 +30,7 @@ pub struct Joint {
     pub parent: usize,
     /// Axis (world, rest) and signed angle (radians) of each of the six poses.
     pub poses: [(V3, f64); 6],
-    /// Where the range came from: limits (bendLimits or a library family), limb, chain or trunk.
+    /// Where the range came from: limits (bendLimits or articulation), limb, chain or trunk.
     pub range: &'static str,
     /// The volume this joint's skinning blends: clay whose weight is split
     /// between the bones the joint moves and the rest, 4·W·(1−W) per sample.

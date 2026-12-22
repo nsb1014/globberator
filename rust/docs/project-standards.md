@@ -5,8 +5,7 @@ Start the CLI or MCP server in the game project directory. Set
 An explicit `--project DIR` takes precedence. Each project keeps its own
 `.globberator/references/` and `.globberator/presets/`. The first
 `run init`, `reference list` or `preset list` creates the folders and
-a local Git ignore file. The repository keeps just the beagle, moth and ray
-showcases. Project standards start empty.
+a local Git ignore file. Project standards start empty.
 
 ## Establish a standard
 

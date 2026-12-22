@@ -2,7 +2,7 @@
 
 Run `pf rust rig resolve RECIPE` to read the recipe revision, available
 actions, resolved instances and fitted contacts. A revision binds the recipe
-to the locked library and the Rust engine source. Use the same source recipe
+to the Rust engine source. Use the same source recipe
 and revision for both the preview and the final write.
 
 ```sh
@@ -15,37 +15,41 @@ ordinary `apply` operations, such as `set` and `remove`, in the same
 transaction. MCP exposes this workflow through the `rig` tool with action
 `resolve`, the source recipe path, the `ops` file path and `revision`.
 
-Use `swapTip` to seat a catalog tip on an existing limb or pair.
-The built-in shortcut is `--limb fore --tip foot_hoof`.
+Use `swapTip` to change the tip of a limb or pair. The tip is a stock id
+(`cap`, `hoof`, `foot`, `pad`, `claw`, `bird_foot`), your own shapes, or
+`null` for none. `--limb fore --tip hoof` and `--limb fore --tip TIP.json` are
+shortcuts. A part seated on a joint's socket takes your own shapes.
 
 ```json
 [
-  {"op":"swapTip","uid":"fore","tip":"foot_hoof"}
+  {"op":"swapTip","uid":"fore","tip":"hoof"}
 ]
 ```
 
 Use `addPair` with a complete limb item to add both sides. This example
-uses existing spine stations from a four-legged recipe (such as
-`rust/examples/beagle/recipe.json`). Check the
+uses existing spine stations from a four-legged recipe. Check the
 target recipe's stations, existing mounts and side clearance first.
 
 ```json
 [
   {"op":"addPair","item":{
-    "uid":"middle","generator":"leg_digitigrade","role":"foreleg",
-    "mount":{"bind":["r1","r2",0.85],"theta":-27,"depth":0.8}
+    "uid":"middle","role":"foreleg","tip":{"part":"paw_digitigrade"},
+    "mount":{"bind":["r1","r2",0.85],"theta":-27,"depth":0.8},
+    "segments":[[0.01,-0.24,-0.12],[0,-0.25,0.05],[0,-0.17,0.03]],
+    "radii":[0.085,0.062,0.046,0.036]
   }}
 ]
 ```
 
 Use `swapCore` to replace the body and reassign direct mounts by UID.
-This example moves a mirrored appendage from a bell rim to an urchin
-plate and changes the expected stock clip selection in the same edit.
+This example moves a mirrored appendage from one trunkless body to
+another with fewer arms, and changes the expected stock clip selection in the same edit.
 
 ```json
 [
-  {"op":"swapCore","body":{"part":"urchin_test"},
-    "mounts":{"appendage":{"socket":"plate_1"}}},
+  {"op":"swapCore","body":{"part":"radial_body","params":{"arms":5,"shapes":[
+      {"type":"ellipsoid","center":[0,0,0],"radii":[0.3,0.12,0.3]}]}},
+    "mounts":{"appendage":{"socket":"arm_1"}}},
   {"op":"set","path":"motion.include","value":["idle"]}
 ]
 ```

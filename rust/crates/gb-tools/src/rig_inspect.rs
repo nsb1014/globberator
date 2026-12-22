@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn inspect_indexes_pairs_and_renders_selected_bone() {
         let recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
         )
         .unwrap();
         let out = std::env::temp_dir().join(format!("gb-rig-inspect-{}", std::process::id()));

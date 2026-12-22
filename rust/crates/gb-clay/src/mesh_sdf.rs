@@ -1,7 +1,7 @@
 //! Signed distance to a closed triangle mesh, precomputed on a local grid:
 //! exact distances within a narrow band of the surface, sign from ray parity
 //! along x rows, clamped beyond the band, trilinear between cells. Used for
-//! library parts, whose sculpted primitives arrive as closed polygon meshes.
+//! imported models that arrive as closed polygon meshes.
 use crate::prim::{CustomSdf, Prim};
 use gb_core::math::*;
 use std::sync::Arc;

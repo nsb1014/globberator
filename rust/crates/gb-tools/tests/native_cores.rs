@@ -1,18 +1,17 @@
+//! Bodies with no trunk: arm sockets, supports, actions and ground checks.
+mod common;
+use common::star;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
 use serde_json::json;
 
 #[test]
-fn native_core_attachment_retains_its_radial_owner() {
+fn radial_attachment_retains_its_radial_owner() {
     use gb_core::math::*;
-    for (id, socket) in [
-        ("bell_radial", "rim_1"),
-        ("sea_star_rayed_core", "ray_1"),
-        ("urchin_test", "plate_1"),
-        ("ray_continuous_pectoral_disc", "pectoral_0"),
-    ] {
+    for (arms, rigid, socket) in [(8, false, "arm_1"), (5, false, "arm_1"), (10, true, "arm_1"), (2, false, "arm_0")] {
+        let id = arms;
         let recipe = Recipe::from_value(json!({"format":"globberator3js.recipe",
-            "body":{"part":id},"limbs":[{"uid":"attachment","role":"arm","mount":{"socket":socket},
+            "body":star(arms, rigid),"limbs":[{"uid":"attachment","role":"arm","mount":{"socket":socket},
             "segments":[[0.1,-0.02,0.03]],"radii":[0.035,0.023],"mirror":true}]}))
         .unwrap();
         let layout = gb_rig::layout(&recipe).unwrap();
@@ -40,13 +39,11 @@ fn native_core_attachment_retains_its_radial_owner() {
 
 #[test]
 fn cores_export_their_own_supports() {
-    for (id, action, count) in [
-        ("bell_radial", "pulse", 8),
-        ("sea_star_rayed_core", "crawl", 5),
-        ("urchin_test", "idle", 10),
-        ("ray_continuous_pectoral_disc", "swim", 2),
-    ] {
-        let r=Recipe::from_value(json!({"format":"globberator3js.recipe","body":{"part":id},"clay":{"voxel":if count==2{0.022}else{0.012}}})).unwrap();
+    for (action, count) in [("pulse", 8), ("crawl", 5), ("idle", 10), ("swim", 2)] {
+        let id = action;
+        let mut v = json!({"format":"globberator3js.recipe","body":star(count, action == "idle"),"clay":{"voxel":if count==2{0.022}else{0.012}}});
+        if action != "idle" { v["motion"]["locomotion"] = json!(if action == "swim" { "paddling" } else { action }); }
+        let r = Recipe::from_value(v).unwrap();
         let b =
             gb_tools::build_asset(&r, &Default::default()).unwrap_or_else(|e| panic!("{id}: {e}"));
         assert!(b.sidecar.get("rigJson").is_none(), "{id}");
@@ -97,4 +94,34 @@ fn cores_export_their_own_supports() {
             assert!(a.iter().chain(&b).all(|v| v.is_finite()));
         }
     }
+}
+
+/// Each arm's socket sits on the clay at the arm's end, and opposite arms agree.
+#[test]
+fn arm_sockets_sit_on_the_surface_and_bad_bodies_are_refused() {
+    use gb_core::math::*;
+    let layout = |body| gb_rig::layout(&Recipe::from_value(json!({"format":"globberator3js.recipe","body":body})).unwrap());
+    let lay = layout(star(6, false)).unwrap();
+    assert_eq!(lay.sockets.len(), 6);
+    for s in &lay.sockets {
+        let d = lay.primitives.iter().map(|p| p.sdf(s.point)).fold(f64::INFINITY, f64::min);
+        assert!(d.abs() < 1e-4, "{} is {d} from the clay", s.name);
+        assert!((dot(s.point, s.normal) - 0.395).abs() < 0.01, "{} at {:?}", s.name, s.point);
+        let across = lay.sockets.iter().find(|t| dot(t.normal, s.normal) < -0.999).unwrap();
+        assert!(len(add(s.point, across.point)) < 1e-4);
+    }
+    // Named arms.
+    let mut named = star(3, false);
+    named["params"]["armName"] = json!("petal");
+    assert_eq!(layout(named).unwrap().sockets[2].name, "petal_2");
+    // Faults say what to change.
+    for (edit, want) in [(json!({"arms": 1}), "from 2 to 64"), (json!({"cap": "flop"}), "belongs to a part"),
+        (json!({"shapes": [{"type": "ellipsoid", "center": [0.5, 0, 0], "radii": [0.1, 0.1, 0.1]}]}), "no clay reaches direction")] {
+        let mut b = star(5, false);
+        for (k, v) in edit.as_object().unwrap() { b["params"][k] = v.clone(); }
+        let err = layout(b).err().unwrap().to_string();
+        assert!(err.contains(want), "{err}");
+    }
+    let err = layout(json!({"part": "bell_radial"})).err().unwrap().to_string();
+    assert!(err.contains("removed") && err.contains("radial_body"), "{err}");
 }

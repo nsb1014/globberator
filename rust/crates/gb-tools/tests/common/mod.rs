@@ -395,13 +395,18 @@ pub fn slice_swimmer() -> Value {
         {"id": "fin_a_tip", "parent": "fin_a", "at": [0.08, 0, 0.03], "radius": 0.008, "socket": "claw", "facing": [0.08, 0, 0.03]},
         {"id": "fin_b_tip", "parent": "fin_b", "at": [0.08, 0, -0.04], "radius": 0.008}
     ]});
+    // Small enough that the body, not the claw, sets the meshing grid.
+    let mut claw = pincer(0.075);
+    claw["uid"] = json!("claw");
+    claw["mount"] = json!({"socket": "claw"});
+    claw["connect"] = json!({"mode": "weld"});
     r["parts"] = json!([
         {"uid": "sail", "part": "prims", "mount": {"bind": ["r0", "mid", 1], "theta": 90, "depth": 0.15},
             "params": {"chain": [[0, 0, 0], [0, 0.1, 0]], "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}},
         {"uid": "web", "part": "membrane", "mirror": true, "params": {"thickness": 0.006, "edge": 0.01, "columns": 10, "rows": 5, "rails": [
             [{"joint": "fin_mid", "at": [0.02, 0, 0.012]}, {"joint": "fin_a"}, {"joint": "fin_a_tip"}],
             [{"joint": "fin_mid", "at": [0.02, 0, -0.012]}, {"joint": "fin_b"}, {"joint": "fin_b_tip"}]]}},
-        {"uid": "claw", "part": "hand_pincer", "mount": {"socket": "claw"}, "span": 4, "connect": {"mode": "weld"}},
+        claw,
         {"uid": "plate", "part": "blob", "mount": {"bind": ["r0", "mid", 0.45], "theta": 60, "depth": 1.0}, "surface": "independent",
             "connect": {"mode": "overlap"}, "params": {"radii": [0.05, 0.012, 0.04], "bone": true}}
     ]);
@@ -415,4 +420,51 @@ pub fn slice_swimmer() -> Value {
     r["limbs"] = json!([a, b]);
     r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
     r
+}
+
+/// A two-fingered grip `size` long: a palm, a fixed finger and a finger on a
+/// `grip` hinge. Seated on a socket, its y axis points out of it.
+pub fn pincer(size: f64) -> Value {
+    let at = |v: [f64; 3]| v.map(|x| x * size);
+    // Fingers thinner than this break up at the tests' clay size.
+    let r = (0.14 * size).max(0.0135);
+    serde_json::json!({"part": "prims", "params": {"blend": 0.2 * size,
+        "hinges": {"grip": {"pivot": at([0.0, 0.3, 0.2]), "axis": [1, 0, 0], "angle": 35, "role": "grip"}},
+        "shapes": [
+            {"type": "ellipsoid", "center": at([0.0, 0.1, 0.0]), "radii": at([0.2, 0.3, 0.3])},
+            {"type": "cone", "a": at([0.0, 0.3, -0.15]), "b": at([0.0, 1.0, -0.2]), "r": [r, r]},
+            {"type": "cone", "hinge": "grip", "blend": 0.0, "a": at([0.0, 0.35, 0.22]), "b": at([0.0, 1.0, 0.25]), "r": [r, r]}]}})
+}
+
+/// A hand with no moving piece.
+pub fn mitten(size: f64) -> Value {
+    serde_json::json!({"part": "prims", "params": {"blend": 0.2 * size, "shapes": [
+        {"type": "cone", "a": [0, 0, 0], "b": [0, 0.8 * size, 0], "r": [0.2 * size, 0.24 * size]}]}})
+}
+
+/// A split-toed hoof tip with its own sole contacts, for the quadruped's legs.
+pub fn hoof() -> Value {
+    serde_json::json!({"part": "prims", "contactMode": "anatomical", "params": {"blend": 0.01,
+        "contacts": {"heel": [0, -0.07, -0.03], "sole": [0, -0.07, 0.02], "toe": [0, -0.07, 0.07]},
+        "shapes": [
+            {"type": "cone", "a": [0.018, 0, 0], "b": [0.018, -0.045, 0.03], "r": [0.03, 0.025]},
+            {"type": "cone", "a": [-0.018, 0, 0], "b": [-0.018, -0.045, 0.03], "r": [0.03, 0.025]}]}})
+}
+
+/// Params of a small round part, with a bone of its own when `boned`.
+pub fn bead(boned: bool) -> Value {
+    let mut p = serde_json::json!({"blend": 0.004, "shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.022, 0.022, 0.022]}]});
+    if boned { p["cap"] = serde_json::json!("look"); }
+    p
+}
+
+/// A body with no trunk: a low dome with `arms` rounded arms.
+pub fn star(arms: usize, rigid: bool) -> Value {
+    let shapes: Vec<Value> = std::iter::once(serde_json::json!({"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.16, 0.09, 0.16]}))
+        .chain((0..arms).map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / arms as f64;
+            let d = if arms == 2 { [a.cos(), 0.0] } else { [a.sin(), a.cos()] };
+            serde_json::json!({"type": "cone", "blend": 0.05, "a": [0, 0, 0], "b": [0.36 * d[0], 0, 0.36 * d[1]], "r": [0.08, 0.035]})
+        })).collect();
+    serde_json::json!({"part": "radial_body", "params": {"arms": arms, "rigid": rigid, "shapes": shapes}})
 }

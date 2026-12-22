@@ -7,7 +7,7 @@
 //!
 //! - an authored joint's `constraint` (fixed, hinge or swing in its local
 //!   frame, mirrored for a right copy so the pair moves as mirror images);
-//! - a generated limb's signed bend limits (`bendLimits` or the family's),
+//! - a generated limb's signed bend limits (`bendLimits` or `articulation`),
 //!   as a hinge about the limb's rest bend axis measured from its rest bend;
 //! - otherwise none.
 //!

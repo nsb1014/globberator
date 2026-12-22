@@ -1,7 +1,7 @@
 # Volumes, membranes and anchors
 
 Version 2 recipes can shape masses and thin spans that hang from the
-skeleton instead of from a library card. Both are parts with `"part":
+skeleton. Both are parts with `"part":
 "volume"` or `"part": "membrane"`. They are laid out after every bone and
 joint, so they can follow an authored branch. Each one keeps its own export
 region, so the build can check it on every LOD.
@@ -149,8 +149,8 @@ membrane carries no `connect`: its rails are its connection, and the
 
 ## Sockets on authored joints
 
-Give a joint tree's joint a `socket` label, and `attach --socket`,
-`swapTip` and search can target it like a core socket:
+Give a joint tree's joint a `socket` label, and `attach --socket`
+and `swapTip` can target it like a body socket:
 
 ```json
 {"id": "fin_a_tip", "parent": "fin_a", "at": [0.08, 0, 0.03], "radius": 0.008, "socket": "claw", "facing": [0.08, 0, 0.03]}

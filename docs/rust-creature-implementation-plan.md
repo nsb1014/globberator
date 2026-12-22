@@ -37,7 +37,7 @@ of motion. Leave #55 open. The numbers below refer to sections, not commit order
 
 ## 1. Inventory the entire library
 
-Extend the [catalog audit](../rust/docs/catalog-audit.md) across all 328
+Extend the catalog audit across all 328
 locked families (269 surface, 40 tip, 15 limb and four core). Derive a
 machine-readable matrix from catalog declarations and actual test results.
 Track geometry, attachment, skin and skeleton binding, articulation,
@@ -46,7 +46,7 @@ tested control range, evidence and missing requirements. Distinguish
 unsupported, untested and inapplicable stages. A static ornament does not
 need a hinge. A neutral geometry pass cannot certify a walking leg.
 
-Reuse existing cards, controls and [native tip behavior](../rust/docs/native-tip-rig.md).
+Reuse existing cards, controls and [native tip behavior](../rust/docs/tips-and-hinges.md).
 Preserve intentional slot rejection until a constructor passes its tests.
 Change the catalog regression that expects rejection as each slot becomes
 supported. The audit must fail on missing families or unsupported claims.

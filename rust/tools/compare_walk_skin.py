@@ -6,9 +6,18 @@ so the costs of changing posture and of changing weights can be distinguished.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 
-from native_export_sweep import run
+
+
+def run(binary, *args):
+    result = subprocess.run([binary, *args], capture_output=True, text=True,
+                            env=dict(os.environ, RAYON_NUM_THREADS="1"))
+    if result.returncode:
+        raise RuntimeError((result.stderr or result.stdout)[-600:])
+    return json.loads(result.stdout)
 
 
 def variants(pairs):

@@ -9,16 +9,6 @@ import tarfile
 import tempfile
 import zipfile
 
-APPROVED_EXAMPLES = [
-    "examples/beagle/recipe.json",
-    "examples/beagle/study.json",
-    "examples/moth/recipe.json",
-    "examples/moth/study.json",
-    "examples/ray/recipe.json",
-    "examples/ray/study.json",
-]
-
-
 def ensure_no_symlink_in_tree(path: Path, root: Path) -> Path:
     cur = path
     root_resolved = root.resolve()
@@ -98,11 +88,6 @@ def main() -> None:
         ]:
             copy_regular(rust_root / src_rel, root / dst_rel, rust_root)
             expected_members.add(dst_rel)
-
-        # Package only the explicit manifest of approved showcase files.
-        for rel in APPROVED_EXAMPLES:
-            copy_regular(rust_root / rel, root / rel, rust_root)
-            expected_members.add(rel)
 
         # Package only locked library files + LOCK.json, verifying hashes and rejecting symlinks.
         src_library = rust_root / "library"

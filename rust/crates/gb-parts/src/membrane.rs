@@ -178,7 +178,7 @@ pub fn mesh(g: &Grid, tone: Option<f64>) -> DirectMesh {
     }
     let verts: Vec<V3> = positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect();
     let weights = (0..2 * n).map(|k| g.weights[k % n].clone()).collect();
-    crate::native::direct(&verts, &tris, weights, tone)
+    direct(&verts, &tris, weights, tone)
 }
 
 /// A membrane fault at one pose.
@@ -221,6 +221,33 @@ pub fn check(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault>
         if s < 0.0 { out.push(Fault { code: "membrane.invertedFace", column: c, row: Some(r), value: s }); }
     } }
     out
+}
+
+/// Orient the evaluated closed mesh outward after any reflection.
+fn direct(
+    verts: &[V3],
+    tris: &[[u32; 3]],
+    weights: Vec<Vec<(String, f64)>>,
+    tone: Option<f64>,
+) -> crate::DirectMesh {
+    let volume: f64 = tris
+        .iter()
+        .map(|tri| {
+            let [a, b, c] = tri.map(|k| verts[k as usize]);
+            dot(a, cross(b, c))
+        })
+        .sum();
+    let indices = tris
+        .iter()
+        .flat_map(|&[a, b, c]| if volume < 0. { [a, c, b] } else { [a, b, c] })
+        .collect();
+    crate::DirectMesh {
+        positions: verts.iter().flatten().map(|&p| p as f32).collect(),
+        indices,
+        weights,
+        tone,
+        tag: String::new(),
+    }
 }
 
 #[cfg(test)]

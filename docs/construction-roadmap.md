@@ -46,7 +46,7 @@ It does not change the current Phase 9 scope.
 | Skeleton | [Resolved instances](../rust/crates/gb-rig/src/graph.rs), [landmark fitting](../rust/docs/rig-fit.md) and editable pivots | Author branches, joint frames and constraints independently of generated geometry | 3 |
 | Limbs | [Segment vectors, radii and girdles](../rust/crates/gb-parts/src/limb.rs) | Branching digits, explicit bend planes, arbitrary sections and reusable contact sets | 3–4 |
 | Volumes | [Distance fields](../rust/crates/gb-clay/src/prim.rs) and [custom shapes](../rust/crates/gb-parts/src/prims.rs) | Multiple anchors, tissue profiles, controlled transitions and predictable weight transfer | 4 |
-| Parts | [328 audited families](../rust/docs/catalog-audit.md) and [presets](../rust/docs/presets.md) | Discover fit limits and compose new project-local parts without modifying the catalog | 1, 4 |
+| Parts | 328 audited families and [presets](../rust/docs/presets.md) | Discover fit limits and compose new project-local parts without modifying the catalog | 1, 4 |
 | Attachments | [Socket resolution](../rust/docs/creature-assembly.md) and shell modes | Multi-point bindings, sliding surfaces and seam lineage through remeshing | 2, 4 |
 | Sculpting | Recipe shape edits, additions and cuts | Ordered, masked surface edits that survive pose and LOD changes | 5 |
 | Rigging | [Automatic weights, paint, diffusion and pivot edits](../rust/docs/rig-controls.md) | Local weight repair, twist distribution and pose-dependent corrections across LODs | 3–5, 7 |
@@ -464,7 +464,7 @@ heavy trunks with identical joint transforms. Swap a tip on one pair and
 confirm neighbouring limbs are unchanged. Intentionally cross the membrane
 rails, detach a tip and fuse a free limb to its neighbour. Identify the
 correct failing attachment in each case. Repeat the
-[catalog audit](../rust/docs/catalog-audit.md) for affected families and
+catalog audit for affected families and
 run all 328 before expanding the supported matrix.
 
 Phase 4 resolved the phase 3 deferrals of branch profiles, girdles and

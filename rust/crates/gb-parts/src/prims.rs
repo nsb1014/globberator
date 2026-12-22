@@ -20,6 +20,14 @@
 //! z forward), rotated by pitch/yaw/roll and mirrored for the right side.
 //! With a chain, bones are `uid`, `uid_1`, ... and a leaf `uid_end`; shapes
 //! without a `bone` index are weighted smoothly along the chain.
+//!
+//! `hinges` adds moving pieces the built-in clips drive by role (a jaw, a
+//! grip, a fin, a gill), and gives the part a bone of its own to hang them on:
+//!
+//! ```json
+//! "hinges": {"jaw": {"pivot": [0, 0, 0.02], "axis": [1, 0, 0], "angle": 28, "role": "jaw"}},
+//! "shapes": [{"type": "cone", "hinge": "jaw", "a": [0, 0, 0], "b": [0, -0.01, 0.1], "r": [0.02, 0.01]}]
+//! ```
 use crate::{mesh_shape::MeshShape, BoneSpec, PartOut};
 use gb_clay::{Prim, Ring};
 use gb_core::{json, math::*};
@@ -47,8 +55,21 @@ fn seg_dist(p: V3, a: V3, b: V3) -> f64 {
     len(sub(p, add(a, scale(ab, t))))
 }
 
-pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "_bones"];
-pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "mesh", "size", "keep"];
+pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "_bones", "_own"];
+pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "hinge", "mesh", "size", "keep"];
+
+pub const HINGE_KEYS: &[&str] = &["pivot", "axis", "angle", "role"];
+/// What drives a hinge: the clips' mouth (jaw), hand (grip, digit), stroke
+/// (fin), breathing (gill), run (spine) and idle (lure, eye) signals.
+pub const HINGE_ROLES: &[&str] = &["jaw", "grip", "digit", "fin", "gill", "spine", "lure", "eye"];
+
+/// Whether a chainless part has a bone of its own: it has moving pieces, a
+/// motion capability that turns the whole part, or a caller that needs one
+/// (`_own`, internal).
+pub fn owns_bone(params: &Value) -> bool {
+    json::rows(params.get("chain").unwrap_or(&Value::Null)).is_empty()
+        && (params["hinges"].as_object().is_some_and(|h| !h.is_empty()) || json::s(params, "cap").is_some() || params["_own"] == true)
+}
 
 /// Reject misspelt keys and malformed vectors instead of silently using defaults.
 fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
@@ -65,8 +86,25 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         let c = c.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: contacts must be {{name: [x, y, z]}}"))?;
         for (k, v) in c { vec3(v, &format!("contacts.{k}"))?; }
     }
+    if let Some(h) = o.get("hinges") {
+        let h = h.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: hinges must be {{name: {{pivot, axis, angle, role}}}}"))?;
+        for (name, v) in h {
+            let fields = v.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: hinges.{name} must be {{pivot, axis, angle, role}}"))?;
+            if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) { anyhow::bail!("part {uid}: hinge name \"{name}\" must be letters and digits"); }
+            for k in fields.keys() { if !HINGE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid}: hinges.{name} has unknown key \"{k}\" (valid: {})", HINGE_KEYS.join(", ")); } }
+            vec3(&v["pivot"], &format!("hinges.{name}.pivot"))?;
+            vec3(&v["axis"], &format!("hinges.{name}.axis"))?;
+            if len(json::v3k(v, "axis").unwrap()) < 1e-9 { anyhow::bail!("part {uid}: hinges.{name}.axis has no direction"); }
+            if !v["angle"].as_f64().is_some_and(|a| a.is_finite() && a.abs() <= 180.0) { anyhow::bail!("part {uid}: hinges.{name}.angle must be the open angle in degrees, up to 180"); }
+            if !json::s(v, "role").is_some_and(|r| HINGE_ROLES.contains(&r)) { anyhow::bail!("part {uid}: hinges.{name}.role must be one of {}", HINGE_ROLES.join(", ")); }
+        }
+    }
     for (si, sh) in o.get("shapes").and_then(Value::as_array).into_iter().flatten().enumerate() {
         let so = sh.as_object().ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: must be an object"))?;
+        if let Some(name) = so.get("hinge") {
+            if !name.as_str().is_some_and(|n| o.get("hinges").is_some_and(|h| h.get(n).is_some())) { anyhow::bail!("part {uid} shape {si}: hinge {name} is not in params.hinges"); }
+            if so.contains_key("bone") { anyhow::bail!("part {uid} shape {si}: give either hinge or bone"); }
+        }
         for (k, v) in so {
             if !SHAPE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: unknown key \"{k}\" (valid: {})", SHAPE_KEYS.join(", ")); }
             if ["center", "radii", "a", "b", "across"].contains(&k.as_str()) { vec3(v, &format!("shape {si} {k}"))?; }
@@ -120,6 +158,26 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
         let mut b = BoneSpec::new(&names[k], Some(&parent), *p);
         b.leaf = k + 1 == chain.len();
         out.bones.push(b);
+    }
+    // The part's own bone: the chain's root, or one made for its moving pieces.
+    let own = if !chain.is_empty() { None } else if owns_bone(params) && given.is_none() {
+        let name = format!("{uid}{suffix}");
+        out.bones.push(BoneSpec::new(&name, Some(host_bone), world([0.0; 3])));
+        Some(name)
+    } else { None };
+    let base = own.clone().or_else(|| names.first().filter(|_| !chain.is_empty()).cloned()).unwrap_or_else(|| host_bone.to_string());
+    let mut hinges = vec![];
+    for (name, h) in params["hinges"].as_object().into_iter().flatten() {
+        if given.is_some() { anyhow::bail!("part {uid}: hinges belong to a part or a tip, not to a limb's own shapes"); }
+        let bone = format!("{uid}_{name}{suffix}");
+        if out.bones.iter().any(|b| b.name == bone) { anyhow::bail!("part {uid}: hinge {name} would repeat bone {bone}; rename it"); }
+        out.bones.push(BoneSpec::new(&bone, Some(&base), world(json::v3k(h, "pivot").unwrap())));
+        hinges.push(serde_json::json!({"bone": bone, "axis": norm(json::v3k(h, "axis").unwrap()), "angle": h["angle"], "role": h["role"]}));
+    }
+    if own.is_some() || !hinges.is_empty() {
+        // The part frame's columns, mirrored on the right, in which hinge axes are read.
+        let frame = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| { let v = rot(e); [v[0] * side, v[1], v[2]] });
+        out.anim = Some(serde_json::json!({"cap": params["cap"], "frame": frame, "mirrored": side < 0.0, "hinges": hinges, "part": "prims"}));
     }
     // Smooth weights along the chain: each segment belongs to its start bone.
     let segs: Vec<(V3, V3, String, f64)> = chain.windows(2).enumerate().map(|(k, w)| (w[0], w[1], names[k].clone(), len(sub(w[1], w[0])))).collect();
@@ -175,9 +233,10 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 if json::b(s, "keep") == Some(true) {
                     if json::b(s, "subtract") == Some(true) { anyhow::bail!("part {uid} shape {si}: a kept mesh cannot subtract; remove keep"); }
                     let weight = |p: V3| -> Result<Vec<(String, f64)>, anyhow::Error> { Ok(match (s.get("bone").and_then(Value::as_u64), &chain_weights) {
+                        _ if s.get("hinge").is_some() => vec![(format!("{uid}_{}{suffix}", json::s(s, "hinge").unwrap()), 1.0)],
                         (Some(k), _) => vec![(names.get(k as usize).ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: bone {k} is outside the chain"))?.clone(), 1.0)],
                         (None, Some(w)) => w(p),
-                        (None, None) => vec![(host_bone.to_string(), 1.0)],
+                        (None, None) => vec![(base.clone(), 1.0)],
                     }) };
                     let weights = verts.iter().map(|p| weight(*p)).collect::<Result<Vec<_>, _>>()?;
                     // Mirroring reverses the winding; keep the author's facing otherwise.
@@ -196,10 +255,11 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
         prim = prim.blend(json::f(s, "blend", blend)).tone(json::fo(s, "tone").or(tone)).tag(&tag);
         prim.subtract = json::b(s, "subtract") == Some(true);
         prim = match (s.get("bone").and_then(Value::as_u64), &chain_weights) {
+            _ if s.get("hinge").is_some() => prim.bone(&format!("{uid}_{}{suffix}", json::s(s, "hinge").unwrap())),
             (Some(k), _) if (k as usize) < names.len() => prim.bone(&names[k as usize]),
             (Some(k), _) => anyhow::bail!("part {uid} shape {si}: bone {k} is outside the chain"),
             (None, Some(w)) => prim.weights(w.clone()),
-            (None, None) => prim.bone(host_bone),
+            (None, None) => prim.bone(&base),
         };
         out.primitives.push(prim);
     }

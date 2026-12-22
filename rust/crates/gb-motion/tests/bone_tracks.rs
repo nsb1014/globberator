@@ -6,7 +6,7 @@ use std::path::Path;
 
 fn showcase(name: &str) -> (Recipe, Asset) {
     let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../examples/{name}/recipe.json"));
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../gb-tools/tests/fixtures/creatures/{name}.recipe.json"));
     let recipe = Recipe::load(&path).unwrap();
     let asset = assemble(
         &recipe,

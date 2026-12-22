@@ -2,10 +2,10 @@
 
 Run `globberator rig inspect RECIPE --out DIR [--joints BONE,...] [--top 4]`.
 Use the numbered skeleton to find a joint, then use its name in `--joints`
-or an edit. For example, inspect both elbows on the existing beagle.
+or an edit. For example, inspect both elbows of a four-legged recipe.
 
 ```sh
-globberator rig inspect examples/beagle/recipe.json --out out/elbows \
+globberator rig inspect RECIPE.json --out out/elbows \
   --joints fore_lower_L,fore_lower_R
 ```
 

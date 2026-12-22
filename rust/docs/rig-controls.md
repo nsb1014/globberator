@@ -216,4 +216,3 @@ part the limb came from. Every field is optional.
 - `sweptFlight` keeps a wing's resting sweep in the flapping and gliding poses.
 
 A field that does not fit the limb stops the build and names the limb and field.
-Set `articulation` in place of `family`, which reads a library card.

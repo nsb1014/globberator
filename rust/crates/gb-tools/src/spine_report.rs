@@ -69,16 +69,9 @@ pub fn frames(recipe: &Recipe, spine: &Spine) -> Result<Value> {
     let mut mounts = vec![];
     let mut push = |kind: &str, item: &Value| -> Result<()> {
         let Some(mount) = item.get("mount").filter(|m| m.get("bind").is_some()) else { return Ok(()) };
-        // The layout's pairing rules: limbs pair unless mirror is false;
-        // procedural parts only when mirror is true; library parts off the
-        // midline unless mirror is false.
-        let procedural = matches!(j::s(item, "part"), Some("prims" | "blob" | "profile_head" | "drop_ear"));
-        let off_midline = j::f(mount, "theta", 0.0).to_radians().cos().abs() >= 1e-3;
-        let mirrored = match kind {
-            "limb" => item.get("mirror") != Some(&Value::Bool(false)),
-            _ if procedural => item.get("mirror") == Some(&Value::Bool(true)),
-            _ => item.get("mirror").and_then(Value::as_bool).unwrap_or(off_midline),
-        };
+        // The layout's pairing rules: limbs pair unless mirror is false, parts
+        // only when it is true.
+        let mirrored = if kind == "limb" { item.get("mirror") != Some(&Value::Bool(false)) } else { item.get("mirror") == Some(&Value::Bool(true)) };
         let sides: &[(f64, &str)] = if mirrored { &[(1.0, "L"), (-1.0, "R")] } else { &[(1.0, "")] };
         let theta = j::f(mount, "theta", 0.0);
         for &(side, name) in sides {

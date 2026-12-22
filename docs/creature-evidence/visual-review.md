@@ -33,13 +33,13 @@ five exports. All five reimport videos decoded at 30 fps.
   hindwing stalks and spoons remain individually readable from above,
   though the spoon tips approach one another in projection at 0.409 s.
   The top view gives no depth measurement for that close pass.
-  [Moth sheet](visual-moth.png) · [Motion study](../../rust/examples/moth/study.json)
+  [Moth sheet](visual-moth.png)
 - **Ray cruise.** The fin tips curl upward at 1.033 s and turn down by
   3.100 s in the front view. At 2.067 s the inner fins have begun to roll
   downward while their ends still curl up. The disc and fin roots read
   as continuous in the sampled oblique views. Quantitative strain and the
   order of reversals between samples remain open.
-  [Ray sheet](visual-ray.png) · [Motion study](../../rust/examples/ray/study.json)
+  [Ray sheet](visual-ray.png)
 - **Bell pulse.** The bell flattens by 0.400 s and rounds again at
   1.200 s in the side view. Both rim children follow the bell margin
   in the oblique view and stay visibly joined over the eight sampled

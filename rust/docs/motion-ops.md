@@ -249,7 +249,7 @@ node rust/tools/three_motion_parity.mjs THREE_DIR GAME.glb SAMPLES.json OUT.json
 - keys, midpoints, plant and release;
 - the loop wrap.
 
-The showcase gates already run `tools/three_playback.mjs`, which compares sampled vertices and bones at keys and midpoints. This script adds the contact events, the loop wrap and the seam on every LOD, for both in-place and root-motion builds. It loads the same file with Three.js `GLTFLoader` and plays each clip with an `AnimationMixer`.
+The creature fixture gates already run `tools/three_playback.mjs`, which compares sampled vertices and bones at keys and midpoints. This script adds the contact events, the loop wrap and the seam on every LOD, for both in-place and root-motion builds. It loads the same file with Three.js `GLTFLoader` and plays each clip with an `AnimationMixer`.
 
 - **Endpoint parity.** It compares world-space positions at each sample time from a fresh, clamped action. It reports the maximum error per clip, per LOD and per kind of time.
 - **Continuous repeat.** It plays each loop with `LoopRepeat`, advancing the mixer in steps of at most 1/60 s from 0. It samples before the seam, after it and before the second seam, and compares each with the engine's first cycle at the same clip time (`repeat`).

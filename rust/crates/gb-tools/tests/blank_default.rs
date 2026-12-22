@@ -76,7 +76,7 @@ fn swap_core_from_the_default_blank_leaves_no_trunk_bones() {
     let b = blank.to_str().unwrap();
     let revision = cli(&["rig", "resolve", b]).unwrap()["revision"].as_str().unwrap().to_string();
     let ops = tmp.join("swap.json");
-    write_json(&ops, &json!([{"op": "swapCore", "body": {"part": "urchin_test"}, "mounts": {}}]));
+    write_json(&ops, &json!([{"op": "swapCore", "body": star(10, true), "mounts": {}}]));
     let out = tmp.join("core.json");
     let preview = cli(&["rig", "resolve", b, "--ops", ops.to_str().unwrap(), "--revision", &revision]).unwrap();
     assert_eq!(preview["applicable"], true, "{preview}");
@@ -88,7 +88,7 @@ fn swap_core_from_the_default_blank_leaves_no_trunk_bones() {
     let swapped = read_json(&out);
     assert!(swapped.get("spine").is_none(), "spine stations survived the swap");
     assert!(swapped["rig"].get("spine").is_none(), "rig.spine survived the swap");
-    assert_eq!(swapped["body"]["part"], "urchin_test");
+    assert_eq!(swapped["body"]["part"], "radial_body");
     let graph = cli(&["rig", "resolve", out.to_str().unwrap()]).unwrap();
     let bones: Vec<&str> = graph["bones"].as_array().unwrap().iter().map(|b| b["bone"].as_str().unwrap()).collect();
     assert_eq!(bones, ["root", "core"]);
@@ -114,7 +114,7 @@ fn stale_invalid_and_missing_host_edits_fail_atomically() {
     let o = out.to_str().unwrap();
 
     let ops = tmp.join("swap.json");
-    write_json(&ops, &json!([{"op": "swapCore", "body": {"part": "urchin_test"}, "mounts": {}}]));
+    write_json(&ops, &json!([{"op": "swapCore", "body": star(10, true), "mounts": {}}]));
     let d = fails_atomically(&blank, &out,
         &["rig", "resolve", b, "--ops", ops.to_str().unwrap(), "--revision", "0000stale", "--out", o]);
     assert_eq!(d["code"], "rig.stale");
@@ -210,7 +210,7 @@ fn describe_examples_each_apply_to_a_fresh_blank_and_build() {
     let examples = cli(&["describe", "--examples"]).unwrap();
     let list = examples["examples"].as_array().unwrap();
     let ids: Vec<&str> = list.iter().map(|e| e["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["limb_chain", "primitive_chain", "spine_mount"]);
+    assert_eq!(ids, ["limb_chain", "primitive_chain", "spine_mount", "horn", "ear", "jaw"]);
     for e in list {
         let id = e["id"].as_str().unwrap();
         let (blank, _) = new_recipe(&tmp, &format!("{id}-base.json"), Some("blank"));

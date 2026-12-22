@@ -5,7 +5,7 @@ The MCP tool is `inspect`. Omit the clip list to use the recipe's normal
 selection. Choose 1–12 rows. This renders dense clay before game export.
 
 For a single stride, try
-`globberator inspect examples/beagle/recipe.json --clips gallop --top 4 --out review`.
+`globberator inspect RECIPE.json --clips gallop --top 4 --out review`.
 Open `inspect.png`. Each row shows the whole posed animal and a close-up
 at the same time. A ring marks a sample on the affected surface,
 even when another surface hides it. The close-up hides unrelated triangles.
@@ -234,8 +234,7 @@ reported separately. These surface observations are advisory.
 The GLB playback report includes `playback[].skinBoundaries`. At LOD 0,
 the inspector groups triangle edges by the two dominant skin joints at
 their endpoints, counts each indexed edge once and compares 17 poses
-(including both endpoints) with the unanimated mesh. The native catalog
-probe uses the same measurement at its nine reimport times.
+(including both endpoints) with the unanimated mesh.
 
 For each region, `maxLengthWeightedAbsoluteStrain` is the largest sampled
 sum of absolute length changes divided by the sum of rest lengths.

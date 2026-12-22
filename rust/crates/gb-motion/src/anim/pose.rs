@@ -917,10 +917,10 @@ impl Animator {
             }
             "sway" => { rloc = rot(RIGHTV, 0.18 * self.osc(2.0, ph)).mul(&rot(BACKV, 0.12 * self.osc(1.0, ph * 2.0))); }
             _ => {
-                if p.part == "ear_pinna" && self.action == "scan" {
+                if p.cap == "scan" && self.action == "scan" {
                     let side = if p.mirrored { -1.0 } else { 1.0 };
                     rloc = rot(UPV, side * self.track("head_yaw").to_radians());
-                } else if p.part == "cervical_rib_hood" && self.action == "display" {
+                } else if p.cap == "hood" && self.action == "display" {
                     rloc = M3::diag(1.0 + 0.30 * self.track("spread"), 1.0, 1.0);
                 }
             }

@@ -4,60 +4,11 @@ use crate::{animations, ops};
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_motion::anim::{AnimRig, Animator};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path};
 
 const FORMAT: &str = "globberator.preset.v1";
 
-fn library_part(id: &str) -> Result<Value> {
-    let card = ops::describe_part(id)?;
-    let mount = &card["attach"];
-    let pos = &mount["default_position"];
-    let (kind, value) = match mount["kind"].as_str() {
-        Some("limb") => {
-            // The chain constructor consumes offsets and radii, not the
-            // catalog's anatomical joint descriptions or the sculpt.
-            let chain = &card["chain"];
-            (
-                "limb",
-                json!({
-                    "uid": id, "family": id, "role": card["motion"]["role"],
-                    "segments": chain["segments"], "radii": chain["radii"],
-                    "mirror": mount["symmetry"] == "pair",
-                    "mount": {"u": pos["u"], "theta": pos["theta"], "depth": 1}
-                }),
-            )
-        }
-        Some("surface" | "tip") => {
-            let data = gb_parts::library::load(id)?;
-            let mut params = Map::new();
-            for (key, range) in data["params"]
-                .as_object()
-                .context("missing part controls")?
-            {
-                // Leave sizing to the socket or span until explicitly edited.
-                if key != "size" && id != "paw_digitigrade" {
-                    params.insert(key.clone(), range[2].clone());
-                }
-            }
-            if mount["kind"] == "tip" {
-                ("tip", json!({"part": id, "params": params}))
-            } else {
-                ("part", json!({"part": id, "uid": id, "params": params}))
-            }
-        }
-        Some("core") => ("reference", json!({})),
-        _ => bail!("choose a library family, or use local-part for a recipe instance"),
-    };
-    let note = match kind {
-        "reference" => "Core reference only. Author the body with a spine or profile.",
-        "tip" => "Set --uid to the target limb. This replaces its tip in the output recipe.",
-        "limb" => "Editable chain based on the family's rest offsets, radii and motion data.",
-        _ if mount["host"] == "limb" => "Set value.onLimb to a target limb before applying.",
-        _ => "Uses the family's default position unless you supply a mount or host.",
-    };
-    Ok(json!({"kind": kind, "value": value, "reference": card, "note": note}))
-}
 
 fn study(recipe: &Recipe, id: &str) -> Result<Value> {
     let entry = animations::load_catalog(&animations::library_root())?
@@ -114,7 +65,6 @@ fn study(recipe: &Recipe, id: &str) -> Result<Value> {
 pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Result<Value> {
     let source = || recipe.context("this preset kind requires --recipe");
     let mut preset = match kind {
-        "part" => library_part(id)?,
         "motion" => study(source()?, id)?,
         "local-part" | "limb" => {
             let src = source()?;
@@ -133,7 +83,7 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Resu
             json!({"kind":"clip","name":id,"value":value})
         }
         "component" => crate::components::derive(source()?, id)?,
-        _ => bail!("expected part, motion, local-part, limb, clip or component"),
+        _ => bail!("expected motion, local-part, limb, clip or component"),
     };
     preset["format"] = json!(FORMAT);
     preset["source"] = json!({"kind":kind,"id":id});
@@ -145,16 +95,8 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Resu
         } else {
             dir.canonicalize()?
         };
-        for root in [
-            gb_parts::library::root(),
-            crate::library::home().join("library"),
-        ] {
-            if let Ok(locked) = root.canonicalize() {
-                ensure!(
-                    !canonical.starts_with(locked),
-                    "choose a project path outside the locked library"
-                );
-            }
+        if let Ok(locked) = crate::library::root().canonicalize() {
+            ensure!(!canonical.starts_with(locked), "choose a project path outside the engine's library folder");
         }
     }
     let mut file = fs::File::create_new(out).with_context(|| {
@@ -400,24 +342,6 @@ mod tests {
         assert_eq!(item["params"]["tone"], 0.25);
         assert_eq!(item["uid"], "second_nose");
         assert_eq!(r.parts().len() + 1, next["parts"].as_array().unwrap().len());
-        Ok(())
-    }
-
-    #[test]
-    fn library_chain_tip_and_surface_fit_their_slots() -> Result<()> {
-        let mut arm = library_part("arm_grasping")?;
-        arm["format"] = json!(FORMAT);
-        let r = Recipe::from_value(apply(&recipe("blank"), &arm, Some("arm"))?)?;
-        assert!(r.limbs()[0]["mount"]["bind"].is_array());
-        let mut tip = library_part("hand_pincer")?;
-        tip["format"] = json!(FORMAT);
-        assert!(apply(&r, &tip, None).is_err());
-        let r = Recipe::from_value(apply(&r, &tip, Some("arm"))?)?;
-        assert_eq!(r.limbs()[0]["tip"]["part"], "hand_pincer");
-        let mut ear = library_part("ear_pinna")?;
-        ear["format"] = json!(FORMAT);
-        let next = apply(&r, &ear, Some("ear"))?;
-        assert_eq!(next["parts"][0]["uid"], "ear");
         Ok(())
     }
 

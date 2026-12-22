@@ -30,9 +30,9 @@ the command with a Python installation containing bpy. The import opens a
 fresh scene. Run this in a separate process with a new output directory.
 
 ```sh
-python3 pf.py rust handoff rust/examples/moth/recipe.json --out out/moth
-python3 pf.py glb verify out/moth/edit
-blender out/moth/edit/creature.blend
+python3 pf.py rust handoff RECIPE.json --out out/creature
+python3 pf.py glb verify out/creature/edit
+blender out/creature/edit/creature.blend
 ```
 
 The handoff copies the recipe, builds a dense skinned GLB in `dense/`, and
@@ -50,8 +50,8 @@ tracks. Blender edits stay in the scene and do not rewrite the Rust recipe.
 ## Game export
 
 ```sh
-python3 pf.py rust build rust/examples/moth/recipe.json --name moth --out out/game
-python3 pf.py rust handoff rust/examples/moth/recipe.json --check-rig out/game/moth.glb --out out/rig-check
+python3 pf.py rust build RECIPE.json --name creature --out out/game
+python3 pf.py rust handoff RECIPE.json --check-rig out/game/creature.glb --out out/rig-check
 ```
 
 Game exports can contain multiple skinned detail levels and baked maps.

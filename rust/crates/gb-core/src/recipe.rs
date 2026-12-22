@@ -38,18 +38,18 @@ pub const TOP_LEVEL_KEYS_V2: [&str; 18] = ["format", "version", "name", "notes",
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton", "sculpt"];
 
 /// Fields a version 2 limb may carry.
-pub const LIMB_KEYS: [&str; 31] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
+pub const LIMB_KEYS: [&str; 29] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
     "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
-    "shapes", "shapeBlend", "tone", "blend", "family", "dynamics", "motion", "motionCap", "bendLimits", "stance", "params", "surface", "connect", "articulation"];
+    "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "motionCap", "bendLimits", "stance", "surface", "connect", "articulation"];
 /// Fields a version 2 part may carry.
-pub const PART_KEYS: [&str; 19] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
-    "mirror", "normal", "orient", "params", "rot", "scale", "span", "surface", "connect"];
+pub const PART_KEYS: [&str; 16] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
+    "mirror", "normal", "orient", "params", "surface", "connect"];
 /// Fields of a limb or part `connect`.
 pub const CONNECT_KEYS: [&str; 3] = ["mode", "to", "gap"];
 /// Fields of a spine or core mount.
 pub const MOUNT_KEYS: [&str; 5] = ["bind", "theta", "depth", "frame", "socket"];
 /// Fields of a limb tip.
-pub const TIP_KEYS: [&str; 7] = ["part", "params", "forward", "up", "rot", "fit", "contactMode"];
+pub const TIP_KEYS: [&str; 5] = ["part", "params", "forward", "up", "contactMode"];
 /// `params` of a `blob` part.
 pub const BLOB_PARAM_KEYS: [&str; 9] = ["offset", "radii", "pitch", "yaw", "roll", "bone", "tag", "blend", "tone"];
 
@@ -93,8 +93,7 @@ pub fn check_station_edit(before: &Value, after: &Value) -> Result<()> {
 struct Unknown { id: String, path: String, what: &'static str, key: String, allowed: &'static [&'static str] }
 
 /// Unknown fields inside limbs, parts, mounts, tips and the params of parts
-/// whose fields are fixed here, in recipe order. Library and native generator
-/// controls are checked against their catalog cards in layout.
+/// whose fields are fixed here, in recipe order. The rest are checked in layout.
 fn nested_unknown(v: &Value) -> Vec<Unknown> {
     let mut out = vec![];
     let mut check = |item: &Value, allowed: &'static [&'static str], path: String, id: &str, what: &'static str| {
@@ -256,8 +255,7 @@ impl Recipe {
     }
 
     /// Reject unknown fields inside limbs, parts, mounts, tips and the
-    /// params of parts whose fields are fixed here. Library and native
-    /// generator controls are checked against their catalog cards in layout.
+    /// params of parts whose fields are fixed here. The rest are checked in layout.
     fn validate_nested(&self) -> Result<()> {
         if let Some(u) = nested_unknown(&self.0).into_iter().next() {
             return Err(Diagnostic::error("recipe.unknownField", &u.id, u.path,

@@ -61,15 +61,3 @@ fn a_mistake_names_the_limb_and_field_before_anything_is_built() {
     assert!(e.to_string().contains("wing.articulation.poses.stowed"), "{e}");
     assert!(json!(d).to_string().contains("/limbs/1/articulation"), "{}", json!(d));
 }
-
-#[test]
-fn authored_articulation_moves_exactly_like_the_library_card() {
-    let mut r = bird(json!({"family": "wing_feathered"}));
-    let old = clips(&r).unwrap().1;
-    r.0["limbs"][1].as_object_mut().unwrap().remove("family");
-    r.0["limbs"][1]["articulation"] = json!({"root": [0, 150], "joints": [{"bend": [10, 115]}, {"bend": [0, 115]}],
-        "poses": {"stand": "stowed", "move": "stowed", "stowed": "flank", "air": "rest", "water": "stowed"}, "sweptFlight": true});
-    let new = clips(&r).unwrap().1;
-    assert_eq!(old.len(), new.len());
-    for (a, b) in old.iter().zip(&new) { assert!(a.name == b.name && format!("{:?}", a.tracks) == format!("{:?}", b.tracks), "{}", a.name); }
-}

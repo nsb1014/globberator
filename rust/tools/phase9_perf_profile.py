@@ -127,8 +127,8 @@ def main():
     sc["sculpt"] = {"ops": [{"id": "ridge", "op": "inflate", "mask": {"sphere": [0.0, 0.55, 0.0], "radius": 0.12}, "strength": 0.02}]}
     sculpted.write_text(json.dumps(sc, indent=2))
 
-    beagle = root / "rust/examples/beagle/recipe.json"
-    moth = root / "rust/examples/moth/recipe.json"
+    beagle = root / "rust/crates/gb-tools/tests/fixtures/creatures/beagle.recipe.json"
+    moth = root / "rust/crates/gb-tools/tests/fixtures/creatures/moth.recipe.json"
     hexapod = root / "rust/crates/gb-tools/tests/fixtures/phase7/hexapod.recipe.json"
 
     report = {

@@ -37,7 +37,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the rest surface, weight overlay and worst pose with its neighbours, weight, geometry
                                        and motion indicators and the control to edit; --like repeats an earlier diagnosis
                                        on the same samples and camera to measure one edit and its undo
-  rig resolve RECIPE [--limb UID --tip ID --revision SHA [--out NEW.json]]
+  rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
   rig fit RECIPE --spec FIT.json --out DIR
@@ -70,15 +70,13 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   optimize RECIPE --spec SPEC.json --out DIR
   new --out RECIPE.json [--name NAME] [--template blank]
     blank (default and only public starter) is a two-station trunk with bones pelvis and chest,
-    no limbs, parts or clips. Opt-in showcases live under examples/.
+    no limbs, parts or clips.
   migrate RECIPE --to 1|2 --out NEW.json
     --to 2 writes a version 2 copy that honours station x, roll and section extents, listing
     applied fields and moved bones. --to 1 downgrades only when lossless and rejects lossy
     downgrades with recipe.lossyDowngrade and the incompatible feature paths.
-  catalog audit [--seed N]
-  search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
-  describe --part ID | --capabilities [--evidence AUDIT.json] | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
-  animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
+  describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
+  animations list RECIPE.json [--type BODY_PLAN]     motion studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
   surface RECIPE.json X Y Z
   import FILE.glb|FILE.obj --out SHAPE.json [--uid UID] [--size SPAN] [--node NAME] [--keep]
@@ -385,12 +383,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos[0]=="resolve" {
                 let result = match (a.get("ops"), a.get("limb"), a.get("tip"), a.get("revision")) {
                     (None, None, None, None) => crate::resolve::resolve(&recipe, None)?,
-                    (None, Some(uid), Some(tip), Some(rev)) => crate::resolve::resolve(&recipe, Some((uid,tip,rev)))?,
+                    (None, Some(uid), Some(tip), Some(rev)) => {
+                        let tip = if tip.ends_with(".json") { read_json(tip)? } else { json!(tip) };
+                        crate::resolve::resolve(&recipe, Some((uid, &tip, rev)))?
+                    },
                     (Some(path), None, None, Some(rev)) => {
                         let ops = read_json(path)?;
                         crate::resolve::resolve_ops(&recipe, ops.as_array().context("rig.ops: expected an array of edits")?, rev)?
                     }
-                    _ => bail!("rig.edit: use --ops FILE or --limb UID --tip ID with --revision SHA"),
+                    _ => bail!("rig.edit: use --ops FILE or --limb UID --tip ID|TIP.json with --revision SHA"),
                 };
                 if let Some(out)=a.get("out"){
                     if result["applicable"] == false {
@@ -637,7 +638,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.get("template").is_none() {
                 res["defaulted"] = json!(true);
                 res["note"] = json!(format!("no --template given: wrote {t}, which has no limbs, parts or clips. \
-                    Pass --template blank explicitly, or inspect opt-in showcases under rust/examples/."));
+                    Pass --template blank explicitly, or start from another recipe you own."));
             }
             Ok(res)
         }
@@ -653,61 +654,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             report["recipe"] = json!(out);
             Ok(report)
         }
-        "catalog" => {
-            need(a.pos == ["audit"], "catalog audit [--seed N]")?;
-            crate::evidence::audit(a.get("seed").unwrap_or("55").parse()?)
-        }
-        "search" => {
-            need(!a.pos.is_empty(), "search needs a TERM")?;
-            let limit = a.num("limit")?.map(|v| v as usize).unwrap_or(15);
-            let stage = a.get("verified");
-            let controls = a.get("controls").map(serde_json::from_str::<Value>).transpose()?;
-            need(controls.as_ref().is_none_or(|c| c.is_object() && a.get("evidence").is_some()), "--controls needs a JSON object and --evidence AUDIT.json")?;
-            need(stage.is_none() || a.get("evidence").is_some(), "--verified STAGE requires --evidence AUDIT.json")?;
-            need(stage.is_none_or(|s| matches!(s,"geometry"|"attachment"|"binding"|"articulation"|"behavior"|"export")), "unknown verification stage")?;
-            let mut hits = ops::search_matching(&a.pos.join(" "), a.get("category"), a.get("host"),
-                if stage.is_some() { usize::MAX } else { limit }, a.get("socket"), a.get("role"))?;
-            if let Some(path) = a.get("evidence") {
-                let audit = read_json(path)?;
-                let rows = hits["results"].as_array_mut().unwrap();
-                for row in rows.iter_mut() {
-                    let e = crate::evidence::lookup(&audit, row["id"].as_str().unwrap())?;
-                    let scoped = controls.as_ref().map(|c|crate::evidence::scoped(&e,c,a.get("socket")));
-                    let e = scoped.as_ref().unwrap_or(&e);
-                    row["evidence"] = json!({"geometry": e["geometry"]["state"], "attachment": e["attachment"],
-                        "binding":e["binding"],"articulation":e["articulation"],"behavior":e["behavior"],"export":e["export"],
-                        "placements":e["placements"],"state":e["state"]});
-                    if scoped.is_some() {
-                        row["evidence"]["sample"] = json!({"controls":e["controls"],"case":e["case"],"variant":e["variant"]});
-                    }
-                }
-                if let Some(stage) = stage {
-                    rows.retain(|row| {
-                        let e = &row["evidence"];
-                        let verified = e[stage] == "verified" || e[stage]["state"] == "verified";
-                        verified && (stage != "attachment" || a.get("socket").is_none_or(|class|
-                            e["placements"].as_array().into_iter().flatten().any(|p| p["socket"] == class && p["state"] == "verified")))
-                    });
-                    let count = rows.len();
-                    rows.truncate(limit);
-                    hits["count"] = json!(count);
-                }
-            }
-            Ok(hits)
-        }
         "describe" => {
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
             if a.flag("examples") { return Ok(ops::describe_examples()); }
-            if a.flag("capabilities") {
-                let evidence = a.get("evidence").map(read_json).transpose()?;
-                return ops::capabilities(evidence.as_ref());
-            }
-            if let Some(p) = a.get("part") {
-                let mut card=ops::describe_part(p)?;
-                if let Some(path)=a.get("evidence"){card["evidence"]=crate::evidence::lookup(&read_json(path)?,p)?;}
-                return Ok(card);
-            }
+            if let Some(p) = a.get("part") { return ops::describe_part(p); }
             if let Some(r) = a.get("motion") {
                 // The animator's view: body plan, gait numbers and the clips this rig can play.
                 let recipe = Recipe::load(Path::new(r))?;

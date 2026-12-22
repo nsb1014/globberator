@@ -6,7 +6,7 @@
 //! value, with units, a supported range and, once sampled, the range it was
 //! tested over), the `requires` list of everything outside the component it
 //! names (bones, stations, parts, limbs), and remappable joint IDs. Applying
-//! one never runs project code or touches the locked library: it edits the
+//! one never runs project code: it edits the
 //! destination recipe and validates it with the ordinary layout.
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{diagnostic::Diagnostic, json as j, Recipe};

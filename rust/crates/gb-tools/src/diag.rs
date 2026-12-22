@@ -626,7 +626,7 @@ mod clipping_tests {
     #[test]
     fn root_clearance_is_independent_of_export_scale() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/beagle/recipe.json");
+            .join("tests/fixtures/creatures/beagle.recipe.json");
         let mut recipe = gb_core::Recipe::load(&path).unwrap();
         recipe.0["limbs"][0]["rootReach"] = json!(0.5);
         let mut asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();

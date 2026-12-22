@@ -7,8 +7,8 @@ Use `--project DIR` or `GLOBBERATOR_PROJECT` to choose that project, or
 existing files intact. Use another filename for a second variant.
 
 ```sh
-globberator preset derive part ear_pinna
-globberator preset apply recipe.json .globberator/presets/part-ear_pinna.json --uid ears --out next.json
+globberator preset derive local-part ears --recipe finished.json
+globberator preset apply recipe.json .globberator/presets/local-part-ears.json --uid ears --out next.json
 globberator preset derive motion pawed_quadruped.walk --recipe next.json
 globberator preset apply next.json .globberator/presets/motion-pawed_quadruped.walk.json --uid amble --out animated.json
 ```
@@ -21,35 +21,28 @@ sheet and compare the resulting clip strip with the project standard.
 
 | Kind | ID | Editable value |
 | --- | --- | --- |
-| `part` | Library family | Part instance, tip or joint chain |
 | `motion` | Study ID | Base clip with style and overlay, or an empty track scaffold |
 | `local-part` | Recipe part UID | Complete instance, including its mount and controls |
 | `limb` | Recipe limb UID | Chain with any custom shapes and tip |
 | `clip` | Authored clip name | The entry from `motion.clips` |
 | `component` | Root joint of an authored tree | The joint subtree with the parts that depend on it, plus inputs and dependencies |
 
-All except `part` require `--recipe FILE`. A promoted project's
+All except `motion` require `--recipe FILE`. A promoted project's
 `references/NAME/recipe.json` can serve as the source. Copy host parts before
 their children. Extracting one fragment leaves global settings, skin paint
 and separately mounted children in the source.
 
 ## Editing and applying
 
-Edit `value` in the preset. The `reference` section preserves the library
-card or study for inspection. Changes to the card have no effect on the
-locked library. Applying a preset copies the edited definition into an
-ordinary recipe. The recipe still uses the installed library for any family
-IDs, and can be built without the preset file.
+Edit `value` in the preset. The `reference` section preserves the
+study or source for inspection. Applying a preset copies the edited definition into an
+ordinary recipe. The recipe builds without the preset file.
 
 - A matching UID or clip name replaces that entry in the output. Use a
   fresh `--uid` for a separate variant. For a tip, `--uid` identifies
   the destination limb and replaces its tip.
-- Surface parts use the family's normal mount rules. For a limb-mounted
-  surface set `value.onLimb`. Set `value.mount.u` to a normalized spine
+- For a limb-mounted part set `value.onLimb`. Set `value.mount.u` to a normalized spine
   position in [0, 1] in place of `value.mount.bind` for a portable mount.
-  Library limbs use the card's editable rest chain and family motion limits.
-  Core sculpts are reference cards only. The body still needs a spine or
-  profile. The native `paw_digitigrade` tip uses its native controls.
 - The optional top-level `remap` maps exact source names to destination
   names, e.g. `{"fore_L":"arm_L","elbow_L":"wrist_L","r8":"nose"}`.
   It applies to host IDs, mount stations, bone references, limb channels,
@@ -73,8 +66,7 @@ IDs, and can be built without the preset file.
 A component carries a version 2 joint subtree and everything that hangs from
 it as recipe data. That includes membranes and volumes anchored to its
 joints, parts on its joint sockets and parts mounted on those. Applying one
-edits the destination recipe only. It never runs project code or changes the
-locked library.
+edits the destination recipe only. It never runs project code.
 
 ```sh
 globberator preset derive component fin --recipe swimmer.json --out fin.json
@@ -121,13 +113,3 @@ globberator preset search pectoral --socket claw --fits forward=0.15
 
 Authoring a fresh component in the recipe is always an option. A component is
 only a copy of recipe data.
-
-## Library capabilities
-
-`describe --capabilities` lists every library family's mount kind, host,
-declared sockets and socket kinds, compatible families, default position and
-controls with `min`, `max` and `default`. `gaps` names any missing field or any
-default outside its bounds. Add `--evidence AUDIT.json` from
-`catalog audit` to include each family's fit evidence per stage. A matrix from
-another engine or library build reads as `untested`.
-

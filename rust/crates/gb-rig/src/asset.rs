@@ -90,7 +90,7 @@ pub enum SculptMode {
     Off,
 }
 
-/// Joint indices in the placed catalog tip's subtree, in skin order.
+/// Joint indices in the placed tip's subtree, in skin order.
 /// The arm/leg terminal is deliberately not part of the tip subtree.
 pub fn tip_bones(limb: &crate::LimbEntry, bones: &[Bone], index: &HashMap<String, usize>) -> Vec<usize> {
     let Some(root) = limb.tip_bone.as_ref().and_then(|n| index.get(n)).copied() else { return vec![] };

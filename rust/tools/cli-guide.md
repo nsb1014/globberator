@@ -10,30 +10,25 @@ For an original creature, derive its silhouette, stance and movement from
 the brief. Use supplied views to estimate defining proportions. With a
 text brief, make reasonable assumptions about hidden anatomy.
 
-The Beagle, moth and ray under `examples/` are completed showcases.
-Study their construction and reuse suitable parts, rigging techniques
-and motion controls. Start from a complete asset when reproducing it,
-continuing existing work or making a requested variant. A shared limb
-count alone gives little guidance about body shape or gait.
+Build the anatomy in the recipe from shapes, joints and membranes. Read how
+the real thing works before building a hard feature.
 
 ## Build and inspect
 
 Work in a writable project directory. Run `globberator help` for commands.
 The default and only starting template `blank` is a minimal trunk with no
-limbs, parts or clips. Opt-in showcases under `examples/` (`beagle`, `moth`,
-`ray`) show complete rigs when you want a reference or variant. This example
-starts from `blank` and explores feet for a grazing animal.
+limbs, parts or clips.
 
 ```sh
 globberator new --template blank --out base.json
-globberator search hoof
-globberator describe --part foot_hoof
+globberator describe --examples
+globberator describe --part prims
 ```
 
 Shape the spine and position the joints to suit the intended stance.
 A version 2 recipe can also move stations sideways and roll them; convert
 an existing recipe with `globberator migrate base.json --to 2 --out v2.json`.
-Fit compatible limbs and tips. Use `apply` for recipe edits (accepting
+Add limbs, tips and features. Use `apply` for recipe edits (accepting
 RFC 6901 JSON Pointers like `/motion/clips/canter/overlay/bone:tail_1.rotation`,
 segment arrays, or dot-paths with `\.` for literal dots) or author the JSON
 directly. Save the fitted recipe as `candidate.json`.

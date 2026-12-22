@@ -15,7 +15,7 @@ and save its JSON output. For example, use named landmarks `hip`, `rib`,
 inference. Keep all working files in the project's local study folder.
 
 ```sh
-cp rust/examples/beagle/recipe.json seed.json
+cp RECIPE.json seed.json
 globberator reference measure --spec side-points.json > side.json
 globberator rig fit seed.json --spec fit.json --out first
 ```

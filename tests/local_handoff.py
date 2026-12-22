@@ -18,7 +18,7 @@ def pf(*args, success=True):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         parent = Path(tmp)
-        recipe = ROOT / "rust/examples/moth/recipe.json"
+        recipe = ROOT / "rust/crates/gb-tools/tests/fixtures/creatures/moth.recipe.json"
         out = parent / "moth handoff"
         game = parent / "game"
         summary = json.loads(pf("rust", "build", recipe, "--name", "moth", "--out", game, "--texture", "256"))

@@ -1,9 +1,8 @@
-//! Part generators. A recipe names parts by library id; each id maps to a
+//! Part generators. A recipe names a part by generator id; each id maps to a
 //! generator that turns the part's parameters into clay primitives, direct
-//! meshes, bones and contact points. Specs live in library/parts/<id>.json.
+//! meshes, bones and contact points.
 pub mod body;
 pub mod limb;
-pub mod native;
 pub mod paw;
 pub mod head;
 pub mod ear;
@@ -12,7 +11,7 @@ pub mod prims;
 pub mod membrane;
 pub mod articulation;
 pub mod mesh_shape;
-pub mod library;
+pub mod seat;
 
 use gb_clay::Prim;
 use gb_core::V3;
@@ -44,16 +43,12 @@ pub struct PartOut {
     pub bones: Vec<BoneSpec>,
     pub contacts: Vec<(String, V3)>,
     pub pitch: Option<f64>,
-    /// Capability motion data for the animator (library parts: cap, frame, hinges).
+    /// Motion data for the animator: capability, frame and hinges.
     pub anim: Option<serde_json::Value>,
 }
 
-pub const BODY_IDS: &[&str] = &["spine_body", "profile_body", "bell_radial","sea_star_rayed_core","urchin_test","ray_continuous_pectoral_disc"];
-pub const LIMB_IDS: &[&str] = &[
-    "chain", "leg_digitigrade", "leg_arthropod", "leg_plantigrade", "leg_bird", "leg_sprawling",
-    "leg_jumping", "arm_grasping", "pincer_limb", "arm_hydrostatic", "tail_flexible",
-    "seahorse_grasping_tail", "tail_segmented", "wing_feathered", "bat_flight_wing", "avian_swim_flipper",
-];
+pub const BODY_IDS: &[&str] = &["spine_body", "profile_body", "radial_body"];
+pub const LIMB_IDS: &[&str] = &["chain"];
 pub const TIP_IDS: &[&str] = &["paw_digitigrade"];
 pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims", "membrane", "volume"];
 
@@ -64,5 +59,5 @@ pub fn implemented() -> Vec<&'static str> {
 }
 
 pub fn missing(kind: &str, id: &str, table: &[&str]) -> anyhow::Error {
-    anyhow::anyhow!("no {kind} generator for part \"{id}\" yet (spec: library/parts/{id}.json). Implemented {kind}s: {}", table.join(", "))
+    anyhow::anyhow!("there is no {kind} \"{id}\". The built-in {kind}s are {}. The part library was removed: build other shapes from prims (describe --part prims), or bring in a model with import", table.join(", "))
 }

@@ -24,15 +24,19 @@ fn nested_diagnostics_are_versioned_warn_in_v1_and_escape_names() {
             true,
         ),
         (
-            json!({"parts":[{"part":"unicorn_spiral_horn","params":{"length":{"x":1}}}]}),
-            "/parts/0/params/length",
+            json!({"parts":[{"part":"prims","params":{"shapes":[{"type":"cone","lenght":1}]}}]}),
+            "/parts/0/params/shapes/0/lenght",
             false,
         ),
     ] {
         recipe["version"] = json!(1);
-        refuse(&Recipe(recipe.clone())).unwrap();
-        let w = warnings(&recipe);
-        if v1_warns {
+        if !v1_warns {
+            // Shape keys were always refused, in every version.
+            let err = refuse(&Recipe(recipe.clone())).unwrap_err();
+            assert_eq!(err.downcast_ref::<Diagnostic>().unwrap().path, path);
+        } else {
+            refuse(&Recipe(recipe.clone())).unwrap();
+            let w = warnings(&recipe);
             assert!(
                 w.iter().any(|d| d.code == "recipe.ignoredField" && d.path == path),
                 "expected v1 warning at {path}, got {w:?}"

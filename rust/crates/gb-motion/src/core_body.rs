@@ -1,18 +1,26 @@
-//! Native core actions use the support axes authored by the body constructor.
+//! Actions of a body without a spine, on the arms its shapes make.
 use crate::{Channel, Clip, Track};
 use anyhow::{ensure, Result};
 use gb_core::{json as j, math::*, Recipe};
 use gb_rig::Asset;
 use serde_json::{json, Value};
 use std::f64::consts::TAU;
+/// What a spineless body does, from `motion.locomotion`. A rigid body has no
+/// arms to move.
+fn stroke(r: &Recipe) -> Option<&'static str> {
+    if r.get("body")["params"]["rigid"] == true {
+        return None;
+    }
+    match j::s(r.get("motion"), "locomotion") {
+        Some("pulse") => Some("pulse"),
+        Some("crawl") => Some("crawl"),
+        Some("paddling") => Some("swim"),
+        _ => None,
+    }
+}
 pub fn actions(r: &Recipe) -> Vec<String> {
     let mut names = vec!["idle".into()];
-    match j::s(r.get("body"), "part") {
-        Some("bell_radial") => names.push("pulse".into()),
-        Some("sea_star_rayed_core") => names.push("crawl".into()),
-        Some("ray_continuous_pectoral_disc") => names.push("swim".into()),
-        _ => {}
-    }
+    names.extend(stroke(r).map(str::to_string));
     names
 }
 pub fn plan(r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Value>> {
@@ -27,10 +35,7 @@ pub fn plan(r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Val
     };
     // An aquatic core floats for both its active stroke and its idle pose.
     // Other core families retain the normal ground check.
-    let grounded = !matches!(
-        j::s(r.get("body"), "part"),
-        Some("bell_radial" | "ray_continuous_pectoral_disc")
-    );
+    let grounded = !matches!(stroke(r), Some("pulse" | "swim"));
     let fps = j::f(m, "fps", 30.);
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
     names.iter().map(|name|{
@@ -73,7 +78,7 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
             } else {
                 for (i, s) in asset.layout.sockets.iter().enumerate() {
                     let (angle, phase) = match name.as_str() {
-                        "crawl" => (0.12, TAU * i as f64 / 5.),
+                        "crawl" => (0.12, TAU * i as f64 / asset.layout.sockets.len() as f64),
                         "pulse" => (0.25, 0.),
                         _ => (0.34, 0.),
                     };

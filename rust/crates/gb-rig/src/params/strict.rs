@@ -1,11 +1,10 @@
 //! Nested block validation for `body`, `body.params`, `motion`, `skin`,
-//! `anatomy`, `expectations`, `rig`, and numeric catalog control values.
-//! Version 2 refuses unknown keys and non-numeric catalog controls; version 1
+//! `anatomy`, `expectations` and `rig`. Version 2 refuses unknown keys; version 1
 //! reports unknown keys as `recipe.ignoredField` warnings at the same JSON
 //! Pointers. Dynamic map keys (clip names, bones, limb IDs, track names) stay
 //! open. Existing typed readers continue to check variant-specific schemas
 //! (ops, finWave, paint, anatomy metrics, diffusion, deformation rules).
-use super::{catalog, pointer};
+use super::pointer;
 use anyhow::Result;
 use gb_core::{diagnostic::Diagnostic, json};
 use serde_json::Value;
@@ -198,12 +197,8 @@ fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
     match body["part"].as_str() {
         Some("spine_body") => collect_fields(&mut out, params, "/body/params", &["samples", "caps", "blend"]),
         Some("profile_body") => collect_fields(&mut out, params, "/body/params", &["samples", "profile", "blend"]),
-        Some(id) => {
-            if let Some(keys) = catalog(id) {
-                let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-                collect_fields(&mut out, params, "/body/params", &refs);
-            }
-        }
+        Some("radial_body") => collect_fields(&mut out, params, "/body/params", &["arms", "armName", "rigid", "shapes", "blend", "tone", "offset", "pitch", "yaw", "roll"]),
+        Some(_) => {}
         None => {}
     }
     collect_fields(&mut out, &r["rig"], "/rig", &["spine", "pivots", "exportMetadata"]);
@@ -226,46 +221,9 @@ fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
     out
 }
 
-fn check_controls(params: &Value, id: &str, path: &str) -> Result<()> {
-    let Some(keys) = catalog(id) else {
-        return Ok(());
-    };
-    for (k, v) in params.as_object().into_iter().flatten() {
-        if (keys.contains(k) || super::LIBRARY_EXTRA.contains(&k.as_str())) && !v.is_number() {
-            return Err(Diagnostic::error(
-                "recipe.invalidControl",
-                id,
-                format!("{path}/{}", pointer(k)),
-                format!("{id}.{k} requires a number"),
-                "Use a numeric value from the catalog card",
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn refuse(r: &Value) -> Result<()> {
     if let Some(u) = collect_unknown(r).into_iter().next() {
         return Err(u.diagnostic(true).into());
-    }
-    if let Some(id) = r["body"]["part"].as_str().filter(|id| !matches!(*id, "spine_body" | "profile_body")) {
-        check_controls(&r["body"]["params"], id, "/body/params")?;
-    }
-    for (i, part) in json::arr(r, "parts").iter().enumerate() {
-        if let Some(id) = json::s(part, "part") {
-            if !matches!(id, "blob" | "prims" | "volume" | "membrane") {
-                check_controls(&part["params"], id, &format!("/parts/{i}/params"))?;
-            }
-        }
-    }
-    for (i, l) in json::arr(r, "limbs").iter().enumerate() {
-        if let Some(id) = json::s(l, "generator").filter(|id| gb_parts::LIMB_IDS.contains(id)) {
-            check_controls(&l["params"], id, &format!("/limbs/{i}/params"))?;
-        }
-        if let Some(id) = json::s(&l["tip"], "part").filter(|id| gb_parts::library::exists(id)) {
-            check_controls(&l["tip"]["params"], id, &format!("/limbs/{i}/tip/params"))?;
-        }
     }
     Ok(())
 }

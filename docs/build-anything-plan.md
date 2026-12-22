@@ -1,6 +1,6 @@
 # General building tools plan
 
-Status: proposal. Nothing here is implemented yet.
+Status: steps 1 and 2 and the import half of step 3 are done.
 
 Creatures should be built from general tools, guided by research, not limited to
 a library of finished parts. This plan lists the tools a goose wing
@@ -29,78 +29,27 @@ Finished shapes got in the way. Shared behavior helped. So:
   hoof or wing belongs with that game. See [local parts](#local-parts).
 - **Remove the parts that exist.** See the next section.
 
-## Remove the part library and showcases
+## The part library is gone
 
-Decision: remove both from the Rust engine, remove the whole Blender builder, and keep
-the Blender round trip. The effort goes into a fast Rust suite for modeling and
-animation.
+The Rust part library, the showcases, their research notes and the whole
+Blender builder are removed. The Blender round trip and the motion studies stay.
+What the library parts could do is now a setting on ordinary shapes and limbs:
 
-### Rust engine
-
-At `cabed18` the library holds 328 parts in 22 MB. The Beagle, moth and ray
-recipes use one of them between them, the Beagle's `paw_digitigrade`. New recipes
-already start from `blank`, and parts load from files on disk, so new work does not
-depend on the library.
-
-| Remove | Keep |
+| A library part had | Now |
 | --- | --- |
-| Part shapes and cards | Shapes, joint chains, membranes and volumes written in the recipe |
-| Generators that load library shapes | Walk, flight and other shared motion |
-| Commands and tests that only serve the catalog | Project presets and local parts |
-| The Beagle, moth and ray recipes and guides | Small test fixtures that prove engine behavior |
+| A seat on the skin | `orient` and `inset` on a `prims` part |
+| A moving jaw, grip, fin or gill | `params.hinges`, driven by role |
+| A clip response, such as an ear that flops | `params.cap` |
+| Its own foot contacts | `tip.contactMode` with `params.contacts` |
+| Wing joints, folds and flight poses | `limbs[].articulation` |
+| A star, jelly or disc body | `radial_body`, with your own shapes |
 
-Do it in this order:
+A recipe that names a library part no longer builds. The error says what to use
+instead. Build such a recipe with an earlier release, or replace the part.
 
-1. **Save the useful behavior.** Engine source names 34 part IDs. Turn anything
-   general into a recipe setting first. Separate stiff feathers and the flight wing
-   pose both depend on `wing_feathered` today.
-2. **Replace test dependencies.** 23 of 41 Rust test files name a part, and others
-   build the showcases. Rewrite tests of engine behavior with small fixtures. Delete
-   tests that only check the catalog. Do not drop coverage of anything that stays.
-3. **Delete the showcases, then the parts,** with their commands and docs.
-
-### Blender side
-
-The Blender builder has its own 328 part cards, about 14,800 lines of part code, part
-thumbnails and references, and the `examples/land`, `flight` and `swim` assets. All of
-these go.
-
-| Keep | Goes with the parts |
-| --- | --- |
-| Open a GLB in Blender, edit it, export it and compare it (`glb`, `ship`) | Part search, describe, preview and thumbnails |
-| Rust handoff and additive animation controls | Part code, cards, examples and the tools and tests that serve them |
-| Viewing and auditing any GLB (`look`, `audit`) | Humanoid one-shot builds and the recipe editor, which assemble parts |
-
-The kept tools do not load parts today, except `audit`, which loads them through
-the builder's bake and deformation code. Separate that first. Prove the round trip before and after removal by
-importing, exporting and comparing the same GLB.
-
-The builder uses parts even for the body, so it has little left without them and is
-removed too. Blender stays for finishing work. Old Blender recipes need an earlier
-release to rebuild. Their exported GLBs and saved scenes still open.
-
-`research/` (10 MB) and `animation_library/` (20 MB) are separate. Remove research that
-only supports parts. The animation library matches the copy under
-`rust/library/animations/` apart from its README and REVIEW notes, so keep the Rust copy.
-
-### A few examples stay
-
-Keep two or three short worked examples in `describe --examples`: a horn, a jointed
-ear or tail, and later a folding wing. Each is a small recipe edit that shows how to
-use a tool, and each runs as an engine test so it cannot go stale. They are not parts
-to pick from.
-
-### Order with the merged stack
-
-Phases 1 to 9 are merged. Phase 9 tests and packages the library and showcases, and
-promises that existing creature recipes keep building. Removal ends that promise for
-recipes that use library parts, so release notes must say so.
-
-Until removal lands, library parts are only for blocking out a first version, as
-`AGENTS.md` now says.
-
-Removal makes the project smaller and simpler. Whether it makes previews faster is
-unmeasured. The [fast edit loop](fast-edit-loop.md) targets speed directly.
+`describe --examples` keeps a few small worked edits: a limb, a jointed sail, a
+hump, a horn, an ear and a jaw. Each one builds as an engine test. The Beagle,
+moth and ray recipes remain only as test fixtures.
 
 ## Bring outside models in
 
@@ -109,7 +58,7 @@ unmeasured. The [fast edit loop](fast-edit-loop.md) targets speed directly.
 | Rust render, video, motion audit, deformation report, reference compare | Yes |
 | Open in Blender, edit, export and compare with the source | Yes, with one skinned mesh |
 | Three.js playback compared with the engine | Yes, for testing |
-| Use as a shape inside a recipe | No, to be added first |
+| Use as a shape inside a recipe | Yes, see [model import](../rust/docs/import.md) |
 | Full `check` | No, recipes only |
 | Turn a GLB back into an editable recipe | No |
 
@@ -196,7 +145,7 @@ missing or closed to recipes:
 
 | Tool | What it does | Also useful for |
 | --- | --- | --- |
-| **Stiff thin pieces** | A recipe adds thin shapes that stay separate from the clay and follow one bone each. Library parts can do this internally today. | Scales, plates, spines, beetle wing cases |
+| **Stiff thin pieces** | A recipe adds thin shapes that stay separate from the clay and follow one bone each. | Scales, plates, spines, beetle wing cases |
 | **Rows** | Place many pieces along a bone or across the body surface, blending size and angle between the first and last. | Feathers, scales, spines, suckers |
 | **Drivers** | One named 0–1 value moves many joints, each with its own range and delay. Clips animate the value. | Wings, fans, crests, frills, jaws, claws |
 | **Named poses** | Aim limbs at a target pose against the body without changing bone lengths. A driver blends to it. | Folded wings, tucked legs, curled tails |

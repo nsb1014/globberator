@@ -72,7 +72,7 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
     let (lo, hi) = rest.bounds();
     // Pad for motion (legs swing, head dips).
     let pad = gb_core::scale(gb_core::sub(hi, lo), 0.06);
-    // `part:UID`: a close-up of one part (its own bone; a library tip is UID_tip),
+    // `part:UID`: a close-up of one part (its own bone; a tip is UID_tip),
     // seen from outside the body, a quarter of the body size across.
     if let Some(uid) = view.strip_prefix("part:") {
         let limb_end = rest.joint_names().into_iter().filter(|n| n.starts_with(&format!("{uid}_")) && (n.ends_with("_L") || !n.ends_with("_R"))).last();

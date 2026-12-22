@@ -1,24 +1,13 @@
-//! Anatomy-gated actions for native appendages. The action is authored as
+//! The curl action of limbs that ask for it (`motionCap: "curl"`). The action is authored as
 //! timed bone tracks so it passes through the same checks as recipe tracks.
 use anyhow::{ensure, Context, Result};
 use gb_core::{math::*, Recipe};
 use gb_rig::Asset;
 use serde_json::{json, Map, Value};
 
-const FLEXIBLE: &[&str] = &[
-    "arm_hydrostatic",
-    "seahorse_grasping_tail",
-    "tail_flexible",
-    "tail_segmented",
-];
+fn can_curl(limb: &Value) -> bool { limb["motionCap"] == "curl" }
 
-fn can_curl(limb: &Value) -> bool {
-    limb["generator"]
-        .as_str()
-        .is_some_and(|id| FLEXIBLE.contains(&id))
-}
-
-/// Available on compatible anatomy. Selecting the action remains explicit.
+/// Available when a limb asks for it. Selecting the action remains explicit.
 pub fn actions(recipe: &Recipe) -> Vec<String> {
     if recipe.limbs().iter().any(can_curl) {
         vec!["curl".into()]
@@ -86,7 +75,7 @@ pub fn curl_spec(asset: &Asset, recipe: &Recipe) -> Result<Value> {
     }
     ensure!(
         !tracks.is_empty(),
-        "motion.curl: no resolved native flexible appendage"
+        "motion.curl: no limb with motionCap curl"
     );
     Ok(json!({"length":duration,"loop":true,"tracks":tracks}))
 }

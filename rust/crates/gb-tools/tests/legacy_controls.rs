@@ -19,16 +19,16 @@ fn legacy(name: &str) -> std::path::PathBuf {
 }
 
 /// Require every recipe fixture. Only an explicit bless creates a missing one.
-fn ensure_recipes(tmp: &Path) {
+fn ensure_recipes() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| if blessing() { create_recipes(tmp) });
+    ONCE.call_once(|| if blessing() { create_recipes() });
     for name in CONTROLS {
         let path = legacy(&format!("{name}.recipe.json"));
         assert!(path.exists(), "missing legacy fixture {}; set GB_BLESS_FIXTURES=1 only to create it deliberately", path.display());
     }
 }
 
-fn create_recipes(tmp: &Path) {
+fn create_recipes() {
     let quadruped = legacy("quadruped.recipe.json");
     if !quadruped.exists() {
         write_json(&quadruped, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
@@ -40,21 +40,8 @@ fn create_recipes(tmp: &Path) {
         v.as_object_mut().unwrap().remove("motion");
         write_json(&old_blank, &v);
     }
-    let core = legacy("native_core.recipe.json");
-    if !core.exists() {
-        write_json(&core, &json!({"format": "globberator3js.recipe", "version": 1, "name": "Core",
-            "body": {"part": "urchin_test"}}));
-    }
-    let six = legacy("six_leg.recipe.json");
-    if !six.exists() {
-        // The quadruped plus a middle pair, as rust/docs/topology-edits.md adds it.
-        let graph = cli(&["rig", "resolve", quadruped.to_str().unwrap()]).unwrap();
-        let ops = tmp.join("six.ops.json");
-        write_json(&ops, &json!([{"op": "addPair", "item": {"uid": "middle", "generator": "leg_digitigrade",
-            "role": "foreleg", "mount": {"bind": ["r1", "r2", 0.85], "theta": -27, "depth": 0.8}}}]));
-        cli(&["rig", "resolve", quadruped.to_str().unwrap(), "--ops", ops.to_str().unwrap(),
-            "--revision", graph["revision"].as_str().unwrap(), "--out", six.to_str().unwrap()]).unwrap();
-    }
+    // native_core and six_leg were built from library parts. They are now
+    // written out in full and kept as files.
     let zero = legacy("zero_radius.recipe.json");
     if !zero.exists() {
         // An explicit zero radius at a pointed tail station, which the
@@ -110,7 +97,7 @@ fn assert_close(path: &str, got: &Value, want: &Value) {
 #[test]
 fn removed_quadruped_template_is_rejected_while_legacy_fixture_remains_pinned() {
     let tmp = scratch("legacy-template");
-    ensure_recipes(&tmp);
+    ensure_recipes();
     let out = tmp.join("q.json");
     let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap_err());
     assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
@@ -120,7 +107,7 @@ fn removed_quadruped_template_is_rejected_while_legacy_fixture_remains_pinned() 
 #[test]
 fn legacy_controls_resolve_plan_and_export_as_pinned() {
     let tmp = scratch("legacy-controls");
-    ensure_recipes(&tmp);
+    ensure_recipes();
     let observed: serde_json::Map<String, Value> =
         CONTROLS.iter().map(|n| (n.to_string(), observe(n, &tmp))).collect();
     let observed = Value::Object(observed);
@@ -166,12 +153,14 @@ fn gallop_positions(glb: &Path) -> Value {
 /// Compatibility control: before support groups (bf874d9), an unversioned
 /// recipe with foreleg and hindleg roles could bake the stock gallop on the
 /// quadruped engine even with extra supports. The phase 1 six-leg recipe,
-/// with gallop requested, still does, with the same warnings, and its gallop
-/// matches the capture made with the bf874d9 engine.
+/// with gallop requested, still does, with the same warnings. Its middle leg
+/// was a library leg and is now a written-out chain, so the capture was taken
+/// again: from this recipe, on the last engine that had the library (2868fb5),
+/// which matched the bf874d9 capture of the original recipe.
 #[test]
 fn six_leg_gallop_keeps_the_legacy_fallback() {
     let tmp = scratch("legacy-gallop");
-    ensure_recipes(&tmp);
+    ensure_recipes();
     let mut v = read_json(&legacy("six_leg.recipe.json"));
     v["motion"]["include"].as_array_mut().unwrap().push(json!("gallop"));
     let r = tmp.join("six_gallop.json");
@@ -184,15 +173,15 @@ fn six_leg_gallop_keeps_the_legacy_fallback() {
     assert_eq!(plan["capability"]["legacy"]["fallbackClips"], json!(["gallop", "sniff"]));
     let pinned = legacy("six_leg_gallop.expect.json");
     if let (true, Ok(old)) = (blessing(), std::env::var("GB_GALLOP_CAPTURE")) {
-        // Written only from a GLB built by the bf874d9 engine.
+        // Written only from a GLB built by the 2868fb5 engine.
         let mut e = gallop_positions(Path::new(&old));
-        e["capturedWith"] = json!("bf874d9");
+        e["capturedWith"] = json!("2868fb5");
         write_json(&pinned, &e);
     }
     let glb = build(&r, &tmp.join("b"));
     assert!(glb_animations(&glb).contains(&"gallop".to_owned()));
     let mut want = read_json(&pinned);
-    assert_eq!(want["capturedWith"], "bf874d9");
+    assert_eq!(want["capturedWith"], "2868fb5");
     want.as_object_mut().unwrap().remove("capturedWith");
     assert_close("gallop", &gallop_positions(&glb), &want);
 }

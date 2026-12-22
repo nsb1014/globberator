@@ -41,8 +41,9 @@ Two small trials edited the Beagle example at `cabed18`: one ear fit and one
 pf rust try RECIPE OPS.json --views head --clip sniff
 ```
 
-- Apply the edit and show before and after with one shared camera and the same
-  clip phases. Draw every part. Bake only the requested clip.
+- Apply the edit and draw it alone. `--compare` adds the version before it, with
+  one shared camera and the same clip phases. Draw every part. Bake only the
+  requested clip.
 - Draw coarse clay and label it, with `--fine` for close work such as paws. In
   `--watch`, replace it with normal clay once saves pause.
 - Run no gates, flags, textures or detail levels. Stop only when the recipe

@@ -331,15 +331,15 @@ fn version_2_rejects_unknown_fields_bad_values_and_folds_with_a_pointer() {
     }
 }
 
-/// A paired library part on a bent trunk: the right instance sits at the
+/// A paired seated part on a bent trunk: the right instance sits at the
 /// mount mirrored across the transported lateral axis, not across world X,
 /// and hangs from the same trunk bone as the left.
 #[test]
-fn paired_library_parts_mirror_across_the_local_lateral_axis() {
+fn paired_seated_parts_mirror_across_the_local_lateral_axis() {
     let tmp = scratch("v2-pairs");
     let with_ears = |version: u64, x: Option<f64>| {
         let mut r = swimmer(version, x);
-        r["parts"].as_array_mut().unwrap().push(json!({"uid": "ear", "part": "ear_pinna",
+        r["parts"].as_array_mut().unwrap().push(json!({"uid": "ear", "part": "prims", "orient": "face", "mirror": true, "params": bead(true),
             "mount": {"bind": ["r0", "mid", 1], "theta": 40, "depth": 1}}));
         r
     };
@@ -360,7 +360,7 @@ fn paired_library_parts_mirror_across_the_local_lateral_axis() {
     // A planar version 2 trunk places the pair exactly as version 1 does.
     let v1 = attachments(&save(&tmp, "v1.json", &with_ears(1, None)));
     let planar = attachments(&save(&tmp, "planar.json", &with_ears(2, None)));
-    assert_eq!(planar, v1, "a planar version 2 trunk moved a library pair");
+    assert_eq!(planar, v1, "a planar version 2 trunk moved a seated pair");
     assert_eq!(v1[1].0, world_mirror(v1[0].0));
 
     let offset = save(&tmp, "offset.json", &with_ears(2, Some(DX)));

@@ -21,7 +21,7 @@ fn chain<'a>(clip: &'a Clip, chain: &str) -> &'a Value {
 
 #[test]
 fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/tests/fixtures/creatures/beagle.recipe.json");
     let mut recipe = Recipe::load(&path).unwrap();
     let asset = assemble(
         &recipe,

@@ -1,5 +1,8 @@
 # Creature assembly verification
 
+This records work done before the part library was removed. Its library
+commands and scripts exist only in earlier revisions.
+
 [Read the acceptance audit](acceptance.md) · [Try a paired edit](../../rust/docs/creature-assembly.md) · [Watch the matched walk](adaptive.mp4)
 
 The Rust workflow builds, skins, animates, simplifies, bakes and reimports
@@ -207,7 +210,7 @@ The default lower levels both stopped at 10,556 triangles. The verifier
 keeps both observations and requests 20,000, 15,278 and 10,556 triangles
 for a distinct middle level. These are retries in the verification tool.
 The exporter still honors explicit atlas and LOD requests and can fall
-short of simplification targets. See the [runner](../../rust/tools/verify_native_game.py).
+short of simplification targets. See the runner.
 
 Boundary sampling found substantial motion on some fixtures. For example,
 the segmented tail has edges between the head and a tail segment on its

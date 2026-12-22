@@ -1,6 +1,6 @@
 # Rust engine
 
-This directory holds Globberator's Rust engine, its part library and examples.
+This directory holds Globberator's Rust engine, its motion studies and tests.
 See [LICENSE](LICENSE). It builds from this checkout alone and is
 Globberator's default builder. Run it from the repository root with
 `python3 pf.py rust COMMAND`, or directly as shown below.
@@ -10,16 +10,15 @@ From this directory, run
 ```sh
 cargo build --locked --release
 ./target/release/globberator help
-./target/release/globberator search hoof
+./target/release/globberator describe --examples
 cargo test --locked --release --workspace
 ```
 
 For a new asset, follow [Design a creature from a brief](docs/designing-a-creature.md).
-To reproduce a finished showcase and check your installation, run
-`./target/release/globberator build examples/beagle/recipe.json --out out/game`.
+To see an edit in seconds while you work, use [`try`](docs/try.md).
 
-Cargo downloads crates on first build. The [catalog](library/README.md),
-examples and engine tests live here. Install the optional Khronos validator
+Cargo downloads crates on first build. The [motion studies](library/README.md)
+and engine tests live here. Install the optional Khronos validator
 with `npm ci --prefix tools` for GLB validation beyond structural checks.
 Video export uses ffmpeg. See [motion controls](docs/motion-controls.md),
 [motion ops, gaits and audits](docs/motion-ops.md),
@@ -60,11 +59,11 @@ spaced vertex indices per LOD. Each JSON result reports the clip names,
 LOD count, time sample count and maximum error. This is playback parity,
 not a check of artistic quality, GPU rendering or anatomical joint limits.
 
-With the development dependency installed, the existing Rust showcase
+With the development dependency installed, the creature fixture
 test also runs this check on its temporary exports and verifies that a
 deliberate 1 cm skinned-vertex error is rejected. Otherwise the Rust suite
 remains Node-independent for this check. To run that test explicitly:
 
 ```sh
-cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates showcases_pass_hard_gates -- --nocapture
+cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates creature_fixtures_pass_hard_gates -- --nocapture
 ```

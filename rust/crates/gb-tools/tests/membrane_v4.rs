@@ -333,17 +333,16 @@ fn rest_of(recipe: &Path) -> BTreeMap<String, V3> {
 fn reflect(p: V3, o: V3, n: V3) -> V3 { sub(p, scale(n, 2.0 * dot(sub(p, o), n))) }
 
 /// Phase 3 deferral (phase 4 item 1): a socket on an authored joint is a
-/// target for attach and swapTip. A library tip seated there mirrors
+/// target for attach and swapTip. A tip seated there mirrors
 /// locally on the bent trunk, follows a reparent with its world rest kept,
-/// and the preview names the socket; an incompatible tip is refused at the
-/// part's pointer.
+/// and the preview names the socket; an unknown tip is refused.
 #[test]
 fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     let tmp = scratch("v4-socket");
     let mut r = finned();
     for j in r["skeleton"]["joints"].as_array_mut().unwrap() { if j["id"] == "fin_a_tip" { j["socket"] = json!("hand"); j["facing"] = json!([0.08, 0, 0.03]); } }
     let src = save(&tmp, "src.json", &r);
-    let shape = save(&tmp, "claw.json", &json!({"uid": "claw", "part": "hand_pincer", "span": 4}));
+    let shape = save(&tmp, "claw.json", &{ let mut c = pincer(0.08); c["uid"] = json!("claw"); c });
     let seated = tmp.join("seated.json");
     cli(&["attach", src.to_str().unwrap(), shape.to_str().unwrap(), "--socket", "hand", "--out", seated.to_str().unwrap()]).unwrap();
     let rec = read_json(&seated);
@@ -367,15 +366,15 @@ fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     assert!(len(sub(bone("claw_R").position, reflected)) < 1e-6, "claw_R is not the local mirror of claw_L");
     build(&seated, &tmp.join("glb"));
 
-    // swapTip: a hand tip is accepted, a foot tip refused at the part.
+    // swapTip: a tip file is accepted, an unknown id refused.
+    let mitt = save(&tmp, "mitten.json", &mitten(0.07));
     let rev = cli(&["rig", "resolve", seated.to_str().unwrap()]).unwrap()["revision"].as_str().unwrap().to_string();
-    let ok = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", "hand_basic", "--revision", &rev]).unwrap();
+    let ok = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", mitt.to_str().unwrap(), "--revision", &rev]).unwrap();
     assert_eq!(ok["applicable"], true, "{}", ok["diagnostics"]);
     let swapped = ok["candidate"]["parts"].as_array().unwrap().iter().find(|p| p["uid"] == "claw").unwrap().clone();
-    assert_eq!((swapped["part"].as_str(), &swapped["mount"]), (Some("hand_basic"), &json!({"socket": "hand"})));
+    assert_eq!((swapped["part"].as_str(), &swapped["mount"]), (Some("prims"), &json!({"socket": "hand"})));
     let err = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", "bat_hindfoot", "--revision", &rev]).unwrap_err();
-    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
-    assert_eq!((d.code, d.path.as_str()), ("socket.incompatible", "/parts/1/part"));
+    assert!(format!("{err:#}").contains("rig.unknownTip"), "{err:#}");
 
     // Reparent fin_a onto fin, keeping world rest: the claw stays put and
     // the preview names the socket it sits on.

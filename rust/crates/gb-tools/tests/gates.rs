@@ -65,7 +65,8 @@ fn creature_fixtures_pass_hard_gates() {
         let checks = anatomy["checks"].as_array().unwrap();
         assert!(checks.len() >= 7 && checks.iter().all(|c| c["pass"] == true), "{name}: {checks:?}");
         let gates = report["gates"]["gates"].as_array().expect("gates");
-        assert_eq!(gates.len(), 5, "{name}: expected all five hard gates");
+        assert_eq!(gates.len(), 6, "{name}: expected five export gates and the required proportions");
+        assert!(gates.iter().any(|g| g["gate"] == "required anatomy" && g["blocking"] == true), "{name}: {gates:?}");
         for gate in gates {
             assert_eq!(gate["pass"], true, "{name}: {}", serde_json::to_string_pretty(gate).unwrap());
         }

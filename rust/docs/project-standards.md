@@ -18,7 +18,7 @@ a local Git ignore file. Project standards start empty.
 
 Promotion saves a copy of the recipe from export time, the GLB, sidecar,
 report, review sheet and any review video. The manifest records the brief,
-clip speeds and flags. Only finished runs passing the five hard gates can be
+clip speeds and flags. Only finished runs passing the hard gates can be
 promoted. Re-run `run finish` on older runs to capture the recipe.
 Keep these outputs local. Nothing is uploaded by the tool.
 

@@ -141,7 +141,7 @@ Loop position, orientation and scale closure are structural gate checks.
 The joint location allowance is 0.1% of the asset's gate height and the
 basis-direction allowance is 0.1 degrees. World basis lengths may change
 by at most 0.001 across a looping seam. Velocity seams and foot mechanics
-remain review findings alongside the five gates. Slip and penetration
+remain review findings alongside the hard gates. Slip and penetration
 screening uses 0.08 leg lengths, with no anatomy-specific reference
 range. A seam is flagged when its sampled velocity gap exceeds four
 times the mean interior velocity change and 0.04 normalization lengths

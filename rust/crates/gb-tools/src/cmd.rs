@@ -92,7 +92,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   check RECIPE.json [--out DIR] [--references LOCK.json]
   check RECIPE.json --against DIR|REPORT.json
                                        only what changed since that check; the full list stays in the report file
-                                       build, then the five hard gates, flags + diagnostics; with references, the
+                                       build, then the hard gates, flags + diagnostics; with references, the
                                        exported GLB's declared design checks as the reference gate
   render RECIPE.json --out DIR [--views side,front,...] [--size 1200x800] [--clip NAME --frames 8]
          [--bone NAME (weight heat map)] [--wire] [--voxel V]

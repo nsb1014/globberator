@@ -140,7 +140,48 @@ Raw `bone:NAME.rotation` tracks on the same bone are reported in the same way.
 | `plant`, `release` | `limb` | Contact checks, not a solver. Each limb's events must alternate. See [typed contacts](#typed-contacts). |
 | `balance` | `swings amount chain` | Leans the spine away from the lifted side during the named swings. |
 | `lock` | `chain` | Writes nothing. Keeps the chain, and the bones above it, free of secondary motion. |
+| `along` | `chain path` or `keys`, `repeat cycles` | Lays a chain on a drawn curve. See [follow a curve](#follow-a-curve). |
 | `hold` | `limb` or `bone`, `to at point turn` | Keeps a grip on something that moves. See [holds](#holds). |
+
+### Follow a curve
+
+`along` lays a tail, trunk, tentacle, neck or snake on a smooth curve through the points you
+give. Without it, the same pose takes one rotation for each bone.
+
+```json
+{"op": "along", "chain": "trunk", "blend": "override",
+ "keys": [[0, [[0, 0, 0], [0, -0.35, 0.28], [0, -0.95, 0.28]]],
+          [1, [[0, 0, 0], [0, 0.2, 0.42], [0, 0.42, 0.3], [0, 0.3, 0.12]]]]}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `chain` | Two or more bones in a row: `spine`, a limb, or a list of bones. |
+| `path` | The curve, as `[x, y, z]` points in recipe units. |
+| `keys` | Curves over time, as `[time, points]`, instead of one `path`. Each can have its own number of points. Between two keys, each joint eases from one bend to the next. |
+| `repeat` | `true` starts the path over from where it ends, for as long as the chain needs. |
+| `cycles` | With `repeat`, how many times the shape runs from the chain's root to its tip while the op lasts. Negative runs it the other way. A whole number closes a loop. |
+
+A slither is one wave that repeats:
+
+```json
+{"op": "along", "chain": "tail", "blend": "override", "repeat": true, "cycles": 1,
+ "path": [[0, 0, 0], [0.22, 0, -0.25], [0, 0, -0.5], [-0.22, 0, -0.75], [0, 0, -1]]}
+```
+
+- **Placement.** The curve is moved to start at the chain's first joint, so draw it anywhere.
+  It keeps the direction you drew it in, and it moves and turns with the body.
+- **Use `"blend": "override"`** when the base clip also moves the chain. Otherwise the curve's bends are
+  added to that motion.
+- **Both sides.** A uid with two sides mirrors the path on the right. A key such as `trunk_R`
+  uses it as drawn.
+- **Bones keep their lengths.** A path shorter than the chain runs straight on, and
+  `pastPathEnd` gives how much of the chain that is.
+- **Curves need enough bones.** Bends tighter than one bone's length are cut across, and a running shape
+  can jerk there. `farthestFromPath` shows how far the bones stray.
+- **Limits are reported, not enforced.** A joint bent past its limit is listed under `clamps`.
+
+The clip report lists each chain under `ops.paths`, with its sharpest bend, where and when.
 
 ### Holds
 

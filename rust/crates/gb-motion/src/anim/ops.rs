@@ -23,10 +23,11 @@ use gb_core::json as j;
 use gb_core::math::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 pub const KINDS: &[&str] = &[
     "oscillate", "wave", "twist", "reach", "track", "grip", "compress", "extend", "follow", "swing",
-    "plant", "release", "balance", "lock", "hold",
+    "plant", "release", "balance", "lock", "hold", "along",
 ];
 const COMMON: &[&str] = &["op", "id", "start", "end", "ramp", "weight", "blend", "priority", "after", "ease"];
 
@@ -46,6 +47,8 @@ enum Value1 {
     Fixed(Quat),
     /// The rotation of another op's bone, delayed.
     Follow { source: usize, bone: usize, delay: f64, gain: f64 },
+    /// One bone of a chain that lies along a curve.
+    Along { on: Arc<super::along::Along>, k: usize },
     /// A swing pulse: angle * sin(π s) about the axis over the window.
     Pulse { axis: V3, angle: f64 },
 }
@@ -300,6 +303,7 @@ impl Compiled {
                 quat_axis_angle(*axis, (angle * (std::f64::consts::PI * u).sin() * e).to_radians())
             }
             Value1::Fixed(q) => quat_slerp(QID, *q, e),
+            Value1::Along { on, k } => quat_slerp(QID, on.fit(t, u).turns[*k], e),
             Value1::Follow { source, bone, delay, gain } => {
                 let src = &self.ops[*source];
                 let at = if self.phase { (t - delay).rem_euclid(1.) } else { t - delay };
@@ -503,6 +507,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
     let mut ops: Vec<Op> = vec![];
     let mut diagnostics = vec![];
     let mut clamps = vec![];
+    let mut paths = vec![];
     let mut events = vec![];
     let unit = if phase { "phase" } else { "s" };
     // Ids first so follow and balance may name later ops.
@@ -525,6 +530,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             "plant" | "release" => &["limb", "at"],
             "balance" => &["swings", "amount", "chain"],
             "lock" => &["chain"],
+            "along" => &["chain", "path", "keys", "repeat", "cycles"],
             "hold" => &["limb", "bone", "to", "at", "point", "turn"],
             _ => &[],
         };
@@ -792,6 +798,49 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 if r.get("start").is_none() { start = windows.iter().map(|w| w.0).fold(f64::INFINITY, f64::min); }
                 if r.get("end").is_none() { end = windows.iter().map(|w| w.1).fold(0., f64::max); }
             }
+            "along" => {
+                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
+                    ensure!(bones.len() > 1, "{path}.chain: a chain that follows a path needs two or more bones");
+                    label = li.map_or_else(|| j::s(r, "chain").unwrap_or("bones").to_owned(), |li| rig.limbs[li].uid.clone());
+                    let mut steps: Vec<V3> = bones.windows(2).map(|b| sub(rig.rest[b[1]], rig.rest[b[0]])).collect();
+                    ensure!(steps.iter().all(|s| len(*s) > 1e-9), "{path}.chain: two joints of the chain are in the same place");
+                    // The last bone points on along the path.
+                    let last = *bones.last().unwrap();
+                    steps.push(scale(along(rig, parents, last), len(*steps.last().unwrap())));
+                    let right = li.is_some_and(|li| rig.limbs[li].side < 0.) && li.is_some_and(|li| r["chain"] != rig.limbs[li].key.as_str());
+                    let on = Arc::new(super::along::Along::new(r, &path, steps, right, (start, end))?);
+                    // How well it lies there, over the window.
+                    let limits = li.map(|li| bends(rig, li)).unwrap_or_default();
+                    let (mut bent, mut gap, mut over) = ((0f64, 0, 0.), 0f64, 0f64);
+                    let mut past: Vec<(usize, f64, f64)> = vec![];
+                    let span = if phase { if end - start >= 1. - 1e-9 { 1. } else { (end - start).rem_euclid(1.) } } else { end - start };
+                    for s in 0..=48 {
+                        let u = s as f64 / 48.;
+                        let t = start + span * u;
+                        let fit = on.fit(if phase { t.rem_euclid(1.) } else { t }, u);
+                        for (k, &b) in fit.bends.iter().enumerate().skip(1) { if b > bent.0 { bent = (b, k, t); } }
+                        (gap, over) = (gap.max(fit.gap), over.max(fit.over));
+                        for (b, axis, rest, range) in &limits {
+                            let (Some(k), Some(a), Some((lo, hi))) = (bones.iter().position(|x| x == b), axis, range) else { continue };
+                            let q = fit.turns[k];
+                            let now = rest + (2. * (q[0] * a[0] + q[1] * a[1] + q[2] * a[2]).atan2(q[3]).to_degrees() + 180.).rem_euclid(360.) - 180.;
+                            let by = (lo - now).max(now - hi);
+                            if by > 0.5 { match past.iter_mut().find(|p| p.0 == *b) { Some(p) if by > p.1 => (p.1, p.2) = (by, t), None => past.push((*b, by, t)), _ => {} } }
+                        }
+                    }
+                    for (b, by, t) in past {
+                        clamps.push(json!({"id":ids[i],"op":"along","bone":rig.names[b],"pastLimitDeg":round_dp(by, 1),"at":round_dp(t, 4),"reason":"the path bends this joint past its limit, and it was not held back"}));
+                    }
+                    paths.push(json!({"id":ids[i],"chain":li.map_or(label.clone(), |li| rig.limbs[li].key.clone()),"chainLength":round_dp(on.length(), 4),
+                        "sharpestBendDeg":round_dp(bent.0, 1),"sharpestAt":{"bone":rig.names[bones[bent.1]],"time":round_dp(bent.2, 4)},
+                        "farthestFromPath":round_dp(gap, 4),"pastPathEnd":round_dp(over, 4)}));
+                    if looped && (end - start >= 1. - 1e-9 || (!phase && start <= 1e-9 && end >= length - 1e-9)) && ramp <= 0. && !on.closes() {
+                        diagnostics.push(json!({"code":"motion.loopSeam","severity":"warning","path":path,"id":ids[i],
+                            "next":"Over a looping clip, end on the path it starts with, and use a whole number of cycles."}));
+                    }
+                    for (k, &bone) in bones.iter().enumerate() { writes.push(Write { bone, value: Value1::Along { on: on.clone(), k } }); }
+                }
+            }
             "lock" => {
                 for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
                     label = li.map_or_else(|| j::s(r, "chain").unwrap_or("bones").to_owned(), |li| rig.limbs[li].uid.clone());
@@ -917,6 +966,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             "bones":o.writes.iter().map(|w| &rig.names[w.bone]).chain(o.locks.iter().map(|&b| &rig.names[b])).collect::<std::collections::BTreeSet<_>>()})).collect::<Vec<_>>(),
         "events": compiled.events, "clamps": clamps, "diagnostics": diagnostics, "conflicts": conflicts,
     });
+    if !paths.is_empty() { compiled.report["paths"] = json!(paths); }
     compiled.conflicts = conflicts;
     Ok(Some(compiled))
 }

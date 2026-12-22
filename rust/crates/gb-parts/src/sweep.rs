@@ -20,7 +20,7 @@ fn number(v: &Value, what: &str) -> Result<f64, String> {
 
 /// The curve through `p`, eased by the distance between points so that uneven
 /// spacing does not make it overshoot.
-fn smooth(p: &[V3], i: usize, t: f64) -> V3 {
+pub fn through(p: &[V3], i: usize, t: f64) -> V3 {
     let (a, b) = (p[i], p[i + 1]);
     let h = len(sub(b, a));
     // The slope at a point leans to its nearer neighbor; an end carries on its own span.
@@ -58,7 +58,7 @@ pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
             if radii.len() > 2 && radii.len() != p.len() { return Err(format!("r has {} radii for {} path points; give one, [start, end], or one for each point", radii.len(), p.len())); }
             if p.len() * SPAN > MOST { return Err(format!("path can have at most {} points", MOST / SPAN)); }
             for i in 0..p.len() - 1 {
-                for k in 0..SPAN { out.push((smooth(&p, i, k as f64 / SPAN as f64), 0.0)); }
+                for k in 0..SPAN { out.push((through(&p, i, k as f64 / SPAN as f64), 0.0)); }
             }
             out.push((p[p.len() - 1], 0.0));
             let total = length(&out);

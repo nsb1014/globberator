@@ -171,7 +171,7 @@ pub(crate) fn crosses(a: &[[V3; 3]], b: &[[V3; 3]]) -> bool {
 }
 
 /// How many times closed surfaces wrap around a point: 0 outside, 1 or more inside.
-fn wraps(p: V3, tris: &[[V3; 3]]) -> f64 {
+pub(crate) fn wraps(p: V3, tris: &[[V3; 3]]) -> f64 {
     let sum: f64 = tris.iter().map(|t| {
         let [a, b, c] = t.map(|q| sub(q, p));
         let (la, lb, lc) = (len(a), len(b), len(c));
@@ -257,7 +257,10 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
     // Rest and per-clip bone transforms, shared by every connection.
     let rest = pose_at(asset, None, 0.0);
     let mut sampled: Vec<(String, f64, (Vec<[f64; 9]>, Vec<V3>))> = vec![];
-    if conns.iter().any(|c| c.spec.declared) {
+    // A sliding part is followed through every clip even when nothing is
+    // declared: being seated at rest says nothing about where it goes.
+    let slides = |c: &Conn| asset.layout.parts.iter().any(|p| (p.uid == c.name || p.uid == c.uid) && p.anim.as_ref().is_some_and(|a| a["slide"].is_object()));
+    if conns.iter().any(|c| c.spec.declared || slides(c)) {
         for c in clips { for t in times(c, 8) { sampled.push((c.name.clone(), t, pose_at(asset, Some(c), t))); } }
     }
     for c in &conns {
@@ -284,7 +287,14 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 let mine: Vec<[V3; 3]> = v.indices.chunks(3).filter(|t| t.iter().all(|&k| v.region[k as usize] as u32 == c.region)).map(|t| [0, 1, 2].map(|i| at[slot[&(t[i] as usize)]])).collect();
                 crosses(&mine, &surface(pose))
             };
-            let seated = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64| if d > tolerance && through(pose) { 0.0 } else { d };
+            // Or drawn wholly inside the model, like a tongue in a head.
+            let within = |pose: &(Vec<[f64; 9]>, Vec<V3>)| {
+                let all: Vec<usize> = (0..v.region.len()).collect();
+                let at = posed(asset, v, &pose.0, &pose.1, &all);
+                let rest: Vec<[V3; 3]> = v.indices.chunks_exact(3).filter(|t| v.region[t[0] as usize] as u32 != c.region).map(|t| [0, 1, 2].map(|i| at[t[i] as usize])).collect();
+                own.first().is_some_and(|&k| wraps(at[k], &rest) > 0.5)
+            };
+            let seated = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64| if d > tolerance && (through(pose) || within(pose)) { 0.0 } else { d };
             // The same, for a pair that must keep apart: passing through is no gap.
             let apart = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64, required: f64| if d >= required && through(pose) { 0.0 } else { d };
             let required = c.spec.gap.unwrap_or(tolerance);
@@ -396,7 +406,7 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 },
                 "overlap" => {
                     let mut worst = (seated(&rest, rest_distance), None::<(String, f64)>);
-                    if c.spec.declared {
+                    if c.spec.declared || slides(c) {
                         for (clip, t, pose) in &sampled {
                             let d = seated(pose, distance(pose, h));
                             if d > worst.0 { worst = (d, Some((clip.clone(), *t))); }

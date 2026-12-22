@@ -24,6 +24,10 @@
 //!
 //! `"joint": true` gives a part without a chain one bone of its own, at its root.
 //!
+//! `slide` lets the whole part move along a line in the part frame, between two
+//! distances from where it was built, and gives it a bone of its own:
+//! `"slide": {"axis": [0, 0, 1], "range": [0, 0.12]}`.
+//!
 //! `hinges` adds moving pieces the built-in clips drive by role (a jaw, a
 //! grip, a fin, a gill), and gives the part a bone of its own to hang them on:
 //!
@@ -58,7 +62,7 @@ fn seg_dist(p: V3, a: V3, b: V3) -> f64 {
     len(sub(p, add(a, scale(ab, t))))
 }
 
-pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "joint", "_bones", "_own", "_frame"];
+pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "joint", "slide", "_bones", "_own", "_frame"];
 pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "hinge", "mesh", "size", "keep",
     "length", "width", "thickness", "outline", "bend", "cup", "segments"];
 
@@ -72,7 +76,7 @@ pub const HINGE_ROLES: &[&str] = &["jaw", "grip", "digit", "fin", "gill", "spine
 /// needs one (`_own`, internal).
 pub fn owns_bone(params: &Value) -> bool {
     json::rows(params.get("chain").unwrap_or(&Value::Null)).is_empty()
-        && (params["hinges"].as_object().is_some_and(|h| !h.is_empty()) || json::s(params, "cap").is_some() || params["joint"] == true || params["_own"] == true)
+        && (params["hinges"].as_object().is_some_and(|h| !h.is_empty()) || json::s(params, "cap").is_some() || params["joint"] == true || params["slide"].is_object() || params["_own"] == true)
 }
 
 /// Reject misspelt keys and malformed vectors instead of silently using defaults.
@@ -89,6 +93,14 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
     if let Some(v) = o.get("joint") {
         if !v.is_boolean() { anyhow::bail!("part {uid}: joint must be true or false"); }
         if v == true && !json::rows(o.get("chain").unwrap_or(&Value::Null)).is_empty() { anyhow::bail!("part {uid}: a chain already gives the part joints; remove joint"); }
+    }
+    if let Some(s) = o.get("slide") {
+        let fields = s.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: slide must be {{axis, range}}"))?;
+        for k in fields.keys() { if !["axis", "range"].contains(&k.as_str()) { anyhow::bail!("part {uid}: slide has unknown key \"{k}\" (valid: axis, range)"); } }
+        vec3(&s["axis"], "slide.axis")?;
+        if len(json::v3k(s, "axis").unwrap()) < 1e-9 { anyhow::bail!("part {uid}: slide.axis has no direction"); }
+        let r = json::nums(&s["range"]);
+        if !(r.len() == 2 && r[0] < r[1] && r[0] <= 0.0 && r[1] >= 0.0) { anyhow::bail!("part {uid}: slide.range must be [least, most] distances with 0, where the part is built, between them"); }
     }
     if let Some(c) = o.get("contacts") {
         let c = c.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: contacts must be {{name: [x, y, z]}}"))?;
@@ -189,10 +201,12 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
         out.bones.push(BoneSpec::new(&bone, Some(&base), world(json::v3k(h, "pivot").unwrap())));
         hinges.push(serde_json::json!({"bone": bone, "axis": norm(json::v3k(h, "axis").unwrap()), "angle": h["angle"], "role": h["role"]}));
     }
-    if own.is_some() || !hinges.is_empty() {
+    if given.is_some() && params["slide"].is_object() { anyhow::bail!("part {uid}: slide belongs to a part, not to a limb's own shapes"); }
+    if own.is_some() || !hinges.is_empty() || params["slide"].is_object() {
         // The part frame's columns, mirrored on the right, in which hinge axes are read.
         let frame = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| { let v = rot(e); [v[0] * side, v[1], v[2]] });
         out.anim = Some(serde_json::json!({"cap": params["cap"], "frame": frame, "mirrored": side < 0.0, "hinges": hinges, "part": "prims"}));
+        if let Some(s) = params.get("slide") { out.anim.as_mut().unwrap()["slide"] = serde_json::json!({"axis": norm(json::v3k(s, "axis").unwrap()), "range": s["range"]}); }
     }
     // Smooth weights along the chain: each segment belongs to its start bone.
     let segs: Vec<(V3, V3, String, f64)> = chain.windows(2).enumerate().map(|(k, w)| (w[0], w[1], names[k].clone(), len(sub(w[1], w[0])))).collect();

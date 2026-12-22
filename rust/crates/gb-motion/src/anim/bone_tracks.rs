@@ -26,14 +26,26 @@ impl BoneTrack {
         names: &[String],
         parents: &[Option<usize>],
         phase: bool,
+        slides: &[(usize, V3, [f64; 2])],
     ) -> Result<Self> {
         let (bone, channel) = name
             .rsplit_once('.')
-            .context("expected bone:NAME.rotation or bone:NAME.translation")?;
+            .context("expected bone:NAME.rotation, bone:NAME.translation or bone:NAME.slide")?;
+        if channel == "slide" {
+            let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
+            let (_, axis, [least, most]) = slides.iter().find(|s| s.0 == b)
+                .with_context(|| format!("{bone} does not slide; give its part params.slide {{axis, range}}"))?;
+            let keys: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, distance], ...]")?;
+            for [t, d] in &keys {
+                ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} at {t} is past the slide's limits, {least} to {most}");
+            }
+            let keys: Vec<[f64; 4]> = keys.iter().map(|[t, d]| [*t, axis[0] * d, axis[1] * d, axis[2] * d]).collect();
+            return Self::parse(&format!("{bone}.translation"), &serde_json::json!(keys), names, parents, phase, slides);
+        }
         let channel = match channel {
             "rotation" => Channel::Rotation,
             "translation" => Channel::Translation,
-            _ => anyhow::bail!("unknown bone channel {channel:?}; use rotation or translation"),
+            _ => anyhow::bail!("unknown bone channel {channel:?}; use rotation, translation or slide"),
         };
         let index = |n: &str| -> Result<usize> {
             let i = names

@@ -216,7 +216,7 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
         // Two pieces touch when a vertex of the smaller lies within `touch` of
         // the other's surface (its triangles, not only its vertices: a reduced
         // LOD's vertices can be far apart), or when they pass through each
-        // other. A piece is attached if touching pieces lead to the main body.
+        // other, or when one is inside the other. A piece is attached if touching pieces lead to the main body.
         let cell = touch.max(1e-6);
         let at = |v: usize| -> V3 { [m.positions[3 * v] as f64, m.positions[3 * v + 1] as f64, m.positions[3 * v + 2] as f64] };
         let key = |p: V3| p.map(|x| (x / cell).floor() as i64);
@@ -254,7 +254,7 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
         while let Some(a) = todo.pop() {
             if std::mem::replace(&mut tried[a], true) { continue; }
             for b in 1..comps.len() {
-                if find(&mut joined, b) != find(&mut joined, 0) && crate::connections::crosses(&faces[b], &faces[a]) {
+                if find(&mut joined, b) != find(&mut joined, 0) && (crate::connections::crosses(&faces[b], &faces[a]) || crate::connections::wraps(faces[b][0][0], &faces[a]) > 0.5) {
                     let (x, y) = (find(&mut joined, b), find(&mut joined, 0));
                     joined[x] = y;
                 }
@@ -587,6 +587,16 @@ pub fn diagnostics(report: &Value) -> Value {
         "metersPerUnit": report["metersPerUnit"], "bounds": report["bounds"], "namingIssues": report["namingIssues"],
         "note": "Diagnostics have no thresholds. Use them to locate a problem seen in a render, never as the reason to call something finished.",
     })
+}
+
+/// One warning per sliding part that leaves its host in a clip, where the
+/// recipe declares no connection to check.
+pub fn slide_flags(connections: &Value) -> Vec<Value> {
+    connections["connections"].as_array().into_iter().flatten().filter(|c| c["declared"] == false).filter_map(|c| {
+        let f = c["faults"].as_array()?.iter().find(|f| f["code"] == "attachment.detached" && f["clip"].is_string())?;
+        Some(json!({"severity": "warning", "class": "design", "blocking": false, "source": "slide", "piece": c["name"], "clip": f["clip"], "time": f["time"],
+            "look": format!("{} at {:.4}s: {} slides off its host", f["clip"].as_str()?, f["time"].as_f64().unwrap_or(0.0), c["name"].as_str()?)}))
+    }).collect()
 }
 
 /// One warning per piece hidden inside the model, so an edit that buries

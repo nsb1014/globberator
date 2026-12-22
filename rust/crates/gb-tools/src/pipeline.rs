@@ -226,6 +226,15 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "sockets": sockets, "collision": collision, "clips": clip_meta,
         "regions": asset.regions,
     });
+    // How far each sliding part may go, for an engine that moves it itself.
+    let slides: Map<String, Value> = asset.layout.parts.iter().filter_map(|p| {
+        let slide = p.anim.as_ref()?.get("slide")?;
+        let (axis, range) = (j::v3k(slide, "axis")?, j::nums(&slide["range"]));
+        let c: Vec<V3> = p.anim.as_ref()?["frame"].as_array()?.iter().filter_map(j::v3).collect();
+        let way: Vec<f64> = (0..3).map(|k| r((0..3).map(|i| c[i][k] * axis[i]).sum::<f64>(), 6)).collect();
+        Some((p.bone.clone(), json!({"axis": way, "rangeM": range.iter().map(|d| r(d * s, 6)).collect::<Vec<_>>()})))
+    }).collect();
+    if !slides.is_empty() { sidecar["slides"] = json!(slides); }
     if opts.dense || recipe.get("rig")["exportMetadata"]==true {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }

@@ -67,11 +67,43 @@ ratio). A part reweighted to the wrong bone still shares triangles at rest but
 fails here in motion.
 
 Renaming an instance rewrites each `connect.to` that names it. Removing one
-that a connection names is refused until that connection changes. Bounded
-sliding attachments are not supported: a slide needs an auxiliary bone and a
-rest-pose limit in the export, and neither exists, so no check can pass for one. The acceptance test is kept in the
-[roadmap](../../docs/construction-roadmap.md#phase-4): a part bound to a slide
-range reaches both limits in a reimported clip and stays seated on every game LOD.
+that a connection names is refused until that connection changes.
+
+## Slide a part along a line
+
+`slide` in a `prims` part's `params` gives it a bone of its own and two limits:
+
+```json
+{"uid": "blade", "part": "prims", "orient": "surface", "inset": 0.12,
+ "connect": [{"mode": "overlap", "to": "body"}],
+ "params": {"slide": {"axis": [0, 1, 0], "range": [0, 0.11]},
+            "shapes": [{"type": "plate", "length": 0.2, "width": 0.05}]}}
+```
+
+- `axis` is a direction in the part's frame. With `orient: "surface"`, `[0, 1, 0]` is
+  straight out of the body. Right-side copies mirror it.
+- `range` is the least and most distance from where the part is built, in recipe units.
+  It must contain 0.
+- **Move it** in a clip with `"bone:blade_L.slide": [[0, 0], [0.5, 0.11], [1, 0]]`:
+  time, then distance. A key past a limit is refused.
+- **Keep it seated** by sinking the part (`inset`) deeper than it slides out. `check`
+  warns when a sliding part leaves its host in a clip. Add `connect` in `overlap` mode,
+  as above, to make that a failure.
+- **It may be drawn all the way in.** A part inside the body counts as attached. One that
+  never comes out in any clip is listed under `buried`.
+- **Telescope** by mounting one sliding part on another with `on`.
+- **A kept mesh on a `chain`** can slide and bend at once, like a tongue. A `plate` never
+  bends.
+- **Use a `plate` or a kept mesh.** Clay is one skin with the body, so a clay part
+  stretches the skin instead of sliding.
+- The build report lists how far each part went under its clip's `slides`, with
+  `pastLimit` if a hold or raw translation took it too far. The GLB's scene extras
+  carry each axis and range in meters.
+
+The line is straight and fixed to the host. Some things that look like slides aren't:
+a cat's claw turns about its last joint, so use a hinge, and most turtles fold the neck
+into an S to pull in the head, so bend the neck. A shoulder blade follows the curve
+of the ribs, which a straight slide only roughly matches.
 
 ## Keep weights within connected regions
 

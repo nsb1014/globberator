@@ -85,6 +85,8 @@ pub struct PartInfo {
     pub u: f64,
     pub span: Option<V3>,
     pub stows: Vec<String>,
+    /// The direction it slides in at rest, and the least and most distance.
+    pub slide: Option<(V3, [f64; 2])>,
 }
 
 /// Authored gait style (recipe motion.style, or a custom clip's style):
@@ -426,7 +428,7 @@ impl AnimRig {
                 let frame = axes.map(|a| M3::from_cols(a[0], a[1], a[2])).unwrap_or(I3);
                 parts.push(PartInfo {
                     uid: uid.into(), part: "prims".into(), cap: cap.clone(), bone, parent, frame, frame_inv: frame.inv(), mirrored,
-                    jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
+                    jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![], slide: None,
                 });
             }
         }
@@ -439,6 +441,7 @@ impl AnimRig {
             parts.push(PartInfo {
                 uid: e.uid.clone(), part: j::s(a, "part").unwrap_or("").into(), cap: j::s(a, "cap").unwrap_or("").into(), bone,
                 parent: asset.bones[bone].parent.unwrap_or(0), frame, frame_inv: frame.inv(), mirrored: a["mirrored"].as_bool() == Some(true),
+                slide: j::v3k(&a["slide"], "axis").map(|x| { let r = j::nums(&a["slide"]["range"]); (frame.mv(x), [r[0], r[1]]) }),
                 jaws, u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }

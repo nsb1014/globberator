@@ -53,6 +53,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
     let procedural = base.unwrap_or(clip);
     let free_pose = (base.is_some() && is_free(procedural)) || procedural == "regrip";
     let mut bones = vec![];
+    let slides: Vec<_> = rig.parts.iter().filter_map(|p| p.slide.map(|(a, r)| (p.bone, a, r))).collect();
     for field in ["tracks", "overlay"] {
         let Some(obj) = spec.get(field) else { continue };
         let tracks = obj.as_object().with_context(|| format!("motion.clips.{clip}.{field}: expected an object"))?;
@@ -60,7 +61,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
             if BODY_TRACKS.contains(&k.as_str()) { continue; }
             let path = format!("motion.clips.{clip}.{field}.{k}");
             if let Some(name) = k.strip_prefix("bone:") {
-                bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay").context(path)?);
+                bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay", &slides).context(path)?);
                 continue;
             }
             match k.rsplit_once('.') {
@@ -89,7 +90,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     }
                 }
                 Some((_, ch)) => anyhow::bail!("{path}: unknown limb channel {ch:?}; channels: {}", LIMB_CHANNELS.join(", ")),
-                None => anyhow::bail!("{path}: unknown track; tracks: {}, LIMB.channel ({}), bone:NAME.rotation or bone:NAME.translation", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
+                None => anyhow::bail!("{path}: unknown track; tracks: {}, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation or bone:NAME.slide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
             }
         }
     }
@@ -442,6 +443,16 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         report["typedContacts"] = json!(typed_contacts);
     }
     if let Some(ops) = &compiled_ops { report["ops"] = ops.report.clone(); }
+    // Where each sliding part went, on the final pose.
+    let slid: serde_json::Map<String, Value> = an.rig.parts.iter().filter_map(|p| {
+        let (axis, [least, most]) = p.slide?;
+        let went = |t: &Vec<V3>| dot(sub(t[p.bone], poser.rest_local[p.bone]), axis);
+        let (lo, hi) = trans.iter().map(went).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), d| (a.min(d), b.max(d)));
+        let mut row = json!({"from": round_dp(lo, 5), "to": round_dp(hi, 5), "range": [least, most]});
+        if lo < least - 1e-6 || hi > most + 1e-6 { row["pastLimit"] = json!(true); }
+        Some((an.rig.names[p.bone].clone(), row))
+    }).collect();
+    if !slid.is_empty() { report["slides"] = json!(slid); }
     if !holds.is_empty() { report["holds"] = json!(holds); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {

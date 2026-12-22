@@ -670,7 +670,7 @@ Keep authored root hinge limits and authored support checks on game LODs
 out of support claims until verified. Report the heading fallback for
 world-frame mounts and uneven bone scales.
 
-**Bounded sliding remains unsupported.** Track implementation and
+**Bounded sliding was unsupported here. Straight slides have since been [built](../rust/docs/rig-controls.md#slide-a-part-along-a-line).** Track implementation and
 the required auxiliary bone and export work separately from phase 9.
 Retain the following test for future support claims. Bind a part to a slide
 range on its host, reimport the baked clip and show it reaches both limits,
@@ -738,7 +738,7 @@ Keep authored root hinge limits and authored support checks on game LODs
 out of support claims until verified. Report the heading fallback for
 world-frame mounts and uneven bone scales.
 
-**Bounded sliding remains unsupported.** Track implementation and
+**Bounded sliding was unsupported here. Straight slides have since been [built](../rust/docs/rig-controls.md#slide-a-part-along-a-line).** Track implementation and
 the required auxiliary bone and export work separately from phase 9.
 Retain the following test for future support claims. Bind a part to a slide
 range on its host, reimport the baked clip and show it reaches both limits,

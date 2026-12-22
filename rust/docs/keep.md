@@ -17,8 +17,14 @@ pf rust kept RECIPE.json --id 0001 --restore       # put that recipe back
   `unchecked`, whatever the check says.
 - **`check`** is `pending`, `passed`, `failed`, `error` or `interrupted`. Run
   `keep` again to restart a check that was interrupted or could not run.
-- **`changes`** lists only what differs from the last finished version. The full
-  report is under `files.report`.
+- **`stale` and `damaged`** mean the result no longer counts, and `problem` says
+  why. A version is `stale` when another build of the engine checked it, and
+  `damaged` when its recipe copy or exported files changed since. `was` holds the
+  earlier result. Run `keep` again to check the recipe with this engine. You can
+  still look at a stale version and restore it.
+- **`changes`** lists only what differs from the recipe's last good version. The
+  full report is under `files.report`. `engineChanged` means an older engine
+  checked that version, so some differences may not come from your edit.
 - **`failures`** lists every failed check, including ones that were there before.
 - **`finished`** is true when the check passed and you have not rejected the
   version. A failed version is finished only after `--override --note "why"`. That
@@ -26,10 +32,12 @@ pf rust kept RECIPE.json --id 0001 --restore       # put that recipe back
   MCP. The failure stays listed.
 - **`--restore`** writes the saved recipe back byte for byte and builds nothing.
   The version's export is still in its folder. The recipe it replaces is saved in
-  `kept/replaced`.
+  `kept/fox/replaced`.
 
-Versions go in `kept/0001`, `0002` and so on beside the recipe, or in `--out DIR`.
-Pass the same `--out` to `kept`. Each holds `recipe.json`, a contact sheet of the
+Versions of `fox.json` go in `kept/fox/0001`, `0002` and so on beside it, or in
+`--out DIR`. Pass the same `--out` to `kept`. Each recipe has its own history,
+even in a shared `--out`. Moving the whole project keeps it. Renaming the recipe
+starts a new one. Each holds `recipe.json`, a contact sheet of the
 exported model and the `export` folder. Keeping the same recipe and settings
 twice gives back the first version.
 
@@ -51,6 +59,7 @@ pf rust check NEW.json --out new --against old
 
 A finding counts as worse when its severity rises or it grows by more than a
 tenth. A change to the skeleton can change every clip, because clips are stored
-relative to it.
+relative to it. Bones are compared by name, so a new parent or skin binding shows
+up even when nothing has moved, and renumbered bones do not.
 
 `check` also fails when a proportion the recipe marks as required is missed.

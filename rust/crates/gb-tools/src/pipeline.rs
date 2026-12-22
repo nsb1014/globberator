@@ -205,6 +205,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region, source: Some(&l.source) })).collect()
     };
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
+    let layers = crate::connections::layers(&asset, &connection_views, &clips, seat);
     let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
     if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
     if let Some(v) = connection_views.first() {
@@ -258,6 +259,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
     if let Some(b) = buried { report["buried"] = json!(b); }
+    if layers.is_object() { report["layers"] = layers; }
     report["metersPerUnit"] = json!(s);
     report["restProportions"] = rest_proportions;
     report["skinnedBones"] = json!(skinned_bones);

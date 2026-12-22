@@ -5,7 +5,7 @@
 use gb_core::math::*;
 use gb_core::recipe::Recipe;
 use gb_motion::Clip;
-use gb_rig::Asset;
+use gb_rig::{layer::Sheet, Asset};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -304,6 +304,54 @@ pub fn grip_gap(asset: &Asset, v: &View, clip: &Clip, hold: &Value) -> Option<f6
     if crosses(&a, &b) { return Some(0.0); }
     let near = |from: &[[V3; 3]], to: &[[V3; 3]]| from.iter().flatten().flat_map(|q| to.iter().map(|t| point_triangle(*q, t[0], t[1], t[2]))).fold(f64::INFINITY, f64::min);
     Some(near(&a, &b).min(near(&b, &a)))
+}
+
+/// Each layer's largest lift at rest, and how many of its pairs still cut
+/// through each other on any detail level, at rest or at 24 even steps of a clip.
+pub fn layers(asset: &Asset, views: &[View], clips: &[Clip], voxel: f64) -> Value {
+    use rayon::prelude::*;
+    let (all, lifts) = (&asset.layout.layers.pieces, &asset.layout.layer_lifts);
+    if all.is_empty() { return Value::Null; }
+    let mut poses: Vec<(Option<&Clip>, f64)> = vec![(None, 0.0)];
+    for c in clips { poses.extend((0..=24).map(|i| (Some(c), c.duration * i as f64 / 24.0))); }
+    // Every pair that cuts, by view and pose, and how deep.
+    let cuts: Vec<(usize, usize, usize, usize, f64)> = views.iter().enumerate().flat_map(|(vi, v)| {
+        let corners: Vec<Vec<usize>> = all.iter().map(|p| {
+            let region = asset.regions.iter().position(|r| *r == p.name);
+            v.indices.chunks_exact(3).filter(|t| Some(v.region[t[0] as usize] as usize) == region).flatten().map(|&k| k as usize).collect()
+        }).collect();
+        poses.par_iter().enumerate().flat_map_iter(|(pi, (clip, t))| {
+            let pose = pose_at(asset, *clip, *t);
+            let at: Vec<Vec<[V3; 3]>> = corners.iter().map(|c| triangles(asset, v, &pose, c)).collect();
+            let mut out = vec![];
+            for (i, p) in all.iter().enumerate() { for &j in &p.over { if crosses(&at[i], &at[j]) {
+                // How far apart they would have to be.
+                let sheet = |k: usize| {
+                    let b = asset.bone_index[&all[k].bone];
+                    let up = Sheet::of(&all[k].meshes.iter().map(|&m| &asset.layout.meshes[m]).collect::<Vec<_>>()).map_or([0.0, 0.0, 1.0], |s| s.up);
+                    let points: Vec<V3> = at[k].iter().flatten().copied().collect();
+                    let tris: Vec<[usize; 3]> = (0..at[k].len()).map(|t| [3 * t, 3 * t + 1, 3 * t + 2]).collect();
+                    Sheet::new(points, &tris, norm({ let m = &pose.0[b]; [0, 1, 2].map(|r| m[r] * up[0] + m[3 + r] * up[1] + m[6 + r] * up[2]) }))
+                };
+                // Simplified pieces graze each other by less than anyone sees.
+                if let Some(depth) = gb_rig::layer::lift(&sheet(i), &sheet(j), 0.25 * voxel) { out.push((vi, pi, i, j, depth)); }
+            } } }
+            out
+        }).collect::<Vec<_>>()
+    }).collect();
+    Value::Object(asset.layout.layer_names().into_iter().map(|name| {
+        let mine: Vec<_> = cuts.iter().filter(|c| all[c.2].layer == name).collect();
+        let mut pairs: Vec<(usize, usize)> = mine.iter().map(|c| (c.2, c.3)).collect();
+        pairs.sort_unstable();
+        pairs.dedup();
+        let most = |f: fn(&gb_rig::layer::Settled) -> f64| all.iter().zip(lifts).filter(|(p, _)| p.layer == name).map(|(_, l)| f(l)).fold(0.0, f64::max);
+        let mut row = json!({"pieces": all.iter().filter(|p| p.layer == name).count(), "tilt": r(most(|l| l.tilt)), "restLift": r(most(|l| l.lift)), "cutting": pairs.len()});
+        if let Some(c) = mine.iter().max_by(|a, b| a.4.total_cmp(&b.4)) {
+            let (clip, t) = poses[c.1];
+            row["worst"] = json!({"lod": views[c.0].name, "clip": clip.map(|c| &c.name), "time": r(t), "depth": r(c.4), "pieces": [all[c.2].name, all[c.3].name]});
+        }
+        (name, row)
+    }).collect())
 }
 
 /// Every times sample of a clip.

@@ -603,6 +603,16 @@ pub fn slide_flags(connections: &Value) -> Vec<Value> {
     }).collect()
 }
 
+/// One warning per layer whose pieces cut through each other.
+pub fn layer_flags(layers: &Value) -> Vec<Value> {
+    layers.as_object().into_iter().flatten().filter(|(_, l)| l["cutting"].as_u64().unwrap_or(0) > 0).map(|(name, l)| {
+        let (w, n) = (&l["worst"], l["cutting"].as_u64().unwrap_or(0));
+        let when = w["clip"].as_str().map_or("at rest".to_string(), |c| format!("{c} at {:.4}s", w["time"].as_f64().unwrap_or(0.0)));
+        json!({"severity": "warning", "class": "design", "blocking": false, "source": "layer", "layer": name, "clip": w["clip"], "time": w["time"],
+            "look": format!("{when}: {n} pair{} in layer {name} cut through each other, such as {} and {}, {:.3} deep", if n == 1 { "" } else { "s" }, w["pieces"][0].as_str().unwrap_or(""), w["pieces"][1].as_str().unwrap_or(""), w["depth"].as_f64().unwrap_or(0.0))})
+    }).collect()
+}
+
 /// One warning per piece hidden inside the model, so an edit that buries
 /// another one shows as new.
 pub fn buried_flags(names: &Value) -> Vec<Value> {

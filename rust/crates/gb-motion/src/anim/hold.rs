@@ -25,11 +25,20 @@ pub struct Hold {
 pub const OFF: f64 = 0.01;
 
 /// One frame of the clip.
-struct Pose<'a> { q: &'a mut Vec<Quat>, t: &'a mut Vec<V3>, s: &'a [V3] }
+struct PoseMut<'a> { q: &'a mut Vec<Quat>, t: &'a mut Vec<V3>, s: &'a [V3] }
+
+/// The same, only read.
+pub(super) struct Pose<'a> { pub q: &'a [Quat], pub t: &'a [V3], pub s: &'a [V3] }
+
+type World = ([V3; 3], Quat, V3);
+
+impl PoseMut<'_> {
+    fn world(&self, parents: &[Option<usize>], bone: usize) -> World { Pose { q: self.q, t: self.t, s: self.s }.world(parents, bone) }
+}
 
 impl Pose<'_> {
     /// A bone's axes (with scale), direction and place in the scene.
-    fn world(&self, parents: &[Option<usize>], bone: usize) -> ([V3; 3], Quat, V3) {
+    pub(super) fn world(&self, parents: &[Option<usize>], bone: usize) -> World {
         let (axes, turn, place) = parents[bone].map_or(([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3]), |p| self.world(parents, p));
         let go = |v: V3| add(add(scale(axes[0], v[0]), scale(axes[1], v[1])), scale(axes[2], v[2]));
         let own = [[self.s[bone][0], 0., 0.], [0., self.s[bone][1], 0.], [0., 0., self.s[bone][2]]].map(|v| go(quat_rotate(self.q[bone], v)));
@@ -37,15 +46,18 @@ impl Pose<'_> {
     }
 }
 
-fn point(w: &([V3; 3], Quat, V3), v: V3) -> V3 { add(w.2, add(add(scale(w.0[0], v[0]), scale(w.0[1], v[1])), scale(w.0[2], v[2]))) }
+fn point(w: &World, v: V3) -> V3 { add(w.2, add(add(scale(w.0[0], v[0]), scale(w.0[1], v[1])), scale(w.0[2], v[2]))) }
 
 /// The place `p` in the axes of `w`.
-fn local(w: &([V3; 3], Quat, V3), p: V3) -> V3 {
+fn local(w: &World, p: V3) -> V3 {
     let (d, [x, y, z]) = (sub(p, w.2), w.0);
     let det = dot(x, cross(y, z));
     if det.abs() < 1e-12 { return [0.; 3]; }
     [dot(d, cross(y, z)) / det, dot(d, cross(z, x)) / det, dot(d, cross(x, y)) / det]
 }
+
+/// The direction and length `d` in the axes of `w`.
+pub(super) fn turned(w: &World, d: V3) -> V3 { local(w, add(w.2, d)) }
 
 /// The order to solve holds in: by start, but after any hold they depend on.
 fn order(ops: &Compiled, parents: &[Option<usize>]) -> Result<Vec<usize>> {
@@ -103,7 +115,7 @@ fn measure(h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, quats
             let mix = |v: &[Vec<V3>]| -> Vec<V3> { v[k].iter().zip(&v[n]).map(|(p, q)| lerp3(*p, *q, u)).collect() };
             let mut q: Vec<Quat> = quats[k].iter().zip(&quats[n]).map(|(p, q)| quat_slerp(*p, *q, u)).collect();
             let (mut t3, s3) = (mix(trans), mix(scales));
-            let pose = Pose { q: &mut q, t: &mut t3, s: &s3 };
+            let pose = PoseMut { q: &mut q, t: &mut t3, s: &s3 };
             let goal = h.to.map_or(s.place, |b| point(&pose.world(parents, b), s.place));
             let miss = len(sub(point(&pose.world(parents, *h.bones.last().unwrap()), s.grip), goal));
             if miss > off { (off, when) = (miss, t); }
@@ -125,7 +137,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         // Where it takes hold, from the clip itself.
         let first = ((op.start / period * frames as f64).round() as usize).min(frames);
         let (place, facing) = {
-            let pose = Pose { q: &mut quats[first], t: &mut trans[first], s: &scales[first] };
+            let pose = PoseMut { q: &mut quats[first], t: &mut trans[first], s: &scales[first] };
             let (hand, held) = (pose.world(parents, end), h.to.map(|b| pose.world(parents, b)));
             let place = match (h.at, h.to) {
                 (Some(at), Some(b)) => sub(at, rig.rest[b]),
@@ -160,7 +172,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         for f in std::iter::once(firm).chain((0..=frames).filter(|&f| f != firm)) {
             let w = strength(f);
             if w <= 0. { continue; }
-            let mut pose = Pose { q: &mut quats[f], t: &mut trans[f], s: &scales[f] };
+            let mut pose = PoseMut { q: &mut quats[f], t: &mut trans[f], s: &scales[f] };
             let held = h.to.map(|b| pose.world(parents, b));
             let goal = held.as_ref().map_or(place, |t| point(t, place));
             let turned = held.as_ref().map_or(facing, |t| quat_mul(t.1, facing));
@@ -219,7 +231,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
 }
 
 /// Turn a bone to `q` and put its grip at `aim`.
-fn carry(pose: &mut Pose, parents: &[Option<usize>], bone: usize, q: Quat, aim: V3, grip: V3) {
+fn carry(pose: &mut PoseMut, parents: &[Option<usize>], bone: usize, q: Quat, aim: V3, grip: V3) {
     let up = parents[bone].map(|p| pose.world(parents, p));
     pose.q[bone] = quat_normalize(quat_mul(quat_conj(up.as_ref().map_or(QID, |u| u.1)), q));
     // Scale moves the grip too, so ask the turned bone where it is.
@@ -231,7 +243,7 @@ fn carry(pose: &mut Pose, parents: &[Option<usize>], bone: usize, q: Quat, aim: 
 /// Turn a limb's joints until its grip is at `aim`, starting from its pose in
 /// the clip with each joint turned by `start`. Nothing moves when it is there.
 #[allow(clippy::too_many_arguments)]
-fn solve(pose: &mut Pose, parents: &[Option<usize>], bones: &[usize], start: &[Quat], limits: &[super::ops::Bend], hinged: bool, aim: V3, grip: V3, wrist: Option<Quat>, length: f64) {
+fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: &[Quat], limits: &[super::ops::Bend], hinged: bool, aim: V3, grip: V3, wrist: Option<Quat>, length: f64) {
     let n = bones.len();
     let twist = |q: Quat, a: V3| { let r = 2. * (q[0] * a[0] + q[1] * a[1] + q[2] * a[2]).atan2(q[3]).to_degrees(); (r + 180.).rem_euclid(360.) - 180. };
     // A clip already past a limit is not snapped back, but goes no further.
@@ -355,7 +367,7 @@ mod tests {
         let (parents, mut q, mut t, s) = scaled();
         let grip = [0.08, 0.05, -0.03];
         let turned = quat_axis_angle(norm([0., 1., 1.]), 1.);
-        let mut pose = Pose { q: &mut q, t: &mut t, s: &s };
+        let mut pose = PoseMut { q: &mut q, t: &mut t, s: &s };
         for (aim, wrist) in [([0.6, 0.4, 0.2], None), ([0.5, 0.3, -0.2], Some(turned))] {
             solve(&mut pose, &parents, &[1, 2, 3], &[QID; 3], &[], false, aim, grip, wrist, 0.7);
             let off = len(sub(point(&pose.world(&parents, 3), grip), aim));

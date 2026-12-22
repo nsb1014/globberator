@@ -263,7 +263,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 };
                 out.meshes.push(crate::DirectMesh { positions: m.verts.iter().flat_map(|v| world(add(c, r2(*v)))).map(|x| x as f32).collect(),
                     indices: m.tris.iter().flat_map(|&[a, b, c]| if side < 0.0 { [a, c, b] } else { [a, b, c] }).collect(),
-                    weights: vec![vec![(bone, 1.0)]; m.verts.len()], tone: json::fo(s, "tone").or(tone), tag: String::new() });
+                    weights: vec![vec![(bone, 1.0)]; m.verts.len()], tone: json::fo(s, "tone").or(tone), tag: String::new(), up: Some(wdir(r2([0.0, 0.0, 1.0]))) });
                 continue;
             }
             "mesh" => {
@@ -286,7 +286,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                     // Mirroring reverses the winding; keep the author's facing otherwise.
                     let indices = m.tris.iter().flat_map(|&[a, b, c]| if side < 0.0 { [a, c, b] } else { [a, b, c] }).collect();
                     out.meshes.push(crate::DirectMesh { positions: verts.iter().flatten().map(|&x| x as f32).collect(), indices, weights,
-                        tone: json::fo(s, "tone").or(tone), tag: String::new() });
+                        tone: json::fo(s, "tone").or(tone), tag: String::new(), up: Some(wdir(r2([0.0, 0.0, 1.0]))) });
                     continue;
                 }
                 let open = m.open_edges();

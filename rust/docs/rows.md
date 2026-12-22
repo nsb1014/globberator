@@ -63,5 +63,38 @@ the row's name means all of its pieces.
   is a warning and never fails. A piece that comes out in a clip, such as a claw,
   isn't listed.
 
-Pieces in a row can still cut through each other. Look at a close-up before you
-accept them.
+## Keep overlapping pieces in order
+
+Feathers, scales and plates that overlap cut through each other unless you say
+which lies on top. Add `layer` to the row:
+
+```json
+{"uid": "primary", "part": "prims", "row": {"count": 10, "to": {"at": 0.95}},
+ "layer": {"next": "over"},
+ "params": {"joint": true, "pitch": 90, "shapes": [{"type": "plate", "length": 0.4, "width": 0.06}]}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `next` | `"over"` puts each piece over the one before it. `"under"` puts it beneath. |
+| `over` | The UID of a part, or a list of them, that this one lies on. |
+| `gap` | The space left between two pieces, in model units. The default is a tenth of the clay voxel. |
+| `tilt` | How far the row leans, from 0 to 60 degrees. It needs `next`. Leave it out and the least lean that stops the row piling up is worked out. |
+
+- **"Over" on the body means further out.** It doesn't matter which way up the
+  plate was laid. Elsewhere it is the side the plate faces.
+- **At rest,** the row leans like roof tiles: about each piece's length when they
+  lie side by side, or across it when each follows the last, like scales down a
+  back. Whatever still touches is lifted.
+- **In clips,** each piece needs its own bone, so set `joint: true`. Pieces that
+  follow each other open about their roots, and others lift. They start to move
+  about a tenth of a second early, so nothing jumps.
+- **Pieces without a bone** are ordered at rest only.
+- **Only stiff pieces** can be layered: plates, or kept meshes that follow one bone.
+
+`build` and `check` report each row under `layers`: its `tilt`, its `restLift` and
+how many pairs are still `cutting`, with the `worst` clip, time and depth. Cuts
+shallower than a quarter of a voxel are not counted. Each clip lists how far the
+row `opens` in degrees or `lifts`. A row that still cuts is a warning and never
+fails. A large lift means the pieces are crowded, so use fewer, narrower or
+flatter ones.

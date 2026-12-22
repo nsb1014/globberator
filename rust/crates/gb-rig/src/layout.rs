@@ -123,6 +123,10 @@ pub struct Layout {
     pub sculpt: Vec<crate::sculpt::SculptOp>,
     /// Surfaces a clip can move the skin to.
     pub shapes: Vec<crate::sculpt::Shape>,
+    /// Stiff pieces that lie over one another, lowest first, and how far each
+    /// moved at rest to do so.
+    pub layers: crate::layer::Layers,
+    pub layer_lifts: Vec<crate::layer::Settled>,
     /// Every sculpt operation (disabled ones included), for the report.
     pub sculpt_entries: Vec<crate::sculpt::Entry>,
 }
@@ -179,6 +183,7 @@ impl Turn {
                 let p = self.point([v[0] as f64, v[1] as f64, v[2] as f64]);
                 v.copy_from_slice(&[p[0] as f32, p[1] as f32, p[2] as f32]);
             }
+            m.up = m.up.map(|u| sub(self.point(add(self.pivot, u)), self.pivot));
         }
     }
     fn contacts(&self, contacts: &mut [(String, V3)]) { for c in contacts { c.1 = self.point(c.1); } }
@@ -964,6 +969,25 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         None => 0,
     }).collect();
     let mesh_region: Vec<u32> = meshes.iter().map(|m| if m.tag.is_empty() { 0 } else { region_of(&m.tag) }).collect();
+    let layers = crate::layer::resolve(recipe, &meshes, json::f(recipe.get("clay"), "voxel", 0.008))?;
+    let layer_lifts = layers.settle(&mut meshes, |p| {
+        // Its own bone stands where it is attached. Otherwise the part's
+        // origin, which both sides of a pair share but for its x.
+        if let Some(b) = bones.iter().find(|b| p.own && b.name == p.bone) { return b.position; }
+        let (uid, side) = match p.name.strip_suffix("_L") { Some(n) => (n, 1.0), None => p.name.strip_suffix("_R").map_or((&p.name[..], 0.0), |n| (n, -1.0)) };
+        let at = part_entries.iter().find(|e| e.uid == uid).map_or([0.0; 3], |e| e.origin);
+        if side == 0.0 { at } else { [side * at[0].abs(), at[1], at[2]] }
+    }, |p, at| {
+        let uid = p.name.strip_suffix("_L").or_else(|| p.name.strip_suffix("_R")).unwrap_or(&p.name);
+        let on_body = recipe.parts().iter().any(|q| q["uid"] == uid && q.get("mount").is_some() && q.get("on").is_none() && q.get("onLimb").is_none());
+        let line = &spine.as_ref().filter(|_| on_body)?.stations;
+        let center = line.windows(2).map(|w| {
+            let (a, b) = ([w[0].x, w[0].y, w[0].z], [w[1].x, w[1].y, w[1].z]);
+            let d = sub(b, a);
+            add(a, scale(d, (dot(sub(at, a), d) / dot(d, d).max(1e-12)).clamp(0.0, 1.0)))
+        }).min_by(|a, b| len(sub(at, *a)).total_cmp(&len(sub(at, *b))))?;
+        Some(sub(at, center))
+    });
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
     let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
     let mut sockets = sockets;
@@ -978,7 +1002,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
         (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?)
     };
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, sculpt_entries })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, layers, layer_lifts, sculpt_entries })
 }
 
 /// Group the clay by appendage and say where each joins the body.

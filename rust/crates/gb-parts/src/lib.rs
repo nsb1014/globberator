@@ -35,6 +35,8 @@ pub struct DirectMesh {
     /// The source region its vertices are attributed to (the owning uid and
     /// side); empty takes the owner's tag when the layout records it.
     pub tag: String,
+    /// The way a stiff piece faces: its shape's z.
+    pub up: Option<[f64; 3]>,
 }
 
 #[derive(Default)]

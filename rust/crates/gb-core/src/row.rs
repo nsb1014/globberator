@@ -107,6 +107,8 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
         let t = if n > 1 { k as f64 / (n - 1) as f64 } else { 0.0 };
         let mut p = blend(&base, &stops, t, "").map_err(|(at, why)| fail(format!("/to{at}"), format!("to{at}: {why}"), "Name only numbers that the first piece has"))?;
         p["uid"] = json!(piece(uid, k));
+        // A piece knows its place, for the order it lies in.
+        if p["layer"].is_object() { p["layer"]["_row"] = json!(uid); p["layer"]["_index"] = json!(k); p["layer"]["_count"] = json!(n); }
         Ok(p)
     }).collect()
 }
@@ -134,6 +136,11 @@ impl Recipe {
         }
         let mut v = self.0.clone();
         v["parts"] = json!(parts);
+        // Lying over a row is lying over each of its pieces.
+        for p in v["parts"].as_array_mut().into_iter().flatten().filter(|p| p["layer"]["over"].is_string() || p["layer"]["over"].is_array()) {
+            let to: Vec<Value> = match &p["layer"]["over"] { Value::Array(a) => a.clone(), t => vec![t.clone()] };
+            p["layer"]["over"] = to.iter().flat_map(|t| row(t).map_or(vec![t.clone()], |(_, names)| names.iter().map(|n| json!(n)).collect())).collect();
+        }
         // A connection to a row is one to each of its pieces.
         for group in ["limbs", "parts"] {
             for item in v[group].as_array_mut().into_iter().flatten() {

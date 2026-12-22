@@ -1,0 +1,188 @@
+//! `layer`: pieces that lie over one another, read back from the exported file.
+use gb_core::math::*;
+use gb_core::Recipe;
+use gb_render::scene::GlbAsset;
+use serde_json::{json, Value};
+
+struct Built { glb: GlbAsset, report: Value, flags: Vec<Value> }
+
+fn build(r: Value) -> anyhow::Result<Built> {
+    let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() };
+    let b = gb_tools::build_asset(&Recipe::from_value(r)?, &opts)?;
+    let flags = gb_tools::gates::layer_flags(&b.report["layers"]);
+    Ok(Built { glb: GlbAsset::load(&b.glb)?, report: b.report, flags })
+}
+
+fn trunk() -> (Value, impl Fn(f64) -> Value) {
+    let mut r = gb_tools::ops::new_recipe("layered", "blank").unwrap();
+    let base = r["spine"][0].clone();
+    r["spine"] = (0..6).map(|k| { let mut s = base.clone(); s["id"] = json!(format!("s{k}")); s["z"] = json!(-0.5 + 0.2 * k as f64); s }).collect();
+    r["rig"]["spine"] = ["pelvis", "back1", "back2", "back3", "chest"].iter().enumerate().map(|(k, n)| json!({"name": n, "station": format!("s{k}")})).collect();
+    r["clay"]["voxel"] = json!(0.02);
+    (r, |t: f64| json!(["s0", "s5", t]))
+}
+
+/// A pair of arms, each with a fan of blades a driver closes, and a shorter
+/// row lying on it.
+fn fan(tracks: Value) -> Value {
+    let (mut r, bind) = trunk();
+    r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": bind(0.7), "theta": 20},
+        "segments": [[0.3, 0, 0], [0.3, 0, 0]], "radii": [0.045, 0.035, 0.03]}]);
+    let row = |uid: &str, long: f64, layer: Value| json!({"uid": uid, "part": "prims", "onLimb": "arm", "at": 0.3, "theta": 180, "orient": "native", "layer": layer,
+        "params": {"joint": true, "pitch": 90, "shapes": [{"type": "plate", "length": long, "width": 0.09, "cup": -30, "thickness": 0.003}]}, "row": {"count": 7, "to": {"at": 0.95}}});
+    r["parts"] = json!([row("blade", 0.35, json!({"next": "over"})), row("cover", 0.15, json!({"next": "over", "over": "blade"}))]);
+    let close = json!({"first": [[0, 0, 0, 0], [1, 0, 0, 0]], "last": [[0, 0, 0, 0], [1, 0, 50, 0]]});
+    r["motion"] = json!({"include": ["act"], "drivers": {"close": {"pair": true, "moves": {"row:blade.rotation": close, "row:cover.rotation": close}}},
+        "clips": {"act": {"length": 2, "loop": true, "tracks": tracks}}});
+    r
+}
+
+/// Overlapping scales down a back that arches both ways.
+fn scales(params: Value, layer: Value) -> Value {
+    let (mut r, bind) = trunk();
+    let mut p = json!({"shapes": [{"type": "plate", "length": 0.17, "width": 0.12, "thickness": 0.006, "cup": -25}]});
+    for (k, v) in params.as_object().unwrap() { p[k] = v.clone(); }
+    r["parts"] = json!([{"uid": "scale", "part": "prims", "orient": "flush", "mount": {"bind": bind(0.2), "theta": 90}, "inset": 0.005, "params": p,
+        "row": {"count": 8, "to": {"mount": {"bind": bind(0.85)}}}}]);
+    if !layer.is_null() { r["parts"][0]["layer"] = layer; }
+    let bend: serde_json::Map<String, Value> = (1..4).map(|k| (format!("bone:back{k}.rotation"), json!([[0, 0, 0, 0], [0.5, -14, 0, 0], [1.5, 14, 0, 0], [2, 0, 0, 0]]))).collect();
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 2, "loop": true, "tracks": bend}}});
+    r
+}
+
+type Tris = Vec<[V3; 3]>;
+
+/// Where a segment goes through a triangle, how deep into it from its nearer end.
+fn through(a: V3, b: V3, t: &[V3; 3]) -> f64 {
+    let n = norm(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+    let (p, q) = (dot(sub(a, t[0]), n), dot(sub(b, t[0]), n));
+    if p * q >= 0.0 { return 0.0; }
+    let x = lerp3(a, b, p / (p - q));
+    let inside = (0..3).all(|k| dot(cross(sub(t[(k + 1) % 3], t[k]), sub(x, t[k])), n) > 0.0);
+    if inside { p.abs().min(q.abs()) } else { 0.0 }
+}
+
+impl Built {
+    /// The triangles that follow `bone` alone, as posed.
+    fn piece(&self, bone: &str, lod: usize, t: f64) -> Tris {
+        let j = &self.glb.glb.json;
+        let node = &j["nodes"][self.glb.mesh_nodes()[lod].0];
+        let joints = j["skins"][node["skin"].as_u64().unwrap() as usize]["joints"].as_array().unwrap();
+        let slot = joints.iter().position(|n| j["nodes"][n.as_u64().unwrap() as usize]["name"] == bone).unwrap() as f64;
+        let attr = &j["meshes"][node["mesh"].as_u64().unwrap() as usize]["primitives"][0]["attributes"];
+        let read = |n: &str| self.glb.glb.read(attr[n].as_u64().unwrap() as usize).unwrap().0;
+        let (js, ws) = (read("JOINTS_0"), read("WEIGHTS_0"));
+        let m = self.glb.scene(lod, Some("act"), t, false).unwrap().meshes.remove(0);
+        let own = |i: u32| (0..4).any(|k| js[4 * i as usize + k] == slot && ws[4 * i as usize + k] > 0.99);
+        let p = |i: u32| [0, 1, 2].map(|k| m.positions[3 * i as usize + k] as f64);
+        m.indices.chunks_exact(3).filter(|t| t.iter().all(|&i| own(i))).map(|t| [p(t[0]), p(t[1]), p(t[2])]).collect()
+    }
+    /// The deepest any of these pieces cuts another, over a clip.
+    fn cut(&self, names: &[String], lod: usize) -> f64 {
+        let mut most = 0f64;
+        for i in 0..=8 {
+            let at: Vec<Tris> = names.iter().map(|n| self.piece(n, lod, 0.25 * i as f64)).collect();
+            assert!(at.iter().all(|t| !t.is_empty()));
+            for a in 0..at.len() { for b in 0..at.len() { if a != b {
+                for t in &at[a] { for (p, q) in [(0, 1), (1, 2), (2, 0)] { for u in &at[b] { most = most.max(through(t[p], t[q], u)); } } }
+            } } }
+        }
+        most
+    }
+    fn root(&self, bone: &str, t: f64) -> V3 { self.glb.joint_transforms(Some("act"), t).unwrap().into_iter().find(|j| j.name == bone).unwrap().position }
+    fn clip(&self) -> &Value { self.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "act").unwrap() }
+}
+
+fn names(uid: &str, n: usize, side: &str) -> Vec<String> { (1..=n).map(|k| format!("{uid}_{k}{side}")).collect() }
+
+const SWEEP: &str = "driver:close";
+
+#[test]
+fn a_fan_and_the_row_on_it_stay_in_order_open_half_closed_and_closed() {
+    let tracks = json!({SWEEP: [[0, 0], [1, 1], [2, 0]]});
+    let b = build(fan(tracks.clone())).unwrap();
+    let mut loose = fan(tracks);
+    for p in loose["parts"].as_array_mut().unwrap() { p.as_object_mut().unwrap().remove("layer"); }
+    let loose = build(loose).unwrap();
+    for side in ["_L", "_R"] {
+        let all: Vec<String> = [names("blade", 7, side), names("cover", 7, side)].concat();
+        for lod in 0..3 {
+            let (kept, before) = (b.cut(&all, lod), loose.cut(&all, lod));
+            assert!(kept < 0.003 && before > 0.005, "{side} LOD{lod}: {kept} deep, {before} without layers");
+        }
+        let l = &b.report["layers"][format!("blade{side}")];
+        assert!(l["tilt"].as_f64().unwrap() > 3.0 && l["restLift"].as_f64().unwrap() < 0.01, "a leaning row does not pile up: {l}");
+        assert_eq!(b.report["layers"][format!("cover{side}")]["cutting"], 0);
+    }
+    assert!(b.flags.is_empty(), "{:?}", b.flags);
+}
+
+#[test]
+fn room_is_made_smoothly_and_the_loop_closes() {
+    let b = build(fan(json!({SWEEP: [[0, 0], [1, 1], [2, 0]]}))).unwrap();
+    // The bone's place on the arm, which only lifting changes.
+    let off = |n: &str, t: f64| { let (a, b) = (b.root(n, t), b.root("arm_0_L", t)); sub(a, b) };
+    for n in names("cover", 7, "_L") {
+        let steps: Vec<f64> = (0..60).map(|i| len(sub(off(&n, (i + 1) as f64 / 30.0), off(&n, i as f64 / 30.0)))).collect();
+        let (most, total) = (steps.iter().copied().fold(0.0, f64::max), steps.iter().sum::<f64>());
+        assert!(most < 0.02 && (total < 1e-6 || most < 0.35 * total), "{n} jumps {most} of {total}");
+        assert!(len(sub(off(&n, 0.0), off(&n, 2.0))) < 1e-5);
+    }
+    assert!(b.clip()["layers"]["cover_L"]["lifts"]["by"].as_f64().unwrap() > 0.0);
+}
+
+#[test]
+fn scales_open_about_their_roots_when_the_back_arches() {
+    let b = build(scales(json!({"joint": true, "pitch": 90}), json!({"next": "over"}))).unwrap();
+    let loose = build(scales(json!({"joint": true, "pitch": 90}), Value::Null)).unwrap();
+    let all = names("scale", 8, "");
+    // Its first third is tucked into the body and may touch.
+    assert!(loose.cut(&all, 0) > 2.0 * b.cut(&all, 0), "{} {}", loose.cut(&all, 0), b.cut(&all, 0));
+    for n in &all { for t in [0.0, 0.5, 1.5] { assert!(len(sub(b.root(n, t), loose.root(n, t))) < 1e-5, "{n} leaves the body"); } }
+    let opens = b.clip()["layers"]["scale"]["opens"]["by"].as_f64().unwrap();
+    assert!((1.0..25.0).contains(&opens), "{opens}");
+    assert_eq!((&b.report["layers"]["scale"]["cutting"], b.flags.len()), (&json!(0), 0));
+}
+
+#[test]
+fn over_means_further_out_whichever_way_the_plate_was_laid() {
+    // Pitched the other way a plate lies on its face and points forward.
+    let b = build(scales(json!({"joint": true, "pitch": -90}), json!({"next": "under"}))).unwrap();
+    let flat = build(scales(json!({"joint": true, "pitch": -90}), Value::Null)).unwrap();
+    let high = |b: &Built, n: &str| { let t = b.piece(n, 0, 0.0); t.iter().flatten().map(|p| p[1]).sum::<f64>() / (3 * t.len()) as f64 };
+    for n in names("scale", 8, "") { assert!(high(&b, &n) > high(&flat, &n) - 1e-4, "{n} sinks into the body"); }
+}
+
+#[test]
+fn a_scale_without_a_bone_settles_at_rest_and_is_reported_when_it_cuts() {
+    let b = build(scales(json!({"pitch": 90}), json!({"next": "over"}))).unwrap();
+    let l = &b.report["layers"]["scale"];
+    assert!(l["cutting"].as_u64().unwrap() > 0 && l["worst"]["clip"] == "act" && l["worst"]["depth"].as_f64().unwrap() > 0.005, "{l}");
+    assert_eq!((b.flags.len(), &b.flags[0]["severity"], &b.flags[0]["blocking"]), (1, &json!("warning"), &json!(false)));
+    let mut still = scales(json!({"pitch": 90}), json!({"next": "over"}));
+    still["motion"]["clips"]["act"]["tracks"] = json!({});
+    assert_eq!(build(still).unwrap().report["layers"]["scale"]["cutting"], 0);
+}
+
+#[test]
+fn the_tilt_can_be_set() {
+    let mut r = fan(json!({}));
+    r["parts"][0]["layer"] = json!({"next": "over", "tilt": 12});
+    assert_eq!(build(r.clone()).unwrap().report["layers"]["blade_L"]["tilt"], json!(12.0));
+    r["parts"][0]["layer"]["tilt"] = json!(0);
+    let l = build(r).unwrap().report["layers"]["blade_L"].clone();
+    assert!(l["tilt"] == 0.0 && l["restLift"].as_f64().unwrap() > 0.01, "flat, it piles up: {l}");
+}
+
+#[test]
+fn mistakes_are_named() {
+    let fails = |layer: Value| { let mut r = fan(json!({})); r["parts"][1]["layer"] = layer; format!("{:#}", build(r).err().expect("built")) };
+    assert!(fails(json!({"next": "above"})).contains("next is \"over\" or \"under\""));
+    assert!(fails(json!({"over": "blaed"})).contains("no part \"blaed\""));
+    assert!(fails(json!({"over": "blade", "tilt": 10})).contains("Use it with next"));
+    assert!(fails(json!({"next": "over", "gpa": 1})).contains("no field \"gpa\""));
+    assert!(fails(json!({})).contains("nothing to lie over"));
+    let mut r = fan(json!({}));
+    r["parts"][0]["layer"] = json!({"next": "over", "over": "cover"});
+    assert!(format!("{:#}", build(r).err().unwrap()).contains("in a circle"));
+}

@@ -247,6 +247,7 @@ fn direct(
         weights,
         tone,
         tag: String::new(),
+        up: None,
     }
 }
 

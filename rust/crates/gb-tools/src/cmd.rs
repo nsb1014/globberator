@@ -250,6 +250,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         flags.extend(strain);
         flags.extend(crate::gates::buried_flags(&summary["buried"]));
         flags.extend(crate::gates::slide_flags(&report["connections"]));
+        flags.extend(crate::gates::layer_flags(&report["layers"]));
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
         let declared = crate::deformations::summary(flags.iter());
         if let Some(physical) = gates["gates"].as_array_mut().unwrap().iter_mut().find(|g| g["class"] == "physical") {

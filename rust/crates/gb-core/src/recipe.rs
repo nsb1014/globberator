@@ -42,8 +42,8 @@ pub const LIMB_KEYS: [&str; 29] = ["uid", "generator", "role", "mount", "mirror"
     "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
     "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "motionCap", "bendLimits", "stance", "surface", "connect", "articulation"];
 /// Fields a version 2 part may carry.
-pub const PART_KEYS: [&str; 17] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
-    "mirror", "normal", "orient", "params", "surface", "connect", "row"];
+pub const PART_KEYS: [&str; 18] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
+    "mirror", "normal", "orient", "params", "surface", "connect", "row", "layer"];
 /// Fields of a limb or part `connect`.
 pub const CONNECT_KEYS: [&str; 3] = ["mode", "to", "gap"];
 /// Fields of a spine or core mount.

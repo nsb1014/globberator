@@ -1,6 +1,6 @@
 # General building tools plan
 
-Status: steps 1 to 8 are done.
+Status: steps 1 to 9 are done.
 
 Creatures should be built from general tools, guided by research, not limited to
 a library of finished parts. This plan lists the tools a goose wing
@@ -183,6 +183,12 @@ prototype's on average and 51 mm at most, on a wingspan of about 2.4 m. The same
 tools make back plates, a coat of overlapping scales and rows of suckers. The scales
 showed that pieces must follow the real slope of the body, which the wing had not.
 
+**Layer order** is built, see
+[the guide](../rust/docs/rows.md#keep-overlapping-pieces-in-order). None of the test
+goose's feathers cut through each other by more than a quarter of a voxel, in any
+clip or at any detail level. Scales on a bending back showed that lifting alone is not
+enough: pieces that follow each other must open about their roots.
+
 ## Worked example: a folding bird wing
 
 This recipe-level design uses the tools above and no bird-specific engine code.
@@ -245,7 +251,8 @@ the tools are not general enough.
   file, so it has not passed the engine's `check`.
 - It used 93 bones, up from 35, and about 67,000 triangles with no lighter detail
   levels. Rows need a way to group or drop small pieces at a distance.
-- Feathers still cut through each other, as the table shows.
+- The prototype's feathers cut through each other, as the table shows. Layer order
+  fixes that in a recipe.
 - Its `fold` clip sends a wingtip feather through the ground. A named pose needs a
   ground check along the whole path, not only at each end.
 - A detailed body coat is out of scope until the detail material step.

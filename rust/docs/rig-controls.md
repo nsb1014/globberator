@@ -44,6 +44,26 @@ tentacle, a spiral shell or a raised ridge, in place of a string of cones.
 - `ridges` are rings around the tube. `height` is a share of the radius.
 - On a part with a `chain`, a sweep bends smoothly with the bones, as other shapes do.
 
+## Keep only where shapes overlap
+
+Add `"intersect": true` to a shape to keep only what the shapes before it, in the same
+part, have inside it. Use it for a form with a sharp rim or a flat face:
+
+```json
+"shapes": [
+  {"type": "ellipsoid", "center": [0.06, 0.075, 0], "radii": [0.11, 0.15, 0.024]},
+  {"type": "ellipsoid", "center": [-0.06, 0.075, 0], "radii": [0.11, 0.15, 0.024], "intersect": true}
+]
+```
+
+These two flat shapes overlap in a leaf with a pointed tip, for an ear. To cut one side of
+a head flat, as on an owl's face, use an ellipsoid far wider than the head.
+
+- **Order matters.** Shapes after it are added whole.
+- **Only this part changes.** `subtract` cuts everything in its shell instead.
+- `blend` on it rounds the new edge. The default is 0, as sharp as the voxel allows. A rim
+  thinner than two voxels comes out ragged, so round it or use a `plate`.
+
 ## Separate objects
 
 Set `"surface": "separate"` on anything the creature wears, holds or lives in and could

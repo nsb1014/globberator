@@ -29,7 +29,6 @@ In suggested order. The order is a judgment.
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
 | Body that rests its weight on a surface | Shrinkwrap constraint | A limb or a prop can `hold` skin; a belly on the ground is keyed by hand | Lying down, crawling, a chest on a branch |
-| Keep only the overlap of two shapes | Boolean intersect | Union and subtract | Flat-faced and lens-shaped parts |
 | Stretch and squash that keeps volume | Stretch To, Maintain Volume | Scale keys by hand | Tongues, necks and landing squash |
 | Small irregular motion | Noise on a curve | Extra keys | Idles that don't look mechanical |
 
@@ -39,7 +38,7 @@ In suggested order. The order is a judgment.
 | --- | --- |
 | Skin, Metaballs, Remesh, Decimate | Clay shapes, `voxel` and detail levels |
 | Paste flipped, scale keys, reverse and time a strip | A `copy` clip with `mirror`, `speed`, `length` or `timing` |
-| Boolean union and difference, Solidify, Mirror | Fused and `subtract` shapes, sheet thickness, `mirror` |
+| Boolean union, difference and intersect, Solidify, Mirror | Fused, `subtract` and [`intersect`](../rust/docs/rig-controls.md#keep-only-where-shapes-overlap) shapes, sheet thickness, `mirror` |
 | Array | [Rows](../rust/docs/rows.md) |
 | Curve bevel, Screw | [Sweeps](../rust/docs/rig-controls.md#sweep-a-shape-along-a-line) |
 | Bend, twist, taper, smooth, displace | [Sculpting](../rust/docs/sculpting.md) |

@@ -159,6 +159,28 @@ impl Prim {
         out
     }
 
+    /// Only what is also inside `by`, with the edge between them rounded over
+    /// about `round`. The rest of it stays as it was.
+    pub fn within(self, by: &Prim, round: f64) -> Prim {
+        let [a, b] = [&self, by].map(|p| p.bounds);
+        let (min, max) = ([0, 1, 2].map(|k| a.min[k].max(b.min[k])), [0, 1, 2].map(|k| a.max[k].min(b.max[k])));
+        let (one, two) = (self.clone(), by.clone());
+        let mut out = Prim::custom(Arc::new(move |p: V3| -crate::field::smin(-one.sdf(p), -two.sdf(p), round)), min, max);
+        out.blend = self.blend; out.tone = self.tone; out.owner = self.owner; out.tag = self.tag;
+        out.subtract = self.subtract; out.group = self.group;
+        out
+    }
+
+    /// Whether it reaches within `near` of anywhere in its own box, by looking at even steps.
+    pub fn is_there(&self, near: f64) -> bool {
+        const N: usize = 16;
+        let b = &self.bounds;
+        !b.is_empty() && (0..N * N * N).any(|i| {
+            let at = [i % N, i / N % N, i / N / N];
+            self.sdf([0, 1, 2].map(|k| b.min[k] + (b.max[k] - b.min[k]) * (at[k] as f64 + 0.5) / N as f64)) < near
+        })
+    }
+
     pub fn custom(sdf: CustomSdf, min: V3, max: V3) -> Self {
         Prim::new(Shape::Custom(sdf), Bounds::padded(min, max, 0.0))
     }

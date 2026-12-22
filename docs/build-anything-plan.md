@@ -195,7 +195,7 @@ needs.
 | 2. Remove the showcases and library | Both sides pass their remaining tests with neither present. No engine behavior depends on a part ID. The Blender round trip still matches its source. |
 | 3. Import and `check --glb` | A horn from a GLB fuses, mirrors and bends in a recipe. An exported file and its recipe give the same results for every shared test. |
 | 4. Stiff thin pieces and rows | A recipe matches the prototype's open wing, and the same tools make a row of back plates. |
-| 5. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. |
+| 5. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. Both are measured for stretch and overlap across the whole range, not only at its ends. |
 | 6. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
 | 7. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
 | 8. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |

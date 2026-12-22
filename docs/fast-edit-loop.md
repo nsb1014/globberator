@@ -66,16 +66,20 @@ frames, before and after.
 
 ## 3. `keep`: check once, in the background
 
-- Re-render at normal clay, export the GLB and run the full `check` while
-  editing continues.
+- Snapshot the recipe, the local files it uses, the build options and the
+  exported GLB under one ID that never changes. Re-render at normal clay and run
+  the full `check` on that snapshot while editing continues.
+- Report pending, passed or failed for that ID. A newer edit made while the
+  checks run is always shown as unchecked.
 - Report only what changed from the last kept version.
 - Mark the version as finished only when the check passes, or when the user
-  overrides it with a note. Record the override.
+  overrides it with a note. An agent can't override a failed check itself. Record
+  the override and keep showing the failure.
 
 ## 4. `check --against`: show only what changed
 
 - List new, worse and cleared flags, and which clips and meshes changed. Keep the
-  full list in the report file.
+  full list in the report file, and count the failures that were already there.
 - Include required anatomy checks in `pass`. Today `check` can report
   `pass: true` for a recipe that `run accept` refuses.
 - Name the failed check when `run accept` refuses.
@@ -85,12 +89,17 @@ frames, before and after.
 
 ## 5. Exact undo
 
-- Have `apply` return an `undo` list.
+- Save the exact recipe bytes before each edit, and the IDs of the local files it
+  used. Undo restores those bytes. Inverse operations can't recover the original
+  spacing and field order.
 - Let `remove` delete a path. It accepts only a uid today, so undoing a newly
   added setting leaves a `null` in the recipe.
 - Record what `remove` deleted.
+- Going back to a kept version reuses its saved export and builds nothing.
 
 ## 6. `review pair`: blind A/B packets
+
+Optional. No edit needs a separate reviewer or a blind comparison.
 
 Build matched images from two exported GLBs, in random A/B order, with the answer
 key written outside the packet. Reuse the shared camera and phases from `try`,
@@ -117,12 +126,16 @@ this work touches the same command, render and run code.
 | --- | --- |
 | `try` | The first image meets the target on the Beagle, moth and ray. Before and after share one camera. |
 | `try --watch` | A motion edit draws the same image as a fresh build, and every build-affecting field triggers a rebuild. |
-| `keep` | Editing continues during the check, and an unfinished or failed check is never shown as finished. |
+| `keep` | Editing continues during the check, and an unfinished or failed check is never shown as finished. Keeping one version, editing during its check, rejecting it and going back to the last good one needs no rebuild. |
 | `check --against` | A recipe compared with itself reports nothing. The head-tuck `sniff` shows its new collisions first. |
-| Undo | Applying an edit and its undo restores the recipe byte for byte, including added and removed fields. |
+| Undo | Applying an edit and its undo restores the recipe byte for byte. |
 | `review pair` | Cameras and phases match, and nothing in the packet reveals which side is newer. |
 
 ## Limits
+
+Timing so far uses the Beagle. Before `keep` lands, time first and repeat previews
+on small test recipes too, including one with thin separate pieces and one with
+custom joints.
 
 The trials covered one animal, two features and four full challenger checks. That
 is not enough to choose flags to delete. Record which flags affect a decision

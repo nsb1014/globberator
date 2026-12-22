@@ -90,8 +90,9 @@ pub fn failures(report: &Value) -> Vec<Value> {
     j::arr(&report["gates"], "gates").iter().filter(|g| g["pass"] != true).cloned().collect()
 }
 
-/// A fingerprint of each mesh and clip, and of the rest skeleton. Clips are
-/// read by bone name, so renumbered nodes are not a change.
+/// A fingerprint of each mesh and clip, and of the rest skeleton. Bones are
+/// read by name, so renumbered nodes or joint slots are not a change, and a
+/// new parent, binding or bind pose is.
 struct Content { meshes: BTreeMap<String, String>, clips: BTreeMap<String, String>, skeleton: String }
 
 fn content(bytes: &[u8]) -> Result<Content> {
@@ -103,11 +104,29 @@ fn content(bytes: &[u8]) -> Result<Content> {
         Ok(())
     };
     let mut meshes = BTreeMap::new();
-    for m in j::arr(&glb.json, "meshes") {
+    for (mi, m) in j::arr(&glb.json, "meshes").iter().enumerate() {
         let mut h = Sha256::new();
+        // The bones behind the joint slots its vertices name.
+        let skin = nodes.iter().find(|n| n["mesh"] == mi).and_then(|n| n["skin"].as_u64());
+        let bones: Vec<String> = skin.map_or(vec![], |s| j::arr(&glb.json["skins"][s as usize], "joints").iter().map(name).collect());
         for p in j::arr(m, "primitives") {
             data(&mut h, &p["indices"])?;
-            for (k, a) in p["attributes"].as_object().into_iter().flatten() { h.update(k); data(&mut h, a)?; }
+            for (k, a) in p["attributes"].as_object().into_iter().flatten() {
+                if bones.is_empty() || !(k.starts_with("JOINTS_") || k.starts_with("WEIGHTS_")) { h.update(k); data(&mut h, a)?; }
+            }
+            if bones.is_empty() { continue; }
+            let mut held: Vec<Vec<(&str, f64)>> = vec![];
+            for set in 0.. {
+                let (Some(js), Some(ws)) = (p["attributes"][format!("JOINTS_{set}")].as_u64(), p["attributes"][format!("WEIGHTS_{set}")].as_u64()) else { break };
+                let (js, ws) = (glb.read(js as usize)?.0, glb.read(ws as usize)?.0);
+                held.resize(js.len() / 4, vec![]);
+                for (i, (&slot, &w)) in js.iter().zip(&ws).enumerate() { if w != 0.0 { held[i / 4].push((bones.get(slot as usize).map_or("", String::as_str), w)); } }
+            }
+            for mut v in held {
+                v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                for (bone, w) in v { h.update(bone); h.update([0]); h.update(w.to_le_bytes()); }
+                h.update(";");
+            }
         }
         meshes.insert(m["name"].as_str().unwrap_or("").to_string(), format!("{:x}", h.finalize()));
     }
@@ -124,8 +143,16 @@ fn content(bytes: &[u8]) -> Result<Content> {
         }
         clips.insert(a["name"].as_str().unwrap_or("").to_string(), format!("{tracks:?}"));
     }
-    let mut rest = Sha256::new();
-    for n in nodes { for k in ["name", "translation", "rotation", "scale", "matrix"] { rest.update(n[k].to_string()); } rest.update(";"); }
+    let mut parent = vec![String::new(); nodes.len()];
+    for n in nodes { for c in j::arr(n, "children") { if let Some(p) = c.as_u64().and_then(|c| parent.get_mut(c as usize)) { *p = n["name"].as_str().unwrap_or("").into(); } } }
+    let mut rows: Vec<String> = nodes.iter().zip(&parent)
+        .map(|(n, p)| format!("{p:?} {}", ["name", "translation", "rotation", "scale", "matrix"].map(|k| n[k].to_string()).join(" "))).collect();
+    for s in j::arr(&glb.json, "skins") {
+        let bind = s["inverseBindMatrices"].as_u64().map(|a| glb.read(a as usize)).transpose()?.map_or(vec![], |x| x.0);
+        for (i, joint) in j::arr(s, "joints").iter().enumerate() { rows.push(format!("bind {:?} {:?}", name(joint), bind.get(16 * i..16 * i + 16))); }
+    }
+    rows.sort();
+    let rest = Sha256::new().chain_update(rows.join("\n"));
     Ok(Content { meshes, clips, skeleton: format!("{:x}", rest.finalize()) })
 }
 
@@ -157,6 +184,39 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two bones in one place, a third that hangs from one of them, and a
+    /// triangle held by the second.
+    fn rig(order: [&str; 4], third_on: &str, held_by: &str, bind: f32) -> Content {
+        use gb_gltf::{Document, Joint, Material, MeshData};
+        let at = |n: &str| order.iter().position(|x| *x == n).unwrap();
+        let joints = order.iter().map(|n| Joint { name: n.to_string(), rest: if *n == "third" { [0., 1., 0.] } else { [0.; 3] },
+            parent: match *n { "root" => None, "third" => Some(at(third_on)), _ => Some(at("root")) } }).collect();
+        let mut bytes = Document { scene_name: "rig".into(), joints, animations: vec![], scene_extras: None, material: Material::Clay { name: "c".into(), roughness: 0.5 },
+            meshes: vec![MeshData { name: "Skin".into(), positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.], normals: [0., 0., 1.].repeat(3), indices: vec![0, 1, 2],
+                joints: [at(held_by) as u16, 0, 0, 0].repeat(3), weights: [1., 0., 0., 0.].repeat(3), ..Default::default() }] }.to_glb().unwrap();
+        // The root's bind pose, moved along x.
+        let glb = Glb::parse(&bytes).unwrap();
+        let a = &glb.json["accessors"][glb.json["skins"][0]["inverseBindMatrices"].as_u64().unwrap() as usize];
+        let v = &glb.json["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        let start = bytes.len() - glb.bin.len() + (v["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0)) as usize + 48;
+        if bind != 0. { bytes[start..start + 4].copy_from_slice(&bind.to_le_bytes()); }
+        content(&bytes).unwrap()
+    }
+
+    #[test]
+    fn a_new_parent_or_binding_is_a_change_and_a_new_order_is_not() {
+        let base = || rig(["root", "first", "second", "third"], "first", "second", 0.);
+        let differs = |b: Content| { let a = base(); (a.skeleton != b.skeleton, a.meshes != b.meshes) };
+        assert_eq!(differs(base()), (false, false));
+        assert_eq!(differs(rig(["root", "third", "second", "first"], "first", "second", 0.)), (false, false), "renumbered");
+        // No local transform moves in any of these.
+        assert_eq!(differs(rig(["root", "first", "second", "third"], "second", "second", 0.)), (true, false), "reparented");
+        assert_eq!(differs(rig(["root", "first", "second", "third"], "first", "first", 0.)), (false, true), "held by another bone");
+        // The same slot numbers, now naming other bones.
+        assert_eq!(differs(rig(["root", "second", "first", "third"], "first", "first", 0.)), (false, true), "slots reassigned");
+        assert_eq!(differs(rig(["root", "first", "second", "third"], "first", "second", 0.5)), (true, false), "bind pose moved");
+    }
 
     #[test]
     fn flags_are_matched_by_what_they_are_about() {

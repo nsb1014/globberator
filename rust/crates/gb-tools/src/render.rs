@@ -54,16 +54,28 @@ impl Default for RenderArgs {
 }
 
 /// The rest centroid of a part with no bone of its own (a membrane), from
-/// the region its vertices carry: `uid`, or its left side `uid_L`.
+/// the region its vertices carry: `uid`, or its left side `uid_L`. For a row,
+/// that of all its pieces on that side.
 fn region_centroid(src: &Source, uid: &str) -> Option<gb_core::V3> {
     let Source::Asset { asset, .. } = src else { return None };
-    let r = [uid.to_string(), format!("{uid}_L")].iter().find_map(|n| asset.regions.iter().position(|x| x == n))? as u32;
+    let named = |f: &dyn Fn(&str) -> bool| -> Vec<u32> { (0..asset.regions.len() as u32).filter(|&i| f(&asset.regions[i as usize])).collect() };
+    let mut r = named(&|n| n == uid);
+    if r.is_empty() { r = named(&|n| n == format!("{uid}_L")); }
+    if r.is_empty() { r = pieces(asset, uid); }
     let (mut sum, mut n) = ([0.0; 3], 0.0);
-    for (v, _) in asset.region.iter().enumerate().filter(|(_, x)| **x == r) {
+    for (v, _) in asset.region.iter().enumerate().filter(|(_, x)| r.contains(x)) {
         for a in 0..3 { sum[a] += asset.positions[3 * v + a] as f64; }
         n += 1.0;
     }
     (n > 0.0).then(|| sum.map(|x| x / n))
+}
+
+/// The regions of a row's pieces, `uid_1`, `uid_2` and so on, off the right side.
+/// Empty for anything that is not a row.
+fn pieces(asset: &gb_rig::Asset, uid: &str) -> Vec<u32> {
+    if asset.regions.iter().any(|n| n == uid || n.strip_prefix(uid).is_some_and(|r| r == "_L" || r == "_R")) { return vec![]; }
+    let piece = |n: &str| n.strip_prefix(uid).and_then(|r| r.strip_prefix('_')).map(|r| r.strip_suffix("_L").unwrap_or(r)).is_some_and(|r| r.parse::<usize>().is_ok());
+    (0..asset.regions.len() as u32).filter(|&i| piece(&asset.regions[i as usize])).collect()
 }
 
 /// Fixed framing per view from the rest pose, so frames of a clip line up.
@@ -76,7 +88,9 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
     // seen from outside the body, a quarter of the body size across.
     if let Some(uid) = view.strip_prefix("part:") {
         let limb_end = rest.joint_names().into_iter().filter(|n| n.starts_with(&format!("{uid}_")) && (n.ends_with("_L") || !n.ends_with("_R"))).last();
-        let p = [uid.to_string(), format!("{uid}_L"), format!("{uid}_tip_L"), format!("{uid}_tip")].iter().cloned().chain(limb_end).find_map(|n| rest.joint(&n))
+        // A row is framed whole, not at one of its joints.
+        let row = if let Source::Asset { asset, .. } = src { !pieces(asset, uid).is_empty() } else { false };
+        let p = if row { None } else { [uid.to_string(), format!("{uid}_L"), format!("{uid}_tip_L"), format!("{uid}_tip")].iter().cloned().chain(limb_end).find_map(|n| rest.joint(&n)) }
             .or_else(|| region_centroid(src, uid))
             .ok_or_else(|| anyhow!("no part {uid} to frame (use a part or limb uid)"))?;
         let center = gb_core::lerp3(lo, hi, 0.5);

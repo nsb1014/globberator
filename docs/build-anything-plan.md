@@ -1,6 +1,6 @@
 # General building tools plan
 
-Status: steps 1 and 2 and the import half of step 3 are done.
+Status: steps 1 to 4 are done.
 
 Creatures should be built from general tools, guided by research, not limited to
 a library of finished parts. This plan lists the tools a goose wing
@@ -153,6 +153,12 @@ missing or closed to recipes:
 
 A pose must hold for any limb. Today a custom stowed pose is used by the
 automatic fold only for skin wings.
+
+**Thin pieces and rows** are built, see [the guide](../rust/docs/rows.md). As one
+recipe, the prototype's 29 feathers a side land with their tips 20 mm from the
+prototype's on average and 51 mm at most, on a wingspan of about 2.4 m. The same
+tools make back plates, a coat of overlapping scales and rows of suckers. The scales
+showed that pieces must follow the real slope of the body, which the wing had not.
 
 ## Worked example: a folding bird wing
 

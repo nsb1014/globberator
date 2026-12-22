@@ -123,9 +123,12 @@ fn nearest(points: &[V3], tris: &[[V3; 3]], h: f64) -> f64 {
     if points.is_empty() || tris.is_empty() { return f64::INFINITY; }
     let cell = |p: V3| [(p[0] / h).floor() as i64, (p[1] / h).floor() as i64, (p[2] / h).floor() as i64];
     let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    // Only the surface near the points can lie within `h` of one.
+    let (least, most) = points.iter().fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(l, m), p| ([0, 1, 2].map(|i| l[i].min(p[i])), [0, 1, 2].map(|i| m[i].max(p[i]))));
     for (k, t) in tris.iter().enumerate() {
-        let lo = cell([0, 1, 2].map(|i| t[0][i].min(t[1][i]).min(t[2][i])));
-        let hi = cell([0, 1, 2].map(|i| t[0][i].max(t[1][i]).max(t[2][i])));
+        let (low, high) = ([0, 1, 2].map(|i| t[0][i].min(t[1][i]).min(t[2][i])), [0, 1, 2].map(|i| t[0][i].max(t[1][i]).max(t[2][i])));
+        if (0..3).any(|i| low[i] > most[i] + h || high[i] < least[i] - h) { continue; }
+        let (lo, hi) = (cell(low), cell(high));
         if (0..3).map(|i| hi[i] - lo[i] + 1).product::<i64>() > 4096 { continue; } // left to the fallback
         for x in lo[0]..=hi[0] { for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { grid.entry([x, y, z]).or_default().push(k); } } }
     }
@@ -141,6 +144,30 @@ fn nearest(points: &[V3], tris: &[[V3; 3]], h: f64) -> f64 {
     if best <= h { return best; }
     let step = (points.len() / 256).max(1);
     points.iter().step_by(step).flat_map(|&p| tris.iter().map(move |t| point_triangle(p, t[0], t[1], t[2]))).fold(best, f64::min)
+}
+
+/// Whether two surfaces pass through each other. Corners alone miss a broad
+/// flat piece that goes through a surface between them.
+pub(crate) fn crosses(a: &[[V3; 3]], b: &[[V3; 3]]) -> bool {
+    let bounds = |t: &[V3; 3]| ([0, 1, 2].map(|i| t[0][i].min(t[1][i]).min(t[2][i])), [0, 1, 2].map(|i| t[0][i].max(t[1][i]).max(t[2][i])));
+    let meet = |p: &(V3, V3), q: &(V3, V3)| (0..3).all(|i| p.0[i] <= q.1[i] && q.0[i] <= p.1[i]);
+    let all = a.iter().map(bounds).reduce(|p, q| ([0, 1, 2].map(|i| p.0[i].min(q.0[i])), [0, 1, 2].map(|i| p.1[i].max(q.1[i]))));
+    let Some(all) = all else { return false };
+    let near: Vec<(&[V3; 3], (V3, V3))> = b.iter().map(|t| (t, bounds(t))).filter(|(_, q)| meet(&all, q)).collect();
+    // An edge of `t` through the face of `u`.
+    let cuts = |t: &[V3; 3], u: &[V3; 3]| (0..3).any(|i| {
+        let (p, d) = (t[i], sub(t[(i + 1) % 3], t[i]));
+        let (e, f) = (sub(u[1], u[0]), sub(u[2], u[0]));
+        let h = cross(d, f);
+        let det = dot(e, h);
+        if det == 0.0 { return false; }
+        let s = sub(p, u[0]);
+        let x = dot(s, h) / det;
+        let q = cross(s, e);
+        let (y, z) = (dot(d, q) / det, dot(f, q) / det);
+        x >= 0.0 && y >= 0.0 && x + y <= 1.0 && (0.0..=1.0).contains(&z)
+    });
+    a.iter().any(|t| { let k = bounds(t); near.iter().any(|(u, q)| meet(&k, q) && (cuts(t, u) || cuts(u, t))) })
 }
 
 /// Every times sample of a clip.
@@ -183,6 +210,14 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 faces.iter().map(|f| f.map(|k| at[slot[&k]])).collect()
             };
             let distance = |pose: &(Vec<[f64; 9]>, Vec<V3>), h: f64| nearest(&posed(asset, v, &pose.0, &pose.1, &own), &surface(pose), h);
+            // Seated by passing through its target, however far its corners are.
+            let through = |pose: &(Vec<[f64; 9]>, Vec<V3>)| {
+                let at = posed(asset, v, &pose.0, &pose.1, &own);
+                let slot: HashMap<usize, usize> = own.iter().enumerate().map(|(i, &k)| (k, i)).collect();
+                let mine: Vec<[V3; 3]> = v.indices.chunks(3).filter(|t| t.iter().all(|&k| v.region[k as usize] as u32 == c.region)).map(|t| [0, 1, 2].map(|i| at[slot[&(t[i] as usize)]])).collect();
+                crosses(&mine, &surface(pose))
+            };
+            let seated = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64| if d > tolerance && through(pose) { 0.0 } else { d };
             let required = c.spec.gap.unwrap_or(tolerance);
             let h = tolerance.max(required).max(1e-6);
             let rest_distance = distance(&rest, h);
@@ -291,10 +326,10 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                     }
                 },
                 "overlap" => {
-                    let mut worst = (rest_distance, None::<(String, f64)>);
+                    let mut worst = (seated(&rest, rest_distance), None::<(String, f64)>);
                     if c.spec.declared {
                         for (clip, t, pose) in &sampled {
-                            let d = distance(pose, h);
+                            let d = seated(pose, distance(pose, h));
                             if d > worst.0 { worst = (d, Some((clip.clone(), *t))); }
                         }
                     }
@@ -354,6 +389,17 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broad_piece_through_a_surface_is_not_loose() {
+        let floor = [[[-1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0]], [[-1.0, 0.0, -1.0], [1.0, 0.0, 1.0], [1.0, 0.0, -1.0]]];
+        let slab = |up: f64| [[[-0.4, up - 0.5, 0.1], [0.4, up - 0.5, 0.1], [0.0, up + 0.5, 0.1]]];
+        assert!(crosses(&slab(0.0), &floor) && crosses(&floor, &slab(0.0)));
+        assert!(!crosses(&slab(0.6), &floor) && !crosses(&slab(-0.6), &floor));
+        // Bounds that meet are not enough.
+        assert!(!crosses(&[[[0.9, 0.3, -0.9], [0.9, -0.1, -1.4], [0.9, 0.3, -1.4]]], &floor));
+        assert!(!crosses(&[], &floor));
+    }
 
     /// A reduced-LOD configuration: the target keeps an edge A–B whose
     /// triangle's third corner is on another region, and a sliver with one

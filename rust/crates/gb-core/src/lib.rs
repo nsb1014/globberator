@@ -6,6 +6,7 @@
 pub mod math;
 pub mod pchip;
 pub mod recipe;
+pub mod row;
 pub mod curve;
 pub mod contour;
 pub mod json;

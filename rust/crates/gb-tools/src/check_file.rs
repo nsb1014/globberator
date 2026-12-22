@@ -162,8 +162,9 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         }
         for g in list(&result, "gates").iter().filter(|g| g["detail"].get("judged").is_some()) {
             for l in list(&g["detail"], "lods").iter().filter(|l| !list(l, "detachedPieces").is_empty()) {
-                findings.push(json!({"kind": "detachedPieces", "mesh": l["mesh"], "vertices": l["detachedPieces"],
-                    "look": format!("{} has {} pieces that do not touch its largest one", l["mesh"].as_str().unwrap_or(""), list(l, "detachedPieces").len())}));
+                findings.push(json!({"kind": "detachedPieces", "mesh": l["mesh"], "vertices": l["detachedPieces"], "pieces": l["detached"],
+                    "look": format!("{} has {} pieces that do not touch its largest one{}", l["mesh"].as_str().unwrap_or(""), list(l, "detachedPieces").len(),
+                        if list(l, "detached").is_empty() { String::new() } else { format!(": {}", list(l, "detached").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")) })}));
             }
         }
         // Slipping feet, travel applied twice and dips into the ground, with

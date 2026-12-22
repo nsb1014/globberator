@@ -61,6 +61,7 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
     let t0 = std::time::Instant::now();
+    let recipe = &*recipe.expanded()?;
     let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None, sculpt: opts.sculpt })?;
     if opts.anim {
         if let Some(problem) = crate::resolve::orphaned_bindings(recipe, &asset.layout).into_iter().next() {

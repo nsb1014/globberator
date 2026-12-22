@@ -11,6 +11,7 @@ pub mod prims;
 pub mod membrane;
 pub mod articulation;
 pub mod mesh_shape;
+pub mod plate;
 pub mod seat;
 
 use gb_clay::Prim;

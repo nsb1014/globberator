@@ -691,6 +691,7 @@ pub const MIN_CYCLE_KEYS: f64 = 24.0;
 /// body plan). Names the animator can't play (trot, gallop,
 /// sniff) fall back to the quadruped engine when the body has fore and hind legs.
 pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
+    let recipe = &*recipe.expanded()?;
     if asset.layout.spine.is_none() { return crate::core_body::record(asset,recipe,only); }
     // A turned trunk is planned facing +Z and its clips turned back to the heading.
     if let Ok(Some(c)) = crate::heading::canonical(asset, recipe) {

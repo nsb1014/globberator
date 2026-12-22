@@ -3,8 +3,9 @@ use gb_core::math::*;
 
 /// `surface` stands the part on the surface with z along the body, `face`
 /// keeps its z up, `forward` points z out of the surface, and `native` keeps
-/// the mount frame's own axes.
-pub const ORIENTS: &[&str] = &["surface", "face", "forward", "native"];
+/// the mount frame's own axes. `flush` is `surface` on the slope the clay
+/// really has where it stands, not square to the bone or trunk beneath.
+pub const ORIENTS: &[&str] = &["surface", "face", "forward", "native", "flush"];
 
 /// Columns x, y, z with y along `y_dir` and z close to `z_hint`.
 pub fn frame(y_dir: V3, z_hint: V3) -> [V3; 3] {

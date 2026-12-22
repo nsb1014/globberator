@@ -171,6 +171,16 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
     let mut lods = vec![];
     for (li, (_, name)) in glb.mesh_nodes().iter().enumerate() {
         let s = glb.scene(li, None, 0.0, false)?;
+        // Which part or limb each vertex came from, where the file says.
+        let named = &glb.glb.json["scenes"][0]["extras"]["globberator"]["regions"];
+        let mut region: Vec<u32> = vec![];
+        let prims = glb.mesh_nodes().get(li).and_then(|(n, _)| glb.glb.json["nodes"][*n]["mesh"].as_u64()).map(|m| &glb.glb.json["meshes"][m as usize]["primitives"]);
+        for (m, p) in s.meshes.iter().zip(prims.and_then(Value::as_array).into_iter().flatten()) {
+            match p["attributes"]["_REGION"].as_u64() {
+                Some(a) => region.extend(glb.glb.read(a as usize)?.0.iter().map(|r| *r as u32)),
+                None => region.extend(std::iter::repeat_n(u32::MAX, m.positions.len() / 3)),
+            }
+        }
         // One surface per material: judged together as one mesh.
         let mut surfaces = s.meshes.into_iter();
         let mut m = surfaces.next().unwrap_or_default();
@@ -210,7 +220,7 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
             if (0..3).map(|k| hi[k] - lo[k] + 1).product::<i64>() > 100_000 { continue; }
             for x in lo[0]..=hi[0] { for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { grid.entry([x, y, z]).or_default().push(ti); } } }
         }
-        let mut detached = vec![];
+        let (mut detached, mut names) = (vec![], vec![]);
         for c in &comps[1..] {
             let near = c.iter().any(|&v| {
                 let p = at(v);
@@ -220,11 +230,26 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
                     crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch
                 })))))
             });
-            if !near { detached.push(c.len()); }
+            // Or it goes through the body between its corners.
+            let inside = |root: usize, parent: &mut Vec<usize>| -> Vec<[V3; 3]> {
+                m.indices.chunks_exact(3).filter(|t| find(parent, id[t[0] as usize]) == root).map(|t| [0, 1, 2].map(|k| at(t[k] as usize))).collect()
+            };
+            let near = near || {
+                let root = find(&mut parent, id[c[0]]);
+                crate::connections::crosses(&inside(root, &mut parent), &inside(main_root, &mut parent))
+            };
+            if !near {
+                detached.push(c.len());
+                if let Some(name) = region.get(c[0]).and_then(|r| named[*r as usize].as_str()) { names.push(name); }
+            }
         }
         let empty = m.indices.is_empty();
         ok &= detached.is_empty() && !empty;
-        lods.push(json!({"mesh": name, "triangles": m.indices.len() / 3, "pieces": comps.len(), "detachedPieces": detached}));
+        names.sort_unstable();
+        names.dedup();
+        let mut row = json!({"mesh": name, "triangles": m.indices.len() / 3, "pieces": comps.len(), "detachedPieces": detached});
+        if !names.is_empty() { row["detached"] = json!(names); }
+        lods.push(row);
     }
     let Some(recipe) = recipe else { return Ok(gate("no detached or missing geometry", ok, json!({"lods": lods, "touchDistance": touch}))); };
     // Ownership: each limb/part's bones dominate some LOD0 vertices.
@@ -339,6 +364,7 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
 
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
 pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
+    let recipe = &*recipe.expanded()?;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt)
 }

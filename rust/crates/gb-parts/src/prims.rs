@@ -11,7 +11,8 @@
 //!     {"type": "loft", "rings": [[0, 0, 0, 0.05, 0.015], [0, 0.07, 0, 0.035, 0.01], [0, 0.13, 0, 0.004, 0.004]]},
 //!     {"type": "cone", "a": [0, 0, 0], "b": [0, 0.1, 0], "r": [0.02, 0.004]},
 //!     {"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.02, 0.03, 0.01], "pitch": 0, "yaw": 0, "roll": 0},
-//!     {"type": "mesh", "mesh": {"vertices": "...", "triangles": "..."}, "center": [0, 0, 0], "size": 1, "keep": false}
+//!     {"type": "mesh", "mesh": {"vertices": "...", "triangles": "..."}, "center": [0, 0, 0], "size": 1, "keep": false},
+//!     {"type": "plate", "length": 0.1, "width": 0.05, "thickness": 0.003, "bend": 10, "cup": 20}
 //!   ],
 //!   "dynamics": {"freq": 3.5, "damping": 0.35}
 //! }}
@@ -20,6 +21,8 @@
 //! z forward), rotated by pitch/yaw/roll and mirrored for the right side.
 //! With a chain, bones are `uid`, `uid_1`, ... and a leaf `uid_end`; shapes
 //! without a `bone` index are weighted smoothly along the chain.
+//!
+//! `"joint": true` gives a part without a chain one bone of its own, at its root.
 //!
 //! `hinges` adds moving pieces the built-in clips drive by role (a jaw, a
 //! grip, a fin, a gill), and gives the part a bone of its own to hang them on:
@@ -55,20 +58,21 @@ fn seg_dist(p: V3, a: V3, b: V3) -> f64 {
     len(sub(p, add(a, scale(ab, t))))
 }
 
-pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "_bones", "_own", "_frame"];
-pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "hinge", "mesh", "size", "keep"];
+pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "joint", "_bones", "_own", "_frame"];
+pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "hinge", "mesh", "size", "keep",
+    "length", "width", "thickness", "outline", "bend", "cup", "segments"];
 
 pub const HINGE_KEYS: &[&str] = &["pivot", "axis", "angle", "role"];
 /// What drives a hinge: the clips' mouth (jaw), hand (grip, digit), stroke
 /// (fin), breathing (gill), run (spine) and idle (lure, eye) signals.
 pub const HINGE_ROLES: &[&str] = &["jaw", "grip", "digit", "fin", "gill", "spine", "lure", "eye"];
 
-/// Whether a chainless part has a bone of its own: it has moving pieces, a
-/// motion capability that turns the whole part, or a caller that needs one
-/// (`_own`, internal).
+/// Whether a chainless part has a bone of its own: it asks for a `joint`, has
+/// moving pieces or a motion capability that turns the whole part, or a caller
+/// needs one (`_own`, internal).
 pub fn owns_bone(params: &Value) -> bool {
     json::rows(params.get("chain").unwrap_or(&Value::Null)).is_empty()
-        && (params["hinges"].as_object().is_some_and(|h| !h.is_empty()) || json::s(params, "cap").is_some() || params["_own"] == true)
+        && (params["hinges"].as_object().is_some_and(|h| !h.is_empty()) || json::s(params, "cap").is_some() || params["joint"] == true || params["_own"] == true)
 }
 
 /// Reject misspelt keys and malformed vectors instead of silently using defaults.
@@ -82,6 +86,10 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         Ok(())
     };
     if let Some(v) = o.get("offset") { vec3(v, "offset")?; }
+    if let Some(v) = o.get("joint") {
+        if !v.is_boolean() { anyhow::bail!("part {uid}: joint must be true or false"); }
+        if v == true && !json::rows(o.get("chain").unwrap_or(&Value::Null)).is_empty() { anyhow::bail!("part {uid}: a chain already gives the part joints; remove joint"); }
+    }
     if let Some(c) = o.get("contacts") {
         let c = c.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: contacts must be {{name: [x, y, z]}}"))?;
         for (k, v) in c { vec3(v, &format!("contacts.{k}"))?; }
@@ -105,7 +113,10 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
             if !name.as_str().is_some_and(|n| o.get("hinges").is_some_and(|h| h.get(n).is_some())) { anyhow::bail!("part {uid} shape {si}: hinge {name} is not in params.hinges"); }
             if so.contains_key("bone") { anyhow::bail!("part {uid} shape {si}: give either hinge or bone"); }
         }
+        let plate = json::s(sh, "type") == Some("plate");
         for (k, v) in so {
+            if !plate && crate::plate::PLATE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a plate has {k}"); }
+            if plate && ["subtract", "blend", "keep", "size"].contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: a plate keeps its own surface, so {k} does nothing; remove it"); }
             if !SHAPE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: unknown key \"{k}\" (valid: {})", SHAPE_KEYS.join(", ")); }
             if ["center", "radii", "a", "b", "across"].contains(&k.as_str()) { vec3(v, &format!("shape {si} {k}"))?; }
         }
@@ -226,6 +237,21 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 }).collect();
                 Prim::loft(rings)
             }
+            // A plate is stiff: it follows one bone, even beside a chain.
+            "plate" => {
+                let m = crate::plate::plate(s).map_err(|e| anyhow::anyhow!("part {uid} shape {si}: {e}"))?;
+                let c = json::v3k(s, "center").unwrap_or([0.0; 3]);
+                let r2 = rot_xyz(json::f_or(s, "pitch", 0.0) * D2R, json::f_or(s, "yaw", 0.0) * D2R, json::f_or(s, "roll", 0.0) * D2R);
+                let bone = match (s.get("hinge"), s.get("bone").and_then(Value::as_u64)) {
+                    (Some(_), _) => format!("{uid}_{}{suffix}", json::s(s, "hinge").unwrap()),
+                    (None, Some(k)) => names.get(k as usize).ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: bone {k} is outside the chain"))?.clone(),
+                    (None, None) => base.clone(),
+                };
+                out.meshes.push(crate::DirectMesh { positions: m.verts.iter().flat_map(|v| world(add(c, r2(*v)))).map(|x| x as f32).collect(),
+                    indices: m.tris.iter().flat_map(|&[a, b, c]| if side < 0.0 { [a, c, b] } else { [a, b, c] }).collect(),
+                    weights: vec![vec![(bone, 1.0)]; m.verts.len()], tone: json::fo(s, "tone").or(tone), tag: String::new() });
+                continue;
+            }
             "mesh" => {
                 let at = |e: anyhow::Error| anyhow::anyhow!("part {uid} shape {si}: {e}");
                 let m = MeshShape::from_json(s.get("mesh").unwrap_or(&Value::Null)).map_err(at)?;
@@ -254,7 +280,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 gb_clay::mesh_sdf::mesh_union(&verts, &m.bodies(), cell, json::f(s, "blend", blend))
                     .ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: the mesh is too large for this voxel size; reduce size or raise clay.voxel"))?
             }
-            other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, mesh)"),
+            other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, mesh, plate)"),
         };
         prim = prim.blend(json::f(s, "blend", blend)).tone(json::fo(s, "tone").or(tone)).tag(&tag);
         prim.subtract = json::b(s, "subtract") == Some(true);

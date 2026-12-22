@@ -103,8 +103,10 @@ fn generator_card(id: &str) -> Option<Value> {
                 "dynamics": "spring chain on the bones: freq, damping, inertia, drag, stiffen, maxDeg, gravity",
                 "contacts": "{name: [x, y, z]}: ground contact points",
                 "cap": "how built-in clips move the part: look (eye), flop, flap, sway, paddle, mouth (with a jaw hinge, for bite and roar), scan (an ear that turns with the look), hood (spreads for display), glide (a gliding skin). With no chain it gets a bone of its own",
+                "joint": "true gives a part without a chain one bone of its own at its root, so motion can turn it",
                 "hinges": "{name: {pivot, axis, angle, role}}: moving pieces, each on its own bone uid_name. angle is the open angle in degrees about axis; role picks what opens it: jaw, grip, digit, fin, gill, spine, lure or eye. Bind shapes to one with hinge: name",
-                "orient (on the part, beside params)": "seats the part on the clay: its y axis grows out of the surface. surface (z along the body), face (z kept up), forward (z out of the surface) or native (mount axes). inset sinks it by a depth in recipe units. Also seats a part on an authored joint's socket (mount.socket)",
+                "orient (on the part, beside params)": "seats the part on the clay: its y axis grows out of the surface. surface (z along the body), face (z kept up), forward (z out of the surface), native (mount axes) or flush (as surface, but square to the real slope of the clay there, for pieces that lie along a body that swells or narrows). inset sinks it by a depth in recipe units. Also seats a part on an authored joint's socket (mount.socket)",
+                "row (on the part, beside params)": "{count, to}: many pieces from this one entry, named uid_1, uid_2, ... The part as written is the first; to holds the last one's numbers, or a list of stops with a t from 0 to 1",
                 "rootReach, pivot (on the part, beside params)": "as on a limb (describe --part chain): how far along its first bone the part blends into its host, and \"mount\" to keep its root joint where authored",
             },
             "shapes": {
@@ -112,6 +114,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "cone": "a [x,y,z], b [x,y,z], r [r_a, r_b]: a rounded cone from a to b",
                 "loft": "rings [[x, y, z, width, thickness], ...] (two or more), width along `across` (default [1,0,0])",
                 "mesh": "an imported model: mesh (data written by `globberator import FILE.glb|FILE.obj --out SHAPE.json`), optional center [x,y,z], size (scale), pitch/yaw/roll. By default a closed mesh fuses into the clay; keep: true leaves its surface as it is, and accepts open meshes",
+                "plate": "a thin leaf, scale or slab with its own surface that never bends: length (along y), width (across x), optional thickness (along z, default 0.06 of the width), outline [[along 0..1, share of the width], ...], bend and cup (degrees its length and width curl toward +z), segments [along, across] (default [8, 4]), center, pitch/yaw/roll. It follows one bone",
                 "every shape": "optional blend, tone, subtract (true cuts it away), bone (index into chain: binds rigidly to that bone) or hinge (name of a moving piece)",
             },
             "errors": "Unknown keys and malformed vectors are errors, never ignored.",
@@ -261,12 +264,17 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
     }
     for p in recipe.parts() {
         let uid = j::s(p, "uid").unwrap();
-        let pe = lay.parts.iter().find(|e| e.uid == uid);
-        items.push(json!({
+        // A row is one entry here, as in the recipe, shown at its first piece.
+        let row = gb_core::row::count(p).map(|n| (n, gb_core::row::piece(uid, 0), gb_core::row::piece(uid, n - 1)));
+        let first = row.as_ref().map_or(uid, |(_, first, _)| first);
+        let pe = lay.parts.iter().find(|e| e.uid == first);
+        let mut item = json!({
             "uid": uid, "kind": "part", "part": p["part"], "on": p.get("on").cloned().unwrap_or(Value::Null),
             "mount": p.get("mount").cloned().unwrap_or(Value::Null), "u": match p.get("mount").filter(|m| m["bind"].is_array()) { Some(m) => json!(u_for(&m["bind"])?), None => Value::Null },
             "origin": pe.map(|e| json!(e.origin.map(r4))).unwrap_or(Value::Null), "bone": pe.map(|e| json!(e.bone)).unwrap_or(Value::Null),
-        }));
+        });
+        if let Some((n, first, last)) = &row { item["row"] = json!({"count": n, "first": first, "last": last}); }
+        items.push(item);
     }
     let mut stations = vec![];
     for s in j::arr(&recipe.0, "spine") {

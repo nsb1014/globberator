@@ -70,6 +70,7 @@ out of the surface.
 | `face` | Kept up |
 | `forward` | Out of the surface |
 | `native` | The mount's own axes |
+| `flush` | Along the body, following the real slope of the clay |
 
 `inset` sinks it by a depth in recipe units. `describe --examples` has a horn,
 an ear and a hinged jaw to start from.

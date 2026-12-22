@@ -271,6 +271,7 @@ fn foot_heading(spine: Option<&gb_core::Spine>, limb: &Value) -> [f64; 2] {
 
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
     let t_layout = std::time::Instant::now();
+    let recipe = &*recipe.expanded()?;
     let lay = layout(recipe)?;
     let layout_ms = t_layout.elapsed().as_millis() as u64;
     let mut asset = assemble_layout(recipe, opts, lay)?;
@@ -280,6 +281,7 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
 
 /// Complete the build after inspecting its resolved layout for blockers.
 pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> Result<Asset> {
+    let recipe = &*recipe.expanded()?;
     let t0 = std::time::Instant::now();
     let clay = recipe.get("clay");
     let voxel = opts.voxel.unwrap_or_else(|| json::f(clay, "voxel", 0.008));

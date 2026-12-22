@@ -266,6 +266,12 @@ fn sides(item: &Value) -> Vec<(f64, &'static str)> {
 }
 
 /// Preserve recipe order whenever it already satisfies the parent graph.
+/// Meshes that name no region of their own belong to the instance they came from.
+fn owned(mut meshes: Vec<DirectMesh>, name: &str) -> Vec<DirectMesh> {
+    for m in meshes.iter_mut().filter(|m| m.tag.is_empty()) { m.tag = name.into(); }
+    meshes
+}
+
 fn attachment_order(recipe:&Recipe)->Result<Vec<&Value>> {
     let path = |part: &Value, field: &str| {
         let i = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap();
@@ -365,6 +371,7 @@ fn limb_site(limb: &LimbEntry, at: f64, theta: f64, axes: Option<[V3; 3]>) -> (V
 }
 
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
+    let recipe = &*recipe.expanded()?;
     recipe.validate()?;
     crate::params::refuse(recipe)?;
     crate::connect::validate(recipe)?;
@@ -446,7 +453,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let parent_bone = lo.girdle.clone().unwrap_or_else(|| spine_bone.clone());
             let limb_bones: Vec<String> = lo.out.bones.iter().map(|b| b.name.clone()).filter(|n| Some(n) != lo.girdle.as_ref()).take(lo.joints.len()).collect();
             bones.extend(lo.out.bones.iter().cloned());
-            meshes.extend(lo.out.meshes.iter().cloned());
+            meshes.extend(owned(lo.out.meshes.clone(), &format!("{uid}{suffix}")));
             let limb_prims_start = primitives.len();
             surfaces.begin(limb, suffix, limb_prims_start)?;
             // `shapes`: the limb's clay authored along its chain (a flipper blade, a
@@ -459,7 +466,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 if let Some(t) = limb.get("tone") { params["tone"] = t.clone(); }
                 let out = parts::prims::prims(&format!("{uid}{suffix}"), side, suffix, point, &parent_bone, &params, cell)?;
                 primitives.extend(out.primitives);
-                meshes.extend(out.meshes);
+                meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
                 // The girdle's own clay (its first primitive) stays.
                 if lo.girdle.is_some() { primitives.push(lo.out.primitives[0].clone()); }
             } else {
@@ -510,7 +517,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     entry.tip_anim = t.anim;
                     bones.extend(t.bones);
                     primitives.extend(t.primitives);
-                    meshes.extend(t.meshes);
+                    meshes.extend(owned(t.meshes, &format!("{uid}{suffix}")));
                     for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
                     entry.contacts = t.contacts;
                     if let Some(t) = turn {
@@ -532,7 +539,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 };
                 let t = parts::paw::paw_digitigrade(&ctx, &json::obj(tip, "params"));
                 primitives.extend(t.primitives);
-                meshes.extend(t.meshes);
+                meshes.extend(owned(t.meshes, &format!("{uid}{suffix}")));
                 for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
                 entry.contacts = t.contacts;
             }
@@ -616,6 +623,8 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             // seat depth along its normal: each side's clay is voxelized on the
             // world grid, so probing both would seat them slightly differently.
             let mut local_seat: Option<Option<(f64, f64)>> = None;
+            // And its slope, as parts along the mount's normal, tangent and across.
+            let mut local_slope: Option<V3> = None;
             for (side, suffix) in side_list {
                 surfaces.begin(part, suffix, primitives.len())?;
                 let core_socket = if joint_socket.is_none() && spine.is_none() && on.is_none() && on_limb.is_none() {
@@ -722,7 +731,19 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 let (surface, thickness) = found.unwrap_or((approx, 0.0));
                 let origin = sub(surface, scale(n, inset));
                 let frame_axes = [0, 1, 2].map(|k| { let mut e = [0.0; 3]; e[k] = 1.0; local(e) });
-                let basis = parts::seat::basis(orient, n, t, frame_axes);
+                let stands = if orient != "flush" { n } else {
+                    let across = cross(t, n);
+                    let slope = local_slope.filter(|_| mirrored_seat && side < 0.0).or_else(|| {
+                        // An authored joint's clay is laid out later: it stands square on that.
+                        if js.is_some() || found.is_none() { return None; }
+                        let e = cell;
+                        let g = [0, 1, 2].map(|k| { let mut d = [0.0; 3]; d[k] = e; host_sdf(add(surface, d)) - host_sdf(sub(surface, d)) });
+                        (len(g) > 0.2 * e).then(|| { let g = norm(g); [dot(g, n), dot(g, t), dot(g, across)] })
+                    });
+                    if mirrored_seat && side > 0.0 { local_slope = slope; }
+                    slope.map_or(n, |[a, b, c]| norm(add(add(scale(n, a), scale(t, b)), scale(across, c))))
+                };
+                let basis = parts::seat::basis(orient, stands, t, frame_axes);
                 validate_basis(basis, uid)?;
                 let parent = bone.as_str();
                 let o = if side < 0.0 { [-origin[0], origin[1], origin[2]] } else { origin };
@@ -749,7 +770,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 anatomy.set_direct_skin_supports(&out.meshes);
                 bones.extend(out.bones);
                 primitives.extend(out.primitives);
-                meshes.extend(out.meshes);
+                meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
                 surfaces.remember(uid, suffix, o, &own);
                 enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin: o, bone: own, size: 1.0, pitch: 0.0, anim: out.anim }, suffix);
             }
@@ -835,7 +856,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let own = out.anim.as_ref().and(out.bones.first()).map(|b| b.name.clone());
             bones.extend(out.bones);
             primitives.extend(out.primitives);
-            meshes.extend(out.meshes);
+            meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
             enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin, bone: own.unwrap_or_else(|| bone.clone()), size: json::f(&params, "size", 1.0), pitch: out.pitch.unwrap_or(0.0), anim: out.anim }, suffix);
         }
     }
@@ -870,7 +891,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         anatomy.record(uid, Side::Center, "part", None, None, &out.2, &[])?;
         anatomy.set_direct_skin_supports(&out.1);
         primitives.extend(out.0);
-        meshes.extend(out.1);
+        meshes.extend(owned(out.1, uid));
     }
 
     // Late features: anchored on the finished skeleton, sockets and clay.

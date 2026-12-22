@@ -336,6 +336,9 @@ pub fn bone_frames(asset: &Asset) -> (Vec<V3>, Vec<V3>, Vec<usize>) {
 /// part mounted on the spine that other parts are mounted `on` (a head or
 /// skull carrying ears and horns).
 pub fn appendages(recipe: &gb_core::Recipe, asset: &Asset) -> Vec<String> {
+    // Each piece of a row moves on its own.
+    let expanded = recipe.expanded();
+    let recipe = expanded.as_deref().unwrap_or(recipe);
     let parts = recipe.parts();
     let owns = |u: &str| asset.bones.iter().any(|b| b.name == u || b.name.starts_with(&format!("{u}_")));
     let section = |p: &Value| p["on"].is_null() && p["onLimb"].is_null() && !p["params"]["chain"].is_array()

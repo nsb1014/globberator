@@ -18,6 +18,7 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 
 pub fn tools() -> Vec<Value> {
     vec![
+        tool("guide", "How to do one thing: building, rigging, animating, reviewing. No topic lists the pages. A warning's guide field is a topic.", json!({"topic": s("a page such as rows, a section such as motion-ops#holds, or words to find")}), &[]),
         tool("rig", "Fit a starting skeleton to reference landmarks or refine a rest rig. Inspect shows skeleton, joint limits, clay, weights and articulation. Pose exercises custom rotations. Reach poses hinge limits and solves bounded IK targets on the joint limits. Optimize searches weights and pivots while preserving shape.", json!({
             "action":s("resolve | inspect | fit | edit | pose | reach | optimize"), "ops":s("topology or joint edit array JSON path for revision-bound resolve"), "limb":s("limb UID for resolve"), "tip":s("replacement tip ID"), "revision":s("revision from rig resolve"), "recipe":s("recipe path"),
             "out":s("output directory, or fresh recipe file for edit"), "joints":s("comma-separated bone names"),
@@ -116,6 +117,12 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
 }
 
 fn call(name: &str, args: &Value) -> Value {
+    if name == "guide" {
+        return match gb_tools::guide::guide(args["topic"].as_str()) {
+            Ok(page) => json!({"content": [{"type": "text", "text": page}], "isError": false}),
+            Err(e) => json!({"content": [{"type": "text", "text": crate::error_json(&e).to_string()}], "isError": true}),
+        };
+    }
     let argv = to_argv(name, args);
     match gb_tools::cmd::dispatch(&argv) {
         Ok(v) => {
@@ -145,7 +152,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "Neutral-clay creature builder for game assets. Read AGENTS.md in the repository for the loop: new -> apply/attach -> run candidate (look at renders) -> accept/reject -> run finish (gates, MP4, contact sheet) -> human approval.",
+            "instructions": "Neutral-clay creature builder for game assets. Call guide with topic start for the loop, and guide with no topic for a page on each task. In short: new -> try (look at the sheet, repeat) -> keep (check a version in the background) -> build, or run for a reviewed delivery.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -181,6 +188,8 @@ mod tests {
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         let list = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "check"));
+        assert!(call("guide", &json!({"topic": "start"}))["content"][0]["text"].as_str().unwrap().starts_with("# Build a creature"));
+        assert!(call("guide", &json!({}))["content"][0]["text"].as_str().unwrap().contains("rows"));
         let err = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "describe", "arguments": {"part": "no_such_part"}}})).unwrap();
         assert_eq!(err["result"]["isError"], true);
         assert_eq!(handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "bogus"})).unwrap()["error"]["code"], -32601);

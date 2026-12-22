@@ -96,4 +96,4 @@ python3 pf.py rust build swimmer.json --out game
 Play the GLB from above. Check that the tail sweeps sideways and the wide
 front stays steady enough to enter a gap. If the bend starts too far
 forward, revisit joint placement and [motion controls](motion-controls.md).
-For a full delivery, follow the [review workflow](../../AGENTS.md).
+For a full delivery, see [review and deliver](review.md).

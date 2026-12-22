@@ -14,7 +14,8 @@ cargo build --locked --release
 cargo test --locked --release --workspace
 ```
 
-For a new asset, follow [Design a creature from a brief](docs/designing-a-creature.md).
+For how to do anything with it, run `globberator guide`. It prints the pages in
+[`docs`](docs/start.md), which are built into the program.
 To see an edit in seconds while you work, use [`try`](docs/try.md). To check a
 version while you go on editing, use [`keep`](docs/keep.md).
 To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).

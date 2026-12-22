@@ -1,4 +1,4 @@
-//! `globberator`: every command prints JSON on stdout; errors print
+//! `globberator`: every command but `help` and `guide` prints JSON on stdout; errors print
 //! {"error": ...} on stderr and exit non-zero. `globberator mcp` serves the
 //! same commands as MCP tools over stdio.
 mod mcp;
@@ -20,6 +20,14 @@ fn main() {
     if argv.is_empty() || argv[0] == "--help" || argv[0] == "help" {
         println!("{}", gb_tools::cmd::USAGE);
         std::process::exit(if argv.is_empty() { 2 } else { 0 });
+    }
+    // A page to read, not a result to parse.
+    if argv[0] == "guide" {
+        match gb_tools::guide::guide(Some(&argv[1..].join(" "))) {
+            Ok(page) => print!("{page}"),
+            Err(e) => { eprintln!("{}", error_json(&e)); std::process::exit(1); }
+        }
+        return;
     }
     if argv[0] == "mcp" {
         if let Err(e) = mcp::serve() { eprintln!("{}", serde_json::json!({"error": e.to_string()})); std::process::exit(1); }

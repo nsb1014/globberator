@@ -4,54 +4,21 @@ Extract the entire archive. Keep the executable beside library/ and add its
 directory to PATH. From the extracted directory you can also substitute
 `./globberator` on Linux or `.\globberator.exe` in PowerShell.
 
-## Choose a starting point
+## Build a creature
 
-For an original creature, derive its silhouette, stance and movement from
-the brief. Use supplied views to estimate defining proportions. With a
-text brief, make reasonable assumptions about hidden anatomy.
-
-Build the anatomy in the recipe from shapes, joints and membranes. Read how
-the real thing works before building a hard feature.
-
-## Build and inspect
-
-Work in a writable project directory. Run `globberator help` for commands.
-The default and only starting template `blank` is a minimal trunk with no
-limbs, parts or clips.
+Run `globberator guide` for a page on each task, starting with
+`globberator guide start`. Run `globberator help` for every command. Work in a
+writable project directory.
 
 ```sh
 globberator new --template blank --out base.json
 globberator describe --examples
-globberator describe --part prims
+globberator try base.json --watch
 ```
-
-Shape the spine and position the joints to suit the intended stance.
-A version 2 recipe can also move stations sideways and roll them; convert
-an existing recipe with `globberator migrate base.json --to 2 --out v2.json`.
-Add limbs, tips and features. Use `apply` for recipe edits (accepting
-RFC 6901 JSON Pointers like `/motion/clips/canter/overlay/bone:tail_1.rotation`,
-segment arrays, or dot-paths with `\.` for literal dots) or author the JSON
-directly. Save the fitted recipe as `candidate.json`.
-
-```sh
-globberator render candidate.json --views side,front --out views
-globberator animations list candidate.json
-```
-
-While editing, `globberator try candidate.json --watch` redraws the recipe on
-every save without running the checks. When a version is worth checking,
-`globberator keep candidate.json` saves a copy and checks it in the background,
-and `globberator kept candidate.json` shows the result and what changed.
-
-Check the outline and foot placement from both views. Would the animal
-read correctly in plain clay? Revise any inherited features that work
-against the brief. Check the rig supports the requested actions, then
-run `globberator build candidate.json --out game`. Reopen the GLB and
-inspect contacts and deformation during playback.
 
 ## Runtime and MCP
 
-Commands return JSON on stdout except help and version. Check exit status
+Commands return JSON on stdout except help, guide and version. Check exit status
 and read stderr for errors. Use fresh output paths. Set `GLOBBERATOR_LIBRARY`
 to an absolute library
 directory to override discovery. `GLOBBERATOR_HOME` points to its parent.

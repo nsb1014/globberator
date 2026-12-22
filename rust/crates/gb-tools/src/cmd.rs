@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  guide                                start here: how to build and animate a creature, one page per task
+  guide TOPIC[#SECTION] | WORDS        read a page or a section, or find the sections that mention something
   preview MODEL.glb --out VIEWER.html
   mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
@@ -281,6 +283,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         diag["seconds"] = json!(gb_core::math::round_dp(t.elapsed().as_secs_f64(), 2));
         report["gates"] = gates.clone();
         report["diagnostics"] = diag;
+        for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
+            if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }
+        }
         report["flags"] = json!(flags);
         summary["gates"] = json!({"pass": gates["pass"], "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
         summary["flags"] = report["flags"].clone();
@@ -904,6 +909,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 other => bail!("unknown run step {other}"),
             }
         }
+        "guide" => Ok(json!({"guide": crate::guide::guide(Some(&rest.join(" ")))?})),
         "help" | "--help" => Ok(json!({"usage": USAGE})),
         other => bail!("unknown command \"{other}\"\n\n{USAGE}"),
     }

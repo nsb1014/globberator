@@ -13,6 +13,7 @@ pub mod migrate;
 pub mod spine_report;
 pub mod render;
 pub mod gates;
+pub mod guide;
 pub mod check_file;
 pub mod behavior;
 pub mod run;

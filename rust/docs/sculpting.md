@@ -259,7 +259,7 @@ For pores, fine wrinkles and scale texture:
 
 - bake a normal map from a finer build, or
 - sculpt after `pf rust handoff` in Blender (see the
-  [Blender stage](../../AGENTS.md#finish-in-blender)).
+  [Blender stage](blender.md)).
 
 Neither path is part of the engine's release claim. Blender edits don't
 update the recipe.

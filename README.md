@@ -2,7 +2,7 @@
 
 Globberator is a fast 3D generation suite for rigged, animated creatures. The Rust engine in [`rust/`](rust/README.md) builds a creature from a recipe, checks it and exports a game GLB. Blender takes over for detail work and animation cleanup through a [verified handoff](docs/local-handoff.md). Globberator is not tied to a particular game engine.
 
-**Start with the [agent workflow](AGENTS.md)** for a new creature, an edit, or motion on an existing rig. For original work, follow [Design a creature from a brief](rust/docs/designing-a-creature.md).
+**To build or animate a creature,** run `python3 pf.py rust guide`, or read [Build a creature](rust/docs/start.md). The guide lists a page for each task. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
 
 ## Install
 
@@ -39,11 +39,11 @@ python3 pf.py rust apply out/try/base.json out/try/ops.json --out out/try/next.j
 python3 pf.py rust render out/try/next.json --views side,front --out out/try/views
 ```
 
-Repeat the edit and the render until it looks right. The [agent workflow](AGENTS.md) covers review and delivery.
+Repeat the edit and the render until it looks right. [Review and deliver](rust/docs/review.md) covers the rest.
 
 ## Documentation
 
-- [Rust engine](rust/README.md) · [Rig workflow](rust/docs/rig-workflow.md) · [Motion controls](rust/docs/motion-controls.md) · [Blender handoff](docs/local-handoff.md)
+- [Build a creature](rust/docs/start.md) · [Rust engine](rust/README.md) · [Rig workflow](rust/docs/rig-workflow.md) · [Motion controls](rust/docs/motion-controls.md) · [Blender handoff](docs/local-handoff.md)
 - [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Roadmap](docs/construction-roadmap.md)
 
 ## License

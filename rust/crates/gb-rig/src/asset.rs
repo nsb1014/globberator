@@ -49,8 +49,7 @@ pub struct Asset {
 #[derive(Clone, Debug)]
 pub struct Shape { pub name: String, pub moves: Vec<[f32; 3]>, pub normals: Vec<[f32; 3]> }
 
-/// Run a shape's ops over the skin. The new normals are the moved surface's
-/// own, less the ones it had.
+/// Run a shape's ops over the skin.
 fn shape_moves(shape: &crate::sculpt::Shape, positions: &[f32], normals: &[f32], indices: &[u32], ground: f64) -> Shape {
     let at = |v: &[f32], i: usize| [v[3 * i] as f64, v[3 * i + 1] as f64, v[3 * i + 2] as f64];
     let moves: Vec<[f32; 3]> = (0..positions.len() / 3).into_par_iter().map(|i| {
@@ -59,9 +58,15 @@ fn shape_moves(shape: &crate::sculpt::Shape, positions: &[f32], normals: &[f32],
         let to = shape.ops.iter().fold(rest, |p, op| op.carry(p, rest, at(normals, i)));
         sub(to, rest).map(|x| x as f32)
     }).collect();
+    let normals = turned(positions, &moves, normals, indices);
+    Shape { name: shape.name.clone(), moves, normals }
+}
+
+/// The normals of the surface moved by `moves`, less the ones it had.
+
+pub(crate) fn turned(positions: &[f32], moves: &[[f32; 3]], normals: &[f32], indices: &[u32]) -> Vec<[f32; 3]> {
     let there: Vec<f32> = positions.iter().zip(moves.iter().flatten()).map(|(a, b)| a + b).collect();
-    let turned = vertex_normals(&there, indices).chunks_exact(3).zip(normals.chunks_exact(3)).map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]]).collect();
-    Shape { name: shape.name.clone(), moves, normals: turned }
+    vertex_normals(&there, indices).chunks_exact(3).zip(normals.chunks_exact(3)).map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]]).collect()
 }
 
 impl Asset {
@@ -553,14 +558,15 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let shapes: Vec<Shape> = lay.shapes.iter().map(|s| shape_moves(s, &positions, &normals, &indices, ground)).collect();
-    if let Some(s) = shapes.iter().filter(|_| !draft).find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
+    if let Some(s) = shapes.iter().zip(&lay.shapes).filter(|(_, s)| !draft && s.stretch.is_none()).map(|(s, _)| s).find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
         anyhow::bail!("shape {} moves nothing: its masks miss the skin", s.name);
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
         bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
-    let asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
+    let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
+    if !draft { crate::stretch::apply(&mut asset)?; }
     crate::invariants::validate(&asset)?;
     Ok(asset)
 }

@@ -29,7 +29,6 @@ In suggested order. The order is a judgment.
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
 | Body that rests its weight on a surface | Shrinkwrap constraint | A limb or a prop can `hold` skin; a belly on the ground is keyed by hand | Lying down, crawling, a chest on a branch |
-| Stretch and squash that keeps volume | Stretch To, Maintain Volume | Scale keys by hand | Tongues, necks and landing squash |
 | Small irregular motion | Noise on a curve | Extra keys | Idles that don't look mechanical |
 
 ## Already covered
@@ -42,6 +41,7 @@ In suggested order. The order is a judgment.
 | Array | [Rows](../rust/docs/rows.md) |
 | Curve bevel, Screw | [Sweeps](../rust/docs/rig-controls.md#sweep-a-shape-along-a-line) |
 | Bend, twist, taper, smooth, displace | [Sculpting](../rust/docs/sculpting.md) |
+| Stretch To, Maintain Volume | A shape's [`stretch`](../rust/docs/shapes.md#stretch-and-squash) |
 | Lattice, Mesh Deform | [Cages](../rust/docs/cages.md) |
 | Crease, Pinch and Draw Sharp brushes, strokes along a line | [`crease`, `ridge` and `pinch`](../rust/docs/sculpting.md#mouth-lines-lids-wrinkles-and-seams) |
 | Weight paint and smoothing | `skin.paint` and [diffusion](../rust/docs/rig-controls.md) |

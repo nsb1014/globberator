@@ -326,6 +326,17 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
     for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans); }
     if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }
+    // Shapes from several tracks add up, and none goes past full.
+    let mut on = std::collections::BTreeMap::new();
+    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
+    for w in on.values_mut() {
+        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
+        if looped { w[frames] = w[0]; }
+    }
+    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
+    for (s, w) in &shapes {
+        for &(b, by) in &an.rig.pulls[*s] { for (t, w) in trans.iter_mut().zip(w) { t[b] = add(t[b], scale(by, *w as f64)); } }
+    }
     if looped {
         quats[frames] = quats[0].clone();
         trans[frames] = trans[0].clone();
@@ -389,14 +400,6 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     }
     // Linked bars where the pose leaves them, so grips can hold them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
-    // Shapes from several tracks add up, and none goes past full.
-    let mut on = std::collections::BTreeMap::new();
-    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
-    for w in on.values_mut() {
-        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
-        if looped { w[frames] = w[0]; }
-    }
-    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
     // Grips last, so that nothing above moves them again.
     let solved = match &compiled_ops {
         Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes).with_context(|| format!("clip {name}"))?,

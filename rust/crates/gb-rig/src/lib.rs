@@ -24,6 +24,7 @@ pub mod invariants;
 pub mod graph;
 pub mod scale;
 pub mod skin;
+pub mod stretch;
 pub mod paint;
 pub mod asset;
 

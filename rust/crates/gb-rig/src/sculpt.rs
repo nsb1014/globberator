@@ -390,9 +390,26 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
 
 /// A surface the skin can move to and back while a clip plays.
 #[derive(Clone)]
-pub struct Shape { pub name: String, pub ops: Vec<Op> }
+pub struct Shape { pub name: String, pub ops: Vec<Op>, pub stretch: Option<Stretch> }
 
-/// `shapes.NAME {pair, ops, protect}`: the sculpt ops that move a surface
+/// Make the skin on `bones` `by` times as long. `volume` is how much of its
+/// volume it keeps by growing thinner or fatter: 1 all of it, 0 none.
+#[derive(Clone, Debug)]
+pub struct Stretch { pub bones: Vec<String>, pub by: f64, pub volume: f64 }
+
+fn stretch(v: &Value, root: &str, rid: &str) -> Result<Option<Stretch>> {
+    let Some(v) = v.get("stretch") else { return Ok(None) };
+    let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/stretch"), what.into(), "Write {\"bones\": [\"neck_1\", \"neck_2\"], \"by\": 1.4}");
+    if !v.is_object() { return Err(bad("stretch is an object")); }
+    unknown(v, &["bones", "by", "volume"], &format!("{root}/stretch"), rid, "a stretch")?;
+    let names: Vec<String> = v["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
+    if names.is_empty() || Some(names.len()) != v["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
+    let by = v["by"].as_f64().filter(|b| (0.3..=3.0).contains(b) && *b != 1.0).ok_or_else(|| bad("by is how many times as long the skin gets, from 0.3 to 3"))?;
+    let volume = match v.get("volume") { None => 1.0, Some(x) => x.as_f64().filter(|x| (0.0..=1.0).contains(x)).ok_or_else(|| bad("volume is how much of it to keep, from 0 to 1"))? };
+    Ok(Some(Stretch { bones: names, by, volume }))
+}
+
+/// `shapes.NAME {pair, ops, stretch, protect}`: the sculpt ops that move a surface
 /// point, applied to the finished skin instead of the clay.
 pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
     let Some(all) = recipe.get("shapes") else { return Ok(vec![]) };
@@ -405,9 +422,11 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
         }
         if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
-        unknown(v, &["ops", "protect", "pair", "note"], &root, rid, "a shape")?;
+        unknown(v, &["ops", "stretch", "protect", "pair", "note"], &root, rid, "a shape")?;
         let pair = v["pair"] == true;
-        let mut s = serde_json::json!({"ops": v.get("ops").cloned().unwrap_or(Value::Null)});
+        let long = stretch(v, &root, rid)?;
+        let none = if long.is_some() { Value::Array(vec![]) } else { Value::Null };
+        let mut s = serde_json::json!({"ops": v.get("ops").cloned().unwrap_or(none)});
         if let Some(p) = v.get("protect") { s["protect"] = p.clone(); }
         for (i, op) in s["ops"].as_array_mut().into_iter().flatten().enumerate() {
             let kind = json::s(op, "op").unwrap_or("");
@@ -419,9 +438,10 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             if pair { op["mirror"] = Value::from("pair"); }
         }
         let (ops, _) = stack(scene, &s, &root, rid)?;
-        if ops.is_empty() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
+        if ops.is_empty() && long.is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
         for side in if pair { vec!["_L", "_R"] } else { vec![""] } {
-            out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect() });
+            out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect(),
+                stretch: long.clone().map(|s| Stretch { bones: s.bones.iter().map(|b| format!("{b}{side}")).collect(), ..s }) });
         }
     }
     for (i, a) in out.iter().enumerate() {

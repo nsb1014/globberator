@@ -31,10 +31,40 @@ flexed muscle. A clip turns it on by a value from 0 (at rest) to 1. No bones are
   always read on the resting skin.
 - **`"pair": true`** writes the left side and mirrors it. `shape:smile` moves both sides, and
   `shape:smile_L` or `shape:smile_R` moves one.
+- **`stretch`** makes part of the creature longer or shorter. A shape needs `ops`, a
+  `stretch` or both.
 - A shape that moves nothing is an error.
 
 For a round swelling, use a small `radius` with a wide `falloff`. A wide `radius` with a
 short `falloff` lifts a flat patch with steep sides.
+
+## Stretch and squash
+
+```json
+"shapes": {
+  "reach": {"stretch": {"bones": ["trunk_0", "trunk_1", "trunk_2", "trunk_3"], "by": 1.5}},
+  "land": {"stretch": {"bones": ["pelvis", "spine1", "spine2", "chest"], "by": 0.75}}
+}
+```
+
+- **`by`** is how many times as long the skin on those bones gets at 1, from 0.3 to 3.
+- **`volume`** is how much of its volume it keeps by growing thinner or fatter. The default
+  is 1. Use 0 to change only the length.
+- **Name every bone that should change.** To squash a whole trunk, include the first and last
+  bones. `describe` lists the names. With `pair`, leave out `_L`.
+- Thickness eases in where other skin carries on, and stays full at a free tip.
+- What hangs from those bones, such as a head or a leg, is carried along at its own size. A
+  part with no joint of its own stretches with the skin it sits on. Give an eye or a plate a
+  joint to keep its shape.
+- To go both ways, write two shapes, one with `by` above 1 and one below.
+- Feet slide when the trunk between them changes length. [Hold](motion-ops.md) each foot to
+  the `scene`, with some `crouch` so the legs can reach.
+
+No bone is scaled. Game engines often shear or drop a bone's uneven scale, so the skin
+moves as a shape and the joints after it move along. An engine that plays only rotations
+loses the joint movement. Turn on translations when you import. Thickness is exact at 0 and 1.
+Between them it is off by under 2% of the radius for `by` 1.5, about 5% for 2 and
+12% for 3.
 
 ## Move it
 

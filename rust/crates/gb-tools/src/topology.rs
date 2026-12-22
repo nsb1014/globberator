@@ -275,10 +275,11 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
                 let at = format!("{at}/{}", gb_core::diagnostic::pointer(k));
                 match v.as_str().and_then(|s| to(at.clone(), k, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
             },
-            // A layer's `on` lists names, where the others have one to a key.
+            // A layer's `on` and a stretch's `bones` list names, where the others have one to a key.
             Value::Array(a) => for (i, v) in a.iter_mut().enumerate() {
+                let kind = if at.starts_with("/material/") { "on" } else if at.ends_with("/stretch/bones") { "bone" } else { "" };
                 let at = format!("{at}/{i}");
-                match v.as_str().filter(|_| at.starts_with("/material/")).and_then(|s| to(at.clone(), "on", s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
+                match v.as_str().filter(|_| !kind.is_empty()).and_then(|s| to(at.clone(), kind, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
             },
             _ => {}
         }

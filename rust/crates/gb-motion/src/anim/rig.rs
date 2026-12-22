@@ -205,6 +205,8 @@ pub struct AnimRig {
     pub locomotion: Option<String>,
     /// The names of the asset's shapes.
     pub shapes: Vec<String>,
+    /// How far each shape moves joints from their parents, when it is full on.
+    pub pulls: Vec<Vec<(usize, V3)>>,
     /// Pieces that lie over one another, lowest first.
     pub layers: Vec<super::layer::Piece>,
     /// Limits authored on the skeleton's joints, by bone.
@@ -511,6 +513,7 @@ impl AnimRig {
             spine_radii, spine,
             locomotion: if bell { None } else { loco },
             shapes: asset.layout.shapes.iter().map(|s| s.name.clone()).collect(),
+            pulls: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect(),
             layers: super::layer::pieces(asset),
             joint_limits: JointLimit::all(asset),
             links: crate::links::Links::new(asset),

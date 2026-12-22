@@ -51,6 +51,11 @@ fn readable(g: &Glb) -> Result<()> {
                 index(i, "accessors")?;
                 ensure!(g.read(i.as_u64().unwrap() as usize)?.0.iter().all(|&i| (i as usize) < vertices), "{name}: a triangle names a missing vertex");
             }
+            for t in list(p, "targets") {
+                for (k, v) in t.as_object().into_iter().flatten().filter(|(k, _)| ["POSITION", "NORMAL", "TANGENT"].contains(&k.as_str())) {
+                    ensure!(count(v)? == vertices, "{name}: a morph target's {k} does not match its vertices");
+                }
+            }
             for k in ["NORMAL", "TANGENT", "JOINTS_0", "WEIGHTS_0"] {
                 if a.get(k).is_some() { ensure!(count(&a[k])? == vertices, "{name}: {k} does not match its vertices"); }
             }
@@ -108,6 +113,26 @@ fn name_all(doc: &mut Value, notes: &mut Vec<Value>) {
     }
 }
 
+/// What a clip leaves unsaid about whether it loops and stands on the ground.
+/// Our own full record writes `grounded` only when it is false.
+fn unsaid(clip: &Value) -> Vec<&'static str> {
+    let meta = &clip["extras"]["globberator"];
+    if meta["type"].is_string() && meta["loop"].is_boolean() { return vec![]; }
+    ["loop", "grounded"].into_iter().filter(|k| !meta[*k].is_boolean()).collect()
+}
+
+/// The clips with only what they promise left to judge, or with only the rest.
+fn judge(doc: &Value, promised: bool) -> Value {
+    let mut doc = doc.clone();
+    for c in doc["animations"].as_array_mut().into_iter().flatten() {
+        let unsaid = unsaid(c);
+        if !c["extras"].is_object() { c["extras"] = json!({}); }
+        if !c["extras"]["globberator"].is_object() { c["extras"]["globberator"] = json!({}); }
+        for k in ["loop", "grounded"] { if unsaid.contains(&k) == promised { c["extras"]["globberator"][k] = json!(false); } }
+    }
+    doc
+}
+
 /// The file with only the clips `keep` accepts.
 fn with_clips(bytes: &[u8], doc: &Value, keep: impl Fn(&Value) -> bool) -> Result<GlbAsset> {
     let mut g = GlbAsset::load(bytes)?;
@@ -128,27 +153,29 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     let clips = list(&doc, "animations");
     let unplayed: Vec<Value> = clips.iter().filter_map(|c| Some(json!({"clip": c["name"], "why": unplayable(&doc, c)?}))).collect();
     let played = |c: &Value| !unplayed.iter().any(|u| u["clip"] == c["name"]);
-    let declared = |c: &Value| c["extras"]["globberator"].is_object();
+    let declared = |c: &Value| unsaid(c).len() < 2;
+    let promises = judge(&doc, true);
 
     // Clips that say whether they loop and stand on the ground are held to it.
-    let promised = with_clips(&bytes, &doc, |c| played(c) && declared(c))?;
+    let promised = with_clips(&bytes, &promises, |c| played(c) && declared(c))?;
     // A clip that is there but cannot be played is reported below, not missing.
     let present: Vec<String> = clips.iter().map(name).collect();
     let (wanted, absent): (Vec<String>, Vec<String>) = expected.iter().cloned().partition(|n| present.contains(n));
     let validation = crate::validate::validate_bytes(&bytes, path.file_name().and_then(|n| n.to_str()).unwrap_or("file.glb"));
     let mut result = crate::gates::check_file(&bytes, promised, &absent, &validation)?;
-    if let Some(d) = result["gates"][1].get_mut("detail") { d["expected"] = json!(expected); }
     let blocked: Vec<&String> = wanted.iter().filter(|n| unplayed.iter().any(|u| u["clip"] == json!(n))).collect();
-    if !blocked.is_empty() {
-        result["gates"][1]["pass"] = json!(false);
-        result["gates"][1]["detail"]["unplayable"] = json!(blocked);
-        result["pass"] = json!(false);
-    }
+    // An invalid file is judged on that alone, so it has no gate for clips.
+    let fail = result["gates"].as_array_mut().into_iter().flatten().find(|g| g["gate"] == "clips exist and loop").map(|g| {
+        g["detail"]["expected"] = json!(expected);
+        if !blocked.is_empty() { g["pass"] = json!(false); g["detail"]["unplayable"] = json!(blocked); }
+        !blocked.is_empty()
+    });
+    if fail == Some(true) { result["pass"] = json!(false); }
 
     if validation["errors"] == 0 {
         // The rest are measured the same way, but what they show may be intended.
-        let loose: Vec<String> = clips.iter().filter(|c| played(c) && !declared(c)).map(name).collect();
-        let undeclared = with_clips(&bytes, &doc, |c| played(c) && !declared(c))?;
+        let loose: Vec<String> = clips.iter().filter(|c| played(c) && !unsaid(c).is_empty()).map(name).collect();
+        let undeclared = with_clips(&bytes, &judge(&doc, false), |c| played(c) && !unsaid(c).is_empty())?;
         let measured = crate::gates::export_clip_gates(&undeclared, &loose)?;
         for n in &loose {
             for f in list(&measured["clips"][n], "failures") {
@@ -169,14 +196,17 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         }
         // Slipping feet, travel applied twice and dips into the ground, with
         // the bone and time of each.
-        let promised = with_clips(&bytes, &doc, |c| played(c) && declared(c))?;
+        let promised = with_clips(&bytes, &promises, |c| played(c) && declared(c))?;
         let audit = crate::motion_audit::audit(&promised, None, None, &Default::default())?;
         findings.extend(list(&audit, "findings").iter().cloned());
     }
     let undeclared: Vec<String> = clips.iter().filter(|c| !declared(c)).map(name).collect();
+    let partly: Vec<Value> = clips.iter().filter(|c| unsaid(c).len() == 1).map(|c| json!({"clip": c["name"], "unsaid": unsaid(c)[0]})).collect();
+    let mut skipped: Vec<Value> = NEEDS_RECIPE.iter().map(|(check, why)| json!({"check": check, "why": why})).collect();
+    if validation["errors"] != 0 { skipped.insert(0, json!({"check": "clips, ground contact and loose pieces", "why": "the file is not valid; fix the errors under validation first"})); }
     Ok(json!({
         "glb": path.display().to_string(), "pass": result["pass"], "gates": result["gates"], "findings": findings,
-        "clips": present, "undeclaredClips": undeclared, "unplayedClips": unplayed, "validation": validation,
-        "skipped": NEEDS_RECIPE.iter().map(|(check, why)| json!({"check": check, "why": why})).collect::<Vec<_>>(),
+        "clips": present, "undeclaredClips": undeclared, "partlyDeclaredClips": partly, "unplayedClips": unplayed, "validation": validation,
+        "skipped": skipped,
     }))
 }

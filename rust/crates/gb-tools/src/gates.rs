@@ -44,9 +44,16 @@ fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&s
     let mut loops = serde_json::Map::new();
     let mut ok = missing.is_empty();
     let anims = glb.glb.json["animations"].as_array().cloned().unwrap_or_default();
-    // Mesh nodes are scene roots and stay still when the skeleton encodes
-    // travel. Only skeleton nodes can participate in root-relative closure.
-    let mesh_nodes: HashSet<_> = glb.mesh_nodes().iter().map(|(i,_)| *i).collect();
+    // A skinned mesh's own node does not move it: its bones do. A mesh without
+    // a skin moves with its node, so that has to close too.
+    let nodes = j::arr(&glb.glb.json, "nodes");
+    let skinned: HashSet<usize> = nodes.iter().enumerate().filter(|(_, n)| n.get("mesh").is_some() && n.get("skin").is_some()).map(|(i, _)| i).collect();
+    // Travel is taken off whatever the root carries, and nothing else.
+    let mut carried = HashSet::new();
+    let mut todo: Vec<usize> = nodes.iter().position(|n| n["name"] == "root").into_iter().collect();
+    while let Some(i) = todo.pop() {
+        if carried.insert(i) { todo.extend(j::arr(&nodes[i], "children").iter().filter_map(Value::as_u64).map(|c| c as usize)); }
+    }
     for n in names.iter().filter(|n| only.is_none_or(|name| n.as_str() == name)) {
         // One-shot actions (extras loop: false) need not close.
         let looping = anims.iter().find(|a| a["name"].as_str() == Some(n)).map_or(true, |a| a["extras"]["globberator"]["loop"].as_bool() != Some(false));
@@ -56,8 +63,10 @@ fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&s
         let b = glb.joint_transforms(Some(n), d)?;
         let root = |v: &[JointTransform]| v.iter().find(|x| x.name == "root").map(|x| x.position).unwrap_or([0.0; 3]);
         let (ra, rb) = (root(&a), root(&b));
-        let joints = || a.iter().zip(&b).enumerate().filter(|(i,_)| !mesh_nodes.contains(i)).map(|(_,pair)| pair);
-        let (bone, gap) = joints().map(|(p, q)| (&p.name, len(sub(sub(p.position, ra), sub(q.position, rb)))))
+        let joints = || a.iter().zip(&b).enumerate().filter(|(i,_)| !skinned.contains(i)).map(|(_,pair)| pair);
+        let travel = sub(rb, ra);
+        let (bone, gap) = a.iter().zip(&b).enumerate().filter(|(i, _)| !skinned.contains(i))
+            .map(|(i, (p, q))| (&p.name, len(sub(sub(q.position, p.position), if carried.contains(&i) { travel } else { [0.0; 3] }))))
             .max_by(|a,b|a.1.total_cmp(&b.1)).map_or(("",0.0), |(n,v)|(n.as_str(),v));
         let mut rotation = ("", 0.0f64);
         let mut axis_scale = ("", 0.0f64);

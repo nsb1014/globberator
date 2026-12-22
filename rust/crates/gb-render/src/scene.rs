@@ -194,6 +194,7 @@ impl GlbAsset {
             }
             None => vec![worlds[node]],
         };
+        let morph = nd["weights"].as_array().or(mesh["weights"].as_array()).cloned().unwrap_or_default();
         let mut meshes = vec![];
         for prim in mesh["primitives"].as_array().into_iter().flatten() {
             let attr = |n: &str| prim["attributes"][n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
@@ -202,9 +203,19 @@ impl GlbAsset {
             let joints = attr("JOINTS_0")?;
             let weights = attr("WEIGHTS_0")?;
             let nv = pos.len() / 3;
+            // The shape the file stands in: its morph targets at their set weights.
+            let (mut pos, mut nrm, mut tangents) = (pos, nrm, attr("TANGENT")?);
+            for (target, w) in prim["targets"].as_array().into_iter().flatten().zip(&morph) {
+                let w = w.as_f64().unwrap_or(0.0);
+                if w == 0.0 { continue; }
+                let moved = |n: &str| target[n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
+                if let Some(d) = moved("POSITION")? { for (p, d) in pos.iter_mut().zip(d) { *p += w * d; } }
+                if let Some(d) = moved("NORMAL")? { for (n, d) in nrm.iter_mut().zip(d) { *n += w * d; } }
+                // A tangent's fourth number is its side, which targets leave out.
+                if let (Some(t), Some(d)) = (&mut tangents, moved("TANGENT")?) { for (k, d) in d.into_iter().enumerate() { t[k / 3 * 4 + k % 3] += w * d; } }
+            }
             let mut p_out = Vec::with_capacity(pos.len());
             let mut n_out = Vec::with_capacity(pos.len());
-            let tangents = attr("TANGENT")?;
             let mut t_out = tangents.as_ref().map(|_| Vec::with_capacity(nv * 4));
             for v in 0..nv {
                 let (p, n) = ([pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]], [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]]);

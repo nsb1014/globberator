@@ -181,3 +181,76 @@ fn the_reader_plays_what_other_exporters_write() {
     placed["nodes"][bone]["matrix"] = json!([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1]);
     near(height(&placed, &bin, None, 0.0), 1.0);
 }
+
+/// Bytes for a list of points.
+fn points(p: &[[f32; 3]]) -> Vec<u8> { p.iter().flatten().flat_map(|x| x.to_le_bytes()).collect() }
+
+#[test]
+fn an_invalid_file_fails_with_a_report() {
+    let (mut doc, mut bin) = outside();
+    let half: Vec<u8> = [0.5f32, 0., 0., 0.].repeat(4).iter().flat_map(|x| x.to_le_bytes()).collect();
+    let k = accessor(&mut doc, &mut bin, &half, json!({"componentType": 5126, "count": 4, "type": "VEC4"}));
+    doc["meshes"][0]["primitives"][0]["attributes"]["WEIGHTS_0"] = json!(k);
+    let v = run("invalid", &doc, &bin, &["sink", "walk"]).unwrap();
+    assert_eq!((&v["pass"], v["gates"].as_array().unwrap().len()), (&json!(false), 1), "{v:#}");
+    assert!(v["validation"]["errors"].as_u64().unwrap() > 0);
+    assert!(v["skipped"][0]["why"].as_str().unwrap().contains("not valid"));
+}
+
+#[test]
+fn a_shape_set_by_morph_weights_is_the_shape_checked() {
+    let (mut doc, mut bin) = outside();
+    let k = accessor(&mut doc, &mut bin, &points(&[[0., -0.25, 0.]; 4]), json!({"componentType": 5126, "count": 4, "type": "VEC3", "min": [0, -0.25, 0], "max": [0, -0.25, 0]}));
+    doc["meshes"][0]["primitives"][0]["targets"] = json!([{"POSITION": k}]);
+    // Holds still on the ground, so only the morph can take it below.
+    for s in doc["animations"][0]["channels"].as_array_mut().unwrap() { s["target"]["path"] = json!("scale"); }
+    let ones = accessor(&mut doc, &mut bin, &points(&[[1.; 3]; 2]), json!({"componentType": 5126, "count": 2, "type": "VEC3"}));
+    doc["animations"][0]["samplers"][0]["output"] = json!(ones);
+    doc["animations"][0]["extras"] = json!({"globberator": {"loop": true, "grounded": true}});
+    let low = |d: &Value| GlbAsset::load(&bytes(d, &bin)).unwrap().scene(0, None, 0.0, false).unwrap().meshes[0].positions[1];
+    assert_eq!((low(&doc), &run("morph-off", &doc, &bin, &[]).unwrap()["pass"]), (0.0, &json!(true)));
+    let mut set = doc.clone();
+    set["meshes"][0]["weights"] = json!([1.0]);
+    assert_eq!((low(&set), &run("morph-on", &set, &bin, &[]).unwrap()["gates"][2]["pass"]), (-0.25, &json!(false)));
+    // The node's own weights win over the mesh's.
+    let node = set["nodes"].as_array().unwrap().iter().position(|n| n.get("mesh").is_some()).unwrap();
+    set["nodes"][node]["weights"] = json!([0.0]);
+    assert_eq!((low(&set), &run("morph-node", &set, &bin, &[]).unwrap()["pass"]), (0.0, &json!(true)));
+}
+
+#[test]
+fn a_rigid_moving_part_has_to_close_its_loop() {
+    let (mut doc, bin) = outside();
+    let nodes = doc["nodes"].as_array_mut().unwrap();
+    let node = nodes.iter().position(|n| n.get("mesh").is_some()).unwrap();
+    nodes[node].as_object_mut().unwrap().remove("skin");
+    let a = doc["meshes"][0]["primitives"][0]["attributes"].as_object_mut().unwrap();
+    a.remove("JOINTS_0"); a.remove("WEIGHTS_0");
+    doc["animations"][0]["channels"][0]["target"]["node"] = json!(node);
+    doc["animations"][0]["extras"] = json!({"globberator": {"loop": true, "grounded": false}});
+    let v = run("rigid", &doc, &bin, &[]).unwrap();
+    let clip = &v["gates"][1]["detail"]["clips"]["sink"];
+    assert_eq!((&v["pass"], &clip["loopGapBone"], &clip["loopGap"]), (&json!(false), &json!("Slab"), &json!(0.5)), "{v:#}");
+    // Moving the root is travel only for what hangs from it.
+    doc["nodes"][node]["name"] = json!("root");
+    assert_eq!(run("travel", &doc, &bin, &[]).unwrap()["pass"], true);
+}
+
+#[test]
+fn a_clip_is_held_only_to_the_half_it_declares() {
+    let (mut doc, bin) = outside();
+    for (says, gate, finding) in [("loop", 1, "skin stays above the floor"), ("grounded", 2, "loop closure")] {
+        doc["animations"][0]["extras"] = json!({"globberator": {says: true}});
+        let v = run("half-true", &doc, &bin, &[]).unwrap();
+        assert_eq!(v["gates"][gate]["pass"], false, "{says}: {v:#}");
+        assert_eq!(v["gates"][3 - gate]["pass"], true, "{says}: {v:#}");
+        assert!(kinds(&v).contains(&finding), "{says}: {v:#}");
+        let other = if says == "loop" { "grounded" } else { "loop" };
+        assert_eq!(v["partlyDeclaredClips"], json!([{"clip": "sink", "unsaid": other}]));
+        // A one-shot or floating clip passes, and what it leaves unsaid is still shown.
+        doc["animations"][0]["extras"] = json!({"globberator": {says: false}});
+        let v = run("half-false", &doc, &bin, &[]).unwrap();
+        assert_eq!(v["pass"], true, "{says}: {v:#}");
+        assert!(kinds(&v).contains(&finding), "{says}: {v:#}");
+    }
+}

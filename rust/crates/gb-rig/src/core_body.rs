@@ -1,6 +1,6 @@
 //! Radial and continuous support fields in the evaluated sculpt's own frame.
 use crate::layout::Trunk;
-use anyhow::{ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use gb_clay::{BoneWeights, Prim};
 use gb_core::{json as j, math::*};
 use gb_parts::BoneSpec;
@@ -118,21 +118,31 @@ fn ends(prims: &[Prim], n: usize, cell: f64) -> Result<Vec<(V3, V3)>> {
     ensure!((0..3).all(|k| lo[k].is_finite() && hi[k] > lo[k]), "radial_body has no clay");
     // Coarse enough to stay quick on a large body; the last step is exact.
     let step = cell.max((0..3).map(|k| hi[k] - lo[k]).fold(0., f64::max) / 96.);
-    let reach = [0, 1, 2].map(|k| (lo[k].abs().max(hi[k].abs()) / step).ceil() as i64);
-    let mut inside = vec![];
-    for x in -reach[0]..=reach[0] { for y in -reach[1]..=reach[1] { for z in -reach[2]..=reach[2] {
-        let p = [x, y, z].map(|i| i as f64 * step);
-        if solid(p) <= 0. { inside.push(p); }
-    } } }
-    ensure!(!inside.is_empty(), "radial_body: its shapes are thinner than the clay cell");
-    (0..n).map(|i| {
+    let normals: Vec<V3> = (0..n).map(|i| {
         let a = TAU * i as f64 / n as f64;
-        let normal = if n == 2 { [a.cos(), 0., 0.] } else { [a.sin(), 0., a.cos()] };
-        let across = [normal[2], 0., -normal[0]];
-        // On a tie, the point nearest the arm's own line and the middle height.
-        let rank = |p: &V3| dot(*p, normal) - 1e-3 * (dot(*p, across).abs() + p[1].abs());
-        let mut p = *inside.iter().max_by(|a, b| rank(a).total_cmp(&rank(b))).unwrap();
-        ensure!(dot(p, normal) > step, "radial_body: no clay reaches direction {i} of {n}");
+        if n == 2 { [a.cos(), 0., 0.] } else { [a.sin(), 0., a.cos()] }
+    }).collect();
+    let missing = |i: usize| format!("radial_body: no clay reaches direction {i} of {n}; its shapes must surround the origin, so check params.offset");
+    // A body moved off the origin is refused here, before any sampling.
+    for (i, normal) in normals.iter().enumerate() {
+        let far: f64 = (0..3).map(|k| (normal[k] * lo[k]).max(normal[k] * hi[k])).sum();
+        ensure!(far > step, missing(i));
+    }
+    // Multiples of the step, but only those in the shapes' own box.
+    let [xs, ys, zs] = [0, 1, 2].map(|k| (lo[k] / step).floor() as i64..=(hi[k] / step).ceil() as i64);
+    let mut best: Vec<Option<(f64, V3)>> = vec![None; n];
+    for x in xs { for y in ys.clone() { for z in zs.clone() {
+        let p = [x, y, z].map(|i| i as f64 * step);
+        if solid(p) > 0. { continue; }
+        for (b, normal) in best.iter_mut().zip(&normals) {
+            // On a tie, the point nearest the arm's own line and the middle height.
+            let rank = dot(p, *normal) - 1e-3 * (dot(p, [normal[2], 0., -normal[0]]).abs() + p[1].abs());
+            if b.is_none_or(|(r, _)| rank >= r) { *b = Some((rank, p)); }
+        }
+    } } }
+    normals.into_iter().zip(best).enumerate().map(|(i, (normal, b))| {
+        let (_, mut p) = b.ok_or_else(|| anyhow!("radial_body: its shapes are thinner than the clay cell"))?;
+        ensure!(dot(p, normal) > step, missing(i));
         for _ in 0..64 { let d = solid(p); if d > -1e-6 { break; } p = add(p, scale(normal, -d)); }
         Ok((normal, p))
     }).collect()

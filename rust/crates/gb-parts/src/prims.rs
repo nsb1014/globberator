@@ -55,7 +55,7 @@ fn seg_dist(p: V3, a: V3, b: V3) -> f64 {
     len(sub(p, add(a, scale(ab, t))))
 }
 
-pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "_bones", "_own"];
+pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "_bones", "_own", "_frame"];
 pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "hinge", "mesh", "size", "keep"];
 
 pub const HINGE_KEYS: &[&str] = &["pivot", "axis", "angle", "role"];
@@ -139,7 +139,11 @@ pub fn tip_preset(id: &str, u: f64) -> Option<Value> {
 pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, params: &Value, cell: f64) -> Result<PartOut, anyhow::Error> {
     validate(uid, params)?;
     let o = json::v3k(params, "offset").unwrap_or([0.0; 3]);
-    let rot = rot_xyz(json::f_or(params, "pitch", 0.0) * D2R, json::f_or(params, "yaw", 0.0) * D2R, json::f_or(params, "roll", 0.0) * D2R);
+    let own_turn = rot_xyz(json::f_or(params, "pitch", 0.0) * D2R, json::f_or(params, "yaw", 0.0) * D2R, json::f_or(params, "roll", 0.0) * D2R);
+    // `_frame` (internal): a tip's x, y and z, which carry everything the part places.
+    let frame = params.get("_frame").map(|f| [0, 1, 2].map(|k| json::v3(&f[k]).unwrap_or([0.0; 3])));
+    let turn = |v: V3| frame.map_or(v, |[x, y, z]| add(add(scale(x, v[0]), scale(y, v[1])), scale(z, v[2])));
+    let (o, rot) = (turn(o), |v: V3| turn(own_turn(v)));
     // Left-side world point, then mirror x for the right side.
     let world = |p: V3| { let w = add(o, rot(p)); add(origin, [w[0] * side, w[1], w[2]]) };
     let wdir = |d: V3| { let w = rot(d); norm([w[0] * side, w[1], w[2]]) };

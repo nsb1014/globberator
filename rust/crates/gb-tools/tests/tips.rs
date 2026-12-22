@@ -100,3 +100,74 @@ fn an_exported_grip_turns_about_its_placed_hinge_on_both_sides() {
     assert!(len(sub(axes[1], [axes[0][0], -axes[0][1], -axes[0][2]])) < 1e-4, "{axes:?}");
     assert!(len(turns("regrip", node("claw_tip_grip_L"))) > 0.19);
 }
+
+/// `forward` and `up` turn a tip's clay, contact points, pivots and hinge axes
+/// as one, exactly as asked, and its partner is the mirror image.
+#[test]
+fn a_tilted_or_rolled_tip_exports_every_piece_in_the_frame_asked_for() {
+    type Turn = fn(V3) -> V3;
+    // Where a point of the tip's own frame must land, worked out by hand.
+    let cases: [(&str, V3, V3, Turn); 3] = [
+        ("pointing down", [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], |p| [p[0], -p[2], p[1]]),
+        ("rolled onto its side", [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], |p| [p[1], -p[0], p[2]]),
+        // Up is only a hint: it is squared to a forward raised 45 degrees.
+        ("raised, up left alone", [0.0, 1.0, 1.0], [0.0, 1.0, 0.0], |p| { let h = 0.5f64.sqrt(); [p[0], h * (p[1] + p[2]), h * (p[2] - p[1])] }),
+    ];
+    for (what, forward, up, turn) in cases {
+        let mut r = walker(Value::Null);
+        r.0["scale"] = json!({"metersPerUnit": 1});
+        r.0["motion"] = json!({"include": ["grasp"]});
+        let size = 0.16;
+        let mut tip = pincer(size);
+        (tip["forward"], tip["up"]) = (json!(forward), json!(up));
+        r.0["limbs"] = json!([{"uid": "claw", "role": "arm", "mount": r.0["limbs"][0]["mount"],
+            "segments": [[0.16, -0.05, 0.04], [0.14, -0.03, 0.08]], "radii": [0.06, 0.05, 0.04], "tip": tip}]);
+        let result = build_asset(&r, &BuildOptions { voxel: Some(0.016), dense: true, clips: Some(vec!["grasp".into()]), ..Default::default() }).unwrap();
+        let read = gb_render::scene::GlbAsset::load(&result.glb).unwrap();
+        let rest = read.joint_positions(None, 0.0).unwrap();
+        let at = |name: &str| rest.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no {name}")).1;
+        let j = &read.glb.json;
+        let get = |v: &Value| read.glb.read(v.as_u64().unwrap() as usize).unwrap().0;
+        let node = |name: &str| j["nodes"].as_array().unwrap().iter().position(|v| v["name"] == name).unwrap();
+        let attrs = &j["meshes"][0]["primitives"][0]["attributes"];
+        let (points, joints, weights) = (get(&attrs["POSITION"]), get(&attrs["JOINTS_0"]), get(&attrs["WEIGHTS_0"]));
+        for (suffix, side) in [("L", 1.0), ("R", -1.0)] {
+            let hinge = format!("claw_tip_grip_{suffix}");
+            let base = at(&format!("claw_tip_{suffix}"));
+            let near = |got: V3, local: V3, within: f64, piece: &str| {
+                let t = turn(local.map(|x| x * size));
+                let want = add(base, [side * t[0], t[1], t[2]]);
+                assert!(len(sub(got, want)) < within, "{what} {suffix}: {piece} at {got:?}, not {want:?}");
+            };
+            near(at(&hinge), [0.0, 0.3, 0.2], 1e-5, "the pivot");
+            // The moving finger's own clay.
+            let slot = j["skins"][0]["joints"].as_array().unwrap().iter().position(|n| n == &json!(node(&hinge))).unwrap() as f64;
+            let finger: Vec<V3> = (0..points.len() / 3).filter(|v| (0..4).any(|k| joints[4 * v + k] == slot && weights[4 * v + k] > 0.95))
+                .map(|v| [points[3 * v], points[3 * v + 1], points[3 * v + 2]]).collect();
+            assert!(finger.len() > 20, "{what} {suffix}: the finger has {} points", finger.len());
+            // Read back in the tip's frame: beside the hinge line, reaching out along y.
+            let middle = sub(scale(finger.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / finger.len() as f64), base);
+            let own = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| { let t = turn(e); dot(middle, [side * t[0], t[1], t[2]]) / size });
+            assert!(own[0].abs() < 0.05 && (0.6..1.05).contains(&own[1]) && (own[2] - 0.24).abs() < 0.05, "{what} {suffix}: the finger lies at {own:?}");
+            // What the clip turns it about. A rotation axis mirrors by flipping Y and Z.
+            let clip = &j["animations"][0];
+            let c = clip["channels"].as_array().unwrap().iter().find(|c| c["target"]["node"] == json!(node(&hinge)) && c["target"]["path"] == "rotation").unwrap();
+            let q = get(&clip["samplers"][c["sampler"].as_u64().unwrap() as usize]["output"]);
+            let q = q.chunks_exact(4).map(|q| scale([q[0], q[1], q[2]], q[3].signum())).max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap();
+            let x = turn([1.0, 0.0, 0.0]);
+            let want = [x[0], side * x[1], side * x[2]];
+            assert!(len(cross(norm(q), want)) < 1e-3, "{what} {suffix}: turns about {q:?}, not {want:?}");
+        }
+
+        // A foot's planted points turn with it.
+        let mut foot = hoof();
+        (foot["forward"], foot["up"]) = (json!(forward), json!(up));
+        let lay = gb_rig::layout(&walker(foot)).unwrap();
+        for (_, limb) in lay.limbs.iter().filter(|(_, l)| l.uid == "fore") {
+            let toe = limb.contacts.iter().find(|(n, _)| n == "toe").unwrap().1;
+            let t = turn([0.0, -0.07, 0.07]);
+            let want = add(*limb.joints.last().unwrap(), [limb.side * t[0], t[1], t[2]]);
+            assert!(len(sub(toe, want)) < 1e-9, "{what}: toe at {toe:?}, not {want:?}");
+        }
+    }
+}

@@ -125,3 +125,24 @@ fn arm_sockets_sit_on_the_surface_and_bad_bodies_are_refused() {
     let err = layout(json!({"part": "bell_radial"})).err().unwrap().to_string();
     assert!(err.contains("removed") && err.contains("radial_body"), "{err}");
 }
+
+/// A small body far from the origin is measured or refused at once: the work
+/// follows its size, not its distance.
+#[test]
+fn a_body_moved_far_away_costs_no_more_to_measure() {
+    use gb_core::math::*;
+    let at = |offset: [f64; 3]| {
+        let mut b = star(5, false);
+        b["params"]["offset"] = json!(offset);
+        gb_rig::layout(&Recipe::from_value(json!({"format":"globberator3js.recipe","body":b})).unwrap())
+    };
+    let t = std::time::Instant::now();
+    let err = at([300.0, 0.0, 0.0]).err().unwrap().to_string();
+    assert!(err.contains("no clay reaches direction") && err.contains("offset"), "{err}");
+    // Straight up it still surrounds the axis, so it is measured where it is.
+    let (home, far) = (at([0.0; 3]).unwrap(), at([0.0, 300.0, 0.0]).unwrap());
+    for (a, b) in home.sockets.iter().zip(&far.sockets) {
+        assert!((dot(a.point, a.normal) - dot(b.point, b.normal)).abs() < 0.02 && (b.point[1] - 300.0).abs() < 0.1, "{:?} {:?}", a.point, b.point);
+    }
+    assert!(t.elapsed().as_secs() < 20, "took {:?}", t.elapsed());
+}

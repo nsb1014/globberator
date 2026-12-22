@@ -494,8 +494,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                         for (k, v) in params.as_object().cloned().unwrap_or_default() { base[k] = v; }
                         params = base;
                     }
-                    if params.get("yaw").is_none() {
-                        if let Some(f) = json::v3k(tip, "forward") { params["yaw"] = serde_json::json!(f[0].atan2(f[2]).to_degrees()); }
+                    if ["forward", "up"].iter().any(|k| !tip[*k].is_null()) {
+                        // z along `forward`, y as near `up` as that allows; checked above.
+                        let z = norm(json::v3k(tip, "forward").unwrap_or([0., 0., 1.]));
+                        let x = norm(cross(json::v3k(tip, "up").unwrap_or([0., 1., 0.]), z));
+                        params["_frame"] = serde_json::json!([x, cross(z, x), z]);
                     }
                     if contacts_mode == TipContacts::TipMesh { params["_own"] = Value::Bool(true); }
                     let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params, cell)?;

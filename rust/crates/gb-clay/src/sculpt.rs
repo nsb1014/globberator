@@ -150,12 +150,13 @@ impl Mask {
             Mask::Curve { points, r } => Some((on_line(points, &Runs::default(), p).1, *r)),
             Mask::Path { points, r, runs, .. } => Some((on_line(points, runs, p).1, *r)),
             Mask::Union(m) => {
-                let mut best: Option<(V3, f64)> = None;
+                // The member whose distance the union gives, clipped or not.
+                let mut best: (Option<(V3, f64)>, f64) = (None, f64::INFINITY);
                 for m in m {
-                    let c = m.core(p)?;
-                    if best.is_none_or(|b| len(sub(p, c.0)) - c.1 < len(sub(p, b.0)) - b.1) { best = Some(c); }
+                    let (c, d) = (m.core(p)?, m.distance(p));
+                    if best.0.is_none() || d < best.1 { best = (Some(c), d); }
                 }
-                best
+                best.0
             }
             Mask::Intersect(m) => m.iter().find_map(|m| m.core(p)),
             _ => None,

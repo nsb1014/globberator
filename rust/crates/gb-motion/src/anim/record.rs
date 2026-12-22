@@ -449,6 +449,10 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         let went = |t: &Vec<V3>| dot(sub(t[p.bone], poser.rest_local[p.bone]), axis);
         let (lo, hi) = trans.iter().map(went).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), d| (a.min(d), b.max(d)));
         let mut row = json!({"from": round_dp(lo, 5), "to": round_dp(hi, 5), "range": [least, most]});
+        // A raw translation or a carrying hold can also take it off the line.
+        let off = |t: &Vec<V3>| { let d = sub(t[p.bone], poser.rest_local[p.bone]); len(sub(d, scale(axis, dot(d, axis)))) };
+        let (at, most_off) = trans.iter().map(off).enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+        if most_off > 1e-5 { row["offLine"] = json!({"distance": round_dp(most_off, 5), "time": round_dp(duration * at as f64 / (trans.len() - 1).max(1) as f64, 4)}); }
         if lo < least - 1e-6 || hi > most + 1e-6 { row["pastLimit"] = json!(true); }
         Some((an.rig.names[p.bone].clone(), row))
     }).collect();

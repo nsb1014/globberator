@@ -267,7 +267,7 @@ fn typed_ops(next: &mut Value) -> impl Iterator<Item = (String, &mut Value)> {
     })
 }
 
-/// Offer every name in the sculpt stack, the shapes and the loose areas for a new one.
+/// Offer every name in the sculpt stack, the shapes, the loose areas and the material for a new one.
 fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
     fn walk(v: &mut Value, at: &str, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
         match v {
@@ -275,16 +275,20 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
                 let at = format!("{at}/{}", gb_core::diagnostic::pointer(k));
                 match v.as_str().and_then(|s| to(at.clone(), k, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
             },
-            Value::Array(a) => for (i, v) in a.iter_mut().enumerate() { walk(v, &format!("{at}/{i}"), to); },
+            // A layer's `on` lists names, where the others have one to a key.
+            Value::Array(a) => for (i, v) in a.iter_mut().enumerate() {
+                let at = format!("{at}/{i}");
+                match v.as_str().filter(|_| at.starts_with("/material/")).and_then(|s| to(at.clone(), "on", s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
+            },
             _ => {}
         }
     }
-    for k in ["sculpt", "shapes", "loose"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
+    for k in ["sculpt", "shapes", "loose", "material"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
 }
 
 /// Sculpt masks and protected zones name a limb or part, with or without a side.
 pub fn rename_region(next: &mut Value, uid: &str, to: &str) {
-    sculpts(next, &mut |_, k, v| ["region", "membrane"].contains(&k).then(|| v.strip_prefix(uid)).flatten().filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
+    sculpts(next, &mut |_, k, v| ["region", "membrane", "on"].contains(&k).then(|| v.strip_prefix(uid)).flatten().filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
 }
 
 /// Typed ops name a limb by its uid, with or without a side.

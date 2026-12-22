@@ -58,7 +58,10 @@ fn bary3(p: V3, pos: &[f32], f: [u32; 3]) -> V3 {
 
 fn linear_to_srgb(c: f64) -> f64 { if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 } }
 
-pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, roughness: f64) -> Maps {
+/// What is kept for each texel: a normal, a color, openness and roughness.
+const WIDE: usize = 8;
+
+pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, roughness: f64, mut coat: Option<&mut crate::material::Coat>) -> Maps {
     let begin = std::time::Instant::now();
     let cage = diagonal(dense.positions) * 0.03;
     let bvh = Bvh::new(dense.positions, dense.indices);
@@ -75,6 +78,18 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
         &low.tangents,
     );
     let sz = size as f64;
+    // About how wide a texel is on the model.
+    let (mut skin, mut chart) = (0.0, 0.0);
+    for f in li.chunks_exact(3) {
+        let [a, b, c] = [f[0], f[1], f[2]].map(|v| v as usize);
+        let p = |v: usize| [lp[3 * v] as f64, lp[3 * v + 1] as f64, lp[3 * v + 2] as f64];
+        let q = |v: usize| [uv[2 * v] as f64 * sz, uv[2 * v + 1] as f64 * sz, 0.0];
+        skin += len(cross(sub(p(b), p(a)), sub(p(c), p(a))));
+        chart += len(cross(sub(q(b), q(a)), sub(q(c), q(a))));
+    }
+    let texel = (skin / f64::max(chart, 1e-30)).sqrt();
+    if let Some(c) = &mut coat { c.resolve(texel); }
+    let coat = coat.as_deref();
     const ROWS: usize = 16;
     let mut bands = vec![Vec::new(); size.div_ceil(ROWS)];
     for (fi, f) in li.chunks_exact(3).enumerate() {
@@ -104,10 +119,10 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
     }
     let raster_done = std::time::Instant::now();
     let mut filled = vec![0u8; texels];
-    let mut data = vec![0f32; texels * 7];
+    let mut data = vec![0f32; texels * WIDE];
     let (hits, misses, recovered) = filled
         .par_chunks_mut(ROWS * size)
-        .zip(data.par_chunks_mut(ROWS * size * 7))
+        .zip(data.par_chunks_mut(ROWS * size * WIDE))
         .zip(bands.par_iter())
         .enumerate()
         .map(|(row, ((filled, data), faces))| {
@@ -163,7 +178,7 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                     recovered += usize::from(hit.is_some());
                     hit
                 });
-                let (h, col, o, hit) = if let Some(hh) = best {
+                let (h, col, o, rough, hit) = if let Some(hh) = best {
                     let fd = bvh.face(hh.face);
                     let [ua, ub, uc] = bary3(hh.point, dense.positions, fd);
                     let m = |arr: &[f32], k: usize| {
@@ -179,12 +194,14 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                     let o = ua * ao[fd[0] as usize] as f64
                         + ub * ao[fd[1] as usize] as f64
                         + uc * ao[fd[2] as usize] as f64;
-                    (
-                        hn,
-                        [m(dense.colors, 0), m(dense.colors, 1), m(dense.colors, 2)],
-                        o,
-                        true,
-                    )
+                    let col = [m(dense.colors, 0), m(dense.colors, 1), m(dense.colors, 2)];
+                    match coat {
+                        Some(c) => {
+                            let s = c.shade(hh.point, hn, fd, [ua, ub, uc], col, roughness, texel);
+                            (s.normal, s.color, o, s.roughness, true)
+                        }
+                        None => (hn, col, o, roughness, true),
+                    }
                 } else {
                     let (sa, sb, sc) = (
                         low.source[a] as usize,
@@ -200,6 +217,7 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                         n,
                         [m(0), m(1), m(2)],
                         wa * ao[sa] as f64 + wb * ao[sb] as f64 + wc * ao[sc] as f64,
+                        roughness,
                         false,
                     )
                 };
@@ -209,7 +227,7 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                 } else {
                     misses += 1;
                 }
-                let pixel = &mut data[7 * idx..7 * idx + 7];
+                let pixel = &mut data[WIDE * idx..WIDE * idx + WIDE];
                 pixel[..3].copy_from_slice(&[
                     dot(h, t) as f32,
                     dot(h, bt) as f32,
@@ -217,13 +235,14 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                 ]);
                 pixel[3..6].copy_from_slice(&col.map(|x| x as f32));
                 pixel[6] = o as f32;
+                pixel[7] = rough as f32;
             }
             (hits, misses, recovered)
         })
         .reduce(|| (0, 0, 0), |(a, b, c), (x, y, z)| (a + x, b + y, c + z));
     let shade_done = std::time::Instant::now();
     let covered = hits + misses;
-    dilate(size, &mut filled, &mut data, 7, 16);
+    dilate(size, &mut filled, &mut data, WIDE, 16);
     let dilate_done = std::time::Instant::now();
     let mut mean = [0f64; 4];
     let mut nf = 0usize;
@@ -231,9 +250,9 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
         if filled[t] != 0 {
             nf += 1;
             for k in 0..3 {
-                mean[k] += data[7 * t + 3 + k] as f64;
+                mean[k] += data[WIDE * t + 3 + k] as f64;
             }
-            mean[3] += data[7 * t + 6] as f64;
+            mean[3] += data[WIDE * t + 6] as f64;
         }
     }
     let nf = nf.max(1) as f64;
@@ -260,7 +279,7 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                 orm.copy_from_slice(&bg_orm);
                 return;
             }
-            let dd = &data[7 * t..7 * t + 7];
+            let dd = &data[WIDE * t..WIDE * t + WIDE];
             let (nx, ny, nz) = (dd[0] as f64, dd[1] as f64, (dd[2] as f64).max(0.0));
             let l = hypot3(nx, ny, nz);
             let l = if l == 0. { 1. } else { l };
@@ -273,7 +292,7 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                 q(linear_to_srgb(b)),
                 255,
             ]);
-            orm.copy_from_slice(&[q(o), q(roughness), 0, 255]);
+            orm.copy_from_slice(&[q(o), q(dd[7] as f64), 0, 255]);
         });
     let encode_done = std::time::Instant::now();
     Maps {

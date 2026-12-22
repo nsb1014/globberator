@@ -652,6 +652,15 @@ pub fn link_flags(clips: &Value) -> Vec<Value> {
     })).collect()
 }
 
+/// A pattern too fine for the texture to hold.
+pub fn material_flags(material: &Value) -> Vec<Value> {
+    material["layers"].as_array().into_iter().flatten().filter_map(|l| {
+        let across = l["texelsAcross"].as_f64().filter(|t| *t < 4.0)?;
+        Some(json!({"severity": "warning", "class": "design", "blocking": false, "source": "material", "piece": l["name"], "texelsAcross": across,
+            "look": format!("material {} is {across} texels wide, too fine to show: use a size about {:.1} times as large, or a larger --texture", l["name"].as_str().unwrap_or(""), 6.0 / across.max(0.1))}))
+    }).collect()
+}
+
 /// A separate object whose skin also follows the creature, so it would
 /// stretch when it is left behind.
 pub fn object_flags(objects: &Value) -> Vec<Value> {

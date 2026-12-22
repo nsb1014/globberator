@@ -15,6 +15,7 @@ pub mod features;
 pub mod layer;
 pub mod links;
 pub mod loose;
+pub mod material;
 pub mod sculpt;
 pub mod connect;
 pub mod core_body;

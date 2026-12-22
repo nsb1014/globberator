@@ -252,6 +252,10 @@ turtle turned up three general faults, now fixed: a sheet could not be declared 
 fold, its grid cut the corners between anchors, and a carved shape took over the skin
 of whatever was built in the hole. No engine code names an animal.
 
+**The detail material of step 14 is built**, with scales, short fur and plain color. See
+the [guide](../rust/docs/material.md). It has not been compared with the same model
+finished in Blender.
+
 Holds come first because they block the most and have the worst workaround. Drivers follow
 slides so that one value can move both. Step 13 is the main test. If any of them needs engine code named after an animal,
 the tools are not general enough.

@@ -1,0 +1,67 @@
+# Color, scales and short fur
+
+A `material` puts color, roughness and fine bumps into the finished model's
+textures. Plain clay stays the default, and the clay itself does not change. Add
+one when the shape and motion are settled. Version 2 recipes only.
+
+```json
+"material": {
+  "coat": {"color": [0.55, 0.42, 0.28], "roughness": 0.9, "pattern": "fur", "size": 0.012, "length": 0.07},
+  "belly": {"color": [0.85, 0.8, 0.7], "frame": {"station": "mid"},
+            "mask": {"sphere": [0, -0.2, 0]}, "radius": 0.1, "falloff": 0.08},
+  "horn": {"on": "horn", "pattern": "plain", "color": [0.45, 0.38, 0.28], "roughness": 0.45}
+}
+```
+
+Layers lie in the order written, each over the ones before. Here the belly is paler
+fur, because it only tints. The horns are smooth, because `plain` covers the fur.
+
+## What a layer does
+
+| `pattern` | Effect |
+| --- | --- |
+| left out | Changes color and roughness, and keeps the pattern below |
+| `plain` | Smooth, covering the pattern below |
+| `scales` | Overlapping scales with rounded tips |
+| `fur` | Short tapering tufts |
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `color` | Red, green and blue from 0 to 1, as in an image editor | What is below |
+| `roughness` | 0 is shiny, 1 is matte | What is below |
+| `size` | Width of one scale or tuft, in recipe units | Needed |
+| `length` | Its length | 1.2 sizes for scales, 6 for fur |
+| `depth` | How far it seems to stand out | 0.2 sizes for scales, 0.4 for fur |
+| `vary` | How much brightness differs from one to the next | 0.15 |
+| `flow` | The way tips point, `[x, y, z]` | From nose to tail on the body, outward on limbs and parts |
+| `strength` | How much of the layer shows | 1 |
+
+## Where it goes
+
+- `on` names a limb, a part or `body`, or a list of them. A name covers both sides of a pair.
+- `frame`, `mask`, `radius`, `falloff` and `protect` work as in
+  [sculpting](sculpting.md#frames-and-masks). `"pair": true` adds the mirrored mask.
+- With neither, a layer covers everything.
+
+## Look at it
+
+The material exists only in the game file, so build it and render that file:
+
+```
+globberator build RECIPE --no-anim --texture 2048 --out DIR
+globberator render --glb DIR/NAME.glb --views side,three_quarter --out DIR/look
+```
+
+`try`, `render RECIPE`, a `--dense` build and the Blender handoff show plain clay, so
+they run as fast as before.
+
+The build report lists each layer under `game.material`, with how much of the skin it
+`covers`. `texelsAcross` is the width of one scale or tuft in the texture. `check` warns
+below 4, where the pattern blurs away. Raise `size` or `--texture`.
+
+## Limits
+
+- The outline stays smooth. Use [rows](rows.md) for scales or plates big enough to see
+  from the side, and Blender for long hair.
+- The bumps bend and stretch with the skin.
+- Markings come from masks. Paint freehand ones in Blender.

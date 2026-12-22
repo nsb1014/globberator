@@ -255,7 +255,8 @@ Field operations hold features two or more voxels wide. Those features keep
 their region and depth when the clay voxel changes, and they survive the
 game detail levels. Detail narrower than about a voxel aliases on the grid
 and is lost unevenly on reduced LODs, so the stack does not promise it.
-For pores, fine wrinkles and scale texture:
+For small scales, short fur and color, add a [material](material.md). It is baked
+into the game textures. For pores and fine wrinkles:
 
 - bake a normal map from a finer build, or
 - sculpt after `pf rust handoff` in Blender (see the

@@ -179,6 +179,13 @@ impl Bench {
         let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}, "checked": false});
         if before.is_some() { report["changedPixels"] = Value::Object(changed); }
         if clip.is_some() { report["clipSeconds"] = lasts; }
+        if let (Some(name), Source::Asset { clips, .. }) = (clip, &new) {
+            // How a chain lies on a curve, and joints turned past their limits, are hard to see.
+            let ops = clips.iter().find(|c| c.name == name).map(|c| c.report["ops"].clone()).unwrap_or_default();
+            for (k, from) in [("curves", "paths"), ("clamps", "clamps")] {
+                if ops[from].as_array().is_some_and(|v| !v.is_empty()) { report[k] = ops[from].clone(); }
+            }
+        }
         if let Some((now, was)) = &whole {
             report["paths"] = now.report();
             if let Some(w) = was { report["pathsBefore"] = w.report(); }

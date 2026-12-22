@@ -179,9 +179,16 @@ A slither is one wave that repeats:
   `pastPathEnd` gives how much of the chain that is.
 - **Curves need enough bones.** Bends tighter than one bone's length are cut across, and a running shape
   can jerk there. `farthestFromPath` shows how far the bones stray.
-- **Limits are reported, not enforced.** A joint bent past its limit is listed under `clamps`.
+- **Limits are reported, not enforced.** A joint bent past its `bendLimits` or its authored
+  `constraint` is listed under `clamps`. `limitsChecked` names the joints that
+  have one. The rest weren't checked.
+- **A repeat needs some length.** One that barely moves on is refused, with the number of repeats
+  the chain would need.
 
-The clip report lists each chain under `ops.paths`, with its sharpest bend, where and when.
+The clip report lists each chain under `ops.paths`, with its sharpest bend, where and when. `pf rust try --clip`
+returns the same rows as `curves`, with any `clamps`. These numbers
+describe the op alone at full strength, before blending, holds and springs. `farthestFromPath` and
+`pastPathEnd` are measured at the paths you drew, because there is no path to compare with between two keys.
 
 ### Holds
 

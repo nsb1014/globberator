@@ -814,26 +814,33 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     let (mut bent, mut gap, mut over) = ((0f64, 0, 0.), 0f64, 0f64);
                     let mut past: Vec<(usize, f64, f64)> = vec![];
                     let span = if phase { if end - start >= 1. - 1e-9 { 1. } else { (end - start).rem_euclid(1.) } } else { end - start };
-                    for s in 0..=48 {
-                        let u = s as f64 / 48.;
-                        let t = start + span * u;
-                        let fit = on.fit(if phase { t.rem_euclid(1.) } else { t }, u);
+                    let mut push = |b: usize, by: f64, t: f64| if by > 0.5 {
+                        match past.iter_mut().find(|p| p.0 == b) { Some(p) if by > p.1 => (p.1, p.2) = (by, t), None => past.push((b, by, t)), _ => {} }
+                    };
+                    for (t, u) in on.moments(start, span, phase) {
+                        let fit = on.fit(t, u);
                         for (k, &b) in fit.bends.iter().enumerate().skip(1) { if b > bent.0 { bent = (b, k, t); } }
-                        (gap, over) = (gap.max(fit.gap), over.max(fit.over));
+                        (gap, over) = (gap.max(fit.gap.unwrap_or(0.)), over.max(fit.over.unwrap_or(0.)));
+                        for (k, &b) in bones.iter().enumerate() {
+                            if let Some(l) = rig.joint_limits.get(&b) { push(b, l.past(fit.turns[k]), t); }
+                        }
                         for (b, axis, rest, range) in &limits {
                             let (Some(k), Some(a), Some((lo, hi))) = (bones.iter().position(|x| x == b), axis, range) else { continue };
                             let q = fit.turns[k];
                             let now = rest + (2. * (q[0] * a[0] + q[1] * a[1] + q[2] * a[2]).atan2(q[3]).to_degrees() + 180.).rem_euclid(360.) - 180.;
-                            let by = (lo - now).max(now - hi);
-                            if by > 0.5 { match past.iter_mut().find(|p| p.0 == *b) { Some(p) if by > p.1 => (p.1, p.2) = (by, t), None => past.push((*b, by, t)), _ => {} } }
+                            push(*b, (lo - now).max(now - hi), t);
                         }
                     }
+                    let limited = |b: &usize| rig.joint_limits.contains_key(b) || limits.iter().any(|l| l.0 == *b && l.1.is_some() && l.3.is_some());
+                    let checked: Vec<&str> = bones.iter().filter(|b| limited(b)).map(|b| rig.names[*b].as_str()).collect();
                     for (b, by, t) in past {
                         clamps.push(json!({"id":ids[i],"op":"along","bone":rig.names[b],"pastLimitDeg":round_dp(by, 1),"at":round_dp(t, 4),"reason":"the path bends this joint past its limit, and it was not held back"}));
                     }
                     paths.push(json!({"id":ids[i],"chain":li.map_or(label.clone(), |li| rig.limbs[li].key.clone()),"chainLength":round_dp(on.length(), 4),
                         "sharpestBendDeg":round_dp(bent.0, 1),"sharpestAt":{"bone":rig.names[bones[bent.1]],"time":round_dp(bent.2, 4)},
-                        "farthestFromPath":round_dp(gap, 4),"pastPathEnd":round_dp(over, 4)}));
+                        "farthestFromPath":round_dp(gap, 4),"pastPathEnd":round_dp(over, 4),
+                        "measured":"this op alone at full strength, before blending, holds and springs; distances only where a drawn path applies, not between two keys",
+                        "limitsChecked":checked}));
                     if looped && (end - start >= 1. - 1e-9 || (!phase && start <= 1e-9 && end >= length - 1e-9)) && ramp <= 0. && !on.closes() {
                         diagnostics.push(json!({"code":"motion.loopSeam","severity":"warning","path":path,"id":ids[i],
                             "next":"Over a looping clip, end on the path it starts with, and use a whole number of cycles."}));

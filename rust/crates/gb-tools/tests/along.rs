@@ -126,6 +126,53 @@ fn a_pair_lies_on_mirrored_paths() {
 }
 
 #[test]
+fn the_distance_from_the_path_covers_what_no_bone_can_follow() {
+    // A whole loop inside the first bone, and then nothing.
+    let curl: Vec<V3> = (0..=12).map(|i| { let a = i as f64 * std::f64::consts::PI / 6.0; [0.03 * a.sin(), 0.0, -0.05 + 0.05 * a.cos() - 0.004 * a] }).collect();
+    let c = build(recipe(json!([{"op": "along", "chain": "tail", "path": curl, "blend": "override"}]), json!({}))).unwrap();
+    let row = &c.ops["paths"][0];
+    // The bone carries on the way the path ended, across the loop, which hangs 0.1 to one side.
+    assert!((0.09..0.12).contains(&row["farthestFromPath"].as_f64().unwrap()), "{row}");
+    assert!(row["pastPathEnd"].as_f64().unwrap() > 0.9, "{row}");
+}
+
+#[test]
+fn a_fast_running_shape_is_measured_all_the_way_through() {
+    // Straight, but for one sharp bump. At 48 cycles, 48 even steps all see the same place.
+    let bump = |cycles: f64| json!([{"op": "along", "chain": "tail", "repeat": true, "cycles": cycles, "blend": "override",
+        "path": [[0, 0, 0], [0, 0, -1.0], [0, 0, -2.0], [0.15, 0, -2.05], [0, 0, -2.1], [0, 0, -3.0]]}]);
+    let of = |cycles: f64| { let c = build(recipe(bump(cycles), json!({}))).unwrap(); c.ops["paths"][0].clone() };
+    let (slow, fast) = (of(1.0), of(48.0));
+    for k in ["sharpestBendDeg", "farthestFromPath"] {
+        let (a, b) = (slow[k].as_f64().unwrap(), fast[k].as_f64().unwrap());
+        assert!(a > 0.02 && (a - b).abs() < 0.02 * a, "{k}: {slow} {fast}");
+    }
+}
+
+#[test]
+fn authored_joint_limits_are_checked_too() {
+    let mut r = recipe(json!([{"op": "along", "chain": ["reed_a", "reed_b", "reed_c", "reed_d"], "blend": "override",
+        "path": [[0, 0, 0], [0, 0.1, 0], [0, 0.17, 0.07], [0, 0.17, 0.17], [0, 0.17, 0.4]]}]), json!({}));
+    r = gb_tools::migrate::migrate(&r, 2).unwrap().0;
+    let at = |id: &str, on: &str| json!({"id": id, "parent": on, "at": [0, 0.1, 0], "radius": 0.02});
+    let mut b = at("reed_b", "reed_a");
+    b["constraint"] = json!({"type": "hinge", "axis": [1, 0, 0], "min": -5, "max": 5});
+    let mut c = at("reed_c", "reed_b");
+    c["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": -90, "max": 90});
+    r["skeleton"] = json!({"joints": [at("reed_a", "chest"), b, c, at("reed_d", "reed_c")]});
+    // The quick look says so as well.
+    let look = gb_tools::try_edit::TryArgs { views: vec!["side".into()], clip: Some("go".into()), frames: 1, width: 160, height: 120, ..Default::default() };
+    let seen = gb_tools::try_edit::Bench::default().draw(None, &r, &look, false).unwrap().report;
+    assert!(seen["curves"][0]["chainLength"].is_number() && seen["clamps"][0]["bone"].is_string(), "{seen}");
+    let c = build(r).unwrap();
+    let clamps = c.ops["clamps"].as_array().unwrap();
+    let past = |b: &str| clamps.iter().find(|x| x["bone"] == b).and_then(|x| x["pastLimitDeg"].as_f64());
+    // One bends too far; the other bends about the wrong axis.
+    assert!(past("reed_b").unwrap() > 20.0 && past("reed_c").unwrap() > 10.0, "{}", c.ops);
+    assert_eq!(c.ops["paths"][0]["limitsChecked"], json!(["reed_b", "reed_c"]));
+}
+
+#[test]
 fn mistakes_are_named() {
     let two = json!([[0, 0, 0], [0, 0, -1]]);
     for (op, say) in [
@@ -134,6 +181,7 @@ fn mistakes_are_named() {
         (json!({"chain": "tail", "path": [[0, 0, 0], [0, 0, 0]]}), "the same"),
         (json!({"chain": "tail", "path": two, "cycles": 1}), "\"repeat\": true"),
         (json!({"chain": "tail", "path": [[0, 0, 0], [1, 0, 0], [0, 0, 0]], "repeat": true}), "nowhere to go"),
+        (json!({"chain": "tail", "path": [[0, 0, 0], [1, 0, 0], [0, 0, -0.0001]], "repeat": true}), "Draw a longer repeat"),
         (json!({"chain": "tail", "keys": [[1, two], [1, two]]}), "go up"),
         (json!({"chain": "bone:chest", "path": two}), "two or more bones"),
     ] {

@@ -207,6 +207,8 @@ pub struct AnimRig {
     pub shapes: Vec<String>,
     /// Pieces that lie over one another, lowest first.
     pub layers: Vec<super::layer::Piece>,
+    /// Limits authored on the skeleton's joints, by bone.
+    pub joint_limits: HashMap<usize, JointLimit>,
     /// Bars that follow others round a closed loop.
     pub links: crate::links::Links,
     /// `motion.drivers`, as written.
@@ -215,6 +217,39 @@ pub struct AnimRig {
     pub metaball: bool,
     pub bell_center: Option<V3>,
     pub bell_rim: Option<usize>,
+}
+
+/// A joint's authored `constraint`, about axes in rest space, in degrees from rest.
+#[derive(Clone, Debug)]
+pub enum JointLimit { Fixed, Hinge(V3, [f64; 2]), Swing(V3, f64, [f64; 2]) }
+
+impl JointLimit {
+    fn all(asset: &Asset) -> HashMap<usize, JointLimit> {
+        use gb_rig::skeleton::Constraint;
+        asset.layout.skeleton.joints.iter().filter_map(|j| {
+            let world = |a: V3| norm(add(add(scale(j.axes[0], a[0]), scale(j.axes[1], a[1])), scale(j.axes[2], a[2])));
+            Some((*asset.bone_index.get(&j.name)?, match j.constraint.as_ref()? {
+                Constraint::Fixed => JointLimit::Fixed,
+                Constraint::Hinge { axis, min, max, reference } => JointLimit::Hinge(world(*axis), [min - reference, max - reference]),
+                Constraint::Swing { axis, cone, twist } => JointLimit::Swing(world(*axis), *cone, *twist),
+            }))
+        }).collect()
+    }
+
+    /// How many degrees a turn from rest is past this limit; 0 or less is within it.
+    pub fn past(&self, q: Quat) -> f64 {
+        let size = |q: Quat| (2.0 * q[3].abs().min(1.0).acos()).to_degrees();
+        // A turn about the axis, and what is left over it.
+        let split = |a: V3| {
+            let about = (2.0 * dot([q[0], q[1], q[2]], a).atan2(q[3]).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+            (about, size(quat_mul(q, quat_axis_angle(a, -about.to_radians()))))
+        };
+        match self {
+            JointLimit::Fixed => size(q),
+            JointLimit::Hinge(a, [lo, hi]) => { let (t, off) = split(*a); (lo - t).max(t - hi).max(off) }
+            JointLimit::Swing(a, cone, [lo, hi]) => { let (t, off) = split(*a); (lo - t).max(t - hi).max(off - cone) }
+        }
+    }
 }
 
 /// Map a recipe limb role onto the animator's roles.
@@ -473,6 +508,7 @@ impl AnimRig {
             locomotion: if bell { None } else { loco },
             shapes: asset.layout.shapes.iter().map(|s| s.name.clone()).collect(),
             layers: super::layer::pieces(asset),
+            joint_limits: JointLimit::all(asset),
             links: crate::links::Links::new(asset),
             drivers: motion["drivers"].clone(),
             gait_humanoid: j::s(&recipe.0, "gait") == Some("humanoid") || j::s(motion, "gait") == Some("humanoid"),

@@ -25,7 +25,8 @@ The built-in shortcut is `--limb fore --tip foot_hoof`.
 ```
 
 Use `addPair` with a complete limb item to add both sides. This example
-uses existing spine stations from the quadruped template. Check the
+uses existing spine stations from a four-legged recipe (such as
+`rust/examples/beagle/recipe.json`). Check the
 target recipe's stations, existing mounts and side clearance first.
 
 ```json

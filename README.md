@@ -32,11 +32,11 @@ The [toolkit and GLB review commands](docs/glb-toolkit.md) can preview, ship and
 
 ## Editing exercise — fit stock hooves
 
-This example replaces the feet of the quadruped template with a stock hoof and delivers a reviewed GLB.
+This example starts from the opt-in Beagle showcase, replaces its feet with a stock hoof, and delivers a reviewed GLB.
 
 ```sh
 mkdir -p out/asset
-python3 pf.py rust new --name "My creature" --template quadruped --out out/asset/recipe.json
+cp rust/examples/beagle/recipe.json out/asset/recipe.json
 python3 pf.py rust search hoof
 python3 pf.py rust describe --part foot_hoof
 echo '{"part":"foot_hoof","contactMode":"tipMesh"}' > out/asset/hoof.json

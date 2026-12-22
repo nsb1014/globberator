@@ -5,7 +5,7 @@ use std::path::Path;
 
 fn walker() -> (Recipe, gb_rig::Asset) {
     let mut recipe = Recipe::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/templates/quadruped.json"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/tests/fixtures/legacy/quadruped.recipe.json"),
     )
     .unwrap();
     recipe.0["clay"]["voxel"] = json!(0.019);

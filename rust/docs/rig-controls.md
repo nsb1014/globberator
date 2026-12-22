@@ -68,7 +68,10 @@ fails here in motion.
 
 Renaming an instance rewrites each `connect.to` that names it. Removing one
 that a connection names is refused until that connection changes. Bounded
-sliding attachments are not supported yet.
+sliding attachments are not supported: a slide needs an auxiliary bone and a
+rest-pose limit in the export, and neither exists, so no check can pass for one. The acceptance test is kept in the
+[roadmap](../../docs/construction-roadmap.md#phase-4): a part bound to a slide
+range reaches both limits in a reimported clip and stays seated on every game LOD.
 
 ## Keep weights within connected regions
 

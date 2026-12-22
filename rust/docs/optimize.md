@@ -59,6 +59,12 @@ defaults to one. All metrics except ratios target zero. A `max_error` is
 a hard upper bound on absolute error in these units. Set weight to zero for
 a constraint alone. An absent joint, clip or ratio makes a trial invalid.
 
+To fit a locked reference view, add
+`{"metric":"reference","name":"refs.lock.json#side"}`, which is one minus
+the view's silhouette IoU. The lock path is relative to the spec. Keep a
+held-out view out of the objectives and check it afterwards; `reference
+propose` does both (see [reference comparison](reference-compare.md)).
+
 For motion fitting, add an objective such as
 `{"metric":"study","name":"references/walk.json","weight":2}`.
 With `--spec work/search.json` this reads `work/references/walk.json` once

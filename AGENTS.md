@@ -16,12 +16,10 @@ serves as a design reference only when the user selects it.
 
 For a [new design](rust/docs/designing-a-creature.md), use the brief to
 choose the silhouette, stance and movement. Reuse parts, generators, rig
-structures and motion techniques wherever they fit. The default `blank`
-is a minimal trunk with no limbs, parts or clips. `quadruped` includes
-digitigrade paws, a snout, a tail and stock clips. Choose it when those
-proportions and joints help. Always pass `--template` so older engines
-make the same choice. A request for four legs alone leaves the anatomy
-open.
+structures and motion techniques wherever they fit. The default and only
+starting template `blank` is a minimal two-station trunk with no limbs,
+parts or clips. Always pass `--template blank` when scripting so the
+choice is explicit. A request for four legs alone leaves the anatomy open.
 
 The Beagle, moth and ray in [rust/examples](rust/examples) are finished
 showcases. Study how they solve specific problems such as shoulder binding.
@@ -42,10 +40,10 @@ with paths or IDs for the current build.
 
 | Task | Start here | Done when |
 | --- | --- | --- |
-| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Choose `blank` or `quadruped` as above. Run `pf rust new --out RECIPE --template TEMPLATE`, then `pf rust run init RUN --recipe RECIPE --brief TEXT`. Add `--reference IMAGE` when supplied. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
+| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Start from `blank` (`pf rust new --out RECIPE --template blank`), then `pf rust run init RUN --recipe RECIPE --brief TEXT`. Add `--reference IMAGE` when supplied. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
 | Assemble limbs or swap tips | Follow [creature assembly](rust/docs/creature-assembly.md). Search by socket, resolve the host and preview the paired change with its revision. | Confirm both sides, contacts and actions. Use `motion plan` and inspect the reimported GLB. |
 | Edit a fitted part | Find the instance UID with `pf rust describe RECIPE`. Render it with `pf rust render RECIPE --views part:UID --out DIR`. Revise it with `pf rust apply RECIPE OPS.json --out NEXT`, keeping the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
-| Add or revise motion | Run `pf rust animations list RECIPE` and bake ready studies with `pf rust animations bake`. For clip-specific changes, use [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop. |
+| Add or revise motion | Run `pf rust animations list RECIPE` and `pf rust motion plan RECIPE` to see the rig's supports and each clip's route, and bake ready studies with `pf rust animations bake`. Author gaits, typed ops and clip-specific changes with [motion ops](rust/docs/motion-ops.md) or [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop, and `pf rust motion audit GLB --recipe RECIPE` reports no unexpected findings. |
 | Detail work or animation cleanup | Hand off with `pf rust handoff RECIPE --out DIR`. Edit a copy of the saved scene in Blender and export it with `pf ship SCENE.blend --exact`. See [the Blender stage](#finish-in-blender). | The untouched baseline verified before editing. The edited export keeps the rig and clip list, and only the intended surfaces and keys changed. |
 | Asset built with the Blender builder, or a one-shot humanoid | Follow the [Blender builder](docs/blender-builder.md). | As that guide describes. |
 
@@ -135,7 +133,11 @@ attached.
 Record each iteration as a candidate:
 `pf rust run candidate RUN RECIPE --note "what changed and why" --ref-view side`.
 Add `--rig-only` while the rig is still changing. Each candidate keeps its
-recipe, renders and report. Add the reference-matched angle and close-ups
+recipe, renders and report. When the brief has orthographic reference views,
+list them in a [reference manifest](rust/docs/reference-compare.md), lock it
+with `run init RUN --references MANIFEST.json` and hold one view out. Each
+candidate is then compared with every view: silhouettes, regions, landmarks
+and gaps. A held-out view that regresses blocks acceptance. Add the reference-matched angle and close-ups
 needed to judge defining features with `--views`. Check animated deformation
 and clipping with [`pf rust inspect RECIPE --clips a,b --out DIR`](rust/docs/inspect.md).
 The delivery gate checks the full surface of every exported game LOD in

@@ -123,7 +123,7 @@ fn removed_protected_surface_is_reported() {
 #[test]
 fn a_lifted_contact_is_named_while_another_holds_the_ground() {
     let tmp = scratch("v5-review-contact");
-    let q = write(&tmp, "q1", &gb_tools::ops::new_recipe("Hound", "quadruped").unwrap());
+    let q = write(&tmp, "q1", &gb_tools::ops::legacy_quadruped_fixture("Hound"));
     let v2 = tmp.join("q2.json");
     cli(&["migrate", &s(&q), "--to", "2", "--out", &s(&v2)]).unwrap();
     let r0 = read_json(&v2);

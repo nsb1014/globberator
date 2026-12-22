@@ -187,7 +187,7 @@ pub fn select(
     let probe = Animator::new(rig.clone());
     let motion = recipe.get("motion");
     let specs = &motion["clips"];
-    let authored = |v: &Value| v.get("base").is_some() || v.get("tracks").is_some();
+    let authored = crate::capability::authored;
     let names: Vec<String> = if let Some(names) = only {
         names.to_vec()
     } else if let Some(names) = motion["include"].as_array() {
@@ -212,12 +212,6 @@ pub fn select(
             )
             .collect()
     };
-    let quadruped = ["foreleg", "hindleg"].iter().all(|role| {
-        recipe
-            .limbs()
-            .iter()
-            .any(|l| j::s(l, "role") == Some(*role))
-    });
     let mut selections = vec![];
     let fps = j::f_or(motion, "fps", 30.);
     ensure!(
@@ -226,17 +220,13 @@ pub fn select(
     );
     let parents: Vec<_> = asset.bones.iter().map(|b| b.parent).collect();
     let fallback_specs = super::quadruped::clip_specs(recipe);
+    let mut heading_cache: Option<Result<Option<f64>>> = None;
     for name in names {
         let raw = &specs[&name];
-        let generated =
-            name == "curl" && !authored(raw) && crate::native::actions(recipe).contains(&name);
-        let custom = authored(raw) || generated;
-        let fallback = !custom && !probe.can_play(&name);
-        ensure!(
-            !fallback || (quadruped && matches!(name.as_str(), "trot" | "gallop" | "sniff")),
-            "no clip {name:?} for this rig; available: {}",
-            probe.clips.join(", ")
-        );
+        let route = crate::capability::route(&probe, recipe, &name, raw)?;
+        let fallback = route.engine == "quadruped";
+        let generated = route.reason == "native curl";
+        let custom = route.spec.is_some() || generated;
         let source = if fallback && name == "gallop" && specs.get("gallop").is_none() {
             "run"
         } else {
@@ -246,6 +236,8 @@ pub fn select(
         let spec = if generated {
             generated_spec = crate::native::curl_spec(asset, recipe)?;
             &generated_spec
+        } else if let Some(compiled) = &route.spec {
+            compiled
         } else {
             &specs[source]
         };
@@ -254,7 +246,7 @@ pub fn select(
             spec,
             read: Default::default(),
         };
-        let reason = if fallback {
+        if fallback {
             inputs.take(&["type", "tail"]);
             let resolved = &fallback_specs;
             match resolved[&name]["type"].as_str() {
@@ -277,23 +269,15 @@ pub fn select(
                 Some("idle") => inputs.take(&["duration", "breath", "sway", "look"]),
                 _ => {}
             }
-            "quadruped fallback"
         } else if custom {
-            inputs.take(&["style", "overlay", "finWave"]);
+            inputs.take(&["style", "overlay", "finWave", "ops"]);
             if spec.get("base").is_some() {
                 inputs.take(&["base", "tracks"]); // keep conflicting tracks for the recorder's validation
-                "authored base"
             } else {
                 inputs.take(&["tracks", "from", "length", "loop"]);
-                if generated {
-                    "native curl"
-                } else {
-                    "authored tracks"
-                }
             }
-        } else {
-            "stock animator"
-        };
+        }
+        let reason = route.reason;
         let base = j::s(spec, "base").unwrap_or(&name);
         let tracks = custom && spec.get("base").is_none();
         let styled;
@@ -305,10 +289,10 @@ pub fn select(
         } else {
             &probe
         };
-        let last = if custom {
+        let (last, ops_report) = if custom {
             record::validate_tracks(&rig, &parents, &name, spec)?
         } else {
-            0.
+            (0., Value::Null)
         };
         ensure!(
             fallback || tracks || active.can_play(base),
@@ -424,8 +408,23 @@ pub fn select(
             );
             ensure!(seconds*fps*rig.names.len() as f64 <= 8_000_000., "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
         }
-        let mut diagnostics:Vec<_> = unused.iter().map(|path|json!({"code":"motion.unused","severity":"warning","path":path,
-            "next":"Remove this field or use a supported base clip with style or overlay controls."})).collect();
+        let mut diagnostics:Vec<_> = route.diagnostics.clone();
+        // A trunk that turns is planned facing +Z and turned back, when its
+        // layout allows; the warning stays only when it does not.
+        let heading = if diagnostics.iter().any(|d| d["code"] == "motion.trunkHeading") { heading_cache.get_or_insert_with(|| crate::heading::planned(asset, recipe)).as_ref().map_err(|e| e.to_string()).copied() } else { Ok(None) };
+        for d in diagnostics.iter_mut().filter(|d| d["code"] == "motion.trunkHeading") {
+            match &heading {
+                Ok(Some(yaw)) => {
+                    d["severity"] = json!("info");
+                    d["yawDeg"] = json!((*yaw * 10.).round() / 10.);
+                    d["next"] = json!("Footprints and ground travel are planned along the trunk's heading: the clip is baked facing +Z, then turned about the vertical axis. Root motion and the audit follow the same heading.");
+                }
+                Err(e) => d["next"] = json!(format!("The walk solver plans along +Z and this trunk cannot be turned to face it: {e}")),
+                Ok(None) => {}
+            }
+        }
+        diagnostics.extend(unused.iter().map(|path|json!({"code":"motion.unused","severity":"warning","path":path,
+            "next":"Remove this field or use a supported base clip with style or overlay controls."})));
         if schedule["unsupportedWalk"] == true {
             let limb = schedule
                 .get("limitingLimb")
@@ -473,14 +472,14 @@ pub fn select(
             if base == "walk" && active.walk_plan.is_some() {
                 controls.insert(
                     "walkSpeed".into(),
-                    json!({"authored":rig.requested_walk_speed,
+                    json!({"authored":style.speed.or(rig.requested_walk_speed),
                     "value":schedule["speed"],"clamped":schedule["speedReduced"]}),
                 );
             }
         }
         let report = json!({"schedule":schedule,"controls":controls,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
             "name":name,"fps":fps,"fpsDefaulted":j::fo(motion,"fps").is_none_or(|x|x==0.),
-            "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,
+            "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,"gait":route.gait,"ops":ops_report,
             "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,
             "diagnostics":diagnostics});
         selections.push(Selection {
@@ -491,4 +490,35 @@ pub fn select(
         });
     }
     Ok((rig, selections))
+}
+
+/// The capability report and the per-clip decisions, as `motion plan` prints them.
+pub fn plan(asset: &Asset, recipe: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Value> {
+    let (rig, selections) = select(asset, recipe, only, strict)?;
+    let probe = Animator::new(rig);
+    Ok(json!({"capability": crate::capability::discover(&probe, recipe),
+        "clips": selections.into_iter().map(|s| s.report).collect::<Vec<_>>()}))
+}
+
+/// Ambiguous track writes in every authored clip, as findings with the
+/// chain, bone, ops and interval (in the clip's time unit).
+pub fn conflicts(asset: &Asset, recipe: &Recipe) -> Result<Vec<Value>> {
+    let rig = AnimRig::from_asset(asset, recipe)?;
+    let parents: Vec<_> = asset.bones.iter().map(|b| b.parent).collect();
+    let mut out = vec![];
+    for (name, spec) in recipe.get("motion")["clips"].as_object().into_iter().flatten() {
+        if spec.get("ops").is_none() {
+            continue;
+        }
+        let phase = spec.get("base").is_some();
+        let length = if phase { 1. } else { j::f(spec, "length", 1.) };
+        if let Some(c) = crate::anim::ops::compile(&rig, &parents, name, spec, phase, length, false)? {
+            for mut f in c.conflicts {
+                f["kind"] = json!("conflict");
+                f["clip"] = json!(name);
+                out.push(f);
+            }
+        }
+    }
+    Ok(out)
 }

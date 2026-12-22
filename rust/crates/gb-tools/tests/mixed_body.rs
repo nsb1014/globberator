@@ -232,7 +232,7 @@ fn mirrored_catalog_children_share_an_unpaired_off_axis_parent() {
 #[test]
 fn axial_template_keeps_child_offsets_relative_to_the_head_mount() {
     let recipe =
-        Recipe::from_value(gb_tools::ops::new_recipe("template", "quadruped").unwrap()).unwrap();
+        Recipe::from_value(gb_tools::ops::legacy_quadruped_fixture("template")).unwrap();
     let layout = gb_rig::layout(&recipe).unwrap();
     let head = layout.parts.iter().find(|p| p.uid == "head").unwrap();
     for uid in ["snout", "nose", "eye"] {

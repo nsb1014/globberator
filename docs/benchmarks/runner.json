@@ -1,0 +1,79 @@
+{
+  "format": "globberator.benchmark-runner",
+  "version": 1,
+  "status": "frozen with rules.json; the files hashed in lock.json define the series",
+  "agent": {
+    "model": "gpt-6.3-astra",
+    "effort": "medium"
+  },
+  "context": {
+    "include": [
+      "AGENTS.md",
+      "README.md",
+      "rust/README.md",
+      "rust/docs",
+      "docs/blender-builder.md",
+      "docs/local-handoff.md",
+      "docs/glb-import.md",
+      "tests/README.md"
+    ],
+    "exclude": [
+      "rust/examples",
+      "docs/benchmarks",
+      "docs/construction-evidence",
+      "docs/construction-roadmap.md",
+      "work",
+      ".globberator"
+    ]
+  },
+  "expected_artifacts": [
+    "delivery/creature.glb: the exported game GLB the scorer decodes and plays back",
+    "delivery/recipe.json: the recipe that built it (names chains in the audit; never used to rebuild)",
+    "run.json: the agent's self-report (first geometry choice, assistance, blocked requirements); the runner owns the outcome, the agent, the engine, the library and the elapsed time and records them outside the pack",
+    "RUNNER/runs/NAME/start.json and finish.json: written by `globberator benchmark start` and `finish` from the runner's side; they hold the verified agent, engine, library, times and outcome and a copy of the delivery with its digests",
+    "RUNNER/runs/NAME/review.json: written by the independent reviewer from the scorer's views and playback sheets, before the construction method is revealed",
+    "RUNNER/runs/NAME/score.json: written by `globberator benchmark score`; never edited by hand"
+  ],
+  "instructions": "You are building one creature from the brief in workspace/BRIEF.json, as a neutral-clay asset, with the Globberator Rust engine described in workspace/AGENTS.md. The paths that guide names (rust/docs, docs, tests) are under workspace/. Your working directory is this run folder and you work only in it. You have {WALL_CLOCK} minutes of wall-clock time and one attempt. Deliver the export at delivery/creature.glb and the recipe that built it at delivery/recipe.json, with every clip the brief lists as a required action. Record your first geometry choice and why in run.json under first_geometry_choice. Where the engine cannot do something the brief needs, list it under blocked_requirements in run.json and build what you can; do not copy a showcase recipe, patch the engine, run an external geometry script or edit in Blender, and do not ask a person for help. Any of these marks the run assisted and must be listed under assisted_with. The engine is the prebuilt binary at ./bin/globberator: wherever AGENTS.md says `pf rust COMMAND`, run `./bin/globberator COMMAND`. The engine needs no Blender; a step that needs Blender or another tool outside the allowed list marks the run assisted. Your run.json is your own account: the time, outcome and engine of the run are recorded by the runner and editing them does nothing.",
+  "scorer": {
+    "decode": "the delivered GLB is decoded by the engine's GLB reader (skinned, animated); no recipe is rebuilt",
+    "lod": "LOD 0, the first mesh node",
+    "body_axis": "+Z, the engine's forward axis; the extent along X is recorded so an ambiguous axis is visible",
+    "height_to_length": "rest-pose bounding box height (Y extent) divided by its extent along +Z; passes inside the brief's range widened by its tolerance on each side",
+    "ground": "the floor is Y = 0 of the exported scene",
+    "ground_contacts": "the support protocol, phase-independent. The locomotion clip is sampled at 32 evenly spaced times over one cycle. At each sample the floor is Y = 0 and a region is a connected set of triangles whose three corners are within 0.01 of the rest-pose body length (extent along +Z) above it, coincident vertices welded; regions whose nearest vertices are within 0.05 of that length on the ground plane are one foot at that sample. A support is identified by the rest-pose position of its vertices on the ground plane: vertices that were ever on the ground are linked when their rest positions are within 0.05 of the body length, so one foot is one support however its contact moves and a coincident duplicate counts once. A support is intended when it is on the ground in at least 0.1 of the samples. The count of intended supports passes when it lies in the brief's range widened by its tolerance",
+    "actions": "each listed action is a clip in the GLB, has a positive duration, every sampled pose (keys, midpoint, both ends, at most about twelve keys) is finite, and no blocking export gate fails on it: loop closure (a looping clip ends where it starts), planted feet that slide or sink beyond 0.01 of the body height in a grounded clip, and skin more than 3 mm below the floor on any LOD in a grounded clip. A structural failure of the export's sockets fails every action. Warnings, clipping between parts, joint limits and every motion-audit finding stay advisory: the geometry and joint-limit gates need the recipe the agent wrote and are not applied",
+    "recorded_not_gated": [
+      "measured length against scale.body_length_m",
+      "motion audit findings by kind",
+      "mesh, vertex, triangle and joint counts",
+      "export size and digest",
+      "LOD count",
+      "the count of supports on the ground together at each sample (min, max, mean)",
+      "the literal first-frame and rest ground-region counts, kept as diagnostics"
+    ],
+    "review": "pass requires an independent reviewer's record with every required feature judged visible in the brief's camera views, the subject named, and the record made before the construction method was revealed",
+    "status": [
+      "pass",
+      "fail",
+      "timeout",
+      "crash",
+      "blocked",
+      "unfinished",
+      "unscored",
+      "pending_review",
+      "invalid_series"
+    ],
+    "denominator": "every started run, including one the runner recorded as unfinished, timeout or crash with no export; a run that was never started is the only one not counted",
+    "locomotion_clip": "the first action after idle in the brief's list",
+    "blocked": "a run whose self-report lists any blocked requirement is `blocked` even when every measure and action passes; it is never a pass"
+  },
+  "runner_record": {
+    "owner": "the runner, in a directory outside every pack. The agent's folder is a sandbox: nothing in it is trusted for the outcome, the agent, the engine, the library or the time",
+    "prepare": "writes the packs and, outside them, prepared/BRIEF.json: the engine revision and binary digest, the library lock and a digest of the pack's context",
+    "start": "verifies the pack's engine binary and context against prepared/, records the agent and effort the runner launched (a run of any other agent is recorded and never counted), the start time, limits and hardware, and refuses a second first run for a brief",
+    "finish": "records the time and the outcome (a completed claim after the wall-clock limit is a timeout), checks the engine binary again (a changed binary marks the run assisted), and copies the delivery into the record with its digests",
+    "score": "reads only the record, never the agent's folder, and fails a delivery whose digest differs from the one recorded at finish",
+    "readiness": "kind readiness is a smoke of the launch path on a pack, kept in its own runner directory and never counted"
+  }
+}

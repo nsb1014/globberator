@@ -42,6 +42,12 @@ pub struct LimbInfo {
     pub jaws: Vec<Jaw>,
     pub pad_roll_surface: Option<Vec<V3>>,
     pub knuckle_local: Option<V3>,
+    /// Flap and glide in the plane of the rest sweep, lifted clear of the flank.
+    pub swept_flight: bool,
+    /// Poses that fold a wing against the body by the engine's own geometry.
+    pub flank: Vec<String>,
+    /// The recipe gave this limb's poses, so their bends are followed exactly.
+    pub authored_poses: bool,
     pub family: Option<String>,
     pub has_foot: bool,
     pub socket: bool,
@@ -291,7 +297,11 @@ impl AnimRig {
             let inner = joints.len().saturating_sub(2);
             // Joint limits: the recipe's bendLimits, else a library family's motion data.
             let fam = j::s(&limb, "family").map(str::to_string);
-            let fm = fam.as_deref().map(library_motion).unwrap_or(Value::Null);
+            let fm = match gb_parts::articulation::read(&limb, bones.len().saturating_sub(1))? {
+                Some(authored) => authored,
+                None => fam.as_deref().map(library_motion).unwrap_or(Value::Null),
+            };
+            let swept_flight = gb_parts::articulation::swept_flight(&limb) || fam.as_deref() == Some("wing_feathered");
             let fam_joints = j::arr(&fm, "joints");
             let mut joint_limits: Vec<Option<(f64, f64)>> = per_joint(&fam_joints.iter().map(|jt| limit_pair(&jt["bend_deg"])).collect::<Vec<_>>(), inner);
             let mut joint_any: Vec<bool> = per_joint(&fam_joints.iter().map(|jt| matches!(j::s(jt, "type"), Some("ball" | "hydrostatic"))).collect::<Vec<_>>(), inner);
@@ -309,6 +319,8 @@ impl AnimRig {
             let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis").or_else(|| if limb.get("generator").is_some_and(|g|g!="chain") { j::v3k(jt,"bend_axis") } else { None })).collect::<Vec<_>>(), inner)
                 .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
             let mut states = HashMap::new();
+            let mut flank = vec![];
+            let authored_poses = limb["articulation"]["poses"].is_object();
             let has_states = fm.get("states").map_or(false, |s| s.is_object());
             if let Some(so) = fm.get("states").and_then(Value::as_object) {
                 for name in so.keys() {
@@ -319,6 +331,7 @@ impl AnimRig {
                         seen.push(s.to_string());
                         state = so.get(s).cloned().unwrap_or(Value::String("rest".into()));
                     }
+                    if state["flank"] == true { flank.push(name.clone()); }
                     let bends: Vec<Option<f64>> = match state.get("bend").and_then(Value::as_array) {
                         Some(b) => per_joint(&b.iter().map(Value::as_f64).collect::<Vec<_>>(), inner),
                         None => vec![None; inner],
@@ -379,7 +392,7 @@ impl AnimRig {
             limbs.push(LimbInfo {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
-                tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, family: fam, has_foot: role == "leg", socket: true,
+                tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, swept_flight, flank, authored_poses, family: fam, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
                 membrane_guides: false, finger_guides: false, joint_support: vec![], length,
             });
@@ -518,7 +531,7 @@ fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[
         radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any: vec![false; joint_limits.len()], joint_limits, joint_axes,
         states: HashMap::new(), has_states: false, root_range: None,
         tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,
-        knuckle_local: None, family: None, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
+        knuckle_local: None, swept_flight: false, flank: vec![], authored_poses: false, family: None, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
         motion_cap: None, membrane_guides: false, finger_guides: false, joint_support: vec![], length,
     })
 }

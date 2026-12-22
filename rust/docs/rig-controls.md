@@ -187,3 +187,33 @@ The `pivots` array in the build report identifies overrides by `source`
 equal to `rig.pivots`. Its `from` and `to` coordinates include the ground
 shift. Subtract `groundShift` from the reported Y coordinate before reusing
 a pivot in a recipe.
+
+## Articulation
+
+`articulation` on a limb says how it bends, so motion does not depend on which
+part the limb came from. Every field is optional.
+
+```json
+"articulation": {
+  "root": [0, 150],
+  "joints": [{"bend": [10, 115], "axis": [0.2, -0.98, 0.08]}, {"bend": [0, 115]}],
+  "poses": {"stand": "stowed", "move": "stowed", "stowed": [74, 56], "air": "rest"},
+  "sweptFlight": true
+}
+```
+
+- `root` limits how far the first joint turns, in degrees.
+- `joints` has one entry for each inner joint, from the root outward. `bend` is
+  its minimum and maximum bend in degrees. `axis` is its bend axis on the left
+  or unpaired limb, and the right side is mirrored. `type` is `hinge` or `ball`.
+  `limbs[].bendLimits` still overrides `bend`.
+- `poses` names what the limb does while it stands, moves on the ground (`move`),
+  is put away (`stowed`), flies (`air`) or swims (`water`). A pose is one bend per
+  inner joint in degrees, `"rest"`, or the name of another pose. A bend is
+  measured from a straight joint.
+- For a wing, `stowed` bends set how far the elbow and wrist close while the engine keeps the
+  fold along the flank. `"flank"` lets the engine choose the angles too.
+- `sweptFlight` keeps a wing's resting sweep in the flapping and gliding poses.
+
+A field that does not fit the limb stops the build and names the limb and field.
+Set `articulation` in place of `family`, which reads a library card.

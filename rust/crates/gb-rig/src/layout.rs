@@ -346,6 +346,8 @@ fn validate_chain(limb: &Value, index: usize) -> Result<()> {
                 fail("rig.invalidFrame", "tip", "invalid forward or up vector", "Supply [x,y,z] directions"));
         }
     }
+    parts::articulation::read(limb, spans.len()).map_err(|e| Diagnostic::error("rig.invalidArticulation", uid,
+        format!("/limbs/{index}/articulation"), e.to_string(), "See rust/docs/rig-controls.md, Articulation"))?;
     Ok(())
 }
 

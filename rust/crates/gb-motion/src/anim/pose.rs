@@ -146,6 +146,9 @@ impl Animator {
                 return rotations;
             }
         }
+        // Authored bends set how far each inner joint turns; the fold still
+        // lies in the plane along the flank.
+        let authored = if l.authored_poses && !l.flank.iter().any(|p| p == "stowed") { l.states.get("stowed").cloned() } else { None };
         let jj = self.st[si].rest_j.clone();
         let lengths = self.st[si].lengths.clone();
         let n = jj.len();
@@ -190,6 +193,11 @@ impl Animator {
             let u_rest = unit(sub(jj[k + 1], jj[k]));
             let mut u_fold = unit(sub(points[k + 1], points[k]));
             if let Some(inc) = incoming {
+                if let Some(bend) = authored.as_ref().and_then(|b| b.get(k - 1).copied().flatten()) {
+                    let across = sub(u_fold, scale(inc, dot(u_fold, inc)));
+                    let a = bend.to_radians();
+                    if len2(across) > 1e-12 { u_fold = add(scale(inc, a.cos()), scale(unit(across), a.sin())); }
+                }
                 if let Some(c) = self.limit_bend(si, k, inc, u_fold, &X::default()) { u_fold = c.mv(u_fold); }
             }
             incoming = Some(u_fold);
@@ -210,6 +218,11 @@ impl Animator {
         }
         self.st[si].fold = Some(rotations.clone());
         rotations
+    }
+
+    /// Whether a wing is put away in `state`, by authored bends or the flank fold.
+    fn folds_in(&self, si: usize, state: &str) -> bool {
+        self.limb(si).flank.iter().any(|p| p == state) || self.state_rotations(si, state).is_some()
     }
 
     fn wing_points(&self, si: usize, rotations: &[M3]) -> Vec<V3> {
@@ -254,7 +267,7 @@ impl Animator {
             TAU * self.gait_clock
         };
         let settle = 0.02 * self.osc(1.0, 0.2) * idle_w + 0.03 * phase.sin() * moving;
-        let folds = !self.limb(si).has_states || self.state_rotations(si, if moving > 0.5 { "move" } else { "stand" }).is_some();
+        let folds = !self.limb(si).has_states || self.folds_in(si, if moving > 0.5 { "move" } else { "stand" });
         let rest = if folds { self.wing_fold(si) } else { vec![I3; nb] };
         let mut rotations: Vec<M3> = rest.iter().enumerate().map(|(k, r)| if k == 0 { rot(BACKV, side * settle).mul(r) } else { *r }).collect();
         let spread = clamp(self.track("flap"), 0.0, 1.0);
@@ -432,7 +445,7 @@ impl Animator {
                 rotations.resize(nb, None);
                 if let Some(folded) = self.state_rotations(si, "air") { for k in 1..nb { rotations[k] = folded[k]; } }
             } else if swim && l.role == "wing" {
-                if self.state_rotations(si, "water").is_some() { rotations = self.wing_fold(si).into_iter().map(Some).collect(); }
+                if self.folds_in(si, "water") { rotations = self.wing_fold(si).into_iter().map(Some).collect(); }
             } else {
                 rotations = self.state_rotations(si, if swim { "water" } else { "air" }).unwrap_or_default();
             }

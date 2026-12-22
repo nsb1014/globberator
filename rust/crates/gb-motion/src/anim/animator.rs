@@ -324,7 +324,7 @@ impl Animator {
                 let down = neg(UPV);
                 st.knuckle_level = Some(M3::from_quat(rotation_difference(l.tip_frame.col(2), down)));
             }
-            if l.family.as_deref() == Some("wing_feathered") {
+            if l.swept_flight {
                 let upper = sub(jj[1], jj[0]);
                 st.flight_sweep = Some(clamp((-upper[2]).atan2(st.side * upper[0]), 0.0, 45f64.to_radians()));
                 let (_, normal) = Self::trunk_gap(&a.trunk(false), jj[0]);

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 fn locked(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     let dir = scratch(&format!("shape_pilot_{tag}"));
     let recipe = dir.join("ref.json");
-    cli(&["new", "--out", recipe.to_str().unwrap(), "--template", "quadruped"]).unwrap();
+    write_json(&recipe, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
     let refs = dir.join("refs");
     let mut sources = Vec::new();
     for (view, holdout) in [("side", false), ("front", true)] {

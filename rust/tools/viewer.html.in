@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:">
+<title>Globberator · GLB viewer</title>
+<!-- %%LICENSE%% -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 43%,#3a5164,#172536 66%,#0b1421);color:#effaff;font:15px system-ui;overflow:hidden}
+canvas{display:block}
+header,footer,main{position:absolute;left:0;width:100%;padding:20px 4vw;text-align:center}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{top:0}footer{bottom:0;pointer-events:none}main{top:46%;transform:translateY(-50%)}
+strong{letter-spacing:.16em;font-size:12px;color:#9ae5ec}
+h1{font-size:clamp(28px,5vw,54px);font-weight:500;margin:8px}
+p{color:#c3d4e3;font-size:14px;margin:12px auto;max-width:520px}
+nav{justify-content:center;pointer-events:auto}
+select,button{border:1px solid #ffffff33;color:inherit;font:inherit;background:#122334;border-radius:20px;padding:8px 16px;cursor:pointer;max-width:45vw}
+button:hover,button[aria-pressed=true],#open{background:#93e4e7;color:#122334}
+#file{display:none}
+[hidden]{display:none}
+@media(max-width:600px){select,button{font-size:13px;padding:7px 10px}header,footer{padding:12px}p{font-size:12px}}
+</style>
+<body>
+<header><strong>GLOBBERATOR</strong><input type="file" id="file" accept=".glb,model/gltf-binary"><button id="open" hidden>Open GLB</button></header>
+<main><h1>GLB viewer</h1><p id="message" role="status">Open this file in a browser with JavaScript and WebGL 2 enabled.</p></main>
+<footer hidden>
+<nav>
+<select id="clips" aria-label="Animation"></select>
+<button id="play">Pause</button>
+<select id="lod" aria-label="Level of detail"></select>
+<button id="wire" aria-pressed="false">Wireframe</button>
+<button id="bones" aria-pressed="false">Skeleton</button>
+<button id="reset">Reset view</button>
+</nav>
+<p>Drag to rotate · Scroll or pinch to zoom</p>
+</footer>
+<script id="asset" type="application/octet-stream"></script>
+<script>%%BUNDLE%%</script>
+</body></html>

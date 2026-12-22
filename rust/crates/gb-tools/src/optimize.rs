@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn measures_rig_and_motion_on_the_same_asset() -> Result<()> {
-        let mut recipe = crate::ops::new_recipe("test", "quadruped")?;
+        let mut recipe = crate::ops::legacy_quadruped_fixture("test");
         recipe["clay"]["voxel"] = json!(0.025);
         let recipe = Recipe::from_value(recipe)?;
         let goals: Vec<Objective> = serde_json::from_value(json!([
@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn study_objectives_use_fixed_spec_relative_references_and_cannot_gate() -> Result<()> {
-        let mut template = crate::ops::new_recipe("test", "quadruped")?;
+        let mut template = crate::ops::legacy_quadruped_fixture("test");
         template["clay"]["voxel"] = json!(0.025);
         let recipe = Recipe::from_value(template)?;
         let mut input = fit();

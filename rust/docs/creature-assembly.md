@@ -9,7 +9,7 @@ joint layout](designing-a-creature.md) before fitting tips.
 ## Find a host and try a paired change
 
 ```sh
-python3 pf.py rust new --template quadruped --out walker.json
+cp rust/examples/beagle/recipe.json walker.json
 python3 pf.py rust search hoof --socket foot
 python3 pf.py rust catalog audit --seed 55 > evidence.json
 python3 pf.py rust describe --part foot_hoof --evidence evidence.json

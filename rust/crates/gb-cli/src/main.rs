@@ -13,6 +13,10 @@ fn error_json(error: &anyhow::Error) -> serde_json::Value {
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(argv.first().map(String::as_str), Some("--version" | "-V")) {
+        println!("globberator {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if argv.is_empty() || argv[0] == "--help" || argv[0] == "help" {
         println!("{}", gb_tools::cmd::USAGE);
         std::process::exit(if argv.is_empty() { 2 } else { 0 });

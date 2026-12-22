@@ -31,7 +31,7 @@ fn ensure_recipes(tmp: &Path) {
 fn create_recipes(tmp: &Path) {
     let quadruped = legacy("quadruped.recipe.json");
     if !quadruped.exists() {
-        cli(&["new", "--template", "quadruped", "--out", quadruped.to_str().unwrap()]).unwrap();
+        write_json(&quadruped, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
     }
     let old_blank = legacy("old_blank.recipe.json");
     if !old_blank.exists() {
@@ -108,14 +108,13 @@ fn assert_close(path: &str, got: &Value, want: &Value) {
 }
 
 #[test]
-fn explicit_quadruped_template_is_byte_identical() {
+fn removed_quadruped_template_is_rejected_while_legacy_fixture_remains_pinned() {
     let tmp = scratch("legacy-template");
     ensure_recipes(&tmp);
     let out = tmp.join("q.json");
-    let r = cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap();
-    assert_eq!(r["template"], "quadruped");
-    assert_eq!(std::fs::read(&out).unwrap(), std::fs::read(legacy("quadruped.recipe.json")).unwrap(),
-        "explicit --template quadruped output changed");
+    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    assert!(!out.exists(), "removed quadruped template must not write output");
 }
 
 #[test]

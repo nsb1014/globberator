@@ -109,3 +109,21 @@ fn a_cutaway_uses_canonical_axes_for_each_plane() {
         assert!(std::path::Path::new(r["section"]["image"].as_str().unwrap()).is_file());
     }
 }
+
+#[test]
+fn a_mirrored_pair_is_reported_per_side_with_non_midplane_seats() {
+    let paired = json!({"part": "unicorn_spiral_horn", "uid": "horn", "mirror": true, "surface": "independent",
+        "mount": {"bind": ["r0", "r1", 0.9], "theta": 45, "depth": 0.1}});
+    let recipe = host_with("paired", json!([paired]));
+    let out = recipe.parent().unwrap().join("paired_out");
+    let r = cli(&["mount", "review", recipe.to_str().unwrap(), "horn", "--out", out.to_str().unwrap()]).unwrap();
+    let parts = r["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 2, "mirrored pair should report _L and _R separately: {r}");
+    assert_eq!(parts[0]["uid"], "horn_L");
+    assert_eq!(parts[1]["uid"], "horn_R");
+    let xl = parts[0]["tip"]["seat"][0].as_f64().unwrap();
+    let xr = parts[1]["tip"]["seat"][0].as_f64().unwrap();
+    assert!(xl.abs() > 0.05 && xr.abs() > 0.05, "seats must sit on each side, not collapsed onto x=0: {xl}, {xr}");
+    assert!((xl + xr).abs() < 0.01, "paired seats must mirror across x=0: {xl}, {xr}");
+    assert!((num(&parts[0], "seating", "seatedAreaFraction") - num(&parts[1], "seating", "seatedAreaFraction")).abs() < 0.02);
+}

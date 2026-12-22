@@ -1,11 +1,13 @@
-//! `migrate RECIPE --to 2 --out NEW.json`: move a recipe to version 2.
+//! `migrate RECIPE --to 1|2 --out NEW.json`: move a recipe between versions.
 //!
 //! Version 2 honours station fields that version 1 ignores (x, roll and the
 //! section extents) and evaluates the trunk on a transported curve. The
 //! migration writes a new file, lists each previously ignored field it now
 //! applies, and reports every bone whose layout position the new evaluator
-//! moves, so nothing changes silently. Migrating a version 2 recipe returns
-//! it unchanged.
+//! moves, so nothing changes silently. Migrating to the recipe's current
+//! version returns it unchanged. Downgrading version 2 to version 1 is refused
+//! with `recipe.lossyDowngrade` and every incompatible feature pointer whenever
+//! version 2 features or frame changes would be lost.
 use anyhow::{bail, Result};
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::json;
@@ -18,16 +20,19 @@ use serde_json::{json, Value};
 const MOVED: f64 = 1e-6;
 
 pub fn migrate(src: &Value, to: u64) -> Result<(Value, Value)> {
-    if to != STRICT_VERSION {
+    if to != 1 && to != STRICT_VERSION {
         return Err(Diagnostic::error("recipe.unsupportedVersion", json::s(src, "name").unwrap_or("recipe"), "/version",
-            format!("cannot migrate to version {to}"), format!("Use --to {STRICT_VERSION}")).into());
+            format!("cannot migrate to version {to}"), format!("Use --to 1 or --to {STRICT_VERSION}")).into());
     }
     let from = version_of(src);
     Recipe::from_value(src.clone())?;
     if from == to {
         return Ok((src.clone(), json!({"from": from, "to": to, "unchanged": true, "applied": [], "moved": []})));
     }
-    if from != 1 { bail!("cannot migrate version {from} to {to}"); }
+    if from == 2 && to == 1 {
+        return downgrade_to_v1(src);
+    }
+    if from != 1 || to != STRICT_VERSION { bail!("cannot migrate version {from} to {to}"); }
 
     let name = json::s(src, "name").unwrap_or("recipe").to_string();
     for key in src.as_object().into_iter().flat_map(|o| o.keys()) {
@@ -113,4 +118,70 @@ fn moved_bones(before: &Recipe, after: &Recipe) -> Result<Vec<Value>> {
         if !b.bones.iter().any(|q| q.name == s.name) { out.push(json!({"bone": s.name, "removed": true})); }
     }
     Ok(out)
+}
+
+/// Collect JSON Pointers to every version 2 feature that version 1 cannot faithfully represent.
+pub fn v2_only_paths(src: &Value) -> Vec<String> {
+    let mut paths = vec![];
+    for key in ["skeleton", "sculpt"] {
+        if src.get(key).is_some_and(|v| !v.is_null()) {
+            paths.push(format!("/{}", pointer(key)));
+        }
+    }
+    for (i, s) in json::arr(src, "spine").iter().enumerate() {
+        for key in MIGRATED_STATION_KEYS {
+            if s.get(key).is_some_and(|v| !v.is_null()) {
+                paths.push(format!("/spine/{i}/{}", pointer(key)));
+            }
+        }
+    }
+    for list in ["limbs", "parts"] {
+        for (i, item) in json::arr(src, list).iter().enumerate() {
+            if list == "parts" && matches!(json::s(item, "part"), Some("membrane" | "volume")) {
+                paths.push(format!("/parts/{i}/part"));
+            }
+            if item.get("connect").is_some_and(|v| !v.is_null()) {
+                paths.push(format!("/{list}/{i}/connect"));
+            }
+            if let Some(m) = item.get("mount").and_then(Value::as_object) {
+                if m.get("socket").is_some_and(|v| !v.is_null()) {
+                    paths.push(format!("/{list}/{i}/mount/socket"));
+                }
+                if m.get("frame").and_then(Value::as_str).is_some_and(|f| f != "world") {
+                    paths.push(format!("/{list}/{i}/mount/frame"));
+                }
+            }
+        }
+    }
+    paths
+}
+
+fn downgrade_to_v1(src: &Value) -> Result<(Value, Value)> {
+    let name = json::s(src, "name").unwrap_or("recipe").to_string();
+    let incompatible = v2_only_paths(src);
+    if !incompatible.is_empty() {
+        return Err(Diagnostic::error(
+            "recipe.lossyDowngrade",
+            name,
+            incompatible[0].clone(),
+            format!("downgrading to version 1 would lose version 2 features at: {}", incompatible.join(", ")),
+            "Remove the listed version 2 features or keep version 2",
+        ).into());
+    }
+    let mut next = src.clone();
+    next["version"] = json!(1);
+    let before = Recipe::from_value(src.clone())?;
+    let after = Recipe::from_value(next.clone())?;
+    let moved = moved_bones(&before, &after)?;
+    if !moved.is_empty() {
+        let names: Vec<String> = moved.iter().filter_map(|m| m["bone"].as_str().map(String::from)).collect();
+        return Err(Diagnostic::error(
+            "recipe.lossyDowngrade",
+            name,
+            "/version",
+            format!("downgrading to version 1 changes layout bone positions: {}", names.join(", ")),
+            "Pin mount.frame to \"world\" where needed or keep version 2",
+        ).into());
+    }
+    Ok((next, json!({"from": 2, "to": 1, "unchanged": false, "applied": [], "pinned": [], "moved": []})))
 }

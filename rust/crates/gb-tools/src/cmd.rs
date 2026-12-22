@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  preview MODEL.glb --out VIEWER.html
   mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
                                        tip direction (against the host's normal at the seat) apart, and a cross-section
@@ -67,12 +68,13 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
-  new --out RECIPE.json [--name NAME] [--template blank|quadruped]
-    Choose by anatomy. blank (default) is a two-station trunk with bones pelvis and chest,
-    no limbs, parts or clips. quadruped includes digitigrade paws, snout, tail and stock clips.
-  migrate RECIPE --to 2 --out NEW.json
-    Writes a version 2 copy that honours station x, roll and section extents, lists each
-    previously ignored field it now applies and every bone the new trunk evaluator moves.
+  new --out RECIPE.json [--name NAME] [--template blank]
+    blank (default and only public starter) is a two-station trunk with bones pelvis and chest,
+    no limbs, parts or clips. Opt-in showcases live under examples/.
+  migrate RECIPE --to 1|2 --out NEW.json
+    --to 2 writes a version 2 copy that honours station x, roll and section extents, listing
+    applied fields and moved bones. --to 1 downgrades only when lossless and rejects lossy
+    downgrades with recipe.lossyDowngrade and the incompatible feature paths.
   catalog audit [--seed N]
   search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
   describe --part ID | --capabilities [--evidence AUDIT.json] | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
@@ -81,8 +83,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   surface RECIPE.json X Y Z
   attach RECIPE.json SHAPE.json --out NEXT.json [--uid UID]
          [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID]
-  apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; keep a part's uid when
-                                       you revise it, so the parts mounted on it keep their host
+  apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; paths accept JSON Pointer
+                                       (/motion/clips/.../bone:tail_1.rotation), segment arrays, or dot-paths
+                                       (\\. escapes literal dots); keep a part's uid when you revise it
   build RECIPE.json --out DIR [--name N] [--no-anim] [--clips a,b] [--root-motion] [--dense]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
         [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
@@ -305,6 +308,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
+        "preview" => {
+            need(a.pos.len() == 1, "preview MODEL.glb --out VIEWER.html")?;
+            let out = a.get("out").context("preview needs --out VIEWER.html")?;
+            crate::preview::write(Path::new(&a.pos[0]), Path::new(out))
+        }
         "benchmark" => crate::benchmark::command(&a),
         "mount" => {
             need(a.pos.len() == 3 && a.pos[0] == "review" && a.get("out").is_some(), "mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]")?;
@@ -621,7 +629,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.get("template").is_none() {
                 res["defaulted"] = json!(true);
                 res["note"] = json!(format!("no --template given: wrote {t}, which has no limbs, parts or clips. \
-                    Earlier versions defaulted to quadruped; pass --template quadruped for that anatomy."));
+                    Pass --template blank explicitly, or inspect opt-in showcases under rust/examples/."));
             }
             Ok(res)
         }

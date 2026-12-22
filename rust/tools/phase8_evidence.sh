@@ -39,8 +39,8 @@ print('briefs:', len(v['briefs']), '| agent', v['agent'], v['effort'], '| errors
 "
 
 echo
-echo "== The runner's launch path on the stock quadruped against the cat brief (a probe, not a baseline) =="
-"$G" new --out quad.json --template quadruped > /dev/null
+echo "== The runner's launch path on the legacy quadruped fixture against the cat brief (a probe, not a baseline) =="
+cp "$ROOT/rust/crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json" quad.json
 "$G" build quad.json --out quad_build --lods 6000,3000,1200 --texture 128 > quad_build.json
 "$G" benchmark prepare --repo "$ROOT" --out packs --runner runner --revision "$(git -C "$ROOT" rev-parse HEAD)" --brief cat --engine "$G" > handoff.json
 "$G" benchmark start --repo "$ROOT" --runner runner --pack packs/cat --kind first --model gpt-6.3-astra --effort medium --hardware evidence > start.json
@@ -180,7 +180,7 @@ for n in ('base', 'inset', 'rot', 'undone'):
 
 echo
 echo "== Shape pilot: the reference tools on a locked camera =="
-"$G" new --out ref.json --template quadruped > /dev/null
+cp "$ROOT/rust/crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json" ref.json
 mkdir -p refs
 for v in side front; do "$G" reference render ref.json --view $v --scale 400 --out refs --id $v > refs/$v.src.json; done
 py "

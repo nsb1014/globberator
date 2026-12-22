@@ -22,6 +22,7 @@ Cargo downloads crates on first build. The [catalog](library/README.md),
 examples and engine tests live here. Install the optional Khronos validator
 with `npm ci --prefix tools` for GLB validation beyond structural checks.
 Video export uses ffmpeg. See [motion controls](docs/motion-controls.md),
+[motion ops, gaits and audits](docs/motion-ops.md),
 [rig workflow](docs/rig-workflow.md) and [recipe optimization](docs/optimize.md).
 
 For Blender editing, use the [local handoff](../docs/local-handoff.md).

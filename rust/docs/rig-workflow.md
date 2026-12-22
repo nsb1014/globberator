@@ -42,7 +42,12 @@ globberator rig edit work/recipe.json --mode construct --bone fore_lower_L --del
   and ring centers follow their closest points on the old chain. Inspect
   rotated shapes and tight bends manually. Radii and rotations stay fixed.
 - Move a named `rig.spine` joint in Y or Z to reposition its station on a
-  `spine_body`. A traced profile has its own contour controls.
+  `spine_body`, or also in X in a version 2 recipe
+  ([trunk frames](trunk-frames.md)). A traced profile has its own contour
+  controls.
+- Joints declared in `skeleton.joints` move through their own `at` and
+  `rotate`, or through the topology edits in [joint trees](skeleton.md).
+  `rig reach` poses their limits and solves reach targets.
 - Construction edits precede absolute pivot overrides. Start from a copy
   without `rig.pivots` when you want to change proportions again.
 

@@ -692,6 +692,16 @@ pub const MIN_CYCLE_KEYS: f64 = 24.0;
 /// sniff) fall back to the quadruped engine when the body has fore and hind legs.
 pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     if asset.layout.spine.is_none() { return crate::core_body::record(asset,recipe,only); }
+    // A turned trunk is planned facing +Z and its clips turned back to the heading.
+    if let Ok(Some(c)) = crate::heading::canonical(asset, recipe) {
+        let mut clips = build_clips_facing_z(&c.asset, &c.recipe, only)?;
+        let restored = clips.iter_mut().try_for_each(|clip| c.restore(clip));
+        if restored.is_ok() { return Ok(clips); }
+    }
+    build_clips_facing_z(asset, recipe, only)
+}
+
+fn build_clips_facing_z(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     let (rig, selections) = crate::dispatch::select(asset, recipe, only, false)?;
     let fps = j::f_or(recipe.get("motion"), "fps", 30.0);
     let poser = Poser::new(asset);

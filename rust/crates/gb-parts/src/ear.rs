@@ -116,7 +116,7 @@ pub fn drop_ear(uid: &str, side: f64, suffix: &str, host: &Host, clearance: Opti
         vec![(host.bone.to_string(), 1.0 - to_ear), (root.clone(), to_ear * (1.0 - to_tip)), (tip.clone(), to_ear * to_tip)]
     }).collect();
     PartOut {
-        meshes: vec![DirectMesh { positions: positions.iter().map(|&v| v as f32).collect(), indices, weights, tone: json::fo(params, "tone") }],
+        meshes: vec![DirectMesh { positions: positions.iter().map(|&v| v as f32).collect(), indices, weights, tone: json::fo(params, "tone"), tag: format!("{uid}{suffix}") }],
         bones,
         ..Default::default()
     }

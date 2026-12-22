@@ -2,6 +2,7 @@
 use crate::render::{render_video, Source};
 use anyhow::{ensure, Result};
 use gb_core::{math::*, Recipe};
+use gb_core::math::round_dp;
 use gb_render::{camera_for, contact_sheet, render, Image, Options};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -19,6 +20,103 @@ fn planted(events: &[Value], foot: &str, phase: f64) -> bool {
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .is_some_and(|(_, down)| down)
 }
+/// Body transfer on one timeline: front and side views with the pelvis and
+/// chest paths, the support intervals and the paths' lateral, vertical and
+/// forward offsets, all sampled from the exported clip. Paths are drawn around
+/// their mean with drift (root travel) removed; the views magnify them.
+#[allow(clippy::too_many_arguments)]
+fn body_transfer(
+    glb: &gb_render::GlbAsset,
+    recipe: &Recipe,
+    name: &str,
+    d: f64,
+    events: &[Value],
+    feet: &[&str],
+    lo: V3,
+    hi: V3,
+    file: &Path,
+) -> Result<Value> {
+    const N: usize = 96;
+    const MAG: f64 = 5.;
+    let joints = glb.joint_positions(None, 0.)?;
+    let has = |n: &str| joints.iter().any(|j| j.0 == n);
+    let spine: Vec<String> = gb_core::json::arr(recipe.get("rig"), "spine").iter().filter_map(|b| b["name"].as_str().map(String::from)).filter(|n| has(n)).collect();
+    let pelvis = spine.first().cloned().unwrap_or_else(|| "pelvis".into());
+    let chest = if has("chest") { "chest".to_owned() } else { spine.last().cloned().unwrap_or_else(|| pelvis.clone()) };
+    let track = |bone: &str| -> Result<Vec<V3>> {
+        let raw: Vec<V3> = (0..=N)
+            .map(|k| glb.joint_positions(Some(name), k as f64 * d / N as f64).map(|j| j.iter().find(|x| x.0 == bone).map(|x| x.1).unwrap_or([0.; 3])))
+            .collect::<Result<_>>()?;
+        // Remove the drift between the first and last sample, then centre.
+        let drift = sub(raw[N], raw[0]);
+        let flat: Vec<V3> = raw.iter().enumerate().map(|(k, &p)| sub(p, scale(drift, k as f64 / N as f64))).collect();
+        let mean = scale(flat.iter().fold([0.; 3], |a, &p| add(a, p)), 1. / flat.len() as f64);
+        Ok(flat.iter().map(|&p| sub(p, mean)).collect())
+    };
+    let paths = [(pelvis.clone(), track(&pelvis)?, [235u8, 140, 30]), (chest.clone(), track(&chest)?, [40, 90, 220])];
+    let rest_at = |bone: &str| joints.iter().find(|j| j.0 == bone).map(|j| j.1).unwrap_or([0.; 3]);
+    let opts = Options { width: 480, height: 320, ground: true, ..Default::default() };
+    let mut sheet = Image::new(960, 320 + 40 + 20 * feet.len() + 3 * 90 + 20, [247, 248, 248]);
+    let scene = glb.scene(0, Some(name), 0., false)?;
+    for (col, view) in ["front", "side"].iter().enumerate() {
+        let cam = camera_for(view, lo, hi, None, None, 1.5);
+        let mut img = render(&scene.meshes, &cam, &opts);
+        for (bone, path, c) in &paths {
+            let at = rest_at(bone);
+            let pts: Vec<V3> = path.iter().map(|&p| add(at, scale(p, MAG))).collect();
+            crate::motion_diagnose::polyline(&mut img, &cam, &pts, *c);
+        }
+        img.text(6, 6, &format!("{view}   paths x{MAG}   orange {pelvis}   blue {chest}"), 1, [20, 20, 20]);
+        sheet.blit(&img, 480 * col, 0);
+    }
+    // Timeline: x is the cycle, shared by every row.
+    let (x0, w) = (140usize, 800usize);
+    let mut y = 330;
+    sheet.text(8, y, "SUPPORT", 1, [30, 50, 55]);
+    y += 14;
+    for foot in feet {
+        sheet.text(8, y, foot, 1, [30, 50, 55]);
+        for k in 0..w {
+            if planted(events, foot, k as f64 / w as f64) {
+                sheet.fill(x0 + k, y, 1, 12, [25, 139, 130]);
+            }
+        }
+        y += 20;
+    }
+    let mut ranges = serde_json::Map::new();
+    for (axis, label) in [(0usize, "lateral x"), (1, "vertical y"), (2, "forward z")] {
+        let top = y + 6;
+        let h = 70usize;
+        let m = paths.iter().flat_map(|(_, p, _)| p.iter().map(|q| q[axis].abs())).fold(1e-6, f64::max);
+        sheet.text(8, top, label, 1, [30, 50, 55]);
+        sheet.text(8, top + 14, &format!("+-{:.1} mm", m * 1000.), 1, [30, 50, 55]);
+        sheet.fill(x0, top + h / 2, w, 1, [200, 200, 200]);
+        for (_, path, c) in &paths {
+            let pts: Vec<(i64, i64)> = path.iter().enumerate()
+                .map(|(k, p)| ((x0 + k * w / N) as i64, (top as f64 + h as f64 / 2. - p[axis] / m * (h as f64 / 2. - 2.)) as i64))
+                .collect();
+            for seg in pts.windows(2) {
+                crate::motion_diagnose::line(&mut sheet, seg[0], seg[1], *c);
+            }
+        }
+        for (bone, path, _) in &paths {
+            let (a, b) = path.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[axis]), b.max(p[axis])));
+            ranges.entry(bone.clone()).or_insert_with(|| json!({})).as_object_mut().unwrap()
+                .insert(label.split(' ').next().unwrap().to_owned(), json!(round_dp(b - a, 5)));
+        }
+        y = top + h + 14;
+    }
+    for q in 0..=4 {
+        sheet.fill(x0 + q * (w - 1) / 4, 338, 1, y - 338, [150, 150, 150]);
+        sheet.text(x0 + q * (w - 1) / 4 - 8, y, &format!("{}%", 25 * q), 1, [30, 50, 55]);
+    }
+    sheet.save(file)?;
+    let support: Vec<usize> = (0..N).map(|k| feet.iter().filter(|f| planted(events, f, k as f64 / N as f64)).count()).collect();
+    Ok(json!({"image": file, "pelvis": pelvis, "chest": chest, "samples": N + 1, "viewMagnification": MAG,
+        "rangeMetres": ranges, "supportCount": {"min": support.iter().min(), "max": support.iter().max()},
+        "drift": "removed: first-to-last travel (root motion or in-place gait)"}))
+}
+
 pub fn inspect(
     recipe: &Recipe,
     path: &Path,
@@ -140,7 +238,8 @@ pub fn inspect(
             }),
         )
         .save(&sheet)?;
-        results.push(json!({"clip":name,"skinBoundaries":seams.report(),"sheet":sheet,"phasePlot":chart,"videos":videos,"massCenterSource":mass.map(|(_,_,s)|s)}));
+        let body = body_transfer(glb, recipe, name, d, events, &feet, lo, hi, &out.join(format!("body-{i}.png")))?;
+        results.push(json!({"clip":name,"skinBoundaries":seams.report(),"sheet":sheet,"phasePlot":chart,"bodyTransfer":body,"videos":videos,"massCenterSource":mass.map(|(_,_,s)|s)}));
     }
     let report = json!({"contactSheet":results[0]["sheet"],"playback":results,"behavior":crate::behavior::report(glb,recipe)?});
     std::fs::write(

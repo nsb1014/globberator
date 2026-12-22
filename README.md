@@ -32,11 +32,11 @@ The [toolkit and GLB review commands](docs/glb-toolkit.md) can preview, ship and
 
 ## Editing exercise — fit stock hooves
 
-This example replaces the feet of the quadruped template with a stock hoof and delivers a reviewed GLB.
+This example starts from the opt-in Beagle showcase, replaces its feet with a stock hoof, and delivers a reviewed GLB.
 
 ```sh
 mkdir -p out/asset
-python3 pf.py rust new --name "My creature" --template quadruped --out out/asset/recipe.json
+cp rust/examples/beagle/recipe.json out/asset/recipe.json
 python3 pf.py rust search hoof
 python3 pf.py rust describe --part foot_hoof
 echo '{"part":"foot_hoof","contactMode":"tipMesh"}' > out/asset/hoof.json
@@ -58,6 +58,7 @@ python3 pf.py rust run finish out/asset/run
 
 ## Documentation
 
+- [General-purpose animal construction roadmap](docs/construction-roadmap.md) — proposed milestones and acceptance tests
 - [Rust engine](rust/README.md) · [Rig workflow](rust/docs/rig-workflow.md) · [Motion controls](rust/docs/motion-controls.md) · [Blender handoff](docs/local-handoff.md)
 - Blender builder: [Agent workflow](docs/blender-builder.md) · [Recipes, parts and custom geometry](docs/recipes-and-parts.md) · [Animation](docs/animation.md) · [Blender editor](docs/editor.md) · [Image-to-creature AI loop](docs/ai-loop.md)
 - [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Library research](research/README.md)

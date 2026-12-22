@@ -26,6 +26,7 @@ sheet and compare the resulting clip strip with the project standard.
 | `local-part` | Recipe part UID | Complete instance, including its mount and controls |
 | `limb` | Recipe limb UID | Chain with any custom shapes and tip |
 | `clip` | Authored clip name | The entry from `motion.clips` |
+| `component` | Root joint of an authored tree | The joint subtree with the parts that depend on it, plus inputs and dependencies |
 
 All except `part` require `--recipe FILE`. A promoted project's
 `references/NAME/recipe.json` can serve as the source. Copy host parts before
@@ -66,3 +67,67 @@ IDs, and can be built without the preset file.
 - Applying a clip exercises it on the destination rig and appends its name
   to an explicit `motion.include` if missing. Set `expectations.clips`
   separately to require it at delivery.
+
+## Local components
+
+A component carries a version 2 joint subtree and everything that hangs from
+it as recipe data. That includes membranes and volumes anchored to its
+joints, parts on its joint sockets and parts mounted on those. Applying one
+edits the destination recipe only. It never runs project code or changes the
+locked library.
+
+```sh
+globberator preset derive component fin --recipe swimmer.json --out fin.json
+# edit fin.json: summary, function, inputs, remap
+globberator preset sample eel.json fin.json --uid pec --out sampled.json --renders cmp --views side,top
+globberator preset apply eel.json sampled.json --uid pec --inputs '{"forward": 0.12}' --out next.json
+globberator preset search pectoral --socket claw --fits forward=0.15
+```
+
+- `requires` lists everything the component names outside itself, each with
+  its pointer: the root's parent bone and station, anchor joints, parts and
+  limbs. Apply refuses with `preset.missingDependency` at `/requires/K` when
+  the destination lacks one. Map it in `remap`, for example
+  `{"bend": "flex", "mid": "waist"}`.
+- `--uid ROOT` copies the component under a new root. Joint IDs, export names
+  and socket labels that start with the old root take the new one. Other part
+  UIDs and socket labels are prefixed with it, so `web` becomes `pec_web`.
+  Rails, sockets, `on` and `connect.to` follow. Reusing a joint ID or UID
+  that the destination already has is refused.
+- `inputs` names numeric controls. Each one has `targets` (JSON Pointers into
+  `value`), `units` (`recipe`, `ratio`, `deg` or `count`), a supported
+  `range` and a `value`. For example:
+
+  ```json
+  "inputs": {"forward": {"targets": ["/joints/0/at/2"], "units": "recipe", "range": [0, 0.2], "value": 0.15}}
+  ```
+
+  `apply --inputs` sets them. An unknown input fails with
+  `preset.unknownInput`, and a target outside `value` with
+  `preset.invalidInput`.
+- `preset sample` builds the destination with each input at the low, middle
+  and high ends of its range, holding the others at their values. Each sample
+  checks its membranes and authored connections on every LOD. The new preset
+  records `tested.range`: the run of passing samples around the input's own
+  value. A failing sample bounds it. `--renders DIR` writes one comparison
+  sheet per sample in the same views.
+- Apply warns with `preset.outsideTested` when an input is outside the tested
+  range, or outside the supported range before sampling. It still applies the
+  value. Inspect the result or sample the new range.
+- `preset search TERM` searches the project's presets by name, summary,
+  function and input names. `--socket LABEL` keeps components that provide
+  that joint socket. `--fits NAME=VALUE` keeps those whose tested range for
+  NAME covers VALUE.
+
+Authoring a fresh component in the recipe is always an option. A component is
+only a copy of recipe data.
+
+## Library capabilities
+
+`describe --capabilities` lists every library family's mount kind, host,
+declared sockets and socket kinds, compatible families, default position and
+controls with `min`, `max` and `default`. `gaps` names any missing field or any
+default outside its bounds. Add `--evidence AUDIT.json` from
+`catalog audit` to include each family's fit evidence per stage. A matrix from
+another engine or library build reads as `untested`.
+

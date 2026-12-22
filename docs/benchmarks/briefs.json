@@ -1,0 +1,551 @@
+{
+  "format": "globberator.benchmark-briefs",
+  "version": 1,
+  "rules": "rules.json",
+  "note": "Ranges are brief-derived design targets for neutral-clay prototypes, not species measurements. Reference images may be added only with recorded redistribution permission, before the first baseline. Holdouts are never stored here.",
+  "briefs": [
+    {
+      "id": "cat",
+      "challenge": "Skull, flexible trunk and sliding shoulder",
+      "brief": "A domestic-sized cat: rounded skull with a short muzzle and upright ears, a supple back and a long tail. It stalks low and walks with its shoulder blades sliding visibly.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 0.5
+      },
+      "required_features": [
+        "short muzzle",
+        "two upright ears",
+        "long tail",
+        "four digitigrade paws"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "trot",
+        "stalk"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.45,
+            0.7
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            4,
+            4
+          ],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "id": "elephant",
+      "challenge": "Heavy volumes and articulated trunk",
+      "brief": "A large elephant with columnar legs, broad ears, short tusks and a long prehensile trunk that curls to bring food to the mouth.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 5.5
+      },
+      "required_features": [
+        "prehensile trunk",
+        "two broad ears",
+        "two tusks",
+        "four columnar legs"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "trunk_curl",
+        "feed"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.55,
+            0.85
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            4,
+            4
+          ],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "id": "horse",
+      "challenge": "Narrow distal limbs and hoof support",
+      "brief": "A riding horse with a long head and neck, slender lower legs, single hooves and a flowing tail.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 2.4
+      },
+      "required_features": [
+        "long head and neck",
+        "four single hooves",
+        "tail"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "trot",
+        "canter"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.6,
+            0.85
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            4,
+            4
+          ],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "id": "frog",
+      "challenge": "Extreme hind-leg folding",
+      "brief": "A common frog that sits in a tight crouch with its long hind legs folded in a Z, then jumps and lands on its forelegs.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 0.08
+      },
+      "required_features": [
+        "wide head",
+        "folded hind legs longer than the body",
+        "short forelegs"
+      ],
+      "actions": [
+        "idle",
+        "hop",
+        "landing"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.35,
+            0.65
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            4,
+            4
+          ],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "id": "crocodile",
+      "challenge": "Sprawling chains and long tail",
+      "brief": "A crocodile with a long flat snout, sprawling legs that sweep sideways and a tail as long as its body.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 3.5
+      },
+      "required_features": [
+        "long flat snout",
+        "four sprawling legs",
+        "tail at least as long as the trunk"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "tail_sweep"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.08,
+            0.2
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            4,
+            4
+          ],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "id": "snake",
+      "challenge": "Spatial curve without feet",
+      "brief": "A limbless snake that travels in a lateral wave and can raise its front third in an S-bend.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 1.5
+      },
+      "required_features": [
+        "no limbs",
+        "tapering tail",
+        "distinct head"
+      ],
+      "actions": [
+        "idle",
+        "slither",
+        "rear_up"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.02,
+            0.12
+          ],
+          "tolerance": 0.05
+        }
+      ]
+    },
+    {
+      "id": "bat",
+      "challenge": "Membranes between fingers and torso",
+      "brief": "A small bat with membrane wings stretched between long fingers and the body, able to fold its wings at rest.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 0.1
+      },
+      "required_features": [
+        "two membrane wings between fingers and torso",
+        "large ears",
+        "hind feet"
+      ],
+      "actions": [
+        "idle",
+        "fly",
+        "wing_fold"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.3,
+            0.8
+          ],
+          "tolerance": 0.05
+        }
+      ]
+    },
+    {
+      "id": "octopus",
+      "challenge": "Eight independent flexible chains",
+      "brief": "An octopus with a soft mantle and eight arms that curl independently and reach toward targets.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 0.6
+      },
+      "required_features": [
+        "soft mantle",
+        "eight flexible arms"
+      ],
+      "actions": [
+        "idle",
+        "curl",
+        "reach",
+        "crawl"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.4,
+            1.2
+          ],
+          "tolerance": 0.05
+        }
+      ]
+    },
+    {
+      "id": "spider",
+      "challenge": "Repeated paired chains",
+      "brief": "A ground spider with a two-part body and eight jointed legs that walk in alternating groups without crossing.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 0.04
+      },
+      "required_features": [
+        "two body segments",
+        "eight jointed legs"
+      ],
+      "actions": [
+        "idle",
+        "walk"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.25,
+            0.6
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            8,
+            8
+          ],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "id": "mantis",
+      "challenge": "Folding grasping limb",
+      "brief": "A praying mantis with raptorial forelegs that fold tight and strike forward, standing on four walking legs.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 0.08
+      },
+      "required_features": [
+        "two folding raptorial forelegs",
+        "four walking legs",
+        "triangular head"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "strike"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.3,
+            0.7
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            4,
+            4
+          ],
+          "tolerance": 0
+        }
+      ]
+    },
+    {
+      "id": "jellyfish",
+      "challenge": "Radial, deforming core",
+      "brief": "A moon jellyfish with a pulsing bell and trailing tentacles that lag behind each pulse.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 0.3
+      },
+      "required_features": [
+        "radial bell",
+        "rim tentacles"
+      ],
+      "actions": [
+        "idle",
+        "pulse"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.6,
+            2.0
+          ],
+          "tolerance": 0.05
+        }
+      ]
+    },
+    {
+      "id": "six_legged_dragon",
+      "challenge": "Mixed locomotion, horns and wings",
+      "brief": "A fictional dragon with six legs, two swept horns and a pair of folding wings. It walks on all six legs and can open its wings.",
+      "references": {
+        "text_only": true,
+        "images": []
+      },
+      "cameras": [
+        "side",
+        "front",
+        "top",
+        "three_quarter"
+      ],
+      "scale": {
+        "body_length_m": 3.0
+      },
+      "required_features": [
+        "six legs",
+        "two horns",
+        "two folding wings",
+        "tail"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "wing_open",
+        "wing_fold"
+      ],
+      "acceptance": [
+        {
+          "id": "height_to_length",
+          "measure": "rest-pose bounding box height divided by its length along the body axis, in the exported GLB",
+          "range": [
+            0.35,
+            0.7
+          ],
+          "tolerance": 0.05
+        },
+        {
+          "id": "ground_contacts",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
+          "range": [
+            6,
+            6
+          ],
+          "tolerance": 0
+        }
+      ]
+    }
+  ]
+}

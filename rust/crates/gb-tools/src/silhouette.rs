@@ -83,6 +83,30 @@ pub fn profile(asset: &Asset, view: &str) -> Result<Vec<f64>> {
     mesh_profile(&points, &asset.indices)
 }
 
+/// The legacy profile of a pixel mask (the outer envelope of each column).
+pub(crate) fn mask_profile(w: usize, h: usize, mask: &[bool], flip: bool) -> Option<Vec<f64>> {
+    let mut columns = vec![(h, 0); w];
+    let (mut left, mut right, mut top) = (w, 0, h);
+    for (i, _) in mask.iter().enumerate().filter(|(_, m)| **m) {
+        let (x, y) = (i % w, i / w);
+        columns[x].0 = columns[x].0.min(y);
+        columns[x].1 = columns[x].1.max(y + 1);
+        left = left.min(x);
+        right = right.max(x + 1);
+        top = top.min(y);
+    }
+    if right <= left { return None; }
+    let mut envelope = Envelope::new([left as f64, top as f64], (right - left) as f64);
+    for (x, (y0, y1)) in columns.into_iter().enumerate() {
+        if y0 == h { continue; }
+        for y in [y0, y1] { envelope.edge([x as f64, y as f64], [(x + 1) as f64, y as f64]); }
+    }
+    Some(envelope.finish(flip))
+}
+
+/// The legacy profile of projected mesh points.
+pub(crate) fn points_profile(points: &[Point], indices: &[u32]) -> Result<Vec<f64>> { mesh_profile(points, indices) }
+
 fn mesh_profile(points: &[Point], indices: &[u32]) -> Result<Vec<f64>> {
     let mut min = [f64::INFINITY; 2];
     let mut max = [f64::NEG_INFINITY; 2];

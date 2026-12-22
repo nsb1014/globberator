@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 fn native_limbs_export_and_reimport() {
     let mut rows = BTreeMap::new();
     for &id in gb_parts::LIMB_IDS.iter().filter(|&&id| id != "chain") {
-        let mut v = gb_tools::ops::new_recipe("sample", "quadruped").unwrap();
+        let mut v = gb_tools::ops::legacy_quadruped_fixture("sample");
         v.as_object_mut().unwrap().remove("scale");
         v["parts"] = json!([]);
         v["clay"]["voxel"] = json!(0.016);

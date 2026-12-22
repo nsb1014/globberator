@@ -1,0 +1,8 @@
+{
+  "format": "globberator3js.recipe",
+  "version": 1,
+  "name": "Core",
+  "body": {
+    "part": "urchin_test"
+  }
+}

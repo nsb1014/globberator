@@ -35,18 +35,27 @@ fn axes(bones: &[Bone], s: &Stretch) -> Result<Vec<Axis>> {
     })).collect::<Result<Vec<_>>>()?;
     let away = |a: usize, b: usize| sub(bones[b].rest, bones[a].rest);
     let above = |b: usize| bones[b].parent.filter(|&p| bones[p].parent.is_some() && len(away(p, b)) > 1e-6);
-    // The bone that carries on from each: the next one stretched, or else the
-    // child most in line with it.
-    let next = |b: usize| {
+    // The bones that may carry on from each, the likeliest last: the next one
+    // stretched, or else the child most in line with it.
+    let children = |b: usize| {
         let up = above(b).map(|p| norm(away(p, b)));
-        (0..bones.len()).filter(|&i| bones[i].parent == Some(b) && len(away(b, i)) > 1e-6)
+        let mut all: Vec<_> = (0..bones.len()).filter(|&i| bones[i].parent == Some(b) && len(away(b, i)) > 1e-6)
             .map(|i| (i, set.contains(&i), up.map_or(1.0, |u| dot(norm(away(b, i)), u))))
             .filter(|&(_, inside, line)| inside || line > 0.7)
-            .max_by(|a, b| (a.1, a.2).partial_cmp(&(b.1, b.2)).unwrap()).map(|n| n.0)
+            .collect();
+        all.sort_by(|a, b| (a.1, a.2).partial_cmp(&(b.1, b.2)).unwrap());
+        all
     };
+    let next = |b: usize| children(b).last().map(|n| n.0);
     set.iter().map(|&b| {
-        let way = match (next(b), above(b)) {
-            (Some(n), _) => away(b, n),
+        let all = children(b);
+        let way = match (all.last(), above(b)) {
+            // Children that suit equally well, such as a pair, share the direction.
+            (Some(&(_, inside, line)), _) => {
+                let way = all.iter().filter(|c| c.1 == inside && c.2 > line - 0.02).fold([0.0; 3], |s, c| add(s, norm(away(b, c.0))));
+                if len(way) < 0.5 { anyhow::bail!("{} has no one direction to stretch in: its joints lead opposite ways; stretch the bone after it too, on the side it should run", bones[b].name); }
+                way
+            }
             (None, Some(p)) => away(p, b),
             (None, None) => anyhow::bail!("{} has no direction to stretch in: it has no joint before or after it", bones[b].name),
         };
@@ -54,7 +63,7 @@ fn axes(bones: &[Bone], s: &Stretch) -> Result<Vec<Axis>> {
         while let Some(p) = above(i).filter(|p| set.contains(p)) { start += len(away(p, i)); i = p; }
         let (mut run, mut i, mut joined) = (0.0, b, false);
         while let Some(n) = next(i) { run += len(away(i, n)); i = n; if !set.contains(&n) { joined = !bones[n].leaf; break; } }
-        Ok(Axis { bone: b, at: bones[b].rest, way: norm(way), start, end: joined.then_some(run), long: next(b).filter(|&n| set.contains(&n) || !bones[n].leaf).map(|n| len(away(b, n))), ease: EASE * (start + run).max(1e-6) })
+        Ok(Axis { bone: b, at: bones[b].rest, way: norm(way), start, end: joined.then_some(run), long: next(b).filter(|&n| set.contains(&n) || !bones[n].leaf).map(|n| dot(away(b, n), norm(way)).max(1e-6)), ease: EASE * (start + run).max(1e-6) })
     }).collect()
 }
 
@@ -67,6 +76,13 @@ fn moved(s: &Stretch, a: &Axis, p: V3) -> V3 {
     let ease = |d: f64| { let t = (d / a.ease).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
     let thick = (s.by.powf(-0.5 * s.volume) - 1.0) * ease(a.start + x) * a.end.map_or(1.0, |e| ease(e - x));
     add(scale(along, s.by - 1.0), scale(across, thick))
+}
+
+/// How much longer, and how much thicker, each stretched bone's skin gets at
+/// full strength, as shares of what it was.
+pub fn gains(bones: &[Bone], s: &Stretch) -> Vec<(usize, [f64; 2])> {
+    let by = [s.by - 1.0, s.by.powf(-0.5 * s.volume) - 1.0];
+    s.bones.iter().filter_map(|n| bones.iter().position(|b| b.name == *n)).map(|b| (b, by)).collect()
 }
 
 /// How far each joint moves from its parent, at full strength.
@@ -137,7 +153,7 @@ pub(crate) fn apply(asset: &mut Asset) -> Result<()> {
         let mut share = vec![0f32; n * asset.vertex_count()];
         for (v, row) in share.chunks_exact_mut(n).enumerate() { for k in 0..4 { row[group[asset.skin_index[4 * v + k] as usize]] += asset.skin_weight[4 * v + k]; } }
         ensure!(share.chunks_exact(n).any(|r| r.iter().zip(&groups).any(|(w, g)| *w > 0.0 && g.1.is_some())), "shape {} stretches no skin: none follows {}", asset.shapes[i].name, s.bones.join(", "));
-        let rounds = (2.0 * (BLEND * axes[0].ease / EASE / step).powi(2)).clamp(4.0, 60.0) as usize;
+        let rounds = (2.0 * (BLEND * axes.iter().map(|a| a.ease).fold(f64::INFINITY, f64::min) / EASE / step).powi(2)).clamp(4.0, 60.0) as usize;
         soften(&mut share, n, &around, rounds);
         let bones: Vec<V3> = (0..asset.vertex_count()).into_par_iter().map(|v| weighted(v, &|b| carried[b])).collect();
         let total: Vec<V3> = share.par_chunks_exact(n).enumerate().map(|(v, row)| {

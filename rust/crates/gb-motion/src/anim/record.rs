@@ -15,6 +15,9 @@ use serde_json::{json, Value};
 
 mod secondary;
 
+/// The least that stretches together may leave of a bone's length or thickness.
+const LEAST_STRETCH: f64 = 0.15;
+
 /// Minimum keys per locomotion cycle, so linear playback between keys keeps planted feet still.
 pub const MIN_CYCLE_KEYS: usize = 64;
 
@@ -334,6 +337,19 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         if looped { w[frames] = w[0]; }
     }
     let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
+    // Stretches that are on together add up, and can turn a bone inside out.
+    let stretched: std::collections::BTreeSet<usize> = shapes.iter().flat_map(|(s, _)| an.rig.gains[*s].iter().map(|g| g.0)).collect();
+    for b in stretched {
+        let on: Vec<(&str, [f64; 2], &Vec<f32>)> = shapes.iter().flat_map(|(s, w)| an.rig.gains[*s].iter().filter(|g| g.0 == b).map(move |g| (g.1, w)).map(|(g, w)| (an.rig.shapes[*s].as_str(), g, w))).collect();
+        if on.len() < 2 { continue; }
+        for i in 0..=frames {
+            let [long, thick] = [0, 1].map(|k| 1.0 + on.iter().map(|(_, g, w)| g[k] * w[i] as f64).sum::<f64>());
+            if long < LEAST_STRETCH || thick < LEAST_STRETCH {
+                let names: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| o.0).collect();
+                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; turn one down there, or write one shape that goes as far as you want", duration * i as f64 / frames as f64, names.join(" and "), an.rig.names[b]);
+            }
+        }
+    }
     for (s, w) in &shapes {
         for &(b, by) in &an.rig.pulls[*s] { for (t, w) in trans.iter_mut().zip(w) { t[b] = add(t[b], scale(by, *w as f64)); } }
     }

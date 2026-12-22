@@ -158,3 +158,61 @@ fn a_renamed_limb_keeps_its_stretch() {
     assert_eq!(next["shapes"]["out"]["stretch"]["bones"], json!(["leg_0", "leg_1"]));
     build(next).unwrap();
 }
+
+/// Two stretches of the same bones add up. Two of different ones don't meet.
+#[test]
+fn stretches_together_may_not_turn_a_bone_inside_out() {
+    let on = |bones: Value, tracks: Value| build(recipe(json!({
+        "a": {"stretch": {"bones": nose(), "by": 0.4}}, "b": {"stretch": {"bones": bones, "by": 0.4}}}), tracks));
+    let both = json!({"shape:a": [[0, 0], [0.5, 1], [1, 0]], "shape:b": [[0, 0], [0.5, 1], [1, 0]]});
+    let e = format!("{:#}", on(json!(["nose_1", "nose_2"]), both.clone()).err().expect("built"));
+    assert!(e.contains("shapes a and b together leave nose_1") && e.contains("clip act: at 0."), "{e}");
+    on(json!(["wart_L", "wart_1_L"]), both).unwrap();
+    // One after the other is fine, and so is half of each.
+    on(nose(), json!({"shape:a": [[0, 0], [0.2, 1], [0.4, 0], [1, 0]], "shape:b": [[0, 0], [0.5, 0], [0.7, 1], [1, 0]]})).unwrap();
+    on(nose(), json!({"shape:a": [[0, 0], [0.5, 0.5], [1, 0]], "shape:b": [[0, 0], [0.5, 0.5], [1, 0]]})).unwrap();
+}
+
+#[test]
+fn the_order_bones_are_named_in_changes_nothing() {
+    let moves = |bones: Value| {
+        let a = gb_rig::assemble(&Recipe::from_value(recipe(json!({"long": {"stretch": {"bones": bones, "by": 1.5}}}), json!({}))).unwrap(), &Default::default()).unwrap();
+        a.shapes[0].moves.clone()
+    };
+    let (a, b) = (moves(json!(["nose", "nose_1", "nose_2", "nose_3", "wart_L", "wart_1_L"])), moves(json!(["wart_1_L", "wart_L", "nose_3", "nose_1", "nose", "nose_2"])));
+    assert!(a.iter().zip(&b).all(|(x, y)| (0..3).all(|k| (x[k] - y[k]).abs() < 1e-5)));
+}
+
+/// The whole exported clip: a chain with a kink, bent and stretched at once.
+#[test]
+fn it_holds_together_when_it_bends_as_it_stretches() {
+    let make = |by: f64, bend: f64| {
+        let mut r = recipe(json!({"long": {"stretch": {"bones": nose(), "by": by}}}), json!({"shape:long": [[0, 0], [0.5, 1], [1, 0]], "bone:nose_1.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]], "bone:nose_3.rotation": [[0, 0, 0, 0], [0.5, 0, bend, 0], [1, 0, 0, 0]]}));
+        let at = json!([[0, 0.8, 0], [0, 0.8, 0.15], [0.03, 0.85, 0.29], [0.03, 0.92, 0.42], [0, 0.95, 0.56]]);
+        r["parts"][0]["params"]["chain"] = at.clone();
+        r["parts"][0]["params"]["shapes"] = json!((0..4).map(|i| json!({"type": "cone", "a": at[i], "b": at[i + 1], "r": [0.06, 0.06], "blend": 0.01})).collect::<Vec<_>>());
+        let r = Recipe::from_value(r).unwrap();
+        GlbAsset::load(&gb_tools::build_asset(&r, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap().glb).unwrap()
+    };
+    // The most any edge of the chain's skin grows or shrinks from rest.
+    let strain = |g: &GlbAsset| {
+        let (rest, now) = (g.scene(0, None, 0.0, false).unwrap(), g.scene(0, Some("act"), 0.5, false).unwrap());
+        let mut all = [f64::INFINITY, 0.0f64];
+        for (a, b) in rest.meshes.iter().zip(&now.meshes) {
+            let at = |m: &[f32], v: u32| [0, 1, 2].map(|k| m[3 * v as usize + k] as f64);
+            for t in a.indices.chunks_exact(3) { for (i, j) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                let was = len(sub(at(&a.positions, i), at(&a.positions, j)));
+                if was < 0.004 { continue; }
+                let x = len(sub(at(&b.positions, i), at(&b.positions, j))) / was;
+                all = [all[0].min(x), all[1].max(x)];
+            } }
+        }
+        all
+    };
+    for by in [1.5, 0.6] {
+        let (bent, both, alone) = (strain(&make(1.0001, 40.0)), strain(&make(by, 40.0)), strain(&make(by, 0.0)));
+        println!("{by}: bent {bent:?} stretched {alone:?} both {both:?}");
+        // No worse than one on top of the other.
+        assert!(both[1] < 1.15 * bent[1] * alone[1] && both[0] > 0.85 * bent[0] * alone[0], "{by}: bent {bent:?} stretched {alone:?} both {both:?}");
+    }
+}

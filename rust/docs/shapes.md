@@ -57,6 +57,10 @@ short `falloff` lifts a flat patch with steep sides.
   part with no joint of its own stretches with the skin it sits on. Give an eye or a plate a
   joint to keep its shape.
 - To go both ways, write two shapes, one with `by` above 1 and one below.
+- Stretches that are on together add their changes. Two that shorten the same bones to 0.5
+  leave nothing, so the build stops and names the bones, the shapes and the time.
+- A `hold` with a `point` keeps that point fixed to its bone. If the bone's own skin
+  stretches, the skin slides away from it, so hold with a bone that doesn't stretch.
 - Feet slide when the trunk between them changes length. [Hold](motion-ops.md) each foot to
   the `scene`, with some `crouch` so the legs can reach.
 

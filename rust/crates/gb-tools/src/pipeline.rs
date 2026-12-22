@@ -141,6 +141,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());
         }
+        if let Some(t) = rp.get("travelTimes") { m["travelTimes"] = t.clone(); }
         if let Some(g) = rp.get("gait").filter(|g| g.get("stride").is_some()) {
             let mut g = g.clone();
             g["stride"] = json!(r(j::f(&g, "stride", 0.0) * s, 4));

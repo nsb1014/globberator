@@ -173,7 +173,7 @@ impl Copy {
         ensure!(self.looped != Some(true) || closes, "{at}.loop: it ends on another pose than it starts with. End timing where it begins{}", if source_loops { format!(", or a whole number of {lasts:.4} second loops from there") } else { String::new() });
         let looped = self.looped.unwrap_or(source_loops && closes);
         // A loop's end is its start, but a moment on the end itself stays there.
-        let wrap = |s: f64| if (-1e-9..=lasts + 1e-9).contains(&s) { s.clamp(0., lasts) } else { s.rem_euclid(lasts) };
+        let wrap = |s: f64| if !source_loops || (-1e-6..=lasts + 1e-6).contains(&s) { s.clamp(0., lasts) } else { s.rem_euclid(lasts) };
         let mut clip = match self.even(lasts) {
             Some(x) => {
                 let mut c = from.clone();
@@ -224,12 +224,10 @@ impl Copy {
         // The way across, from where this clip starts.
         if let Some(rows) = from.report["travel"].as_array().filter(|r| !r.is_empty()) {
             let rows: Vec<[f64; 4]> = rows.iter().map(|r| { let r = j::nums(r); [0, 1, 2, 3].map(|k| r.get(k).copied().unwrap_or(0.)) }).collect();
+            let times = j::nums(&from.report["travelTimes"]);
             let whole = |s: f64| -> [f64; 4] {
                 let turns = if loops && !(-1e-9..=lasts + 1e-9).contains(&s) { (s / lasts).floor() } else { 0. };
-                let x = ((s - turns * lasts) / lasts).clamp(0., 1.) * (rows.len() - 1) as f64;
-                let i = (x as usize).min(rows.len().saturating_sub(2));
-                let (a, b) = (rows[i], rows[(i + 1).min(rows.len() - 1)]);
-                let mut p = [0, 1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * (x - i as f64));
+                let mut p = along(&rows, &times, s - turns * lasts, lasts);
                 // The same lap over and over, by doubling.
                 let (mut lap, mut n) = (rows[rows.len() - 1], turns.abs() as u64);
                 if turns < 0. { lap = undo(lap); }
@@ -238,6 +236,11 @@ impl Copy {
             };
             let home = undo(whole(keys[0].1));
             report["travel"] = json!(keys.iter().map(|k| after(home, whole(k.1)).map(|x| round_dp(x, 6))).collect::<Vec<_>>());
+            // Rows are evenly spaced unless their times are given.
+            let step = duration / (keys.len() - 1) as f64;
+            if keys.iter().enumerate().any(|(i, k)| (k.0 - step * i as f64).abs() > 1e-3 * step) {
+                report["travelTimes"] = json!(keys.iter().map(|k| round_dp(k.0, 6)).collect::<Vec<_>>());
+            } else { report.as_object_mut().unwrap().shift_remove("travelTimes"); }
         }
         // A grip is firm wherever the source's was.
         for h in report["holds"].as_array_mut().into_iter().flatten() {
@@ -370,6 +373,23 @@ fn events(from: &[Value], keys: &[(f64, f64)], lasts: f64, loops: bool, looped: 
     out
 }
 
+/// Where a clip's body has got to `t` seconds in, from its `travel` rows: evenly
+/// spaced, or at `times`.
+pub fn along(rows: &[[f64; 4]], times: &[f64], t: f64, duration: f64) -> [f64; 4] {
+    let last = rows.len() - 1;
+    let (i, f) = if times.len() == rows.len() {
+        let i = times.partition_point(|x| *x <= t).clamp(1, last.max(1)) - 1;
+        let j = (i + 1).min(last);
+        (i, if times[j] > times[i] { ((t - times[i]) / (times[j] - times[i])).clamp(0., 1.) } else { 0. })
+    } else {
+        let x = clamp(t / duration.max(1e-9), 0., 1.) * last as f64;
+        let i = (x as usize).min(last.saturating_sub(1));
+        (i, x - i as f64)
+    };
+    let (a, b) = (rows[i], rows[(i + 1).min(last)]);
+    [0, 1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * f)
+}
+
 /// Where `b` is when it starts from `a`: x, y, z and a turn in degrees.
 fn after(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
     let p = quat_rotate(quat_axis_angle([0., 1., 0.], a[3].to_radians()), [b[0], b[1], b[2]]);
@@ -380,7 +400,7 @@ fn undo(a: [f64; 4]) -> [f64; 4] {
     [p[0], p[1], p[2], -a[3]]
 }
 
-fn sampled(asset: &Asset, from: &Clip, times: impl Iterator<Item = f64>) -> Clip {
+pub(crate) fn sampled(asset: &Asset, from: &Clip, times: impl Iterator<Item = f64>) -> Clip {
     let n = asset.bones.len();
     let (mut q, mut p, mut sc) = (vec![QID; n], vec![[0.; 3]; n], vec![[1.; 3]; n]);
     let mut out = from.clone();
@@ -407,26 +427,63 @@ fn other(name: &str) -> Option<String> {
     Some(format!("{stem}{to}"))
 }
 
+/// The names of those of `bones` that the clip moves.
+fn moving(clip: &Clip, asset: &Asset, bones: &[usize]) -> Vec<String> {
+    clip.tracks.iter().filter(|t| bones.contains(&t.bone)).map(|t| asset.bones[t.bone].name.clone()).collect()
+}
+
+/// The bone opposite each one that has no side in its name, or itself, and the
+/// ones that had more than one to choose from. Whatever a bone is given to has
+/// it back, so no two ever land on the same one.
+fn opposites(asset: &Asset, close: f64) -> (Vec<usize>, Vec<usize>) {
+    let bones = &asset.bones;
+    let n = bones.len();
+    let off = |a: usize, b: usize| len(sub([-bones[a].rest[0], bones[a].rest[1], bones[a].rest[2]], bones[b].rest));
+    let mut twins: Vec<usize> = (0..n).map(|b| other(&bones[b].name).and_then(|o| asset.bone_index.get(&o).copied()).unwrap_or(b)).collect();
+    let mut unsure = vec![];
+    let depth = |mut b: usize| { let mut d = 0; while let Some(p) = bones[b].parent { b = p; d += 1; } d };
+    let mut order: Vec<usize> = (0..n).filter(|&b| other(&bones[b].name).is_none()).collect();
+    order.sort_by_key(|&b| depth(b));
+    let bare: Vec<bool> = (0..n).map(|b| other(&bones[b].name).is_none()).collect();
+    // On the opposite branch only: parents are paired before their children.
+    let fits = |a: usize, b: usize, twins: &[usize]| bare[b] && off(a, b) <= close && match (bones[a].parent, bones[b].parent) { (None, None) => true, (Some(p), Some(q)) => twins[p] == q, _ => false };
+    // The nearest, if it is clearly nearer than any other.
+    let best = |a: usize, twins: &[usize]| -> (Option<usize>, bool) {
+        let mut all: Vec<(f64, usize)> = (0..n).filter(|&b| fits(a, b, twins)).map(|b| (off(a, b), b)).collect();
+        all.sort_by(|x, y| x.0.total_cmp(&y.0));
+        match all[..] { [] => (None, false), [x] => (Some(x.1), false), [x, y, ..] if y.0 > 2. * x.0 + 0.1 * close => (Some(x.1), false), _ => (None, true) }
+    };
+    let mut level = 0;
+    while level < order.len() {
+        let d = depth(order[level]);
+        let end = order[level..].iter().position(|&b| depth(b) != d).map_or(order.len(), |k| level + k);
+        let found: Vec<(usize, (Option<usize>, bool))> = order[level..end].iter().map(|&a| (a, best(a, &twins))).collect();
+        for &(a, (b, torn)) in &found {
+            let back = b.and_then(|b| found.iter().find(|f| f.0 == b)).is_some_and(|f| f.1 .0 == Some(a));
+            if back { twins[a] = b.unwrap(); } else if torn || b.is_some() { unsure.push(a); }
+        }
+        level = end;
+    }
+    (twins, unsure)
+}
+
 /// Left for right, across the plane x = 0.
 fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
     let bones = &asset.bones;
     let flat = |v: V3| [-v[0], v[1], v[2]];
     let local = |b: usize| bones[b].parent.map_or(bones[b].rest, |p| sub(bones[b].rest, bones[p].rest));
     let size = bones.iter().map(|b| len(sub(b.rest, bones[0].rest))).fold(0., f64::max);
-    // Arms round a body may carry no side in their names: then the bone that stands opposite.
-    let faces = |b: usize| (0..bones.len()).filter(|&k| other(&bones[k].name).is_none())
-        .map(|k| (len(sub(flat(bones[b].rest), bones[k].rest)), k)).filter(|x| x.0 < 0.01 * size)
-        .min_by(|x, y| x.0.total_cmp(&y.0)).map(|x| x.1);
-    let own = |b: usize| len(sub(flat(bones[b].rest), bones[b].rest)) <= 0.01 * size;
-    let twin = |b: usize| if own(b) { b } else { faces(b).unwrap_or(b) };
+    let (twins, unsure) = opposites(asset, 0.01 * size);
+    let twin = |b: usize| twins[b];
     let (mut lost, mut uneven) = (vec![], vec![]);
+    let told = moving(clip, asset, &unsure);
     clip.tracks.retain_mut(|t| {
         let name = &bones[t.bone].name;
         let to = match other(name) {
             Some(n) => match asset.bone_index.get(&n) { Some(&b) => b, None => { lost.push(name.clone()); return false; } },
             None => twin(t.bone),
         };
-        if len(sub(flat(bones[t.bone].rest), bones[to].rest)) > 0.01 * size { uneven.push(bones[to].name.clone()); }
+        if len(sub(flat(bones[t.bone].rest), bones[to].rest)) > 0.01 * size && !unsure.contains(&t.bone) { uneven.push(bones[to].name.clone()); }
         match &mut t.channel {
             Channel::Rotation(v) => for q in v { q[1] = -q[1]; q[2] = -q[2]; },
             Channel::Translation(v) => {
@@ -452,6 +509,7 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
     let known = |s: &str| if let (None, Some(&b)) = (other(s), asset.bone_index.get(s)) { Some(bones[twin(b)].name.clone()) } else { other(s).filter(|n| asset.bone_index.contains_key(n) || asset.layout.limbs.iter().any(|l| l.0 == *n) || asset.shapes.iter().any(|x| x.name == *n)) };
     swap(&mut clip.report, &known);
     for (names, code, next) in [
+        (told, "motion.mirrorAmbiguous", "More than one joint could stand opposite these, so they keep their own motion, turned the other way. Name the pairs with _L and _R."),
         (lost, "motion.mirrorNoPartner", "These have no partner on the other side, so their motion is left out. Author it on what the copy should move instead."),
         (uneven, "motion.mirrorUneven", "These are not placed as a mirror image of their partners. They turn by the same angles, so contacts and grips may miss; look at the clip."),
     ] {

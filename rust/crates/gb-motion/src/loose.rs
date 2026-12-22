@@ -28,12 +28,14 @@ fn back(m: &[f64; 9], v: V3) -> V3 {
 
 /// The way across a clip that doesn't loop, per frame: where the body stands
 /// and which way it faces.
-fn journey(clip: &Clip, looped: bool, n: usize) -> Vec<(Quat, V3)> {
-    let rows = clip.report["travel"].as_array().filter(|r| !looped && r.len() == n);
-    (0..n).map(|i| rows.map_or((QID, [0.0; 3]), |r| {
-        let x = gb_core::json::nums(&r[i]);
-        if x.len() == 4 { (quat_axis_angle([0.0, 1.0, 0.0], x[3].to_radians()), [x[0], x[1], x[2]]) } else { (QID, [0.0; 3]) }
-    })).collect()
+fn journey(clip: &Clip, looped: bool) -> Vec<(Quat, V3)> {
+    let rows: Vec<[f64; 4]> = if looped { vec![] } else { gb_core::json::arr(&clip.report, "travel").iter().filter_map(|r| gb_core::json::nums(r).try_into().ok()).collect() };
+    let times = gb_core::json::nums(&clip.report["travelTimes"]);
+    clip.times.iter().enumerate().map(|(i, &t)| if rows.len() < 2 { (QID, [0.0; 3]) } else {
+        // A time kept as f32 is a hair off the row it stands for.
+        let x = if rows.len() == clip.times.len() { rows[i] } else { crate::reuse::along(&rows, &times, t as f64, clip.duration) };
+        (quat_axis_angle([0.0, 1.0, 0.0], x[3].to_radians()), [x[0], x[1], x[2]])
+    }).collect()
 }
 
 /// How long the skin takes to come to rest before a grip, and to swing again after.
@@ -67,8 +69,27 @@ impl<'a> Loose<'a> {
         let n = clip.times.len();
         if self.contacts.is_empty() || n < 4 { return; }
         let looped = clip.report["loop"].as_bool() != Some(false);
+        // The swing is worked out over even steps. A copy's keys may be anywhere.
+        let step = clip.duration / (n - 1) as f64;
+        if clip.times.iter().enumerate().any(|(i, t)| (*t as f64 - step * i as f64).abs() > 0.01 * step) {
+            let times = (0..n).map(|i| step * i as f64);
+            let mut even = crate::reuse::sampled(self.asset, clip, times.clone());
+            even.times = times.map(|t| t as f32).collect();
+            self.apply(&mut even);
+            clip.report["loose"] = even.report["loose"].take();
+            let (mut q, mut p, mut sc) = (vec![QID; self.asset.bones.len()], vec![[0.0; 3]; self.asset.bones.len()], vec![[1.0; 3]; self.asset.bones.len()]);
+            let at: Vec<Vec<V3>> = clip.times.iter().map(|t| { even.sample(*t as f64, &mut q, &mut p, &mut sc); p.clone() }).collect();
+            for area in &self.asset.layout.loose {
+                let bone = self.asset.bone_index[&area.bone];
+                let slides = |t: &Track| t.bone == bone && matches!(t.channel, Channel::Translation(_));
+                if !even.tracks.iter().any(slides) { continue; }
+                clip.tracks.retain(|t| !slides(t));
+                clip.tracks.push(Track { bone, channel: Channel::Translation(at.iter().map(|p| p[bone].map(|x| x as f32)).collect()) });
+            }
+            return;
+        }
         let poses: Vec<_> = clip.times.iter().map(|t| pose_at(self.asset, Some(clip), *t as f64)).collect();
-        let way = journey(clip, looped, n);
+        let way = journey(clip, looped);
         let mut report = Map::new();
         for (area, contact) in self.asset.layout.loose.iter().zip(&self.contacts) {
             let (values, row) = self.area(area, contact, clip, &poses, &way, looped);

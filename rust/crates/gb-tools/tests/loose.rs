@@ -306,3 +306,19 @@ fn skin_left_inside_the_body_is_reported() {
     // The report allows a voxel before it counts.
     assert!(by > 0.1 && (seen - by) < 2.0 * VOXEL && seen > by, "{row} {seen}");
 }
+
+#[test]
+fn a_copy_with_crowded_keys_swings_like_its_source() {
+    let mut r = recipe(json!({}), stop());
+    r["motion"]["clips"]["same"] = json!({"copy": "act", "timing": [[0, 0], [0.5011, 0.5011], [0.5043, 0.5043], [0.5102, 0.5102], [4, 4]]});
+    r["motion"]["include"] = json!(["act", "same"]);
+    let b = build(r).unwrap();
+    let at = |c: &str, t: f64| b.glb.joint_positions(Some(c), t).unwrap().into_iter().find(|j| j.0.starts_with("loose_")).unwrap().1;
+    let mut most = 0f64;
+    for i in 0..=120 {
+        let t = i as f64 / 30.0;
+        most = most.max(len(sub(at("act", t), at("same", t))));
+    }
+    // The swing overshoots by about 0.15. Other steps through a sudden stop shift it by a few thousandths.
+    assert!(most < 0.012, "{most}");
+}

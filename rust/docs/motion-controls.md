@@ -79,6 +79,8 @@ every copy follows.
   (`motion.mirrorUneven`). `pf rust try --clip` lists these under `warnings`.
 - **`timing` keeps its rows exactly.** Each row, footfall, event and grip gets its own key, and the source's own keys are
   added where it plays faster than the frame rate. Between keys, a change of pace is a series of straight steps.
+- **Travel has its own times.** When the keys are uneven, `travelTimes` in the clip's metadata gives the second of each `travel` row.
+  Without it, the rows are evenly spaced.
 - **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
 - A copy takes no `overlay` or `ops`.
 

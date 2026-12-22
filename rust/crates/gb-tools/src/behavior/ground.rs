@@ -9,6 +9,8 @@ pub(crate) struct GroundFrame {
     /// motion travel along it.
     heading: f64,
     travel: Vec<[f64; 4]>,
+    /// When each row is, if they are not evenly spaced.
+    travel_times: Vec<f64>,
 }
 
 impl GroundFrame {
@@ -24,6 +26,7 @@ impl GroundFrame {
                     numbers.try_into().ok()
                 })
                 .collect(),
+            travel_times: j::nums(&meta["travelTimes"]),
         }
     }
 
@@ -34,12 +37,7 @@ impl GroundFrame {
         if self.travel.len() < 2 {
             return add(p, self.advance(t));
         }
-        let x = clamp(t / duration.max(1e-9), 0.0, 1.0) * (self.travel.len() - 1) as f64;
-        let i = (x.floor() as usize).min(self.travel.len() - 2);
-        let f = x - i as f64;
-        let r: [f64; 4] = std::array::from_fn(|k| {
-            self.travel[i][k] + (self.travel[i + 1][k] - self.travel[i][k]) * f
-        });
+        let r = gb_motion::reuse::along(&self.travel, &self.travel_times, t, duration);
         let (s, c) = r[3].to_radians().sin_cos();
         [
             c * p[0] + s * p[2] + r[0],

@@ -159,6 +159,59 @@ fn a_moment_between_two_frames_is_not_lost() {
 }
 
 #[test]
+fn a_turn_stays_on_its_feet_with_crowded_keys() {
+    let mut r = gb_tools::ops::legacy_quadruped_fixture("turner");
+    r["motion"]["include"] = json!(["turn_left_90"]);
+    let lasts = build(r.clone()).unwrap().lasts("turn_left_90");
+    // A slow start, five rows within a few hundredths of a second, then the rest.
+    let rows: Vec<[f64; 2]> = vec![[0.0, 0.0], [1.0, 0.2 * lasts], [1.011, 0.22 * lasts], [1.017, 0.22 * lasts], [1.023, 0.25 * lasts], [1.05, 0.27 * lasts], [1.0 + lasts, lasts]];
+    let whole = 1.0 + lasts;
+    r["motion"]["clips"] = json!({"uneven": {"copy": "turn_left_90", "timing": rows}, "again": {"copy": "uneven", "timing": [[0, 0], [0.5, 1.017], [0.507, 1.023], [2, whole]]}});
+    r["motion"]["include"] = json!(["turn_left_90", "uneven", "again"]);
+    let b = build(r).unwrap();
+    // A joint on the ground, as a reader of the file works it out: rows of travel are at `travelTimes`, or evenly spaced.
+    let ground = |c: &str, t: f64| -> BTreeMap<String, V3> {
+        let meta = b.glb.glb.json["animations"].as_array().unwrap().iter().find(|a| a["name"] == c).unwrap()["extras"]["globberator"].clone();
+        let way: Vec<[f64; 4]> = serde_json::from_value(meta["travel"].clone()).unwrap();
+        let n = way.len() - 1;
+        let when: Vec<f64> = serde_json::from_value(meta["travelTimes"].clone()).unwrap_or_else(|_| (0..=n).map(|i| b.lasts(c) * i as f64 / n as f64).collect());
+        let i = (1..n).find(|&i| when[i] > t).unwrap_or(n) - 1;
+        let f = ((t - when[i]) / (when[i + 1] - when[i])).clamp(0.0, 1.0);
+        let w = [0, 1, 2, 3].map(|k| way[i][k] + (way[i + 1][k] - way[i][k]) * f);
+        let q = quat_axis_angle([0.0, 1.0, 0.0], w[3].to_radians());
+        b.pose(c, t).into_iter().map(|(n, p)| (n, add(quat_rotate(q, p), [w[0], w[1], w[2]]))).collect()
+    };
+    let apart = |a: (&str, f64), c: (&str, f64)| { let (p, q) = (ground(a.0, a.1), ground(c.0, c.1)); p.iter().map(|(n, x)| len(sub(*x, q[n]))).fold(0.0, f64::max) };
+    for [t, s] in &rows { let d = apart(("uneven", *t), ("turn_left_90", *s)); assert!(d < 2e-4, "{t}: {d}"); }
+    for (t, s) in [(0.0, 0.0), (0.5, 1.017), (0.507, 1.023), (2.0, whole)] { let d = apart(("again", t), ("uneven", s)); assert!(d < 2e-4, "{t}: {d}"); }
+    let names = ["turn_left_90", "uneven"].map(String::from);
+    let gates = gb_tools::gates::export_clip_gates(&b.glb, &names).unwrap();
+    for n in &names { assert_eq!(gates["clips"][n]["pass"], true, "{n}: {}", gates["clips"][n]); }
+}
+
+#[test]
+fn two_joints_never_take_the_same_opposite() {
+    let mut r = recipe(json!({"other": {"copy": "strike", "mirror": true}}));
+    r = gb_tools::migrate::migrate(&r, 2).unwrap().0;
+    // Reeds with no side in their names: a clear pair, and two that crowd one place opposite a third.
+    let reed = |id: &str, x: f64, z: f64| json!({"id": id, "parent": "chest", "at": [x, 0.15, z], "radius": 0.02});
+    r["skeleton"] = json!({"joints": [reed("near", 0.2, 0.0), reed("far", -0.2, 0.0), reed("one", 0.1, 0.1), reed("two", 0.1, 0.101), reed("three", -0.1, 0.1005)]});
+    let turn = |d: f64| json!([[0, 0, 0, 0], [0.5, 0, 0, d], [1, 0, 0, 0]]);
+    for (n, d) in [("near", 40.0), ("one", 30.0), ("two", 20.0), ("three", 10.0)] { r["motion"]["clips"]["strike"]["tracks"][format!("bone:{n}.rotation")] = turn(d); }
+    let b = build(r).unwrap();
+    for a in b.glb.glb.json["animations"].as_array().unwrap() {
+        let mut seen = std::collections::BTreeSet::new();
+        for c in a["channels"].as_array().unwrap() { assert!(seen.insert(c["target"].to_string()), "{} writes {} twice", a["name"], c["target"]); }
+    }
+    let told = b.row("other")["dispatch"]["diagnostics"].as_array().unwrap();
+    let named = told.iter().find(|d| d["code"] == "motion.mirrorAmbiguous").unwrap_or_else(|| panic!("{told:?}"))["names"].clone();
+    assert_eq!(named, json!(["one", "three", "two"]));
+    // The clear pair swaps: the far one now turns, the other way.
+    let turned = |c: &str, n: &str| { let j = b.glb.joint_transforms(Some(c), 0.5).unwrap(); let j = j.iter().find(|j| j.name == n).unwrap(); let chest = b.glb.joint_transforms(Some(c), 0.5).unwrap().iter().find(|j| j.name == "chest").unwrap().basis; dot(j.basis[1], chest[0]).asin().to_degrees() };
+    assert!((turned("strike", "near") + 40.0).abs() < 0.5 && (turned("other", "far") - 40.0).abs() < 0.5 && turned("other", "near").abs() < 0.5, "{} {}", turned("other", "far"), turned("other", "near"));
+}
+
+#[test]
 fn other_events_are_told_whenever_they_are_reached() {
     let mut r = gb_tools::ops::legacy_quadruped_fixture("sniffer");
     r["motion"]["include"] = json!(["sniff"]);

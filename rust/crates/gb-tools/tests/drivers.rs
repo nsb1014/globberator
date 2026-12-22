@@ -115,6 +115,51 @@ fn a_driver_blends_from_what_a_base_clip_is_doing() {
 }
 
 #[test]
+fn a_segment_left_alone_may_move_and_the_next_still_finds_its_aim() {
+    // Over a clip that swings the first segment, under a driver that leaves it alone.
+    let swing = json!([[0, 0, 0, 0], [0.5, 50, 20, -30], [1, 0, 0, 0]]);
+    let mut r = recipe(json!({}));
+    r["motion"]["drivers"]["fold"]["moves"]["pose:arm"] = json!([null, {"aim": [0.05, 0, 1], "face": [1, 0, 0]}, {"aim": [0.05, 0, -1], "face": [1, 0, 0]}]);
+    let mut own = r.clone();
+    r["motion"]["clips"]["act"] = json!({"base": "idle", "overlay": {"bone:arm_0_L.rotation": swing, "bone:arm_0_R.rotation": swing, "driver:fold": [[0, 1]]}});
+    // And when the same driver is what moves it.
+    own["motion"]["drivers"]["fold"]["moves"]["bone:arm_0.rotation"] = json!([[0, 0, 0, 0], [1, 50, 20, -30]]);
+    own["motion"]["clips"]["act"] = json!({"base": "idle", "overlay": {"driver:fold": [[0, 1]]}});
+    for r in [r, own] {
+        let b = build(r).unwrap();
+        for (s, x) in [("_L", 1.0), ("_R", -1.0)] {
+            let j = |n: &str| format!("{n}{s}");
+            for t in [0.2, 0.5, 0.8].map(|p| p * b.report["duration"].as_f64().unwrap()) {
+                for (p, q, z) in [("arm_1", "arm_2", 1.0), ("arm_2", "arm_end", -1.0)] {
+                    let way = b.way(&j(p), &j(q), t);
+                    assert!(close(way, [0.05 * x, 0.0, z], 0.002), "{} at {t}: {way:?}", j(p));
+                }
+                // The middle segment's top faces out from the body.
+                let host = b.at(&b.host(&j("arm_0")), t).1;
+                assert!(dot(b.at(&j("arm_1"), t).1[1], host[0]) * x > 0.95);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_driver_at_zero_leaves_a_clip_as_it_was_springs_and_all() {
+    let bytes = |overlay: Value| {
+        let mut r = recipe(json!({}));
+        let bind = r["parts"][1]["mount"]["bind"].clone();
+        r["limbs"].as_array_mut().unwrap().push(json!({"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind, "theta": -90},
+            "segments": [[0, 0, -0.2], [0, 0, -0.2], [0, 0, -0.2]], "radii": [0.04, 0.03, 0.02, 0.01]}));
+        r["motion"]["drivers"]["curl"] = json!({"moves": {"bone:tail_1.rotation": [[0, 0, 0, 0], [1, 40, 0, 0]]}});
+        r["motion"]["clips"]["act"] = json!({"base": "walk", "overlay": overlay});
+        let b = build(r).unwrap();
+        (0..=8).flat_map(|i| b.glb.joint_transforms(Some("act"), b.report["duration"].as_f64().unwrap() * i as f64 / 8.0).unwrap()).map(|j| (j.position, j.basis)).collect::<Vec<_>>()
+    };
+    let plain = bytes(json!({}));
+    assert!(plain == bytes(json!({"driver:curl": [[0, 0]], "driver:fold": [[0, 0]], "driver:raise": [[0, 0]]})));
+    assert!(plain != bytes(json!({"driver:curl": [[0, 0.5]]})));
+}
+
+#[test]
 fn mistakes_are_named() {
     let fails = |r: Value| format!("{:#}", build(r).err().expect("built"));
     assert!(fails(recipe(json!({"driver:fold": [[0, 0], [1, 1.2]]}))).contains("from 0 to 1"));
@@ -126,6 +171,11 @@ fn mistakes_are_named() {
     let mut r = recipe(json!({"driver:raise": [[0, 0]]}));
     r["motion"]["drivers"]["raise"]["moves"] = json!({"row:blade.rotation": {"first": [[0, 0, 0, 0]], "last": [[0, 0, 0, 0]]}});
     assert!(fails(r).contains("set pair on the driver"));
+    for late in [json!([[0, 40, 0, 0], [1, 0, 0, 0]]), json!([[0.5, 40, 0, 0]])] {
+        let mut r = recipe(json!({"driver:raise": [[0, 0]]}));
+        r["motion"]["drivers"]["raise"]["moves"] = json!({"bone:crest_1.rotation": late});
+        assert!(fails(r).contains("every move starts from 0"));
+    }
 }
 
 #[test]
@@ -135,4 +185,25 @@ fn renaming_a_limb_or_a_row_keeps_its_driver() {
     let moves = r["motion"]["drivers"]["fold"]["moves"].as_object().unwrap();
     assert!(moves.contains_key("pose:wing") && moves.contains_key("row:quill.rotation") && moves.len() == 2, "{moves:?}");
     build(r).unwrap();
+}
+
+#[test]
+fn renames_reach_one_sided_poses_and_the_bones_down_a_chain() {
+    let mut r = recipe(json!({"driver:tuck": [[0, 0], [1, 1], [2, 0]], "driver:wave": [[0, 0], [1, 1], [2, 0]]}));
+    r["motion"]["drivers"]["tuck"] = json!({"moves": {"pose:arm_L": [{"aim": [0, -1, 0]}]}});
+    let chain = json!({"keys": [[0, 0, 0, 0], [1, 0, 20, 0]], "chain": ["arm_1", "arm_2"], "delay": 0.1});
+    r["motion"]["drivers"]["wave"] = json!({"pair": true, "moves": {"bone:arm_0.rotation": {"keys": chain["keys"], "chain": ["arm_1_L", "arm_2_L"], "delay": 0.1}}});
+    build(r.clone()).unwrap();
+    r = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "wing"})]).unwrap().0;
+    assert_eq!(r["motion"]["drivers"]["tuck"]["moves"].as_object().unwrap().keys().collect::<Vec<_>>(), ["pose:wing_L"]);
+    let map: std::collections::BTreeMap<String, String> = (0..3).flat_map(|k| ["_L", "_R"].map(|s| (format!("arm_{k}{s}"), format!("wing_{k}{s}")))).collect();
+    let mut crossed = r.clone();
+    gb_tools::topology::remap_references(&mut r, &map, false).unwrap();
+    assert_eq!(r["motion"]["drivers"]["wave"]["moves"]["bone:wing_0.rotation"]["chain"], json!(["wing_1_L", "wing_2_L"]));
+    let b = build(r).unwrap();
+    assert!(b.turned("wing_2_R", "wing_1_R", 1.0) > 5.0 && b.turned("wing_0_L", "wing_0_R", 1.0) > 5.0);
+    // Two bones may not land on one name.
+    crossed["motion"]["drivers"]["wave"]["moves"]["bone:arm_1.rotation"] = json!([[0, 0, 0, 0]]);
+    let both = [("arm_0_L", "wing_0_L"), ("arm_1_L", "wing_0_L")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+    assert!(format!("{:#}", gb_tools::topology::remap_references(&mut crossed, &both, false).unwrap_err()).contains("both become"));
 }

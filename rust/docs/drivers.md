@@ -28,7 +28,7 @@ reused in every clip.
   length. `aim` is where the segment points and `face` is where its top ends up (its
   front, for a segment that stands upright at rest). Both are `[out, up, forward]`
   against the bone that carries the limb. `out` is away from the body on either side. Use
-  `null` to leave a segment alone.
+  `null` to leave a segment alone. The segments after it still find their aims while it moves.
 - **`from` and `to`** are the driver values at which a segment starts and ends its turn. Stagger
   them so the shoulder leads and the wrist follows.
 - **`bone:NAME.rotation`**, `.translation` and `.slide` are the usual
@@ -45,7 +45,9 @@ is mirrored. `driver:fold` moves both sides, and `driver:fold_L` or `driver:fold
 
 ## How it combines
 
-- At 0 a driver changes nothing, so the clip shows through. At 1 a pose replaces what the
+- At 0 a driver changes nothing, so the clip shows through and springs keep their bones.
+  Every `bone:` and `row:` move has to start from 0. A `shape:` move may start on, so that
+  one shape gives way to another. At 1 a pose replaces what the
   limb was doing, and other moves add to it.
 - Drivers run after the clip's own tracks and before typed ops, springs and holds.
 - The value eases between its keys. Moves follow the value in proportion.

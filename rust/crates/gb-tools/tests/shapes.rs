@@ -90,6 +90,18 @@ fn two_expressions_come_from_drivers_and_each_side_is_its_own() {
 }
 
 #[test]
+fn a_driver_can_give_one_shape_way_to_another() {
+    let at = |v: f64| {
+        let mut r = recipe(shapes(), json!({"length": 1, "tracks": {"driver:mood": [[0, v]]}}));
+        r["motion"]["drivers"]["mood"] = json!({"moves": {"shape:pouch": [[0, 1], [0.5, 0]], "shape:cheek_L": [[0.5, 0], [1, 1]]}});
+        build(r).unwrap().moved(0, 0.5)
+    };
+    let (start, end) = (at(0.0), at(1.0));
+    assert!(most(&start, |p| p[1] < 0.42) > 0.05 && most(&end, |p| p[0] > 0.02) > 0.04);
+    assert!(most(&start, |p| p[1] > 0.6) < 1e-6);
+}
+
+#[test]
 fn normals_follow_the_new_surface() {
     let b = build(recipe(shapes(), json!({"length": 1, "tracks": {"shape:pouch": [[0, 1]]}}))).unwrap();
     let full = b.glb.scene(0, Some("act"), 0.5, false).unwrap().meshes.remove(0);

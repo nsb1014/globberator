@@ -14,8 +14,9 @@ from published methods, not from Blender's source, which is under the GPL.
   recipe names a part, a place or a bone instead, so that an edit survives a rebuild.
 - **Many edit a finished mesh.** Our mesh is rebuilt from the recipe each time, so an edge
   loop or a knife cut has nothing lasting to act on.
-- **Every tool has to export.** A game file holds bones, weights, shapes and keys. Anything
-  else has to be baked into those.
+- **Whatever changes the model has to export.** A game file holds bones, weights, shapes and
+  keys. Anything else has to be baked into those. Views that only help an agent judge its
+  work, such as motion paths, change nothing in the file.
 
 Blender's own [MCP server](https://projects.blender.org/lab/blender_mcp) has a tool that
 runs any Python in Blender. That gives an agent the whole command list, but no guidance on
@@ -28,6 +29,7 @@ In suggested order. The order is a judgment: only the first has come up in a bui
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
 | Shape swept along a curve, with a radius and a repeat | Curve bevel, Screw, Array along a curve | Many cones placed by a script | A spiral shell took 34 cones. Also horns, tusks, coils and ridges |
+| Drawn motion paths, with ghosts at equal times | Motion Paths, onion skins | Separate frames | One image shows arcs, spacing and weight shift, which are slow to judge frame by frame |
 | Chain that follows a curve | Spline IK, Follow Path | One key track per bone | Tentacles, snakes, tails and trunks |
 | Mirror and retime a clip | Paste flipped, Mirror, Scale keys | Author each side or speed by hand | A left strike should give the right one |
 | Part that stays on a moving surface | Shrinkwrap constraint | `hold` keeps to one point | A foot on a back, a belly on the ground, a hand sliding on a bar |
@@ -37,7 +39,6 @@ In suggested order. The order is a judgment: only the first has come up in a bui
 | Keep only the overlap of two shapes | Boolean intersect | Union and subtract | Flat-faced and lens-shaped parts |
 | Stretch and squash that keeps volume | Stretch To, Maintain Volume | Scale keys by hand | Tongues, necks and landing squash |
 | Small irregular motion | Noise on a curve | Extra keys | Idles that don't look mechanical |
-| Drawn motion paths | Motion Paths, onion skins | Separate frames | One image shows arcs and spacing |
 
 ## Already covered
 
@@ -67,5 +68,11 @@ The [handoff](local-handoff.md) already takes a creature there and checks what c
 
 ## How to add one
 
-Take one row at a time. State what it should do on two unlike creatures, build it, and
-record how much shorter their recipes get. Drop a row if no creature needs it.
+This is a backlog, not a list to finish. Take one row at a time and build it only for a real
+edit that is slow or awkward today.
+
+1. State what it should do on two unlike creatures.
+2. Do the same edit before and after. Record the time from edit to review, whether it gave
+   the intended shape or motion, and whether the rig and the other clips stayed as they
+   were. A shorter recipe is a smaller gain.
+3. Drop a row if no creature needs it.

@@ -16,6 +16,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub fn root() -> PathBuf {
     std::env::var_os("GLOBBERATOR_LIBRARY").map(PathBuf::from)
+        .or_else(|| std::env::var_os("GLOBBERATOR_HOME").map(|p| PathBuf::from(p).join("library")))
+        .or_else(|| {
+            let dir = std::env::current_exe().ok()?.parent()?.join("library");
+            dir.is_dir().then_some(dir)
+        })
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library"))
 }
 
@@ -35,9 +40,41 @@ pub fn load(id: &str) -> Result<Arc<Value>> {
     Ok(v)
 }
 
+/// Every library spec ID (library/parts/*.json), sorted.
+pub fn ids() -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(root().join("parts")).into_iter().flatten().flatten()
+        .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(String::from)).collect();
+    v.sort();
+    v
+}
+
 /// The library spec (library/parts/ID.json): motion roles, hinge roles, attach rules.
 pub fn spec(id: &str) -> Value {
     std::fs::read_to_string(root().join("parts").join(format!("{id}.json"))).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
+}
+
+/// The socket kinds a library card seats on: its `attach.socket_kinds` and
+/// its motion socket's kind.
+pub fn socket_kinds(card: &Value) -> Vec<String> {
+    card["attach"]["socket_kinds"].as_array().into_iter().flatten().filter_map(Value::as_str)
+        .chain(card["motion"]["socket"]["kind"].as_str()).map(String::from).collect()
+}
+
+/// Socket classes that library tips declare (hand, foot, ...).
+pub fn tip_classes() -> std::collections::BTreeSet<String> {
+    static CLASSES: std::sync::OnceLock<std::collections::BTreeSet<String>> = std::sync::OnceLock::new();
+    CLASSES.get_or_init(|| ids().into_iter().map(|id| spec(&id)).filter(|c| c["attach"]["kind"] == "tip")
+        .flat_map(|c| socket_kinds(&c)).collect()).clone()
+}
+
+/// Whether part `id` may sit on a socket labelled `label`. A label that
+/// names a tip class (hand, foot, ...) takes only a tip of that class; any
+/// other label is free. Every entry path checks this: layout of an authored
+/// mount, `attach --socket` and swapTip. Returns the class it needs on refusal.
+pub fn socket_fit(id: &str, label: &str) -> std::result::Result<(), String> {
+    if !tip_classes().contains(label) { return Ok(()); }
+    let card = spec(id);
+    if card["attach"]["kind"] == "tip" && socket_kinds(&card).iter().any(|k| k == label) { Ok(()) } else { Err(format!("a {label} tip")) }
 }
 
 fn b64(s: &str) -> Vec<u8> {
@@ -123,9 +160,16 @@ pub fn frame(y_dir: V3, z_hint: V3) -> [V3; 3] {
 
 /// Basis for a part's orient mode from the surface normal and body tangent.
 pub fn orient_basis(orient: &str, n: V3, t: V3) -> [V3; 3] {
-    let up = [0.0, 1.0, 0.0];
+    orient_basis_in(orient, n, t, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+}
+
+/// [`orient_basis`] in a mount frame `axes` (x lateral, y up, z forward): the
+/// native orientation is the frame itself and up is its y. World axes give
+/// the version 1 placement.
+pub fn orient_basis_in(orient: &str, n: V3, t: V3, axes: [V3; 3]) -> [V3; 3] {
+    let up = axes[1];
     match orient {
-        "native" => [[1.0, 0.0, 0.0], up, [0.0, 0.0, 1.0]],
+        "native" => axes,
         "forward" => {
             let mut vertical = sub(up, scale(n, dot(up, n)));
             if len(vertical) < 0.15 { vertical = if n[1] > 0.0 { scale(t, -1.0) } else { t }; }

@@ -9,7 +9,7 @@ globberator rig inspect examples/beagle/recipe.json --out out/elbows \
   --joints fore_lower_L,fore_lower_R
 ```
 
-Inspect writes four PNGs and the same metadata it prints to `rig.json`.
+Inspect writes its PNG sheets and the same metadata it prints to `rig.json`.
 Use a separate directory for each candidate to preserve earlier sheets.
 
 * **skeleton.png** (`contactSheet`) labels bone heads by one-based ID. Lines
@@ -31,6 +31,14 @@ Use a separate directory for each candidate to preserve earlier sheets.
   Each angle in degrees is relative to rest. A limited joint uses its
   bend endpoints. Side and twist use default probes. These are test poses.
   Check the actual clip before changing anatomy.
+* **limits.png** (`limitSheet`) is a skeleton-only draft in the same three
+  views. It draws authored joint axes (orange x, teal y, ink z), hinge arcs
+  from `min` to `max` with the hinge axis as a teal stub, and swing cones.
+  `limits` in `rig.json` lists each limited joint with its kind, rest-world
+  axis, range in degrees from rest and `source`: an authored `constraint`
+  ([joint trees](skeleton.md#constraints)) or a limb's `bendLimits`. When
+  the limits cannot be read, `limits.error` says why and the sheet is
+  omitted.
 
 The default selects up to four swept bones by largest absolute fractional
 change in volume. If no bone has enough blended skin to score, it takes

@@ -143,6 +143,153 @@ fn overlay(img: &mut Image, asset: &Asset, points: &[Point], selected: &[usize])
     }
 }
 
+/// Centreline, station IDs, local axes (orange lateral, teal up, ink
+/// tangent), section boundaries and spine mount normals, from the layout's
+/// own frame evaluator. `shift` carries recipe coordinates to the asset's.
+fn spine_overlay(img: &mut Image, spine: &gb_core::Spine, recipe: &Recipe, view: &View, center: V3, extent: f64, shift: V3) -> Result<()> {
+    use crate::spine_report::{boundary, frame_at_u, normal};
+    let at = |p: V3| view.project(add(p, shift), center, extent);
+    let n = 64;
+    let centres: Vec<V3> = (0..=n).map(|k| frame_at_u(spine, k as f64 / n as f64).map(|f| f.center)).collect::<Result<_>>()?;
+    for w in centres.windows(2) { line(img, at(w[0]), at(w[1]), WHITE, 2); line(img, at(w[0]), at(w[1]), INK, 1); }
+    let mut labels = vec![];
+    for (i, st) in spine.stations.iter().enumerate() {
+        let f = match spine.frame_at_arc(spine.arc[i]) { Some(f) => f, None => spine.frame_at(&json!([st.id, st.id, 0.0]))? };
+        let ring: Vec<Point> = (0..=36).map(|k| at(boundary(&f, k as f64 * 10.0, 1.0))).collect();
+        for w in ring.windows(2) { line(img, w[0], w[1], [120, 120, 120], 0); }
+        let r = 0.8 * f.w.max(f.h);
+        let c = at(f.center);
+        line(img, c, at(add(f.center, scale(f.tangent, r))), INK, 1);
+        line(img, c, at(add(f.center, scale(f.up, r))), TEAL, 1);
+        line(img, c, at(add(f.center, scale(f.lateral, r))), ORANGE, 1);
+        line(img, c, c, WHITE, 4);
+        line(img, c, c, INK, 2);
+        labels.push((c, st.id.clone()));
+    }
+    for item in recipe.limbs().iter().chain(recipe.parts().iter().filter(|p| p.get("on").is_none() && p.get("onLimb").is_none())) {
+        let Some(mount) = item.get("mount").filter(|m| m.get("bind").is_some()) else { continue };
+        let theta = gb_core::json::f(mount, "theta", 0.0);
+        let mp = spine.mount_point(mount, 1.0)?;
+        let tip = add(mp.point, scale(normal(&mp.frame, theta, 1.0), 0.12 * extent));
+        line(img, at(mp.point), at(tip), ORANGE, 1);
+        line(img, at(mp.point), at(mp.point), ORANGE, 3);
+    }
+    for ([x, y], id) in labels {
+        let w = id.len() * 6 + 6;
+        let (x, y) = ((x + 8).max(0) as usize, (y - 18).max(0) as usize);
+        img.fill(x, y, w, 16, INK);
+        img.text(x + 3, y + 3, &id, 1, WHITE);
+    }
+    Ok(())
+}
+
+const PLUM: Color = [128, 38, 110];
+
+/// Rotate `v` about unit `axis` by `angle` radians.
+fn turn(v: V3, axis: V3, angle: f64) -> V3 {
+    let (c, s) = (angle.cos(), angle.sin());
+    add(add(scale(v, c), scale(cross(axis, v), s)), scale(axis, dot(axis, v) * (1.0 - c)))
+}
+
+/// The rest direction a joint's limit acts on: towards its first child, or
+/// away from its parent at a leaf.
+fn limit_arm(body: &crate::reach::Body, b: usize) -> Option<V3> {
+    let child = (0..body.names.len()).find(|&c| body.parent[c] == Some(b));
+    let d = match (child, body.parent[b]) {
+        (Some(c), _) => sub(body.rest[c], body.rest[b]),
+        (None, Some(p)) => sub(body.rest[b], body.rest[p]),
+        _ => return None,
+    };
+    (len(d) > 1e-9).then_some(d)
+}
+
+/// Skeleton-only draft: bones on a blank tile, authored joint axes (orange
+/// x, teal y, ink z) and every limit, hinge arcs and swing cones, in plum.
+fn limits_overlay(img: &mut Image, asset: &Asset, body: &crate::reach::Body, view: &View, center: V3, extent: f64) {
+    let at = |p: V3| view.project(p, center, extent);
+    for (b, p) in body.parent.iter().enumerate() {
+        if let Some(p) = *p { line(img, at(body.rest[p]), at(body.rest[b]), [150, 150, 150], 1); }
+    }
+    let reach = 0.04 * extent;
+    for jt in &asset.layout.skeleton.joints {
+        let Some(&b) = asset.bone_index.get(&jt.name) else { continue };
+        let o = body.rest[b];
+        for (axis, color) in jt.axes.iter().zip([ORANGE, TEAL, INK]) {
+            line(img, at(o), at(add(o, scale(*axis, reach))), color, 0);
+        }
+    }
+    for (b, limit) in body.limits.iter().enumerate() {
+        let o = body.rest[b];
+        let Some(d) = limit_arm(body, b) else { continue };
+        let r = len(d).min(0.12 * extent);
+        let d = scale(norm(d), r);
+        match limit {
+            crate::reach::Limit::Free => continue,
+            crate::reach::Limit::Fixed => { line(img, at(o), at(o), PLUM, 3); }
+            crate::reach::Limit::Hinge { axis, min, max, .. } => {
+                let n = 24;
+                let arc: Vec<Point> = (0..=n).map(|k| at(add(o, turn(d, *axis, min + (max - min) * k as f64 / n as f64)))).collect();
+                for w in arc.windows(2) { line(img, w[0], w[1], PLUM, 1); }
+                line(img, at(o), arc[0], PLUM, 0);
+                line(img, at(o), arc[n], PLUM, 0);
+                line(img, at(o), at(add(o, scale(*axis, 0.6 * r))), TEAL, 1);
+            }
+            crate::reach::Limit::Swing { axis, cone, .. } => {
+                let a = norm(*axis);
+                let side = norm(cross(a, if a[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }));
+                let edge = turn(scale(a, r), side, *cone);
+                let ring: Vec<Point> = (0..=32).map(|k| at(add(o, turn(edge, a, k as f64 * std::f64::consts::TAU / 32.0)))).collect();
+                for w in ring.windows(2) { line(img, w[0], w[1], PLUM, 1); }
+                line(img, at(o), at(add(o, scale(a, r))), PLUM, 0);
+            }
+        }
+        line(img, at(o), at(add(o, d)), INK, 1);
+        line(img, at(o), at(o), WHITE, 3);
+        line(img, at(o), at(o), INK, 1);
+    }
+}
+
+/// Each limited joint, in rest-world axes and degrees from rest.
+fn limit_rows(body: &crate::reach::Body) -> Value {
+    use crate::reach::Limit;
+    let r = |v: f64| (v.to_degrees() * 1e6).round() / 1e6;
+    let rows: Vec<Value> = body.limits.iter().enumerate().filter_map(|(b, l)| {
+        let row = match l {
+            Limit::Free => return None,
+            Limit::Fixed => json!({"kind": "fixed"}),
+            Limit::Hinge { axis, min, max, reference } => json!({"kind": "hinge", "axis": axis, "min": r(*min), "max": r(*max), "restBend": r(*reference)}),
+            Limit::Swing { axis, cone, twist } => json!({"kind": "swing", "axis": axis, "cone": r(*cone), "twist": [r(twist[0]), r(twist[1])]}),
+        };
+        let mut row = row;
+        row["joint"] = json!(body.names[b]);
+        row["source"] = json!(body.sources[b]);
+        Some(row)
+    }).collect();
+    json!(rows)
+}
+
+/// What a runtime reading the exported GLB reproduces, and what stays in the
+/// recipe: binds are translation-only, so authored frames, limits and station
+/// bindings are editor data.
+fn runtime_report(asset: &Asset, body: Option<&crate::reach::Body>) -> Value {
+    let editor: Vec<Value> = asset.layout.skeleton.joints.iter().filter_map(|jt| {
+        let mut kept = vec![];
+        if jt.axes.iter().zip([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]).any(|(a, e)| len(sub(*a, e)) > 1e-9) { kept.push("frame"); }
+        if jt.constraint.is_some() { kept.push("constraint"); }
+        if jt.station.is_some() { kept.push("station"); }
+        if !jt.contacts.is_empty() { kept.push("contacts"); }
+        (!kept.is_empty()).then(|| json!({"joint": jt.name, "recipeOnly": kept}))
+    }).collect();
+    let limited: Vec<&String> = body.map(|b| b.limits.iter().enumerate()
+        .filter(|(_, l)| !matches!(l, crate::reach::Limit::Free)).map(|(i, _)| &b.names[i]).collect()).unwrap_or_default();
+    json!({
+        "reproduces": ["bone names", "parent indices", "rest positions as translation-only inverse binds",
+            "skin weights", "baked clip transforms"],
+        "recipeOnly": ["authored joint frames", "joint limits", "station bindings", "contacts", "mirror and repeat rules"],
+        "limitedJoints": limited, "joints": editor,
+    })
+}
+
 fn mirror(asset: &Asset, name: &str) -> Option<usize> {
     let other = if let Some(s) = name.strip_suffix("_L") {
         format!("{s}_R")
@@ -251,6 +398,17 @@ pub fn inspect(
     };
     let mut clay = vec![];
     let mut skeleton = vec![];
+    let mut spine_tiles = vec![];
+    let spine = asset.layout.spine.clone();
+    // Joint limits for the skeleton-only draft; a rig the reach solver cannot
+    // read still gets its other sheets.
+    let body = crate::reach::Body::new(recipe, &asset);
+    let mut limit_tiles = vec![];
+    // Recipe to asset coordinates: the grounding shift seen on the first trunk bone.
+    let shift = asset.layout.trunk.names.first().and_then(|n| {
+        let laid = asset.layout.bones.iter().find(|b| &b.name == n)?;
+        Some(sub(asset.bones[*asset.bone_index.get(n)?].rest, laid.position))
+    }).unwrap_or([0.0; 3]);
     for view in [FRONT, SIDE, TOP] {
         let mut image = render_orthographic(
             &rest.meshes,
@@ -259,6 +417,11 @@ pub fn inspect(
             extent,
         );
         clay.push((view.name.to_string(), image.clone()));
+        if let Some(sp) = &spine {
+            let mut tile = image.clone();
+            spine_overlay(&mut tile, sp, recipe, &view, center, extent, shift)?;
+            spine_tiles.push((view.name.to_string(), tile));
+        }
         let points: Vec<_> = asset
             .bones
             .iter()
@@ -266,6 +429,11 @@ pub fn inspect(
             .collect();
         overlay(&mut image, &asset, &points, &selected);
         skeleton.push((view.name.to_string(), image));
+        if let Ok(body) = &body {
+            let mut tile = Image::new(SIZE, SIZE, [245, 244, 240]);
+            limits_overlay(&mut tile, &asset, body, &view, center, extent);
+            limit_tiles.push((view.name.to_string(), tile));
+        }
     }
 
     let mut weights = vec![];
@@ -346,7 +514,16 @@ pub fn inspect(
         contact_sheet(tiles, cols, Some(title)).save(&path)?;
         Ok(path)
     };
+    let spine_sheet = if spine_tiles.is_empty() { Value::Null } else {
+        json!(save("spine.png", &spine_tiles, 3, "Spine    Stations and centreline    Orange lateral   Teal up   Ink tangent    Grey sections    Orange mount normals")?)
+    };
+    let (limit_sheet, limits) = match &body {
+        Ok(body) => (json!(save("limits.png", &limit_tiles, 3, "Skeleton only    Joint axes: orange x   teal y   ink z    Plum: hinge arcs min to max, swing cones    Teal stub: hinge axis")?), limit_rows(body)),
+        Err(e) => (Value::Null, json!({"error": format!("{e:#}")})),
+    };
+    let spine_frames = match &spine { Some(sp) => crate::spine_report::frames(recipe, sp)?, None => Value::Null };
     let report = json!({
+        "spineSheet": spine_sheet, "spine": spine_frames, "limitSheet": limit_sheet, "limits": limits, "runtime": runtime_report(&asset, body.as_ref().ok()),
         "contactSheet":save("skeleton.png",&skeleton,3,"Joint IDs    Orange = selected    Teal = other    Lines connect parents")?,
         "claySheet":save("clay.png",&clay,3,"Rest clay   /   Orthographic   /   Equal scale")?,
         "weightSheet":save("weights.png",&weights,3,"Bone weights     Blue 0   Green 0.5   Red 1    /    Front   Side   Top")?,

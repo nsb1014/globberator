@@ -196,9 +196,9 @@ fn apply(recipe: &Recipe, a: &Asset, spec: &Fit, points: &[Observation]) -> Resu
         );
         if construct {
             let mut delta = sub(target, before);
-            // Spine stations have no lateral degree of freedom. Retain the
-            // unachievable offset in the residual rather than bending the trunk.
-            if recipe.get("rig")["spine"]
+            // Version 1 spine stations have no lateral degree of freedom. Retain
+            // the unachievable offset in the residual rather than bending the trunk.
+            if recipe.version() < gb_core::recipe::STRICT_VERSION && recipe.get("rig")["spine"]
                 .as_array()
                 .is_some_and(|s| s.iter().any(|b| b["name"] == *name))
             {
@@ -275,7 +275,7 @@ mod tests {
     fn fixture(name: &str) -> Result<(PathBuf, Recipe)> {
         let dir = std::env::temp_dir().join(format!("gb-fit-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir)?;
-        let recipe = Recipe::from_value(crate::ops::new_recipe("test", "quadruped")?)?;
+        let recipe = Recipe::from_value(crate::ops::legacy_quadruped_fixture("test"))?;
         Ok((dir, recipe))
     }
 

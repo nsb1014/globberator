@@ -41,6 +41,8 @@ enum Metric {
     RestFusion,
     Anatomy,
     Study,
+    /// One minus a reference view's mask IoU, from `LOCK.json#SOURCE`.
+    Reference,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +67,16 @@ fn one() -> f64 {
 
 impl Spec {
     fn load_studies(&mut self, spec_dir: Option<&Path>) -> Result<()> {
+        for o in self.objectives.iter_mut().filter(|o| o.metric == Metric::Reference) {
+            let base = spec_dir.context("reference objectives need the directory of the search spec")?;
+            let (file, source) = o.name.split_once('#').context("a reference objective is named LOCK.json#SOURCE")?;
+            ensure!(Path::new(file).is_relative(), "expected a lock path relative to the search spec: {file}");
+            let path = base.join(file);
+            let lock: Value = serde_json::from_slice(&fs::read(&path).with_context(|| format!("reading lock {}", path.display()))?)?;
+            ensure!(lock["sources"][source]["status"] == "calibrated", "reference source {source} is not calibrated in {}", path.display());
+            ensure!(lock["sources"][source]["holdout"] != true, "reference source {source} is held out in {}: a held-out view checks a fit, it is never fitted", path.display());
+            o.study = Some(json!({"lock": lock, "source": source}));
+        }
         for o in self.objectives.iter_mut().filter(|o| o.metric == Metric::Study) {
             let base = spec_dir.context("study objectives need the directory of the search spec")?;
             let relative = Path::new(&o.name);
@@ -237,6 +249,13 @@ fn measure(recipe: &Recipe, objectives: &[Objective]) -> Result<Score> {
                 Some(cost)
             }
             Ratio => ratios["ratios"][name]["ratio"].as_f64(),
+            Reference => {
+                let spec = o.study.as_ref().context("unresolved reference objective")?;
+                let subject = crate::reference::Subject::from_asset(&asset, "trial");
+                let c = crate::reference::compare(&spec["lock"], &subject, &crate::reference::CompareArgs { out: None, against: None, owners: None, measured: None, reproduce: String::new() })?;
+                let row = c["sources"].as_array().into_iter().flatten().find(|s| s["id"] == spec["source"]).cloned().unwrap_or_default();
+                row["metrics"]["iou"].as_f64().map(|iou| 1.0 - iou)
+            }
             VolumeLoss | SurfaceFold => {
                 let joint = joints["joints"]
                     .as_array()
@@ -272,6 +291,14 @@ fn measure(recipe: &Recipe, objectives: &[Objective]) -> Result<Score> {
         "non-finite score"
     );
     Ok(score)
+}
+
+/// A bounded search from a spec value, with lock and study paths resolved
+/// beside `spec_dir`. Writes nothing.
+pub(crate) fn search_value(recipe: &Recipe, spec: &Value, spec_dir: &Path) -> Result<(Recipe, Value)> {
+    let mut parsed = Spec::parse(recipe, spec)?;
+    parsed.load_studies(Some(spec_dir))?;
+    search(recipe, &parsed)
 }
 
 fn search(recipe: &Recipe, spec: &Spec) -> Result<(Recipe, Value)> {
@@ -442,7 +469,7 @@ mod tests {
 
     #[test]
     fn measures_rig_and_motion_on_the_same_asset() -> Result<()> {
-        let mut recipe = crate::ops::new_recipe("test", "quadruped")?;
+        let mut recipe = crate::ops::legacy_quadruped_fixture("test");
         recipe["clay"]["voxel"] = json!(0.025);
         let recipe = Recipe::from_value(recipe)?;
         let goals: Vec<Objective> = serde_json::from_value(json!([
@@ -500,7 +527,7 @@ mod tests {
 
     #[test]
     fn study_objectives_use_fixed_spec_relative_references_and_cannot_gate() -> Result<()> {
-        let mut template = crate::ops::new_recipe("test", "quadruped")?;
+        let mut template = crate::ops::legacy_quadruped_fixture("test");
         template["clay"]["voxel"] = json!(0.025);
         let recipe = Recipe::from_value(template)?;
         let mut input = fit();

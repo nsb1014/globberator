@@ -94,6 +94,14 @@ impl Pchip {
         let (i, s, h) = self.seg(t);
         for (c, o) in out.iter_mut().enumerate() { *o = self.one(c, i, s, h); }
     }
+    /// Exact derivative of column `c` with respect to the knot parameter.
+    pub fn derivative(&self, c: usize, t: f64) -> f64 {
+        let (i, s, h) = self.seg(t);
+        let (y, d) = (&self.cols[c], &self.ds[c]);
+        let s2 = s * s;
+        ((6.0 * s2 - 6.0 * s) * y[i] + (3.0 * s2 - 4.0 * s + 1.0) * h * d[i]
+            + (-6.0 * s2 + 6.0 * s) * y[i + 1] + (3.0 * s2 - 2.0 * s) * h * d[i + 1]) / h
+    }
     pub fn eval1(&self, t: f64) -> f64 {
         let (i, s, h) = self.seg(t);
         self.one(0, i, s, h)

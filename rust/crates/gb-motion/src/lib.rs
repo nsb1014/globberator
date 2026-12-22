@@ -13,6 +13,8 @@ pub use quadruped::{build_clips, describe_rig, default_specs, dynamic_chains, ga
 pub use skinning::{skin_vertices, pose_at};
 
 pub mod dispatch;
+pub mod heading;
+pub mod capability;
 pub mod core_body;
 
 pub mod native;

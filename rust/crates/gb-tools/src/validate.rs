@@ -99,7 +99,11 @@ pub fn khronos(path: &Path) -> Option<Value> {
 /// Validate bytes: structural always, Khronos if available.
 pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
     let issues = structural(bytes);
-    let tmp = std::env::temp_dir().join(format!("gbv-{}-{name}", std::process::id()));
+    // Unique per call: concurrent builds in one process (parallel tests, the
+    // MCP server) may share a recipe name.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = std::env::temp_dir().join(format!("gbv-{}-{n}-{name}", std::process::id()));
     let kh = std::fs::write(&tmp, bytes).ok().and_then(|_| khronos(&tmp));
     let _ = std::fs::remove_file(&tmp);
     match kh {

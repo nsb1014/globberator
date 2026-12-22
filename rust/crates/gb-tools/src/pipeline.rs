@@ -22,10 +22,12 @@ pub struct BuildOptions {
     pub ao_rays: usize,
     pub root_motion: bool,
     pub scale: Option<Value>,
+    /// How the recipe's sculpt stack runs: bounded (default), dense reference, or off.
+    pub sculpt: gb_rig::SculptMode,
 }
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, ao_rays: 32, root_motion: false, scale: None }
+        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, ao_rays: 32, root_motion: false, scale: None, sculpt: gb_rig::SculptMode::Bounded }
     }
 }
 
@@ -59,12 +61,17 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
     let t0 = std::time::Instant::now();
-    let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None })?;
+    let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None, sculpt: opts.sculpt })?;
     if opts.anim {
         if let Some(problem) = crate::resolve::orphaned_bindings(recipe, &asset.layout).into_iter().next() {
             return Err(problem.into());
         }
     }
+    let t_repair = std::time::Instant::now();
+    if let Some(repair) = crate::sculpt::repair(recipe, &asset, opts.voxel, opts.smoothing)? {
+        asset.report["sculpt"]["repair"] = repair;
+    }
+    let sculpt_repair_ms = t_repair.elapsed().as_millis() as u64;
     if recipe.0.get("anatomy").is_some() {
         let anatomy = crate::anatomy::validate(recipe, &asset)?;
         asset.report["anatomy"] = anatomy;
@@ -73,6 +80,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // skin as built, before any clip is made from it.
     let t_rom = std::time::Instant::now();
     let (_, _, mut rom) = crate::rom::sweep(&asset, recipe, &crate::diag::appendages(recipe, &asset));
+    let rom_ms = t_rom.elapsed().as_millis() as u64;
     rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
     // Planning and export must agree on metres even with a build-time scale override.
     let mut motion_recipe;
@@ -81,11 +89,18 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         motion_recipe.0["scale"] = scale.clone();
         &motion_recipe
     } else { recipe };
+    let tm = std::time::Instant::now();
     let mut clips = if opts.anim { gb_motion::build_clips(&asset, plan_recipe, opts.clips.as_deref())? } else { vec![] };
-    let t_motion = t0.elapsed().as_millis() as u64;
+    let t_motion = tm.elapsed().as_millis() as u64;
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
     let s = scale.meters_per_unit;
+    // Membranes on the unscaled skin, at rest and through every clip,
+    // reported in metres.
+    let voxel = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008));
+    let membranes = crate::membranes::report(&asset, &clips, voxel, s);
     let ground_units = asset.ground;
+    // Design proportions on the delivered build itself, before export scaling.
+    let rest_proportions = crate::diag::proportions(&asset);
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();
     let sockets = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
@@ -110,6 +125,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["stabilityCriterion"] = rp["dispatch"]["schedule"]["stability"]["criterion"].clone();
         }
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
+        if rp["heading"].as_f64().is_some_and(|h| h != 0.0) { m["heading"] = rp["heading"].clone(); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());
         }
@@ -119,7 +135,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["gait"] = g;
         }
         clip_meta.insert(c.name.clone(), m);
-        out_clips.push(if root_motion { gb_game::with_root_motion(c, speed) } else { c.clone() });
+        out_clips.push(if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() });
     }
 
     let name = asset.name.clone();
@@ -128,13 +144,22 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let mut lods_out = vec![];
     let (meshes, material, lods_summary) = if opts.dense {
         let m = gl::MeshData { name: name.clone(), positions: asset.positions.clone(), normals: asset.normals.clone(), colors: Some(asset.colors.clone()),
-            joints: asset.skin_index.clone(), weights: asset.skin_weight.clone(), indices: asset.indices.clone(), ..Default::default() };
+            joints: asset.skin_index.clone(), weights: asset.skin_weight.clone(), indices: asset.indices.clone(),
+            regions: regions_of(&asset, None), ..Default::default() };
         (vec![m], gl::Material::Clay { name: "Globberator Clay".into(), roughness: 0.85 },
          json!([{"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()}]))
     } else {
         let tl = std::time::Instant::now();
         // Normals of the scaled dense mesh (direction unchanged by uniform scale).
-        let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight };
+        let mut locked = locked_vertices(&asset);
+        // Authored weld seams survive every LOD.
+        let seams = crate::connections::seam_vertices(&asset, recipe);
+        if !seams.is_empty() {
+            let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
+            for v in seams { l[v] = true; }
+        }
+        let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
+            locked: locked.as_deref() };
         let (mut lods, atlas) = gb_game::build_lods(&dense, &opts.triangles, opts.texture as u32)?;
         let mut split = vec![];
         for l in &mut lods {
@@ -159,11 +184,24 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let meshes = lods.iter().enumerate().map(|(i, l)| gl::MeshData {
             name: format!("{name}_LOD{i}"), positions: l.positions.clone(), normals: l.normals.clone(), uvs: Some(l.uvs.clone()),
             tangents: Some(l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(), colors: None,
+            regions: regions_of(&asset, Some(&l.source)),
         }).collect();
         lods_out = lods;
         (meshes, gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }, json!(summary))
     };
 
+    // Connections on the exported meshes (scaled units), every LOD.
+    let connection_views: Vec<crate::connections::View> = if opts.dense {
+        regions_of(&asset, None).map(|region| crate::connections::View { name: name.clone(), positions: &asset.positions, indices: &asset.indices,
+            skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region }).into_iter().collect()
+    } else {
+        lods_out.iter().enumerate().filter_map(|(i, l)| regions_of(&asset, Some(&l.source)).map(|region| crate::connections::View {
+            name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region })).collect()
+    };
+    let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
+    let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
+    if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
+    drop(connection_views);
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let material_info = if opts.dense { json!({"vertexColors": true}) } else {
         json!({"baseColor": format!("{name}_basecolor.png"), "normal": format!("{name}_normal.png"), "orm": format!("{name}_orm.png"),
@@ -176,21 +214,27 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "lods": lods_summary, "material": material_info,
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
         "sockets": sockets, "collision": collision, "clips": clip_meta,
+        "regions": asset.regions,
     });
     if opts.dense || recipe.get("rig")["exportMetadata"]==true {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }
+    let t_export = std::time::Instant::now();
     let doc = gl::Document {
         scene_name: name.clone(), joints: joints(&asset), meshes, material,
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
     let glb = doc.to_glb()?;
     let validation = crate::validate::validate_bytes(&glb, &format!("{}.glb", name));
+    let export_ms = t_export.elapsed().as_millis() as u64;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     let mut report = asset.report.clone();
     report["rom"] = rom;
+    if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
+    if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
     report["metersPerUnit"] = json!(s);
+    report["restProportions"] = rest_proportions;
     report["skinnedBones"] = json!(skinned_bones);
     report["contacts"] = Value::Object(asset.contacts.iter().map(|(k, p)| (k.clone(), json!(p))).collect());
     report["clips"] = json!(clips.iter().map(|c| { let mut v = c.report.clone(); v["speedMetersPerSecond"] = json!(r(j::f(&c.report, "speed", 0.0) * s, 4)); v }).collect::<Vec<_>>());
@@ -202,7 +246,39 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "unexpectedClips": if expected.is_empty() { vec![] } else { names.iter().filter(|n| !expected.contains(n)).cloned().collect::<Vec<_>>() },
     });
     report["bytes"] = json!(glb.len());
+    report["timings"]["sculptRepair"] = json!(sculpt_repair_ms);
+    report["timings"]["rom"] = json!(rom_ms);
     report["timings"]["motion"] = json!(t_motion);
+    if let Some(gt) = report["game"]["timings"].as_object().cloned() {
+        for (k, v) in gt {
+            report["timings"][k] = v;
+        }
+    }
+    report["timings"]["export"] = json!(export_ms);
     report["timings"]["build"] = json!(t0.elapsed().as_millis() as u64);
     Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out })
+}
+
+/// Each exported vertex's source region: the dense vertex's, or for a LOD
+/// the region of the dense vertex it was kept from.
+fn regions_of(asset: &gb_rig::Asset, source: Option<&[u32]>) -> Option<Vec<u16>> {
+    if asset.region.len() != asset.vertex_count() { return None; }
+    Some(match source {
+        None => asset.region.iter().map(|&r| r as u16).collect(),
+        Some(s) => s.iter().map(|&v| asset.region[v as usize] as u16).collect(),
+    })
+}
+
+/// Dense vertices every LOD keeps: each membrane's rail anchors, on both
+/// faces of the slab, so its roots stay seated however far it simplifies.
+fn locked_vertices(asset: &gb_rig::Asset) -> Option<Vec<bool>> {
+    let lay = &asset.layout;
+    if lay.membranes.is_empty() || asset.mesh_start.len() != lay.meshes.len() { return None; }
+    let mut out = vec![false; asset.vertex_count()];
+    for m in &lay.membranes {
+        let start = asset.mesh_start[m.mesh];
+        let n = (m.columns + 1) * (m.rows + 1);
+        for &k in &m.roots { for v in [start + k, start + n + k] { if v < out.len() { out[v] = true; } } }
+    }
+    Some(out)
 }

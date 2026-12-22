@@ -13,7 +13,7 @@ pub fn home() -> PathBuf {
 }
 
 pub fn load_specs() -> Result<Vec<Value>> {
-    let dir = home().join("library/parts");
+    let dir = gb_parts::library::root().join("parts");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| anyhow!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     files.sort();

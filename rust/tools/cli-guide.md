@@ -19,9 +19,10 @@ count alone gives little guidance about body shape or gait.
 ## Build and inspect
 
 Work in a writable project directory. Run `globberator help` for commands.
-Choose a template explicitly when creating a recipe. The default
-`quadruped` has digitigrade paws, a snout and a tail. Use `blank` for
-a minimal spine and body. This example explores feet for a grazing animal.
+The default and only starting template `blank` is a minimal trunk with no
+limbs, parts or clips. Opt-in showcases under `examples/` (`beagle`, `moth`,
+`ray`) show complete rigs when you want a reference or variant. This example
+starts from `blank` and explores feet for a grazing animal.
 
 ```sh
 globberator new --template blank --out base.json
@@ -30,8 +31,12 @@ globberator describe --part foot_hoof
 ```
 
 Shape the spine and position the joints to suit the intended stance.
-Fit compatible limbs and tips. Use `apply` for recipe edits or author
-the JSON directly. Save the fitted recipe as `candidate.json`.
+A version 2 recipe can also move stations sideways and roll them; convert
+an existing recipe with `globberator migrate base.json --to 2 --out v2.json`.
+Fit compatible limbs and tips. Use `apply` for recipe edits (accepting
+RFC 6901 JSON Pointers like `/motion/clips/canter/overlay/bone:tail_1.rotation`,
+segment arrays, or dot-paths with `\.` for literal dots) or author the JSON
+directly. Save the fitted recipe as `candidate.json`.
 
 ```sh
 globberator render candidate.json --views side,front --out views
@@ -57,3 +62,16 @@ For an MCP client, use the executable's absolute path as the command and
 Core generation needs no Python, Cargo or Blender. Video export needs
 FFmpeg on PATH. Optional Khronos validation and Blender workflows require
 additional tools from https://github.com/nsb1014/globberator.
+
+## Inspect or share a GLB
+
+Open the bundled `viewer.html` in a WebGL 2 browser and select **Open GLB**.
+The model stays local. Drag to orbit, zoom with the wheel or pinch, and
+use the controls to inspect the skeleton, wireframe, clips and available
+levels of detail. A static model has no playback controls.
+
+To create a single offline file containing the model and its textures, use
+`globberator preview model.glb --out review.html`. The MCP tool is `preview`
+with `glb` and `out` paths. Use a fresh output filename and a self-contained
+GLB with embedded resources. Anyone who receives the HTML can extract the
+model. Keep the original viewer.html beside the CLI.

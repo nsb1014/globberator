@@ -23,6 +23,10 @@ fn height(glb: &GlbAsset) -> Result<f64> {
 
 /// Gate 2: expected clips present; looping clips end where they start (relative to root).
 fn clips_gate(glb: &GlbAsset, expected: &[String], tol: f64) -> Result<Value> {
+    clips_gate_for(glb, expected, tol, None)
+}
+
+fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&str>) -> Result<Value> {
     // Floating-point roundoff is several orders smaller than these allowances.
     // Pose closure checks terminal rotations as well as joint locations.
     const ORIENTATION_TOLERANCE_DEGREES: f64 = 0.1;
@@ -35,7 +39,7 @@ fn clips_gate(glb: &GlbAsset, expected: &[String], tol: f64) -> Result<Value> {
     // Mesh nodes are scene roots and stay still when the skeleton encodes
     // travel. Only skeleton nodes can participate in root-relative closure.
     let mesh_nodes: HashSet<_> = glb.mesh_nodes().iter().map(|(i,_)| *i).collect();
-    for n in &names {
+    for n in names.iter().filter(|n| only.is_none_or(|name| n.as_str() == name)) {
         // One-shot actions (extras loop: false) need not close.
         let looping = anims.iter().find(|a| a["name"].as_str() == Some(n)).map_or(true, |a| a["extras"]["globberator"]["loop"].as_bool() != Some(false));
         if !looping { loops.insert(n.clone(), json!({"loop": false, "pass": true})); continue; }
@@ -74,13 +78,17 @@ fn clips_gate(glb: &GlbAsset, expected: &[String], tol: f64) -> Result<Value> {
 /// planted while either one holds the place it had at mid-stance (feet roll
 /// heel to toe); without markers its sole socket must hold still.
 fn feet_gate(glb: &GlbAsset, tol_slide: f64, tol_sink: f64) -> Result<Value> {
+    feet_gate_for(glb, tol_slide, tol_sink, None)
+}
+
+fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&str>) -> Result<Value> {
     let anims = glb.glb.json["animations"].as_array().cloned().unwrap_or_default();
     let mut ok = true;
     let mut per = serde_json::Map::new();
     let joint_names: Vec<String> = glb.joint_positions(None, 0.0)?.into_iter().map(|(n, _)| n).collect();
     let feet: Vec<String> = joint_names.iter().filter(|n| n.starts_with("socket_") && (n.contains("fore") || n.contains("hind") || n.ends_with("_L") || n.ends_with("_R"))).cloned().collect();
     if feet.is_empty() { return Ok(gate("planted feet neither slide nor sink", true, json!({"note": "no foot sockets: nothing to check"}))); }
-    for a in &anims {
+    for a in anims.iter().filter(|a| only.is_none_or(|name| a["name"].as_str() == Some(name))) {
         let name = a["name"].as_str().unwrap_or("").to_string();
         let meta = &a["extras"]["globberator"];
         let d = glb.animation_duration(&name).unwrap_or(0.0);
@@ -169,16 +177,32 @@ fn geometry_gate(glb: &GlbAsset, recipe: &Recipe, touch: f64) -> Result<Value> {
         for v in 0..n { let r = find(&mut parent, id[v]); comp.entry(r).or_default().push(v); }
         let mut comps: Vec<Vec<usize>> = comp.into_values().collect();
         comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
-        let main = &comps[0];
+        // A piece touches the main body when one of its vertices lies within
+        // `touch` of the main body's surface (its triangles, not only its
+        // vertices: a reduced LOD's vertices can be far apart).
+        let main_root = find(&mut parent, id[comps[0][0]]);
         let cell = touch.max(1e-6);
-        let key = |v: usize| ((m.positions[3 * v] as f64 / cell).floor() as i64, (m.positions[3 * v + 1] as f64 / cell).floor() as i64, (m.positions[3 * v + 2] as f64 / cell).floor() as i64);
-        let mut grid: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
-        for &v in main { grid.entry(key(v)).or_default().push(v); }
+        let at = |v: usize| -> V3 { [m.positions[3 * v] as f64, m.positions[3 * v + 1] as f64, m.positions[3 * v + 2] as f64] };
+        let key = |p: V3| p.map(|x| (x / cell).floor() as i64);
+        let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+        for (ti, t) in m.indices.chunks_exact(3).enumerate() {
+            if find(&mut parent, id[t[0] as usize]) != main_root { continue; }
+            let q = [at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)];
+            let lo = key([0, 1, 2].map(|k| q[0][k].min(q[1][k]).min(q[2][k])));
+            let hi = key([0, 1, 2].map(|k| q[0][k].max(q[1][k]).max(q[2][k])));
+            if (0..3).map(|k| hi[k] - lo[k] + 1).product::<i64>() > 100_000 { continue; }
+            for x in lo[0]..=hi[0] { for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { grid.entry([x, y, z]).or_default().push(ti); } } }
+        }
         let mut detached = vec![];
         for c in &comps[1..] {
-            let near = c.iter().any(|&v| { let (x, y, z) = key(v); (-1..=1).any(|dx| (-1..=1).any(|dy| (-1..=1).any(|dz| grid.get(&(x + dx, y + dy, z + dz)).is_some_and(|l| l.iter().any(|&u| {
-                let d = ((m.positions[3 * v] - m.positions[3 * u]) as f64).hypot((m.positions[3 * v + 1] - m.positions[3 * u + 1]) as f64).hypot((m.positions[3 * v + 2] - m.positions[3 * u + 2]) as f64);
-                d <= touch })))) ) });
+            let near = c.iter().any(|&v| {
+                let p = at(v);
+                let k = key(p);
+                (-1..=1).any(|dx| (-1..=1).any(|dy| (-1..=1).any(|dz| grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]).is_some_and(|l| l.iter().any(|&ti| {
+                    let t = &m.indices[3 * ti..3 * ti + 3];
+                    crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch
+                })))))
+            });
             if !near { detached.push(c.len()); }
         }
         let empty = m.indices.is_empty();
@@ -236,6 +260,63 @@ fn socket_findings(glb: &GlbAsset) -> Vec<Value> {
         }
     }
     findings
+}
+
+/// The delivery gates that need only the exported GLB, per clip, for the
+/// benchmark scorer. Which failures block a required action, and why:
+///
+/// - loop closure (a looping clip must end where it starts) and the socket
+///   structure of the export: structural, so the clip is not playable as a loop;
+/// - planted feet that slide or sink in a grounded clip: the clip does not hold
+///   its contacts, which is the action's defining physical behaviour;
+/// - skin below the floor in a grounded clip, on every LOD: the action buries
+///   the creature.
+///
+/// Not applied here: the geometry gate and joint limits need the recipe, which
+/// the agent writes, so a loosened recipe would loosen the gate. Warnings,
+/// clipping depth between parts and every audit finding stay advisory.
+pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
+    let h = height(glb)?;
+    let structure = socket_findings(glb);
+    let names = glb.animation_names();
+    let mut out = serde_json::Map::new();
+    for name in clips {
+        let mut failures: Vec<Value> = vec![];
+        let sampling_failure = |gate: &str, class: &str, error: anyhow::Error| {
+            json!({"gate": gate, "class": class, "detail": {"error": format!("{error:#}")}})
+        };
+        if !names.contains(name) {
+            failures.push(json!({"gate":"requested clip exists","class":"structural","detail":{"missing":name}}));
+        } else {
+            match clips_gate_for(glb, &[], h * 1e-3, Some(name)) {
+                Ok(loops) => {
+                    let l = &loops["detail"]["clips"][name];
+                    if l["pass"] == false {
+                        failures.push(json!({"gate": "loop closure", "class": "structural", "detail": l}));
+                    }
+                }
+                Err(e) => failures.push(sampling_failure("loop closure", "structural", e)),
+            }
+            match feet_gate_for(glb, h * 0.01, h * 0.01, Some(name)) {
+                Ok(feet) => {
+                    for (foot, row) in feet["detail"]["clips"][name].as_object().into_iter().flatten() {
+                        if row["pass"] == false { failures.push(json!({"gate": "planted feet neither slide nor sink", "class": "physical", "foot": foot, "detail": row})); }
+                    }
+                }
+                Err(e) => failures.push(sampling_failure("planted feet neither slide nor sink", "physical", e)),
+            }
+            match floor::measure_for(glb, Some(name)) {
+                Ok(floor) => {
+                    for row in floor["clips"].as_array().into_iter().flatten() {
+                        if row["pass"] == false { failures.push(json!({"gate": "skin stays above the floor", "class": "physical", "detail": row})); }
+                    }
+                }
+                Err(e) => failures.push(sampling_failure("skin stays above the floor", "physical", e)),
+            }
+        }
+        out.insert(name.clone(), json!({"pass": failures.is_empty(), "failures": failures}));
+    }
+    Ok(json!({"structure": structure, "toleranceM": {"slide": h * 0.01, "sink": h * 0.01, "floor": 0.003}, "clips": out}))
 }
 
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
@@ -436,5 +517,63 @@ mod grading_tests {
         assert_eq!(flags[0]["severity"], "warning");
         rom["joints"][0]["range"] = json!("chain");
         assert_eq!(rom_flags(&rom)[0]["severity"], "info");
+    }
+}
+
+#[cfg(test)]
+mod export_gate_tests {
+    use super::*;
+    use gb_gltf::{Animation, Channel, Document, Joint, Material, MeshData, Track};
+
+    #[test]
+    fn malformed_motion_blocks_only_its_own_requested_clip() {
+        let animation = |name: &str| Animation {
+            name: name.into(),
+            extras: Some(json!({"grounded":true,"loop":true})),
+            tracks: vec![Track {
+                joint: 0,
+                times: vec![0., 0.25],
+                channel: Channel::Translation(vec![[0., 0., 0.], [0., 0., 0.]]),
+            }],
+        };
+        let doc = Document {
+            scene_name: "isolated clips".into(),
+            joints: vec![
+                Joint { name: "root".into(), parent: None, rest: [0.; 3] },
+                Joint { name: "socket_fore_L".into(), parent: Some(0), rest: [0.; 3] },
+            ],
+            meshes: vec![MeshData {
+                name: "test".into(),
+                positions: vec![-0.05, 0., 0., 0., 0.05, 0.05, 0.05, 0., 0.],
+                normals: [0., 1., 0.].repeat(3),
+                joints: vec![0; 12],
+                weights: [1., 0., 0., 0.].repeat(3),
+                indices: vec![0, 1, 2],
+                ..Default::default()
+            }],
+            animations: vec![animation("walk"), animation("unrecognized")],
+            material: Material::Clay { name: "test".into(), roughness: 0.5 },
+            scene_extras: None,
+        };
+        let mut glb = GlbAsset::load(&doc.to_glb().unwrap()).unwrap();
+        let walk = "walk".to_owned();
+        let other = "unrecognized".to_owned();
+        let before = export_clip_gates(&glb, &[walk.clone(), other.clone()]).unwrap();
+        assert_eq!(before["clips"][&walk]["pass"], true, "{before}");
+        assert_eq!(before["clips"][&other]["pass"], true, "{before}");
+
+        // A standard target not implemented by this reader: decoding the clip
+        // returns an ordinary sampling error without affecting the rest mesh.
+        glb.glb.json["animations"][1]["channels"][0]["target"]["path"] = json!("weights");
+        let walk_only = export_clip_gates(&glb, &[walk.clone()]).unwrap();
+        assert_eq!(walk_only["clips"][&walk], before["clips"][&walk]);
+        let mixed = export_clip_gates(&glb, &[walk.clone(), other.clone()]).unwrap();
+        assert_eq!(mixed["clips"][&walk], before["clips"][&walk]);
+        assert_eq!(mixed["clips"][&other]["pass"], false, "{mixed}");
+        let failures = mixed["clips"][&other]["failures"].as_array().unwrap();
+        for gate in ["loop closure", "planted feet neither slide nor sink", "skin stays above the floor"] {
+            assert!(failures.iter().any(|f| f["gate"] == gate
+                && f["detail"]["error"] == "unsupported animation path"), "{gate}: {mixed}");
+        }
     }
 }

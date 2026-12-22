@@ -74,9 +74,22 @@ impl Animator {
         }
     }
 
-    pub fn hinge_delta(st: &St, joint: usize, amount: f64, axis: V3) -> M3 {
-        let jj = &st.rest_j;
+    /// The turn about joint `k`'s authored axis that brings its bend to `bend`.
+    fn hinge_to(&self, si: usize, k: usize, bend: f64) -> Option<M3> {
+        let axis = (*self.limb(si).hinges.get(k - 1)?)?;
+        let rj = &self.st[si].rest_j;
+        if k + 1 >= rj.len() { return None; }
+        Some(rot(axis, bend - bend_about(axis, sub(rj[k], rj[k - 1]), sub(rj[k + 1], rj[k]))))
+    }
+
+    pub fn hinge_delta(&self, si: usize, joint: usize, amount: f64, axis: V3) -> M3 {
+        let jj = &self.st[si].rest_j;
         if joint < jj.len() - 1 {
+            if let Some(Some(hinge)) = self.limb(si).hinges.get(joint - 1) {
+                let bend = bend_about(*hinge, sub(jj[joint], jj[joint - 1]), sub(jj[joint + 1], jj[joint]));
+                let (low, high) = self.limb(si).joint_limits.get(joint - 1).copied().flatten().map_or((-2.3, 2.3), |(a, b)| (a.to_radians(), b.to_radians()));
+                return rot(*hinge, clamp(amount, (low - bend).min(0.0), (high - bend).max(0.0)));
+            }
             let incoming = unit(sub(jj[joint], jj[joint - 1]));
             let outgoing = unit(sub(jj[joint + 1], jj[joint]));
             let hinge = cross(incoming, outgoing);
@@ -100,6 +113,7 @@ impl Animator {
             let k = k0 + 1;
             let Some(bend) = bend else { continue };
             if k >= rj.len() - 1 { continue; }
+            if let Some(turn) = self.hinge_to(si, k, bend.to_radians()) { out[k] = Some(turn); continue; }
             let (incoming, outgoing) = (sub(rj[k], rj[k - 1]), sub(rj[k + 1], rj[k]));
             let mut axis = cross(incoming, outgoing);
             if len2(axis) < 1e-12 {
@@ -123,17 +137,20 @@ impl Animator {
         let strength = if mode == "glide" { 0.018 } else { 0.31 };
         for k in 1..st.bones.len() {
             let lag = phase - (0.45 * k as f64).min(1.6);
-            rotations.push(Some(Self::hinge_delta(st, k, -strength * lag.sin() / k as f64, scale(BACKV, side))));
+            rotations.push(Some(self.hinge_delta(si, k, -strength * lag.sin() / k as f64, scale(BACKV, side))));
         }
         rotations
     }
 
-    /// Local rotations folding a wing chain flat against the flank (cached).
-    pub fn wing_fold(&mut self, si: usize) -> Vec<M3> {
-        if let Some(f) = &self.st[si].fold { return f.clone(); }
+    /// Local rotations folding a wing chain flat against the flank for the
+    /// pose `state` (cached). Authored bends set how far each joint turns.
+    pub fn wing_fold(&mut self, si: usize, state: &str) -> Vec<M3> {
+        // A library wing has one fold for every pose.
+        let state = if self.limb(si).authored_poses { state } else { "stowed" };
+        if let Some(f) = self.st[si].fold.get(state) { return f.clone(); }
         let l = self.limb(si).clone();
         if l.membrane_guides {
-            if let Some(folded) = self.state_rotations(si, "stowed") {
+            if let Some(folded) = self.state_rotations(si, state) {
                 let mut rotations: Vec<M3> = folded.iter().map(|r| r.unwrap_or(I3)).collect();
                 if l.finger_guides {
                     let upper = sub(self.st[si].rest_j[1], self.st[si].rest_j[0]);
@@ -142,13 +159,13 @@ impl Animator {
                     let sweep = rot(UPV, side * (heading - 30f64.to_radians()));
                     rotations[0] = rot(BACKV, -side * 16f64.to_radians()).mul(&sweep);
                 }
-                self.st[si].fold = Some(rotations.clone());
+                self.st[si].fold.insert(state.to_string(), rotations.clone());
                 return rotations;
             }
         }
         // Authored bends set how far each inner joint turns; the fold still
         // lies in the plane along the flank.
-        let authored = if l.authored_poses && !l.flank.iter().any(|p| p == "stowed") { l.states.get("stowed").cloned() } else { None };
+        let authored = if l.authored_poses && !l.flank.iter().any(|p| p == state) { l.states.get(state).cloned() } else { None };
         let jj = self.st[si].rest_j.clone();
         let lengths = self.st[si].lengths.clone();
         let n = jj.len();
@@ -198,6 +215,18 @@ impl Animator {
                     let a = bend.to_radians();
                     if len2(across) > 1e-12 { u_fold = add(scale(inc, a.cos()), scale(unit(across), a.sin())); }
                 }
+                // An authored axis turns the joint exactly about itself, by the same bend.
+                let mut bend = authored.as_ref().and_then(|b| b.get(k - 1).copied().flatten()).map_or_else(|| angle(inc, u_fold), f64::to_radians);
+                if let Some((low, high)) = l.joint_limits.get(k - 1).copied().flatten() { bend = clamp(bend, low.to_radians(), high.to_radians()); }
+                if let Some(turn) = self.hinge_to(si, k, bend) {
+                    let basis = previous.mul(&turn);
+                    u_fold = basis.mv(u_rest);
+                    incoming = Some(u_fold);
+                    folded_tip = add(folded_tip, scale(u_fold, lengths[k]));
+                    rotations.push(turn);
+                    previous = basis;
+                    continue;
+                }
                 if let Some(c) = self.limit_bend(si, k, inc, u_fold, &X::default()) { u_fold = c.mv(u_fold); }
             }
             incoming = Some(u_fold);
@@ -216,13 +245,18 @@ impl Animator {
             let a = clamp(available / transverse, -1.0, 1.0).acos() - folded_tip[1].atan2(lateral);
             rotations[0] = rot(BACKV, side * clamp(a, 0.0, PI / 4.0)).mul(&rotations[0]);
         }
-        self.st[si].fold = Some(rotations.clone());
+        self.st[si].fold.insert(state.to_string(), rotations.clone());
         rotations
     }
 
     /// Whether a wing is put away in `state`, by authored bends or the flank fold.
     fn folds_in(&self, si: usize, state: &str) -> bool {
         self.limb(si).flank.iter().any(|p| p == state) || self.state_rotations(si, state).is_some()
+    }
+
+    /// A wing's shape on the ground: folded, or at rest where its poses say so.
+    fn ground_fold(&mut self, si: usize, state: &str) -> Vec<M3> {
+        if !self.limb(si).has_states || self.folds_in(si, state) { self.wing_fold(si, state) } else { vec![I3; self.st[si].bones.len()] }
     }
 
     fn wing_points(&self, si: usize, rotations: &[M3]) -> Vec<V3> {
@@ -267,8 +301,11 @@ impl Animator {
             TAU * self.gait_clock
         };
         let settle = 0.02 * self.osc(1.0, 0.2) * idle_w + 0.03 * phase.sin() * moving;
-        let folds = !self.limb(si).has_states || self.folds_in(si, if moving > 0.5 { "move" } else { "stand" });
-        let rest = if folds { self.wing_fold(si) } else { vec![I3; nb] };
+        let rest = if self.limb(si).authored_poses && moving > 0.0 && moving < 1.0 {
+            // Pass from the standing pose to the moving one with the gait.
+            let (stand, going) = (self.ground_fold(si, "stand"), self.ground_fold(si, "move"));
+            if stand == going { stand } else { stand.iter().zip(&going).map(|(a, b)| mix(a, b, moving)).collect() }
+        } else { self.ground_fold(si, if moving > 0.5 { "move" } else { "stand" }) };
         let mut rotations: Vec<M3> = rest.iter().enumerate().map(|(k, r)| if k == 0 { rot(BACKV, side * settle).mul(r) } else { *r }).collect();
         let spread = clamp(self.track("flap"), 0.0, 1.0);
         if spread > 0.0 {
@@ -416,7 +453,7 @@ impl Animator {
                 if l.role == "leg" {
                     if side < 0.0 { stroke_phase += PI; }
                     rotations.push(Some(rot(RIGHTV, amount * 0.42 * stroke_phase.sin())));
-                    for k in 1..nb { rotations.push(Some(Self::hinge_delta(&self.st[si], k, amount * 0.20 * stroke_phase.cos() / k as f64, RIGHTV))); }
+                    for k in 1..nb { rotations.push(Some(self.hinge_delta(si, k, amount * 0.20 * stroke_phase.cos() / k as f64, RIGHTV))); }
                 } else {
                     for k in 0..nb { rotations.push(Some(paddle_rotation(stroke_phase - 0.35 * k as f64, side, amount / (1.0 + 3.0 * k as f64)))); }
                 }
@@ -445,7 +482,7 @@ impl Animator {
                 rotations.resize(nb, None);
                 if let Some(folded) = self.state_rotations(si, "air") { for k in 1..nb { rotations[k] = folded[k]; } }
             } else if swim && l.role == "wing" {
-                if self.folds_in(si, "water") { rotations = self.wing_fold(si).into_iter().map(Some).collect(); }
+                if self.folds_in(si, "water") { rotations = self.wing_fold(si, "water").into_iter().map(Some).collect(); }
             } else {
                 rotations = self.state_rotations(si, if swim { "water" } else { "air" }).unwrap_or_default();
             }

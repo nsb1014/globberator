@@ -46,6 +46,9 @@ pub struct LimbInfo {
     pub swept_flight: bool,
     /// Poses that fold a wing against the body by the engine's own geometry.
     pub flank: Vec<String>,
+    /// The axis each inner joint turns about, where the recipe gives one: at
+    /// rest, on this side of the body. It decides the bend's direction and plane.
+    pub hinges: Vec<Option<V3>>,
     /// The recipe gave this limb's poses, so their bends are followed exactly.
     pub authored_poses: bool,
     pub family: Option<String>,
@@ -318,6 +321,12 @@ impl AnimRig {
             joint_any.resize(joint_limits.len(), false);
             let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis").or_else(|| if limb.get("generator").is_some_and(|g|g!="chain") { j::v3k(jt,"bend_axis") } else { None })).collect::<Vec<_>>(), inner)
                 .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
+            // Written like the segments: on the left side, in the mount's frame.
+            let turn = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
+            let hinges: Vec<Option<V3>> = j::arr(&limb["articulation"], "joints").iter().map(|jt| j::v3k(jt, "axis").map(|v| {
+                let v = if e.side < 0.0 { [v[0], -v[1], -v[2]] } else { v };
+                unit(turn.map_or(v, |a| add(add(scale(a[0], v[0]), scale(a[1], v[1])), scale(a[2], v[2]))))
+            })).collect();
             let mut states = HashMap::new();
             let mut flank = vec![];
             let authored_poses = limb["articulation"]["poses"].is_object();
@@ -387,12 +396,11 @@ impl AnimRig {
             let girdle = gb_parts::limb::is_girdle(&e.parent_bone).then(|| (parent_bone, j::f(&limb, "girdleFollow", 0.3)));
             let mut spine_bone = parent_bone;
             while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
-            let lateral = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null))
-                .ok().flatten().map_or(RIGHTV, |a| a[0]);
+            let lateral = turn.map_or(RIGHTV, |a| a[0]);
             limbs.push(LimbInfo {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
-                tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, swept_flight, flank, authored_poses, family: fam, has_foot: role == "leg", socket: true,
+                tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, swept_flight, flank, hinges, authored_poses, family: fam, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
                 membrane_guides: false, finger_guides: false, joint_support: vec![], length,
             });
@@ -531,7 +539,7 @@ fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[
         radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any: vec![false; joint_limits.len()], joint_limits, joint_axes,
         states: HashMap::new(), has_states: false, root_range: None,
         tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,
-        knuckle_local: None, swept_flight: false, flank: vec![], authored_poses: false, family: None, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
+        knuckle_local: None, swept_flight: false, flank: vec![], hinges: vec![], authored_poses: false, family: None, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
         motion_cap: None, membrane_guides: false, finger_guides: false, joint_support: vec![], length,
     })
 }

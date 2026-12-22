@@ -207,6 +207,7 @@ pub fn bends(rig: &AnimRig, li: usize) -> Vec<Bend> {
                 rest = -rest;
             }
         }
+        if let Some(Some(h)) = l.hinges.get(k - 1) { rest = super::bend_about(*h, inc, outv).to_degrees(); }
         out.push((l.bones[k], axis, rest, l.joint_limits.get(k - 1).copied().flatten()));
     }
     out

@@ -18,8 +18,11 @@ pf rust check --glb creature.glb --clips idle,walk --out checks
 - **`findings`** are things to look at. They don't fail the check.
 - **`skipped`** lists what only a recipe check can do, such as clipping between
   body parts, joint limits and range of motion.
-- **`undeclaredClips` and `unplayedClips`** list clips the checks could not fully
-  judge.
+- **`undeclaredClips`, `partlyDeclaredClips` and `unplayedClips`** list clips the
+  checks could not fully judge.
+
+A file that isn't valid glTF fails on that alone. Its other checks are listed
+under `skipped` until you fix the errors under `validation`.
 
 For a file this engine exported, the shared checks give the same results as
 `check` on its recipe, when `--clips` names the clips the recipe expects.
@@ -35,7 +38,10 @@ a swimmer may go below zero. For those clips the same measurements appear under
 `findings`. The same goes for loose pieces when the file does not record its
 clay size, which includes exports made before this command existed.
 
-Units are read as meters.
+A clip that says only whether it loops, or only whether it stands on the ground,
+is held to that half. The other half appears under `findings`.
+
+Units are read as meters. Morph targets are measured at the weights the file sets.
 
 ## What is refused
 

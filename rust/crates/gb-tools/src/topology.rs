@@ -200,6 +200,23 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
     for (i, rule) in next.pointer_mut("/expectations/deformations").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         if let Some(to) = rule.get("bone").and_then(Value::as_str).and_then(rename) { rule["bone"] = json!(to); changed.push(format!("/expectations/deformations/{i}/bone")); }
     }
+    // A link may leave the side off its bone names.
+    for (name, l) in next.pointer_mut("/rig/links").and_then(Value::as_object_mut).into_iter().flatten() {
+        let at = format!("/rig/links/{}", gb_core::diagnostic::pointer(name));
+        let linked = |n: &str| rename(n).or_else(|| rename(&format!("{n}_L")).map(|to| to.strip_suffix("_L").map_or(to.clone(), String::from)));
+        let mut names: Vec<(String, &mut Value)> = vec![];
+        let l = l.as_object_mut().into_iter().flatten();
+        for (k, v) in l {
+            for (i, v) in v.as_array_mut().into_iter().flatten().enumerate() {
+                if k == "follow" { names.push((format!("{at}/follow/{i}"), v)); continue; }
+                for (key, v) in v.as_object_mut().into_iter().flatten() {
+                    if v.is_string() { names.push((format!("{at}/{k}/{i}/{key}"), v)); continue; }
+                    for (j, v) in v.as_array_mut().into_iter().flatten().enumerate() { names.push((format!("{at}/{k}/{i}/{key}/{j}"), v)); }
+                }
+            }
+        }
+        for (at, v) in names { if let Some(to) = v.as_str().and_then(linked) { *v = json!(to); changed.push(at); } }
+    }
     // An anchor names a joint by its authored id and is sided by its
     // feature: a paired remap (X_L to Y_L, X_R to Y_R) renames X to Y.
     let anchor_rename = |v: &str| rename(v).or_else(|| {

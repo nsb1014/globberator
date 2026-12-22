@@ -52,6 +52,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "motion-ops": "Gaits, holds, waves and other typed moves, and motion audits",
         "drivers": "Fold, raise or curl many bones from one value",
         "shapes": "Fill a pouch, move a face or flex a muscle",
+        "links": "Jaws, beaks, pistons and other loops of joined bars",
         "loose": "Bellies, dewlaps, jowls and ears that swing and settle",
     }),
     ("Finish", pages! {
@@ -135,6 +136,7 @@ pub fn for_warning(flag: &serde_json::Value) -> Option<&'static str> {
         "buried" => "rows",
         "layer" => "rows#keep-overlapping-pieces-in-order",
         "slide" => "rig-controls#slide-a-part-along-a-line",
+        "link" => "links",
         "clipping" | "deformation" => "inspect",
         "rom" => "rig-pose",
         "lock" | "design" => "reference-compare",
@@ -160,7 +162,7 @@ mod tests {
                 assert!(part.is_empty() || section(target.2, part).is_some(), "{name} links to {link}");
             }
         }
-        for source in ["buried", "layer", "slide", "clipping", "deformation", "rom", "lock", "design"] {
+        for source in ["buried", "layer", "slide", "link", "clipping", "deformation", "rom", "lock", "design"] {
             guide(for_warning(&serde_json::json!({"source": source}))).unwrap();
         }
         // The start and review pages send people to topics by name.

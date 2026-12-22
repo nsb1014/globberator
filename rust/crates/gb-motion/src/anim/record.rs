@@ -387,6 +387,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }
         quats = lq;
     }
+    // Linked bars where the pose leaves them, so grips can hold them.
+    an.rig.links.apply(&mut quats, &mut trans);
     // Grips last, so that nothing above moves them again.
     let solved = match &compiled_ops {
         Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales).with_context(|| format!("clip {name}"))?,

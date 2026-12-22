@@ -125,6 +125,8 @@ pub struct Layout {
     pub shapes: Vec<crate::sculpt::Shape>,
     /// Areas of the skin that a spring moves.
     pub loose: Vec<crate::loose::Area>,
+    /// Bars pinned into closed loops, in the order they are solved.
+    pub links: Vec<crate::links::Link>,
     /// Stiff pieces that lie over one another, lowest first, and how far each
     /// moved at rest to do so.
     pub layers: crate::layer::Layers,
@@ -1006,7 +1008,13 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     };
     let mut bones = bones;
     bones.extend(loose_bones);
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, layers, layer_lifts, sculpt_entries })
+    let links = crate::links::links(&recipe.0, &bones, &skeleton, |bone| {
+        let anim = part_entries.iter().find(|p| p.bone == bone)?.anim.as_ref()?;
+        let c: Vec<V3> = anim["frame"].as_array()?.iter().filter_map(json::v3).collect();
+        let (axis, range) = (json::v3k(&anim["slide"], "axis")?, json::nums(&anim["slide"]["range"]));
+        Some((add(add(scale(c[0], axis[0]), scale(c[1], axis[1])), scale(c[2], axis[2])), [range[0], range[1]]))
+    })?;
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, links, layers, layer_lifts, sculpt_entries })
 }
 
 /// Group the clay by appendage and say where each joins the body.

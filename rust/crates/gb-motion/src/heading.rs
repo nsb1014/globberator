@@ -64,7 +64,13 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
         s["z"] = json!(p[2]);
     }
     let turned = Recipe::from_value(v)?;
-    let layout = gb_rig::layout(&turned)?;
+    let mut layout = gb_rig::layout(&turned)?;
+    // Links are written in the recipe's space, which the turned copy leaves.
+    layout.links = asset.layout.links.clone();
+    for l in &mut layout.links {
+        for f in &mut l.follow { f.axis = turn(f.axis, angle); }
+        for p in &mut l.pins { p.at = turn(p.at, angle); }
+    }
     anyhow::ensure!(layout.bones.len() == asset.layout.bones.len(), "the turned recipe has {} bones, the asset {}", layout.bones.len(), asset.layout.bones.len());
     let tol = 1e-6 * asset.layout.spine.as_ref().map_or(1., |s| s.length().max(1.));
     for (a, b) in asset.layout.bones.iter().zip(&layout.bones) {

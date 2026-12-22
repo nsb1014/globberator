@@ -13,6 +13,7 @@ pub mod params;
 pub mod anchor;
 pub mod features;
 pub mod layer;
+pub mod links;
 pub mod loose;
 pub mod sculpt;
 pub mod connect;

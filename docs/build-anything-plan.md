@@ -167,7 +167,7 @@ test animals happen to need it.
 | Slides | Built, see [slides](../rust/docs/rig-controls.md#slide-a-part-along-a-line). Before, a clip could move a bone, but nothing limited it. Straight lines only: following the curve of the ribs, as a shoulder blade does, is still open. |
 | Shape change | Built, see [shapes](../rust/docs/shapes.md). Before, exports wrote no morph targets. The skin moves in a straight line between two forms. |
 | Loose material | Built, see [loose skin](../rust/docs/loose.md). Before, springs moved chains of bones only, in loops only, and passed through the body. An area moves as one lump, without folds. |
-| Linked joints | No way to close a loop was found. |
+| Linked joints | Built, see [linked joints](../rust/docs/links.md). Before, there was no way to close a loop. Each bar turns about one axis or slides along one line. |
 
 A pose must hold for any limb. Today a custom stowed pose is used by the
 automatic fold only for skin wings.

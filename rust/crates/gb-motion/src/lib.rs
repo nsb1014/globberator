@@ -7,6 +7,7 @@ pub mod skinning;
 pub mod dynamics;
 pub mod contact;
 pub mod loose;
+pub mod links;
 pub mod anim;
 
 pub use pose::{Poser, align_quat, two_bone, euler_xyz};

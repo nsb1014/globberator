@@ -697,6 +697,9 @@ pub const MIN_CYCLE_KEYS: f64 = 24.0;
 pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     let recipe = &*recipe.expanded()?;
     let mut clips = posed_clips(asset, recipe, only)?;
+    // Loops closed again, for whatever has moved a bar since.
+    let links = crate::links::Links::new(asset);
+    clips.par_iter_mut().for_each(|c| links.finish(asset, c));
     // Loose skin last, thrown by the motion everything else has settled on.
     if !asset.layout.loose.is_empty() {
         let loose = crate::loose::Loose::new(asset, gb_rig::scale::resolve_scale(asset, recipe, None)?.meters_per_unit);

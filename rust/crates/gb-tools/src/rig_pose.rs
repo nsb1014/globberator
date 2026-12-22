@@ -163,6 +163,7 @@ fn source(
     ensure!(spec.lod.is_none(), "lod requires a glb path");
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     let mut poser = Poser::new(&asset);
+    let links = gb_motion::links::Links::new(&asset);
     Ok(Box::new(move |angles| {
         poser.reset();
         for (bone, &a) in angles {
@@ -172,6 +173,9 @@ fn source(
                 .with_context(|| format!("unknown recipe bone {bone:?}"))?;
             poser.q[b] = rotation(a);
         }
+        let (mut q, mut t) = (vec![poser.q.clone()], vec![poser.t.clone()]);
+        links.apply(&mut q, &mut t);
+        (poser.q, poser.t) = (q.remove(0), t.remove(0));
         let (q, p) = poser.world_all();
         let mats = q.into_iter().map(quat_to_mat3).collect::<Vec<_>>();
         let (positions, normals) = skin_vertices(&asset, &mats, &p);

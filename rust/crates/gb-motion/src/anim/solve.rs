@@ -536,7 +536,8 @@ impl Animator {
         let toe_off_deg = match stance { Some("plantigrade") => 30.0, Some("digitigrade") => 22.0, Some("unguligrade") => 15.0, _ => 0.0 };
         let mut roll_weight = if profile == Some("walk") { 0.6 } else { 1.0 };
         if stance_phase.is_none() && matches!(self.profile.as_str(), "walk" | "run") { roll_weight = 0.6 + 0.4 * self.run_weight(); }
-        let toe_off = (toe_off_deg as f64).to_radians() * roll_weight;
+        let strike = strike * self.rig.style.foot_roll;
+        let toe_off = (toe_off_deg as f64).to_radians() * roll_weight * self.rig.style.foot_roll;
         let clearance = if self.humanoid { 0.20 } else { 0.35 };
         if stance_phase.is_none() && st.swinging {
             let s = clamp(st.swing_t, 0.0, 1.0);

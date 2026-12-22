@@ -1,7 +1,7 @@
 //! Dense clay → LOD0 → chart and pack → simplify while preserving UV seams.
 //! Retained vertices keep their original positions and skin weights.
 use anyhow::{bail, Result};
-use crate::{simplify::simplify, unwrap::unwrap};
+use crate::{simplify::simplify_locked, unwrap::unwrap};
 use serde_json::{json, Value};
 use std::time::Instant;
 
@@ -20,7 +20,9 @@ pub struct Lod {
 
 pub struct Atlas { pub info: Value, pub unwrap_ms: u64 }
 
-pub struct Dense<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub indices: &'a [u32], pub skin_index: &'a [u16], pub skin_weight: &'a [f32] }
+pub struct Dense<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub indices: &'a [u32], pub skin_index: &'a [u16], pub skin_weight: &'a [f32],
+    /// Dense vertices every LOD keeps (a feature's attachment points).
+    pub locked: Option<&'a [bool]> }
 
 fn compact(indices: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let max = indices.iter().copied().max().unwrap_or(0) as usize;
@@ -70,8 +72,8 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     if base_target == 0 || lower_targets.contains(&0) {
         bail!("LOD triangle targets must be positive");
     }
-    let lod0 = simplify(dense.indices, dense.positions, dense.normals, base_target,
-        None, Some((dense.skin_index, dense.skin_weight)));
+    let lod0 = simplify_locked(dense.indices, dense.positions, dense.normals, base_target,
+        None, Some((dense.skin_index, dense.skin_weight)), dense.locked);
     let (base_idx, base_remap) = compact(&lod0);
     let base_pos = gather(dense.positions, &base_remap, 3);
     let base_nrm = gather(dense.normals, &base_remap, 3);
@@ -102,8 +104,9 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     };
     let mut lods = vec![full.clone()];
     for &t in lower_targets {
-        let idx = simplify(&full.indices, &full.positions, &full.normals, t,
-            Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)));
+        let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
+        let idx = simplify_locked(&full.indices, &full.positions, &full.normals, t,
+            Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref());
         let (ci, remap) = compact(&idx);
         let positions = gather(&full.positions, &remap, 3);
         let group = gather(&full.group, &remap, 1);

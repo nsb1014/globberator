@@ -13,6 +13,9 @@ pub struct Socket {
     pub owner: String,
     pub point: V3,
     pub normal: V3,
+    /// The socket's resolved up, across the normal: an authored joint's,
+    /// shared by every consumer. None on a core socket (world up).
+    pub up: Option<V3>,
 }
 pub fn socket<'a>(sockets: &'a [Socket], mount: &Value, side: f64) -> Result<&'a Socket> {
     let name = j::s(mount, "socket").context("core needs mount.socket")?;
@@ -93,6 +96,7 @@ pub fn build(body: &Value, cell: f64) -> Result<(Trunk, Vec<Prim>, Vec<Socket>)>
             owner,
             normal,
             point,
+            up: None,
         });
     }
     let supports = sockets.clone();

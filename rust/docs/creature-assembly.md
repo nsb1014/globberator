@@ -9,7 +9,7 @@ joint layout](designing-a-creature.md) before fitting tips.
 ## Find a host and try a paired change
 
 ```sh
-python3 pf.py rust new --template quadruped --out walker.json
+cp rust/examples/beagle/recipe.json walker.json
 python3 pf.py rust search hoof --socket foot
 python3 pf.py rust catalog audit --seed 55 > evidence.json
 python3 pf.py rust describe --part foot_hoof --evidence evidence.json
@@ -106,6 +106,35 @@ numbers are zero based. Multiply by intervalSeconds to get playback time.
 Velocity changes over four times the interior mean and a declared flexible
 trunk with virtually constant end-to-end vector are review cues. No new
 physical or style threshold is calibrated as a delivery gate.
+
+## Review how a part sits in its host (pilot)
+
+```sh
+globberator mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
+```
+
+For each part UID the review reads the built clay's region tags and reports
+two groups of numbers that do not depend on each other:
+
+- `seating`: whether the part is a separate shell (`surface: independent`),
+  the fraction of its surface area inside the host's shell
+  (`seatedAreaFraction`) and outside it (`exposedAreaFraction`), and
+  `depth`, the deepest seated vertex's distance to the host surface in clay
+  units. A fused part (`surface: joined`, the default) has no separate shell
+  to cut, so the report says `separateShell: false` and lists
+  `seamTriangles` and no depth.
+- `tip`: the seat point, the tip point, the tip direction, the host normal at
+  the seat, and the angle from that normal, the elevation above the ground
+  plane and the splay from the body midplane, in degrees.
+
+It also writes `section_PLANE.png`, a cross-section through the seat: host
+outline in grey, the part inside the host in blue and the exposed part in
+orange. The `inset` control (in root radii) moves a seated shell in or out
+and changes `seating`; `rot` turns the part and changes `tip`. Change one,
+rerun the review and compare. The tip angle is measured against the normal
+of the nearest host vertex, which is rough on a fused part, so treat the tip
+numbers of a `joined` part as approximate. This command is a pilot: it
+reads the clay as built and does not validate a mount.
 
 ## Check the physical mount after an edit
 

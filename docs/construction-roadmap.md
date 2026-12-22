@@ -98,7 +98,7 @@ tests inside the phase and does not gate the slice.
 
 | After | Edit to the same swimmer | Must hold on the exported game GLB |
 | --- | --- | --- |
-| Phase 2 | Move station `mid` 0.35 recipe units along +X in a version 2 recipe | The `bend` joint's world bind position moves +0.35 in X. The sail's mount point moves by the same delta in the transported local frame. The top-view decoded mask changes. The `swim` clip still exports |
+| Phase 2 | Move station `mid` 0.35 recipe units along +X in a version 2 recipe | The station-bound `bend` joint's world bind position moves exactly +0.35 in X. The sail's mount point and its descendant joints sit where the translated and rotated transported frame puts them, not at a universal +0.35 world X. The top-view decoded mask changes. The `swim` clip still exports |
 | Phase 3 | Branch a two-tip fin chain from `bend`, then repeat the station move | Both tips follow the station delta. Paired fins stay opposite in the local lateral axis, not world X |
 | Phase 4 | Span a thin membrane between the two fin tips | The membrane roots stay seated at rest, fold and extension on every exported game LOD, with the `swim` clip playing |
 
@@ -109,6 +109,13 @@ Assert both, because the existing `rig resolve` `rest` field is
 root-relative. Assert local-frame deltas through the shared frame
 evaluator. Use 1e-5 recipe units for resolver values and 1e-4 for
 decoded GLB matrices.
+
+The numeric delta applies to a joint bound to the moved station, in bind
+space. An off-axis mount or a descendant tip is asserted at the position
+its own translated and rotated local frame gives, computed independently
+of the engine's evaluator. Assembly grounds the creature on its lowest
+clay point, so a station move can shift every bone by one common vertical
+offset. Measure deltas relative to that shift and report it.
 
 **What survives an edit.** Station IDs, bone export names, part and limb
 UIDs, socket IDs and clip names stay unchanged. Bones unaffected by an
@@ -160,6 +167,25 @@ sign, paint mirroring, `rig inspect` pairs) and debug overlays.
   hand-authored test inputs in the repository. Keep renders, exports,
   user references and large reports in the build directory. Record differences
   in a short acceptance table alongside the tests.
+
+<a id="agent-review"></a>
+### Agent review across phases 7–9
+
+Start with the existing [inspection](../rust/docs/inspect.md),
+[rig views](../rust/docs/rig-inspect.md), and [phase 6](#phase-6)
+reference and candidate reports. Extend them before adding commands.
+For each exercise, keep a baseline, locate the fault, change one control,
+compare at the same pose and camera, then undo the edit and verify recovery.
+Return compact structured findings with links to static images by default.
+Keep generated evidence in the run directory outside the repository.
+The agent must be able to complete the review without a browser.
+
+[Phase 7](#phase-7) exercises motion diagnosis, [phase 8](#phase-8)
+tests the workflow on development examples, and [phase 9](#phase-9)
+checks it in the packages. Each phase still needs separate clearance.
+Reserve hard failures for objective contracts such as a broken binding
+or an exceeded contact tolerance. Record style and likeness observations
+for human review.
 
 <a id="phase-1"></a>
 ## Phase 1 · Motion-free blank default and legacy controls
@@ -315,6 +341,15 @@ through the inflection. A folded profile fails with a station ID. Legacy
 version 1 fixtures, including one that carries an ignored `x`, retain their
 measured spans and bind transforms. Migrating twice produces the same file.
 
+**Deferred from phase 2:**
+
+| Item | Moves to | Acceptance evidence |
+| --- | --- | --- |
+| Closed custom section contours (item 3): winding, seam origin, resampling between dissimilar contours and self-crossing rings | Phase 4 item 2, with sampled width/depth profiles | A version 2 station with a closed contour lofts through a neighbour with a different point count without twisting its seam. A self-crossing contour fails at its station pointer and writes nothing. Ellipse and superellipse stations keep their phase 2 output |
+| Strict validation of fields nested in limbs, parts, mounts and params | Phase 3 item 1, with the joint-tree schema | An unknown key inside a limb, mount or part in a version 2 recipe fails with `recipe.unknownField` at its full pointer and writes nothing. Version 1 keeps warning only. Every template, showcase and `describe --examples` recipe migrates and validates |
+| Library tips, `on`/`onLimb` children, tip hinge invariants and motion capability frames that mirror world X | Phase 3 item 5, per-branch local frames | A library tip, a child on a paired part and its capability frame on a bent version 2 trunk sit at the local mirror, and both sides pass `rig.reflection` |
+| Motion strokes, outward and clearance directions that use world X per side | Phase 7, finished in the Phase 7 follow-up (outward on the mount frame in Phase 7; ground travel and footprints planned in the trunk's heading in the follow-up) | A paired fin or leg on a bent trunk strokes and clears symmetrically about the local midplane in a reimported clip |
+
 <a id="phase-3"></a>
 ## Phase 3 · Skeleton authoring, branching limbs and constraints
 
@@ -363,6 +398,19 @@ a limb with an asymmetric bend limit, exercise both extreme poses, and
 verify an unreachable target produces a finite bounded solution. A cyclic
 edit and orphaned clip fail atomically. A normal quadruped and a spineless
 core retain their old rigs.
+
+Phase 3 resolved the phase 2 deferrals of strict nested fields and local
+frames for library tips, children and capability frames
+([evidence](construction-evidence/phase-3.md)).
+
+**Deferred from phase 3:**
+
+| Item | Moves to | Acceptance evidence |
+| --- | --- | --- |
+| Swept section profiles along an authored branch, and an authored girdle (item 5) | Phase 4 item 2, with sampled width/depth profiles | A mirrored authored branch with a sampled profile and a girdle builds both sides as local mirrors, and its clay follows a station move with the joints |
+| Sockets on authored joints that `attach`, `swapTip` and search can target (item 5) | Phase 4 item 1, anchor contract | A library tip seated on an authored joint's socket follows a reparent with world rest preserved, and its preview names the socket |
+| Contact patches with area on authored branches (item 5) | Phase 7 item 1, with support groups; done in the Phase 7 follow-up for branches of two or more joints with a heel and a toe | A patch on an authored foot plants in a reimported gait clip with bounded drift |
+| Strict validation inside `body.params`, `motion`, `skin`, `anatomy`, `expectations` and `rig`, and inside a catalog control's own value | Phase 9 item 1, compatibility matrix | An unknown key in each block fails at its full pointer in version 2 and writes nothing; version 1 loads it with a warning at that pointer; every template, showcase and example still validates |
 
 <a id="phase-4"></a>
 ## Phase 4 · Volumes, individual parts and surface connections
@@ -415,6 +463,19 @@ rails, detach a tip and fuse a free limb to its neighbour. Identify the
 correct failing attachment in each case. Repeat the
 [catalog audit](../rust/docs/catalog-audit.md) for affected families and
 run all 328 before expanding the supported matrix.
+
+Phase 4 resolved the phase 3 deferrals of branch profiles, girdles and
+sockets on authored joints ([evidence](construction-evidence/phase-4.md)).
+Ridges, grooves, bone prominence and muscle bellies are written as thin or
+bulging volumes, subtracted for a groove
+([volumes](../rust/docs/volumes-and-membranes.md#volumes)).
+
+**Deferred from phase 4:**
+
+| Item | Moves to | Acceptance evidence |
+| --- | --- | --- |
+| Bounded sliding attachments (item 4) | Not supported after Phase 7. A slide needs an auxiliary bone and a rest-pose limit in the export, which the Phase 7 deformation work did not build. Phase 9 verifies the limitation and does not hide it in compatibility work; the Phase 8 cat's sliding shoulder is reported blocked until it passes | A part bound to a slide range on its host moves along it in a reimported clip, stops at both bounds and stays seated on every game LOD. Both endpoints must be reached and the seating checked on every LOD |
+| A soft outer envelope over a group of shapes, as its own operation (item 2) | Phase 5 item 3, broad edits | An envelope offset round a named group builds one continuous surface, keeps every joint transform and lists its region on every LOD |
 
 <a id="phase-5"></a>
 ## Phase 5 · Reproducible local sculpting
@@ -557,6 +618,13 @@ available actions. Keep specialized solvers for cases they already handle well.
    playback. Inspect both in-place and root-motion versions. Keep slow
    support, dynamic recovery, intentional shell overlap and self-collision
    as distinct findings.
+7. **Diagnose one seeded fault.** Follow the [agent review](#agent-review)
+   workflow. Report clip, affected interval, worst sample time, LOD,
+   chain and mesh region. Provide matched crops of the worst baked pose
+   and the preceding and following samples. Compare the rest surface,
+   bone paths and weight overlay to explain whether geometry, motion or
+   weights are the likely cause. Name the editable control and show the
+   measured effect of one reversible edit on the same clip and samples.
 
 **Exit tests.** Animate the curved swimmer with an axial wave and folded fin
 tips. Produce a staggered six-leg gait without calling a four-leg fallback, and
@@ -566,12 +634,100 @@ Seed a slipping support, double root displacement, reversed joint axis,
 conflicting tracks and a between-key crossing. Each must identify the
 affected chain and time interval. A rigid control must remain clean.
 Recheck deformation after an intentional weight repair across all LODs.
+Include the diagnosis and before/after crops in the handoff. For the
+six-leg control, align front and side views with planted intervals and
+chest and pelvis trajectories on one timeline. Use these to inspect body
+transfer. Leave the amount and character of sway to the author.
+
+<a id="phase-7-follow-up"></a>
+### Phase 7 follow-up and support limits
+
+The [Phase 7 decision](https://github.com/nsb1014/globberator/pull/58#issuecomment-7903365513)
+accepts [the revised controls at ad7cc9e](https://github.com/nsb1014/globberator/pull/65#issuecomment-7903346426).
+Keep these as ordinary regression tests alongside the legacy capture.
+
+- Rotate the same assembled asset 45° and compare every baked translation
+  and rotation key against the rotated straight clip within 0.0001.
+  Separately rebuild at 45° and 90° with swing clearance active. After GLB
+  reimport, compare each side to the straight control in the mount frame
+  at 32 matching phases. Allow at most 0.02 m difference per pair.
+- Measure left and right clearance half a cycle apart on the straight and
+  turned builds. Keep each pair below 0.02 m. **The original 0.01 m target
+  remains unmet.** The straight control already shows about 0.015 m on
+  the middle pair with sequential clearance. Defer that target to a
+  clearance solver change. Report measured asymmetry by pair whenever
+  a benchmark requires mirror symmetry and flag unmet requirements.
+- Put an authored foot in the same support schedule as generated legs.
+  Verify a nonzero patch area and measure heel, toe, inner and outer
+  marker drift through serialized stance. Check slip, ground contact
+  and flatness. The solver plants heel, sole and toe. The side markers
+  measure motion only. Pressure and friction remain unsupported.
+
+Keep authored root hinge limits and authored support checks on game LODs
+out of support claims until verified. Report the heading fallback for
+world-frame mounts and uneven bone scales.
+
+**Bounded sliding remains unsupported.** Track implementation and
+the required auxiliary bone and export work separately from phase 9.
+Retain the following test for future support claims. Bind a part to a slide
+range on its host, reimport the baked clip and show it reaches both limits,
+stays within them and remains seated throughout playback on every game LOD.
+Phase 9 verifies the documented limitation. Keep the frozen briefs intact
+and mark any unmet requirement, including the cat's sliding shoulder,
+blocked in the [phase 8](#phase-8) results.
+
+Report typed plant and release as assertions on baked contacts. Exclude
+protected seam locking, corrective shape export and unverified one-chain
+or aerial playback from support claims until demonstrated.
+
+**Phase 7 follow-up (after review).** Two carryovers finished without a new
+phase: locomotion on a version 2 trunk turned away from +Z is planned in the
+trunk's heading, and an authored branch of two or more joints with a heel and a
+toe is a support in the same schedule as the generated legs
+([evidence](construction-evidence/phase-7.md)). Typed plants remain checks of
+the baked pose, not a solver. Bounded sliding attachments and their auxiliary
+bones are unsupported; protected seam locks, corrective-shape export and
+untested gait shapes stay out of the support claims. If a frozen brief needs
+an unsupported feature, the benchmark reports the requirement as blocked.
+
+The heading is bounded apart from the baseline. The baked clip on a turned
+asset equals the straight clip turned, to 5.96e-8 over every key, and the
+GLB-level per-phase footprint difference from the straight trunk is under 2 cm
+at 45° and 90°. The absolute 1 cm per-pair clearance symmetry that Phase 2
+asked for is not met by the straight control (its middle pair is 1.5 cm,
+the solver's sequential clearance, unrelated to heading). It is deferred to a
+clearance-solver change outside this follow-up, bounded at 2 cm by the retained
+test, and a benchmark that needs mirror-symmetric clearance reports the pair
+asymmetry it measures. An authored support's patch may have width: every
+declared contact point is exported as a marker and audited, but the solver
+plants heel, sole and toe only, and no pressure or friction is modelled.
 
 <a id="phase-8"></a>
 ## Phase 8 · Independent construction benchmarks
 
 **Goal.** Measure how much an agent can accomplish from an unfamiliar brief.
 Separate tests of the engine from tests of the instructions an agent receives.
+
+### Development trials for agent review
+
+Run these two pilots separately from the frozen unattended benchmark.
+Use development inputs only. Keep the final holdouts unseen and exclude
+pilot results from benchmark scores. Follow the [agent review](#agent-review)
+workflow and reuse representative parts without expanding to a catalog audit.
+
+- **Mounting.** Use one simple host and seat a library part and a
+  project-local part in turn. For each, show a cutaway distinguishing
+  exposed geometry from the portion inside the host. Hold the section
+  plane fixed and compare one inset, angle or scale adjustment.
+- **Shape editing.** Use the reference and candidate reports to locate a
+  silhouette mismatch. Identify the contributing region, part and editable
+  controls. Compare one edit against the original locked reference at
+  the same camera and pose. Show the local discrepancy before and after.
+
+For each comparison, record elapsed time from submitting the edit to
+the first usable preview, tool calls and any step where the agent had
+to guess. Include the evidence and rank the obstacles by their impact
+on diagnosis and correction for the phase 9 handoff.
 
 ### Benchmark matrix
 
@@ -636,13 +792,69 @@ The rules and briefs are frozen in [docs/benchmarks](benchmarks/README.md).
    a matrix row, with changed proportions or joint counts. Run each once
    under the frozen rules.
 
-**Exit tests.** Publish a row for every brief with the source revision, tool
-versions, reproducible evidence, assistance used and unresolved findings.
-Every case in the claimed support set must have an unassisted first-run
-build and independent review of its required actions in the exported GLB.
-Score at least one fresh holdout per distinct construction challenge. A single successful demonstration
-does not establish general coverage. If a row stays blocked, list it explicitly
-in the support matrix and narrow the release claim.
+**Phase 8 closeout (reduced scope).** The reviewable deliverables are the
+benchmark harness, the two development pilots, and the existing 12-asset
+shared-author roster as a workflow trial. The owner chose not to restart the
+interrupted independent baseline. Do not substitute roster results for
+independent runs, change the frozen inputs, or run holdouts for this closeout.
+
+Before asking for clearance:
+
+1. Publish a disposition row for all 12 briefs with the known revision,
+   tools, evidence links, assistance, and unresolved findings. Mark each
+   independent first-run result and holdout result as unavailable or not run.
+2. Have the independent team review the exact existing exported roster at
+   real speed. Record per-action naturalness, including relevant support and
+   body coordination, and assess style consistency across the roster separately.
+   Mark what the views do not establish; a passing playback check is not a
+   visual pass.
+3. After the visual review, try one grounded and one non-grounded motion-only
+   edit on copies. Record the before/after, controls used, time to a usable
+   preview, and a constraint to preserve for each. Report blocked attempts as
+   such. Keep original exports and scores unchanged, and carry actionable
+   findings into the handoff rather than hiding failures with per-creature fixes.
+
+This closes the evidence-gathering phase only after independent review and
+explicit clearance. It does not establish reliable one-brief delivery,
+supported body-plan coverage, or a release success rate. Those claims still
+require unassisted first-run evidence and independent GLB action review for
+each claimed case, with at least one unseen holdout per distinct challenge
+under the frozen protocol above. Keep unverified capabilities out of release
+claims. Phase 9 still requires a separate go-ahead.
+
+**Disposition.** Phase 8 is closed under the reduced scope. The independent
+[review at `5cf7a7e`](https://github.com/nsb1014/globberator/pull/66#issuecomment-7925060256)
+found no closeout blockers and linked the before/after comparisons.
+[The evidence](construction-evidence/phase-8.md#reduced-scope-closeout-evidence)
+records the 12 brief dispositions and both motion edits. None of the original
+roster exports passed all requirements. This is not evidence of reliable
+one-brief delivery and does not merge or release the stack.
+
+**Phase 8 harness and carried dispositions.** The series remains frozen as
+`astra-medium-2` (`rules.json`, `briefs.json` and `runner.json`, hashed in
+`lock.json`; pinned to `gpt-6.3-astra` at `medium`). Scoring decodes the
+delivered GLB on its own and holds each required action to the export's
+blocking gates, requires an independent reviewer's record to pass, cannot pass
+with a requirement listed as blocked, records start and finish outside the
+agent's folder, and totals every started run across `first`, `assisted`,
+`corrected`, `regression` and `invalid_record` columns
+([evidence](construction-evidence/phase-8.md)). The two dev-only pilots reuse
+the existing reference tools; the one new command, `mount review`, stays a
+pilot until Phase 9 decides whether to keep it, fold it into `render` or drop
+it. Holdouts remain outside the repository.
+
+Dispositions carried from earlier phases (no brief is revised to avoid them):
+
+- The absolute 1 cm per-pair clearance symmetry is deferred, not met.
+- Sliding attachments and their auxiliary bones are unsupported, a contact
+  patch carries no solved load (no pressure or friction), the hinge on an
+  authored branch's first joint is not enforced, and the game-LOD foot
+  contact recheck covers generated legs only. A brief that needs one reports
+  the requirement as `blocked_requirements`.
+- `ground_contacts` counts distinct intended support regions over the whole
+  cycle of the first locomotion clip, identified by their rest-pose position,
+  and reports the concurrent count apart. The first-frame count is a
+  diagnostic only, because it rewards moving the loop seam.
 
 <a id="phase-9"></a>
 ## Phase 9 · Compatibility, performance and release
@@ -684,6 +896,14 @@ and that a user can reproduce, inspect, edit and ship an asset.
    exact source revision and known limitations. Retain prior artifacts and
    demonstrate recovery by replaying an unchanged source recipe on the
    previous compatible version.
+6. **Verify the agent workflow.** Fix the highest-impact obstacles from
+   the development trials. From clean Linux and Windows installations,
+   replay the [agent review](#agent-review) cases through both the packaged
+   CLI and MCP. Use the same inputs and edits. Verify that each interface
+   identifies the same fault and owner, exposes the relevant control,
+   produces readable static comparisons and restores the baseline on undo.
+   Include the findings, image paths, timings, call counts and remaining
+   workarounds in the package verification report.
 
 **Exit tests.** Download the candidate archives and verify checksums.
 Repeat the phase 4 construction task and one phase 8 holdout with the

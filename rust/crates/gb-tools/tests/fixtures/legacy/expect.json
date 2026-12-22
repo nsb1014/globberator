@@ -641,8 +641,8 @@
       ],
       [
         "trot",
-        "quadruped",
-        "quadruped fallback"
+        "animator",
+        "support groups"
       ],
       [
         "run",

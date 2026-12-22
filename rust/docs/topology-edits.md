@@ -25,7 +25,8 @@ The built-in shortcut is `--limb fore --tip foot_hoof`.
 ```
 
 Use `addPair` with a complete limb item to add both sides. This example
-uses existing spine stations from the quadruped template. Check the
+uses existing spine stations from a four-legged recipe (such as
+`rust/examples/beagle/recipe.json`). Check the
 target recipe's stations, existing mounts and side clearance first.
 
 ```json
@@ -67,3 +68,8 @@ its anatomical host and the bone that owns its transform. Use the
 resolved contacts and fits to judge the new geometry, then run
 `pf rust motion plan NEXT.json` for the support schedule and inspect
 the exported actions.
+
+Edits to authored joints (`insertJoint`, `branch`, `splitJoint`,
+`reparent`, `detachJoint`, `mirrorJoint` and `removeJoint`) use the same
+preview and revision. [Joint trees](skeleton.md#edit-the-tree) lists
+their fields, `keep` and `remap`.

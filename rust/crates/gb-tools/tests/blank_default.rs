@@ -24,8 +24,21 @@ fn default_is_the_blank_template_with_no_clips() {
 
     assert_eq!(res_a["template"], "blank");
     assert_eq!(res_a["defaulted"], true);
-    assert!(res_a["note"].as_str().unwrap().contains("--template quadruped"), "{res_a}");
+    assert!(res_a["note"].as_str().unwrap().contains("--template blank"), "{res_a}");
     assert!(res_b.get("defaulted").is_none() && res_b.get("note").is_none(), "{res_b}");
+
+    // Explicitly requesting the removed quadruped starter must fail clearly without writing output.
+    let removed = tmp.join("removed_quad.json");
+    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", removed.to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    assert!(!removed.exists(), "removed quadruped starter must not write a recipe");
+
+    // CLI help text matches blank-only creation and guarded v1/v2 migration.
+    let usage = gb_tools::cmd::USAGE;
+    assert!(usage.contains("new --out RECIPE.json [--name NAME] [--template blank]"), "{usage}");
+    assert!(!usage.contains("quadruped includes"), "stale quadruped starter help remained:\n{usage}");
+    assert!(usage.contains("migrate RECIPE --to 1|2 --out NEW.json"), "{usage}");
+    assert!(usage.contains("recipe.lossyDowngrade"), "{usage}");
 
     let r = read_json(&a);
     assert_eq!(r["limbs"], json!([]));
@@ -182,11 +195,12 @@ fn unknown_fields_warn_and_newer_versions_are_rejected() {
     let res = cli(&["apply", blank.to_str().unwrap(), ops.to_str().unwrap(), "--out", next.to_str().unwrap()]).unwrap();
     assert_eq!(res["warnings"][0]["path"], "/spine/1/roll", "{res}");
 
-    r["version"] = json!(2);
-    let v2 = tmp.join("v2.json");
-    write_json(&v2, &r);
-    let out = tmp.join("v2-build");
-    let d = fails_atomically(&v2, &out, &["build", v2.to_str().unwrap(), "--out", out.to_str().unwrap()]);
+    // Phase 2 made version 2 readable; the next unsupported version is 3.
+    r["version"] = json!(3);
+    let v3 = tmp.join("v3.json");
+    write_json(&v3, &r);
+    let out = tmp.join("v3-build");
+    let d = fails_atomically(&v3, &out, &["build", v3.to_str().unwrap(), "--out", out.to_str().unwrap()]);
     assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("recipe.unsupportedVersion"), Some("/version")));
 }
 

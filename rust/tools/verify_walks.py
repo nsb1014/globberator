@@ -51,7 +51,8 @@ def verify(binary, out):
 
     out.mkdir(parents=True)
     template = out / "template.json"
-    run("new", "--template", "quadruped", "--out", template)
+    legacy = Path(__file__).resolve().parents[1] / "crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json"
+    template.write_text(legacy.read_text())
     for pairs, expected in BASE.items():
         r = fixture(template, pairs)
         recipe = out / f"legacy-{pairs}.json"

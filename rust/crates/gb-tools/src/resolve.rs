@@ -142,10 +142,41 @@ pub(crate) fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
         );
     }
     let actions = actions(recipe, asset)?;
+    let joints = joints(recipe, asset);
     Ok(
-        json!({"schema":1,"revision":revision(recipe)?,"bones":nodes,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
+        json!({"schema":1,"revision":revision(recipe)?,"bones":nodes,"joints":joints,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
         "fits":asset.layout.fits,"contacts":asset.contacts,"anatomy":asset.layout.anatomy}),
     )
+}
+
+/// Every bone in one representation, whichever generator made it: owner
+/// (anatomy instance and kind), parent, world rest, translation from the
+/// parent, station binding and frame. Authored joints add their authored
+/// translation, orientation and constraint. Binds are translation-only, so
+/// `frame` orients authoring (child offsets, limits), not the export.
+pub(crate) fn joints(recipe: &Recipe, asset: &gb_rig::Asset) -> Vec<Value> {
+    use gb_core::math::*;
+    let lay = &asset.layout;
+    let stations: BTreeMap<String, String> = lay.trunk.names.iter().cloned()
+        .zip(gb_core::json::arr(recipe.get("rig"), "spine").iter().filter_map(|c| gb_core::json::s(c, "station").map(str::to_string)))
+        .collect();
+    asset.bones.iter().map(|b| {
+        let owner = lay.anatomy.instances.iter().find(|i| i.features.iter().any(|f| f.bone == b.name));
+        let parent = b.parent.map(|p| &asset.bones[p]);
+        let mut v = json!({
+            "id": b.name, "name": b.name, "parent": parent.map(|p| &p.name),
+            "owner": owner.map(|i| json!({"uid": i.id.uid, "side": i.id.side, "kind": i.kind})),
+            "rest": b.rest, "local": parent.map(|p| sub(b.rest, p.rest)).unwrap_or(b.rest),
+            "station": stations.get(&b.name),
+        });
+        if let Some(j) = lay.skeleton.get(&b.name) {
+            v["id"] = json!(j.id);
+            v["authored"] = json!({"at": j.at, "frame": j.axes, "station": j.station, "constraint": j.constraint,
+                "root": j.root, "mirrored": j.mirrored, "path": format!("/skeleton/joints/{}", j.source)});
+            v["station"] = json!(j.station);
+        }
+        v
+    }).collect()
 }
 
 /// Validate binding targets before skinning and baking, reporting every orphan in
@@ -225,6 +256,16 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
             );
         }
     }
+    for (i, rule) in recipe.get("expectations")["deformations"].as_array().into_iter().flatten().enumerate() {
+        if let Some(name) = rule["bone"].as_str().filter(|n| !parents.contains_key(n)) {
+            missing(
+                "rig.orphanBinding",
+                name,
+                format!("/expectations/deformations/{i}/bone"),
+                "deformation bone does not exist",
+            );
+        }
+    }
     let skin = recipe.get("skin");
     for (i, stroke) in skin["paint"].as_array().into_iter().flatten().enumerate() {
         for (key, name) in [
@@ -279,10 +320,15 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
         )
     );
     ensure!(!ops.is_empty(), "rig.emptyEdit: supply at least one edit");
-    let (candidate, changes) = crate::ops::edit_ops(&recipe.0, ops, true)?;
+    let (candidate, mut changes) = crate::ops::edit_ops(&recipe.0, ops, true)?;
     let candidate = Recipe::from_value(candidate)?;
     let layout = gb_rig::layout(&candidate)?;
     let original = gb_rig::asset::draft(recipe)?;
+    for change in &mut changes {
+        if change["op"].as_str().is_some_and(|op| crate::topology::OPS.contains(&op)) {
+            change["reach"] = crate::topology::reach(&original.layout, &layout, &candidate.0, change);
+        }
+    }
     let original_bones: BTreeMap<_, _> =
         original.layout.bones.iter().map(|b| (&b.name, b)).collect();
     let next_bones: BTreeMap<_, _> = layout.bones.iter().map(|b| (&b.name, b)).collect();
@@ -320,8 +366,29 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
                 .then_some(&new.id)
         })
         .collect();
+    // Anchors of late features (membranes and volumes) that the edit moves,
+    // by side.
+    let mut displaced_anchors = vec![];
+    let mut moved = |feature: &str, name: &str, old: Vec<&gb_rig::anchor::Anchor>, new: Vec<&gb_rig::anchor::Anchor>| {
+        for (a, b) in old.into_iter().zip(new) {
+            let d = gb_core::math::len(gb_core::math::sub(b.point, a.point));
+            if a.path == b.path && (d > 1e-6 || a.bone != b.bone) {
+                displaced_anchors.push(json!({feature: name, "anchor": b.path, "target": b.target,
+                    "distance": gb_core::math::round_dp(d, 6), "bone": [a.bone, b.bone]}));
+            }
+        }
+    };
+    for m in &layout.membranes {
+        let Some(old) = original.layout.membranes.iter().find(|o| o.name == m.name) else { continue };
+        moved("membrane", &m.name, old.rails.iter().flatten().collect(), m.rails.iter().flatten().collect());
+    }
+    for v in &layout.volumes {
+        let Some(old) = original.layout.volumes.iter().find(|o| o.name == v.name) else { continue };
+        moved("volume", &v.name, old.anchors.iter().collect(), v.anchors.iter().collect());
+    }
     let mut diagnostics = orphaned_bindings(&candidate, &layout);
     let mut edit = json!({
+        "displacedAnchors": displaced_anchors,
         "schema":1,"sourceRevision":expected,"revision":revision(&candidate)?,
         "candidate":candidate.0,"changes":changes,"addedBones":added,"removedBones":removed,"changedBones":changed,"changedAttachments":changed_attachments,
         "invalidated":["mesh","skin","contacts","motion"],
@@ -398,7 +465,7 @@ mod tests {
     use super::*;
     #[test]
     fn paired_edit_is_revision_bound() {
-        let mut r = Recipe(crate::ops::new_recipe("demo", "quadruped").unwrap());
+        let mut r = Recipe(crate::ops::legacy_quadruped_fixture("demo"));
         r.0["clay"]["voxel"] = json!(0.016);
         let rev = revision(&r).unwrap();
         let mut reordered = r.clone();
@@ -431,7 +498,7 @@ mod tests {
 
     #[test]
     fn added_pair_has_stable_features_and_rebaked_motion() {
-        let mut recipe = crate::ops::new_recipe("topology", "quadruped").unwrap();
+        let mut recipe = crate::ops::legacy_quadruped_fixture("topology");
         recipe["clay"]["voxel"] = json!(0.021);
         recipe["motion"]["include"] = json!(["idle", "walk"]);
         let recipe = Recipe::from_value(recipe).unwrap();
@@ -470,7 +537,7 @@ mod tests {
 
     #[test]
     fn topology_preview_reports_orphaned_track_and_chain() {
-        let mut recipe = crate::ops::new_recipe("topology", "quadruped").unwrap();
+        let mut recipe = crate::ops::legacy_quadruped_fixture("topology");
         recipe["motion"]["clips"]["pose"] = json!({"base":"idle","overlay":{
             "bone:fore_lower_L.rotation":[[0,0,0,0],[1,0,0,0]],
             "bone:fore_upper_L.rotation":{"keys":[[0,0,0,0]],"chain":["fore_lower_L"]}}});

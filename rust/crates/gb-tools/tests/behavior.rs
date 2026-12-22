@@ -433,7 +433,7 @@ fn compare_contact_screens_on_exported_controls() {
     let (recipe, build) = walk();
     calibrate("beagle", &recipe, build);
     for (case, pairs, brisk) in [("four", 2, false), ("six", 3, false), ("brisk", 2, true)] {
-        let mut v = gb_tools::ops::new_recipe("control", "quadruped").unwrap();
+        let mut v = gb_tools::ops::legacy_quadruped_fixture("control");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"] = json!({"wholeBody":true,"include":["walk"]});
         if pairs == 3 {

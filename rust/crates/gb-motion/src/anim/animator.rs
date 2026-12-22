@@ -198,6 +198,8 @@ pub struct Animator {
     pub world: X,
     pub time: f64,
     pub otime: f64,
+    /// How fast the idle breathes, so that whole breaths fit an authored loop.
+    pub idle_rate: f64,
     pub tail_clock: f64,
     pub speed: f64,
     pub turn: f64,
@@ -304,7 +306,7 @@ impl Animator {
         let n = rest.len();
         let mut a = Animator {
             locomotion: rig.locomotion.clone(), spine_progress: HashMap::new(), g: vec![X::default(); n], flag: vec![false; n],
-            world: X::default(), time: 0.0, otime: 0.0, tail_clock: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
+            world: X::default(), time: 0.0, otime: 0.0, idle_rate: 1.0, tail_clock: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
             clip: "idle".into(), action: String::new(), action_t: 0.0, look_point: None, hop_from_plant: false,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
             gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0, slither_phase: 0.0,
@@ -1087,8 +1089,9 @@ impl Animator {
         } else {
             let idle_w = clamp(1.0 - self.speed.abs() / self.walk_speed.max(0.01) * 1.5, 0.0, 1.0);
             let rate = if !self.legs.is_empty() { paced * IDLE_LOOP } else { 1.0 };
-            self.otime += dt * (rate + (1.0 - rate) * idle_w);
-            self.tail_clock += dt * 2.0 * (rate + (1.0 - rate) * idle_w) / IDLE_LOOP;
+            let step = dt * self.idle_rate * (rate + (1.0 - rate) * idle_w);
+            self.otime += step;
+            self.tail_clock += 2.0 * step / IDLE_LOOP;
         }
         self.pose();
     }

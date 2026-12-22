@@ -26,7 +26,8 @@ bend to a dog's spine.
   `overlay`, time and delay are fractions of the recorded clip (0 to 1).
   For a new action, omit `base` and put the keys in `tracks` in seconds.
   Its default duration includes the last child's delay. Explicit `length`
-  can trim or extend the recording. Actions are limited to eight million
+  can trim or extend the recording. A looping action plays over an idle that
+  fits whole breaths into it, or holds still when it lasts under 3 seconds. Actions are limited to eight million
   bone samples across all frames.
 - Rotation adds right-handed local Euler angles in degrees, applying Z,
   then X, then Y. Translation adds a vector in the parent's frame in recipe

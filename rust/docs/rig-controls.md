@@ -9,6 +9,7 @@ Bones keep their existing parents, so the same motion can drive each version.
 | `joined` (default) | A limb growing from a joint | The usual root blend, limited by `rootReach` on a boned appendage. Intersecting shapes can still fuse farther along it. |
 | `continuous` | A feature embedded along its length | Blend with the host throughout using the primitives' regular blend radii and weight falloff. The joint stays at its authored mount. |
 | `independent` | A plate, ear or other piece that must move against its neighbour | Mesh a separate clay shell for each instance. Only primitives in that shell contribute automatic weights. |
+| `separate` | A thing that is not part of the animal: a hermit crab's shell, a saddle, a held stick | As `independent`, with a bone of its own and its own mesh in the exported file. See [separate objects](#separate-objects). |
 
 Tips and parts mounted via `on` or `onLimb` inherit the host's shell. Give a
 child `surface` set to `independent` to start another shell. Subtractive shapes
@@ -20,6 +21,36 @@ continues to follow its host. Give it a bone or chain to animate it separately.
 Seat each shell against the body, check for visible gaps at full extension and
 inspect each LOD. The detached geometry gate still applies. The build report
 lists shell names and dense mesh counts in `independentSurfaces`.
+
+## Separate objects
+
+Set `"surface": "separate"` on anything the creature wears, holds or lives in and could
+be without:
+
+```json
+{"uid": "shell", "part": "prims", "surface": "separate",
+ "mount": {"bind": ["r0", "r1", 0], "theta": 90, "depth": 0},
+ "params": {"shapes": ["..."]}}
+```
+
+- **It is a solid of its own.** Clay never fuses it with the animal, and its `subtract`
+  shapes hollow out only the object. Build a shell this way instead of carving the
+  body, which leaves thin walls.
+- **It has a bone,** named after its `uid` (`shell`, or `shell_L` and `shell_R` for a
+  pair). The bone hangs from the mount, so the animal carries it.
+- **To leave it behind,** [hold](motion-ops.md#holds) its bone to `scene` and move the
+  animal. To pass it to a hand, hold it to that hand. For a clip that starts without it,
+  move its bone away with a track.
+- **In the game export** each detail level has a mesh for the animal and one for each
+  object, such as `shell_LOD0`, on the same skeleton. A game can hide it, swap it or
+  parent another model to its bone. The sidecar lists `objects`. They share the
+  animal's texture.
+- **Whatever hangs from its bone goes with it,** such as an anemone on the shell. Skin
+  that joins the object to the animal stays with the animal.
+- `check` lets it stand apart from the animal. It still fails if the object itself is in
+  loose bits.
+
+A `--dense` build and the Blender handoff keep everything in one mesh.
 
 ## Declare how each connection must hold
 

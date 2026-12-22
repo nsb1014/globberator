@@ -43,7 +43,7 @@ pub fn specs(item: &Value) -> Vec<Spec> {
         Value::Object(_) => vec![one(&item["connect"], "/connect".into())],
         Value::Array(a) => a.iter().enumerate().map(|(k, c)| one(c, format!("/connect/{k}"))).collect(),
         _ => {
-            let mode = if item["surface"] == "independent" { "overlap" } else { "weld" };
+            let mode = if item["surface"] == "independent" || item["surface"] == "separate" { "overlap" } else { "weld" };
             vec![Spec { mode, to: vec![], gap: None, declared: false, path: String::new() }]
         }
     }

@@ -48,6 +48,7 @@ pub mod topology;
 pub mod reach;
 pub mod membranes;
 pub mod connections;
+pub mod objects;
 pub mod sculpt;
 pub mod reference;
 pub mod motion_audit;

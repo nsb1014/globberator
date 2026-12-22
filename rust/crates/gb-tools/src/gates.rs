@@ -187,8 +187,10 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
         // Which part or limb each vertex came from, where the file says.
         let named = &glb.glb.json["scenes"][0]["extras"]["globberator"]["regions"];
         let mut region: Vec<u32> = vec![];
+        let mut object: Vec<String> = vec![];
         let prims = glb.mesh_nodes().get(li).and_then(|(n, _)| glb.glb.json["nodes"][*n]["mesh"].as_u64()).map(|m| &glb.glb.json["meshes"][m as usize]["primitives"]);
         for (m, p) in s.meshes.iter().zip(prims.and_then(Value::as_array).into_iter().flatten()) {
+            object.extend(std::iter::repeat_n(p["extras"]["globberator"]["object"].as_str().unwrap_or("").to_string(), m.positions.len() / 3));
             match p["attributes"]["_REGION"].as_u64() {
                 Some(a) => region.extend(glb.glb.read(a as usize)?.0.iter().map(|r| *r as u32)),
                 None => region.extend(std::iter::repeat_n(u32::MAX, m.positions.len() / 3)),
@@ -252,6 +254,16 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
                 }
             }
         }
+        // A separate object may stand apart, but has to hold together itself.
+        // The creature's own largest piece counts too: its shell may be larger.
+        let mut seen = std::collections::HashSet::new();
+        for (i, c) in comps.iter().enumerate() {
+            let o = object.get(c[0]).map_or("", String::as_str);
+            if seen.insert(o) {
+                let (a, b) = (find(&mut joined, i), find(&mut joined, 0));
+                joined[a] = b;
+            }
+        }
         // Slower, so only where it decides something: from what is attached, outward.
         let mut todo = vec![0];
         let mut tried = vec![false; comps.len()];
@@ -284,15 +296,11 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
     }
     let Some(recipe) = recipe else { return Ok(gate("no detached or missing geometry", ok, json!({"lods": lods, "touchDistance": touch}))); };
     // Ownership: each limb/part's bones dominate some LOD0 vertices.
-    let skin = &glb.glb.json["skins"][0];
-    let jn: Vec<String> = skin["joints"].as_array().map(|a| a.iter().map(|x| glb.glb.json["nodes"][x.as_u64().unwrap() as usize]["name"].as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
-    let prim = &glb.glb.json["meshes"][glb.glb.json["nodes"][glb.mesh_nodes()[0].0]["mesh"].as_u64().unwrap() as usize]["primitives"][0];
-    let (js, _) = glb.glb.read(prim["attributes"]["JOINTS_0"].as_u64().unwrap() as usize)?;
-    let (ws, _) = glb.glb.read(prim["attributes"]["WEIGHTS_0"].as_u64().unwrap() as usize)?;
+    let (jn, js, ws) = crate::motion_audit::lod_skin(glb, 0)?;
     let mut owned: HashMap<&str, usize> = HashMap::new();
-    for v in 0..js.len() / 4 {
-        let k = (0..4).max_by(|&a, &b| ws[4 * v + a].partial_cmp(&ws[4 * v + b]).unwrap()).unwrap();
-        *owned.entry(jn[js[4 * v + k] as usize].as_str()).or_default() += 1;
+    for (j, w) in js.iter().zip(&ws) {
+        let k = (0..4).max_by(|&a, &b| w[a].partial_cmp(&w[b]).unwrap()).unwrap();
+        *owned.entry(jn[j[k]].as_str()).or_default() += 1;
     }
     let mut missing = vec![];
     for l in recipe.limbs() {

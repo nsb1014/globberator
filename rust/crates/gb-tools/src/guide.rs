@@ -43,7 +43,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "rig-inspect": "See joints, limits and skin weights",
         "rig-pose": "Pose joints at their extremes",
         "rig-optimize": "Improve bending without changing the rest shape",
-        "rig-controls": "How a part meets the body: blends, weights, joints, slides",
+        "rig-controls": "How a part meets the body: blends, weights, joints, slides, and separate objects",
         "skeleton": "Joints that branch, with limits and reach targets",
         "topology-edits": "Swap a tip or trunk, previewed first",
     }),

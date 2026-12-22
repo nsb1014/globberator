@@ -196,7 +196,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let meshes = lods.iter().enumerate().map(|(i, l)| gl::MeshData {
             name: format!("{name}_LOD{i}"), positions: l.positions.clone(), normals: l.normals.clone(), uvs: Some(l.uvs.clone()),
             tangents: Some(l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(), colors: None,
-            regions: regions_of(&asset, Some(&l.source)), targets: targets_of(&asset, Some(&l.source)),
+            regions: regions_of(&asset, Some(&l.source)), targets: targets_of(&asset, Some(&l.source)), object: None,
         }).collect();
         lods_out = lods;
         (meshes, gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }, json!(summary))
@@ -246,13 +246,17 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let way: Vec<f64> = (0..3).map(|k| r((0..3).map(|i| c[i][k] * axis[i]).sum::<f64>(), 6)).collect();
         Some((p.bone.clone(), json!({"axis": way, "rangeM": range.iter().map(|d| r(d * s, 6)).collect::<Vec<_>>()})))
     }).collect();
+    // Each has its own mesh per detail level, and moves by its bone.
+    if !asset.layout.objects.is_empty() {
+        sidecar["objects"] = json!(asset.layout.objects.iter().map(|o| json!({"name": o.name, "bone": o.bone})).collect::<Vec<_>>());
+    }
     if !slides.is_empty() { sidecar["slides"] = json!(slides); }
     if opts.dense || recipe.get("rig")["exportMetadata"]==true {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }
     let t_export = std::time::Instant::now();
     let doc = gl::Document {
-        scene_name: name.clone(), joints: joints(&asset), meshes, material,
+        scene_name: name.clone(), joints: joints(&asset), meshes: if opts.dense { meshes } else { crate::objects::split(&asset, meshes) }, material,
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
     let glb = doc.to_glb()?;

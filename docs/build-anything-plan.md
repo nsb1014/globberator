@@ -243,6 +243,7 @@ needs.
 | 11. Linked joints | A four-bar jaw opens through its full range with every bar's length unchanged and its pins together. |
 | 12. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
 | 13. Other animals | A songbird, a griffin and a bat fold using recipe changes only. A turtle pulls its head into its shell without cutting through it. |
+| 13b. Separate objects | A hermit crab carries a shell, pulls into it, and walks out and leaves it. The shell never fuses with the body and is a mesh of its own in the file. |
 | 14. Detail material | One pattern is baked onto one creature with no slowdown to shape or motion edits. |
 
 **The four animals of step 13 are built**, each from a recipe with one driver, and pass

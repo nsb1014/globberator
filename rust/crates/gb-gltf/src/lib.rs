@@ -25,6 +25,9 @@ pub struct MeshData {
     pub regions: Option<Vec<u16>>,
     /// Morph targets: every mesh of a document has the same ones, in order.
     pub targets: Vec<Target>,
+    /// A separate object and the detail level it belongs to. These come after
+    /// the creature's own meshes.
+    pub object: Option<(String, usize)>,
 }
 
 /// How far each vertex and normal moves with the target fully on.
@@ -197,6 +200,7 @@ impl Document {
             }
             meshes.push(mesh);
             nodes.push(json!({"name": m.name, "mesh": meshes.len() - 1, "skin": 0}));
+            if let Some((name, lod)) = &m.object { nodes.last_mut().unwrap()["extras"] = json!({"globberator": {"object": name, "lod": lod}}); }
             scene_nodes.push(nodes.len() - 1);
         }
 

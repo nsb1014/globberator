@@ -83,6 +83,10 @@ pub struct LimbEntry {
 #[derive(Clone, Debug)]
 pub struct PartEntry { pub uid: String, pub part: String, pub origin: V3, pub bone: String, pub size: f64, pub pitch: f64, pub anim: Option<Value> }
 
+/// A separate object (`surface: "separate"`): its name and the bone it is on.
+#[derive(Clone)]
+pub struct Object { pub name: String, pub bone: String }
+
 #[derive(Clone)]
 pub struct Layout {
     pub spine: Option<Arc<Spine>>,
@@ -107,6 +111,8 @@ pub struct Layout {
     pub(crate) shells: Vec<usize>,
     /// Names for shells 1.. in generator order.
     pub(crate) independent: Vec<String>,
+    /// Things the creature wears, holds or lives in, each on a bone of its own.
+    pub objects: Vec<Object>,
     /// Authored joint trees (`skeleton.joints`), placed.
     pub skeleton: crate::skeleton::Skeleton,
     /// Membranes spanned between anchor rails, with their meshes' indices.
@@ -593,6 +599,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         }
         let on = json::s(part, "on");
         let params = json::obj(part, "params");
+        let mut params = params;
+        // A separate object moves by itself, so it always has a bone.
+        if part["surface"] == "separate" && part["part"] == "prims" && params.get("chain").is_none() { params["joint"] = Value::Bool(true); }
         let on_socket = strict && spine.is_some() && part["mount"]["socket"].is_string();
         if id == "prims" && (on_socket || part.get("orient").is_some()) {
             // Shapes seated on the clay: their y axis grows out of the surface
@@ -994,6 +1003,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     });
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
     let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
+    let objects = objects(recipe, &bones)?;
     let mut sockets = sockets;
     sockets.extend(sockets_out);
     // Sculpt last, on the finished rest clay. Defaults scale with the
@@ -1014,7 +1024,26 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         let (axis, range) = (json::v3k(&anim["slide"], "axis")?, json::nums(&anim["slide"]["range"]));
         Some((add(add(scale(c[0], axis[0]), scale(c[1], axis[1])), scale(c[2], axis[2])), [range[0], range[1]]))
     })?;
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, links, layers, layer_lifts, sculpt_entries })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, links, layers, layer_lifts, sculpt_entries })
+}
+
+/// The separate objects a recipe asks for, by side.
+fn objects(recipe: &Recipe, bones: &[BoneSpec]) -> Result<Vec<Object>> {
+    let mut out = vec![];
+    for (list, item) in [("limbs", recipe.limbs()), ("parts", recipe.parts())].into_iter().flat_map(|(k, v)| v.iter().map(move |x| (k, x))) {
+        if item["surface"] != "separate" { continue; }
+        let uid = json::s(item, "uid").unwrap_or("");
+        let before = out.len();
+        for side in ["", "_L", "_R"] {
+            // Its first bone: the parent comes before its children.
+            let first = bones.iter().find(|b| b.name.strip_suffix(side).is_some_and(|n| n == uid || (n.strip_prefix(uid).is_some_and(|r| r.starts_with('_') && r[1..].bytes().all(|c| c.is_ascii_digit()) && r.len() > 1))));
+            if let Some(b) = first { out.push(Object { name: format!("{uid}{side}"), bone: b.name.clone() }); }
+        }
+        if out.len() == before {
+            bail!("{list} {uid}: a separate object needs a bone of its own, so that it can be left behind. Build it from prims, or give it a chain");
+        }
+    }
+    Ok(out)
 }
 
 /// Group the clay by appendage and say where each joins the body.

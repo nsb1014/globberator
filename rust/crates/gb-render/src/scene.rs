@@ -66,9 +66,35 @@ pub struct JointTransform {
     pub basis: [V3; 3],
 }
 
+/// Put a creature's separate objects back into its meshes, as further surfaces,
+/// so that each mesh is a whole detail level. Exports list objects last.
+fn gather(j: &mut serde_json::Value) {
+    let count = j["nodes"].as_array().map_or(0, Vec::len);
+    let owner = |n: &serde_json::Value| n["extras"]["globberator"]["object"].is_string();
+    let first = (0..count).rev().take_while(|&i| owner(&j["nodes"][i])).last().unwrap_or(count);
+    let own: Vec<usize> = (0..first).filter(|&i| j["nodes"][i]["mesh"].is_u64()).collect();
+    for i in first..count {
+        let lod = j["nodes"][i]["extras"]["globberator"]["lod"].as_u64().and_then(|l| own.get(l as usize)).copied();
+        let (Some(lod), Some(m)) = (lod, j["nodes"][i]["mesh"].as_u64()) else { return };
+        let mut more = j["meshes"][m as usize]["primitives"].as_array().cloned().unwrap_or_default();
+        for p in &mut more { p["extras"] = j["nodes"][i]["extras"].clone(); }
+        let Some(to) = j["nodes"][lod]["mesh"].as_u64() else { return };
+        if let Some(p) = j["meshes"][to as usize]["primitives"].as_array_mut() { p.extend(more); }
+    }
+    if first == count { return; }
+    j["nodes"].as_array_mut().unwrap().truncate(first);
+    for s in j["scenes"].as_array_mut().into_iter().flatten() {
+        if let Some(n) = s["nodes"].as_array_mut() { n.retain(|n| n.as_u64().is_some_and(|n| (n as usize) < first)); }
+    }
+    for a in j["animations"].as_array_mut().into_iter().flatten() {
+        if let Some(c) = a["channels"].as_array_mut() { c.retain(|c| c["target"]["node"].as_u64().is_some_and(|n| (n as usize) < first)); }
+    }
+}
+
 impl GlbAsset {
     pub fn load(bytes: &[u8]) -> Result<Self> {
-        let glb = Glb::parse(bytes)?;
+        let mut glb = Glb::parse(bytes)?;
+        gather(&mut glb.json);
         let nodes = glb.json["nodes"].as_array().cloned().unwrap_or_default();
         let mut parents = vec![None; nodes.len()];
         for (i, n) in nodes.iter().enumerate() {

@@ -2,10 +2,7 @@
 
 Build each creature with the Rust engine in [`rust/`](rust/README.md), from a
 Rust recipe up to a verified handoff. Hand off to Blender for detail work and
-animation cleanup. The [Blender builder](docs/blender-builder.md) stays
-available for assets it already built, until it is
-[removed](docs/build-anything-plan.md). Don't start new work with it. The two
-builders use different recipe formats, so don't mix their recipes or commands.
+animation cleanup. To use a model made elsewhere, [import it](rust/docs/import.md).
 
 Use the user's reference and intent to build a neutral-clay asset. Keep each
 iteration in a run folder that you choose, for example `work/RUN`. The engine
@@ -50,7 +47,7 @@ with paths or IDs for the current build.
 | Edit a fitted part | Find the instance UID with `pf rust describe RECIPE`. Render it with `pf rust render RECIPE --views part:UID --out DIR`. Revise it with `pf rust apply RECIPE OPS.json --out NEXT`, keeping the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
 | Add or revise motion | Run `pf rust animations list RECIPE` and `pf rust motion plan RECIPE` to see the rig's supports and each clip's route, and bake ready studies with `pf rust animations bake`. Author gaits, typed ops and clip-specific changes with [motion ops](rust/docs/motion-ops.md) or [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop, and `pf rust motion audit GLB --recipe RECIPE` reports no unexpected findings. |
 | Detail work or animation cleanup | Hand off with `pf rust handoff RECIPE --out DIR`. Edit a copy of the saved scene in Blender and export it with `pf ship SCENE.blend --exact`. See [the Blender stage](#finish-in-blender). | The untouched baseline verified before editing. The edited export keeps the rig and clip list, and only the intended surfaces and keys changed. |
-| Asset built with the Blender builder, or a one-shot humanoid | Follow the [Blender builder](docs/blender-builder.md). | As that guide describes. |
+| Use an outside model | Run `pf rust import FILE.glb --out SHAPE.json`, then attach it like any other shape. See [model import](rust/docs/import.md). | The model reads correctly on its host from two views. Report what the import left behind, such as its rig, clips and materials. |
 
 For a standard animated creature GLB, list the expected clips before building.
 Include idle, characteristic locomotion at supported speeds, feeding where

@@ -180,28 +180,58 @@ pub(crate) fn wraps(p: V3, tris: &[[V3; 3]]) -> f64 {
     sum / (2.0 * std::f64::consts::PI)
 }
 
-/// The triangles, as a flat list of corners, of every separate shell that
-/// holds some of the target's surface, leaving out the item's own; and one
-/// corner of each shell the item has.
-fn shells(v: &View, own: u32, targets: &[u16]) -> (Vec<usize>, Vec<usize>) {
+/// The shells of one item and of its target, for telling whether one is
+/// inside the other. Only a closed shell has an inside.
+#[derive(Default)]
+struct Shells {
+    /// The target's closed shells with whatever clay is fused to them, and the
+    /// item's own: three corners to a triangle.
+    theirs: Vec<usize>,
+    mine: Vec<usize>,
+    /// One corner on each of the target's shells, and on each of the item's.
+    their_corners: Vec<usize>,
+    my_corners: Vec<usize>,
+    /// Whether a shell was left out because it has a hole.
+    their_hole: bool,
+    my_hole: bool,
+}
+
+fn shells(v: &View, own: u32, targets: &[u16]) -> Shells {
     // Exported vertices are split along texture seams: join them by place.
     let mut first: HashMap<[u32; 3], usize> = HashMap::new();
     let mut up: Vec<usize> = (0..v.region.len()).map(|k| *first.entry([0, 1, 2].map(|a| v.positions[3 * k + a].to_bits())).or_insert(k)).collect();
+    let place = up.clone();
     fn root(up: &mut [usize], mut k: usize) -> usize { while up[k] != k { up[k] = up[up[k]]; k = up[k]; } k }
     for t in v.indices.chunks_exact(3) {
         let a = root(&mut up, t[0] as usize);
         for &k in &t[1..] { let b = root(&mut up, k as usize); up[b] = a; }
     }
-    let mut on = std::collections::HashSet::new();
-    for t in v.indices.chunks_exact(3) { if t.iter().any(|&k| targets.contains(&v.region[k as usize])) { on.insert(root(&mut up, t[0] as usize)); } }
-    let (mut shell, mut seen, mut reps) = (vec![], std::collections::HashSet::new(), vec![]);
+    // Each shell's triangles, the item's apart from the rest it may be fused to.
+    let mut found: std::collections::BTreeMap<(bool, usize), Vec<usize>> = Default::default();
     for t in v.indices.chunks_exact(3) {
-        let r = root(&mut up, t[0] as usize);
-        if t.iter().any(|&k| v.region[k as usize] as u32 == own) {
-            if seen.insert(r) { reps.push(*t.iter().find(|&&k| v.region[k as usize] as u32 == own).unwrap() as usize); }
-        } else if on.contains(&r) { shell.extend(t.iter().map(|&k| k as usize)); }
+        let is_own = t.iter().any(|&k| v.region[k as usize] as u32 == own);
+        found.entry((is_own, root(&mut up, t[0] as usize))).or_default().extend(t.iter().map(|&k| k as usize));
     }
-    (shell, reps)
+    // Closed: every edge is walked as often one way as the other.
+    let closed = |tris: &[usize]| {
+        let mut walked: HashMap<(usize, usize), i32> = HashMap::new();
+        for t in tris.chunks_exact(3) {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                let (a, b) = (place[a], place[b]);
+                if a != b { *walked.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 }; }
+            }
+        }
+        walked.values().all(|n| *n == 0)
+    };
+    let mut out = Shells::default();
+    for ((is_own, _), tris) in found {
+        let corner = tris.iter().copied().find(|&k| if is_own { v.region[k] as u32 == own } else { targets.contains(&v.region[k]) });
+        let Some(corner) = corner else { continue };
+        let (all, corners, hole) = if is_own { (&mut out.mine, &mut out.my_corners, &mut out.my_hole) } else { (&mut out.theirs, &mut out.their_corners, &mut out.their_hole) };
+        corners.push(corner);
+        if closed(&tris) { all.extend(tris); } else { *hole = true; }
+    }
+    out
 }
 
 /// A flat list of corners as posed triangles.
@@ -316,22 +346,17 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 let mine: Vec<[V3; 3]> = v.indices.chunks(3).filter(|t| t.iter().all(|&k| v.region[k as usize] as u32 == c.region)).map(|t| [0, 1, 2].map(|i| at[slot[&(t[i] as usize)]])).collect();
                 crosses(&mine, &surface(pose))
             };
-            // The closed shells the target's surface is part of, with whatever
-            // clay is fused to it, and one corner of each shell of this item.
-            let (shell, reps) = shells(v, c.region, &target_set);
+            let shells = shells(v, c.region, &target_set);
             let open = std::cell::Cell::new(false);
-            let inside = |p: V3, tris: &[[V3; 3]]| { let w = wraps(p, tris); if (w - w.round()).abs() > 0.1 { open.set(true); } w.round() >= 1.0 };
+            let inside = |pose: &(Vec<[f64; 9]>, Vec<V3>), corners: &[usize], shell: &[usize], hole: bool| {
+                if hole { open.set(true); }
+                let shell = triangles(asset, v, pose, shell);
+                posed(asset, v, &pose.0, &pose.1, corners).iter().any(|&p| wraps(p, &shell).round() >= 1.0)
+            };
             // Or drawn wholly inside its target, like a tongue in a head.
-            let within = |pose: &(Vec<[f64; 9]>, Vec<V3>)| {
-                let shell = triangles(asset, v, pose, &shell);
-                posed(asset, v, &pose.0, &pose.1, &reps).iter().any(|&p| inside(p, &shell))
-            };
+            let within = |pose: &(Vec<[f64; 9]>, Vec<V3>)| inside(pose, &shells.my_corners, &shells.theirs, shells.their_hole);
             // A target wholly inside this item is no further from it.
-            let around = |pose: &(Vec<[f64; 9]>, Vec<V3>)| {
-                let mine: Vec<usize> = v.indices.chunks_exact(3).filter(|t| t.iter().all(|&k| v.region[k as usize] as u32 == c.region)).flatten().map(|&k| k as usize).collect();
-                let mine = triangles(asset, v, pose, &mine);
-                other.first().is_some_and(|&k| inside(posed(asset, v, &pose.0, &pose.1, &[k])[0], &mine))
-            };
+            let around = |pose: &(Vec<[f64; 9]>, Vec<V3>)| inside(pose, &shells.their_corners, &shells.mine, shells.my_hole);
             let seated = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64| if d > tolerance && (through(pose) || within(pose)) { 0.0 } else { d };
             // The same, for a pair that must keep apart: neither passing through
             // nor one inside the other is a gap.
@@ -515,6 +540,43 @@ mod tests {
         let (o, x, y, z) = ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
         let solid = [[o, y, x], [o, x, z], [o, z, y], [x, y, z]];
         assert!((wraps([0.2; 3], &solid) - 1.0).abs() < 1e-9 && wraps([0.5; 3], &solid).abs() < 1e-9);
+    }
+
+    /// Boxes from `(region, lowest corner, size, faces left off)`, as one mesh.
+    fn boxes(list: &[(u16, f32, f32, usize)]) -> (Vec<f32>, Vec<u32>, Vec<u16>) {
+        let quads = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+        let (mut pos, mut idx, mut region) = (vec![], vec![], vec![]);
+        for &(r, at, size, off) in list {
+            for q in &quads[off..] {
+                // Four corners of its own for each face, as a texture seam leaves them.
+                let n = region.len() as u32;
+                for c in q { for a in 0..3 { pos.push(at + size * ((c >> a) & 1) as f32); } region.push(r); }
+                idx.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
+            }
+        }
+        (pos, idx, region)
+    }
+
+    #[test]
+    fn only_a_closed_shell_has_an_inside_and_every_shell_of_the_target_counts() {
+        // The item is region 1 and its target region 2.
+        let found = |list: &[(u16, f32, f32, usize)]| {
+            let (positions, indices, region) = boxes(list);
+            let v = View { name: "LOD0".into(), positions: &positions, indices: &indices, skin_index: &[], skin_weight: &[], region };
+            let s = shells(&v, 1, &[2]);
+            let at = |k: usize| [0, 1, 2].map(|a| positions[3 * k + a] as f64);
+            let within = |corners: &[usize], shell: &[usize]| {
+                let tris: Vec<[V3; 3]> = shell.chunks_exact(3).map(|t| [at(t[0]), at(t[1]), at(t[2])]).collect();
+                corners.iter().filter(|&&k| wraps(at(k), &tris).round() >= 1.0).count()
+            };
+            (within(&s.my_corners, &s.theirs), within(&s.their_corners, &s.mine), s.their_hole, s.my_hole)
+        };
+        assert_eq!(found(&[(1, 0.4, 0.2, 0), (2, 0.0, 1.0, 0)]), (1, 0, false, false));
+        // The same box with one face missing still surrounds it, but has no inside.
+        assert_eq!(found(&[(1, 0.4, 0.2, 0), (2, 0.0, 1.0, 1)]), (0, 0, true, false));
+        // The target is two boxes, and only the second is swallowed.
+        assert_eq!(found(&[(1, 0.0, 1.0, 0), (2, 3.0, 0.2, 0), (2, 0.4, 0.2, 0)]), (0, 1, false, false));
+        assert_eq!(found(&[(1, 0.0, 1.0, 1), (2, 3.0, 0.2, 0), (2, 0.4, 0.2, 0)]), (0, 0, false, true));
     }
 
     #[test]

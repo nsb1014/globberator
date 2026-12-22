@@ -51,7 +51,7 @@ as a `weld`. These implied connections are reported but do not gate the build.
 Being inside counts only for the named target's own closed shell. Clay fused together is
 one shell, so inside a leg counts as inside the body it grows from. An item inside some
 other piece is not seated, and an item inside a `clear` target, or around it, has no gap.
-A target with an open surface has no inside: the level is marked `openShell` and only
+A shell with a hole has no inside: the level is marked `openShell` and for that shell only
 distance and crossing are judged.
 
 Measurements use the `_REGION` tag each exported vertex carries, so a failure

@@ -72,7 +72,8 @@ build joins them with a smooth line laid on it:
 - A line needs a `falloff` of about four voxels to look clean. For a finer one, use a
   smaller `clay.voxel` or the Blender stage.
 - `crease`, `ridge` and `pinch` need a mask with a middle: a `path`, `curve`, `capsule`
-  or `sphere`.
+  or `sphere`. A union works
+  only when every member has one. Use `intersect` to cut the mark short.
 - In a [shape](shapes.md) they make a fold that comes and goes, such as a frown.
 
 ### Envelopes
@@ -109,9 +110,11 @@ A mask names exactly one of:
 - `sphere: [x, y, z]`, `capsule: [[a], [b]]` or `curve: [[a], [b], ...]`,
   each with an optional `radius`.
 - `path: [[a], [b], ...]`, a smooth line on the skin through the places nearest the points,
-  with an optional `radius`. A sculpt op reads the skin as it is before the stack, and
-  everything else reads the finished skin. If the line would jump a gap, the build stops
-  with `sculpt.pathJumps` and says where to add a point.
+  with an optional `radius`. A sculpt op reads the clay it edits, as it is before the stack.
+  Everything else reads the finished skin, plates and imported meshes included. The line
+  stays on one connected surface. If the points are nearest to different ones, name a part
+  of the one you want with `on: REGION`. The build stops with `sculpt.pathJumps` when it
+  can't tell, or when the line would jump a gap.
 - `plane: [x, y, z]` with a `normal`, the half-space behind the plane.
 - `region: NAME`, the clay nearer that region's primitives than any other.
 - `bone: NAME`, the clay nearer the primitives that bone owns.

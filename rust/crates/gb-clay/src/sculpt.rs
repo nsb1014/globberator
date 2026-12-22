@@ -24,8 +24,9 @@ pub enum Mask {
     Capsule { a: V3, b: V3, r: f64 },
     /// Within `r` of the polyline.
     Curve { points: Vec<V3>, r: f64 },
-    /// As a curve, once [`Mask::lay`] has put it on the skin.
-    Path { points: Vec<V3>, r: f64 },
+    /// As a curve, once [`Mask::lay`] has put it on the skin. `on` is a region
+    /// of the surface to draw on, by number.
+    Path { points: Vec<V3>, r: f64, on: Option<u32>, runs: Runs },
     /// The half-space behind the plane through `p` with outward normal `n`.
     Plane { p: V3, n: V3 },
     /// Nearer the `inside` clay than the `outside` clay, within `bounds`.
@@ -33,6 +34,39 @@ pub enum Mask {
     Union(Vec<Mask>),
     Intersect(Vec<Mask>),
     Invert(Box<Mask>),
+}
+
+/// A long line in runs of [`RUN`] pieces: a ball round each, and how far along
+/// it starts. Empty for a short one.
+#[derive(Clone, Default)]
+pub struct Runs(Vec<(V3, f64, f64)>);
+const RUN: usize = 8;
+
+impl Runs {
+    fn of(points: &[V3]) -> Runs {
+        let mut along = 0.0;
+        Runs((0..points.len().saturating_sub(1)).step_by(RUN).map(|i| {
+            let p = &points[i..points.len().min(i + RUN + 1)];
+            let c = scale(p.iter().fold([0.0; 3], |s, q| add(s, *q)), 1.0 / p.len() as f64);
+            let out = (c, p.iter().map(|q| len(sub(*q, c))).fold(0.0, f64::max), along);
+            along += p.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f64>();
+            out
+        }).collect())
+    }
+}
+
+/// The place on a line nearest `p`: which piece it is on, where, and how far.
+fn on_line(points: &[V3], runs: &Runs, p: V3) -> (usize, V3, f64) {
+    let mut best = (0, points[0], f64::INFINITY);
+    let mut look = |i: usize, w: &[V3]| { let c = on_segment(p, w[0], w[1]); let d = len(sub(p, c)); if d < best.2 { best = (i, c, d); } best.2 };
+    if runs.0.is_empty() { for (i, w) in points.windows(2).enumerate() { look(i, w); } return best; }
+    let mut run = |k: usize| { let i = k * RUN; let mut d = f64::INFINITY; for (j, w) in points[i..points.len().min(i + RUN + 1)].windows(2).enumerate() { d = look(i + j, w); } d };
+    let far = |k: usize| len(sub(p, runs.0[k].0)) - runs.0[k].1;
+    // The likeliest run first, so that most of the others need no look.
+    let first = (0..runs.0.len()).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap();
+    let mut least = run(first);
+    for k in 0..runs.0.len() { if k != first && far(k) < least { least = run(k); } }
+    best
 }
 
 /// Distance stand-in outside a split mask's bounds.
@@ -72,7 +106,8 @@ impl Mask {
         match self {
             Mask::Sphere { c, r } => len(sub(p, *c)) - r,
             Mask::Capsule { a, b, r } => segment(p, *a, *b) - r,
-            Mask::Curve { points, r } | Mask::Path { points, r } => points.windows(2).map(|w| segment(p, w[0], w[1])).fold(f64::INFINITY, f64::min) - r,
+            Mask::Curve { points, r } => on_line(points, &Runs::default(), p).2 - r,
+            Mask::Path { points, r, runs, .. } => on_line(points, runs, p).2 - r,
             Mask::Plane { p: o, n } => dot(sub(p, *o), *n),
             Mask::Split { inside, outside, bounds } => {
                 if !bounds.contains(p, 0.0) { return FAR; }
@@ -92,7 +127,7 @@ impl Mask {
         match self {
             Mask::Sphere { c, r } => Some(Bounds::padded(*c, *c, *r)),
             Mask::Capsule { a, b, r } => Some(Bounds::padded([0, 1, 2].map(|k| a[k].min(b[k])), [0, 1, 2].map(|k| a[k].max(b[k])), *r)),
-            Mask::Curve { points, r } | Mask::Path { points, r } => {
+            Mask::Curve { points, r } | Mask::Path { points, r, .. } => {
                 let lo = [0, 1, 2].map(|k| points.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
                 let hi = [0, 1, 2].map(|k| points.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
                 Some(Bounds::padded(lo, hi, *r))
@@ -105,14 +140,23 @@ impl Mask {
     }
 
     /// The nearest place on what the mask is drawn round (a point or a line),
-    /// and the mask's radius about it. None for a mask with no such middle.
+    /// and the mask's radius about it. None for a mask with no such middle,
+    /// which a union has only when all its members do: elsewhere its distance
+    /// would be to something else.
     pub fn core(&self, p: V3) -> Option<(V3, f64)> {
         match self {
             Mask::Sphere { c, r } => Some((*c, *r)),
             Mask::Capsule { a, b, r } => Some((on_segment(p, *a, *b), *r)),
-            Mask::Curve { points, r } | Mask::Path { points, r } => points.windows(2).map(|w| on_segment(p, w[0], w[1]))
-                .min_by(|a, b| len(sub(p, *a)).total_cmp(&len(sub(p, *b)))).map(|c| (c, *r)),
-            Mask::Union(m) => m.iter().filter_map(|m| m.core(p)).min_by(|a, b| (len(sub(p, a.0)) - a.1).total_cmp(&(len(sub(p, b.0)) - b.1))),
+            Mask::Curve { points, r } => Some((on_line(points, &Runs::default(), p).1, *r)),
+            Mask::Path { points, r, runs, .. } => Some((on_line(points, runs, p).1, *r)),
+            Mask::Union(m) => {
+                let mut best: Option<(V3, f64)> = None;
+                for m in m {
+                    let c = m.core(p)?;
+                    if best.is_none_or(|b| len(sub(p, c.0)) - c.1 < len(sub(p, b.0)) - b.1) { best = Some(c); }
+                }
+                best
+            }
             Mask::Intersect(m) => m.iter().find_map(|m| m.core(p)),
             _ => None,
         }
@@ -121,19 +165,21 @@ impl Mask {
     /// How much of an open line's mark is left near `p`: none at its ends,
     /// all of it `over` further in, or a third of the way along a short line.
     fn ends(&self, p: V3, over: f64) -> f64 {
+        let of = |points: &[V3], runs: &Runs| {
+            let long = |a: usize, b: usize| points[a..=b].windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f64>();
+            let (i, c, _) = on_line(points, runs, p);
+            let from = |i: usize| runs.0.get(i / RUN).map_or_else(|| long(0, i), |r| r.2 + long(i / RUN * RUN, i));
+            (from(i) + len(sub(c, points[i])), from(points.len() - 2) + long(points.len() - 2, points.len() - 1))
+        };
         match self {
             Mask::Curve { points, .. } | Mask::Path { points, .. } if points.first() != points.last() => {
-                let (mut near, mut along, mut whole) = (f64::INFINITY, 0.0, 0.0);
-                for w in points.windows(2) {
-                    let c = on_segment(p, w[0], w[1]);
-                    let d = len(sub(p, c));
-                    if d < near { near = d; along = whole + len(sub(c, w[0])); }
-                    whole += len(sub(w[1], w[0]));
-                }
+                let none = Runs::default();
+                let (along, whole) = of(points, if let Mask::Path { runs, .. } = self { runs } else { &none });
                 let s = (along.min(whole - along) / over.min(whole / 3.0).max(1e-9)).min(1.0);
                 s * (2.0 - s)
             }
             Mask::Intersect(m) => m.iter().find(|m| m.core(p).is_some()).map_or(1.0, |m| m.ends(p, over)),
+            Mask::Union(m) => m.iter().min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))).map_or(1.0, |m| m.ends(p, over)),
             _ => 1.0,
         }
     }
@@ -148,12 +194,12 @@ impl Mask {
         }
     }
 
-    /// Put every path in it where `on` says its points go.
-    pub fn lay(&mut self, on: &dyn Fn(&[V3]) -> Result<Vec<V3>>) -> Result<()> {
+    /// Put every path in it where `put` says its points go, on the surface it names.
+    pub fn lay(&mut self, put: &dyn Fn(&[V3], Option<u32>) -> Result<Vec<V3>>) -> Result<()> {
         match self {
-            Mask::Path { points, .. } => *points = on(points)?,
-            Mask::Union(m) | Mask::Intersect(m) => for m in m { m.lay(on)?; },
-            Mask::Invert(m) => m.lay(on)?,
+            Mask::Path { points, on, runs, .. } => { *points = put(points, *on)?; *runs = Runs::of(points); }
+            Mask::Union(m) | Mask::Intersect(m) => for m in m { m.lay(put)?; },
+            Mask::Invert(m) => m.lay(put)?,
             _ => {}
         }
         Ok(())
@@ -506,7 +552,7 @@ mod tests {
             op("smooth", Kind::Smooth { strength: 0.6, iterations: 3 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.08 }),
             op("twist", Kind::Twist { degrees: 30.0, length: 0.1 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.06 }),
             op("noise", Kind::Noise { amount: 0.01, size: 0.05, seed: 7 }, Mask::Sphere { c: [0.0, 0.2, 0.0], r: 0.05 }),
-            op("crease", Kind::Crease { raise: -0.03, pinch: 0.5 }, Mask::Path { points: vec![[0.0, 0.0, 0.25], [0.05, 0.05, 0.24], [0.1, 0.1, 0.2]], r: 1e-6 }),
+            op("crease", Kind::Crease { raise: -0.03, pinch: 0.5 }, Mask::Path { points: vec![[0.0, 0.0, 0.25], [0.05, 0.05, 0.24], [0.1, 0.1, 0.2]], r: 1e-6, on: None, runs: Runs::default() }),
         ]
     }
 

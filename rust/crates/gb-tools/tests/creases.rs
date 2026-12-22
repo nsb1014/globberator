@@ -92,6 +92,7 @@ fn mistakes_are_named() {
     let two = json!([{"uid": "ball", "part": "prims", "orient": "surface", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.5, 0], "radii": [0.1, 0.1, 0.1]}]}}]);
     for (want, op) in [
         ("toward a point or a line", json!({"op": "crease", "mask": {"region": "body"}})),
+        ("a union of only those", json!({"op": "pinch", "mask": {"union": [{"path": over()}, {"sphere": [0, 0.5, 0]}, {"intersect": [{"region": "body"}, {"plane": [0, 0, 0], "normal": [0, 0, 1]}]}]}})),
         ("wider than it is deep", json!({"op": "ridge", "mask": {"path": over()}, "strength": 0.05, "falloff": 0.04})),
         ("pinch is for crease and ridge", json!({"op": "inflate", "pinch": 0.5, "mask": {"path": over()}})),
         ("path needs 2 or more points", json!({"op": "crease", "mask": {"path": [[0, 0, 0]]}}))] {
@@ -105,5 +106,86 @@ fn mistakes_are_named() {
     r["parts"] = two;
     r["shapes"] = json!({"s": {"ops": [{"op": "crease", "mask": {"path": [[0, 0.7, 0], [0, 1.3, 0]]}}]}});
     let e = built(r).err().unwrap();
-    assert!(format!("{e:#}").contains("can't stay on the skin between its points 0 and 1"), "{e:#}");
+    assert!(format!("{e:#}").contains("the path starts on body and its point 1 is nearest to ball, a separate surface"), "{e:#}");
+}
+
+/// A plate held just over the back, as clay of its own or as an imported mesh.
+#[test]
+fn a_path_stays_on_the_surface_it_starts_on_or_the_one_named() {
+    let clay = json!({"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.05, 0], "radii": [0.12, 0.012, 0.12]}]});
+    // A plate laid flat, a little off the back.
+    let plate = json!({"joint": true, "pitch": 90, "shapes": [{"type": "plate", "length": 0.24, "width": 0.2, "thickness": 0.004, "center": [0, 0, 0.03]}]});
+    for (params, import) in [(clay, false), (plate, true)] {
+        let with = |points: Value, on: Value| {
+            let mut r = recipe(Value::Null);
+            r["parts"] = json!([{"uid": "lid", "part": "prims", "orient": "surface", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": params.clone()}]);
+            r["shapes"] = json!({"s": {"ops": [{"op": "ridge", "mask": {"path": points, "radius": 0.004}, "falloff": 0.03, "strength": 0.01}]}});
+            if !on.is_null() { r["shapes"]["s"]["ops"][0]["mask"]["on"] = on; }
+            built(r)
+        };
+        let plain = with(json!([[0, 0.3, -0.3], [0, 0.3, -0.2]]), Value::Null).unwrap();
+        let top = |name: &str| {
+            let r = plain.regions.iter().position(|r| r == name).unwrap() as u32;
+            (0..plain.vertex_count()).filter(|&i| plain.region[i] == r).map(|i| [plain.positions[3 * i] as f64, plain.positions[3 * i + 1] as f64 - plain.ground, plain.positions[3 * i + 2] as f64]).filter(|p| p[0].abs() < 0.03 && p[2].abs() < 0.08).map(|p| p[1]).fold(0.0, f64::max)
+        };
+        let (body, lid) = (top("body"), top("lid"));
+        assert!(lid > body + 0.003 && lid - body < 0.09, "{import} {body} {lid}");
+        // The regions a ridge between these points moves.
+        let moved = |points: Value, on: Value| -> Vec<String> {
+            let a = with(points, on).unwrap();
+            let mut out: Vec<String> = a.shapes[0].moves.iter().enumerate().filter(|m| m.1.iter().any(|x| x.abs() > 5e-3)).map(|m| a.regions[a.region[m.0] as usize].clone()).collect();
+            out.sort(); out.dedup(); out
+        };
+        let above = json!([[0, lid + 0.01, -0.09], [0, lid + 0.01, -0.03]]);
+        assert_eq!(moved(above.clone(), Value::Null), ["lid"], "{import}");
+        assert_eq!(with(above.clone(), json!("body")).unwrap().layout.shapes[0].ops[0].mask.distance([0.0, body, -0.06]) < 0.004, true);
+        // One point over each.
+        let both = json!([[0, lid + 0.01, -0.06], [0, body + 0.01, 0.3]]);
+        let e = with(both.clone(), Value::Null).err().unwrap();
+        assert!(format!("{e:#}").contains("nearest to body, a separate surface"), "{e:#}");
+        assert_eq!(moved(both, json!("lid")), ["lid"]);
+    }
+}
+
+/// A sculpt op stays on the clay it edits.
+#[test]
+fn a_sculpt_path_ignores_a_plate_over_its_clay() {
+    let mut r = recipe(json!([{"id": "line", "op": "ridge", "mask": {"path": [[0, 0.8, -0.1], [0, 0.8, 0.1]]}, "strength": 0.02, "falloff": 0.05}]));
+    let line_of = |r: &Value| line(&built(r.clone()).unwrap().layout.sculpt[0].op.mask).to_vec();
+    let bare = line_of(&r);
+    r["parts"] = json!([{"uid": "lid", "part": "prims", "orient": "surface", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"shapes": [{"type": "plate", "length": 0.24, "width": 0.2, "thickness": 0.004}]}}]);
+    let under = line_of(&r);
+    assert!(bare.len() == under.len() && bare.iter().zip(&under).all(|(a, b)| len(sub(*a, *b)) < 1e-6));
+    r["sculpt"]["ops"][0]["mask"]["on"] = json!("lid");
+    let e = built(r).err().unwrap();
+    assert!(format!("{e:#}").contains("there is no skin of lid for the path to lie on here"), "{e:#}");
+}
+
+/// Between two pieces that only the stack joins, the finished skin has a way.
+#[test]
+fn a_path_can_cross_what_sculpting_joined() {
+    let mut r = recipe(Value::Null);
+    r["parts"] = json!([{"uid": "ball", "part": "prims", "orient": "surface", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0.12, 0], "radii": [0.06, 0.06, 0.06]}]}}]);
+    r["shapes"] = json!({"s": {"ops": [{"op": "crease", "mask": {"path": [[0.15, 0.5, 0], [0.09, 0.7, 0], [0.05, 0.78, 0]]}, "strength": 0.01}]}});
+    let pieces = |r: &Value| built(r.clone()).map(|a| gb_tools::sculpt::pieces(&a));
+    let apart = pieces(&r);
+    r["sculpt"] = json!({"ops": [{"id": "neck", "op": "inflate", "mask": {"capsule": [[0, 0.68, 0], [0, 0.8, 0]]}, "radius": 0.05, "falloff": 0.02, "strength": 0.05}]});
+    let joined = pieces(&r).unwrap();
+    assert_eq!(joined, 1);
+    assert!(apart.is_err(), "{apart:?}");
+}
+
+/// The line search looks where it must and nowhere else: the same answers as every piece in turn.
+#[test]
+fn a_long_line_is_measured_as_its_pieces_are() {
+    let r = recipe(json!([{"id": "line", "op": "ridge", "mask": {"path": over()}, "strength": 0.02, "falloff": 0.05}]));
+    let a = built(r).unwrap();
+    let long = &a.layout.sculpt[0].op.mask;
+    let slow = Mask::Curve { points: line(long).to_vec(), r: { let p = line(long)[3]; -long.distance(p) } };
+    for i in 0..500 {
+        let p = [0.7, 0.9, 1.3].map(|k| ((i as f64 * k * 12.9898).sin() * 43758.5453).fract() * 0.5);
+        let p = [p[0], p[1] + 0.5, p[2]];
+        assert!((long.distance(p) - slow.distance(p)).abs() < 1e-12);
+        assert!(len(sub(long.core(p).unwrap().0, slow.core(p).unwrap().0)) < 1e-9);
+    }
 }

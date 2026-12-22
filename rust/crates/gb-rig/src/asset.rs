@@ -509,7 +509,8 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
     })?;
     let fitted_contacts = fit_contacts(&lay, &bones, &bone_index, &positions, &skin_index, &skin_weight, &mut contacts)?;
-    lay_paths(&mut lay, &positions, &indices, &mesh_start, ground, voxel)?;
+    let draft = opts.uncaged && opts.sculpt == SculptMode::Off && !lay.sculpt.is_empty();
+    lay_paths(&mut lay, &positions, &indices, &region, mesh_start.first().copied().unwrap_or(positions.len() / 3), ground, voxel, draft)?;
     // Loose areas last: pivots and feet are fitted to the skin without them.
     let areas: Vec<(usize, &crate::loose::Area)> = lay.loose.iter().map(|a| (bone_index[&a.bone], a)).collect();
     let skin = crate::loose::Skin { indices: &indices, pieces: &mesh_start, region: &region, regions: &lay.regions,
@@ -552,7 +553,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let shapes: Vec<Shape> = lay.shapes.iter().map(|s| shape_moves(s, &positions, &normals, &indices, ground)).collect();
-    if let Some(s) = shapes.iter().find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
+    if let Some(s) = shapes.iter().filter(|_| !draft).find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
         anyhow::bail!("shape {} moves nothing: its masks miss the skin", s.name);
     }
     let asset = Asset {
@@ -564,33 +565,34 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     Ok(asset)
 }
 
-/// The faces of the clay `keep` picks by region, or every face when it has none.
-fn skin_faces(indices: &[u32], clay: usize, keep: &dyn Fn(usize) -> bool) -> Vec<[u32; 3]> {
-    let all = || indices.chunks_exact(3).map(|f| [f[0], f[1], f[2]]);
-    let on: Vec<_> = all().filter(|f| (f[0] as usize) < clay && keep(f[0] as usize)).collect();
-    if on.is_empty() { all().collect() } else { on }
-}
-
 /// Put the sculpt stack's paths on the skin as it is before the stack.
 fn lay_sculpt_paths(lay: &mut Layout, base: &Asset, voxel: f64) -> Result<()> {
-    if !lay.sculpt.iter().any(|o| o.op.mask.has_path() || o.op.protect.iter().any(|p| p.0.has_path())) { return Ok(()); }
+    let drawn = |o: &crate::sculpt::SculptOp| o.op.mask.has_path() || o.op.protect.iter().any(|p| p.0.has_path());
+    if !lay.sculpt.iter().any(drawn) { return Ok(()); }
     let clay = base.mesh_start.first().copied().unwrap_or(base.vertex_count());
     let at = |i: usize| [base.positions[3 * i] as f64, base.positions[3 * i + 1] as f64 - base.ground, base.positions[3 * i + 2] as f64];
     let mut shell_of = vec![0; lay.regions.len()];
     if !lay.independent.is_empty() { for (&s, &r) in lay.shells.iter().zip(&lay.prim_region) { shell_of[r as usize] = s; } }
     let fields: Vec<usize> = lay.sculpt.iter().map(|o| sculpt_field(lay, o)).collect();
-    for (o, field) in lay.sculpt.iter_mut().zip(fields) {
-        let keep = |v: usize| { let r = base.region[v]; o.target.map_or(shell_of[r as usize] == field, |t| t == r) };
-        let ground = crate::sculpt::Ground { at: &at, faces: skin_faces(&base.indices, clay, &keep), step: 2.0 * voxel };
-        ground.lay(&mut o.op.mask, &o.name)?;
-        for p in &mut o.op.protect { ground.lay(&mut p.0, &o.name)?; }
+    let mut made: HashMap<(usize, Option<u32>), crate::sculpt::Ground> = HashMap::new();
+    for (o, field) in lay.sculpt.iter_mut().zip(fields).filter(|o| drawn(o.0)) {
+        // The clay this op edits, and no other.
+        let on = made.entry((field, o.target)).or_insert_with(|| {
+            let faces: Vec<_> = base.indices.chunks_exact(3).map(|f| ([f[0], f[1], f[2]], base.region[f[0] as usize]))
+                .filter(|(f, r)| (f[0] as usize) < clay && o.target.map_or(shell_of[*r as usize] == field, |t| t == *r)).collect();
+            crate::sculpt::Ground::new(&at, &faces, clay, 2.0 * voxel, false)
+        });
+        on.lay(&mut o.op.mask, &o.name, &lay.regions)?;
+        for p in &mut o.op.protect { on.lay(&mut p.0, &o.name, &lay.regions)?; }
         if let (Some(b), Some(e)) = (o.op.bounds(), lay.sculpt_entries.iter_mut().find(|e| e.name == o.name)) { e.bounds = [b.min, b.max]; }
     }
     Ok(())
 }
 
-/// Put every other path on the finished skin.
-fn lay_paths(lay: &mut Layout, positions: &[f32], indices: &[u32], mesh_start: &[usize], ground: f64, voxel: f64) -> Result<()> {
+/// Put every other path on the finished skin, plates and imported meshes
+/// included. In a `draft`, which has no sculpting yet, one can cross a gap.
+#[allow(clippy::too_many_arguments)]
+fn lay_paths(lay: &mut Layout, positions: &[f32], indices: &[u32], region: &[u32], split: usize, ground: f64, voxel: f64, draft: bool) -> Result<()> {
     let mut masks: Vec<(&str, &mut gb_clay::sculpt::Mask)> = vec![];
     for s in &mut lay.shapes { for o in &mut s.ops { masks.push((&s.name, &mut o.mask)); masks.extend(o.protect.iter_mut().map(|p| (s.name.as_str(), &mut p.0))); } }
     for a in &mut lay.loose { masks.push((&a.name, &mut a.mask)); masks.extend(a.firm.iter_mut().map(|p| (a.name.as_str(), &mut p.0))); }
@@ -599,8 +601,9 @@ fn lay_paths(lay: &mut Layout, positions: &[f32], indices: &[u32], mesh_start: &
     masks.retain(|m| m.1.has_path());
     if masks.is_empty() { return Ok(()); }
     let at = |i: usize| [positions[3 * i] as f64, positions[3 * i + 1] as f64 - ground, positions[3 * i + 2] as f64];
-    let on = crate::sculpt::Ground { at: &at, faces: skin_faces(indices, mesh_start.first().copied().unwrap_or(positions.len() / 3), &|_| true), step: 2.0 * voxel };
-    for (name, m) in masks { on.lay(m, name)?; }
+    let faces: Vec<_> = indices.chunks_exact(3).map(|f| ([f[0], f[1], f[2]], region[f[0] as usize])).collect();
+    let on = crate::sculpt::Ground::new(&at, &faces, split, 2.0 * voxel, draft);
+    for (name, m) in masks { on.lay(m, name, &lay.regions)?; }
     Ok(())
 }
 

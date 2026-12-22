@@ -152,7 +152,7 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
             if kinds.is_empty() { "none".into() } else { kinds.join(", ") }), "Write e.g. {\"sphere\": [x, y, z], \"radius\": r}"));
     }
     let kind = kinds[0];
-    let allowed: &[&str] = match kind { "plane" => &["plane", "normal"], "sphere" | "capsule" | "curve" | "path" => &[kind, "radius"], _ => &[kind] };
+    let allowed: &[&str] = match kind { "plane" => &["plane", "normal"], "path" => &["path", "radius", "on"], "sphere" | "capsule" | "curve" => &[kind, "radius"], _ => &[kind] };
     unknown(v, allowed, path, id, &format!("a {kind} mask"))?;
     let r = number(v, "radius", path, id, radius, 1e-6, 10.0)?;
     let points = |key: &str, min: usize| -> Result<Vec<V3>> {
@@ -169,7 +169,8 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
         "sphere" => Mask::Sphere { c: f.point(vec3(&v["sphere"], &format!("{path}/sphere"), id)?), r },
         "capsule" => { let p = points("capsule", 2)?; if p.len() != 2 { return Err(err("sculpt.invalidMask", id, format!("{path}/capsule"), "a capsule has two points".into(), "Give [from, to]")); } Mask::Capsule { a: p[0], b: p[1], r } }
         "curve" => Mask::Curve { points: points("curve", 2)?, r },
-        "path" => Mask::Path { points: points("path", 2)?, r },
+        "path" => Mask::Path { points: points("path", 2)?, r, runs: Default::default(),
+            on: match v.get("on") { None => None, Some(n) => Some(region(scene, n.as_str().unwrap_or(""), suffix, &format!("{path}/on"), id)?) } },
         "plane" => {
             let n = vec3(v.get("normal").unwrap_or(&serde_json::json!([0, 1, 0])), &format!("{path}/normal"), id)?;
             if len(n) < 1e-9 { return Err(err("sculpt.invalidMask", id, format!("{path}/normal"), "the normal is zero".into(), "Give a direction")); }
@@ -242,28 +243,100 @@ pub(crate) fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<
 }
 
 /// Skin that paths are laid on, in the recipe's space.
-pub(crate) struct Ground<'a> { pub at: &'a (dyn Fn(usize) -> V3 + Sync), pub faces: Vec<[u32; 3]>, pub step: f64 }
+pub(crate) struct Ground {
+    tris: Vec<[V3; 3]>,
+    region: Vec<u32>,
+    /// Which connected surface each triangle is part of.
+    piece: Vec<u32>,
+    /// The cells each triangle is in, sorted.
+    cells: Vec<(u64, u32)>,
+    step: f64,
+    /// For a build that only another build reads: never fail.
+    draft: bool,
+}
 
-impl Ground<'_> {
-    fn nearest(&self, p: V3) -> V3 {
+/// Shells of cells to look through before going over every triangle.
+const RINGS: i32 = 6;
+
+impl Ground {
+    /// `faces` with the region of each, `step` between the places on a line.
+    /// Vertices from `split` on belong to meshes that may give each face its own.
+    pub fn new(at: &(dyn Fn(usize) -> V3 + Sync), faces: &[([u32; 3], u32)], split: usize, step: f64, draft: bool) -> Ground {
         use rayon::prelude::*;
-        self.faces.par_chunks(4096).map(|faces| {
-            let mut best = (f64::INFINITY, p);
-            for f in faces {
-                let [a, b, c] = f.map(|i| (self.at)(i as usize));
-                // Too far for any place on it to be nearer.
-                if len(sub(p, a)) - len(sub(b, a)).max(len(sub(c, a))) >= best.0 { continue; }
-                let q = gb_clay::mesh_sdf::on_triangle(p, a, b, c);
-                let d = len(sub(p, q));
-                if d < best.0 { best = (d, q); }
-            }
-            best
-        }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(p, |x| x.1)
+        let tris: Vec<[V3; 3]> = faces.par_iter().map(|(f, _)| f.map(|i| at(i as usize))).collect();
+        fn top(up: &mut [u32], mut i: u32) -> u32 { while up[i as usize] != i { up[i as usize] = up[up[i as usize] as usize]; i = up[i as usize]; } i }
+        let mut up: Vec<u32> = (0..faces.iter().flat_map(|f| f.0).max().map_or(0, |m| m + 1)).collect();
+        for (f, _) in faces { for k in 1..3 { let (a, b) = (top(&mut up, f[0]), top(&mut up, f[k])); up[a as usize] = b; } }
+        // Those are joined where their corners meet.
+        let mut corners: Vec<([i64; 3], u32)> = tris.par_iter().zip(faces).filter(|(_, f)| f.0[0] as usize >= split).flat_map_iter(|(t, f)| [0, 1, 2].map(|k| (t[k].map(|x| (x * 1e6).round() as i64), f.0[k]))).collect();
+        corners.par_sort_unstable();
+        for w in corners.windows(2) { if w[0].0 == w[1].0 && w[0].1 != w[1].1 { let (a, b) = (top(&mut up, w[0].1), top(&mut up, w[1].1)); up[a as usize] = b; } }
+        let mut cells: Vec<(u64, u32)> = tris.par_iter().enumerate().flat_map_iter(|(n, t)| {
+            let lo = Self::cell([0, 1, 2].map(|k| t[0][k].min(t[1][k]).min(t[2][k])), step);
+            let hi = Self::cell([0, 1, 2].map(|k| t[0][k].max(t[1][k]).max(t[2][k])), step);
+            (lo[0]..=hi[0]).flat_map(move |x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| (Self::key([x, y, z]), n as u32))))
+        }).collect();
+        cells.par_sort_unstable();
+        let piece = faces.iter().map(|f| top(&mut up, f.0[0])).collect();
+        Ground { tris, region: faces.iter().map(|f| f.1).collect(), piece, cells, step, draft }
     }
 
-    /// A smooth line on the skin through the places nearest `points`.
-    fn path(&self, points: &[V3], id: &str) -> Result<Vec<V3>> {
-        let on: Vec<V3> = points.iter().map(|p| self.nearest(*p)).collect();
+    /// The triangles that reach into a cell.
+    fn held(&self, c: [i32; 3]) -> impl Iterator<Item = usize> + '_ {
+        let c = Self::key(c);
+        let from = self.cells.partition_point(|x| x.0 < c);
+        self.cells[from..].iter().take_while(move |x| x.0 == c).map(|x| x.1 as usize)
+    }
+
+    fn key(c: [i32; 3]) -> u64 { c.iter().fold(0, |k, x| k << 21 | (*x as i64 + (1 << 20)) as u64 & 0x1f_ffff) }
+
+    fn cell(p: V3, step: f64) -> [i32; 3] { p.map(|x| (x / step).floor() as i32) }
+
+    /// The place nearest `p` on the triangles `of` accepts, and which triangle has it.
+    fn nearest(&self, p: V3, of: &(dyn Fn(usize) -> bool + Sync)) -> Option<(V3, usize)> {
+        use rayon::prelude::*;
+        let look = |best: &mut (f64, V3, usize), i: usize| {
+            let [a, b, c] = self.tris[i];
+            // Too far for any place on it to be nearer.
+            if len(sub(p, a)) - len(sub(b, a)).max(len(sub(c, a))) >= best.0 || !of(i) { return; }
+            let q = gb_clay::mesh_sdf::on_triangle(p, a, b, c);
+            let d = len(sub(p, q));
+            if d < best.0 { *best = (d, q, i); }
+        };
+        let none = (f64::INFINITY, p, usize::MAX);
+        let mut best = none;
+        let c = Self::cell(p, self.step);
+        for ring in 0..=RINGS {
+            for x in -ring..=ring { for y in -ring..=ring { for z in -ring..=ring {
+                if x.abs().max(y.abs()).max(z.abs()) != ring { continue; }
+                for i in self.held([c[0] + x, c[1] + y, c[2] + z]) { look(&mut best, i); }
+            } } }
+            if best.0 <= ring as f64 * self.step { return Some((best.1, best.2)); }
+        }
+        let all: Vec<usize> = (0..self.tris.len()).collect();
+        let best = all.par_chunks(4096).map(|list| { let mut best = none; for &i in list { look(&mut best, i); } best }).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        (best.2 != usize::MAX).then_some((best.1, best.2))
+    }
+
+    /// A smooth line through the places nearest `points`, all on one surface.
+    fn path(&self, points: &[V3], on: Option<u32>, id: &str, names: &[String]) -> Result<Vec<V3>> {
+        let all = |i: usize| on.is_none_or(|r| self.region[i] == r);
+        let Some(first) = self.nearest(points[0], &all) else {
+            return Err(err("sculpt.pathNoSkin", id, String::new(), format!("there is no skin{} for the path to lie on here", on.map_or(String::new(), |r| format!(" of {}", names[r as usize]))), "Name a part with skin of its own, or leave out on"));
+        };
+        let piece = self.piece[first.1];
+        let one = |i: usize| self.draft || self.piece[i] == piece;
+        if on.is_none() && !self.draft {
+            for (i, p) in points.iter().enumerate() {
+                let (_, t) = self.nearest(*p, &|_| true).unwrap();
+                if self.piece[t] != piece {
+                    let name = |t: usize| &names[self.region[t] as usize];
+                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path starts on {} and its point {i} is nearest to {}, a separate surface", name(first.1), name(t)), "Name a part of the surface to draw on with on, or give each surface its own path"));
+                }
+            }
+        }
+        let near = |p: V3| self.nearest(p, &one).map_or(p, |x| x.0);
+        let on: Vec<V3> = points.iter().map(|p| near(*p)).collect();
         let n = on.len();
         let mut out = vec![on[0]];
         for i in 0..n - 1 {
@@ -271,13 +344,13 @@ impl Ground<'_> {
             // A cubic through the points, straight past the ends.
             let before = if i > 0 { on[i - 1] } else { sub(scale(a, 2.0), b) };
             let after = if i + 2 < n { on[i + 2] } else { sub(scale(b, 2.0), a) };
-            let steps = (len(sub(b, a)) / self.step).ceil().clamp(1.0, 2000.0) as usize;
+            let steps = (len(sub(b, a)) / self.step).ceil().max(1.0) as usize;
             for k in 1..=steps {
                 let t = k as f64 / steps as f64;
                 let (t2, t3) = (t * t, t * t * t);
                 let p = [0, 1, 2].map(|c| 0.5 * (2.0 * a[c] + (b[c] - before[c]) * t + (2.0 * before[c] - 5.0 * a[c] + 4.0 * b[c] - after[c]) * t2 + (3.0 * a[c] - before[c] - 3.0 * b[c] + after[c]) * t3));
-                let q = if k == steps { b } else { self.nearest(p) };
-                if !self.join(&mut out, q, 8) {
+                let q = if k == steps { b } else { near(p) };
+                if !self.join(&near, &mut out, q, 8) {
                     return Err(err("sculpt.pathJumps", id, String::new(), format!("the path can't stay on the skin between its points {i} and {}", i + 1), "Add a point between them, on the side the path should take"));
                 }
             }
@@ -286,13 +359,15 @@ impl Ground<'_> {
     }
 
     /// Go on to `q`, with places between if it is far. False when the skin has a gap there.
-    fn join(&self, out: &mut Vec<V3>, q: V3, deep: usize) -> bool {
+    fn join(&self, near: &dyn Fn(V3) -> V3, out: &mut Vec<V3>, q: V3, deep: usize) -> bool {
         let last = *out.last().unwrap();
         if len(sub(q, last)) <= 2.0 * self.step { out.push(q); return true; }
-        deep > 0 && { let mid = self.nearest(scale(add(last, q), 0.5)); self.join(out, mid, deep - 1) && self.join(out, q, deep - 1) }
+        if deep == 0 { if self.draft { out.push(q); } return self.draft; }
+        let mid = near(scale(add(last, q), 0.5));
+        self.join(near, out, mid, deep - 1) && self.join(near, out, q, deep - 1)
     }
 
-    pub fn lay(&self, m: &mut Mask, id: &str) -> Result<()> { m.lay(&|p| self.path(p, id)) }
+    pub fn lay(&self, m: &mut Mask, id: &str, names: &[String]) -> Result<()> { m.lay(&|p, on| self.path(p, on, id, names)) }
 }
 
 /// Resolve the stack. A version 1 recipe, or one without `sculpt`, has none.
@@ -447,7 +522,7 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a {name} is wider than it is deep: strength {} is not less than falloff {falloff}", raise.abs()), "Widen falloff, or lower strength"));
             } }
             if line && m.core([0.0; 3]).is_none() {
-                return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), format!("{name} draws the skin toward a point or a line"), "Use a path, curve, capsule or sphere mask"));
+                return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), format!("{name} draws the skin toward a point or a line"), "Use a path, curve, capsule or sphere mask, or a union of only those"));
             }
             let mut axes = f.axes;
             if f.flip { axes[0] = scale(axes[0], -1.0); }

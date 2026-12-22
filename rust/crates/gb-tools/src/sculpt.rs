@@ -143,6 +143,9 @@ fn topology(asset: &Asset) -> (usize, i64) {
     (pieces, v - edges.len() as i64 + tris.len() as i64)
 }
 
+/// How many separate pieces the clay is in.
+pub fn pieces(asset: &Asset) -> usize { topology(asset).0 }
+
 fn adjacency(asset: &Asset) -> HashSet<(u32, u32)> {
     let mut out = HashSet::new();
     for t in asset.indices.chunks_exact(3) {

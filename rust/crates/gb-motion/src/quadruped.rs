@@ -725,10 +725,20 @@ fn build_clips_facing_z(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[
     let poser = Poser::new(asset);
     let chains = dynamic_chains(asset, recipe, &poser)?;
     let parents: Vec<Option<usize>> = asset.bones.iter().map(|b| b.parent).collect();
-    let mut clips = vec![];
+    let mut clips: Vec<Clip> = vec![];
     for selection in selections {
         let name = &selection.name;
-        let mut clip = if selection.fallback {
+        let mut told = vec![];
+        let mut clip = if let Some(copy) = &selection.copy {
+            let own;
+            let from = match clips.iter().find(|c| c.name == copy.of) {
+                Some(c) => c,
+                None => { own = build_clips_facing_z(asset, recipe, Some(std::slice::from_ref(&copy.of)))?.remove(0); &own }
+            };
+            let (c, notes) = copy.make(asset, name, from, fps)?;
+            told = notes;
+            c
+        } else if selection.fallback {
             let mut c = build_quadruped_clips(asset, recipe, Some(std::slice::from_ref(name)))?.remove(0);
             c.report["engine"] = json!("quadruped");
             c
@@ -740,6 +750,7 @@ fn build_clips_facing_z(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[
             clip.report["type"] = json!("action");
         }
         clip.report["dispatch"] = selection.report;
+        if let (false, Some(d)) = (told.is_empty(), clip.report["dispatch"]["diagnostics"].as_array_mut()) { d.append(&mut told); }
         clips.push(clip);
     }
     Ok(clips)

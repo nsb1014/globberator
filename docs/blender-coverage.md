@@ -28,7 +28,6 @@ In suggested order. The order is a judgment.
 
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
-| Mirror and retime a clip | Paste flipped, Mirror, Scale keys | Author each side or speed by hand | A left strike should give the right one |
 | Part that stays on a moving surface | Shrinkwrap constraint | `hold` keeps to one point | A foot on a back, a belly on the ground, a hand sliding on a bar |
 | Bend a region with a cage | Lattice, Mesh Deform | Sculpt `grab`, one place at a time | Change a head's proportions without moving every shape |
 | Crease and pinch | Crease, Pinch, Draw Sharp brushes | `inflate`, `flatten` | Lids, lips, wrinkles and muscle edges |
@@ -42,6 +41,7 @@ In suggested order. The order is a judgment.
 | Blender | Here |
 | --- | --- |
 | Skin, Metaballs, Remesh, Decimate | Clay shapes, `voxel` and detail levels |
+| Paste flipped, scale keys, reverse and time a strip | A `copy` clip with `mirror`, `speed`, `length` or `timing` |
 | Boolean union and difference, Solidify, Mirror | Fused and `subtract` shapes, sheet thickness, `mirror` |
 | Array | [Rows](../rust/docs/rows.md) |
 | Curve bevel, Screw | [Sweeps](../rust/docs/rig-controls.md#sweep-a-shape-along-a-line) |

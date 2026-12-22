@@ -49,6 +49,35 @@ bend to a dog's spine.
   the underlying gait. Review the rendered strip and run `check` on the
   exported motion before accepting changes.
 
+## Reuse a clip
+
+`copy` plays another clip as its mirror image, at another pace, backwards or in part. Edit the source and
+every copy follows.
+
+```json
+"strike_R": {"copy": "strike_L", "mirror": true},
+"stroll": {"copy": "walk", "speed": 0.7},
+"snap": {"copy": "strike_L", "timing": [[0, 0], [1.0, 0.3], [1.1, 0.6], [1.6, 1.2]]}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `copy` | The clip to play, built in or authored. It can be a copy itself, and it need not be exported. |
+| `mirror` | `true` swaps left and right, footfalls and grips included. |
+| `speed` | Times as fast as the source. Below 0 plays it backwards. |
+| `length` | Seconds to fit the whole source into, instead of `speed`. |
+| `timing` | `[seconds here, seconds in the source]` rows, instead of `speed`. The pace eases from row to row. Repeat a source time to hold that pose. Start or end inside the source to use part of it. |
+| `loop` | Set it to loop a one-shot that ends where it starts, or to stop a loop. |
+
+- **Pace changes everything.** Springs in the source speed up or slow down with it, instead of being worked out
+  again. Loose skin is worked out for the copy itself.
+- **A walk keeps its footing** at an even pace, because its ground speed changes to match. `timing` that speeds up and
+  slows down makes planted feet slide, and the clip reports `motion.unevenPace`.
+- **Mirroring needs two like sides.** A joint with no partner stays still (`motion.mirrorNoPartner`). One placed
+  differently from its partner turns by the same angles, so its grips and contacts may miss
+  (`motion.mirrorUneven`). `pf rust try --clip` lists these under `warnings`.
+- A copy takes no `overlay` or `ops`, and a body with no spine, such as a jellyfish, takes no copies.
+
 ## IK controls
 
 Use `KEY.hand` for a target in limb lengths, or `UID.hand` for a mirrored

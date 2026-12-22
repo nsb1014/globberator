@@ -49,7 +49,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "topology-edits": "Swap a tip or trunk, previewed first",
     }),
     ("Animate", pages! {
-        "motion-controls": "Move single bones, and tune walks and flight",
+        "motion-controls": "Move single bones, reuse or mirror a clip, and tune walks and flight",
         "motion-ops": "Gaits, holds, waves and other typed moves, and motion audits",
         "drivers": "Fold, raise or curl many bones from one value",
         "shapes": "Fill a pouch, move a face or flex a muscle",

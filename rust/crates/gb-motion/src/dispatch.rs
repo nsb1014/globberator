@@ -1,6 +1,6 @@
 //! Plan the same clip selection used by the recorder, without sampling frames.
 use crate::anim::{animator, record, AnimRig, Animator};
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_rig::Asset;
 use serde_json::{json, Value};
@@ -9,6 +9,8 @@ pub struct Selection {
     pub name: String,
     pub custom: Option<Value>,
     pub fallback: bool,
+    /// Another clip played over again instead of one of its own.
+    pub copy: Option<crate::reuse::Copy>,
     pub report: Value,
 }
 
@@ -223,6 +225,24 @@ pub fn select(
     let mut heading_cache: Option<Result<Option<f64>>> = None;
     for name in names {
         let raw = &specs[&name];
+        if raw.get("copy").is_some() {
+            crate::reuse::check_chain(recipe, &name)?;
+            let source = crate::reuse::source(raw).map(str::to_owned);
+            let from = match &source { Some(s) => select(asset, recipe, Some(std::slice::from_ref(s)), strict).with_context(|| format!("motion.clips.{name}.copy"))?.1.remove(0), None => bail!("motion.clips.{name}.copy: expected the name of a clip") };
+            // Some clips only know their length once they are recorded.
+            let lasts = from.report["duration"].as_f64();
+            let copy = crate::reuse::Copy::read(&name, raw)?;
+            let mut report = from.report;
+            for k in ["ops", "controls", "defaults", "selectedFields", "unused"] { report.as_object_mut().unwrap().shift_remove(k); }
+            // Footing and balance over time hold only at the source's own pace.
+            if lasts.is_none_or(|t| (copy.duration(t) - t).abs() > 1e-9) { report.as_object_mut().unwrap().shift_remove("schedule"); }
+            report["name"] = json!(name);
+            report["reason"] = json!(format!("copy of {}", copy.of));
+            report["duration"] = json!(lasts.map(|t| copy.duration(t)));
+            report["source"] = json!(format!("/motion/clips/{}", pointer(&name)));
+            selections.push(Selection { name, custom: None, fallback: false, copy: Some(copy), report });
+            continue;
+        }
         let route = crate::capability::route(&probe, recipe, &name, raw)?;
         let fallback = route.engine == "quadruped";
         let generated = route.reason == "native curl";
@@ -486,6 +506,7 @@ pub fn select(
             name,
             custom: custom.then(|| Value::Object(inputs.read)),
             fallback,
+            copy: None,
             report,
         });
     }

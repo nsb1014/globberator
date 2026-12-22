@@ -31,8 +31,9 @@ Finished shapes got in the way. Shared behavior helped. So:
 
 ## Remove the part library and showcases
 
-Decision: remove both from the Rust engine and from the Blender builder, and put the
-effort into a fast Rust suite for modeling and animation.
+Decision: remove both from the Rust engine, remove the whole Blender builder, and keep
+the Blender round trip. The effort goes into a fast Rust suite for modeling and
+animation.
 
 ### Rust engine
 
@@ -74,10 +75,9 @@ The kept tools do not load parts today, except `audit`, which loads them through
 the builder's bake and deformation code. Separate that first. Prove the round trip before and after removal by
 importing, exporting and comparing the same GLB.
 
-The builder uses parts even for the body, so it has little left without them.
-**Recommended:** remove the builder too and keep Blender for finishing work. Old Blender
-recipes would then need an earlier release to rebuild. Their exported GLBs and saved
-scenes still open.
+The builder uses parts even for the body, so it has little left without them and is
+removed too. Blender stays for finishing work. Old Blender recipes need an earlier
+release to rebuild. Their exported GLBs and saved scenes still open.
 
 `research/` (10 MB) and `animation_library/` (20 MB) are separate. Remove research that
 only supports parts. The animation library matches the copy under

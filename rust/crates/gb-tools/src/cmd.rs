@@ -103,9 +103,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the whole creature's displacement from side, front and top
   rom RECIPE.json --out DIR [--joints BONE,...] [--top 8] [--voxel V]
                                        every joint bent, side-bent and twisted alone: volume kept, strips
-  try RECIPE.json [OPS.json] [--against RECIPE.json] [--views side,head] [--clip walk] [--frames 4] [--fine] [--voxel V] [--out DIR]
-                                       draw an edit under the version before it, with no checks; saves a numbered recipe and
-                                       sheet; coarse clay unless --fine
+  try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk] [--frames 4] [--fine] [--voxel V] [--out DIR]
+                                       draw an edit with no checks; saves a numbered recipe and sheet; coarse clay unless --fine;
+                                       --compare also draws the version before the edit, above it
   try RECIPE.json --watch              redraw on every save, one JSON line per draw; motion edits reuse the built creature
   video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
   run init DIR --recipe RECIPE.json [--brief TEXT] [--reference IMG.png]... [--ratios REF_RATIOS.json] [--project DIR] [--standard NAME|none]
@@ -818,7 +818,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let out = a.get("out").map(PathBuf::from).unwrap_or_else(|| crate::try_edit::folder(path));
             if a.flag("watch") {
                 need(a.pos.len() == 1 && a.get("against").is_none(), "try --watch takes only RECIPE.json: save the recipe to draw it")?;
-                crate::try_edit::watch(path, &out, &t, a.flag("fine"), &mut |v| {
+                crate::try_edit::watch(path, &out, &t, a.flag("fine"), a.flag("compare"), &mut |v| {
                     use std::io::Write;
                     let mut o = std::io::stdout();
                     writeln!(o, "{v}")?;
@@ -831,7 +831,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 Some(p) => { ops::apply_ops(&from, &ops_list(&read_json(p)?))? }
                 None => (from.clone(), vec![]),
             };
-            let before = match a.get("against") { Some(p) => Some(read_json(p)?), None => a.pos.get(1).map(|_| from) };
+            let before = match a.get("against") { Some(p) => Some(read_json(p)?), None if a.flag("compare") => { need(a.pos.len() == 2, "try --compare needs an edit: add OPS.json, or name the other recipe with --against")?; Some(from) } None => None };
             let drawn = crate::try_edit::Bench::default().draw(before.as_ref(), &after, &t, a.flag("fine"))?;
             crate::try_edit::save(&out, &after, &drawn, json!({"from": a.pos[0], "changes": changes}))
         }

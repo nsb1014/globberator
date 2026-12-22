@@ -135,7 +135,7 @@ attached.
 ## Edit quickly
 
 While shaping or animating, use [`pf rust try RECIPE OPS.json`](rust/docs/try.md)
-to see each edit under the version before it, or `pf rust try RECIPE --watch` to
+to see each edit in seconds, or `pf rust try RECIPE --watch` to
 redraw on every save. It runs no checks. Record a candidate when an edit is worth
 keeping, and judge small forms with `--fine`.
 

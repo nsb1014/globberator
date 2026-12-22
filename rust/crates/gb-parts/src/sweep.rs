@@ -80,9 +80,10 @@ pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
             if radius <= 0.0 { return Err("coil.radius must be above 0".into()); }
             if !(shrink > 0.0 && shrink <= 1.0) { return Err("coil.shrink is the size of each turn next to the one before, above 0 and at most 1".into()); }
             if radii.len() > 2 { return Err("a coil takes one r, or [start, end]".into()); }
-            let n = (turns * TURN as f64).ceil() as usize;
+            // Steps of a fixed angle, so that a shorter coil has the same stations as a longer one.
+            let n = (turns * TURN as f64 - 1e-9).ceil() as usize;
             for i in 0..=n {
-                let u = turns * i as f64 / n as f64;
+                let u = (i as f64 / TURN as f64).min(turns);
                 let k = shrink.powf(u);
                 let climb = if shrink < 1.0 { (1.0 - k) / (1.0 - shrink) } else { u };
                 let (sin, cos) = (TAU * u).sin_cos();
@@ -97,31 +98,33 @@ pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
         let Some(count) = r["count"].as_u64().filter(|c| (1..=256).contains(c)) else { return Err("ridges.count must be a whole number from 1 to 256".into()) };
         let height = number(&r["height"], "ridges.height")?;
         if !(height > 0.0 && height <= 1.0) { return Err("ridges.height is a share of the radius, above 0 and at most 1".into()); }
-        out = resample(&out, (count as usize * RIDGE).max(out.len()));
-        let n = out.len() - 1;
-        for (i, s) in out.iter_mut().enumerate() { s.1 *= 1.0 + height * (0.5 - 0.5 * (TAU * count as f64 * i as f64 / n as f64).cos()); }
+        let total = length(&out);
+        let (more, at) = refine(&out, total / (count as usize * RIDGE) as f64);
+        out = more;
+        for (s, at) in out.iter_mut().zip(at) { s.1 *= 1.0 + height * (0.5 - 0.5 * (TAU * count as f64 * at / total).cos()); }
     }
     Ok(out)
 }
 
 fn length(p: &[(V3, f64)]) -> f64 { p.windows(2).map(|w| len(sub(w[1].0, w[0].0))).sum() }
 
-/// `n + 1` stations evenly spaced along the same line.
-fn resample(p: &[(V3, f64)], n: usize) -> Vec<(V3, f64)> {
-    let step = length(p) / n as f64;
-    let (mut i, mut passed) = (0, 0.0);
-    (0..=n).map(|k| {
-        let want = step * k as f64;
-        loop {
-            let l = len(sub(p[i + 1].0, p[i].0));
-            if want <= passed + l || i + 2 == p.len() {
-                let t = if l > 0.0 { ((want - passed) / l).clamp(0.0, 1.0) } else { 0.0 };
-                return (add(scale(p[i].0, 1.0 - t), scale(p[i + 1].0, t)), p[i].1 * (1.0 - t) + p[i + 1].1 * t);
-            }
-            passed += l;
-            i += 1;
+/// The same line with stations added at every multiple of `step`, and how far
+/// along each one is. The stations it had stay, so it takes the same course.
+fn refine(p: &[(V3, f64)], step: f64) -> (Vec<(V3, f64)>, Vec<f64>) {
+    let (mut out, mut at, mut passed, mut next) = (vec![p[0]], vec![0.0], 0.0, 1.0);
+    for w in p.windows(2) {
+        let l = len(sub(w[1].0, w[0].0));
+        while next * step < passed + l - 1e-6 * step {
+            let t = (next * step - passed) / l;
+            if t * l > 1e-6 * step { out.push((add(scale(w[0].0, 1.0 - t), scale(w[1].0, t)), w[0].1 * (1.0 - t) + w[1].1 * t)); at.push(next * step); }
+            next += 1.0;
         }
-    }).collect()
+        passed += l;
+        if (next * step - passed).abs() <= 1e-6 * step { next += 1.0; }
+        out.push(w[1]);
+        at.push(passed);
+    }
+    (out, at)
 }
 
 /// One solid through stations already placed in the world.
@@ -173,13 +176,30 @@ mod tests {
         let (one, two) = (s[TURN], s[2 * TURN]);
         assert!(len(sub(one.0, [0.2, 0.25, 0.0])) < 1e-9 && (one.1 - 0.05).abs() < 1e-12, "{one:?}");
         assert!(len(sub(two.0, [0.3, 0.375, 0.0])) < 1e-9 && (two.1 - 0.025).abs() < 1e-12, "{two:?}");
-        // A shorter coil is the start of a longer one, so it can hollow it out.
-        for (a, b) in at(1.0).iter().zip(&s) { assert!(len(sub(a.0, b.0)) < 1e-9 && (a.1 - b.1).abs() < 1e-12); }
+        // A shorter coil is the start of a longer one, whole turns or not, so it can hollow it out.
+        for turns in [1.0, 0.85, 0.333] {
+            let short = at(turns);
+            let shared = (turns * TURN as f64) as usize;
+            for k in 0..=shared { assert!(len(sub(short[k].0, s[k].0)) < 1e-12 && (short[k].1 - s[k].1).abs() < 1e-12, "{turns} {k}"); }
+            // Its end lies on the longer one's line, to within the bow of one step.
+            let end = short[short.len() - 1].0;
+            assert!(super::solid(&s).sdf(end) < 0.0 && s.windows(2).any(|w| { let d = sub(w[1].0, w[0].0); len(sub(end, add(w[0].0, scale(d, (dot(sub(end, w[0].0), d) / dot(d, d)).clamp(0.0, 1.0))))) < 0.002 }), "{turns}");
+        }
+        // A taper runs over the whole length given: the same one over half as long is twice as steep.
+        let taper = |turns: f64, r: [f64; 2]| stations(&json!({"coil": {"turns": turns, "radius": 0.5, "shrink": 0.5}, "r": r})).unwrap();
+        let (long, short) = (taper(2.0, [0.1, 0.02]), taper(1.0, [0.1, 0.06]));
+        for (a, b) in short.iter().zip(&long) { assert!((a.1 - b.1).abs() < 1e-12); }
     }
 
     #[test]
     fn ridges_stand_out_and_the_solid_matches_its_stations() {
         let s = stations(&json!({"path": [[0,0,0],[0,1,0]], "r": 0.1, "ridges": {"count": 4, "height": 0.5}})).unwrap();
+        // A tight bend on a short span beside a long one keeps its course and its radii.
+        let path = json!([[0,0,0],[0,2,0],[0,2.05,0.05],[0,2,0.1]]);
+        let plain = stations(&json!({"path": path, "r": [0.1, 0.02, 0.04, 0.01]})).unwrap();
+        let ridged = stations(&json!({"path": path, "r": [0.1, 0.02, 0.04, 0.01], "ridges": {"count": 5, "height": 0.2}})).unwrap();
+        for (c, r) in &plain { assert!(ridged.iter().any(|(d, q)| d == c && *q >= r - 1e-12 && *q <= r * 1.2 + 1e-12), "{c:?}"); }
+        assert!((length(&plain) - length(&ridged)).abs() < 1e-9);
         assert_eq!(s.windows(3).filter(|w| w[1].1 > w[0].1 && w[1].1 > w[2].1).count(), 4);
         assert!((s.iter().map(|x| x.1).fold(0.0, f64::max) - 0.15).abs() < 1e-9);
         let coil = stations(&json!({"coil": {"turns": 3, "radius": 0.5, "shrink": 0.4}, "r": [0.2, 0.01]})).unwrap();

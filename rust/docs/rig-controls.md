@@ -39,6 +39,8 @@ tentacle, a spiral shell or a raised ridge, in place of a string of cones.
   other hand. Turn it with `pitch`, `yaw` and `roll`.
 - A shorter coil is the start of a longer one. To hollow a shell, add the same coil
   with fewer `turns`, a smaller `r` and `"subtract": true`.
+  With `[start, end]`, a taper runs over the turns given, so give the shorter coil the
+  radius the longer one has where it stops.
 - `ridges` are rings around the tube. `height` is a share of the radius.
 - On a part with a `chain`, a sweep bends smoothly with the bones, as other shapes do.
 

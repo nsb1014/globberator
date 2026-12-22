@@ -189,6 +189,10 @@ goose's feathers cut through each other by more than a quarter of a voxel, in an
 clip or at any detail level. Scales on a bending back showed that lifting alone is not
 enough: pieces that follow each other must open about their roots.
 
+**Checks can be chosen** by name, and a result stands until something it looked at
+changes, see [the guide](../rust/docs/check.md). On the test goose, a full check
+went from 50 seconds to 37, and takes 7 when nothing has changed since the last one.
+
 ## Worked example: a folding bird wing
 
 This recipe-level design uses the tools above and no bird-specific engine code.

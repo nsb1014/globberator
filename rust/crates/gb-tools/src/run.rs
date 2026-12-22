@@ -176,7 +176,7 @@ pub fn candidate_with_motion(dir: &Path, recipe_path: &Path, with_motion: bool, 
     // connections) from a game build, so accept can refuse a stack that
     // breaks a seam even where the stack itself passes.
     let seams = if sculpt.is_null() { Value::Null } else {
-        let opts = crate::pipeline::BuildOptions { anim: with_motion, texture: 64, ao_rays: 1, ..Default::default() };
+        let opts = crate::pipeline::BuildOptions { anim: with_motion, texture: 64, ao_rays: 1, checks: crate::checks::Plan::none(), ..Default::default() };
         let res = crate::pipeline::build_asset(&recipe, &opts)?;
         let gates = crate::cmd::seam_gates(&res.report);
         json!({"pass": gates.iter().all(|g| g["pass"] == true), "gates": gates})
@@ -395,7 +395,7 @@ pub fn reject(dir: &Path, id: Option<&str>, note: Option<&str>) -> Result<Value>
 
 pub fn status(dir: &Path) -> Result<Value> { load(dir) }
 
-/// Build the accepted candidate, run the gates (with a determinism rebuild),
+/// Build the accepted candidate, run the gates,
 /// render the review MP4 and the final contact sheet.
 pub fn finish(dir: &Path, opts: &crate::BuildOptions, video_seconds: f64) -> Result<Value> {
     let state = load(dir)?;
@@ -408,6 +408,7 @@ pub fn finish(dir: &Path, opts: &crate::BuildOptions, video_seconds: f64) -> Res
     // Invalidate any stale approval before rewriting a previous export.
     let manifest = fdir.join("summary.json");
     if manifest.try_exists()? { std::fs::remove_file(&manifest)?; }
+    let opts = &crate::BuildOptions { checks: crate::checks::Plan::of(None, false)?, ..opts.clone() };
     let out = crate::cmd::write_build(&recipe, opts, &fdir, None, true, false)?;
     if out["anatomy"]["pass"] == false { bail!("required anatomy checks failed on final build"); }
     let glb_path = PathBuf::from(out["glb"].as_str().unwrap());

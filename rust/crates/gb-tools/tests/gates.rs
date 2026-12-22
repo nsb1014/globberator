@@ -30,6 +30,16 @@ fn static_gate_check_does_not_require_deformation_clips() {
     let _ = std::fs::remove_dir_all(out);
 }
 
+/// `check` no longer builds twice to show this, so it is shown here.
+#[test]
+fn the_same_recipe_builds_the_same_file() {
+    for name in ["beagle", "moth", "ray"] {
+        let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 8, checks: gb_tools::checks::Plan::none(), ..Default::default() };
+        let build = || gb_tools::build_asset(&creature(name), &opts).unwrap().glb;
+        assert!(build() == build(), "{name} came out different the second time");
+    }
+}
+
 #[test]
 fn creature_fixtures_pass_hard_gates() {
     let scratch = std::env::temp_dir().join(format!("gb-gates-{}", std::process::id()));
@@ -65,7 +75,7 @@ fn creature_fixtures_pass_hard_gates() {
         let checks = anatomy["checks"].as_array().unwrap();
         assert!(checks.len() >= 7 && checks.iter().all(|c| c["pass"] == true), "{name}: {checks:?}");
         let gates = report["gates"]["gates"].as_array().expect("gates");
-        assert_eq!(gates.len(), 6, "{name}: expected five export gates and the required proportions");
+        assert_eq!(gates.len(), 5, "{name}: expected four export gates and the required proportions");
         assert!(gates.iter().any(|g| g["gate"] == "required anatomy" && g["blocking"] == true), "{name}: {gates:?}");
         for gate in gates {
             assert_eq!(gate["pass"], true, "{name}: {}", serde_json::to_string_pretty(gate).unwrap());
@@ -93,7 +103,7 @@ fn renders_the_creature() {
     assert!(frac > 0.08 && frac < 0.6, "clay covers {frac} of the frame");
 }
 
-/// The range-of-motion sweep runs on every build: the surface is closed (its
+/// The range-of-motion sweep runs unless a build is told only to build: the surface is closed (its
 /// volume is exact), every joint that moves skin is swept, rest keeps its
 /// volume, and a clean joint (the beagle's elbow) stays below the flag while
 /// both shoulders stay below the warning thresholds.

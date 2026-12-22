@@ -53,6 +53,9 @@ There are already many. Before you add one, ask what someone would do differentl
   that is clearly broken fails.
 - Name the guide page that explains it, in `for_warning` in
   `rust/crates/gb-tools/src/guide.rs`.
+- Give it a name an agent can choose, in `rust/crates/gb-tools/src/checks.rs`, unless
+  it is free. Its key must cover everything it reads, or an old result will stand
+  when it shouldn't.
 - Never skip or loosen a test to make a change pass.
 
 ## Put information where it is used

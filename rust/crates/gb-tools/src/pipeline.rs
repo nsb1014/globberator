@@ -24,10 +24,12 @@ pub struct BuildOptions {
     pub scale: Option<Value>,
     /// How the recipe's sculpt stack runs: bounded (default), dense reference, or off.
     pub sculpt: gb_rig::SculptMode,
+    /// Whether to bend every joint alone, and where that result may be known from.
+    pub checks: crate::checks::Plan,
 }
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, ao_rays: 32, root_motion: false, scale: None, sculpt: gb_rig::SculptMode::Bounded }
+        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, ao_rays: 32, root_motion: false, scale: None, sculpt: gb_rig::SculptMode::Bounded, checks: crate::checks::Plan::all() }
     }
 }
 
@@ -85,9 +87,13 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // Range of motion first: every joint bent, side-bent and twisted on the
     // skin as built, before any clip is made from it.
     let t_rom = std::time::Instant::now();
-    let (_, _, mut rom) = crate::rom::sweep(&asset, recipe, &crate::diag::appendages(recipe, &asset));
+    let still = crate::checks::still(recipe);
+    let rom = opts.checks.result("bend", &crate::checks::shape_key(&asset, recipe), || {
+        let (_, _, mut rom) = crate::rom::sweep(&asset, &still, &crate::diag::appendages(&still, &asset));
+        rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
+        Ok(rom)
+    })?;
     let rom_ms = t_rom.elapsed().as_millis() as u64;
-    rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
     // Planning and export must agree on metres even with a build-time scale override.
     let mut motion_recipe;
     let plan_recipe = if let Some(scale) = &opts.scale {
@@ -255,7 +261,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     let mut report = asset.report.clone();
-    report["rom"] = rom;
+    if let Some(rom) = rom { report["rom"] = rom; }
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
     if let Some(b) = buried { report["buried"] = json!(b); }

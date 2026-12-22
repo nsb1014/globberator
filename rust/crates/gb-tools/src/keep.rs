@@ -213,7 +213,9 @@ fn checked(dir: &Path) -> Result<Value> {
     let recipe = Recipe::from_value(serde_json::from_slice(&bytes(dir, &version)?)?)?;
     let options: Vec<String> = j::arr(&version, "options").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let export = dir.join("export");
-    let built = write_build(&recipe, &build_options(&Args::parse(&options))?, &export, None, true, false)?;
+    let mut opts = build_options(&Args::parse(&options))?;
+    opts.checks = crate::checks::Plan::of(None, false)?;
+    let built = write_build(&recipe, &opts, &export, None, true, false)?;
     let report = read(&delta::report_path(&export)?)?;
     let failures = delta::failures(&report);
     let inside = |p: &str| -> Result<String> { Ok(Path::new(p).strip_prefix(dir)?.display().to_string()) };

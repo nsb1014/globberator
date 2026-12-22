@@ -272,7 +272,7 @@ pub fn bake(recipe: &Recipe, entry_ids: &[String], out: &Path) -> Result<Value> 
     if !problems.is_empty() { bail!("animation selection failed:\n{}", problems.join("\n")); }
     let mut clips: Vec<String> = vec![];
     for s in &selections { let c = s["clip"].as_str().unwrap().to_string(); if !clips.contains(&c) { clips.push(c); } }
-    let opts = BuildOptions { clips: Some(clips.clone()), ..Default::default() };
+    let opts = BuildOptions { clips: Some(clips.clone()), checks: crate::checks::Plan::of(None, false)?, ..Default::default() };
     let name = format!("{}.animated", crate::cmd::base_name(recipe));
     // The gates expect exactly the selected clips.
     let mut selected = recipe.clone();

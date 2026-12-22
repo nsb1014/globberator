@@ -2,7 +2,7 @@
 //! to review unless a declared limit is violated) and diagnostics (numbers,
 //! no thresholds). Gates are measured on the exported GLB as an engine loads it.
 //!   1. valid GLB   2. requested clips exist and loop   3. planted feet neither
-//!   slide nor sink; whole-mesh ground and declared limits   4. no detached or missing geometry   5. deterministic build
+//!   slide nor sink; whole-mesh ground and declared limits   4. no detached or missing geometry   5. deterministic build, when asked
 use anyhow::{ensure, Result};
 mod floor;
 use crate::behavior::ground::GroundFrame;
@@ -395,17 +395,22 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
 
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
 pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
+    check_some(glb_bytes, recipe, validation, rebuilt, &["clips", "ground", "pieces"])
+}
+
+/// The chosen gates. Whether the file is valid is always among them.
+pub fn check_some(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>, only: &[&str]) -> Result<Value> {
     let recipe = &*recipe.expanded()?;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
-    run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt)
+    run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt, only)
 }
 
 /// The gates that need only the file. `glb` holds the clips to judge.
 pub fn check_file(bytes: &[u8], glb: GlbAsset, expected: &[String], validation: &Value) -> Result<Value> {
-    run(bytes, &Ok(glb), None, expected, validation, None)
+    run(bytes, &Ok(glb), None, expected, validation, None, &["clips", "ground", "pieces"])
 }
 
-fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
+fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>, only: &[&str]) -> Result<Value> {
     let mut gates = vec![];
     let errors = validation["errors"].as_u64().unwrap_or(1);
     let required_sockets = loaded.as_ref().map(socket_findings).unwrap_or_default();
@@ -413,7 +418,8 @@ fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, exp
     let valid_asset = loaded.as_ref().ok().filter(|_| errors == 0);
     if let Some(glb) = valid_asset {
         let h = height(glb)?;
-        gates.push(clips_gate(glb, expected, h * 1e-3)?);
+        if only.contains(&"clips") { gates.push(clips_gate(glb, expected, h * 1e-3)?); }
+        if only.contains(&"ground") {
         let mut feet=feet_gate(glb,h*0.01,h*0.01)?;
         let rest:HashMap<_,_>=glb.joint_positions(None,0.)?.into_iter().collect();
         if let Some(per)=feet["detail"]["clips"].as_object_mut(){
@@ -442,6 +448,8 @@ fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, exp
         if floor["pass"] == false { feet["pass"] = json!(false); }
         feet["detail"]["wholeMeshGround"] = floor;
         gates.push(feet);
+        }
+        if only.contains(&"pieces") {
         let meta = &glb.glb.json["scenes"][0]["extras"]["globberator"];
         // The voxel it was built with, from the file, so a file and its recipe
         // are judged alike.
@@ -457,12 +465,13 @@ fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, exp
                 g
             }
         });
+        }
     }
     if let Some(b) = rebuilt {
         let same = b == glb_bytes;
         gates.push(gate("deterministic build", same, json!({"bytes": [glb_bytes.len(), b.len()], "identical": same})));
     }
-    let behavior=valid_asset.zip(recipe).map(|(g,r)|crate::behavior::report(g,r)).transpose()?;
+    let behavior=valid_asset.zip(recipe).filter(|_|only.contains(&"clips")).map(|(g,r)|crate::behavior::report(g,r)).transpose()?;
     if let Some(clips) = behavior.as_ref().and_then(|r| r["clips"].as_object()) {
         let failures: Vec<_> = clips.values().flat_map(|c| j::arr(c, "jointLimits"))
             .filter(|row| row["blocking"] == true).collect();

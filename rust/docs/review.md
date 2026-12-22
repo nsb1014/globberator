@@ -1,6 +1,6 @@
 # Review and deliver
 
-Choose the checks that fit what changed. A local edit needs a look at the changed
+Choose the checks that fit what changed. See `check`. A local edit needs a look at the changed
 feature on its host. A finished animated creature needs all of this page.
 
 ## Look at it
@@ -31,6 +31,7 @@ Compare a finding with the reference before you act on it. Note the ones you lea
 | Do joints bend well alone? | `globberator rom RECIPE --out DIR` |
 | Do feet slip, or joints pass their limits? | `globberator motion audit GLB --recipe RECIPE` |
 | Which clips can this rig play, and how? | `globberator motion plan RECIPE` |
+| Does this edit break one thing, such as the feet? | `globberator check RECIPE --only ground --clips walk` |
 | What changed since the last check? | `globberator check RECIPE --against DIR` |
 | Is a file from Blender or another tool sound? | `globberator check --glb FILE` |
 

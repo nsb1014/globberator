@@ -15,6 +15,7 @@ pub mod render;
 pub mod gates;
 pub mod guide;
 pub mod check_file;
+pub mod checks;
 pub mod behavior;
 pub mod run;
 pub mod cmd;

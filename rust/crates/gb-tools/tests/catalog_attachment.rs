@@ -26,7 +26,7 @@ fn surface_defaults_and_instance_seat() {
 
 #[test]
 fn limb_surface_is_a_child_not_a_replacement_tip() {
-    let base = new_recipe("fixture", "quadruped").unwrap();
+    let base = gb_tools::ops::legacy_quadruped_fixture("fixture");
     let target = Where { on_limb: Some("fore".into()), ..Default::default() };
     let shape = json!({"uid":"knee", "part":"kneecap"});
     let (with_knee, _) = attach_item(&base, &shape, &target).unwrap();
@@ -104,7 +104,7 @@ fn discovery_reports_native_slot_support() {
 
 #[test]
 fn attach_keeps_opt_in_contact_mode() {
-    let base = new_recipe("fixture", "quadruped").unwrap();
+    let base = gb_tools::ops::legacy_quadruped_fixture("fixture");
     let target = Where { on_limb: Some("fore".into()), ..Default::default() };
     for mode in ["anatomical", "tipMesh"] {
         let tip = json!({"part":"foot_hoof", "contactMode":mode, "fit":{"length":0.2}});
@@ -116,7 +116,7 @@ fn attach_keeps_opt_in_contact_mode() {
 
 #[test]
 fn parent_order_and_invalid_frames_are_checked_before_meshing() {
-    let mut r=new_recipe("graph","quadruped").unwrap();
+    let mut r = gb_tools::ops::legacy_quadruped_fixture("graph");
     r["parts"].as_array_mut().unwrap().reverse();
     let mut recipe=gb_core::Recipe::from_value(r).unwrap();
     gb_rig::layout(&recipe).unwrap();

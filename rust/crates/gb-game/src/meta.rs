@@ -23,13 +23,18 @@ pub fn scale_asset(asset: &mut Asset, clips: &mut [Clip], s: f64) {
     asset.ground *= s;
 }
 
-/// Root-motion variant: the root joint travels +Z at `speed`.
-pub fn with_root_motion(clip: &Clip, speed: f64) -> Clip {
+/// Root-motion variant: the root joint travels at `speed` along the clip's
+/// heading, `heading_deg` from +Z toward +X (0 for a trunk facing +Z).
+pub fn with_root_motion(clip: &Clip, speed: f64, heading_deg: f64) -> Clip {
+    let (s, c) = heading_deg.to_radians().sin_cos();
     let mut out = clip.clone();
     out.tracks.retain(|t| t.bone != 0 || !matches!(t.channel, Channel::Translation(_)));
     let n = clip.times.len();
     let end = clip.times[n - 1] as f64;
-    let vals: Vec<[f32; 3]> = clip.times.iter().map(|&t| [0.0, 0.0, (speed * t as f64 * clip.duration / end.max(1e-12)) as f32]).collect();
+    let vals: Vec<[f32; 3]> = clip.times.iter().map(|&t| {
+        let d = speed * t as f64 * clip.duration / end.max(1e-12);
+        [(d * s) as f32, 0.0, (d * c) as f32]
+    }).collect();
     out.tracks.push(Track { bone: 0, channel: Channel::Translation(vals) });
     out
 }
@@ -71,6 +76,25 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
         } else if role == "tail" {
             let r = rest_of(asset, &last).unwrap();
             put(&mut wanted, "socket_tail_tip".into(), last, r);
+        }
+    }
+    // Authored branches that end in a heel-to-toe patch are supports too.
+    for chain in asset.layout.skeleton.support_chains() {
+        let key = &chain.last().unwrap().name;
+        let find = |c: &str| asset.contacts.iter().find(|(k, _)| *k == format!("{key}.{c}")).map(|c| c.1);
+        let (Some(h), Some(t)) = (find("heel"), find("toe")) else { continue };
+        let at = lerp3(h, t, 0.5);
+        put(&mut wanted, format!("socket_{key}"), key.clone(), find("sole").unwrap_or([at[0], h[1].min(t[1]), at[2]]));
+        put(&mut wanted, format!("contact_{key}_heel"), key.clone(), h);
+        put(&mut wanted, format!("contact_{key}_toe"), key.clone(), t);
+        // Every other authored point of the patch (an outer or inner edge, a
+        // ball) is a marker too, so a patch with width is audited off its
+        // heel-to-toe line. Names stay one word so `contact_KEY_NAME` is unambiguous.
+        let own = format!("{key}.");
+        for (k, p) in asset.contacts.iter().filter(|(k, _)| k.starts_with(&own)) {
+            let name = &k[own.len()..];
+            if matches!(name, "heel" | "toe" | "sole") || name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) { continue; }
+            put(&mut wanted, format!("contact_{key}_{name}"), key.clone(), *p);
         }
     }
     for sk in j::arr(&recipe.0, "sockets") {

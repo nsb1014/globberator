@@ -85,6 +85,22 @@ pub struct Skeleton {
 impl Skeleton {
     pub fn get(&self, name: &str) -> Option<&Joint> { self.joints.iter().find(|j| j.name == name) }
     pub fn contains(&self, name: &str) -> bool { self.get(name).is_some() }
+
+    /// Authored branches that end in a contact patch: each tip joint that
+    /// carries both a `heel` and a `toe` contact, with the chain of joints
+    /// from the top of its tree down to it (at least two joints). The chain's
+    /// first joint hangs from a generated bone. These are the authored
+    /// supports of the motion engine: the walk solver plans their footprints
+    /// with the generated legs.
+    pub fn support_chains(&self) -> Vec<Vec<&Joint>> {
+        let has = |j: &Joint, key: &str| j.contacts.iter().any(|(k, _)| *k == format!("{}.{key}", j.name));
+        self.joints.iter().filter(|j| has(j, "heel") && has(j, "toe")).filter_map(|tip| {
+            let mut chain = vec![tip];
+            while let Some(parent) = self.get(&chain.last().unwrap().parent) { chain.push(parent); }
+            chain.reverse();
+            (chain.len() >= 2).then_some(chain)
+        }).collect()
+    }
 }
 
 /// Where generated bones sit and how they are oriented, for parenting.

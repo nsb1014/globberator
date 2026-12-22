@@ -67,9 +67,11 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             return Err(problem.into());
         }
     }
+    let t_repair = std::time::Instant::now();
     if let Some(repair) = crate::sculpt::repair(recipe, &asset, opts.voxel, opts.smoothing)? {
         asset.report["sculpt"]["repair"] = repair;
     }
+    let sculpt_repair_ms = t_repair.elapsed().as_millis() as u64;
     if recipe.0.get("anatomy").is_some() {
         let anatomy = crate::anatomy::validate(recipe, &asset)?;
         asset.report["anatomy"] = anatomy;
@@ -78,6 +80,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // skin as built, before any clip is made from it.
     let t_rom = std::time::Instant::now();
     let (_, _, mut rom) = crate::rom::sweep(&asset, recipe, &crate::diag::appendages(recipe, &asset));
+    let rom_ms = t_rom.elapsed().as_millis() as u64;
     rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
     // Planning and export must agree on metres even with a build-time scale override.
     let mut motion_recipe;
@@ -86,8 +89,9 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         motion_recipe.0["scale"] = scale.clone();
         &motion_recipe
     } else { recipe };
+    let tm = std::time::Instant::now();
     let mut clips = if opts.anim { gb_motion::build_clips(&asset, plan_recipe, opts.clips.as_deref())? } else { vec![] };
-    let t_motion = t0.elapsed().as_millis() as u64;
+    let t_motion = tm.elapsed().as_millis() as u64;
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
     let s = scale.meters_per_unit;
     // Membranes on the unscaled skin, at rest and through every clip,
@@ -121,6 +125,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["stabilityCriterion"] = rp["dispatch"]["schedule"]["stability"]["criterion"].clone();
         }
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
+        if rp["heading"].as_f64().is_some_and(|h| h != 0.0) { m["heading"] = rp["heading"].clone(); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());
         }
@@ -130,7 +135,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["gait"] = g;
         }
         clip_meta.insert(c.name.clone(), m);
-        out_clips.push(if root_motion { gb_game::with_root_motion(c, speed) } else { c.clone() });
+        out_clips.push(if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() });
     }
 
     let name = asset.name.clone();
@@ -214,12 +219,14 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     if opts.dense || recipe.get("rig")["exportMetadata"]==true {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }
+    let t_export = std::time::Instant::now();
     let doc = gl::Document {
         scene_name: name.clone(), joints: joints(&asset), meshes, material,
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
     let glb = doc.to_glb()?;
     let validation = crate::validate::validate_bytes(&glb, &format!("{}.glb", name));
+    let export_ms = t_export.elapsed().as_millis() as u64;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     let mut report = asset.report.clone();
@@ -239,7 +246,15 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "unexpectedClips": if expected.is_empty() { vec![] } else { names.iter().filter(|n| !expected.contains(n)).cloned().collect::<Vec<_>>() },
     });
     report["bytes"] = json!(glb.len());
+    report["timings"]["sculptRepair"] = json!(sculpt_repair_ms);
+    report["timings"]["rom"] = json!(rom_ms);
     report["timings"]["motion"] = json!(t_motion);
+    if let Some(gt) = report["game"]["timings"].as_object().cloned() {
+        for (k, v) in gt {
+            report["timings"][k] = v;
+        }
+    }
+    report["timings"]["export"] = json!(export_ms);
     report["timings"]["build"] = json!(t0.elapsed().as_millis() as u64);
     Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out })
 }

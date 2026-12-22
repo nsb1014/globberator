@@ -255,9 +255,26 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     })
 }
 
+/// The ground direction a limb's foot faces, as (x, z): +Z unless its mount
+/// frame is turned more than a degree about the vertical axis.
+fn foot_heading(spine: Option<&gb_core::Spine>, limb: &Value) -> [f64; 2] {
+    let axes = crate::layout::mount_axes(spine, limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
+    match axes {
+        Some(a) if a[2][0].hypot(a[2][2]) > 1e-9 && (a[2][0].atan2(a[2][2]).to_degrees()).abs() > 1.0 => {
+            let n = a[2][0].hypot(a[2][2]);
+            [a[2][0] / n, a[2][2] / n]
+        }
+        _ => [0.0, 1.0],
+    }
+}
+
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
+    let t_layout = std::time::Instant::now();
     let lay = layout(recipe)?;
-    assemble_layout(recipe, opts, lay)
+    let layout_ms = t_layout.elapsed().as_millis() as u64;
+    let mut asset = assemble_layout(recipe, opts, lay)?;
+    asset.report["timings"]["layout"] = json!(layout_ms);
+    Ok(asset)
 }
 
 /// Complete the build after inspecting its resolved layout for blockers.
@@ -295,6 +312,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let (mut skin_index, mut skin_weight, mut tones) = (vec![], vec![], vec![]);
     let mut field_time = t0.elapsed();
     let mut mesh_time = std::time::Duration::ZERO;
+    let mut skin_time = std::time::Duration::ZERO;
     let mut dims = [0; 3];
     let mut shells = vec![];
     let mut applied: Vec<Value> = vec![];
@@ -340,11 +358,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             if mesh.indices.is_empty() { anyhow::bail!("independent surface {name} has no triangles, check its shapes or decrease the voxel size"); }
             shells.push(json!({"name": name, "grid": grid.dims, "vertices": mesh.positions.len()/3, "triangles": mesh.indices.len()/3}));
         }
+        let start = std::time::Instant::now();
         let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
         let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
         if let Some(d) = &diffusion {
             d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, Some(&transfer))?;
         }
+        skin_time += start.elapsed();
         let offset = (positions.len() / 3) as u32;
         lost.extend(skin.lost.iter().map(|&(v, a, b, w)| (v + offset, a, b, w)));
         positions.extend(mesh.positions);
@@ -375,7 +395,9 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         indices.extend(m.indices.iter().map(|i| i + vo));
     }
     // Painted weights: the recipe's `skin.paint` strokes, in order.
+    let t_paint = std::time::Instant::now();
     let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &mut skin_index, &mut skin_weight)?;
+    skin_time += t_paint.elapsed();
     let colors: Vec<f32> = tones.iter().flat_map(|&t| { let c = srgb_to_linear(t) as f32; [c, c, c] }).collect();
 
     let mut min_y = f32::INFINITY;
@@ -425,8 +447,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
             let nb = band.len() as f64;
             let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
-            let heel = **band.iter().min_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
-            let toe = **band.iter().max_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
+            // Heel and toe are the rearmost and foremost points of the sole along
+            // the way the foot faces: +Z, or on a turned trunk the heading its
+            // mount frame carries (a world-frame mount keeps +Z).
+            let facing = foot_heading(lay.spine.as_deref(), &limb.resolved);
+            let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
+            let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
+            let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
             let mut measured=json!({"state":"measured","samples":pts.len()});
             for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
                 let k = format!("{key}.{name}");
@@ -455,7 +482,14 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         "bones": bones.len(),
         "groundShift": ground,
         "bounds": {"min": lo, "max": hi},
-        "timings": {"field": field_time.as_millis() as u64, "mesh": mesh_time.as_millis() as u64, "total": t0.elapsed().as_millis() as u64},
+        "timings": {
+            "layout": 0,
+            "field": field_time.as_millis() as u64,
+            "sculpt": sculpt_ms.round() as u64,
+            "mesh": mesh_time.as_millis() as u64,
+            "skin": skin_time.as_millis() as u64,
+            "total": t0.elapsed().as_millis() as u64,
+        },
     });
     if !lay.sculpt_entries.is_empty() {
         let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };

@@ -9,7 +9,34 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  preview MODEL.glb --out VIEWER.html
+  mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
+                                       pilot: per part, seating (how much of it is inside the host's shell, how deep) and
+                                       tip direction (against the host's normal at the seat) apart, and a cross-section
+                                       drawing; a part fused into the host's clay reports that it has no inside to cut
+  benchmark validate|lock|prepare|start|finish|score|ledger ...
+                                       the frozen construction benchmark (docs/benchmarks): validate the series against its lock,
+                                       prepare run packs with only the allowed context and a runner directory outside them, record
+                                       each run's start and finish from the runner's side, score the delivered GLB (measures, clip
+                                       gates, reviewer record), and total every started run per brief (first, assisted, corrected,
+                                       regression)
   motion plan RECIPE [--clips a,b] [--strict]
+                                       the rig's capabilities and, per clip, the route the bake takes: engine, gait,
+                                       support schedule, typed ops (units, order, events, conflicts) and diagnostics
+  motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]
+                                       slip, doubled root, reversed axis, joint limit and between-key crossing findings
+                                       with chain and time, measured strides, and the recipe's track conflicts
+  motion samples GLB --out FILE [--clips a,b] [--every N]
+                                       engine-sampled vertices and markers per LOD at keys, midpoints, plant, release and
+                                       loop wrap, for an independent playback check (rust/tools/three_motion_parity.mjs)
+  motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]
+                                       per-LOD triangle stretch and compression per bone over every key, the weight change
+                                       against an earlier export, and which correction paths are supported
+  motion deform GLB --diagnose DIR [--recipe RECIPE] [--clips a,b] [--bones a,b] [--lod N] [--like DIAGNOSIS.json]
+                                       the worst deformation: clip, interval, sample, LOD, chain and region, matched crops of
+                                       the rest surface, weight overlay and worst pose with its neighbours, weight, geometry
+                                       and motion indicators and the control to edit; --like repeats an earlier diagnosis
+                                       on the same samples and camera to measure one edit and its undo
   rig resolve RECIPE [--limb UID --tip ID --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
@@ -41,12 +68,13 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
   study RECIPE --spec STUDY.json --out DIR [--draft]
   optimize RECIPE --spec SPEC.json --out DIR
-  new --out RECIPE.json [--name NAME] [--template blank|quadruped]
-    Choose by anatomy. blank (default) is a two-station trunk with bones pelvis and chest,
-    no limbs, parts or clips. quadruped includes digitigrade paws, snout, tail and stock clips.
-  migrate RECIPE --to 2 --out NEW.json
-    Writes a version 2 copy that honours station x, roll and section extents, lists each
-    previously ignored field it now applies and every bone the new trunk evaluator moves.
+  new --out RECIPE.json [--name NAME] [--template blank]
+    blank (default and only public starter) is a two-station trunk with bones pelvis and chest,
+    no limbs, parts or clips. Opt-in showcases live under examples/.
+  migrate RECIPE --to 1|2 --out NEW.json
+    --to 2 writes a version 2 copy that honours station x, roll and section extents, listing
+    applied fields and moved bones. --to 1 downgrades only when lossless and rejects lossy
+    downgrades with recipe.lossyDowngrade and the incompatible feature paths.
   catalog audit [--seed N]
   search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
   describe --part ID | --capabilities [--evidence AUDIT.json] | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
@@ -55,8 +83,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   surface RECIPE.json X Y Z
   attach RECIPE.json SHAPE.json --out NEXT.json [--uid UID]
          [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID]
-  apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; keep a part's uid when
-                                       you revise it, so the parts mounted on it keep their host
+  apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; paths accept JSON Pointer
+                                       (/motion/clips/.../bone:tail_1.rotation), segment arrays, or dot-paths
+                                       (\\. escapes literal dots); keep a part's uid when you revise it
   build RECIPE.json --out DIR [--name N] [--no-anim] [--clips a,b] [--root-motion] [--dense]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
         [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
@@ -279,19 +308,65 @@ fn run_command(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
     let a = Args::parse(rest);
     match cmd.as_str() {
+        "preview" => {
+            need(a.pos.len() == 1, "preview MODEL.glb --out VIEWER.html")?;
+            let out = a.get("out").context("preview needs --out VIEWER.html")?;
+            crate::preview::write(Path::new(&a.pos[0]), Path::new(out))
+        }
+        "benchmark" => crate::benchmark::command(&a),
+        "mount" => {
+            need(a.pos.len() == 3 && a.pos[0] == "review" && a.get("out").is_some(), "mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]")?;
+            let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+            let asset = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: a.num("voxel")?, ..Default::default() })?;
+            let uids: Vec<String> = a.pos[2].split(',').filter(|s| !s.is_empty()).map(String::from).collect();
+            let plane = a.get("plane").map(crate::mount_review::parse_plane).transpose()?;
+            crate::mount_review::review(&asset, &uids, plane, Path::new(a.get("out").unwrap()))
+        }
         "motion" => {
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan RECIPE [--clips a,b] [--strict]")?;
+            if a.pos.first().map(String::as_str) == Some("audit") {
+                need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;
+                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
+                let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                let report = crate::motion_audit::audit(&glb, recipe.as_ref(), a.list("clips"), &Default::default())?;
+                if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
+                return Ok(report);
+            }
+            if a.pos.first().map(String::as_str) == Some("samples") {
+                need(a.pos.len() == 2 && a.get("out").is_some(), "motion samples GLB --out FILE [--clips a,b] [--every N]")?;
+                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
+                let every = a.get("every").map(|v| v.parse()).transpose()?.unwrap_or(16);
+                let report = crate::motion_audit::samples(&glb, a.list("clips"), every)?;
+                std::fs::write(a.get("out").unwrap(), serde_json::to_string(&report)?)?;
+                return Ok(json!({"out":a.get("out"),"clips":report["clips"].as_array().map(|c| c.len()),"lods":report["lods"]}));
+            }
+            if a.pos.first().map(String::as_str) == Some("deform") {
+                need(a.pos.len() == 2, "motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE] | --diagnose DIR [--recipe R] [--lod N] [--like DIAGNOSIS.json]")?;
+                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
+                let before = a.get("against").map(|p| std::fs::read(p).map_err(anyhow::Error::from).and_then(|b| gb_render::scene::GlbAsset::load(&b))).transpose()?;
+                let bones = a.list("bones");
+                if let Some(dir) = a.get("diagnose") {
+                    let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                    let like = a.get("like").map(read_json).transpose()?;
+                    let lod = a.get("lod").map(|v| v.parse()).transpose()?;
+                    return crate::motion_diagnose::diagnose(&glb, recipe.as_ref(), a.list("clips"), bones.as_deref(), lod, like.as_ref(), Path::new(dir));
+                }
+                let report = crate::motion_audit::deformation(&glb, a.list("clips"), bones.as_deref(), before.as_ref())?;
+                if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
+                return Ok(report);
+            }
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }
             let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
-            let (_, mut plans) = gb_motion::dispatch::select(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
-            for plan in &mut plans {
-                if let Some(speed) = plan.report["schedule"]["speed"].as_f64() {
-                    plan.report["schedule"]["speedMetersPerSecond"] = json!(speed * scale);
+            let mut plan = gb_motion::dispatch::plan(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
+            for clip in plan["clips"].as_array_mut().into_iter().flatten() {
+                if let Some(speed) = clip["schedule"]["speed"].as_f64() {
+                    clip["schedule"]["speedMetersPerSecond"] = json!(speed * scale);
                 }
             }
-            Ok(json!({"metersPerUnit":scale,"clips": plans.into_iter().map(|p| p.report).collect::<Vec<_>>()}))
+            plan["metersPerUnit"] = json!(scale);
+            Ok(plan)
         }
         "rig" => {
             need(
@@ -554,7 +629,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.get("template").is_none() {
                 res["defaulted"] = json!(true);
                 res["note"] = json!(format!("no --template given: wrote {t}, which has no limbs, parts or clips. \
-                    Earlier versions defaulted to quadruped; pass --template quadruped for that anatomy."));
+                    Pass --template blank explicitly, or inspect opt-in showcases under rust/examples/."));
             }
             Ok(res)
         }

@@ -135,7 +135,14 @@ kept as its own thin mesh, so voxel fusion cannot erase it:
 | `billow` | Bow of each span along the patch normal, as a fraction of the span (−0.5 to 0.5) | `0` |
 | `support` | Share of the skin the rails' nearest common ancestor bone takes at the middle row, falling to zero on each rail (0–1). It stops the middle bowing when the branches turn opposite ways | `0.75`, or `0` with `folds` |
 | `folds` | `true` for a sheet that closes up in a clip, such as a folded wing or a fan | `false` |
+| `closed` | `true` for a ring, such as a collar, a frill or loose neck skin | `false` |
 | `tone` | Clay tone | the clay default |
+
+A ring needs three or more anchors on each rail, going round the same way. Don't repeat
+the first anchor, and use `"mirror": false` for one on the midline. To close the gap
+where a neck, tongue or claw comes out of a hollow body, put one rail on the wall of the
+opening and the other on the moving piece, and set `folds`. The skin turns inside out
+as the piece goes in.
 
 Each grid point blends the weights of its two rail points, and each rail
 point blends its neighbouring anchors. The weights are normalised. Each anchor gets its own

@@ -151,6 +151,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "thickness": "slab thickness in recipe units (default 0.004)",
                 "edge": "thickness at the two free edges that join the rails' ends (default thickness)",
                 "columns, rows": "patch grid steps along the rails (default 12) and across them (default 6)",
+                "closed": "true for a sheet that goes all the way round, such as a collar or a frill (default false)",
                 "billow": "bows the middle of each span along the patch normal, as a fraction of the span (default 0)",
                 "tone": "albedo 0..1",
                 "support": "0..1 share of the middle row's skin given to the bone both rails descend from, falling to 0 on each rail (default 0.75, or 0 with folds); it keeps the free edge from bowing when the rails turn opposite ways",

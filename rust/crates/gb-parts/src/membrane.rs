@@ -9,6 +9,9 @@
 //! voxel fusion cannot erase it. `billow` bows the middle of each span along
 //! the patch normal by that fraction of the span.
 //!
+//! A closed sheet is a ring: its rails end where they start, the last column
+//! lies on the first and the faces join there, with no free edge.
+//!
 //! [`check`] reads a posed mid-surface grid and reports crossed rails,
 //! inverted faces and collapsed spans, so the same test runs at rest (in the
 //! layout) and at folded and extended poses (on the export).
@@ -33,12 +36,14 @@ pub struct Spec {
     /// carry a vertex weighted half to each in the same direction (the
     /// linear-blend lever), so the free edge bows; the shared bone holds it.
     pub support: Option<(String, f64)>,
+    /// The rails are loops, each given with its first point again at the end.
+    pub closed: bool,
 }
 
 /// The mid-surface grid: `(columns + 1) * (rows + 1)` points, row-major
 /// (index `r * (columns + 1) + c`), with their weights and half-thickness.
 #[derive(Clone, Debug)]
-pub struct Grid { pub columns: usize, pub rows: usize, pub points: Vec<V3>, pub weights: Vec<Vec<(String, f64)>>, pub half: Vec<f64> }
+pub struct Grid { pub columns: usize, pub rows: usize, pub closed: bool, pub points: Vec<V3>, pub weights: Vec<Vec<(String, f64)>>, pub half: Vec<f64> }
 
 impl Grid {
     pub fn index(&self, c: usize, r: usize) -> usize { r * (self.columns + 1) + c }
@@ -104,15 +109,22 @@ pub fn mean_normal(columns: usize, rows: usize, p: &[V3]) -> V3 {
     m
 }
 
+/// The columns either side of one, across the join of a ring.
+fn beside(c: usize, nc: usize, closed: bool) -> (usize, usize) {
+    if closed { (if c == 0 { nc - 1 } else { c - 1 }, if c == nc { 1 } else { c + 1 }) } else { (c.saturating_sub(1), (c + 1).min(nc)) }
+}
+
 /// Per-point unit normals of a grid, oriented along `m`.
 fn normals(g: &Grid, m: V3) -> Vec<V3> {
     let (nc, nr) = (g.columns, g.rows);
     (0..=nr).flat_map(|r| (0..=nc).map(move |c| (c, r))).map(|(c, r)| {
-        let du = sub(g.points[g.index((c + 1).min(nc), r)], g.points[g.index(c.saturating_sub(1), r)]);
+        let (before, after) = beside(c, nc, g.closed);
+        let du = sub(g.points[g.index(after, r)], g.points[g.index(before, r)]);
         let dv = sub(g.points[g.index(c, (r + 1).min(nr))], g.points[g.index(c, r.saturating_sub(1))]);
         let n = cross(du, dv);
         let n = if len(n) > 1e-12 { norm(n) } else { norm(m) };
-        if dot(n, m) < 0.0 { scale(n, -1.0) } else { n }
+        // A ring's normals go all the way round, so no one direction is up.
+        if !g.closed && dot(n, m) < 0.0 { scale(n, -1.0) } else { n }
     }).collect()
 }
 
@@ -140,11 +152,11 @@ pub fn grid(rails: [&[RailPoint]; 2], spec: &Spec) -> Grid {
             }
             weights.push(normalized(w));
             // Thicker toward the free edges (the first and last columns).
-            let e = 1.0 - (c.min(nc - c) as f64).min(1.0);
+            let e = if spec.closed { 0.0 } else { 1.0 - (c.min(nc - c) as f64).min(1.0) };
             half.push(0.5 * (spec.thickness + e * (spec.edge - spec.thickness).max(0.0)));
         }
     }
-    let mut g = Grid { columns: nc, rows: nr, points, weights, half };
+    let mut g = Grid { columns: nc, rows: nr, closed: spec.closed, points, weights, half };
     if spec.billow != 0.0 {
         let n = normals(&g, mean_normal(nc, nr, &g.points));
         for r in 0..=nr { for c in 0..=nc {
@@ -172,7 +184,8 @@ pub fn mesh(g: &Grid, tone: Option<f64>) -> DirectMesh {
         }
     }
     let (nc, nr) = (g.columns, g.rows);
-    let v = |c: usize, r: usize| (r * (nc + 1) + c) as u32;
+    // A ring's faces close on its first column; the last keeps its place in the grid.
+    let v = |c: usize, r: usize| (r * (nc + 1) + if g.closed && c == nc { 0 } else { c }) as u32;
     let mut tris: Vec<[u32; 3]> = vec![];
     let quad = |t: &mut Vec<[u32; 3]>, a: u32, b: u32, c: u32, d: u32| { t.push([a, b, c]); t.push([a, c, d]); };
     for r in 0..nr { for c in 0..nc {
@@ -185,14 +198,17 @@ pub fn mesh(g: &Grid, tone: Option<f64>) -> DirectMesh {
     // Walls: walk the boundary once, joining top and bottom.
     let mut ring = vec![];
     for c in 0..nc { ring.push(v(c, 0)); }
-    for r in 0..nr { ring.push(v(nc, r)); }
+    if !g.closed { for r in 0..nr { ring.push(v(nc, r)); } }
+    let near = ring.len();
     for c in (1..=nc).rev() { ring.push(v(c, nr)); }
-    for r in (1..=nr).rev() { ring.push(v(0, r)); }
+    if !g.closed { for r in (1..=nr).rev() { ring.push(v(0, r)); } }
     let o = n as u32;
-    for i in 0..ring.len() {
+    // A ring has two boundaries, one along each rail.
+    let loops = if g.closed { vec![&ring[..near], &ring[near..]] } else { vec![&ring[..]] };
+    for ring in loops { for i in 0..ring.len() {
         let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
         quad(&mut tris, b, a, a + o, b + o);
-    }
+    } }
     let verts: Vec<V3> = positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect();
     let weights = (0..2 * n).map(|k| g.weights[k % n].clone()).collect();
     direct(&verts, &tris, weights, tone)
@@ -208,7 +224,8 @@ pub struct Fault { pub code: &'static str, pub column: usize, pub row: Option<us
 /// of whose two emitted triangles turns over while its column does not is
 /// inverted; a span
 /// shorter than `min_span` has collapsed.
-pub fn check(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault> {
+pub fn check(columns: usize, rows: usize, closed: bool, p: &[V3], min_span: f64) -> Vec<Fault> {
+    if closed { return check_ring(columns, rows, p, min_span); }
     let at = |c: usize, r: usize| p[r * (columns + 1) + c];
     // The patch's orientation: its mean normal, unless the patch folds back on
     // itself so far that the mean cancels; then the root column's.
@@ -235,6 +252,30 @@ pub fn check(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault>
         // while one of its two triangles turns over.
         let (a, b, cc, d) = (at(c, r), at(c + 1, r), at(c + 1, r + 1), at(c, r + 1));
         let s = dot(cross(sub(b, a), sub(cc, a)), m).min(dot(cross(sub(cc, a), sub(d, a)), m));
+        if s < 0.0 { out.push(Fault { code: "membrane.invertedFace", column: c, row: Some(r), value: s }); }
+    } }
+    out
+}
+
+/// The same faults on a ring, which faces every way: each column is held
+/// against the one before it, and each face against its own column.
+fn check_ring(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault> {
+    let at = |c: usize, r: usize| p[r * (columns + 1) + c];
+    let mut out = vec![];
+    let facing: Vec<V3> = (0..columns).map(|c| {
+        let (a, b, cc, d) = (at(c, 0), at(c + 1, 0), at(c + 1, rows), at(c, rows));
+        cross(sub(cc, a), sub(d, b))
+    }).collect();
+    let mut bad = vec![false; columns];
+    for c in 0..columns {
+        let span = len(sub(at(c, rows), at(c, 0)));
+        if span < min_span { bad[c] = true; out.push(Fault { code: "membrane.collapsedSpan", column: c, row: None, value: span }); continue; }
+        let turn = dot(facing[c], facing[(c + columns - 1) % columns]);
+        if turn < 0.0 { bad[c] = true; out.push(Fault { code: "membrane.crossedRails", column: c, row: None, value: turn }); }
+    }
+    for r in 0..rows { for c in (0..columns).filter(|&c| !bad[c]) {
+        let (a, b, cc, d) = (at(c, r), at(c + 1, r), at(c + 1, r + 1), at(c, r + 1));
+        let s = dot(cross(sub(b, a), sub(cc, a)), facing[c]).min(dot(cross(sub(cc, a), sub(d, a)), facing[c]));
         if s < 0.0 { out.push(Fault { code: "membrane.invertedFace", column: c, row: Some(r), value: s }); }
     } }
     out
@@ -274,7 +315,7 @@ mod tests {
     fn rail(points: &[V3], bone: &str) -> Vec<RailPoint> {
         points.iter().map(|&p| RailPoint { point: p, weights: vec![(bone.to_string(), 1.0)] }).collect()
     }
-    fn spec() -> Spec { Spec { thickness: 0.01, edge: 0.01, columns: 6, rows: 4, billow: 0.0, tone: None, support: None } }
+    fn spec() -> Spec { Spec { thickness: 0.01, edge: 0.01, columns: 6, rows: 4, billow: 0.0, tone: None, support: None, closed: false } }
 
     #[test]
     fn a_flat_patch_is_closed_blended_and_clean() {
@@ -282,7 +323,7 @@ mod tests {
         let b = rail(&[[0.0, 0.0, 1.0], [1.0, 0.0, 1.0]], "b");
         let g = grid([&a, &b], &spec());
         assert_eq!(g.len(), 7 * 5);
-        assert!(check(g.columns, g.rows, &g.points, 0.02).is_empty());
+        assert!(check(g.columns, g.rows, false, &g.points, 0.02).is_empty());
         // Halfway across, half of each rail's bone.
         let w = &g.weights[g.index(3, 2)];
         assert!(w.iter().all(|(_, x)| (x - 0.5).abs() < 1e-12), "{w:?}");
@@ -308,10 +349,10 @@ mod tests {
         let quad = cross(sub(cc, a), sub(d, b));
         assert!(quad[2] > 0.0, "the quad's signed area stays positive");
         assert!(cross(sub(b, a), sub(cc, a))[2] > 0.0 && cross(sub(cc, a), sub(d, a))[2] < 0.0);
-        let f = check(1, 1, &[a, b, d, cc], 0.02);
+        let f = check(1, 1, false, &[a, b, d, cc], 0.02);
         assert_eq!(f.iter().map(|x| (x.code, x.column, x.row)).collect::<Vec<_>>(), [("membrane.invertedFace", 0, Some(0))], "{f:?}");
         // The same cell unflipped is clean.
-        assert!(check(1, 1, &[a, b, d, [1.0, 1.0, 0.0]], 0.02).is_empty());
+        assert!(check(1, 1, false, &[a, b, d, [1.0, 1.0, 0.0]], 0.02).is_empty());
     }
 
     #[test]
@@ -319,12 +360,12 @@ mod tests {
         let a = rail(&[[0.0, 0.0, 0.0], [1.0, 0.0, 1.0]], "a");
         let b = rail(&[[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]], "b");
         let g = grid([&a, &b], &Spec { columns: 7, ..spec() });
-        let f = check(g.columns, g.rows, &g.points, 0.02);
+        let f = check(g.columns, g.rows, false, &g.points, 0.02);
         assert!(f.iter().any(|x| x.code == "membrane.crossedRails"), "{f:?}");
         let a = rail(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], "a");
         let b = rail(&[[0.0, 0.0, 0.5], [1.0, 0.0, 0.005]], "b");
         let g = grid([&a, &b], &spec());
-        let f = check(g.columns, g.rows, &g.points, 0.02);
+        let f = check(g.columns, g.rows, false, &g.points, 0.02);
         assert_eq!(f.iter().map(|x| (x.code, x.column)).collect::<Vec<_>>(), [("membrane.collapsedSpan", 6)]);
         // Fold one interior row back over itself.
         let a = rail(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], "a");
@@ -332,8 +373,32 @@ mod tests {
         let mut g = grid([&a, &b], &spec());
         let k = g.index(3, 2);
         g.points[k][0] += 0.4;
-        let f = check(g.columns, g.rows, &g.points, 0.02);
+        let f = check(g.columns, g.rows, false, &g.points, 0.02);
         assert!(f.iter().any(|x| x.code == "membrane.invertedFace"), "{f:?}");
+    }
+
+    /// A tube and a flat collar both close without a seam, and a twist is found.
+    #[test]
+    fn a_ring_joins_its_ends() {
+        let circle = |r: f64, z: f64, dir: f64, bone: &str| rail(&(0..=8).map(|k| {
+            let a = dir * std::f64::consts::TAU * (k % 8) as f64 / 8.0;
+            [r * a.cos(), r * a.sin(), z]
+        }).collect::<Vec<_>>(), bone);
+        for (r, z) in [(1.0, 1.0), (0.4, 0.0)] {
+            let g = grid([&circle(1.0, 0.0, 1.0, "a"), &circle(r, z, 1.0, "b")], &Spec { columns: 16, closed: true, ..spec() });
+            assert!(check(g.columns, g.rows, true, &g.points, 0.02).is_empty());
+            let m = mesh(&g, None);
+            let mut edges = std::collections::HashMap::new();
+            for t in m.indices.chunks_exact(3) { for (x, y) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] { *edges.entry((x, y)).or_insert(0) += 1; } }
+            assert!(edges.iter().all(|(&(x, y), &k)| k == 1 && edges.get(&(y, x)) == Some(&1)));
+            // Same thickness at the join as anywhere.
+            for k in 0..g.len() {
+                let q = |i: usize| [0, 1, 2].map(|c| m.positions[3 * i + c] as f64);
+                assert!((len(sub(q(k), q(k + g.len()))) - 0.01).abs() < 1e-6);
+            }
+        }
+        let g = grid([&circle(1.0, 0.0, 1.0, "a"), &circle(1.0, 1.0, -1.0, "b")], &Spec { columns: 16, closed: true, ..spec() });
+        assert!(check(g.columns, g.rows, true, &g.points, 0.02).iter().any(|f| f.code == "membrane.crossedRails"));
     }
 
     /// Bent rails keep their corners, however the columns fall.

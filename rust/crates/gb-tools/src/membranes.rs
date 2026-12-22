@@ -44,7 +44,9 @@ fn times(c: &Clip, frames: usize) -> Vec<f64> {
 
 /// The free edge (the last column, from rail A to rail B): its largest
 /// distance from the chord between its corners over the chord's length.
-fn bow(columns: usize, rows: usize, grid: &[V3]) -> f64 {
+fn bow(columns: usize, rows: usize, closed: bool, grid: &[V3]) -> f64 {
+    // A ring has no free edge.
+    if closed { return 0.0; }
     let at = |r: usize| grid[r * (columns + 1) + columns];
     let (a, b) = (at(0), at(rows));
     let chord = sub(b, a);
@@ -91,14 +93,14 @@ pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
         let sample = |clip: Option<&Clip>, t: f64| -> (Vec<gb_parts::membrane::Fault>, (f64, usize), f64) {
             let (wm, wp) = pose_at(asset, clip, t);
             let grid: Vec<V3> = (0..n).map(|k| scale(add(skin(asset, &wm, &wp, start + k), skin(asset, &wm, &wp, start + n + k)), 0.5)).collect();
-            let faults = gb_parts::membrane::check(m.columns, m.rows, &grid, 2.0 * m.thickness);
+            let faults = gb_parts::membrane::check(m.columns, m.rows, m.closed, &grid, 2.0 * m.thickness);
             // The gap from each anchor, moved with its bone, to its rail as
             // exported (the grid's first or last row), so the column spacing
             // does not count as a gap.
             let gap = m.roots.iter().zip(&rest_anchor).zip(&bone).enumerate()
                 .filter_map(|(i, ((&k, &p), b))| b.map(|b| (rail_distance(&grid, m.columns, k / (m.columns + 1), moved(asset, &wm, &wp, b, p)), i)))
                 .fold((0.0, 0), |a, x| if x.0 > a.0 { x } else { a });
-            (faults, gap, bow(m.columns, m.rows, &grid))
+            (faults, gap, bow(m.columns, m.rows, m.closed, &grid))
         };
         let gap_fault = |gap: (f64, usize), clip: Option<&str>, t: Option<f64>| -> Option<Value> {
             if gap.0 <= tolerance { return None; }

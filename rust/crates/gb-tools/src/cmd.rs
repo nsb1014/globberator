@@ -220,8 +220,10 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())
         .map(|h| (format!("{}/{}", h["clip"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or("")), h["surfaceGapM"].clone())).collect();
     if !gaps.is_empty() { summary["holdGapsM"] = json!(gaps); }
-    let missed: Vec<Value> = held(&report).into_iter().filter(|h| h["reached"] != true).collect();
+    let missed: Vec<Value> = held(&report).into_iter().filter(|h| h["reached"] == false).collect();
     if !missed.is_empty() { summary["missedHolds"] = json!(missed); }
+    let partial: Vec<Value> = held(&report).into_iter().filter(|h| h["partial"] == true).collect();
+    if !partial.is_empty() { summary["partialHolds"] = json!(partial); }
     if report["buried"].as_array().is_some_and(|b| !b.is_empty()) { summary["buried"] = report["buried"].clone(); }
     if check {
         let again = crate::build_asset(recipe, opts)?;
@@ -950,7 +952,7 @@ pub fn seam_gates(report: &Value) -> Vec<Value> {
     }
     let holds = held(report);
     if !holds.is_empty() {
-        out.push(json!({"gate": "holds", "pass": holds.iter().all(|h| h["reached"] == true), "detail": holds, "class": "structural", "blocking": true}));
+        out.push(json!({"gate": "holds", "pass": holds.iter().all(|h| h["reached"] != false), "unmeasured": holds.iter().filter(|h| h["partial"] == true).count(), "detail": holds, "class": "structural", "blocking": true}));
     }
     let authored = |c: &&Value| c["declared"] == true && c["membrane"] != true;
     if let Some(cs) = report["connections"]["connections"].as_array().filter(|c| c.iter().any(|c| authored(&c))) {

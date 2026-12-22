@@ -174,7 +174,7 @@ fn source(
             poser.q[b] = rotation(a);
         }
         let (mut q, mut t) = (vec![poser.q.clone()], vec![poser.t.clone()]);
-        links.apply(&mut q, &mut t);
+        links.apply(&mut q, &mut t, &[vec![[1.0; 3]; poser.q.len()]]);
         (poser.q, poser.t) = (q.remove(0), t.remove(0));
         let (q, p) = poser.world_all();
         let mats = q.into_iter().map(quat_to_mat3).collect::<Vec<_>>();

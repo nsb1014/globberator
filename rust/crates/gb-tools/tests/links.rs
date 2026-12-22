@@ -163,6 +163,10 @@ fn a_link_follows_a_new_name_and_mistakes_are_named() {
         assert!(e.contains(says), "{says}: {e}");
     }
     let mut both = jaw(10.0);
+    let mut twice = jaw(10.0);
+    twice["rig"]["links"]["jaw"]["follow"] = json!(["rod", "beak", "rod"]);
+    let e = format!("{:#}", build(twice).err().unwrap());
+    assert!(e.contains("rod is listed twice") && e.contains("/rig/links/jaw/follow/2"), "{e}");
     both["rig"]["links"]["again"] = both["rig"]["links"]["jaw"].clone();
     assert!(format!("{:#}", build(both).err().unwrap()).contains("already follows in"));
 }
@@ -189,4 +193,68 @@ fn bars_that_line_up_go_straight_through() {
     // No such clip turned up, so this row is written by hand.
     let flags = gb_tools::gates::link_flags(&json!([{"name": "bite", "links": {"jaw": {"moves": {}, "gap": 0.0, "flipped": true}}}]));
     assert!(flags.len() == 1 && flags[0]["look"].as_str().unwrap().contains("bend the other way"));
+}
+
+#[test]
+fn a_grip_on_a_following_bar_holds_and_one_that_the_loop_breaks_says_so() {
+    let grip = |ops: Value| {
+        let mut r = jaw(40.0);
+        r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r0", "r1", 0.8], "theta": 0},
+            "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "bendLimits": [[5, 150], null]}]);
+        r["motion"]["clips"]["bite"]["ops"] = ops;
+        r
+    };
+    let pushed = |ops: Value| { let mut r = grip(ops); r["motion"]["clips"]["bite"]["tracks"] = json!({"bone:arm_end_R.rotation": [[0, 0, 0, 0], [0.5, 12, 0, 0], [1, 0, 0, 0]]}); build(r).unwrap() };
+    let grip = |ops: Value| build(grip(ops)).unwrap();
+    let b = grip(json!([{"id": "grab", "op": "hold", "limb": "arm_L", "to": "bone:beak", "at": [0.1, 0.4, 0.72], "end": 1}]));
+    let hold = &b.report["holds"][0];
+    let hand = |t: f64| { let (p, h) = (b.joint(hold["by"].as_str().unwrap(), Some("bite"), t).0, b.joint("beak", Some("bite"), t)); h.1.map(|a| dot(a, sub(p, h.0))) };
+    let off = (0..=60).map(|i| len(sub(hand(i as f64 / 60.0), hand(0.0)))).fold(0.0, f64::max);
+    assert!(hold["reached"] == true && off < 0.01 && b.report["links"]["jaw"].get("open").is_none(), "{off} {hold}");
+    assert!(len(sub(b.joint("beak", Some("bite"), 0.5).1[1], b.joint("beak", Some("bite"), 0.0).1[1])) > 0.1);
+    // One hold pushes the crank round and a second grips the beak that it drives,
+    // written in the other order.
+    let two = pushed(json!([
+        {"id": "grab", "op": "hold", "limb": "arm_L", "to": "bone:beak", "at": [0.1, 0.4, 0.72], "end": 1},
+        {"id": "push", "op": "hold", "bone": "crank", "to": "arm_R", "end": 1}]));
+    let of = |id: &str| two.report["holds"].as_array().unwrap().iter().find(|h| h["id"] == id).unwrap().clone();
+    let seen = |t: f64| { let (p, h) = (two.joint(of("grab")["by"].as_str().unwrap(), Some("bite"), t).0, two.joint("beak", Some("bite"), t)); h.1.map(|a| dot(a, sub(p, h.0))) };
+    let off = (0..=60).map(|i| len(sub(seen(i as f64 / 60.0), seen(0.0)))).fold(0.0, f64::max);
+    let jaw = &two.report["links"]["jaw"];
+    assert!(off < 1e-4 && of("grab")["reached"] == true && of("push")["reached"] == true, "{off} {}", two.report["holds"]);
+    assert!(jaw["moves"]["beak"][0].as_f64().unwrap() < -1.0 && jaw.get("open").is_none(), "{jaw}");
+    // A hold can't carry a bar that the loop places.
+    let b = grip(json!([{"id": "pull", "op": "hold", "bone": "beak", "to": "scene", "at": [0.3, 0.9, 0.9], "end": 1}]));
+    let hold = &b.report["holds"][0];
+    assert!(hold["reached"] == false && hold["reason"].as_str().unwrap().contains("a link places"), "{hold}");
+}
+
+#[test]
+fn a_loop_closes_with_scaled_bars_and_a_scaled_body() {
+    use gb_motion::clip::{Channel, Track};
+    // A recipe can't scale a bone, but clips made elsewhere can.
+    let recipe = Recipe::from_value(jaw(30.0)).unwrap();
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    let mut clip = gb_motion::build_clips(&asset, &recipe, None).unwrap().remove(0);
+    let n = clip.times.len();
+    for (bone, most) in [("rod", [1.1f32, 1.25, 1.3]), ("chest", [1.0, 1.2, 0.9])] {
+        let on = |i: usize| (std::f32::consts::PI * i as f32 / (n - 1) as f32).sin();
+        clip.tracks.retain(|t| !(t.bone == asset.bone_index[bone] && matches!(t.channel, Channel::Scale(_))));
+        clip.tracks.push(Track { bone: asset.bone_index[bone], channel: Channel::Scale((0..n).map(|i| most.map(|m| 1.0 + (m - 1.0) * on(i))).collect()) });
+    }
+    gb_motion::links::Links::new(&asset).finish(&asset, &mut clip);
+    let pin = add(PIN, [0.0, asset.ground, 0.0]);
+    let at = |bone: &str, p: V3, t: f64| {
+        let b = asset.bone_index[bone];
+        let (m, w) = gb_motion::pose_at(&asset, Some(&clip), t);
+        let d = sub(p, asset.bones[b].rest);
+        add(w[b], [0, 1, 2].map(|r| m[b][r] * d[0] + m[b][3 + r] * d[1] + m[b][6 + r] * d[2]))
+    };
+    for i in 0..n {
+        let t = clip.times[i] as f64;
+        let gap = len(sub(at("rod", pin, t), at("beak", pin, t)));
+        assert!(gap < 1e-4, "{gap} at {t}");
+    }
+    let long = |t: f64| len(sub(at("rod", pin, t), at("rod", asset.bones[asset.bone_index["rod"]].rest, t)));
+    assert!(long(0.5) > 1.1 * long(0.0), "{} {}", long(0.5), long(0.0));
 }

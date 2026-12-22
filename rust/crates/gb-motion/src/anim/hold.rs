@@ -60,14 +60,16 @@ fn local(w: &World, p: V3) -> V3 {
 pub(super) fn turned(w: &World, d: V3) -> V3 { local(w, add(w.2, d)) }
 
 /// The order to solve holds in: by start, but after any hold they depend on.
-fn order(ops: &Compiled, parents: &[Option<usize>]) -> Result<Vec<usize>> {
+fn order(rig: &AnimRig, ops: &Compiled, parents: &[Option<usize>]) -> Result<Vec<usize>> {
     let above = |b: Option<usize>| { let mut out = vec![]; let mut b = b; while let Some(i) = b { out.push(i); b = parents[i]; } out };
     let mut left: Vec<usize> = (0..ops.ops.len()).filter(|&i| ops.ops[i].hold.is_some()).collect();
     left.sort_by(|&a, &b| ops.ops[a].start.total_cmp(&ops.ops[b].start));
     let needs = |a: usize, b: usize| {
         let (x, y) = (ops.ops[a].hold.as_ref().unwrap(), ops.ops[b].hold.as_ref().unwrap());
         let reads: Vec<usize> = above(x.to).into_iter().chain(above(parents[x.bones[0]])).collect();
-        a != b && y.bones.iter().any(|w| reads.contains(w)) && ops.together(a, b)
+        // What it moves includes the bars of a loop that one of its bones drives.
+        let led = rig.links.led_by(&y.bones);
+        a != b && y.bones.iter().chain(&led).any(|w| reads.contains(w)) && ops.together(a, b)
     };
     let mut out = vec![];
     while !left.is_empty() {
@@ -129,7 +131,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
     let frames = quats.len() - 1;
     let period = if ops.phase { 1. } else { duration };
     let mut solved = vec![];
-    for i in order(ops, parents)? {
+    for i in order(rig, ops, parents)? {
         let op = &ops.ops[i];
         let h = op.hold.as_ref().unwrap();
         let end = *h.bones.last().unwrap();
@@ -190,6 +192,8 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             }
         }
         if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
+        // A loop it drives closes before the next hold looks for its grip.
+        if !rig.links.led_by(&h.bones).is_empty() { rig.links.apply(quats, trans, scales); }
         let baked = keys.iter().filter_map(|&(a, b)| {
             let mut on = (a..=b).filter(|&f| strength(f) >= 1. - 1e-9);
             let first = on.next()?;
@@ -239,7 +243,8 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         if off > OFF * s.length {
             row["code"] = json!("motion.holdOutOfReach");
             let seam = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64) && !s.spans.iter().any(|s| s.0 < 1e-9);
-            row["reason"] = json!(if seam { "the clip loops, and its first pose does not have this grip; hold it at the start as well, or let go before the end" }
+            row["reason"] = json!(if h.bones.iter().any(|b| rig.links.moves(*b)) { "it moves a bar that a link places, and the link has the last word; hold or key the bar that drives it" }
+                else if seam { "the clip loops, and its first pose does not have this grip; hold it at the start as well, or let go before the end" }
                 else { "the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner" });
         }
         row

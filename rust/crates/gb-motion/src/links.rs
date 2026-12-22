@@ -18,7 +18,7 @@ pub struct Link { name: String, free: Vec<Free>, pins: Vec<Pin> }
 #[derive(Clone, Debug, Default)]
 pub struct Links { links: Vec<Link>, parents: Vec<Option<usize>>, rest: Vec<V3>, size: f64 }
 
-struct Pose<'a> { q: &'a [Quat], t: &'a [V3] }
+struct Pose<'a> { q: &'a [Quat], t: &'a [V3], s: &'a [V3] }
 
 impl Links {
     pub fn new(asset: &Asset) -> Links {
@@ -37,6 +37,17 @@ impl Links {
     /// The bones some link moves.
     pub fn moves(&self, bone: usize) -> bool { self.links.iter().any(|l| l.free.iter().any(|f| f.bone == bone)) }
 
+    /// The bars that turn when one of `bones` moves, straight or through another loop.
+    pub fn led_by(&self, bones: &[usize]) -> Vec<usize> {
+        let mut out: Vec<usize> = vec![];
+        // A link comes after those that move its bars.
+        for l in &self.links {
+            let led = l.pins.iter().flatten().any(|p| std::iter::successors(Some(p.0), |b| self.parents[*b]).any(|b| bones.contains(&b) || out.contains(&b)));
+            if led { out.extend(l.free.iter().map(|f| f.bone)); }
+        }
+        out
+    }
+
     fn arm(&self, b: usize) -> V3 { self.parents[b].map_or(self.rest[b], |p| sub(self.rest[b], self.rest[p])) }
 
     fn place(&self, link: &Link, u: &[f64], i: usize) -> (Quat, V3) {
@@ -50,25 +61,23 @@ impl Links {
         let mut jac = vec![vec![0.0; r.len()]; u.len()];
         for (k, pin) in link.pins.iter().enumerate() {
             for (sign, &(bone, offset)) in [1.0, -1.0].iter().zip(pin) {
-                // Down from the root to this bone.
-                let mut chain = vec![bone];
-                while let Some(p) = self.parents[*chain.last().unwrap()] { chain.push(p); }
-                let (mut q, mut at) = (QID, [0.0; 3]);
-                let mut moved: Vec<(usize, V3, V3)> = vec![];
-                for &b in chain.iter().rev() {
+                // Up from the pin to the root, so that each bone's scale and
+                // turn carries everything below it.
+                let mut at = offset;
+                let mut moved: Vec<(usize, V3)> = vec![];
+                let mut next = Some(bone);
+                while let Some(b) = next {
                     let free = link.free.iter().position(|f| f.bone == b);
-                    let (lq, lt) = free.map_or((pose.q[b], pose.t[b]), |i| self.place(link, u, i));
-                    let axis = free.map(|i| quat_rotate(q, link.free[i].axis));
-                    at = add(at, quat_rotate(q, lt));
-                    q = quat_mul(q, lq);
-                    if let Some(i) = free { moved.push((i, axis.unwrap(), at)); }
+                    let (q, t) = free.map_or((pose.q[b], pose.t[b]), |i| self.place(link, u, i));
+                    let go = |v: V3| quat_rotate(q, [0, 1, 2].map(|c| v[c] * pose.s[b][c]));
+                    for (_, d) in &mut moved { *d = go(*d); }
+                    at = go(at);
+                    if let Some(i) = free { moved.push((i, if link.free[i].slides { link.free[i].axis } else { cross(link.free[i].axis, at) })); }
+                    at = add(at, t);
+                    next = self.parents[b];
                 }
-                let end = add(at, quat_rotate(q, offset));
-                for c in 0..3 { r[3 * k + c] += sign * end[c]; }
-                for (i, axis, from) in moved {
-                    let d = if link.free[i].slides { axis } else { cross(axis, sub(end, from)) };
-                    for c in 0..3 { jac[i][3 * k + c] += sign * d[c]; }
-                }
+                for c in 0..3 { r[3 * k + c] += sign * at[c]; }
+                for (i, d) in moved { for c in 0..3 { jac[i][3 * k + c] += sign * d[c]; } }
             }
         }
         (r, jac)
@@ -108,11 +117,11 @@ impl Links {
 
     /// Close every loop on every key. The bars are followed from rest to the
     /// first key and on from key to key, so they keep the bend they were built with.
-    pub fn apply(&self, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>]) {
+    pub fn apply(&self, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) {
         for link in &self.links {
             let mut u = vec![0.0; link.free.len()];
             let rest: Vec<V3> = (0..self.rest.len()).map(|b| self.arm(b)).collect();
-            let mut was = (vec![QID; rest.len()], rest);
+            let mut was = (vec![QID; rest.len()], rest, vec![[1.0; 3]; self.rest.len()]);
             let mut pace = vec![0.0; u.len()];
             for f in 0..quats.len() {
                 let steps = if f == 0 { 24 } else { 4 };
@@ -125,10 +134,11 @@ impl Links {
                     let x = s as f64 / steps as f64;
                     let q: Vec<Quat> = was.0.iter().zip(&quats[f]).map(|(a, b)| quat_slerp(*a, *b, x)).collect();
                     let t: Vec<V3> = was.1.iter().zip(&trans[f]).map(|(a, b)| lerp3(*a, *b, x)).collect();
-                    self.close(link, &Pose { q: &q, t: &t }, &mut u);
+                    let s: Vec<V3> = was.2.iter().zip(&scales[f]).map(|(a, b)| lerp3(*a, *b, x)).collect();
+                    self.close(link, &Pose { q: &q, t: &t, s: &s }, &mut u);
                     for i in 0..u.len() { pace[i] = u[i] - before[i]; }
                 }
-                was = (quats[f].clone(), trans[f].clone());
+                was = (quats[f].clone(), trans[f].clone(), scales[f].clone());
                 for (i, free) in link.free.iter().enumerate() {
                     (quats[f][free.bone], trans[f][free.bone]) = self.place(link, &u, i);
                 }
@@ -142,10 +152,11 @@ impl Links {
         if self.links.is_empty() || clip.times.is_empty() { return; }
         let arms: Vec<V3> = (0..self.rest.len()).map(|b| self.arm(b)).collect();
         let (mut quats, mut trans) = (vec![vec![QID; arms.len()]; clip.times.len()], vec![arms.clone(); clip.times.len()]);
+        let mut scales = vec![vec![[1.0; 3]; arms.len()]; clip.times.len()];
         for (i, t) in clip.times.iter().enumerate() {
-            clip.sample(*t as f64, &mut quats[i], &mut trans[i], &mut vec![[1.0; 3]; arms.len()]);
+            clip.sample(*t as f64, &mut quats[i], &mut trans[i], &mut scales[i]);
         }
-        self.apply(&mut quats, &mut trans);
+        self.apply(&mut quats, &mut trans, &scales);
         let free: Vec<&Free> = self.links.iter().flat_map(|l| &l.free).collect();
         clip.tracks.retain(|t| !free.iter().any(|f| f.bone == t.bone) || matches!(t.channel, Channel::Scale(_)));
         for f in &free {

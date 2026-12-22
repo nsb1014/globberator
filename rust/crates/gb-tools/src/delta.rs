@@ -47,13 +47,13 @@ impl Checked {
 fn identity(f: &Value) -> String {
     // A layer is one finding, wherever in the clips it is worst.
     if let Some(l) = f["layer"].as_str() { return format!("layer|{l}"); }
-    ["source", "kind", "clip", "bone", "parent", "into", "with", "pose", "piece"].iter().map(|k| f[*k].as_str().unwrap_or("")).collect::<Vec<_>>().join("|")
+    ["source", "kind", "clip", "bone", "parent", "into", "with", "pose", "piece", "link", "issue"].iter().map(|k| f[*k].as_str().unwrap_or("")).collect::<Vec<_>>().join("|")
 }
 
 /// How bad a flag is: its severity, its largest measure, then how many it counts.
 fn size(f: &Value) -> (u8, f64, u64) {
     let rank = match f["severity"].as_str() { Some("error") => 3, Some("warning") => 2, Some("info") => 1, _ => 0 };
-    let mut most = ["depthOfHeight", "reachOfHeight", "volume", "folded", "stretchRatio", "depth"].iter().filter_map(|k| f[*k].as_f64()).map(f64::abs).fold(0.0, f64::max);
+    let mut most = ["depthOfHeight", "reachOfHeight", "volume", "folded", "stretchRatio", "depth", "gap"].iter().filter_map(|k| f[*k].as_f64()).map(f64::abs).fold(0.0, f64::max);
     // A smaller compression ratio is a deeper pinch.
     if let Some(r) = f["areaRatio"].as_f64() { most = most.max(1.0 - r); }
     (rank, most, f["cutting"].as_u64().unwrap_or(0) + f["steep"].as_u64().unwrap_or(0))
@@ -207,6 +207,19 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warnings_about_loops_are_compared_loop_by_loop() {
+        let report = |rows: Value| json!({"flags": crate::gates::link_flags(&json!([{"name": "bite", "links": rows}]))});
+        let open = |gap: f64| json!({"gap": gap, "open": true, "time": 0.5});
+        let before = report(json!({"left": open(0.02), "right": {"gap": 0.0}}));
+        let change = |rows: Value| { let d = flags(&before, &report(rows)); ["new", "worse", "cleared"].map(|k| d[k].as_array().unwrap().len()) };
+        assert_eq!(change(json!({"left": open(0.02), "right": {"gap": 0.0}})), [0, 0, 0]);
+        // The other loop opens, the same one opens further, or it flips instead.
+        assert_eq!(change(json!({"left": {"gap": 0.0}, "right": open(0.02)})), [1, 0, 1]);
+        assert_eq!(change(json!({"left": open(0.05), "right": {"gap": 0.0}})), [0, 1, 0]);
+        assert_eq!(change(json!({"left": {"gap": 0.0, "flipped": true}, "right": {"gap": 0.0}})), [1, 0, 1]);
+    }
 
     /// Two bones in one place, a third that hangs from one of them, and a
     /// triangle held by the second.

@@ -628,13 +628,13 @@ pub fn layer_flags(layers: &Value) -> Vec<Value> {
 pub fn link_flags(clips: &Value) -> Vec<Value> {
     clips.as_array().into_iter().flatten().flat_map(|c| c["links"].as_object().into_iter().flatten().filter(|(_, l)| l["open"] == true || l["flipped"] == true).map(|(name, l)| {
         if l["open"] != true {
-            return json!({"severity": "warning", "class": "design", "blocking": false, "source": "link", "link": name, "clip": c["name"],
+            return json!({"severity": "warning", "class": "design", "blocking": false, "source": "link", "issue": "flipped", "link": name, "clip": c["name"],
                 "look": format!("{}: the bars of {name} line up and then bend the other way, so the loop jumps where it repeats; stop the driving bar short of that", c["name"].as_str().unwrap_or(""))});
         }
         let (t, gap) = (l["time"].as_f64().unwrap_or(0.0), l["gap"].as_f64().unwrap_or(0.0));
         let why = if l["betweenKeys"] == true { "between two keys, because the bars turn far from one to the next; raise motion.fps or slow the clip" }
             else { "because its bars can't reach; move the driving bar less, change their lengths, or hang both ends of the loop on one bone" };
-        json!({"severity": "warning", "class": "design", "blocking": false, "source": "link", "link": name, "clip": c["name"], "time": l["time"], "gap": l["gap"],
+        json!({"severity": "warning", "class": "design", "blocking": false, "source": "link", "issue": "open", "link": name, "clip": c["name"], "time": l["time"], "gap": l["gap"],
             "look": format!("{} at {t:.4}s: a pin of {name} is {gap:.4} apart {why}", c["name"].as_str().unwrap_or(""))})
     })).collect()
 }

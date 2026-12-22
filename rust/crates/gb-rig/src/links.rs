@@ -57,6 +57,7 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], skeleton: &Skeleton, slides: im
             for (i, f) in json::arr(v, "follow").iter().enumerate() {
                 let at = format!("{root}/follow/{i}");
                 let bone = bone(f, at.clone())?;
+                if follow.iter().any(|f: &Follow| f.bone == bone) { return Err(bad(at, format!("{bone} is listed twice"), "Leave one of them out")); }
                 let hinge = skeleton.get(&bone).and_then(|j| match &j.constraint {
                     Some(Constraint::Hinge { axis, min, max, reference }) => Some((norm(add(add(scale(j.axes[0], axis[0]), scale(j.axes[1], axis[1])), scale(j.axes[2], axis[2]))), [(min - reference).to_radians(), (max - reference).to_radians()])),
                     _ => None,

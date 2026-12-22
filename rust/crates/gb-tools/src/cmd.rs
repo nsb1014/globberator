@@ -63,8 +63,12 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        view's gains, regressions and unchanged measures
   reference list|use NAME|promote NAME --dir RUN [--project DIR]
   preset list [--project DIR]
-  preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR]
+  preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR] [--summary TEXT] [--replace]
   preset apply RECIPE PRESET --out FILE [--uid UID] [--inputs JSON]
+  preset status RECIPE|DIR ... [--project DIR]
+                                       which copies are behind the project's presets, and what changed on each side
+  preset update RECIPE [--uid UID] [--out NEXT] [--project DIR]
+                                       take what the preset improved and keep the model's own changes; a preview without --out
   preset sample RECIPE COMPONENT --out FILE [--uid ROOT] [--lods N,N,N] [--renders DIR] [--views V,V]
   preset search TERM [--socket LABEL] [--fits NAME=VALUE] [--project DIR]
   inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
@@ -628,9 +632,48 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 writeln!(file, "{}", crate::jsfmt::pretty(&sampled))?;
                 return Ok(json!({"preset": out, "samples": rows, "inputs": sampled["inputs"]}));
             }
+            if a.pos.first().is_some_and(|p| p == "status") {
+                need(a.pos.len() > 1, "preset status RECIPE|DIR ...")?;
+                let dir = crate::project::folder(a.get("project"))?.join("presets");
+                let mut files: Vec<PathBuf> = vec![];
+                for p in a.pos[1..].iter().map(PathBuf::from) {
+                    if !p.is_dir() { files.push(p); continue; }
+                    let mut inside: Vec<PathBuf> = std::fs::read_dir(&p)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "json")).collect();
+                    inside.sort();
+                    files.extend(inside);
+                }
+                let mut rows = vec![];
+                for f in &files {
+                    let recipe: Value = read_json(&f.to_string_lossy())?;
+                    if recipe["presets"].as_array().is_none_or(|r| r.is_empty()) { continue; }
+                    let (copies, _) = crate::updates::compare(&recipe, &dir, None, false).with_context(|| f.display().to_string())?;
+                    rows.push(json!({"recipe": f, "behind": copies.iter().any(|c| c["state"] == "behind"), "copies": copies}));
+                }
+                return Ok(json!({"looked": files.len(), "recipes": rows}));
+            }
+            if a.pos.first().is_some_and(|p| p == "update") {
+                need(a.pos.len() == 2, "preset update RECIPE [--uid UID] [--out NEXT]")?;
+                let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+                let dir = crate::project::folder(a.get("project"))?.join("presets");
+                let (copies, next) = crate::updates::compare(&recipe.0, &dir, a.get("uid"), true)?;
+                let mut out = json!({"copies": copies, "written": false});
+                match (a.get("out"), next) {
+                    (Some(path), Some(next)) => {
+                        use std::io::Write;
+                        let mut file = std::fs::File::create_new(path).context("choose a fresh output recipe path")?;
+                        writeln!(file, "{}", crate::jsfmt::pretty(&next))?;
+                        out["written"] = json!(true);
+                        out["recipe"] = json!(path);
+                    }
+                    (Some(_), None) => out["note"] = json!("nothing to update, so no file was written"),
+                    (None, Some(_)) => out["note"] = json!("a preview; add --out NEXT to write it"),
+                    (None, None) => {}
+                }
+                return Ok(out);
+            }
             need(
                 a.pos.len() == 3,
-                "preset derive KIND ID, preset apply RECIPE PRESET --out FILE, preset sample or preset search",
+                "preset derive KIND ID, preset apply RECIPE PRESET --out FILE, preset status RECIPE, preset update RECIPE, preset sample or preset search",
             )?;
             match a.pos[0].as_str() {
                 "derive" => {
@@ -649,14 +692,21 @@ fn run_command(argv: &[String]) -> Result<Value> {
                                 .join(format!("{kind}-{id}.json"))
                         }
                     };
-                    crate::presets::derive(kind, id, recipe.as_ref(), &out)
+                    crate::presets::derive(kind, id, recipe.as_ref(), &out, a.get("summary"), a.flag("replace"))
                 }
                 "apply" => {
                     let recipe = Recipe::load(Path::new(&a.pos[1]))?;
                     let inputs = a.get("inputs").map(serde_json::from_str::<Value>).transpose()?.unwrap_or(json!({}));
                     need(inputs.is_object(), "--inputs needs a JSON object")?;
-                    let (value, warnings) =
-                        crate::presets::apply_with(&recipe, &read_json(&a.pos[2])?, a.get("uid"), &inputs)?;
+                    let preset = read_json(&a.pos[2])?;
+                    let (mut value, warnings) = crate::presets::apply_with(&recipe, &preset, a.get("uid"), &inputs)?;
+                    // A preset of this project is remembered, so that a better version can be offered.
+                    let from = Path::new(&a.pos[2]).canonicalize()?;
+                    let home = a.get("project").map(PathBuf::from).or_else(|| std::env::var_os("GLOBBERATOR_PROJECT").map(PathBuf::from)).unwrap_or(std::env::current_dir()?);
+                    let ours = home.join(".globberator/presets").canonicalize().is_ok_and(|h| from.parent() == Some(h.as_path()));
+                    let row = if ours { crate::updates::row(&from.file_name().unwrap().to_string_lossy(), &preset, a.get("uid"), &inputs)? } else { None };
+                    let tracked = row.is_some();
+                    if let Some(row) = row { crate::updates::record(&mut value, row); }
                     let out = a.get("out").context("preset apply needs --out FILE")?;
                     if let Some(parent) = Path::new(out).parent() {
                         std::fs::create_dir_all(parent)?;
@@ -665,9 +715,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         .context("choose a fresh output recipe path")?;
                     use std::io::Write;
                     writeln!(file, "{}", crate::jsfmt::pretty(&value))?;
-                    Ok(json!({"recipe":out, "warnings": warnings}))
+                    Ok(json!({"recipe":out, "warnings": warnings, "tracked": tracked}))
                 }
-                _ => bail!("preset derive, apply, sample, search or list"),
+                _ => bail!("preset derive, apply, status, update, sample, search or list"),
             }
         }
         "anatomy" => {

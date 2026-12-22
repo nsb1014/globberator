@@ -28,6 +28,7 @@ pub mod rig_pose;
 pub mod rom;
 pub mod project;
 pub mod presets;
+pub mod updates;
 pub mod inspect;
 pub mod playback;
 pub mod optimize;

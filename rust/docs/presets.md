@@ -36,7 +36,8 @@ and separately mounted children in the source.
 
 Edit `value` in the preset. The `reference` section preserves the
 study or source for inspection. Applying a preset copies the edited definition into an
-ordinary recipe. The recipe builds without the preset file.
+ordinary recipe. The recipe builds without the preset file. A project's own presets can also
+[keep their copies up to date](#share-one-between-models).
 
 - A matching UID or clip name replaces that entry in the output. Use a
   fresh `--uid` for a separate variant. For a tip, `--uid` identifies
@@ -60,6 +61,36 @@ ordinary recipe. The recipe builds without the preset file.
 - Applying a clip exercises it on the destination rig and appends its name
   to an explicit `motion.include` if missing. Set `expectations.clips`
   separately to require it at delivery.
+
+## Share one between models
+
+Models in one project can share a piece, such as the horns of every beast in a herd. Each
+model has its own copy and may reshape it. When you improve the preset, offer it to the copies.
+
+```sh
+globberator preset derive local-part horn --recipe ram.json --summary "every beast in the herd has these"
+globberator preset apply goat.json .globberator/presets/local-part-horn.json --inputs '{"length": 0.1}' --out goat2.json
+globberator preset status goat2.json ibex.json     # or a folder of recipes
+globberator preset update goat2.json               # a preview
+globberator preset update goat2.json --out goat3.json
+```
+
+- **What a copy remembers.** Applying a preset from the project's own `presets` folder adds a
+  row to the recipe's `presets` list: the file, the piece's name, its inputs and what the preset
+  gave it. A preset from anywhere else is a plain copy. Delete the row to stop following. The
+  engine doesn't read it.
+- **What `update` does.** It takes what only the preset changed (`offered`) and leaves what only the
+  model changed (`own`). Where both changed, the model's value stays and `both` lists
+  the two, once. To use the preset's value there, set it with an ordinary edit.
+- **Placement stays with the model.** `mount`, `on`, `onLimb`, `bone`, `at` and `theta` are never offered.
+- **What varies.** Name it as an input, as [components](#local-components) do, and each
+  model keeps its own value. Parts, limbs and clips can have `inputs` too.
+- **Improve the preset** by editing its file. Or reshape one model's copy and give it back
+  with `preset derive ... --recipe goat3.json --replace`, which keeps the preset's name, placement,
+  inputs and summary, and lists the changes. It takes every change that model made, so
+  edit the file instead to share only some.
+
+A copy is `gone` if its piece was removed or renamed, and has `no preset` if the file is missing.
 
 ## Local components
 

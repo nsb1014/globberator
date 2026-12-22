@@ -111,10 +111,10 @@ assembly can also have named settings with tested ranges.
 - **Record the shared trait.** Note what must stay the same and which game it is for.
 - **Keep it editable.** A model may reshape its copy freely.
 
-Missing today: applying a preset makes a plain copy, so improving a shared horn does
-not reach the creatures already using it. Record the preset and version in each
-recipe, list the models that are behind, and offer the update as a previewed edit.
-Never overwrite a model's own changes silently.
+**Improvements reach the copies**, see
+[the guide](../rust/docs/presets.md#share-one-between-models). Each recipe records what its
+preset gave it. `preset status` lists the models that are behind, and `preset update` shows
+what it would take before it writes. A model's own changes always stay.
 
 ## Research comes first
 

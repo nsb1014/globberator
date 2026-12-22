@@ -28,15 +28,16 @@ pub const SUPPORTED_VERSION: u64 = 2;
 /// The recipe version that honours 3D stations.
 pub const STRICT_VERSION: u64 = 2;
 
-/// Top-level recipe keys some engine stage reads.
-pub const TOP_LEVEL_KEYS: [&str; 16] = ["format", "version", "name", "notes", "clay", "scale", "spine",
-    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets"];
+/// Top-level recipe keys some engine stage reads, and `presets`, which says
+/// where copied pieces came from.
+pub const TOP_LEVEL_KEYS: [&str; 17] = ["format", "version", "name", "notes", "clay", "scale", "spine",
+    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets"];
 
 /// Top-level fields of a version 2 recipe: the version 1 set plus the
 /// authored `skeleton`, the `sculpt` stack, the `shapes` clips can play and
 /// the `loose` areas that swing.
-pub const TOP_LEVEL_KEYS_V2: [&str; 20] = ["format", "version", "name", "notes", "clay", "scale", "spine",
-    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton", "sculpt", "shapes", "loose"];
+pub const TOP_LEVEL_KEYS_V2: [&str; 21] = ["format", "version", "name", "notes", "clay", "scale", "spine",
+    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose"];
 
 /// Fields a version 2 limb may carry.
 pub const LIMB_KEYS: [&str; 29] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",

@@ -30,7 +30,7 @@ pub fn tools() -> Vec<Value> {
         tool("reference", "Measure PNG landmarks and silhouettes; render known orthographic references; lock a reference manifest's calibration; compare a recipe or GLB with the locked views (masks, contours, landmarks, regions, gaps, findings, held-out regressions); propose bounded control changes; list, promote or use project standards.", json!({"action":s("list | promote | use | measure | render | lock | compare | propose"),"spec":s("measurement JSON (measure) or search spec (propose)"),"name":s("standard name, or none for use"),"dir":s("finished run to promote"),"project":s("project directory"),
             "recipe":s("recipe path (render, compare, propose; lock resolves anchors on it)"),"manifest":s("reference manifest (lock)"),"glb":s("GLB instead of a recipe"),"lod":n("GLB LOD"),"view":s("side | front | top (render)"),"scale":n("pixels per unit (render)"),"id":s("source id (render)"),"pad":n("pixels around the silhouette (render)"),
             "lock":s("lock file (compare, propose)"),"out":s("output dir, or the lock file for lock"),"against":s("earlier comparison.json (compare)"),"rounds":n("search rounds (propose)")}), &["action"]),
-        tool("preset", "Derive an editable local preset or apply one to a new recipe.", json!({"action":s("list | derive | apply"),"kind":s("motion | local-part | limb | clip | component"),"id":s("study ID or local UID"),"recipe":s("source recipe"),"preset":s("preset path for apply"),"uid":s("destination name or target limb"),"project":s("project directory"),"out":s("new file path")}), &["action"]),
+        tool("preset", "Derive an editable local preset, apply one to a new recipe, or bring copies up to date with it: status says which are behind, update previews the changes and writes them with out.", json!({"action":s("list | derive | apply | status | update"),"kind":s("motion | local-part | limb | clip | component"),"id":s("study ID or local UID"),"recipe":s("source recipe"),"preset":s("preset path for apply"),"inputs":json!({"type":"object","description":"values for the preset's inputs, for apply"}),"replace":json!({"type":"boolean","description":"derive: improve the existing preset"}),"summary":s("derive: what is shared, and for which models"),"uid":s("destination name or target limb"),"project":s("project directory"),"out":s("new file path")}), &["action"]),
         tool("inspect", "Render selected clipping frames with affected regions highlighted.", json!({"recipe":s("recipe path"),"out":s("directory"),"clips":s("clip names separated by commas"),"top":n("maximum events"),"glb":s("inspect exported support and motion"),"video":b("render normal speed playback")}), &["recipe","out"]),
         tool("study", "Preview skeleton motion, trajectories and projected angles against optional observations.", json!({"recipe":s("recipe path"),"spec":s("study JSON path"),"out":s("directory"),"draft":b("use layout without meshing, with approximate grounding and pivots")}), &["recipe","spec","out"]),
         tool("optimize", "Search bounded recipe variables against quality objectives. Review candidate.json and optimization.json.", json!({"recipe":s("recipe path"),"spec":s("optimization specification file"),"out":s("directory")}), &["recipe","spec","out"]),
@@ -58,6 +58,7 @@ pub fn tools() -> Vec<Value> {
 fn flag(argv: &mut Vec<String>, k: &str, v: &Value) {
     match v {
         Value::Bool(true) => argv.push(format!("--{k}")),
+        Value::Object(_) => { argv.push(format!("--{k}")); argv.push(v.to_string()); }
         Value::Bool(false) | Value::Null => {}
         Value::String(s) => { argv.push(format!("--{k}")); argv.push(s.clone()); }
         Value::Number(x) => { argv.push(format!("--{k}")); argv.push(x.to_string()); }
@@ -86,7 +87,7 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
         }
         "preset" => {
             let action=g("action").unwrap_or_default();
-            let fields=if action=="derive" { ["kind","id"] } else { ["recipe","preset"] };
+            let fields=match action.as_str() { "derive" => vec!["kind","id"], "status" | "update" => vec!["recipe"], _ => vec!["recipe","preset"] };
             argv.push(action);
             if argv[1]!="list" { for field in fields { argv.push(g(field).unwrap_or_default()); used.push(field); } }
             used.push("action");
@@ -269,6 +270,8 @@ mod tests {
         assert_eq!(to_argv("rig",&json!({"action":"optimize","recipe":"r","preserve_shape":true})),["rig","optimize","r","--preserve-shape"]);
         assert_eq!(to_argv("preset",&json!({"action":"derive","kind":"clip","id":"spin","recipe":"r"})),["preset","derive","clip","spin","--recipe","r"]);
         assert_eq!(to_argv("preset",&json!({"action":"apply","preset":"p","recipe":"r","out":"o"})),["preset","apply","r","p","--out","o"]);
+        assert_eq!(to_argv("preset",&json!({"action":"update","recipe":"r","uid":"horn","out":"o"})),["preset","update","r","--uid","horn","--out","o"]);
+        assert_eq!(to_argv("preset",&json!({"action":"apply","preset":"p","recipe":"r","inputs":{"length":0.1}})),["preset","apply","r","p","--inputs","{\"length\":0.1}"]);
         assert_eq!(to_argv("reference",&json!({"action":"promote","name":"v1","dir":"run"})),["reference","promote","v1","--dir","run"]);
         assert_eq!(to_argv("inspect",&json!({"recipe":"r","out":"o"})),["inspect","r","--out","o"]);
         assert_eq!(to_argv("study",&json!({"recipe":"r","spec":"s","out":"o","draft":true})),["study","r","--spec","s","--out","o","--draft"]);

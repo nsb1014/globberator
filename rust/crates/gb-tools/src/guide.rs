@@ -35,7 +35,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "volumes-and-membranes": "Muscles, hanging masses, webs and skin wings",
         "sculpting": "Ridges, grooves, sockets and scars",
         "import": "Use a model made elsewhere",
-        "presets": "Reuse a part, limb or motion in another recipe",
+        "presets": "Reuse a part, limb or motion in another recipe, and pass on improvements",
     }),
     ("Rig", pages! {
         "rig-workflow": "Build and check a rig before animating",

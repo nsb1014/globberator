@@ -7,7 +7,25 @@ use gb_core::math::*;
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-pub struct DenseRef<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub colors: &'a [f32], pub indices: &'a [u32] }
+pub struct DenseRef<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub colors: &'a [f32], pub indices: &'a [u32],
+    /// Which surface each vertex is on (see `surfaces`).
+    pub surface: &'a [u32] }
+
+/// A number for each separately meshed surface, on every dense vertex: one for
+/// each connected piece of clay, and one for each plate, sheet or kept model.
+pub fn surfaces(asset: &gb_rig::Asset) -> Vec<u32> {
+    let n = asset.positions.len() / 3;
+    let mut up: Vec<u32> = (0..n as u32).collect();
+    fn top(up: &mut [u32], mut x: u32) -> u32 { while up[x as usize] != x { up[x as usize] = up[up[x as usize] as usize]; x = up[x as usize]; } x }
+    for t in asset.indices.chunks_exact(3) {
+        for k in 1..3 { let (a, b) = (top(&mut up, t[0]), top(&mut up, t[k])); up[a.max(b) as usize] = a.min(b); }
+    }
+    // A kept model may split its vertices at hard edges, and is one surface all the same.
+    for (i, &a) in asset.mesh_start.iter().enumerate() {
+        for v in a..asset.mesh_start.get(i + 1).copied().unwrap_or(n) { up[v] = a as u32; }
+    }
+    (0..n as u32).map(|v| top(&mut up, v)).collect()
+}
 
 pub struct Maps { pub size: usize, pub normal: Vec<u8>, pub color: Vec<u8>, pub orm: Vec<u8>, pub stats: Value }
 
@@ -167,14 +185,17 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                 let t0 = [mix3(lt, 4, 0), mix3(lt, 4, 1), mix3(lt, 4, 2)];
                 let t = norm(sub(t0, scale(n, dot(t0, n))));
                 let bt = scale(cross(n, t), lt[4 * a + 3] as f64);
-                let out = bvh.raycast(p, n, 0.0, cage);
-                let inn = bvh.raycast(p, scale(n, -1.0), 0.0, cage);
+                // Only the surface this triangle was made from: another may lie on it.
+                let own = dense.surface[low.source[a] as usize];
+                let keep = |face: usize| dense.surface[bvh.face(face)[0] as usize] == own;
+                let out = bvh.raycast_on(p, n, 0.0, cage, keep);
+                let inn = bvh.raycast_on(p, scale(n, -1.0), 0.0, cage, keep);
                 let best = match (out, inn) {
                     (Some(o), Some(i)) => Some(if i.t < o.t { i } else { o }),
                     (o, i) => o.or(i),
                 };
                 let best = best.or_else(|| {
-                    let hit = bvh.closest_facing(p, n, cage);
+                    let hit = bvh.closest_facing(p, n, cage, keep);
                     recovered += usize::from(hit.is_some());
                     hit
                 });
@@ -213,13 +234,17 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                             + wb * dense.colors[3 * sb + k] as f64
                             + wc * dense.colors[3 * sc + k] as f64
                     };
-                    (
-                        n,
-                        [m(0), m(1), m(2)],
-                        wa * ao[sa] as f64 + wb * ao[sb] as f64 + wc * ao[sc] as f64,
-                        roughness,
-                        false,
-                    )
+                    let col = [m(0), m(1), m(2)];
+                    let o = wa * ao[sa] as f64 + wb * ao[sb] as f64 + wc * ao[sc] as f64;
+                    match coat {
+                        Some(c) => {
+                            let at = |v: usize| [0, 1, 2].map(|k| dense.positions[3 * v + k] as f64);
+                            let q = add(add(scale(at(sa), wa), scale(at(sb), wb)), scale(at(sc), wc));
+                            let s = c.shade(q, n, [sa, sb, sc].map(|v| v as u32), w, col, roughness, texel);
+                            (s.normal, s.color, o, s.roughness, false)
+                        }
+                        None => (n, col, o, roughness, false),
+                    }
                 };
                 filled[idx] = 1;
                 if hit {

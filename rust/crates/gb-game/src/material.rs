@@ -13,7 +13,7 @@ const MOST: f64 = 400_000.0;
 /// How close two tiles may be, as a share of a tile.
 const APART: f64 = 0.72;
 
-struct Tile { at: V3, normal: V3, along: V3, across: V3, luck: f64 }
+struct Tile { at: V3, normal: V3, along: V3, across: V3, luck: f64, surface: u32 }
 
 struct Layer<'a> {
     cover: &'a Cover,
@@ -27,7 +27,7 @@ struct Layer<'a> {
     grid: HashMap<[i32; 3], Vec<u32>>,
 }
 
-pub struct Coat<'a> { layers: Vec<Layer<'a>>, pub report: Value }
+pub struct Coat<'a> { layers: Vec<Layer<'a>>, surface: &'a [u32], pub report: Value }
 
 /// What a layer stack does at one texel.
 pub struct Shade { pub color: V3, pub roughness: f64, pub normal: V3 }
@@ -97,8 +97,14 @@ impl Layer<'_> {
         (dot(d, t.along) / self.length, dot(d, t.across) / self.size)
     }
 
+    /// Whether a tile and a point are on the same stretch of skin, and not on
+    /// two that lie over each other.
+    fn same(&self, t: &Tile, p: V3, normal: V3, surface: u32) -> bool {
+        t.surface == surface && dot(t.normal, normal) > 0.2 && dot(sub(p, t.at), t.normal).abs() < 0.75 * self.cell
+    }
+
     /// Spread tiles over the triangles the layer covers, no two too close.
-    fn spread(&mut self, asset: &Asset, flow: &[V3], seed: u64) -> Result<()> {
+    fn spread(&mut self, asset: &Asset, flow: &[V3], surface: &[u32], seed: u64) -> Result<()> {
         let faces: Vec<(usize, f64)> = asset.indices.chunks_exact(3).enumerate().filter(|(_, t)| t.iter().any(|&v| self.weight[v as usize] > 0.0)).map(|(i, t)| {
             let [a, b, c] = [0, 1, 2].map(|k| at(&asset.positions, t[k] as usize));
             (i, 0.5 * len(cross(sub(b, a), sub(c, a))))
@@ -123,21 +129,22 @@ impl Layer<'_> {
                 let along = flat(self.cover.flow.unwrap_or_else(|| mix(&|v| flow[v])), normal);
                 // Where the chosen direction points straight into the skin, any way will do.
                 let along = if len(along) > 1e-6 { norm(along) } else { norm(cross(normal, if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] })) };
-                if self.near(p).any(|q| { let (a, b) = self.on(q, p); dot(q.normal, normal) > 0.2 && hypot2(a, b) < APART }) { continue; }
+                let on = surface[t[0] as usize];
+                if self.near(p).any(|q| { let (a, b) = self.on(q, p); hypot2(a, b) < APART && self.same(q, p, normal, on) }) { continue; }
                 let key = self.key(p);
                 self.grid.entry(key).or_default().push(self.tiles.len() as u32);
-                self.tiles.push(Tile { at: p, normal, along, across: cross(normal, along), luck: chance(tried + 2) });
+                self.tiles.push(Tile { at: p, normal, along, across: cross(normal, along), luck: chance(tried + 2), surface: on });
             }
         }
         Ok(())
     }
 
     /// The tiles that can reach within `margin` of a point.
-    fn close<'t>(&'t self, p: V3, normal: V3, margin: f64, out: &mut Vec<&'t Tile>) {
+    fn close<'t>(&'t self, p: V3, normal: V3, surface: u32, margin: f64, out: &mut Vec<&'t Tile>) {
         out.clear();
         out.extend(self.near(p).filter(|t| {
             let (a, b) = self.on(t, p);
-            a.abs() < 0.9 + margin / self.length && b.abs() < 0.85 + margin / self.size && dot(t.normal, normal) >= 0.2
+            a.abs() < 0.9 + margin / self.length && b.abs() < 0.85 + margin / self.size && self.same(t, p, normal, surface)
         }));
     }
 
@@ -169,7 +176,7 @@ impl Layer<'_> {
 
 impl<'a> Coat<'a> {
     /// `meters` per recipe unit, and the recipe-space height of the lowest point.
-    pub fn new(asset: &'a Asset, bones: usize, meters: f64, ground: f64) -> Result<Option<Self>> {
+    pub fn new(asset: &'a Asset, surface: &'a [u32], bones: usize, meters: f64, ground: f64) -> Result<Option<Self>> {
         let covers = &asset.layout.material;
         if covers.is_empty() { return Ok(None); }
         let start = std::time::Instant::now();
@@ -182,7 +189,7 @@ impl<'a> Coat<'a> {
             }).collect();
             let (size, length) = (cover.size * meters, cover.length * meters);
             let mut layer = Layer { cover, weight, size, length, depth: cover.depth * meters, cell: size.max(length).max(1e-9), tiles: vec![], grid: HashMap::new() };
-            if cover.pattern.tiled() { layer.spread(asset, &flow, i as u64 + 1)?; }
+            if cover.pattern.tiled() { layer.spread(asset, &flow, surface, i as u64 + 1)?; }
             layers.push(layer);
         }
         let n = (asset.positions.len() / 3).max(1);
@@ -192,7 +199,7 @@ impl<'a> Coat<'a> {
             if l.cover.pattern.tiled() { row["tiles"] = json!(l.tiles.len()); }
             row
         }).collect();
-        Ok(Some(Coat { layers, report: json!({"layers": rows, "ms": start.elapsed().as_millis() as u64}) }))
+        Ok(Some(Coat { layers, surface, report: json!({"layers": rows, "ms": start.elapsed().as_millis() as u64}) }))
     }
 
     /// Say which patterns are too fine for texels this wide, in the model's units.
@@ -218,7 +225,7 @@ impl<'a> Coat<'a> {
             let (mut shine, mut bump) = (1.0, [0.0; 3]);
             if l.cover.pattern.tiled() {
                 let e = step.max(0.03 * l.size);
-                l.close(p, normal, 1.01 * e, &mut tiles);
+                l.close(p, normal, self.surface[f[0] as usize], 1.01 * e, &mut tiles);
                 let (h, luck) = l.height(&tiles, p);
                 shine = (0.55 + 0.45 * smooth(h * 1.3)) * (1.0 + l.cover.vary * (2.0 * luck - 1.0));
                 let a = norm(cross(normal, if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));

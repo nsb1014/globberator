@@ -181,8 +181,9 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         }
         let t_lod = tl.elapsed().as_millis() as u64;
         let tb = std::time::Instant::now();
-        let mut coat = gb_game::material::Coat::new(&asset, skinned_bones, s, ground_units)?;
-        let maps = bake::bake_maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut());
+        let surface = bake::surfaces(&asset);
+        let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
+        let maps = bake::bake_maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut());
         let t_bake = tb.elapsed().as_millis() as u64;
         let tex = |kind: &str| format!("{name}_{kind}");
         let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));

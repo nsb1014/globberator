@@ -1,5 +1,6 @@
 //! The `material` layers, read back from the baked textures.
 use gb_core::Recipe;
+use gb_gltf::Glb;
 use gb_tools::pipeline::BuildResult;
 use serde_json::{json, Value};
 
@@ -91,4 +92,66 @@ fn mistakes_are_named() {
         let e = format!("{:#}", build(&recipe(m)).err().unwrap());
         assert!(e.contains(say) && e.contains("material"), "{e}");
     }
+}
+
+/// A plate fixed to the body and a separate one, `gap` apart, facing the same way.
+fn plates(gap: f64, material: Value) -> BuildResult {
+    let mut r = recipe(material);
+    let plate = |uid: &str, surface: &str, up: f64| json!({"uid": uid, "part": "prims", "surface": surface, "mount": {"bind": ["r0", "r1", 0.5], "theta": 90, "depth": 1},
+        "params": {"joint": true, "offset": [0, 0.3, 0], "shapes": [{"type": "plate", "length": 0.4, "width": 0.3, "center": [0, 0, up]}]}});
+    r["parts"] = json!([plate("fixed", "independent", 0.0), plate("tag", "separate", gap)]);
+    build(&r).unwrap()
+}
+
+#[test]
+fn surfaces_that_lie_together_keep_their_own_material() {
+    let both = json!({"a": {"on": "fixed", "color": [1, 0, 0], "roughness": 0.1}, "b": {"on": "tag", "color": [0, 0, 1], "roughness": 0.5}});
+    for gap in [0.0, 0.002] {
+        let b = plates(gap, both.clone());
+        let g = Glb::parse(&b.glb).unwrap();
+        let (color, orm) = (pixels(&b, "basecolor"), pixels(&b, "orm"));
+        let regions = g.json["scenes"][0]["extras"]["globberator"]["regions"].as_array().unwrap().clone();
+        let mut seen = [0, 0];
+        for n in g.json["nodes"].as_array().unwrap().iter().filter(|n| n["name"].as_str().is_some_and(|n| n.ends_with("_LOD0"))) {
+            let p = &g.json["meshes"][n["mesh"].as_u64().unwrap() as usize]["primitives"][0];
+            let read = |v: &Value| g.read(v.as_u64().unwrap() as usize).unwrap().0;
+            let (uv, region, index) = (read(&p["attributes"]["TEXCOORD_0"]), read(&p["attributes"]["_REGION"]), read(&p["indices"]));
+            for t in index.chunks_exact(3) {
+                let which = match regions[region[t[0] as usize] as usize].as_str().unwrap() { "fixed" => 0, "tag" => 1, _ => continue };
+                // Its middle, in the texture. A triangle under a texel wide has no texel of its own.
+                let q = [0, 1].map(|k| t.iter().map(|&v| uv[2 * v as usize + k]).sum::<f64>() / 3.0 * 512.0);
+                let e = |i: usize| [0, 1].map(|k| uv[2 * t[i] as usize + k] * 512.0);
+                let ([a, b], [c, d], [x, y]) = (e(0), e(1), e(2));
+                if ((c - a) * (y - b) - (x - a) * (d - b)).abs() < 8.0 { continue; }
+                let at = q[1] as usize * 512 + q[0] as usize;
+                let (c, o) = (color[at], orm[at]);
+                assert!(if which == 0 { c[0] > 240 && c[2] < 15 && o[1] < 35 } else { c[2] > 240 && c[0] < 15 && (o[1] as i32 - 128).abs() < 9 }, "gap {gap}, {}: {c:?} {o:?}", ["fixed", "tag"][which]);
+                seen[which] += 1;
+            }
+        }
+        assert!(seen[0] > 10 && seen[1] > 10, "{seen:?}");
+        // One coat over both sets as many tiles on each as it would alone.
+        let tiles = |on: Value| plates(gap, json!({"coat": {"on": on, "pattern": "scales", "size": 0.04}})).report["game"]["material"]["layers"][0]["tiles"].as_f64().unwrap();
+        let (one, two) = (tiles(json!("tag")), tiles(json!(["fixed", "tag"])));
+        assert!(two > 1.9 * one && two < 2.1 * one, "{one} {two}");
+    }
+}
+
+#[test]
+fn a_texel_that_misses_the_clay_is_painted_too() {
+    let r = Recipe::from_value(recipe(json!({"all": {"color": [0, 1, 0], "roughness": 0.3}}))).unwrap();
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    let dense = gb_game::lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, locked: None };
+    let (mut lods, _) = gb_game::build_lods(&dense, &[3000], 256).unwrap();
+    let l = &mut lods[0];
+    l.tangents = gb_game::mikk_tangents(&l.positions, &l.normals, &l.uvs, &l.indices).0;
+    // Far from the clay, so that no ray finds it.
+    for p in l.positions.chunks_exact_mut(3) { p[0] += 100.0; }
+    let surface = gb_game::bake::surfaces(&asset);
+    let mut coat = gb_game::material::Coat::new(&asset, &surface, asset.bones.len(), 1.0, asset.ground).unwrap();
+    let maps = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], 256, 4, 0.85, coat.as_mut());
+    assert!(maps.stats["missRate"] == 1.0 && maps.stats["unmappedTexels"].as_u64().unwrap() > 1000, "{}", maps.stats);
+    assert!(maps.color.chunks_exact(4).all(|c| c[0] < 5 && c[1] > 250 && c[2] < 5));
+    let rough = maps.orm.chunks_exact(4).zip(maps.normal.chunks_exact(4)).filter(|(o, _)| (o[1] as i32 - 77).abs() < 2).count();
+    assert!(rough >= maps.stats["texels"].as_u64().unwrap() as usize, "{rough}");
 }

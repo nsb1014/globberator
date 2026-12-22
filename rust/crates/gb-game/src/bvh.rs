@@ -95,7 +95,10 @@ impl Bvh {
     }
 
     /// Nearest hit with near <= t <= far, either face orientation.
-    pub fn raycast(&self, origin: V3, dir: V3, near: f64, far: f64) -> Option<Hit> {
+    pub fn raycast(&self, origin: V3, dir: V3, near: f64, far: f64) -> Option<Hit> { self.raycast_on(origin, dir, near, far, |_| true) }
+
+    /// The same, seeing only the faces `keep` allows.
+    pub fn raycast_on(&self, origin: V3, dir: V3, near: f64, far: f64, keep: impl Fn(usize) -> bool) -> Option<Hit> {
         let o = origin.map(|x| x as f32);
         let d = norm(dir);
         let inv = d.map(|x| (1.0 / x) as f32);
@@ -125,7 +128,7 @@ impl Bvh {
                     let v = dot(d, qv) * id;
                     if v < 0.0 || u + v > 1.0 { continue; }
                     let tt = dot(e2, qv) * id;
-                    if tt >= near && tt <= best_t { best_t = tt; best = Some(t); }
+                    if tt >= near && tt <= best_t && keep(t) { best_t = tt; best = Some(t); }
                 }
             } else {
                 let (l, r) = (n.left, n.left + 1);
@@ -144,7 +147,7 @@ impl Bvh {
     /// Transfer near a silhouette where neither normal ray hits. Search for an
     /// actual surface point within the same world-space cage; reject triangles
     /// facing >60 degrees away from the low normal, including opposite shells.
-    pub(crate) fn closest_facing(&self, p: V3, normal: V3, radius: f64) -> Option<Hit> {
+    pub(crate) fn closest_facing(&self, p: V3, normal: V3, radius: f64, keep: impl Fn(usize) -> bool) -> Option<Hit> {
         if self.tris.is_empty() { return None; }
         let mut limit = radius * radius;
         let mut best: Option<Hit> = None;
@@ -164,6 +167,7 @@ impl Bvh {
             }
             for &id in &self.tris[node.left as usize..(node.left+node.count) as usize] {
                 let face = id as usize;
+                if !keep(face) { continue; }
                 let [a,b,c] = self.face(face).map(|v| self.v[v as usize].map(f64::from));
                 let cross_n = cross(sub(b,a),sub(c,a));
                 let n2 = dot(cross_n,cross_n);
@@ -206,10 +210,11 @@ mod projection_tests {
         let n = [0.,0.,1.];
         assert!(bvh.raycast(p,n,0.,0.1).is_none());
         assert!(bvh.raycast(p,scale(n,-1.),0.,0.1).is_none());
-        let hit = bvh.closest_facing(p,n,0.1).unwrap();
+        let hit = bvh.closest_facing(p,n,0.1,|_| true).unwrap();
         assert_eq!(hit.face,0);
+        assert!(bvh.closest_facing(p,n,0.1,|_| false).is_none());
         assert!(len(sub(hit.point,[0.,0.3,0.])) < 1e-12);
-        assert!(bvh.closest_facing(p,n,0.01).is_none());
-        assert!(bvh.closest_facing(p,scale(n,-1.),0.1).is_none());
+        assert!(bvh.closest_facing(p,n,0.01,|_| true).is_none());
+        assert!(bvh.closest_facing(p,scale(n,-1.),0.1,|_| true).is_none());
     }
 }

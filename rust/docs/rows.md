@@ -59,7 +59,8 @@ the row's name means all of its pieces.
   the limb's radius there.
 - On a sloping trunk, `native` tilts with the trunk.
 - Start a row where the limb has left the body. A piece buried inside the body
-  fails `check`, which lists it by name under `detached`.
+  is listed under `connections.implied` in the report. If it touches no other piece
+  either, `check` fails and names it under `detached`.
 
 Pieces in a row can still cut through each other. Look at a close-up before you
 accept them.

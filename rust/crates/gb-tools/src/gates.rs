@@ -213,41 +213,59 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
         for v in 0..n { let r = find(&mut parent, id[v]); comp.entry(r).or_default().push(v); }
         let mut comps: Vec<Vec<usize>> = comp.into_values().collect();
         comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
-        // A piece touches the main body when one of its vertices lies within
-        // `touch` of the main body's surface (its triangles, not only its
-        // vertices: a reduced LOD's vertices can be far apart).
-        let main_root = find(&mut parent, id[comps[0][0]]);
+        // Two pieces touch when a vertex of the smaller lies within `touch` of
+        // the other's surface (its triangles, not only its vertices: a reduced
+        // LOD's vertices can be far apart), or when they pass through each
+        // other. A piece is attached if touching pieces lead to the main body.
         let cell = touch.max(1e-6);
         let at = |v: usize| -> V3 { [m.positions[3 * v] as f64, m.positions[3 * v + 1] as f64, m.positions[3 * v + 2] as f64] };
         let key = |p: V3| p.map(|x| (x / cell).floor() as i64);
+        let mut piece = vec![0usize; n];
+        for (i, c) in comps.iter().enumerate() { for &v in c { piece[v] = i; } }
+        let mut faces: Vec<Vec<[V3; 3]>> = vec![vec![]; comps.len()];
         let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
         for (ti, t) in m.indices.chunks_exact(3).enumerate() {
-            if find(&mut parent, id[t[0] as usize]) != main_root { continue; }
             let q = [at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)];
+            faces[piece[t[0] as usize]].push(q);
+            if comps.len() == 1 { continue; }
             let lo = key([0, 1, 2].map(|k| q[0][k].min(q[1][k]).min(q[2][k])));
             let hi = key([0, 1, 2].map(|k| q[0][k].max(q[1][k]).max(q[2][k])));
             if (0..3).map(|k| hi[k] - lo[k] + 1).product::<i64>() > 100_000 { continue; }
             for x in lo[0]..=hi[0] { for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { grid.entry([x, y, z]).or_default().push(ti); } } }
         }
+        let mut joined: Vec<usize> = (0..comps.len()).collect();
+        for (i, c) in comps.iter().enumerate().skip(1) {
+            for &v in c {
+                let (p, k) = (at(v), key(at(v)));
+                for d in 0..27 {
+                    for &ti in grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1]).into_iter().flatten() {
+                        let t = &m.indices[3 * ti..3 * ti + 3];
+                        let other = piece[t[0] as usize];
+                        if other == i { continue; }
+                        let (a, b) = (find(&mut joined, i), find(&mut joined, other));
+                        if a != b && crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch { joined[a] = b; }
+                    }
+                }
+            }
+        }
+        // Slower, so only where it decides something: from what is attached, outward.
+        let mut todo = vec![0];
+        let mut tried = vec![false; comps.len()];
+        while let Some(a) = todo.pop() {
+            if std::mem::replace(&mut tried[a], true) { continue; }
+            for b in 1..comps.len() {
+                if find(&mut joined, b) != find(&mut joined, 0) && crate::connections::crosses(&faces[b], &faces[a]) {
+                    let (x, y) = (find(&mut joined, b), find(&mut joined, 0));
+                    joined[x] = y;
+                }
+            }
+            if (1..comps.len()).any(|b| find(&mut joined, b) != find(&mut joined, 0)) {
+                todo.extend((1..comps.len()).filter(|&b| !tried[b] && find(&mut joined, b) == find(&mut joined, 0)).collect::<Vec<_>>());
+            }
+        }
         let (mut detached, mut names) = (vec![], vec![]);
-        for c in &comps[1..] {
-            let near = c.iter().any(|&v| {
-                let p = at(v);
-                let k = key(p);
-                (-1..=1).any(|dx| (-1..=1).any(|dy| (-1..=1).any(|dz| grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]).is_some_and(|l| l.iter().any(|&ti| {
-                    let t = &m.indices[3 * ti..3 * ti + 3];
-                    crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch
-                })))))
-            });
-            // Or it goes through the body between its corners.
-            let inside = |root: usize, parent: &mut Vec<usize>| -> Vec<[V3; 3]> {
-                m.indices.chunks_exact(3).filter(|t| find(parent, id[t[0] as usize]) == root).map(|t| [0, 1, 2].map(|k| at(t[k] as usize))).collect()
-            };
-            let near = near || {
-                let root = find(&mut parent, id[c[0]]);
-                crate::connections::crosses(&inside(root, &mut parent), &inside(main_root, &mut parent))
-            };
-            if !near {
+        for (i, c) in comps.iter().enumerate().skip(1) {
+            if find(&mut joined, i) != find(&mut joined, 0) {
                 detached.push(c.len());
                 if let Some(name) = region.get(c[0]).and_then(|r| named[*r as usize].as_str()) { names.push(name); }
             }
@@ -596,6 +614,34 @@ mod grading_tests {
 mod export_gate_tests {
     use super::*;
     use gb_gltf::{Animation, Channel, Document, Joint, Material, MeshData, Track};
+
+    /// Loose pieces of a mesh made of flat strips, `[x0, x1, y]` each.
+    fn loose(strips: &[[f32; 3]]) -> Vec<Value> {
+        let positions: Vec<f32> = strips.iter().enumerate().flat_map(|(i, &[a, b, y])| {
+            // The first has more corners, so that it is the main piece.
+            let z = if i == 0 { 0.2 } else { 0.1 };
+            let m = (a + b) / 2.;
+            if i == 0 { vec![a, y, -z, m, y, -z, b, y, -z, a, y, z, m, y, z, b, y, z] } else { vec![a, y, -z, b, y, -z, a, y, z, b, y, z] }
+        }).collect();
+        let n = positions.len() / 3;
+        let mut indices = vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5];
+        for i in 1..strips.len() as u32 { let k = 6 + 4 * (i - 1); indices.extend([k, k + 2, k + 1, k + 1, k + 2, k + 3]); }
+        let bytes = Document {
+            scene_name: "strips".into(), joints: vec![Joint { name: "bone".into(), parent: None, rest: [0.; 3] }],
+            meshes: vec![MeshData { name: "strips".into(), positions, normals: [0., 1., 0.].repeat(n), joints: vec![0; 4 * n], weights: [1., 0., 0., 0.].repeat(n), indices, ..Default::default() }],
+            material: Material::Clay { name: "plain".into(), roughness: 0.5 }, animations: vec![], scene_extras: None,
+        }.to_glb().unwrap();
+        geometry_gate(&GlbAsset::load(&bytes).unwrap(), None, 0.01).unwrap()["detail"]["lods"][0]["detachedPieces"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn a_piece_may_reach_the_body_through_another_piece() {
+        // B rests on A, and A on the body, in either order.
+        assert!(loose(&[[0., 1., 0.], [0.9, 1.5, 0.005], [1.4, 2., 0.01]]).is_empty());
+        assert!(loose(&[[0., 1., 0.], [1.4, 2., 0.01], [0.9, 1.5, 0.005]]).is_empty());
+        // Two that touch only each other are both loose.
+        assert_eq!(loose(&[[0., 1., 0.], [1.2, 1.6, 0.], [1.5, 2., 0.005]]).len(), 2);
+    }
 
     #[test]
     fn malformed_motion_blocks_only_its_own_requested_clip() {

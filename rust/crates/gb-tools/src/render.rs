@@ -97,7 +97,19 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
         let mut out = gb_core::norm(gb_core::add(gb_core::norm(gb_core::sub(p, center)), [0.35, 0.3, 0.45]));
         out[1] = out[1].max(0.3); // never from below the ground
         let out = gb_core::norm(out);
-        let d = gb_core::len(gb_core::sub(hi, lo)) * 0.42;
+        let whole = gb_core::len(gb_core::sub(hi, lo));
+        // A row can run the length of the body: stand back until all of it fits.
+        if let (true, Source::Asset { asset, .. }) = (row, src) {
+            let regions = pieces(asset, uid);
+            let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for (v, _) in asset.region.iter().enumerate().filter(|(_, x)| regions.contains(x)) {
+                for k in 0..3 { let x = asset.positions[3 * v + k] as f64; a[k] = a[k].min(x); b[k] = b[k].max(x); }
+            }
+            let target = gb_core::lerp3(a, b, 0.5);
+            let d = gb_render::fit_box(a, b, target, out, 30.0, w as f64 / h as f64, 0.92);
+            return Ok(gb_render::Camera { eye: gb_core::add(target, gb_core::scale(out, d)), target, fov_deg: 30.0, near: d / 100.0, far: (d * 10.0).max(whole * 3.0) });
+        }
+        let d = whole * 0.42;
         let eye = gb_core::add(p, gb_core::scale(out, d));
         return Ok(gb_render::Camera { eye, target: p, fov_deg: 30.0, near: d / 100.0, far: d * 10.0 });
     }
@@ -278,4 +290,40 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     let nframes = enc.finish()?;
     let secs = nframes as f64 / fps;
     Ok(json!({"video": out.display().to_string(), "frames": nframes, "seconds": secs, "clips": clips, "renderSeconds": t0.elapsed().as_secs_f64()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_row_fits_its_own_view_and_one_piece_still_gets_a_close_up() {
+        let mut r = crate::ops::new_recipe("long", "blank").unwrap();
+        let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+        let bind = |t: f64| json!([ids[0], ids[ids.len() - 1], t]);
+        r["clay"]["voxel"] = json!(0.02);
+        r["parts"] = json!([{"uid": "fin", "part": "prims", "orient": "surface", "mount": {"bind": bind(0.0), "theta": 90},
+            "params": {"shapes": [{"type": "plate", "length": 0.1, "width": 0.05}]}, "row": {"count": 9, "to": {"mount": {"bind": bind(1.0)}}}}]);
+        let src = Source::from_recipe(&Recipe::from_value(r).unwrap(), None, false).unwrap();
+        let Source::Asset { asset, .. } = &src else { unreachable!() };
+        // The largest distance from the middle of the frame, where 1 is its edge.
+        let reach = |view: &str, piece: &str, w: usize, h: usize| {
+            let cam = frame_for(&src, view, w, h).unwrap();
+            let fwd = gb_core::norm(gb_core::sub(cam.target, cam.eye));
+            let right = gb_core::norm(gb_core::cross(fwd, [0.0, 1.0, 0.0]));
+            let up = gb_core::cross(right, fwd);
+            let t = (cam.fov_deg.to_radians() / 2.0).tan();
+            let i = asset.regions.iter().position(|n| n == piece).unwrap() as u32;
+            asset.region.iter().enumerate().filter(|(_, x)| **x == i).map(|(v, _)| {
+                let d = gb_core::sub([0, 1, 2].map(|k| asset.positions[3 * v + k] as f64), cam.eye);
+                let z = gb_core::dot(d, fwd);
+                (gb_core::dot(d, right).abs() / (z * t * w as f64 / h as f64)).max(gb_core::dot(d, up).abs() / (z * t))
+            }).fold(0.0, f64::max)
+        };
+        for (w, h) in [(1200, 800), (400, 900)] {
+            let (first, last) = (reach("part:fin", "fin_1", w, h), reach("part:fin", "fin_9", w, h));
+            assert!(first < 1.0 && last < 1.0 && first.max(last) > 0.4, "{w}x{h}: {first} {last}");
+        }
+        assert!(reach("part:fin_4", "fin_4", 1200, 800) < 1.0 && reach("part:fin_4", "fin_9", 1200, 800) > 1.0);
+    }
 }

@@ -48,7 +48,7 @@ pub fn camera_for(view: &str, lo: V3, hi: V3, head: Option<V3>, paw: Option<V3>,
 
 /// Distance along `dir` from `target` at which every corner of the box fits the
 /// frame (fraction `fill` of the half-extent in the tighter axis).
-fn fit_box(lo: V3, hi: V3, target: V3, dir: V3, fov: f64, aspect: f64, fill: f64) -> f64 {
+pub fn fit_box(lo: V3, hi: V3, target: V3, dir: V3, fov: f64, aspect: f64, fill: f64) -> f64 {
     let fwd = scale(dir, -1.0);
     let right = norm(cross(fwd, [0.0, 1.0, 0.0]));
     let up = cross(right, fwd);

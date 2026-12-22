@@ -1000,6 +1000,13 @@ fn exact_rotation(name: &str, cages: Value) {
     let straight = gb_rig::assemble(&recipe, &opts).unwrap();
     let yaw = 45f64.to_radians();
     let (turned, turned_recipe) = turn_asset(&straight, &recipe, yaw).unwrap();
+    // Places a clip names on the creature turn with it.
+    if let (Some(r), Some(t)) = (&straight.reshape, &turned.reshape) {
+        let p = straight.contacts[0].1;
+        let there = r.carry(p);
+        assert!(gb_core::math::len(gb_core::math::sub(there, p)) > 1e-3);
+        assert!(gb_core::math::len(gb_core::math::sub(turn(there, yaw), t.carry(turn(p, yaw)))) < 1e-9);
+    }
     let a = gb_motion::build_clips(&straight, &recipe, None).unwrap();
     let b = gb_motion::build_clips(&turned, &turned_recipe, None).unwrap();
     let (a, b) = (&a[0], &b[0]);

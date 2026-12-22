@@ -764,7 +764,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     (Some(s), Some(k)) => Some(super::skin::Patch::new(k, s.strip_prefix("skin:").unwrap_or(""), &bones, parents, gap.unwrap_or(0.)).with_context(|| format!("{path}.to"))?),
                     _ => None,
                 };
-                let at = r.get("at").map(|v| super::hold::Way::new(v, linear, full)).transpose().with_context(|| format!("{path}.at"))?;
+                let at = r.get("at").map(|v| super::hold::Way::new(v, linear, full, rig.reshape.clone().filter(|_| to.is_some() || skin.is_some()))).transpose().with_context(|| format!("{path}.at"))?;
                 let place = |k: &str| -> Result<Option<V3>> {
                     r.get(k).map(|v| serde_json::from_value(v.clone()).with_context(|| format!("{path}.{k}: expected [x, y, z] in rest-frame recipe units"))).transpose()
                 };
@@ -772,7 +772,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 ensure!(blend == Blend::Exclusive, "{path}.blend: a hold has the last word on its bones, so it takes no blend");
                 label = li.map_or_else(|| rig.names[bones[0]].clone(), |li| rig.limbs[li].key.clone());
                 locks.extend(&bones);
-                hold = Some(super::hold::Hold { limb: li, bones, to, skin: skin.map(str::to_owned), patch, at, point: place("point")?, turn: r["turn"] == true });
+                hold = Some(super::hold::Hold { limb: li, bones, to, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true });
             }
             "plant" | "release" => {
                 let key = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key"))?;

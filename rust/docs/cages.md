@@ -37,8 +37,10 @@ This makes the muzzle longer and narrower. Its last layer of points moves 0.15 f
   - `turn`: degrees about x, then y, then z, about the same middle. To turn a whole head,
     pick all its points.
 - **`falloff`** is how far outside the box the change fades out. The default is twice the
-  longest move. If skin folds over itself, the build stops and says where. Widen
-  `falloff` or move the points less.
+  longest move. The build stops and says where if it folds or tears the skin between
+  neighbouring vertices. Widen `falloff` or move the points less. Parts of the body pushed
+  through each other are not looked for. A `falloff` of 0 works only where no skin crosses
+  the box, such as around a whole separate part.
 - **`mask`** limits a cage to an area inside the box.
 - **`"pair": true`** writes the left side and mirrors it.
 
@@ -50,8 +52,9 @@ cages add up, and each reads the creature as it was before any of them.
 - A cage is the last step of a build. Mounts, sculpting, shapes, loose areas, materials,
   `rig.pivots` and other cages keep the places they have without it. To find a place for
   one of those, remove the cage first.
-- Places in clips are the exception. Write a hold's `at` where the skin is on the reshaped
-  creature.
+- The same goes for places on the creature in clips: a hold's `point`, and its `at` on skin,
+  a bone or a limb, each row of a slide included. They move with the cage. A place in the
+  scene stays put.
 - A joint in the box moves, and its axes keep their direction. Clips are made on the moved
   joints, so feet still land and holds still reach.
 - A cage stretches what is there and adds no detail. For a large change, edit the

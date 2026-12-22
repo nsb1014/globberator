@@ -254,8 +254,12 @@ moves with several bones and with [shapes](shapes.md), so hold the skin itself:
   `skin:body` is the trunk, and `skin` is any skin that doesn't move with the limb.
 - **The grip goes to the point of the skin nearest `at`,** at rest, and stays on that point. `at`
   only has to be close: `pf rust surface` gives exact places. Without `at` it is the
-  point nearest the grip when the hold starts, before any other hold moves it.
+  point nearest the grip when the hold starts, before any other hold moves it. If another
+  hold brings that skin to the hand, give `at`.
 - **Use `turn` for a foot,** so the sole tilts with the surface. Without it, the foot follows the leg.
+- **`turn` and `gap` follow the skin itself,** also where a shape tilts it and no bone moves.
+  `noClearSide` in the report gives a time when the skin was squeezed flat or inside out there,
+  so the bones were used instead.
 - **`rides`** in the report lists the bones that move that skin.
 - [Loose skin](loose.md) is held still where it is gripped.
 

@@ -211,6 +211,8 @@ pub struct AnimRig {
     pub joint_limits: HashMap<usize, JointLimit>,
     /// The finished skin, when some clip holds onto it.
     pub skin: Option<std::sync::Arc<super::skin::Skin>>,
+    /// How cages move the places a clip names on the creature.
+    pub reshape: Option<gb_rig::cage::Reshape>,
     /// Bars that follow others round a closed loop.
     pub links: crate::links::Links,
     /// `motion.drivers`, as written.
@@ -513,6 +515,7 @@ impl AnimRig {
             joint_limits: JointLimit::all(asset),
             links: crate::links::Links::new(asset),
             skin: super::skin::Skin::of(asset, motion),
+            reshape: asset.reshape.clone(),
             drivers: motion["drivers"].clone(),
             gait_humanoid: j::s(&recipe.0, "gait") == Some("humanoid") || j::s(motion, "gait") == Some("humanoid"),
             metaball: false,

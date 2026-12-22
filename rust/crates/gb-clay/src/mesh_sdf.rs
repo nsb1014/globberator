@@ -36,14 +36,55 @@ fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
 pub fn mesh_prim(verts: &[V3], tris: &[[u32; 3]], cell: f64) -> Option<Prim> {
     if verts.is_empty() || tris.is_empty() { return None; }
     let band = 3.0;
-    let mut lo = [f64::INFINITY; 3];
-    let mut hi = [f64::NEG_INFINITY; 3];
-    for v in verts { for k in 0..3 { lo[k] = lo[k].min(v[k]); hi[k] = hi[k].max(v[k]); } }
+    let (lo, hi) = extent(verts.iter());
     let pad = (band + 1.0) * cell;
     let origin = [lo[0] - pad, lo[1] - pad, lo[2] - pad];
     let dims: [usize; 3] = [0, 1, 2].map(|k| (((hi[k] - lo[k]) + 2.0 * pad) / cell).ceil() as usize + 1);
+    if dims.iter().product::<usize>() > MAX_CELLS { return None; }
+    let dist = signed_grid(verts, tris, cell, band, origin, dims);
+    Some(grid_prim(dist, origin, dims, cell, band, lo, hi))
+}
+
+const MAX_CELLS: usize = 60_000_000;
+
+fn extent<'a>(verts: impl Iterator<Item = &'a V3>) -> (V3, V3) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for v in verts { for k in 0..3 { lo[k] = lo[k].min(v[k]); hi[k] = hi[k].max(v[k]); } }
+    (lo, hi)
+}
+
+/// One clay primitive for closed bodies that may overlap: their exact union,
+/// so `blend` rounds only the join with the host and never sums between them.
+/// Distances are exact out to `blend`, so the blend sees no grid edge.
+pub fn mesh_union(verts: &[V3], bodies: &[Vec<[u32; 3]>], cell: f64, blend: f64) -> Option<Prim> {
+    let band = (blend / cell).ceil().max(3.0) + 1.0;
+    let corners = |tris: &[[u32; 3]]| extent(tris.iter().flatten().map(|&i| &verts[i as usize]));
+    let boxes: Vec<(V3, V3)> = bodies.iter().map(|b| corners(b)).collect();
+    let (lo, hi) = extent(boxes.iter().flat_map(|(a, b)| [a, b]));
+    let pad = band + 1.0;
+    let origin = lo.map(|x| x - pad * cell);
+    let dims: [usize; 3] = [0, 1, 2].map(|k| ((hi[k] - lo[k]) / cell + 2.0 * pad).ceil() as usize + 1);
+    if bodies.is_empty() || dims.iter().try_fold(1usize, |n, &d| n.checked_mul(d)).is_none_or(|n| n > MAX_CELLS) { return None; }
+    let mut dist = vec![(band * cell) as f32; dims.iter().product()];
+    for (tris, (a, b)) in bodies.iter().zip(&boxes) {
+        // The body's window of the shared lattice.
+        let first: [usize; 3] = [0, 1, 2].map(|k| ((a[k] - origin[k]) / cell - pad).floor().max(0.0) as usize);
+        let size: [usize; 3] = [0, 1, 2].map(|k| (((b[k] - origin[k]) / cell + pad).ceil() as usize + 1).min(dims[k]) - first[k]);
+        let at = [0, 1, 2].map(|k| origin[k] + first[k] as f64 * cell);
+        let part = signed_grid(verts, tris, cell, band, at, size);
+        for k in 0..size[2] { for j in 0..size[1] {
+            let from = (k * size[1] + j) * size[0];
+            let to = ((k + first[2]) * dims[1] + j + first[1]) * dims[0] + first[0];
+            for (d, &p) in dist[to..to + size[0]].iter_mut().zip(&part[from..from + size[0]]) { *d = d.min(p); }
+        } }
+    }
+    Some(grid_prim(dist, origin, dims, cell, band, lo, hi))
+}
+
+/// Signed distances on a lattice: exact within `band` cells, clamped beyond.
+fn signed_grid(verts: &[V3], tris: &[[u32; 3]], cell: f64, band: f64, origin: V3, dims: [usize; 3]) -> Vec<f32> {
     let (nx, ny, nz) = (dims[0], dims[1], dims[2]);
-    if nx * ny * nz > 60_000_000 { return None; }
     let idx = move |i: usize, j: usize, k: usize| (k * ny + j) * nx + i;
     let far = band * cell;
     let mut dist = vec![far as f32; nx * ny * nz];
@@ -96,6 +137,12 @@ pub fn mesh_prim(verts: &[V3], tris: &[[u32; 3]], cell: f64) -> Option<Prim> {
         }
     } }
     for (d, &ins) in dist.iter_mut().zip(&inside) { if ins { *d = -*d; } }
+    dist
+}
+
+fn grid_prim(dist: Vec<f32>, origin: V3, dims: [usize; 3], cell: f64, band: f64, lo: V3, hi: V3) -> Prim {
+    let idx = move |i: usize, j: usize, k: usize| (k * dims[1] + j) * dims[0] + i;
+    let far = band * cell;
     let dist = Arc::new(dist);
     let sdf: CustomSdf = Arc::new(move |p: V3| {
         let f = [(p[0] - origin[0]) / cell, (p[1] - origin[1]) / cell, (p[2] - origin[2]) / cell];
@@ -110,5 +157,31 @@ pub fn mesh_prim(verts: &[V3], tris: &[[u32; 3]], cell: f64) -> Option<Prim> {
         l(l(l(g(0, 0, 0), g(1, 0, 0), t[0]), l(g(0, 1, 0), g(1, 1, 0), t[0]), t[1]),
           l(l(g(0, 0, 1), g(1, 0, 1), t[0]), l(g(0, 1, 1), g(1, 1, 1), t[0]), t[1]), t[2])
     });
-    Some(Prim::custom(sdf, lo, hi))
+    Prim::custom(sdf, lo, hi)
+}
+
+#[cfg(test)]
+mod union_tests {
+    use super::*;
+
+    fn cube(c: V3, h: f64) -> (Vec<V3>, Vec<[u32; 3]>) {
+        let v = (0..8).map(|i| [0, 1, 2].map(|k| c[k] + if i >> k & 1 == 1 { h } else { -h })).collect();
+        (v, vec![[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]])
+    }
+
+    #[test]
+    fn overlapping_bodies_fill_their_overlap_and_nothing_else() {
+        // Many bodies: smooth-blending them one by one would fill the box around them.
+        let (mut verts, mut bodies) = (vec![], vec![]);
+        for i in 0..40 {
+            let (v, t) = cube([0.02 * (i % 8) as f64, 0.0, 0.3 * (i / 8) as f64], 0.05);
+            let base = verts.len() as u32;
+            verts.extend(v);
+            bodies.push(t.iter().map(|t| t.map(|i| i + base)).collect::<Vec<_>>());
+        }
+        let p = mesh_union(&verts, &bodies, 0.01, 0.03).unwrap();
+        assert!(p.sdf([0.013, 0.003, 0.004]) < 0.0, "the overlap is solid");
+        assert!(p.sdf([0.05, 0.0, 0.15]) >= 0.03, "the gap between rows is empty past the blend");
+        assert!((p.sdf([0.07, 0.07, 0.0]) - 0.02).abs() < 2e-3, "distance to a face is true");
+    }
 }

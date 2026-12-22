@@ -10,6 +10,7 @@ pub mod ear;
 pub mod blob;
 pub mod prims;
 pub mod membrane;
+pub mod mesh_shape;
 pub mod library;
 
 use gb_clay::Prim;

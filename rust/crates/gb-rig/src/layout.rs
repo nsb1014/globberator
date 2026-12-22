@@ -226,7 +226,7 @@ fn mount_bone(trunk: &Trunk, spine: &Spine, mount: &Value, point: V3) -> Result<
 /// A `prims` part whose shapes are weighted along existing joints
 /// (`params.joints`, exact bone names). Shapes are authored world-aligned,
 /// relative to the first joint. Returns the clay and the bone it hangs from.
-fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec]) -> Result<(Vec<Prim>, String)> {
+fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec], cell: f64) -> Result<(Vec<Prim>, Vec<DirectMesh>, String)> {
     let uid = json::s(part, "uid").unwrap_or("");
     let names: Vec<String> = part["params"]["joints"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
     if names.len() < 2 {
@@ -248,8 +248,8 @@ fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec]) -> Result<(Vec<P
     params.as_object_mut().unwrap().remove("joints");
     params["chain"] = serde_json::json!(chain.iter().map(|p| sub(*p, origin)).collect::<Vec<_>>());
     params["_bones"] = serde_json::json!(names);
-    let out = parts::prims::prims(uid, 1.0, "", origin, &names[0], &params)?;
-    Ok((out.primitives, names[0].clone()))
+    let out = parts::prims::prims(uid, 1.0, "", origin, &names[0], &params, cell)?;
+    Ok((out.primitives, out.meshes, names[0].clone()))
 }
 
 fn sides(item: &Value) -> Vec<(f64, &'static str)> {
@@ -469,8 +469,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 let mut params = serde_json::json!({"shapes": shapes, "chain": joints_local, "_bones": limb_bones,
                     "blend": json::f(limb, "shapeBlend", 0.02)});
                 if let Some(t) = limb.get("tone") { params["tone"] = t.clone(); }
-                let out = parts::prims::prims(&format!("{uid}{suffix}"), side, suffix, point, &parent_bone, &params)?;
+                let out = parts::prims::prims(&format!("{uid}{suffix}"), side, suffix, point, &parent_bone, &params, cell)?;
                 primitives.extend(out.primitives);
+                meshes.extend(out.meshes);
                 // The girdle's own clay (its first primitive) stays.
                 if lo.girdle.is_some() { primitives.push(lo.out.primitives[0].clone()); }
             } else {
@@ -508,8 +509,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     if params.get("yaw").is_none() {
                         if let Some(f) = json::v3k(tip, "forward") { params["yaw"] = serde_json::json!(f[0].atan2(f[2]).to_degrees()); }
                     }
-                    let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params)?;
+                    let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params, cell)?;
                     primitives.extend(t.primitives);
+                    meshes.extend(t.meshes);
                     for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
                     entry.contacts = t.contacts;
                     if let Some(t) = turn {
@@ -935,7 +937,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let out = match id {
                 "profile_head" => parts::head::profile_head(origin, &bone, &params).out,
                 "blob" => parts::blob::blob(uid, side, suffix, origin, &bone, &params),
-                "prims" => parts::prims::prims(uid, side, suffix, origin, &bone, &params)?,
+                "prims" => parts::prims::prims(uid, side, suffix, origin, &bone, &params, cell)?,
                 "drop_ear" => {
                     let h = host.as_ref().ok_or_else(|| anyhow!("drop_ear {uid} needs `on` a host part"))?;
                     let others: Vec<&Prim> = primitives.iter().filter(|p| p.bone_name() != Some(bone.as_str())).collect();
@@ -997,11 +999,13 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             .map(|s| crate::core_body::Socket { name: s.name, owner: s.owner, point: s.point, normal: s.normal, up: Some(s.up) }));
     }
     for (part, index) in deferred {
-        let out = joined_prims(part, index, &bones)?;
+        let out = joined_prims(part, index, &bones, cell)?;
         let uid = json::s(part, "uid").unwrap();
         surfaces.begin(part, "", primitives.len())?;
-        anatomy.record(uid, Side::Center, "part", None, None, &out.1, &[])?;
+        anatomy.record(uid, Side::Center, "part", None, None, &out.2, &[])?;
+        anatomy.set_direct_skin_supports(&out.1);
         primitives.extend(out.0);
+        meshes.extend(out.1);
     }
 
     // Late features: anchored on the finished skeleton, sockets and clay.

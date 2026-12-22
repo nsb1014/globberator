@@ -81,6 +81,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
   surface RECIPE.json X Y Z
+  import FILE.glb|FILE.obj --out SHAPE.json [--uid UID] [--size SPAN] [--node NAME] [--keep]
+                                       an outside model as a shape to attach: geometry only, fused into the clay or kept as it is
   attach RECIPE.json SHAPE.json --out NEXT.json [--uid UID]
          [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID]
   apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; paths accept JSON Pointer
@@ -743,6 +745,17 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need(a.pos.len() == 4, "surface needs RECIPE.json X Y Z")?;
             let p: Vec<f64> = a.pos[1..].iter().map(|s| s.parse::<f64>()).collect::<Result<_, _>>()?;
             ops::surface_point(&Recipe::from_value(read_json(&a.pos[0])?)?, [p[0], p[1], p[2]])
+        }
+        "import" => {
+            need(a.pos.len() == 1 && a.get("out").is_some(), "import needs FILE.glb|FILE.obj --out SHAPE.json")?;
+            let file = Path::new(&a.pos[0]);
+            let stem: String = file.file_stem().and_then(|s| s.to_str()).unwrap_or("mesh").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+            let (shape, mut report) = crate::import::import(file, &crate::import::Options { uid: a.get("uid").unwrap_or(&stem), node: a.get("node"), size: a.num("size")?, keep: a.flag("keep") })?;
+            let out = a.get("out").unwrap();
+            if let Some(d) = Path::new(out).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
+            std::fs::write(out, serde_json::to_string(&shape)? + "\n")?;
+            report["shape"] = json!(out);
+            Ok(report)
         }
         "attach" => {
             need(a.pos.len() == 2 && a.get("out").is_some(), "attach needs RECIPE.json SHAPE.json --out NEXT.json")?;

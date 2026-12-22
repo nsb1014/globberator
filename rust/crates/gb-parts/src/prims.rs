@@ -10,7 +10,8 @@
 //!   "shapes": [
 //!     {"type": "loft", "rings": [[0, 0, 0, 0.05, 0.015], [0, 0.07, 0, 0.035, 0.01], [0, 0.13, 0, 0.004, 0.004]]},
 //!     {"type": "cone", "a": [0, 0, 0], "b": [0, 0.1, 0], "r": [0.02, 0.004]},
-//!     {"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.02, 0.03, 0.01], "pitch": 0, "yaw": 0, "roll": 0}
+//!     {"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.02, 0.03, 0.01], "pitch": 0, "yaw": 0, "roll": 0},
+//!     {"type": "mesh", "mesh": {"vertices": "...", "triangles": "..."}, "center": [0, 0, 0], "size": 1, "keep": false}
 //!   ],
 //!   "dynamics": {"freq": 3.5, "damping": 0.35}
 //! }}
@@ -19,7 +20,7 @@
 //! z forward), rotated by pitch/yaw/roll and mirrored for the right side.
 //! With a chain, bones are `uid`, `uid_1`, ... and a leaf `uid_end`; shapes
 //! without a `bone` index are weighted smoothly along the chain.
-use crate::{BoneSpec, PartOut};
+use crate::{mesh_shape::MeshShape, BoneSpec, PartOut};
 use gb_clay::{Prim, Ring};
 use gb_core::{json, math::*};
 use serde_json::Value;
@@ -47,7 +48,7 @@ fn seg_dist(p: V3, a: V3, b: V3) -> f64 {
 }
 
 pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "_bones"];
-pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone"];
+pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "mesh", "size", "keep"];
 
 /// Reject misspelt keys and malformed vectors instead of silently using defaults.
 fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
@@ -97,7 +98,7 @@ pub fn tip_preset(id: &str, u: f64) -> Option<Value> {
     Some(serde_json::json!({"shapes": shapes, "contacts": contacts}))
 }
 
-pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, params: &Value) -> Result<PartOut, anyhow::Error> {
+pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, params: &Value, cell: f64) -> Result<PartOut, anyhow::Error> {
     validate(uid, params)?;
     let o = json::v3k(params, "offset").unwrap_or([0.0; 3]);
     let rot = rot_xyz(json::f_or(params, "pitch", 0.0) * D2R, json::f_or(params, "yaw", 0.0) * D2R, json::f_or(params, "roll", 0.0) * D2R);
@@ -163,7 +164,34 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 }).collect();
                 Prim::loft(rings)
             }
-            other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft)"),
+            "mesh" => {
+                let at = |e: anyhow::Error| anyhow::anyhow!("part {uid} shape {si}: {e}");
+                let m = MeshShape::from_json(s.get("mesh").unwrap_or(&Value::Null)).map_err(at)?;
+                let size = json::f(s, "size", 1.0);
+                if !(size.is_finite() && size > 0.0) { anyhow::bail!("part {uid} shape {si}: size must be positive"); }
+                let c = json::v3k(s, "center").unwrap_or([0.0; 3]);
+                let r2 = rot_xyz(json::f_or(s, "pitch", 0.0) * D2R, json::f_or(s, "yaw", 0.0) * D2R, json::f_or(s, "roll", 0.0) * D2R);
+                let verts: Vec<V3> = m.verts.iter().map(|v| world(add(c, r2(scale(*v, size))))).collect();
+                if json::b(s, "keep") == Some(true) {
+                    if json::b(s, "subtract") == Some(true) { anyhow::bail!("part {uid} shape {si}: a kept mesh cannot subtract; remove keep"); }
+                    let weight = |p: V3| -> Result<Vec<(String, f64)>, anyhow::Error> { Ok(match (s.get("bone").and_then(Value::as_u64), &chain_weights) {
+                        (Some(k), _) => vec![(names.get(k as usize).ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: bone {k} is outside the chain"))?.clone(), 1.0)],
+                        (None, Some(w)) => w(p),
+                        (None, None) => vec![(host_bone.to_string(), 1.0)],
+                    }) };
+                    let weights = verts.iter().map(|p| weight(*p)).collect::<Result<Vec<_>, _>>()?;
+                    // Mirroring reverses the winding; keep the author's facing otherwise.
+                    let indices = m.tris.iter().flat_map(|&[a, b, c]| if side < 0.0 { [a, c, b] } else { [a, b, c] }).collect();
+                    out.meshes.push(crate::DirectMesh { positions: verts.iter().flatten().map(|&x| x as f32).collect(), indices, weights,
+                        tone: json::fo(s, "tone").or(tone), tag: String::new() });
+                    continue;
+                }
+                let open = m.open_edges();
+                if open > 0 { anyhow::bail!("part {uid} shape {si}: the mesh is not closed ({open} open edges), so it has no inside to fill with clay. Set \"keep\": true to use its surface as it is, or close it first"); }
+                gb_clay::mesh_sdf::mesh_union(&verts, &m.bodies(), cell, json::f(s, "blend", blend))
+                    .ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: the mesh is too large for this voxel size; reduce size or raise clay.voxel"))?
+            }
+            other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, mesh)"),
         };
         prim = prim.blend(json::f(s, "blend", blend)).tone(json::fo(s, "tone").or(tone)).tag(&tag);
         prim.subtract = json::b(s, "subtract") == Some(true);

@@ -148,6 +148,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "ellipsoid": "center [x,y,z], radii [rx,ry,rz], optional pitch/yaw/roll (same convention)",
                 "cone": "a [x,y,z], b [x,y,z], r [r_a, r_b]: a rounded cone from a to b",
                 "loft": "rings [[x, y, z, width, thickness], ...] (two or more), width along `across` (default [1,0,0])",
+                "mesh": "an imported model: mesh (data written by `globberator import FILE.glb|FILE.obj --out SHAPE.json`), optional center [x,y,z], size (scale), pitch/yaw/roll. By default a closed mesh fuses into the clay; keep: true leaves its surface as it is, and accepts open meshes",
                 "every shape": "optional blend, tone, subtract (true cuts it away), bone (index into chain: binds rigidly to that bone)",
             },
             "errors": "Unknown keys and malformed vectors are errors, never ignored.",

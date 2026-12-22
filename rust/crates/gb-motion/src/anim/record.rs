@@ -376,13 +376,13 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         if !looped {
             // A chain that still swings over the last fifth of a second is cut off.
             let back = ((0.2 * frames as f64 / duration).round() as usize).clamp(1, frames);
-            for (c, (_, peak)) in free.iter().zip(&secondary) {
+            for (c, swing) in free.iter().zip(&secondary) {
                 let left = c.bones.iter().map(|&b| {
                     let off = |f: usize| quat_mul(lq[f][b], quat_conj(quats[f][b]));
                     let last = off(frames);
                     (frames - back..frames).map(|f| 2.0 * last.iter().zip(off(f)).map(|(a, b)| a * b).sum::<f64>().abs().min(1.0).acos().to_degrees()).fold(0.0, f64::max)
                 }).fold(0.0, f64::max);
-                if left > 1.0 && left > 0.1 * peak { cut_off.push((c.name.clone(), left)); }
+                if left > 1.0 && left > 0.1 * swing.peak { cut_off.push((c.name.clone(), left)); }
             }
         }
         quats = lq;
@@ -471,9 +471,9 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         "engine": "animator", "events": events, "grounded": !is_free(bname), "base": bname, "authored": custom.is_some(), "drop": an.walk_settle, "clamped": 0, "maxReach": Value::Null,
         "travel": if looped && ty == "locomotion" && !variant { Value::Null } else { json!(travel.iter().map(|t| t.map(|x| round_dp(x, 6))).collect::<Vec<_>>()) },
         "gait": {"walkSpeed": an.walk_speed, "runSpeed": an.run_speed, "duty": an.duty, "legs": an.legs.len(), "humanoid": an.humanoid},
-        "secondary": secondary.iter().map(|(c, d)| {
-            let mut row = json!({"chain": c, "peakDeg": (d * 100.0).round() / 100.0});
-            if let Some((_, left)) = cut_off.iter().find(|x| x.0 == *c) { row["stillMovingDeg"] = json!(round_dp(*left, 1)); }
+        "secondary": secondary.iter().map(|s| {
+            let mut row = s.row(frames as f64 / duration);
+            if let Some((_, left)) = cut_off.iter().find(|x| x.0 == s.chain) { row["stillMovingDeg"] = json!(round_dp(*left, 1)); }
             row
         }).collect::<Vec<_>>(),
         "stance": if edited { "measured on the final pose" } else { "base clip" },

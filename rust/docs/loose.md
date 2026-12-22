@@ -25,7 +25,9 @@ with a `chain` and [`dynamics`](#ears-and-other-hanging-parts) instead.
 - **`host`** is the bone it hangs on. A `frame` already says so.
 - **`"pair": true`** adds the mirrored side.
 
-Plates, scales and other stiff pieces ride along whole. A thin sheet follows only where it
+Plates, scales and other stiff pieces ride along whole when they are seated on the loose skin.
+One that stands more than three voxels off it, or belongs to a part with its own bone,
+stays with its host. A thin sheet follows only where it
 shares its bones with the loose skin.
 
 ## Set how it swings
@@ -49,12 +51,18 @@ Each clip in the report has a `loose` row per area:
 - **`moves`** and `time`: the furthest it went, and when.
 - **`atLimit`**: the share of the clip spent at `max`. If it is large, raise `freq` or widen the falloff.
 - **`pushedOut`**: the share of the clip where another part of the body pushed it back.
+- **`stillInside`**: how far the skin was left in another part, past the voxel it is allowed, and
+  when. No position within `max` kept it clear, so change `max`, the pose or the parts.
+- **`held`**: when a `hold` gripped the area.
 - **`stillMoving`**: a clip that doesn't loop ended before the skin settled. Make the clip longer.
 
 The report's own `loose` list names the parts each area took skin from. If one shouldn't be
 there, add it to `protect`.
 
 A loop repeats cleanly. A clip that plays once starts at rest and settles after the body stops.
+A [`hold`](motion-ops.md) can grip `bone:loose_NAME`, as a hand pressed to a belly does. The
+skin comes to rest for the grip and swings on after it.
+
 Moving `bone:loose_NAME.translation` in a clip moves the place the spring pulls toward. The bone
 holds only half of the skin's weight and moves twice as far, so the area still bends with the body.
 
@@ -63,13 +71,15 @@ holds only half of the skin's weight and moves twice as far, so the area still b
 A `prims` part or a limb with a `dynamics` object swings bone by bone. Parts that set it
 themselves also swing in clips that play once, and their skin is kept out of the body. In
 those clips the report's `secondary` row has `stillMovingDeg` if the part was cut off mid-swing.
+In every clip it has `stillInside` if the part was left in the body, which can happen as
+several bones bend at once or reach `maxDeg`.
 Tails follow through in loops by default. Give one a `dynamics` object to get the rest.
 
 ## Limits
 
 - An area moves as one lump. It has no folds or ripples of its own.
 - Contact is tested on a sample of the moving skin at every frame. It allows one voxel more
-  than the pose itself. Two loose areas don't push each other.
+  than the pose itself. An area sees the clip's [shapes](shapes.md), a swinging part doesn't. Two loose areas don't push each other.
 - Skin of the same part is not tested, so a very loose dewlap can cross the chest it grows from.
 
 ## In the exported file

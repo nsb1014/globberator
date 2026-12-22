@@ -7,6 +7,7 @@
 //! cycles until it settles into the loop.
 use crate::contact::Contact;
 use crate::pose::Poser;
+use crate::skinning::posed_point;
 use gb_core::{json as j, math::*};
 use serde_json::{json, Value};
 use std::f64::consts::TAU;
@@ -65,10 +66,45 @@ impl Chain {
     }
 }
 
+/// How a chain swung.
+pub struct Swing { pub chain: String,
+    /// Degrees from the clip's own pose, at most.
+    pub peak: f64,
+    /// How far its skin is left inside the body, and at which frame.
+    pub inside: Option<(f64, usize)> }
+
+impl Swing {
+    pub fn row(&self, fps: f64) -> Value {
+        let mut row = json!({"chain": self.chain, "peakDeg": round_dp(self.peak, 2)});
+        if let Some((by, frame)) = self.inside { row["stillInside"] = json!({"by": round_dp(by, 5), "time": round_dp(frame as f64 / fps, 4)}); }
+        row
+    }
+}
+
+/// Each bone was pushed out alone, as if its skin were stiff, and then kept to
+/// its largest angle. Look again at the whole chain as it bends.
+pub fn still_inside(ch: &Chain, poser: &Poser, trans: &[Vec<V3>], before: &[Vec<Quat>], after: &[Vec<Quat>]) -> Option<(f64, usize)> {
+    // The first bone's contact covers all the skin the chain carries.
+    let c = ch.contacts.first().filter(|c| !c.moving.is_empty())?;
+    let mut p = poser.clone();
+    let mut worst: Option<(f64, usize)> = None;
+    for i in 0..after.len() {
+        if ch.bones.iter().all(|&b| before[i][b] == after[i][b]) { continue; }
+        let [a, b] = [before, after].map(|q| { p.q.clone_from(&q[i]); p.t.clone_from(&trans[i]); p.world_all() }).map(|(q, p)| (q.iter().map(|q| quat_to_mat3(*q)).collect::<Vec<_>>(), p));
+        let [at, now] = [&a, &b].map(|(m, p)| c.moving.iter().map(|x| posed_point(x, m, p, &poser.rest).0).collect::<Vec<V3>>());
+        let far = at.iter().zip(&now).map(|(a, b)| len(sub(*a, *b))).fold(0.0, f64::max);
+        if far < 1e-6 { continue; }
+        if let Some((_, out)) = c.around(&at, far, &a.0, &a.1, &poser.rest, |_| [0.0; 3]).deepest(|k| now[k]) {
+            if len(out) > c.enough() && worst.is_none_or(|w| len(out) > w.0) { worst = Some((len(out), i)); }
+        }
+    }
+    worst
+}
+
 /// Apply follow-through to cyclic frames (`quats[i]` local rotations, `root_t[i]`
 /// the root bone's translation; frame n duplicates frame 0). `travel` is the
-/// creature's forward speed (+z), for drag. Returns per-chain peak deviation (deg).
-pub fn simulate(poser: &Poser, root: usize, quats: &mut [Vec<Quat>], root_t: &[V3], chains: &[Chain], fps: f64, travel: f64) -> Vec<(String, f64)> {
+/// creature's forward speed (+z), for drag. Returns how each chain swung.
+pub fn simulate(poser: &Poser, root: usize, quats: &mut [Vec<Quat>], root_t: &[V3], chains: &[Chain], fps: f64, travel: f64) -> Vec<Swing> {
     let trans: Vec<Vec<V3>> = root_t.iter().map(|t| { let mut v = poser.rest_local.clone(); v[root] = *t; v }).collect();
     simulate_frames(poser, quats, &trans, chains, fps, travel, None)
 }
@@ -76,7 +112,7 @@ pub fn simulate(poser: &Poser, root: usize, quats: &mut [Vec<Quat>], root_t: &[V
 /// As `simulate`, with every bone's local translation given per frame. A clip
 /// that doesn't loop gives its `way` instead of a speed: the turn and place of
 /// the whole body per frame. It starts at rest and is left to settle.
-pub fn simulate_frames(poser: &Poser, quats: &mut [Vec<Quat>], trans: &[Vec<V3>], chains: &[Chain], fps: f64, travel: f64, way: Option<&[(Quat, V3)]>) -> Vec<(String, f64)> {
+pub fn simulate_frames(poser: &Poser, quats: &mut [Vec<Quat>], trans: &[Vec<V3>], chains: &[Chain], fps: f64, travel: f64, way: Option<&[(Quat, V3)]>) -> Vec<Swing> {
     let once = way.is_some();
     let n = if once { quats.len() } else { quats.len() - 1 };
     let mut peaks = vec![];
@@ -95,6 +131,7 @@ pub fn simulate_frames(poser: &Poser, quats: &mut [Vec<Quat>], trans: &[Vec<V3>]
     };
     for ch in chains {
         let mut peak = 0f64;
+        let before = ch.contacts.iter().any(|c| !c.moving.is_empty()).then(|| quats.to_vec());
         let nb = ch.bones.len();
         for (k, &b) in ch.bones.iter().enumerate() {
             let end = ch.ends[k];
@@ -118,7 +155,7 @@ pub fn simulate_frames(poser: &Poser, quats: &mut [Vec<Quat>], trans: &[Vec<V3>]
                     let skin: Vec<V3> = arms.iter().map(|a| add(wp[b], *a)).collect();
                     let far = arms.iter().map(|a| len(*a)).fold(0.0, f64::max) * (ch.params.max_deg * D2R).min(2.0);
                     let wm: Vec<[f64; 9]> = wq.iter().map(|q| quat_to_mat3(*q)).collect();
-                    near.push((c.around(&skin, far, &wm, &wp, &poser.rest), arms));
+                    near.push((c.around(&skin, far, &wm, &wp, &poser.rest, |_| [0.0; 3]), arms));
                 }
             }
             // Turn the bone until none of its skin is too deep in the body.
@@ -184,7 +221,8 @@ pub fn simulate_frames(poser: &Poser, quats: &mut [Vec<Quat>], trans: &[Vec<V3>]
             }
             if !once { quats[n][b] = quats[0][b]; }
         }
-        peaks.push((ch.name.clone(), peak));
+        let inside = before.and_then(|b| still_inside(ch, poser, trans, &b, quats));
+        peaks.push(Swing { chain: ch.name.clone(), peak, inside });
     }
     peaks
 }

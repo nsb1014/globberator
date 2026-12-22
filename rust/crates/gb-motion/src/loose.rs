@@ -36,6 +36,22 @@ fn journey(clip: &Clip, looped: bool, n: usize) -> Vec<(Quat, V3)> {
     })).collect()
 }
 
+/// How long the skin takes to come to rest before a grip, and to swing again after.
+const EASE: f64 = 0.2;
+
+/// When a `hold` in the clip is firm on `bone`, or by it.
+fn grips(clip: &Clip, bone: &str) -> Vec<(f64, f64)> {
+    clip.report["holds"].as_array().into_iter().flatten().filter(|h| h["holds"] == bone || h["by"] == bone)
+        .flat_map(|h| h["firmKeys"].as_array().into_iter().flatten().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?)))).collect()
+}
+
+/// How firmly the area is gripped at `t`: 1 in a grip, and easing either side.
+fn grip(held: &[(f64, f64)], t: f64, duration: f64, looped: bool) -> f64 {
+    let away = |t: f64| held.iter().map(|&(a, b)| (a - t).max(t - b).max(0.0)).fold(f64::INFINITY, f64::min);
+    let away = if looped { away(t).min(away(t - duration)).min(away(t + duration)) } else { away(t) };
+    1.0 - smoothstep(0.0, EASE, away)
+}
+
 pub struct Loose<'a> { asset: &'a Asset, contacts: Vec<Contact>, gravity: f64 }
 
 impl<'a> Loose<'a> {
@@ -55,7 +71,7 @@ impl<'a> Loose<'a> {
         let way = journey(clip, looped, n);
         let mut report = Map::new();
         for (area, contact) in self.asset.layout.loose.iter().zip(&self.contacts) {
-            let (values, row) = self.area(area, contact, &poses, &way, clip.duration / (n - 1) as f64, looped);
+            let (values, row) = self.area(area, contact, clip, &poses, &way, looped);
             report.insert(area.name.clone(), row);
             let bone = self.asset.bone_index[&area.bone];
             let Some(values) = values else { continue };
@@ -66,13 +82,14 @@ impl<'a> Loose<'a> {
     }
 
     #[allow(clippy::type_complexity)]
-    fn area(&self, a: &gb_rig::loose::Area, contact: &Contact, poses: &[(Vec<[f64; 9]>, Vec<V3>)], way: &[(Quat, V3)], dt: f64, looped: bool) -> (Option<Vec<[f32; 3]>>, Value) {
+    fn area(&self, a: &gb_rig::loose::Area, contact: &Contact, clip: &Clip, poses: &[(Vec<[f64; 9]>, Vec<V3>)], way: &[(Quat, V3)], looped: bool) -> (Option<Vec<[f32; 3]>>, Value) {
         let bones = &self.asset.bones;
         let b = self.asset.bone_index[&a.bone];
         let host = bones[b].parent.expect("a loose area hangs on a bone");
         let rest: Vec<V3> = bones.iter().map(|b| b.rest).collect();
         let arm = sub(rest[b], rest[host]);
         let keys = poses.len();
+        let dt = clip.duration / (keys - 1) as f64;
         // Frames to run: a loop's last one is its first.
         let n = if looped { keys - 1 } else { keys };
         let at = |i: isize| if looped { i.rem_euclid(n as isize) as usize } else { i.clamp(0, n as isize - 1) as usize };
@@ -88,8 +105,12 @@ impl<'a> Loose<'a> {
         let w = TAU * a.freq;
         let target = |i: usize| add(own[i], scale(hang[i], 1.0 / (w * w)));
         // The moving skin and the body near it, facing the way the body faces.
-        let skin: Vec<Vec<V3>> = (0..n).map(|i| contact.moving.iter().map(|p| posed_point(p, &poses[i].0, &poses[i].1, &rest).0).collect()).collect();
-        let near: Vec<Around> = (0..n).into_par_iter().map(|i| contact.around(&skin[i], 1.25 * a.max, &poses[i].0, &poses[i].1, &rest)).collect();
+        // The skin as the clip's shapes leave it.
+        let shape = |i: usize, v: usize| clip.shapes.iter().filter(|(_, on)| on[i] != 0.0)
+            .fold([0.0; 3], |d, (s, on)| add(d, scale(self.asset.shapes[*s].moves[v].map(|x| x as f64), on[i] as f64)));
+        let skin: Vec<Vec<V3>> = (0..n).map(|i| contact.moving.iter().map(|p| posed_point(&crate::contact::Point { rest: add(p.rest, shape(i, p.vertex)), ..p.clone() }, &poses[i].0, &poses[i].1, &rest).0).collect()).collect();
+        let near: Vec<Around> = (0..n).into_par_iter().map(|i| contact.around(&skin[i], 1.25 * a.max, &poses[i].0, &poses[i].1, &rest, |v| shape(i, v))).collect();
+        let held = grips(clip, &a.bone);
         let limit = |x: &mut V3, v: &mut V3, i: usize| -> (bool, bool) {
             let (mut full, mut touched) = (false, false);
             for _ in 0..6 {
@@ -108,6 +129,9 @@ impl<'a> Loose<'a> {
                 *v = sub(*v, scale(d, dot(*v, d).min(0.0)));
                 touched = true;
             }
+            // The limit has the last word, or the skin would fold.
+            let off = len(*x);
+            if off > a.max { *x = scale(*x, a.max / off); full = true; }
             (full, touched)
         };
         let subs = (dt * w / 0.15).ceil().max(8.0) as usize;
@@ -135,11 +159,20 @@ impl<'a> Loose<'a> {
                 }
             }
         }
+        // Still where the clip puts it while something grips it.
+        if !held.is_empty() { for i in 0..n { out[i] = lerp3(out[i], own[i], grip(&held, clip.times[i] as f64, clip.duration, looped)); } }
+        // What neither the spring nor the push could keep apart.
+        let inside = (0..n).filter_map(|i| {
+            let local = quat_rotate(quat_conj(way[i].0), sub(out[i], own[i]));
+            near[i].deepest(|k| add(skin[i][k], scale(local, contact.moving[k].share))).map(|(_, out)| (len(out), i))
+        }).max_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 > contact.enough());
         let moved: Vec<f64> = (0..n).map(|i| len(sub(out[i], own[i]))).collect();
         let (when, most) = moved.iter().copied().enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
         let mut row = json!({"moves": round_dp(most, 5), "time": round_dp(when as f64 * dt, 4)});
         if full > 0 { row["atLimit"] = json!(round_dp(full as f64 / n as f64, 3)); }
         if touched > 0 { row["pushedOut"] = json!(round_dp(touched as f64 / n as f64, 3)); }
+        if let Some((deep, i)) = inside { row["stillInside"] = json!({"by": round_dp(deep, 5), "time": round_dp(i as f64 * dt, 4)}); }
+        if !held.is_empty() { row["held"] = json!(held.iter().map(|(a, b)| [round_dp(*a, 4), round_dp(*b, 4)]).collect::<Vec<_>>()); }
         if !looped {
             // How far it would still swing after the last key.
             let left = len(sub(out[n - 1], target(n - 1))).hypot(len(sub(out[n - 1], out[n - 2])) / dt / w);

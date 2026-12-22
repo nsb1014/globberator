@@ -554,8 +554,11 @@ pub(super) fn coordinate(
                 reserve(bone, "earlier secondary chain", &poser.parent, &mut owners);
             }
         }
+        // The spring kept clear at full strength. A share of it may not.
+        let inside = (blend > 0.0).then(|| crate::dynamics::still_inside(&owned, poser, trans, &base, quats)).flatten()
+            .map(|(by, f)| json!({"by":round_dp(by, 5), "time":round_dp(f as f64 / fps, 4)}));
         report.push(json!({"chain":ch.name, "bones":owned.bones.iter().map(|&b| &rig.names[b]).collect::<Vec<_>>(),
-            "blocked":blocked, "blend":blend, "limit":limit,
+            "stillInside":inside, "blocked":blocked, "blend":blend, "limit":limit,
             "peakDeg":used.peak, "cumulativeDeg":used.chain, "maxDegPerSecond":used.speed,
             "maxAddedDegPerSecond":used.added_speed, "addedLoopVelocityJumpDegPerSecond":used.seam,
             "maxLengthChange":stretch, "minProxyClearance":clearance}));

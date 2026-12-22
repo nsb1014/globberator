@@ -20,7 +20,7 @@ use gb_parts::BoneSpec;
 use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BinaryHeap, HashSet};
 
 /// The most of its skin the loose bone holds. The rest stays with the bones
 /// below, so the area still bends with them, and the bone moves further to
@@ -103,6 +103,8 @@ pub struct Skin<'a> {
     /// Where each vertex rests, in the recipe's space.
     pub rest: Vec<V3>,
     pub bones: Vec<V3>,
+    pub parents: Vec<Option<usize>>,
+    pub voxel: f64,
 }
 
 /// How much longer a path along the triangles' edges can be than the straight
@@ -112,7 +114,7 @@ const ZIGZAG: f64 = 1.15;
 impl Skin<'_> {
     /// How loose each vertex is, 0 to 1. It fades along the skin, so a leg
     /// beside a belly stays out of it.
-    fn looseness(&self, area: &Area, near: &[Vec<usize>], stiff: &[(std::ops::Range<usize>, V3)], index: &[u16], weights: &[f32]) -> Vec<f64> {
+    fn looseness(&self, area: &Area, near: &[Vec<usize>], stiff: &[Stiff], index: &[u16], weights: &[f32]) -> Vec<f64> {
         let clay = self.pieces.first().copied().unwrap_or(self.rest.len());
         let straight: Vec<f64> = self.rest.iter().map(|p| area.mask.distance(*p).max(0.0)).collect();
         let mut along = vec![f64::INFINITY; self.rest.len()];
@@ -155,13 +157,49 @@ impl Skin<'_> {
         let mut on: Vec<(usize, f64)> = (clay..self.rest.len()).into_par_iter().filter(|&v| straight[v] < area.falloff)
             .filter_map(|v| under(self.rest[v]).map(|u| (v, out[u] * shared(v, u)))).collect();
         // A stiff piece rides on the clay at its root, all of it alike.
-        for (piece, root) in stiff {
-            let x = under(*root).map_or(0.0, |u| out[u]);
-            on.extend(piece.clone().map(|v| (v, x)));
-        }
+        // It is not a sheet, so what the loop above gave it doesn't count.
+        on.extend(stiff.iter().flat_map(|s| {
+            let x = area.firm.iter().fold(s.on.map_or(0.0, |u| out[u]), |x, (zone, edge)| x * (1.0 - weight(zone.distance(s.root), *edge)));
+            s.piece.clone().map(move |v| (v, x))
+        }));
         for v in clay..self.rest.len() { out[v] = 0.0; }
         for (v, x) in on { out[v] = x; }
         out
+    }
+}
+
+/// A piece that can't bend, and the clay vertex it is seated on.
+struct Stiff { piece: std::ops::Range<usize>, root: V3, on: Option<usize> }
+
+/// A root further out of the skin than this many voxels is not seated on it.
+const SEATED: f64 = 3.0;
+
+impl Skin<'_> {
+    /// Which way each clay vertex faces.
+    fn facing(&self, clay: usize) -> Vec<V3> {
+        let mut out = vec![[0.0; 3]; clay];
+        for t in self.indices.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|v| v as usize);
+            if a.max(b).max(c) >= clay { continue; }
+            let n = cross(sub(self.rest[b], self.rest[a]), sub(self.rest[c], self.rest[a]));
+            for v in [a, b, c] { out[v] = add(out[v], n); }
+        }
+        out.into_iter().map(norm).collect()
+    }
+
+    /// Where a stiff piece is seated: its root, and the clay nearest to that
+    /// which the same bone moves. None when the root stands off the skin.
+    fn seat(&self, piece: std::ops::Range<usize>, bone: usize, clay: usize, facing: &[V3], led: &HashSet<u16>, index: &[u16], weights: &[f32]) -> Stiff {
+        let own = !led.contains(&(bone as u16));
+        // A piece's own bone moves no clay. What it hangs from does.
+        let host = std::iter::successors(Some(bone), |b| self.parents[*b]).find(|b| led.contains(&(*b as u16)));
+        let clay: Vec<usize> = host.map_or(vec![], |h| (0..clay).filter(|&u| (0..4).any(|k| index[4 * u + k] as usize == h && weights[4 * u + k] > 0.05)).collect());
+        let nearest = |p: V3| clay.iter().map(|&u| (len(sub(self.rest[u], p)), u)).min_by(|a, b| a.0.total_cmp(&b.0));
+        // Its own bone sits at its root. Without one, it is the point nearest the clay.
+        let points: Vec<V3> = if own { vec![self.bones[bone]] } else { piece.clone().step_by(piece.len().div_ceil(64).max(1)).map(|v| self.rest[v]).collect() };
+        let best = points.par_iter().filter_map(|p| nearest(*p).map(|n| (n, *p))).min_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.cmp(&b.0.1)));
+        let on = best.filter(|((far, u), p)| *far <= SEATED * self.voxel || dot(sub(*p, self.rest[*u]), facing[*u]) <= 0.0).map(|((_, u), _)| u);
+        Stiff { root: best.map_or(points[0], |b| b.1), piece, on }
     }
 }
 
@@ -170,16 +208,16 @@ pub fn bind(areas: &[(usize, &Area)], skin: &Skin, index: &mut [u16], weights: &
     if areas.is_empty() { return Ok(vec![]); }
     let mut report = vec![];
     let near = crate::skin::neighbours(skin.rest.len(), skin.indices);
-    // Stiff pieces: all of one's vertices on one and the same bone. Its own bone
-    // sits at its root. Without one, its middle stands in.
+    // Stiff pieces near an area: all of one's vertices on one and the same bone.
     let clay = skin.pieces.first().copied().unwrap_or(skin.rest.len());
-    let led: std::collections::HashSet<u16> = (0..4 * clay).filter(|&k| weights[k] > 0.0).map(|k| index[k]).collect();
-    let stiff: Vec<(std::ops::Range<usize>, V3)> = skin.pieces.iter().enumerate().map(|(i, &a)| a..skin.pieces.get(i + 1).copied().unwrap_or(skin.rest.len()))
+    let led: HashSet<u16> = (0..4 * clay).filter(|&k| weights[k] > 0.0).map(|k| index[k]).collect();
+    let facing = skin.facing(clay);
+    let stiff: Vec<Stiff> = skin.pieces.iter().enumerate().map(|(i, &a)| a..skin.pieces.get(i + 1).copied().unwrap_or(skin.rest.len()))
         .filter(|r| !r.is_empty() && r.clone().all(|v| index[4 * v] == index[4 * r.start] && weights[4 * v] > 0.999))
         .map(|r| {
-            let b = index[4 * r.start];
-            let root = if led.contains(&b) { scale(skin.rest[r.clone()].iter().copied().fold([0.0; 3], add), 1.0 / r.len() as f64) } else { skin.bones[b as usize] };
-            (r, root)
+            let b = index[4 * r.start] as usize;
+            let near = |p: V3| areas.iter().any(|(_, a)| a.mask.distance(p) < a.falloff);
+            if near(skin.bones[b]) || r.clone().any(|v| near(skin.rest[v])) { skin.seat(r, b, clay, &facing, &led, index, weights) } else { Stiff { root: skin.bones[b], piece: r, on: None } }
         }).collect();
     for &(bone, area) in areas {
         let loose = skin.looseness(area, &near, &stiff, index, weights);

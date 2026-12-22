@@ -28,7 +28,6 @@ In suggested order. The order is a judgment.
 
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
-| Drawn motion paths, with ghosts at equal times | Motion Paths, onion skins | Separate frames | One image shows arcs, spacing and weight shift, which are slow to judge frame by frame |
 | Chain that follows a curve | Spline IK, Follow Path | One key track per bone | Tentacles, snakes, tails and trunks |
 | Mirror and retime a clip | Paste flipped, Mirror, Scale keys | Author each side or speed by hand | A left strike should give the right one |
 | Part that stays on a moving surface | Shrinkwrap constraint | `hold` keeps to one point | A foot on a back, a belly on the ground, a hand sliding on a bar |
@@ -51,6 +50,7 @@ In suggested order. The order is a judgment.
 | Weight paint and smoothing | `skin.paint` and [diffusion](../rust/docs/rig-controls.md) |
 | Shape keys | [Shapes](../rust/docs/shapes.md) |
 | IK, Limit Rotation, Track To, Child Of | [Joints](../rust/docs/skeleton.md), `track` and [`hold`](../rust/docs/motion-ops.md) |
+| Motion Paths, onion skins | [`try --paths`](../rust/docs/try.md#a-whole-clip-in-one-picture) |
 | Drivers | [Drivers](../rust/docs/drivers.md) |
 | Rigid parts and loops of bars | [Slides](../rust/docs/rig-controls.md) and [linked joints](../rust/docs/links.md) |
 | Soft body jiggle | [Loose skin](../rust/docs/loose.md) |

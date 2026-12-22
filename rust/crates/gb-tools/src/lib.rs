@@ -55,6 +55,7 @@ pub mod motion_audit;
 pub mod benchmark;
 pub mod mount_review;
 pub mod motion_diagnose;
+pub mod paths;
 pub mod components;
 pub mod preview;
 mod seams;

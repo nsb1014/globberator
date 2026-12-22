@@ -80,16 +80,17 @@ pub(crate) fn polyline(img: &mut Image, cam: &Camera, pts: &[V3], c: [u8; 3]) {
     }
 }
 
-fn dot_at(img: &mut Image, cam: &Camera, p: V3, c: [u8; 3]) {
-    if let Some((x, y)) = pixel(img, cam, p) {
-        for dy in -3..=3i64 {
-            for dx in -3..=3i64 {
-                if dx * dx + dy * dy <= 9 && x + dx >= 0 && y + dy >= 0 {
-                    img.set((x + dx) as usize, (y + dy) as usize, c);
-                }
+/// A round dot, and its pixel when it is in front of the camera.
+pub(crate) fn dot_at(img: &mut Image, cam: &Camera, p: V3, r: i64, c: [u8; 3]) -> Option<(i64, i64)> {
+    let (x, y) = pixel(img, cam, p)?;
+    for dy in -r..=r {
+        for dx in -r..=r {
+            if dx * dx + dy * dy <= r * r && x + dx >= 0 && y + dy >= 0 {
+                img.set((x + dx) as usize, (y + dy) as usize, c);
             }
         }
     }
+    Some((x, y))
 }
 
 /// Bone parent names from the GLB node hierarchy.
@@ -415,7 +416,7 @@ pub fn diagnose(
         let sc = colored(glb, lod_index, Some(&clip), times[ti], |v| heat_ramp(((h[v] - 1.) / 1.5).clamp(0., 1.) as f32))?;
         let mut img = render(&sc.meshes, &cam, &opts);
         polyline(&mut img, &cam, &path, [40, 40, 220]);
-        dot_at(&mut img, &cam, path[ti], [250, 250, 250]);
+        dot_at(&mut img, &cam, path[ti], 3, [250, 250, 250]);
         img.text(6, 226, &format!("p95 {value:.3}"), 1, [20, 20, 20]);
         tiles.push((format!("{label} t={:.3}s", times[ti]), img));
         measured.push(json!({"sample":label,"time":round_dp(times[ti], 4),"regionP95Stretch":round_dp(value, 4)}));

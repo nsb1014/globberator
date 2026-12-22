@@ -117,9 +117,10 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the whole creature's displacement from side, front and top
   rom RECIPE.json --out DIR [--joints BONE,...] [--top 8] [--voxel V]
                                        every joint bent, side-bent and twisted alone: volume kept, strips
-  try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk] [--frames 4] [--fine] [--voxel V] [--out DIR]
+  try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk [--paths leg,head]] [--frames 4] [--fine] [--voxel V] [--out DIR]
                                        draw an edit with no checks; saves a numbered recipe and sheet; coarse clay unless --fine;
-                                       --compare also draws the version before the edit, above it
+                                       --compare also draws the version before the edit, above it;
+                                       --paths draws the clip as one picture: the path of each limb, part or bone, over ghosts
   keep RECIPE.json [--note TEXT] [--wait] [--out DIR] [build options]
                                        fix this version under an ID, then export and check that copy while you edit
   kept RECIPE.json [--id N] [--wait]   each kept version: pending, passed or failed, and what changed since the last good one
@@ -961,6 +962,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, ..Default::default() };
             if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
             if let Some(f) = a.num("frames")? { need(f >= 1.0, "--frames needs at least 1")?; t.frames = f as usize; }
+            if let Some(p) = a.list("paths") { need(!p.is_empty() && t.clip.is_some(), "--paths needs --clip and at least one limb, part or bone")?; t.paths = p; if a.get("frames").is_none() { t.frames = 6; } }
             let out = a.get("out").map(PathBuf::from).unwrap_or_else(|| crate::try_edit::folder(path));
             if a.flag("watch") {
                 need(a.pos.len() == 1 && a.get("against").is_none(), "try --watch takes only RECIPE.json: save the recipe to draw it")?;

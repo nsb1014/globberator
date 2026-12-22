@@ -27,6 +27,27 @@ pf rust try RECIPE.json --watch --clip trot             # redraw on every save
   in `tries/0001`, `0002` and so on beside the recipe, or in `--out DIR`. The source recipe
   is never changed. To branch, pass a saved `recipe.json` to the next `try`.
 
+## A whole clip in one picture
+
+`--paths` draws the clip as one picture per view, with the path each point takes:
+
+```sh
+pf rust try RECIPE.json --clip trot --paths leg,head --views side,front
+pf rust try RECIPE.json OPS.json --clip trot --paths leg --compare
+```
+
+- **Points.** Name up to six limbs, parts or bones. A name covers both sides of a pair. A limb is
+  followed at its ground contact, anything else at its far end.
+- **Poses.** The first pose is solid and the later ones are ghosts. The large dots are the same
+  poses, numbered in order. `--frames` sets how many, 6 by default.
+- **Speed.** Small dots are 1/30 s apart, so wide gaps are fast and crowded dots are slow.
+- **An edit.** With `--compare`, the path from before is also drawn in white under the new one.
+- **Numbers.** `paths` in the result gives each point's range in x, y and z, the length of its path,
+  and when it is fastest.
+
+The creature is drawn as the clip plays, in place. In a walk, a planted foot leaves a flat line
+that runs backward with evenly spaced dots.
+
 ## Watch
 
 `--watch` stays open and prints one line of JSON per drawing. With `--compare`,

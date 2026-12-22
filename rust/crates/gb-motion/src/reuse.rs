@@ -7,6 +7,9 @@ use gb_core::Recipe;
 use gb_rig::Asset;
 use serde_json::{json, Value};
 
+/// Bone samples a copy may take, like any other clip.
+const SAMPLES: f64 = 8_000_000.;
+
 const KEYS: [&str; 6] = ["copy", "mirror", "speed", "length", "timing", "loop"];
 
 /// Which of the source's moments each moment of the copy shows.
@@ -57,6 +60,8 @@ impl Copy {
             let rows: Vec<(f64, f64)> = serde_json::from_value(rows.clone()).with_context(|| format!("{at}.timing: expected [[seconds here, seconds in {of}], ...]"))?;
             ensure!(rows.len() > 1 && rows[0].0 == 0. && rows.iter().all(|r| r.0.is_finite() && r.1.is_finite()), "{at}.timing: expected two or more rows, the first at 0 here");
             ensure!(rows.windows(2).all(|w| w[1].0 > w[0].0), "{at}.timing: the times in this clip must go up");
+            // Rows closer than this would share a key in the file, which holds times as f32.
+            ensure!(rows.windows(2).all(|w| w[1].0 - w[0].0 >= gap(rows[rows.len() - 1].0)), "{at}.timing: two rows are less than {:.1e} seconds apart, too close to keep as separate keys", gap(rows[rows.len() - 1].0));
             Pace::Curve(rows)
         } else { Pace::Even(1.) };
         Ok(Copy { of, mirror: flag("mirror")? == Some(true), pace, looped: flag("loop")? })
@@ -69,7 +74,11 @@ impl Copy {
 
     /// The source's time at time `t` here, before a loop is wrapped.
     fn at(c: &[(f64, f64)], t: f64) -> f64 {
-        let i = c.partition_point(|r| r.0 <= t).clamp(1, c.len() - 1) - 1;
+        Self::on(c, c.partition_point(|r| r.0 <= t).clamp(1, c.len() - 1) - 1, t)
+    }
+
+    /// The same on row `i` and the way to the next.
+    fn on(c: &[(f64, f64)], i: usize, t: f64) -> f64 {
         let pace = |i: usize| (c[i + 1].1 - c[i].1) / (c[i + 1].0 - c[i].0);
         // Eased through the rows without passing them: a flat stretch stays flat.
         let slope = |k: usize| {
@@ -84,11 +93,60 @@ impl Copy {
         c[i].1 * (2. * s3 - 3. * s2 + 1.) + c[i + 1].1 * (3. * s2 - 2. * s3) + h * (slope(i) * (s3 - 2. * s2 + s) + slope(i + 1) * (s3 - s2))
     }
 
+    /// Keys for a drawn timing: even frames, every row and every footfall, event
+    /// or grip of the source, and its own keys too where they pass faster than the frames.
+    fn keys(&self, at: &str, c: &[(f64, f64)], from: &Clip, fps: f64, bones: f64) -> Result<Vec<(f64, f64)>> {
+        let (lasts, duration) = (from.duration, c[c.len() - 1].0);
+        let step = lasts / (from.times.len() - 1) as f64;
+        let frames = (duration * fps.max(1. / step) - 1e-6).ceil().max(2.);
+        // Counted before anything is made, so that no timing can take long to refuse.
+        let passes: f64 = c.windows(2).map(|w| (w[1].1 - w[0].1).abs() / step).sum();
+        ensure!((frames + passes) * bones <= SAMPLES, "{at}.timing: it is {duration:.4} seconds long and plays {:.1} times through {}, more than 8 million bone samples. Play less of it, or make it shorter", passes * step / lasts, self.of);
+        let marks = moments(from);
+        let near = gap(duration);
+        let mut out: Vec<(f64, f64)> = vec![];
+        for (i, w) in c.windows(2).enumerate() {
+            let ((t0, a), (t1, b)) = (w[0], w[1]);
+            // When the source gets to `s`. It never turns back between two rows.
+            let when = |s: f64| {
+                let (mut lo, mut hi) = (t0, t1);
+                for _ in 0..50 { let m = 0.5 * (lo + hi); if (Self::on(c, i, m) < s) == (b > a) { lo = m } else { hi = m } }
+                0.5 * (lo + hi)
+            };
+            let inside = |s: &f64| *s > a.min(b) && *s < a.max(b);
+            let turns = laps(a, b, lasts, from.report["loop"] != json!(false));
+            let first = (t0 / duration * frames).floor() as usize;
+            let grid: Vec<f64> = (first..=frames as usize).map(|k| duration * k as f64 / frames).skip_while(|t| *t <= t0 + near).take_while(|t| *t < t1 - near).collect();
+            // Each kind gives way to the ones before it.
+            let mut here = vec![(t0, a)];
+            let mut put = |t: f64, s: f64| {
+                let k = here.partition_point(|h| h.0 < t);
+                if t - t0 >= near && t1 - t >= near && (k == 0 || t - here[k - 1].0 >= near) && here.get(k).is_none_or(|h| h.0 - t >= near) { here.insert(k, (t, s)); }
+            };
+            if a != b { for l in turns.clone() { for m in &marks { let s = m + l as f64 * lasts; if inside(&s) { put(when(s), s); } } } }
+            for &t in &grid { put(t, Self::on(c, i, t)); }
+            if (b - a).abs() > 0. {
+                let edges: Vec<f64> = std::iter::once(t0).chain(grid.iter().copied()).chain([t1]).collect();
+                for e in edges.windows(2) {
+                    let (x, y) = (Self::on(c, i, e[0]), Self::on(c, i, e[1]));
+                    if (y - x).abs() <= 1.01 * step { continue; }
+                    for l in laps(x, y, lasts, from.report["loop"] != json!(false)) {
+                        for t in &from.times { let s = *t as f64 + l as f64 * lasts; if s > x.min(y) && s < x.max(y) { put(when(s), s); } }
+                    }
+                }
+            }
+            out.extend(here);
+        }
+        out.push(c[c.len() - 1]);
+        Ok(out)
+    }
+
     pub fn make(&self, asset: &Asset, name: &str, from: &Clip, fps: f64) -> Result<(Clip, Vec<Value>)> {
         let at = format!("motion.clips.{name}");
         let lasts = from.duration;
         let source_loops = from.report["loop"] != json!(false);
         let duration = self.duration(lasts);
+        let bones = asset.bones.len() as f64;
         // Times here and in the source.
         let keys: Vec<(f64, f64)> = match (&self.pace, self.even(lasts).unwrap_or(1.)) {
             (Pace::Even(_) | Pace::Lasting(_), x) => {
@@ -99,12 +157,15 @@ impl Copy {
             (Pace::Curve(c), _) => {
                 let (lo, hi) = c.iter().fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(r.1), b.max(r.1)));
                 ensure!(source_loops || lo >= -1e-6 && hi <= lasts + 1e-6, "{at}.timing: {} lasts {lasts:.4} seconds and does not loop, so its times go from 0 to that", self.of);
-                let rate = fps.max((from.times.len() - 1) as f64 / lasts);
-                let n = (duration * rate - 1e-6).ceil().max(2.);
-                ensure!(n * asset.bones.len() as f64 <= 8_000_000., "{at}.timing: more than 8 million bone samples; make it shorter");
-                (0..=n as usize).map(|i| duration * i as f64 / n).map(|t| (t, Self::at(c, t))).collect()
+                // Which time round a loop it starts on makes no difference.
+                let back = if source_loops { (c[0].1 / lasts).floor() * lasts } else { 0. };
+                let c: Vec<(f64, f64)> = c.iter().map(|r| (r.0, r.1 - back)).collect();
+                self.keys(&at, &c, from, fps, bones)?
             }
         };
+        ensure!(keys.len() as f64 * bones <= SAMPLES, "{at}: more than 8 million bone samples; make it shorter");
+        ensure!(duration * fps * bones <= SAMPLES, "{at}: {duration:.4} seconds is more than 8 million bone samples at {fps} frames a second; make it shorter");
+        ensure!(keys.windows(2).all(|w| w[1].0 - w[0].0 >= 0.01 * gap(duration) && w[1].0 as f32 > w[0].0 as f32), "{at}: {duration:.3e} seconds is too short to keep the {} keys of {} apart; make it longer", keys.len(), self.of);
         let (first, last) = (keys[0].1, keys[keys.len() - 1].1);
         // It ends on the pose it starts with: a whole number of loops, or there and back.
         let round = (last - first) / lasts;
@@ -158,38 +219,8 @@ impl Copy {
         report["frames"] = json!(keys.len());
         report["loop"] = json!(looped);
         for k in ["period"] { if let Some(p) = report["gait"].get(k).and_then(Value::as_f64) { if rate != 0. { report["gait"][k] = json!(p / rate.abs()); } } }
-        // Footfalls, by the moment here at which the source passes them.
-        let events = j::arr(&from.report, "events");
-        let mut out: Vec<Value> = vec![];
-        let feet: Vec<&str> = events.iter().filter_map(|e| j::s(e, "foot")).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         let loops = from.report["loop"] != json!(false);
-        for foot in feet {
-            let mut marks: Vec<(f64, bool)> = events.iter().filter(|e| e["foot"] == foot).filter_map(|e| Some((e["time"].as_f64()?, e["type"] == "footdown"))).collect();
-            marks.sort_by(|a, b| a.0.total_cmp(&b.0));
-            // Whether the foot is down just after a source time.
-            let down = |s: f64| marks.iter().rev().find(|m| m.0 <= s + 1e-9).map_or_else(|| if loops { marks.last().unwrap().1 } else { !marks[0].1 }, |m| m.1);
-            let mut found = vec![];
-            for w in keys.windows(2) {
-                let ((t0, a), (t1, b)) = (w[0], w[1]);
-                if a == b { continue; }
-                let turns = if loops { ((a.min(b) / lasts).floor() as i64 - 1)..=((a.max(b) / lasts).ceil() as i64) } else { 0..=0 };
-                for k in turns {
-                    for &(e, lands) in &marks {
-                        let s = e + k as f64 * lasts;
-                        let inside = if b > a { s > a + 1e-9 && s <= b + 1e-9 } else { s < a - 1e-9 && s >= b - 1e-9 };
-                        if inside { found.push((t0 + (t1 - t0) * (s - a) / (b - a), lands == (b > a))); }
-                    }
-                }
-            }
-            // In the air from the start and never down: the report says so at 0.
-            let start = keys[0].1;
-            let start = if loops { start.rem_euclid(lasts) } else { start };
-            let air = !down(if rate < 0. || keys[1].1 < keys[0].1 { start - 2e-9 } else { start });
-            if found.is_empty() && air { found.push((0., false)); }
-            out.extend(found.into_iter().map(|(t, lands)| json!({"time": round_dp(t, 6), "phase": round_dp((t / duration) % 1., 6), "type": if lands { "footdown" } else { "footup" }, "foot": foot})));
-        }
-        out.sort_by(|a, b| a["time"].as_f64().unwrap().total_cmp(&b["time"].as_f64().unwrap()).then_with(|| a["foot"].as_str().cmp(&b["foot"].as_str())));
-        report["events"] = json!(out);
+        report["events"] = json!(events(j::arr(&from.report, "events"), keys, lasts, loops, looped));
         // The way across, from where this clip starts.
         if let Some(rows) = from.report["travel"].as_array().filter(|r| !r.is_empty()) {
             let rows: Vec<[f64; 4]> = rows.iter().map(|r| { let r = j::nums(r); [0, 1, 2, 3].map(|k| r.get(k).copied().unwrap_or(0.)) }).collect();
@@ -199,9 +230,10 @@ impl Copy {
                 let i = (x as usize).min(rows.len().saturating_sub(2));
                 let (a, b) = (rows[i], rows[(i + 1).min(rows.len() - 1)]);
                 let mut p = [0, 1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * (x - i as f64));
-                let lap = rows[rows.len() - 1];
-                for _ in 0..turns.max(0.) as usize { p = after(lap, p); }
-                for _ in 0..(-turns).max(0.) as usize { p = after(undo(lap), p); }
+                // The same lap over and over, by doubling.
+                let (mut lap, mut n) = (rows[rows.len() - 1], turns.abs() as u64);
+                if turns < 0. { lap = undo(lap); }
+                while n > 0 { if n & 1 == 1 { p = after(lap, p); } lap = after(lap, lap); n >>= 1; }
                 p
             };
             let home = undo(whole(keys[0].1));
@@ -211,19 +243,131 @@ impl Copy {
         for h in report["holds"].as_array_mut().into_iter().flatten() {
             let firm: Vec<(f64, f64)> = j::arr(h, "firmKeys").iter().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect();
             let mut spans: Vec<[f64; 2]> = vec![];
-            let mut open = false;
-            for &(t, s) in keys {
-                let s = if loops && !(0. ..=lasts).contains(&s) { s.rem_euclid(lasts) } else { s };
-                let on = firm.iter().any(|f| s >= f.0 - 1e-6 && s <= f.1 + 1e-6);
-                if on && open { spans.last_mut().unwrap()[1] = t; } else if on { spans.push([t, t]); }
-                open = on;
+            for w in keys.windows(2) {
+                let ((t0, a), (t1, b)) = (w[0], w[1]);
+                for l in laps(a, b, lasts, loops) {
+                    for f in &firm {
+                        let (lo, hi) = (f.0 + l as f64 * lasts, f.1 + l as f64 * lasts);
+                        // The part of this step the grip is firm for.
+                        let (x, y) = if a == b { if a < lo - 1e-9 || a > hi + 1e-9 { continue; } (t0, t1) } else {
+                            let at = |s: f64| t0 + (t1 - t0) * (s - a) / (b - a);
+                            let (x, y) = (at(if b > a { lo } else { hi }).max(t0), at(if b > a { hi } else { lo }).min(t1));
+                            if x > y + 1e-9 { continue; }
+                            (x, y.max(x))
+                        };
+                        match spans.last_mut() { Some(s) if x <= s[1] + 1e-6 => s[1] = s[1].max(y), _ => spans.push([x, y]) }
+                    }
+                }
             }
+            // A brush with the very edge of a grip is not one, unless it is all there is.
+            if spans.iter().any(|s| s[1] - s[0] > 1e-6) { spans.retain(|s| s[1] - s[0] > 1e-6); }
             let h = h.as_object_mut().unwrap();
             for k in ["start", "end", "phase", "keysHeld", "worstAt"] { h.shift_remove(k); }
             if let Some(s) = spans.first() { h.insert("firmAt".into(), json!(round_dp(s[0], 6))); } else { h.shift_remove("firmAt"); }
             h.insert("firmKeys".into(), json!(spans));
         }
     }
+}
+
+/// The least time between two keys that stay apart as f32.
+fn gap(duration: f64) -> f64 { (4. * f32::EPSILON as f64 * duration).max(1e-4) }
+
+/// Every time round a loop that meets the source times from `a` to `b`.
+fn laps(a: f64, b: f64, lasts: f64, loops: bool) -> std::ops::RangeInclusive<i64> {
+    if loops { ((a.min(b) / lasts).floor() as i64 - 1)..=((a.max(b) / lasts).ceil() as i64) } else { 0..=0 }
+}
+
+/// Source times that must not fall between two keys.
+fn moments(from: &Clip) -> Vec<f64> {
+    let mut m: Vec<f64> = j::arr(&from.report, "events").iter().filter_map(|e| e["time"].as_f64()).collect();
+    for h in j::arr(&from.report, "holds") { for k in j::arr(h, "firmKeys") { m.extend(j::nums(k)); } }
+    m.sort_by(f64::total_cmp);
+    m.dedup_by(|a, b| *a - *b < 1e-7);
+    m
+}
+
+/// The source's events, at the times here that reach them.
+///
+/// A foot is down or up throughout each step between two events, so a footfall is
+/// told where that changes, whichever way the clip runs. Any other event is told
+/// each time its moment is reached, and once if the clip then waits there.
+fn events(from: &[Value], keys: &[(f64, f64)], lasts: f64, loops: bool, looped: bool) -> Vec<Value> {
+    let duration = keys[keys.len() - 1].0;
+    let foot = |e: &Value| e["foot"].is_string() && (e["type"] == "footdown" || e["type"] == "footup");
+    let time = |e: &Value| e["time"].as_f64();
+    let tell = |e: &Value, t: f64| {
+        let mut e = e.clone();
+        e["time"] = json!(round_dp(t, 6));
+        e["phase"] = json!(round_dp((t / duration) % 1., 6));
+        e
+    };
+    let mut out: Vec<Value> = vec![];
+    // Where each moving step meets a source time, as (time here, which event).
+    let crossed = |marks: &[f64]| {
+        let mut hits: Vec<(f64, usize)> = vec![];
+        for w in keys.windows(2) {
+            let ((t0, a), (t1, b)) = (w[0], w[1]);
+            if a == b { continue; }
+            for l in laps(a, b, lasts, loops) {
+                for (k, m) in marks.iter().enumerate() {
+                    let s = m + l as f64 * lasts;
+                    if if b > a { s > a + 1e-9 && s <= b + 1e-9 } else { s < a - 1e-9 && s >= b - 1e-9 } { hits.push((t0 + (t1 - t0) * (s - a) / (b - a), k)); }
+                }
+            }
+        }
+        hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        hits
+    };
+    let others: Vec<(f64, &Value)> = from.iter().filter(|e| !foot(e)).filter_map(|e| Some((time(e)?, e))).collect();
+    let at: Vec<f64> = others.iter().map(|o| o.0).collect();
+    if !looped {
+        let start = if loops { keys[0].1.rem_euclid(lasts) } else { keys[0].1 };
+        out.extend(others.iter().filter(|o| (o.0 - start).abs() < 1e-9).map(|o| tell(o.1, 0.)));
+    }
+    // A loop's last moment is its first.
+    out.extend(crossed(&at).into_iter().map(|(t, k)| tell(others[k].1, if looped && at[k].abs() < 1e-9 && duration - t < 1e-6 { 0. } else { t })));
+    let feet: std::collections::BTreeSet<&str> = from.iter().filter(|e| foot(e)).filter_map(|e| j::s(e, "foot")).collect();
+    for name in feet {
+        let mut marks: Vec<(f64, &Value)> = from.iter().filter(|e| foot(e) && e["foot"] == name).filter_map(|e| Some((time(e)?, e))).collect();
+        marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let lands = |e: &Value| e["type"] == "footdown";
+        let down = |s: f64| marks.iter().rev().find(|m| m.0 <= s).map_or_else(|| if loops { lands(marks[marks.len() - 1].1) } else { !lands(marks[0].1) }, |m| lands(m.1));
+        let hits = crossed(&marks.iter().map(|m| m.0).collect::<Vec<_>>());
+        // Every step of one state: from where it starts, and the event met there.
+        let mut steps: Vec<(f64, bool, Option<&Value>)> = vec![];
+        let mut next = 0;
+        let mut met: Option<&Value> = None;
+        for w in keys.windows(2) {
+            let ((t0, a), (t1, b)) = (w[0], w[1]);
+            if a == b { continue; }
+            let mut from = t0;
+            loop {
+                let hit = hits.get(next).filter(|h| h.0 <= t1 + 1e-9);
+                let to = hit.map_or(t1, |h| h.0.min(t1));
+                if to - from > 1e-9 {
+                    let s = a + (b - a) * (0.5 * (from + to) - t0) / (t1 - t0);
+                    steps.push((from, down(if loops { s.rem_euclid(lasts) } else { s }), met.take()));
+                }
+                let Some(h) = hit else { break };
+                (from, met, next) = (to, Some(marks[h.1].1), next + 1);
+            }
+        }
+        let Some(&(_, first, _)) = steps.first() else { continue };
+        let plain = json!({"foot": name});
+        let mut say = |t: f64, lands: bool, e: Option<&Value>| {
+            let mut e = tell(e.unwrap_or(&plain), t);
+            e["type"] = json!(if lands { "footdown" } else { "footup" });
+            out.push(e);
+        };
+        let mut was = first;
+        let mut told = false;
+        for (t, now, met) in &steps { if *now != was { say(*t, *now, *met); (was, told) = (*now, true); } }
+        if looped && was != first { say(duration, first, met); told = true; }
+        // In the air from the start and never down: the report says so at 0.
+        if !told && !first { say(0., false, None); }
+    }
+    out.sort_by(|a, b| time(a).unwrap().total_cmp(&time(b).unwrap()).then_with(|| a["foot"].as_str().cmp(&b["foot"].as_str())));
+    out
 }
 
 /// Where `b` is when it starts from `a`: x, y, z and a turn in degrees.
@@ -269,12 +413,18 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
     let flat = |v: V3| [-v[0], v[1], v[2]];
     let local = |b: usize| bones[b].parent.map_or(bones[b].rest, |p| sub(bones[b].rest, bones[p].rest));
     let size = bones.iter().map(|b| len(sub(b.rest, bones[0].rest))).fold(0., f64::max);
+    // Arms round a body may carry no side in their names: then the bone that stands opposite.
+    let faces = |b: usize| (0..bones.len()).filter(|&k| other(&bones[k].name).is_none())
+        .map(|k| (len(sub(flat(bones[b].rest), bones[k].rest)), k)).filter(|x| x.0 < 0.01 * size)
+        .min_by(|x, y| x.0.total_cmp(&y.0)).map(|x| x.1);
+    let own = |b: usize| len(sub(flat(bones[b].rest), bones[b].rest)) <= 0.01 * size;
+    let twin = |b: usize| if own(b) { b } else { faces(b).unwrap_or(b) };
     let (mut lost, mut uneven) = (vec![], vec![]);
     clip.tracks.retain_mut(|t| {
         let name = &bones[t.bone].name;
         let to = match other(name) {
             Some(n) => match asset.bone_index.get(&n) { Some(&b) => b, None => { lost.push(name.clone()); return false; } },
-            None => t.bone,
+            None => twin(t.bone),
         };
         if len(sub(flat(bones[t.bone].rest), bones[to].rest)) > 0.01 * size { uneven.push(bones[to].name.clone()); }
         match &mut t.channel {
@@ -299,7 +449,7 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
     if let Some(rows) = clip.report["travel"].as_array_mut() {
         for r in rows { for k in [0, 3] { if let Some(x) = r[k].as_f64() { r[k] = json!(if x == 0. { 0. } else { -x }); } } }
     }
-    let known = |s: &str| other(s).filter(|n| asset.bone_index.contains_key(n) || asset.layout.limbs.iter().any(|l| l.0 == *n) || asset.shapes.iter().any(|x| x.name == *n));
+    let known = |s: &str| if let (None, Some(&b)) = (other(s), asset.bone_index.get(s)) { Some(bones[twin(b)].name.clone()) } else { other(s).filter(|n| asset.bone_index.contains_key(n) || asset.layout.limbs.iter().any(|l| l.0 == *n) || asset.shapes.iter().any(|x| x.name == *n)) };
     swap(&mut clip.report, &known);
     for (names, code, next) in [
         (lost, "motion.mirrorNoPartner", "These have no partner on the other side, so their motion is left out. Author it on what the copy should move instead."),

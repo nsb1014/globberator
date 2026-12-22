@@ -3,6 +3,7 @@ use gb_core::{math::*, Recipe};
 use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+mod common;
 
 /// A body with a pair of arms and a tail, and one arm that strikes. Nothing here is any one animal.
 fn recipe(clips: Value) -> Value {
@@ -142,6 +143,70 @@ fn what_cannot_be_mirrored_is_told() {
 }
 
 #[test]
+fn a_moment_between_two_frames_is_not_lost() {
+    // A stop, a flick back and a dash, all between frames 1/30 s apart.
+    let rows = json!([[0, 0], [0.1011, 0.4], [0.1072, 0.4], [0.1133, 0.2], [0.1207, 0.6], [0.5, 1.0]]);
+    let b = build(recipe(json!({"flick": {"copy": "strike", "timing": rows},
+        "grab": {"length": 2, "ops": [{"op": "hold", "limb": "feeler_L", "to": "scene", "start": 0.5, "end": 1.5, "ramp": 0.1}]},
+        "clutch": {"copy": "grab", "timing": [[0, 0], [0.2, 2]]}}))).unwrap();
+    for r in rows.as_array().unwrap() {
+        let d = b.apart(("flick", r[0].as_f64().unwrap()), ("strike", r[1].as_f64().unwrap()), false);
+        assert!(d < 1e-3, "{r}: {d}");
+    }
+    // A grip begins and ends when the source's does, not on the nearest frame.
+    let (l, r) = (&b.row("grab")["holds"][0]["firmKeys"][0], &b.row("clutch")["holds"][0]["firmKeys"][0]);
+    for k in [0, 1] { assert!((l[k].as_f64().unwrap() / 10.0 - r[k].as_f64().unwrap()).abs() < 1e-5, "{l} {r}"); }
+}
+
+#[test]
+fn other_events_are_told_whenever_they_are_reached() {
+    let mut r = gb_tools::ops::legacy_quadruped_fixture("sniffer");
+    r["motion"]["include"] = json!(["sniff"]);
+    let first = build(r.clone()).unwrap();
+    let list = |b: &Built, c: &str| -> Vec<Value> { b.row(c)["events"].as_array().unwrap().iter().filter(|e| e["type"] == "sniff").cloned().collect() };
+    let at = |v: &[Value]| v.iter().map(|e| e["time"].as_f64().unwrap()).collect::<Vec<_>>();
+    let (lasts, all) = (first.lasts("sniff"), at(&list(&first, "sniff")));
+    let e = all[0];
+    r["motion"]["clips"] = json!({"quick": {"copy": "sniff", "speed": 2, "mirror": true}, "undo": {"copy": "sniff", "speed": -1},
+        "crop": {"copy": "sniff", "timing": [[0, e - 0.1], [0.2, e + 0.1]]}, "miss": {"copy": "sniff", "timing": [[0, 0], [0.2, 0.5 * e]]},
+        "wait": {"copy": "sniff", "timing": [[0, e - 0.1], [0.2, e], [0.6, e], [0.8, e - 0.1]]}, "again": {"copy": "sniff", "timing": [[0, e - 0.1], [0.2, e + 0.1], [0.4, e - 0.1]]}});
+    r["motion"]["include"] = json!(["sniff", "quick", "undo", "crop", "miss", "wait", "again"]);
+    let b = build(r).unwrap();
+    let near = |c: &str, want: Vec<f64>| { let got = at(&list(&b, c)); assert!(got.len() == want.len() && got.iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-4), "{c}: {got:?} {want:?}"); };
+    near("quick", all.iter().map(|t| t / 2.0).collect());
+    near("undo", all.iter().rev().map(|t| lasts - t).collect());
+    near("crop", vec![0.1]);
+    near("miss", vec![]);
+    near("wait", vec![0.2]);
+    // There and back: once each way, as far from the turn as each other.
+    let twice = at(&list(&b, "again"));
+    assert!(twice.len() == 2 && twice[0] < 0.2 && (twice[0] + twice[1] - 0.4).abs() < 1e-4, "{twice:?}");
+}
+
+#[test]
+fn a_body_with_no_spine_takes_copies_too() {
+    let r = json!({"format": "globberator3js.recipe", "body": common::star(6, false), "clay": {"voxel": 0.02}, "scale": {"metersPerUnit": 0.5},
+        "motion": {"locomotion": "crawl", "clips": {"slow": {"copy": "crawl", "length": 4}, "back": {"copy": "slow", "speed": -2, "mirror": true}}}});
+    let b = build(r).unwrap();
+    assert!((b.lasts("slow") - 4.0).abs() < 1e-6 && (b.lasts("back") - 2.0).abs() < 1e-6, "{}", b.report["clips"]);
+    // The arms turn where they stand, so follow a point out along each; `x` is the side it leans to.
+    let tips = |c: &str, t: f64, x: f64| -> Vec<V3> {
+        b.glb.joint_transforms(Some(c), t).unwrap().iter().map(|j| add(j.position, scale(add(scale(j.basis[0], x), add(scale(j.basis[1], 0.7), scale(j.basis[2], 0.4))), 0.2))).collect()
+    };
+    let apart = |p: &[V3], q: &[V3]| p.iter().zip(q).map(|(x, y)| len(sub(*x, *y))).fold(0.0, f64::max);
+    let mut moved = 0f64;
+    for i in 0..=8 {
+        let s = i as f64 / 8.0;
+        let (slow, back) = (tips("slow", 4.0 * s, 0.3), tips("back", 2.0 - 2.0 * s, -0.3));
+        assert!(apart(&slow, &tips("crawl", b.lasts("crawl") * s, 0.3)) < 1e-4);
+        // Arms with no side in their names give their motion to the arm that stands opposite.
+        for x in &slow { let near = back.iter().map(|y| len(sub([-x[0], x[1], x[2]], *y))).fold(f64::MAX, f64::min); assert!(near < 1e-3, "{s} {x:?}: {near}"); }
+        moved = moved.max(apart(&slow, &tips("slow", 0.0, 0.3)));
+    }
+    assert!(moved > 0.005, "{moved}");
+}
+
+#[test]
 fn mistakes_are_named() {
     for (spec, say) in [
         (json!({"copy": "nothing"}), "nothing"),
@@ -151,6 +216,11 @@ fn mistakes_are_named() {
         (json!({"copy": "strike", "timing": [[0, 0], [0, 1]]}), "must go up"),
         (json!({"copy": "strike", "timing": [[0, 0], [1, 3]]}), "does not loop"),
         (json!({"copy": "strike", "loop": true}), "another pose"),
+        // Each of these is refused at once, before any work in proportion to it.
+        (json!({"copy": "idle", "timing": [[0, 0], [1, 1e9]]}), "Play less of it"),
+        (json!({"copy": "strike", "length": 1e-7}), "too short"),
+        (json!({"copy": "strike", "length": 1e8}), "8 million"),
+        (json!({"copy": "strike", "timing": [[0, 0], [1e-6, 1]]}), "too close"),
         (json!({"copy": "strike", "ops": []}), "takes only"),
     ] {
         let e = format!("{:#}", build(recipe(json!({"bad": spec}))).err().unwrap());

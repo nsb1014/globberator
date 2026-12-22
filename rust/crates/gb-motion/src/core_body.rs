@@ -1,6 +1,6 @@
 //! Actions of a body without a spine, on the arms its shapes make.
 use crate::{Channel, Clip, Track};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use gb_core::{json as j, math::*, Recipe};
 use gb_rig::Asset;
 use serde_json::{json, Value};
@@ -21,6 +21,8 @@ fn stroke(r: &Recipe) -> Option<&'static str> {
 pub fn actions(r: &Recipe) -> Vec<String> {
     let mut names = vec!["idle".into()];
     names.extend(stroke(r).map(str::to_string));
+    let clips = r.get("motion")["clips"].as_object();
+    names.extend(clips.into_iter().flatten().filter(|(k, v)| v.get("copy").is_some() && !names.contains(k)).map(|(k, _)| k.clone()).collect::<Vec<_>>());
     names
 }
 pub fn plan(r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Value>> {
@@ -40,6 +42,15 @@ pub fn plan(r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Val
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
     names.iter().map(|name|{
  ensure!(available.contains(name),"unsupported core action {name}");
+ let raw=&m["clips"][name];
+ if raw.get("copy").is_some() {
+  crate::reuse::check_chain(r,name)?;
+  let copy=crate::reuse::Copy::read(name,raw)?;
+  let mut row=plan(r,Some(std::slice::from_ref(&copy.of)),strict).with_context(||format!("motion.clips.{name}.copy"))?.remove(0);
+  row["name"]=json!(name); row["unused"]=json!([]); row["reason"]=json!(format!("copy of {}",copy.of));
+  row["duration"]=json!(row["duration"].as_f64().map(|t|copy.duration(t)));
+  return Ok(row);
+ }
  let unused:Vec<_>=m["clips"][name].as_object().into_iter().flat_map(|o|o.keys()).map(|k|format!("/motion/clips/{name}/{k}")).collect();
  ensure!(!strict||unused.is_empty(),"motion.unused {unused:?}");
  Ok(json!({"engine":"core","name":name,"grounded":grounded,"fps":fps,"unused":unused,"duration":if name=="idle"{3.}else{1.6}}))
@@ -50,6 +61,15 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
         .into_iter()
         .map(|dispatch| {
             let name = dispatch["name"].as_str().unwrap().to_string();
+            let raw = &r.get("motion")["clips"][&name];
+            if raw.get("copy").is_some() {
+                let copy = crate::reuse::Copy::read(&name, raw)?;
+                let from = record(asset, r, Some(std::slice::from_ref(&copy.of)))?.remove(0);
+                let (mut clip, notes) = copy.make(asset, &name, &from, dispatch["fps"].as_f64().unwrap())?;
+                clip.report["dispatch"] = dispatch;
+                if !notes.is_empty() { clip.report["dispatch"]["diagnostics"] = json!(notes); }
+                return Ok(clip);
+            }
             let duration = dispatch["duration"].as_f64().unwrap();
             let n = (duration * dispatch["fps"].as_f64().unwrap())
                 .round()

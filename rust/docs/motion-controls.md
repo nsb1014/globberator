@@ -73,10 +73,14 @@ every copy follows.
   again. Loose skin is worked out for the copy itself.
 - **A walk keeps its footing** at an even pace, because its ground speed changes to match. `timing` that speeds up and
   slows down makes planted feet slide, and the clip reports `motion.unevenPace`.
-- **Mirroring needs two like sides.** A joint with no partner stays still (`motion.mirrorNoPartner`). One placed
+- **Mirroring needs two like sides.** Partners end in `_L` and `_R`. Joints with no side in their names pair with the one
+  that stands opposite. A joint with no partner stays still (`motion.mirrorNoPartner`). One placed
   differently from its partner turns by the same angles, so its grips and contacts may miss
   (`motion.mirrorUneven`). `pf rust try --clip` lists these under `warnings`.
-- A copy takes no `overlay` or `ops`, and a body with no spine, such as a jellyfish, takes no copies.
+- **`timing` keeps its rows exactly.** Each row, footfall, event and grip gets its own key, and the source's own keys are
+  added where it plays faster than the frame rate. Between keys, a change of pace is a series of straight steps.
+- **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
+- A copy takes no `overlay` or `ops`.
 
 ## IK controls
 

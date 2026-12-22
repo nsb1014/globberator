@@ -319,9 +319,8 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
 }
 
 #[test]
-fn migration_idempotence_and_glb_parity_across_showcases_and_custom_rigs() {
+fn migration_idempotence_and_glb_parity_across_creatures_and_custom_rigs() {
     let dir = scratch("v9-compat-matrix");
-    let root = repo_root();
 
     let blank = dir.join("blank.json");
     let quad = common::fixture_dir().join("legacy/quadruped.recipe.json");
@@ -338,15 +337,15 @@ fn migration_idempotence_and_glb_parity_across_showcases_and_custom_rigs() {
         "rig": {"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]},
         "body": {"part": "spine_body", "params": {}}
     }));
-    let moth = root.join("rust/examples/moth/recipe.json");
+    let moth = common::fixture_dir().join("creatures/moth.recipe.json");
 
     let cases: Vec<(&str, PathBuf, bool)> = vec![
         ("blank", blank, true),
         ("partial_draft", draft, true),
         ("quadruped", quad.clone(), false),
-        ("beagle", root.join("rust/examples/beagle/recipe.json"), false),
+        ("beagle", common::fixture_dir().join("creatures/beagle.recipe.json"), false),
         ("moth", moth.clone(), false),
-        ("ray", root.join("rust/examples/ray/recipe.json"), false),
+        ("ray", common::fixture_dir().join("creatures/ray.recipe.json"), false),
     ];
 
     for (name, src, straight_spine) in cases {
@@ -365,15 +364,20 @@ fn migration_idempotence_and_glb_parity_across_showcases_and_custom_rigs() {
 
     // GLB migration parity (clip names, joint parent hierarchy, LOD0 per-bone influence weight shares,
     // rest/animated joint & socket positions + 3x3 orientation bases, and audit stance windows) on
-    // quadruped legacy fixture and all 3 showcases.
+    // quadruped legacy fixture and the three creature fixtures.
     assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("quadruped_v2_a.json"), "6000", "idle,walk", "walk", 0.02, 5.0, 0.02);
     assert_glb_migration_parity(&dir, "moth", &moth, &dir.join("moth_v2_a.json"), "20000", "wingbeat", "wingbeat", 0.02, 5.0, 0.02);
-    assert_glb_migration_parity(&dir, "beagle", &root.join("rust/examples/beagle/recipe.json"), &dir.join("beagle_v2_a.json"), "20000", "idle,walk", "walk", 0.02, 5.0, 0.02);
-    assert_glb_migration_parity(&dir, "ray", &root.join("rust/examples/ray/recipe.json"), &dir.join("ray_v2_a.json"), "20000", "pelagic_cruise", "pelagic_cruise", 0.02, 5.0, 0.02);
+    assert_glb_migration_parity(&dir, "beagle", &common::fixture_dir().join("creatures/beagle.recipe.json"), &dir.join("beagle_v2_a.json"), "20000", "idle,walk", "walk", 0.02, 5.0, 0.02);
+    assert_glb_migration_parity(&dir, "ray", &common::fixture_dir().join("creatures/ray.recipe.json"), &dir.join("ray_v2_a.json"), "20000", "pelagic_cruise", "pelagic_cruise", 0.02, 5.0, 0.02);
 
     // Local preset derive/apply and custom authored skeleton on migrated v2.
     let preset_path = dir.join("local_horn.json");
-    cli(&["preset", "derive", "part", "unicorn_spiral_horn", "--project", dir.join("proj").to_str().unwrap(), "--out", preset_path.to_str().unwrap()]).unwrap();
+    let donor = dir.join("donor.json");
+    let mut horned = read_json(&dir.join("blank_v2_a.json"));
+    horned["parts"] = json!([{"uid": "horn", "part": "prims", "orient": "face", "mount": {"bind": ["r0", "r1", 0.9], "theta": 90},
+        "params": {"shapes": [{"type": "cone", "a": [0, -0.02, 0], "b": [0, 0.2, 0], "r": [0.03, 0.006]}]}}]);
+    write_json(&donor, &horned);
+    cli(&["preset", "derive", "local-part", "horn", "--recipe", donor.to_str().unwrap(), "--project", dir.join("proj").to_str().unwrap(), "--out", preset_path.to_str().unwrap()]).unwrap();
     let blank_v2 = dir.join("blank_v2_a.json");
     let with_preset = dir.join("blank_v2_preset.json");
     cli(&["preset", "apply", blank_v2.to_str().unwrap(), preset_path.to_str().unwrap(), "--uid", "horn", "--out", with_preset.to_str().unwrap()]).unwrap();
@@ -455,7 +459,7 @@ fn package_cli_refuses_untargeted_or_mismatched_target_binary() {
 }
 
 #[test]
-fn package_cli_excludes_untracked_examples_and_rejects_external_symlinks() {
+fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
     let dir = scratch("v9-pkg-manifest");
     let fake_rust = dir.join("rust");
     let real_rust = repo_root().join("rust");
@@ -477,19 +481,18 @@ fn package_cli_excludes_untracked_examples_and_rejects_external_symlinks() {
     std::fs::copy(real_rust.join("tools/cli-guide.md"), fake_rust.join("tools/cli-guide.md")).unwrap();
     std::fs::write(fake_rust.join("viewer.html"), "<!doctype html><script id=\"asset\" type=\"application/octet-stream\"></script>").unwrap();
     copy_dir(&real_rust.join("crates"), &fake_rust.join("crates"));
-    copy_dir(&real_rust.join("examples"), &fake_rust.join("examples"));
 
     // Seed a tiny valid library with matching LOCK.json so the test stays fast.
-    std::fs::create_dir_all(fake_rust.join("library/parts")).unwrap();
-    let sample_part = b"{\"id\":\"sample\"}\n";
-    std::fs::write(fake_rust.join("library/parts/sample.json"), sample_part).unwrap();
-    let lock_sha = common::digest(&fake_rust.join("library/parts/sample.json"));
-    write_json(&fake_rust.join("library/LOCK.json"), &json!({"parts/sample.json": lock_sha}));
+    std::fs::create_dir_all(fake_rust.join("library/animations")).unwrap();
+    let sample = b"{\"id\":\"sample\"}\n";
+    std::fs::write(fake_rust.join("library/animations/sample.json"), sample).unwrap();
+    let lock_sha = common::digest(&fake_rust.join("library/animations/sample.json"));
+    write_json(&fake_rust.join("library/LOCK.json"), &json!({"animations/sample.json": lock_sha}));
 
-    // Plant an untracked nested output inside `examples/` (and an extra unlocked file in `library/`).
-    std::fs::create_dir_all(fake_rust.join("examples/temporary-run")).unwrap();
-    std::fs::write(fake_rust.join("examples/temporary-run/untracked-test.glb"), b"untracked-secret-glb").unwrap();
-    std::fs::write(fake_rust.join("library/parts/untracked.json"), b"{}").unwrap();
+    // Plant an untracked nested output and an extra unlocked file in `library/`.
+    std::fs::create_dir_all(fake_rust.join("library/temporary-run")).unwrap();
+    std::fs::write(fake_rust.join("library/temporary-run/untracked-test.glb"), b"untracked-secret-glb").unwrap();
+    std::fs::write(fake_rust.join("library/animations/untracked.json"), b"{}").unwrap();
 
     // Seed exact-target binaries for both Linux GNU (.tar.gz) and Windows GNU (.zip).
     let target_dir = dir.join("target");
@@ -517,10 +520,10 @@ fn package_cli_excludes_untracked_examples_and_rejects_external_symlinks() {
         let listing = std::process::Command::new("python3").args(["-c", list_py, &archive]).output().unwrap();
         assert!(listing.status.success());
         let names = String::from_utf8_lossy(&listing.stdout);
-        assert!(!names.contains("untracked-test.glb"), "{target} leaked untracked example:\n{names}");
+        assert!(!names.contains("untracked-test.glb"), "{target} leaked an untracked file:\n{names}");
         assert!(!names.contains("temporary-run"), "{target} leaked temporary-run:\n{names}");
         assert!(!names.contains("untracked.json"), "{target} leaked unlocked library file:\n{names}");
-        for approved in ["examples/beagle/recipe.json", "examples/moth/recipe.json", "examples/ray/study.json"] {
+        for approved in ["library/animations/sample.json", "library/LOCK.json"] {
             assert!(names.contains(approved), "{target} missing {approved}:\n{names}");
         }
     }
@@ -530,7 +533,7 @@ fn package_cli_excludes_untracked_examples_and_rejects_external_symlinks() {
     {
         let outside = dir.join("outside-secret.json");
         std::fs::write(&outside, b"{\"secret\":true}").unwrap();
-        let victim = fake_rust.join("examples/ray/study.json");
+        let victim = fake_rust.join("library/animations/sample.json");
         std::fs::remove_file(&victim).unwrap();
         std::os::unix::fs::symlink(&outside, &victim).unwrap();
         let out = std::process::Command::new("python3")

@@ -64,7 +64,24 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
         s["z"] = json!(p[2]);
     }
     let turned = Recipe::from_value(v)?;
-    let layout = gb_rig::layout(&turned)?;
+    let mut layout = gb_rig::layout(&turned)?;
+    // Links are written in the recipe's space, which the turned copy leaves.
+    layout.links = asset.layout.links.clone();
+    for l in &mut layout.links {
+        for f in &mut l.follow { f.axis = turn(f.axis, angle); }
+        for p in &mut l.pins { p.at = turn(p.at, angle); }
+    }
+    // Nor do limbs a cage has moved.
+    if !asset.layout.cages.is_empty() {
+        for (key, l) in &mut layout.limbs {
+            let Some((_, from)) = asset.layout.limbs.iter().find(|(k, _)| k == key) else { continue };
+            l.joints = from.joints.iter().map(|p| turn(*p, angle)).collect();
+            for (c, f) in l.contacts.iter_mut().zip(&from.contacts) { c.1 = turn(f.1, angle); }
+        }
+        for (p, f) in layout.primitives.iter_mut().zip(&asset.layout.primitives).filter(|p| p.0.tag == "nose") {
+            if let (gb_clay::Shape::Ellipsoid { center, .. }, gb_clay::Shape::Ellipsoid { center: from, .. }) = (&mut p.shape, &f.shape) { *center = turn(*from, angle); }
+        }
+    }
     anyhow::ensure!(layout.bones.len() == asset.layout.bones.len(), "the turned recipe has {} bones, the asset {}", layout.bones.len(), asset.layout.bones.len());
     let tol = 1e-6 * asset.layout.spine.as_ref().map_or(1., |s| s.length().max(1.));
     for (a, b) in asset.layout.bones.iter().zip(&layout.bones) {
@@ -91,8 +108,15 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
         ground: asset.ground,
         regions: asset.regions.clone(),
         region: asset.region.clone(),
+        shapes: asset.shapes.iter().map(|s| {
+            let turned = |rows: &[[f32; 3]]| rows.iter().map(|c| turn(c.map(|x| x as f64), angle).map(|x| x as f32)).collect();
+            gb_rig::asset::Shape { name: s.name.clone(), moves: turned(&s.moves), normals: turned(&s.normals) }
+        }).collect(),
         mesh_start: asset.mesh_start.clone(),
         unsculpted: None,
+        uncaged: None,
+        reshape: asset.reshape.as_ref().map(|r| r.turned(angle)),
+        rests: vec![],
     };
     Ok((out, turned))
 }

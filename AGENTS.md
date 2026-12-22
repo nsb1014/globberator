@@ -1,219 +1,73 @@
-# Build and animate with Globberator
+# Develop Globberator
 
-Build each creature with the Rust engine in [`rust/`](rust/README.md), from a
-Rust recipe up to a verified handoff. Hand off to Blender for detail work and
-animation cleanup. The [Blender builder](docs/blender-builder.md) stays
-available as an option, for assets it built and for Blender recipes. The two
-builders use different recipe formats, so don't mix their recipes or commands.
+This page is for changing Globberator itself. To build or animate a creature, run
+`python3 pf.py rust guide`. In a standalone copy, run `globberator guide`.
 
-Use the user's reference and intent to build a neutral-clay asset. Keep each
-iteration in a run folder that you choose, for example `work/RUN`. The engine
-keeps project references and presets under `.globberator/` in the project
-directory. Set it with `--project DIR` or `GLOBBERATOR_PROJECT`. A previous render
-serves as a design reference only when the user selects it.
+Globberator is a general 3D generation suite. Its aim is the shortest possible
+edit, look, edit loop for modeling and animation, on any creature.
 
-## Choose a starting point
+## Find your way
 
-For a [new design](rust/docs/designing-a-creature.md), use the brief to
-choose the silhouette, stance and movement. Reuse parts, generators, rig
-structures and motion techniques wherever they fit. The default and only
-starting template `blank` is a minimal two-station trunk with no limbs,
-parts or clips. Always pass `--template blank` when scripting so the
-choice is explicit. A request for four legs alone leaves the anatomy open.
-
-The Beagle, moth and ray in [rust/examples](rust/examples) are finished
-showcases. Study how they solve specific problems such as shoulder binding.
-Use a complete recipe as the base when continuing an existing asset,
-reproducing a showcase or making a requested variant. For an original
-creature, build its own recipe around the target anatomy. Keep test
-fixtures for testing.
-
-`pf` stands for `python3 pf.py` from the active checkout. `pf rust COMMAND`
-runs the engine in this checkout through Cargo, which builds it when the
-source has changed. The engine needs Rust and Cargo but no Blender. The
-handoff, `pf glb` and `pf ship` need Blender: run them as
-`blender -b --python-exit-code 1 -P pf.py -- COMMAND` when Python lacks `bpy`.
-Run `pf rust help` for every engine command. Replace uppercase placeholders
-with paths or IDs for the current build.
-
-## Start with the input you have
-
-| Task | Start here | Done when |
-| --- | --- | --- |
-| New creature | Identify the reference view, defining proportions and requested actions. Flag a missing reference or inferred anatomy. Start from `blank` (`pf rust new --out RECIPE --template blank`), then `pf rust run init RUN --recipe RECIPE --brief TEXT`. Add `--reference IMAGE` when supplied. | The accepted candidate reads from two views and `pf rust run finish RUN` passes its gates. For animation, inspect deformation and play the expected clips after reimport. |
-| Assemble limbs or swap tips | Follow [creature assembly](rust/docs/creature-assembly.md). Search by socket, resolve the host and preview the paired change with its revision. | Confirm both sides, contacts and actions. Use `motion plan` and inspect the reimported GLB. |
-| Edit a fitted part | Find the instance UID with `pf rust describe RECIPE`. Render it with `pf rust render RECIPE --views part:UID --out DIR`. Revise it with `pf rust apply RECIPE OPS.json --out NEXT`, keeping the UID so its children keep their host. | The revised part fits its host in the requested export. If articulation changed, exercise the affected joints. |
-| Add or revise motion | Run `pf rust animations list RECIPE` and `pf rust motion plan RECIPE` to see the rig's supports and each clip's route, and bake ready studies with `pf rust animations bake`. Author gaits, typed ops and clip-specific changes with [motion ops](rust/docs/motion-ops.md) or [direct bone controls](rust/docs/motion-controls.md). | The affected clip plays after reimport with the intended movement, contacts and transition or loop, and `pf rust motion audit GLB --recipe RECIPE` reports no unexpected findings. |
-| Detail work or animation cleanup | Hand off with `pf rust handoff RECIPE --out DIR`. Edit a copy of the saved scene in Blender and export it with `pf ship SCENE.blend --exact`. See [the Blender stage](#finish-in-blender). | The untouched baseline verified before editing. The edited export keeps the rig and clip list, and only the intended surfaces and keys changed. |
-| Asset built with the Blender builder, or a one-shot humanoid | Follow the [Blender builder](docs/blender-builder.md). | As that guide describes. |
-
-For a standard animated creature GLB, list the expected clips before building.
-Include idle, characteristic locomotion at supported speeds, feeding where
-applicable, and actions suited to the brief and anatomy. A feeding sequence
-follows how food reaches the mouth, including transfer from a grasping
-appendage when needed. Static assets and single-action studies can have a
-narrower scope.
-
-Before authoring each action, save the motion sources, supported expectations
-and unknowns with the run. Choose [output tests](tests/README.md#checking-a-finished-asset)
-for defining landmarks, contacts, moving surfaces and deliberate shape changes.
-Use motion references to establish joint direction, timing and range under
-load and during recovery. Keep adapted tests and tolerances with the build.
-[From observations to an animated asset](rust/docs/research.md) shows how to
-turn references into controls.
-
-## Check the blockout
-
-Before building, measure a few visible spans that define the target's
-proportions. Use identifiable endpoints and express each span as a ratio to a
-stable dimension visible in the same view. Treat hidden dimensions as
-estimates. [Measure the reference](rust/docs/reference-measure.md) with
-`pf rust reference measure --spec SPEC.json` and record required ratios as
-[anatomy checks](rust/docs/anatomy.md) in the recipe.
-
-Block out the body and limbs against those landmarks with
-`pf rust apply RECIPE OPS.json --out NEXT.json`. To bend the trunk sideways,
-roll it or give each side its own extent, use a version 2 recipe
-([trunk frames](rust/docs/trunk-frames.md)); `pf rust migrate RECIPE --to 2
---out NEW.json` converts an existing one. Before detailing the rig,
-render the reference angle and a complementary view. For a side reference, for
-example, use `pf rust render RECIPE --views side,front --out BLOCKOUT_DIR`.
-Check the silhouette in the matched view and the spacing and orientation in
-the other. Run `pf rust anatomy validate RECIPE --views side,front,top` to
-compare the profiles and proportions. Ask which features make the
-creature recognisable in plain clay. Revise any inherited features that
-work against the brief. When revising an existing asset, focus this check
-on the changed feature and its host.
-
-Build and check the skeleton before motion. Follow the [rig workflow](rust/docs/rig-workflow.md):
-`pf rust rig inspect` to map joints, limits and skin ownership, `rig fit` from
-measured landmarks, and `rig edit` to move joints or pivots. In a version 2
-recipe, author branched or station-bound joints with limits as
-[joint trees](rust/docs/skeleton.md), and check limits and reach targets with
-`pf rust rig reach RECIPE --spec SPEC.json`.
-
-## Fit each feature
-
-Search by shape, function or host with `pf rust search TERM` when you need a
-part. Inspect the closest candidates with `pf rust describe --part ID`. Use
-their proportions, mount, controls and motion to choose a fit.
-
-- **Use a stock part** when its form and articulation match the target. Locate
-  the mount with `pf rust surface RECIPE X Y Z` and attach the shape with
-  `pf rust attach RECIPE SHAPE.json --u U --theta THETA --out NEXT.json`. For a
-  limb tip, use `--on-limb LIMB_UID`. To mount on another part, use
-  `--on PART_UID`.
-- **Adapt an instance** when placement, scale or shape controls can reach the
-  target. Preserve its UID when revising it so attached features follow.
-  Reuse a fitted part, limb or motion from another recipe with
-  [presets](rust/docs/presets.md).
-- **Build locally** when the available shapes or motion fall short. Author the
-  limb chain or shape in the recipe, choose how it meets the body with
-  [surface controls](rust/docs/rig-controls.md), and check which tip
-  families have native rigging in [native tip rigging](rust/docs/native-tip-rig.md).
-- **Sculpt the clay** for local surface form that no part control reaches,
-  such as ridges, grooves, recessed orbits or a one-sided scar. Add a
-  version 2 [sculpt stack](rust/docs/sculpting.md), protect membranes and
-  neighbours, and review it with `pf rust sculpt preview RECIPE --out DIR`.
-  Leave detail under two voxels to the Blender stage.
-
-After fitting, render the assembled asset in the reference pose and view.
-Remeasure the same ratios using the same endpoints and correct visible
-proportion errors. Inspect the joins from the complementary view for the
-intended continuity or separation.
-
-For independent motion, exercise one mounted joint at rest and at its extremes
-with [`pf rust rig pose`](rust/docs/rig-pose.md) before mirroring or adding
-clips. `pf rust rom RECIPE --out DIR` bends, side-bends and twists every joint
-alone. Check that the intended surface moves relative to its parent and stays
-attached.
-
-## Review the fitted asset
-
-Record each iteration as a candidate:
-`pf rust run candidate RUN RECIPE --note "what changed and why" --ref-view side`.
-Add `--rig-only` while the rig is still changing. Each candidate keeps its
-recipe, renders and report. When the brief has orthographic reference views,
-list them in a [reference manifest](rust/docs/reference-compare.md), lock it
-with `run init RUN --references MANIFEST.json` and hold one view out. Each
-candidate is then compared with every view: silhouettes, regions, landmarks
-and gaps. A held-out view that regresses blocks acceptance. Add the reference-matched angle and close-ups
-needed to judge defining features with `--views`. Check animated deformation
-and clipping with [`pf rust inspect RECIPE --clips a,b --out DIR`](rust/docs/inspect.md).
-The delivery gate checks the full surface of every exported game LOD in
-grounded clips, not just the foot markers. Inspect the reported clip, time,
-LOD, and depth if it fails. Declare intended deformation only for the specific
-bone, region, and action you reviewed; it stays visible in the report and
-does not waive ground clearance.
-
-For substantial shape or motion work, use an independent vision reviewer when
-available. Supply the intent, references and current views or playback, and
-ask which feature, view or frame supports each finding. Otherwise inspect the
-renders directly.
-
-Check findings against the reference, fix significant mismatches and record a
-new candidate. After inspecting the current candidate, run
-`pf rust run accept RUN --note "what you inspected"`, or `pf rust run reject RUN
---note TEXT` to return to the last accepted one. Record unresolved findings.
-
-## Export what was requested
-
-| Deliverable | Command |
+| Path | Holds |
 | --- | --- |
-| Reviewed delivery: game GLB, gates, review MP4 and contact sheet | `pf rust run finish RUN`. The MP4 needs ffmpeg. |
-| Game GLB with detail levels | `pf rust build RECIPE --out DIR`. Add `--lods`, `--texture`, `--clips` or `--root-motion` as requested. |
-| Static model | `pf rust build RECIPE --no-anim --out DIR` |
-| Gate check of a recipe | `pf rust check RECIPE --out DIR`. Inspect the JSON `pass` field. |
-| Editable Blender rig | `pf rust handoff RECIPE --out DIR`. Add `--check-rig GAME.glb` to compare it with a game export. |
+| `rust/crates/gb-core` | Recipe format, math, curves |
+| `rust/crates/gb-parts`, `gb-clay`, `gb-rig` | Shapes, clay meshing, skeleton and skin |
+| `rust/crates/gb-motion` | Clips: gaits, ops, drivers, holds, layers |
+| `rust/crates/gb-gltf`, `gb-game` | GLB files, detail levels and baked textures |
+| `rust/crates/gb-render`, `gb-tools`, `gb-cli` | Drawing, commands and checks, the program and MCP server |
+| `rust/docs` | The guides `globberator guide` prints |
+| `globberator/`, `pf.py` | The Blender round trip, in Python |
+| `docs/build-anything-plan.md` | What is built, what is next, and why |
 
-Select library studies marked `ready`. Compare the built clip list with the
-expected behaviors. Author missing actions with direct bone controls, and
-preserve the baseline clips when adding custom motion.
+See [architecture](docs/architecture.md) and the [Rust README](rust/README.md).
 
-## Finish in Blender
+## Build and test
 
-The handoff builds a dense single-mesh GLB, opens it as a Blender scene, saves
-`DIR/edit/creature.blend`, re-exports the untouched scene and compares it with
-the source. See the [handoff guide](docs/local-handoff.md) and
-[GLB import](docs/glb-import.md) for what is checked.
+```sh
+python3 pf.py rust help                      # builds what changed, then runs
+cd rust
+cargo test --locked --release -p gb-tools --test rows      # one test file
+cargo test --locked --release --workspace                  # everything, slow
+```
 
-1. Run `pf glb verify DIR/edit` before editing. Work in a copy of the saved
-   scene.
-2. Sculpt surface detail or clean up the baked clips. Keep one strip per clip
-   track, with the action named after the track, and no drivers on the
-   armature.
-3. For additive controls use `pf rust handoff RECIPE --out DIR --controls`.
-   Edit the clip actions in `DIR/controls.blend`. Save the edits in a copy.
-   Run `pf rust bake-controls EDITED.blend --out BAKED.blend` and ship
-   `BAKED.blend`. For direct edits on the original deform bones, ship the
-   edited scene directly. Use `pf ship SCENE.blend --exact --out EXPORT`.
-4. Compare with `pf glb compare DIR/edit/source/creature.glb EXPORT/SCENE.glb`.
-   Expect differences only in the edited surfaces or clips. Inspect each
-   reported difference against the intended change.
+Run the test files a change touches while you work, and everything once before you
+ask for a merge. The Python tests are listed in [tests](tests/README.md).
 
-Blender edits don't update the Rust recipe, the game detail levels or baked
-textures. When a delivery needs both, flag which files carry the Blender work.
+## Rules for a change
 
-## Check the delivered output
+- **Build tools, not designs.** Don't add parts, showcases or code for one animal.
+  Try a new tool on two creatures that need it for different reasons.
+- **Research first.** Find how the real thing works and how animators or modelers
+  do it. Turn each rule into a test.
+- **Keep the loop short.** Measure `try` before and after a change to building,
+  posing or drawing.
+- **Prove it in the exported file,** at every detail level and on both sides. Don't
+  let a test trust the report of the code it tests.
+- **Say what went wrong and how to fix it.** An error names the recipe path.
 
-Use the completion condition for the current task. For a local edit, inspect
-the changed feature on its host in the export. For an animated delivery, apply
-the relevant checks below.
+## Rules for a check
 
-1. Open the exact deliverables in a clean session. Verify the requested parts,
-   attachments and clay material. For an animated GLB, compare the imported
-   clip names with the expected list and play each expected clip. For video,
-   decode the final edit and inspect its frames.
-2. Compare the rest pose and extreme poses at the same scale from side and
-   oblique views. Inspect the silhouette, defining proportions, joint
-   thickness and both sides of continuous joins. Check for gaps, pinching or
-   detached details on the deformed mesh, accounting for intended openings and
-   articulated plates.
-3. Sample contact changes, maximum bends, clip endpoints and poses between
-   keys. Check bend direction, body height, recovery clearance and planted
-   surface drift in world space. For independent motion, track a weighted
-   point relative to its parent. Watch loops and transitions at normal speed,
-   accounting for intended root travel.
-4. Identify each failure by artifact, action, frame and view. Fix and repeat
-   affected checks, then report any unresolved behavior or missing evidence
-   with the deliverables.
+There are already many. Before you add one, ask what someone would do differently.
+
+- A new finding is a warning, one per problem and not one per frame. Only output
+  that is clearly broken fails.
+- Name the guide page that explains it, in `for_warning` in
+  `rust/crates/gb-tools/src/guide.rs`.
+- Give it a name an agent can choose, in `rust/crates/gb-tools/src/checks.rs`, unless
+  it is free. Its key must cover everything it reads, or an old result will stand
+  when it shouldn't.
+- Never skip or loosen a test to make a change pass.
+
+## Put information where it is used
+
+- **How to use a tool** goes in its page in `rust/docs`. List a new page in
+  `guide.rs`, with a line that says when to read it.
+- **What a command takes** goes in its help, and in its MCP tool.
+- **What to do about a problem** goes in the error or warning.
+- **Why it was built that way** goes in the plan or a code comment.
+- **This page** holds only what every change to Globberator needs.
+
+## Leave alone
+
+`docs/benchmarks` is a frozen series, and `docs/construction-evidence` records past
+runs. Don't edit them to match new code.

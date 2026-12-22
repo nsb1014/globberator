@@ -93,7 +93,7 @@ pub fn lod_skin(glb: &GlbAsset, lod: usize) -> Result<Skin> {
 }
 
 /// (limb key, bone above, joint bone, bone below, rest bend axis, limits)
-type Hinge = (String, String, String, String, V3, (f64, f64));
+type Hinge = (String, String, String, String, V3, (f64, f64), bool);
 
 struct Chains {
     /// bone name -> chain (limb key, spine, or the bone itself)
@@ -123,7 +123,7 @@ fn chains(recipe: Option<&Recipe>) -> Result<Chains> {
                 continue;
             }
             out.hinges.push((l.key.clone(), rig.names[l.bones[k - 1]].clone(), rig.names[l.bones[k]].clone(),
-                rig.names[l.bones[k + 1]].clone(), *axis, *lim));
+                rig.names[l.bones[k + 1]].clone(), *axis, *lim, l.hinges.get(k - 1).is_some_and(Option::is_some)));
         }
     }
     Ok(out)
@@ -347,7 +347,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
             }
         }
         // Joints bending against their axis or past their limits.
-        for (limb, above, joint, below, axis, (low, high)) in &chains.hinges {
+        for (limb, above, joint, below, axis, (low, high), authored) in &chains.hinges {
             if !poses[0].contains_key(joint) {
                 continue;
             }
@@ -356,6 +356,8 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
                 let outv = sub(p[below], p[joint]);
                 let ax = basis.map_or(*axis, |b| norm([b[0][0] * axis[0] + b[1][0] * axis[1] + b[2][0] * axis[2],
                     b[0][1] * axis[0] + b[1][1] * axis[1] + b[2][1] * axis[2], b[0][2] * axis[0] + b[1][2] * axis[1] + b[2][2] * axis[2]]));
+                // An authored axis need not be square to the bones: measure around it.
+                if *authored { return gb_motion::anim::bend_about(ax, inc, outv).to_degrees(); }
                 dot(cross(inc, outv), ax).atan2(dot(inc, outv)).to_degrees()
             };
             let rest_bend = bend(&rest_joints, None);
@@ -620,5 +622,5 @@ pub fn deformation(glb: &GlbAsset, clips: Option<Vec<String>>, bones: Option<&[S
                 "how":"skin.paint (set, add, scale, transfer, limit, exclude, smooth) and skin.diffusion regions; rig optimize searches diffusion"},
             "twist":{"supported":true,"how":"ops twist distributes an angle along a chain (even, root or tip)"},
             "auxiliaryBones":{"supported":false,"reason":"No helper or twist bones are inserted; use ops twist on the existing chain."},
-            "correctiveShapes":{"supported":false,"reason":"Pose-driven corrective shapes are not built: the game GLB carries no morph targets and the handoff writes no shape keys or drivers. Use weight paint or diffusion, or sculpt the correction in Blender after handoff."}}}))
+            "correctiveShapes":{"supported":false,"reason":"No shape turns on from a pose by itself. One driver can bend a joint and turn on a shape together; otherwise use weight paint or diffusion, or sculpt the correction in Blender after handoff."}}}))
 }

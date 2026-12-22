@@ -3,6 +3,25 @@
   "version": 1,
   "name": "Core",
   "body": {
-    "part": "urchin_test"
+    "part": "radial_body",
+    "params": {
+      "arms": 10,
+      "rigid": true,
+      "shapes": [
+        {
+          "type": "ellipsoid",
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "radii": [
+            0.2,
+            0.13,
+            0.2
+          ]
+        }
+      ]
+    }
   }
 }

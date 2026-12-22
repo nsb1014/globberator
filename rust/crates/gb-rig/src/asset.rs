@@ -1,4 +1,5 @@
 use crate::layout::{layout, Layout};
+use rayon::prelude::*;
 use crate::skin::{skin_clay, write_influences};
 use crate::{TipContacts, CLAY_TONE};
 use anyhow::{ensure, Context, Result};
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug)]
 pub struct Bone { pub name: String, pub parent: Option<usize>, pub rest: V3, pub leaf: bool }
 
+#[derive(Clone)]
 pub struct Asset {
     pub name: String,
     pub positions: Vec<f32>,
@@ -28,11 +30,43 @@ pub struct Asset {
     /// Source regions (see `Layout::regions`) and each vertex's region.
     pub regions: Vec<String>,
     pub region: Vec<u32>,
+    /// How far each vertex moves in each shape, at full strength.
+    pub shapes: Vec<Shape>,
     /// First vertex of each of the layout's direct meshes.
     pub mesh_start: Vec<usize>,
     /// With a sculpt stack applied: the same build without it, which the
     /// joints are fitted to and the repair checks compare against.
     pub unsculpted: Option<Box<Asset>>,
+    /// With both a sculpt stack and cages: the same build before the cages.
+    pub uncaged: Option<Box<Asset>>,
+    /// How the cages move a place on the creature. None without any.
+    pub reshape: Option<crate::cage::Reshape>,
+    /// Where each vertex was before the cages, in the recipe's space. Empty without any.
+    pub rests: Vec<V3>,
+}
+
+/// One of the recipe's `shapes` on the finished skin, in rest space.
+#[derive(Clone, Debug)]
+pub struct Shape { pub name: String, pub moves: Vec<[f32; 3]>, pub normals: Vec<[f32; 3]> }
+
+/// Run a shape's ops over the skin.
+fn shape_moves(shape: &crate::sculpt::Shape, positions: &[f32], normals: &[f32], indices: &[u32], ground: f64) -> Shape {
+    let at = |v: &[f32], i: usize| [v[3 * i] as f64, v[3 * i + 1] as f64, v[3 * i + 2] as f64];
+    let moves: Vec<[f32; 3]> = (0..positions.len() / 3).into_par_iter().map(|i| {
+        let p = at(positions, i);
+        let rest = [p[0], p[1] - ground, p[2]];
+        let to = shape.ops.iter().fold(rest, |p, op| op.carry(p, rest, at(normals, i)));
+        sub(to, rest).map(|x| x as f32)
+    }).collect();
+    let normals = turned(positions, &moves, normals, indices);
+    Shape { name: shape.name.clone(), moves, normals }
+}
+
+/// The normals of the surface moved by `moves`, less the ones it had.
+
+pub(crate) fn turned(positions: &[f32], moves: &[[f32; 3]], normals: &[f32], indices: &[u32]) -> Vec<[f32; 3]> {
+    let there: Vec<f32> = positions.iter().zip(moves.iter().flatten()).map(|(a, b)| a + b).collect();
+    vertex_normals(&there, indices).chunks_exact(3).zip(normals.chunks_exact(3)).map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]]).collect()
 }
 
 impl Asset {
@@ -75,7 +109,9 @@ pub fn vertex_normals(positions: &[f32], indices: &[u32]) -> Vec<f32> {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64>, pub sculpt: SculptMode }
+pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64>, pub sculpt: SculptMode,
+    /// Leave the cages out.
+    pub uncaged: bool }
 
 /// How the sculpt stack is applied.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,7 +125,7 @@ pub enum SculptMode {
     Off,
 }
 
-/// Joint indices in the placed catalog tip's subtree, in skin order.
+/// Joint indices in the placed tip's subtree, in skin order.
 /// The arm/leg terminal is deliberately not part of the tip subtree.
 pub fn tip_bones(limb: &crate::LimbEntry, bones: &[Bone], index: &HashMap<String, usize>) -> Vec<usize> {
     let Some(root) = limb.tip_bone.as_ref().and_then(|n| index.get(n)).copied() else { return vec![] };
@@ -248,11 +284,12 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
         "vertices": 0, "triangles": 0, "groundShift": ground, "groundSource": source,
         "note": "Skeleton preview. Ground uses the lowest authored contact or the lowest layout joint. Automatic pivot centering and mesh-derived foot contacts require a full build."
     });
-    Ok(Asset {
+    let asset = Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None,
-    })
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![],
+    };
+    if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset, None) }
 }
 
 /// The ground direction a limb's foot faces, as (x, z): +Z unless its mount
@@ -268,8 +305,58 @@ fn foot_heading(spine: Option<&gb_core::Spine>, limb: &Value) -> [f64; 2] {
     }
 }
 
+/// Feet as built: heel, sole and toe from the vertices the foot bone carries
+/// (the Python underside_contacts), so the motion plants the real sole.
+pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<String, usize>, positions: &[f32], skin_index: &[u16], skin_weight: &[f32], contacts: &mut Vec<(String, V3)>) -> Result<serde_json::Map<String, Value>> {
+    let mut fitted_contacts = serde_json::Map::new();
+    for (key, limb) in &lay.limbs {
+        if !limb.role.to_ascii_lowercase().contains("leg") { continue; }
+        let sampled_bones = if limb.tip_contacts != TipContacts::TerminalMesh {
+            tip_bones(limb, bones, bone_index)
+        } else {
+            let Some(&terminal) = limb.bones.last().and_then(|b| bone_index.get(b)) else { continue };
+            vec![terminal]
+        };
+        let pts: Vec<V3> = (0..positions.len() / 3).filter(|&v| {
+            let (mut best, mut w) = (usize::MAX, 0f32);
+            for k in 0..4 { if skin_weight[4 * v + k] > w { w = skin_weight[4 * v + k]; best = skin_index[4 * v + k] as usize; } }
+            sampled_bones.contains(&best) && w > 0.5
+        }).map(|v| [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64]).collect();
+        if pts.len() < 3 {
+            fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len()}));
+            if limb.tip_contacts == TipContacts::TipMesh {
+                anyhow::bail!("limb {key}: tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; check tip exposure or use a finer voxel");
+            }
+            continue;
+        }
+        let low = pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        let high = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
+        let nb = band.len() as f64;
+        let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
+        // Heel and toe are the rearmost and foremost points of the sole along
+        // the way the foot faces: +Z, or on a turned trunk the heading its
+        // mount frame carries (a world-frame mount keeps +Z).
+        let facing = foot_heading(lay.spine.as_deref(), &limb.resolved);
+        let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
+        let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
+        let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
+        let mut measured=json!({"state":"measured","samples":pts.len()});
+        for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
+            let k = format!("{key}.{name}");
+            let authored=contacts.iter().find(|c|c.0==k).map(|c|c.1);
+            measured[name]=json!({"mesh":p,"declared":authored,"distance":authored.map(|a|len(sub(a,p)))});
+            if limb.tip_contacts==TipContacts::Anatomical {continue;}
+            match contacts.iter_mut().find(|c| c.0 == k) { Some(c) => c.1 = p, None => contacts.push((k, p)) }
+        }
+        fitted_contacts.insert(key.clone(),measured);
+    }
+    Ok(fitted_contacts)
+}
+
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
     let t_layout = std::time::Instant::now();
+    let recipe = &*recipe.expanded()?;
     let lay = layout(recipe)?;
     let layout_ms = t_layout.elapsed().as_millis() as u64;
     let mut asset = assemble_layout(recipe, opts, lay)?;
@@ -278,7 +365,8 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
 }
 
 /// Complete the build after inspecting its resolved layout for blockers.
-pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> Result<Asset> {
+pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout) -> Result<Asset> {
+    let recipe = &*recipe.expanded()?;
     let t0 = std::time::Instant::now();
     let clay = recipe.get("clay");
     let voxel = opts.voxel.unwrap_or_else(|| json::f(clay, "voxel", 0.008));
@@ -288,8 +376,9 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     // Sculpting edits the clay, never the skeleton: joints are fitted to the
     // unsculpted build.
     let unsculpted = if lay.sculpt.is_empty() || opts.sculpt == SculptMode::Off { None } else {
-        Some(Box::new(assemble_layout(recipe, &AssembleOptions { sculpt: SculptMode::Off, ..opts.clone() }, crate::layout::layout(recipe)?)?))
+        Some(Box::new(assemble_layout(recipe, &AssembleOptions { sculpt: SculptMode::Off, uncaged: true, ..opts.clone() }, crate::layout::layout(recipe)?)?))
     };
+    if let Some(base) = &unsculpted { lay_sculpt_paths(&mut lay, base, voxel)?; }
     let bone_index = index_bones(&lay);
     // Separate fields guarantee independent vertices and influences even
     // where the surfaces overlap. Preserve primitive order within each field.
@@ -321,6 +410,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         let prims = if lay.independent.is_empty() { &lay.primitives } else { field };
         let prim_regions = if lay.independent.is_empty() { &lay.prim_region } else { &field_regions[id] };
         if id == 0 && prims.is_empty() && !lay.independent.is_empty() { continue; }
+        if id > 0 && prims.is_empty() {
+            // Plates and kept models bring their own surface, so there may be no clay.
+            let name = &lay.independent[id - 1];
+            if lay.meshes.iter().any(|m| m.tag == *name) { continue; }
+            anyhow::bail!("independent surface {name} has no shapes");
+        }
         let start = std::time::Instant::now();
         let ops: Vec<&crate::sculpt::SculptOp> = if opts.sculpt == SculptMode::Off { vec![] } else {
             lay.sculpt.iter().filter(|o| sculpt_field(&lay, o) == id).collect()
@@ -418,53 +513,17 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         }
         None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
     })?;
-    let mut fitted_contacts = serde_json::Map::new();
-    {
-        // Feet as built: heel, sole and toe from the vertices the foot bone carries
-        // (the Python underside_contacts), so the motion plants the real sole.
-        for (key, limb) in &lay.limbs {
-            if !limb.role.to_ascii_lowercase().contains("leg") { continue; }
-            let sampled_bones = if limb.tip_contacts != TipContacts::TerminalMesh {
-                tip_bones(limb, &bones, &bone_index)
-            } else {
-                let Some(&terminal) = limb.bones.last().and_then(|b| bone_index.get(b)) else { continue };
-                vec![terminal]
-            };
-            let pts: Vec<V3> = (0..positions.len() / 3).filter(|&v| {
-                let (mut best, mut w) = (usize::MAX, 0f32);
-                for k in 0..4 { if skin_weight[4 * v + k] > w { w = skin_weight[4 * v + k]; best = skin_index[4 * v + k] as usize; } }
-                sampled_bones.contains(&best) && w > 0.5
-            }).map(|v| [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64]).collect();
-            if pts.len() < 3 {
-                fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len()}));
-                if limb.tip_contacts == TipContacts::TipMesh {
-                    anyhow::bail!("limb {key}: tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; check tip exposure or use a finer voxel");
-                }
-                continue;
-            }
-            let low = pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-            let high = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
-            let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
-            let nb = band.len() as f64;
-            let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
-            // Heel and toe are the rearmost and foremost points of the sole along
-            // the way the foot faces: +Z, or on a turned trunk the heading its
-            // mount frame carries (a world-frame mount keeps +Z).
-            let facing = foot_heading(lay.spine.as_deref(), &limb.resolved);
-            let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
-            let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
-            let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
-            let mut measured=json!({"state":"measured","samples":pts.len()});
-            for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
-                let k = format!("{key}.{name}");
-                let authored=contacts.iter().find(|c|c.0==k).map(|c|c.1);
-                measured[name]=json!({"mesh":p,"declared":authored,"distance":authored.map(|a|len(sub(a,p)))});
-                if limb.tip_contacts==TipContacts::Anatomical {continue;}
-                match contacts.iter_mut().find(|c| c.0 == k) { Some(c) => c.1 = p, None => contacts.push((k, p)) }
-            }
-            fitted_contacts.insert(key.clone(),measured);
-        }
-    }
+    let fitted_contacts = fit_contacts(&lay, &bones, &bone_index, &positions, &skin_index, &skin_weight, &mut contacts)?;
+    let draft = opts.uncaged && opts.sculpt == SculptMode::Off && !lay.sculpt.is_empty();
+    lay_paths(&mut lay, &positions, &indices, &region, mesh_start.first().copied().unwrap_or(positions.len() / 3), ground, voxel, draft)?;
+    // Loose areas last: pivots and feet are fitted to the skin without them.
+    let areas: Vec<(usize, &crate::loose::Area)> = lay.loose.iter().map(|a| (bone_index[&a.bone], a)).collect();
+    let skin = crate::loose::Skin { indices: &indices, pieces: &mesh_start, region: &region, regions: &lay.regions,
+        rest: if areas.is_empty() { vec![] } else { positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64 - ground, p[2] as f64]).collect() },
+        bones: bones.iter().map(|b| [b.rest[0], b.rest[1] - ground, b.rest[2]]).collect(),
+        parents: bones.iter().map(|b| b.parent).collect(), voxel };
+    let firm = (!areas.is_empty() && !lay.cages.is_empty() && !opts.uncaged).then(|| (skin_index.clone(), skin_weight.clone()));
+    let loose = crate::loose::bind(&areas, &skin, &mut skin_index, &mut skin_weight)?;
     let normals = vertex_normals(&positions, &indices);
     let (lo, hi) = bounds_of(&positions);
     let mut report = json!({
@@ -495,14 +554,63 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };
         report["sculpt"] = json!({"mode": mode, "ms": sculpt_ms, "ops": lay.sculpt_entries, "applied": applied});
     }
+    if !loose.is_empty() { report["loose"] = json!(loose); }
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
+    let shapes: Vec<Shape> = lay.shapes.iter().map(|s| shape_moves(s, &positions, &normals, &indices, ground)).collect();
+    if let Some(s) = shapes.iter().zip(&lay.shapes).filter(|(_, s)| !draft && s.stretch.is_none()).map(|(s, _)| s).find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
+        anyhow::bail!("shape {} moves nothing: its masks miss the skin", s.name);
+    }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground, unsculpted,
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
+    let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
+    if !draft { crate::stretch::apply(&mut asset)?; }
     crate::invariants::validate(&asset)?;
     Ok(asset)
+}
+
+/// Put the sculpt stack's paths on the skin as it is before the stack.
+fn lay_sculpt_paths(lay: &mut Layout, base: &Asset, voxel: f64) -> Result<()> {
+    let drawn = |o: &crate::sculpt::SculptOp| o.op.mask.has_path() || o.op.protect.iter().any(|p| p.0.has_path());
+    if !lay.sculpt.iter().any(drawn) { return Ok(()); }
+    let clay = base.mesh_start.first().copied().unwrap_or(base.vertex_count());
+    let at = |i: usize| [base.positions[3 * i] as f64, base.positions[3 * i + 1] as f64 - base.ground, base.positions[3 * i + 2] as f64];
+    let mut shell_of = vec![0; lay.regions.len()];
+    if !lay.independent.is_empty() { for (&s, &r) in lay.shells.iter().zip(&lay.prim_region) { shell_of[r as usize] = s; } }
+    let fields: Vec<usize> = lay.sculpt.iter().map(|o| sculpt_field(lay, o)).collect();
+    let mut made: HashMap<(usize, Option<u32>), crate::sculpt::Ground> = HashMap::new();
+    for (o, field) in lay.sculpt.iter_mut().zip(fields).filter(|o| drawn(o.0)) {
+        // The clay this op edits, and no other.
+        let on = made.entry((field, o.target)).or_insert_with(|| {
+            let faces: Vec<_> = base.indices.chunks_exact(3).map(|f| ([f[0], f[1], f[2]], base.region[f[0] as usize]))
+                .filter(|(f, r)| (f[0] as usize) < clay && o.target.map_or(shell_of[*r as usize] == field, |t| t == *r)).collect();
+            crate::sculpt::Ground::new(&at, &faces, clay, 2.0 * voxel, false)
+        });
+        on.lay(&mut o.op.mask, &o.name, &lay.regions)?;
+        for p in &mut o.op.protect { on.lay(&mut p.0, &o.name, &lay.regions)?; }
+        if let (Some(b), Some(e)) = (o.op.bounds(), lay.sculpt_entries.iter_mut().find(|e| e.name == o.name)) { e.bounds = [b.min, b.max]; }
+    }
+    Ok(())
+}
+
+/// Put every other path on the finished skin, plates and imported meshes
+/// included. In a `draft`, which has no sculpting yet, one can cross a gap.
+#[allow(clippy::too_many_arguments)]
+fn lay_paths(lay: &mut Layout, positions: &[f32], indices: &[u32], region: &[u32], split: usize, ground: f64, voxel: f64, draft: bool) -> Result<()> {
+    let mut masks: Vec<(&str, &mut gb_clay::sculpt::Mask)> = vec![];
+    for s in &mut lay.shapes { for o in &mut s.ops { masks.push((&s.name, &mut o.mask)); masks.extend(o.protect.iter_mut().map(|p| (s.name.as_str(), &mut p.0))); } }
+    for a in &mut lay.loose { masks.push((&a.name, &mut a.mask)); masks.extend(a.firm.iter_mut().map(|p| (a.name.as_str(), &mut p.0))); }
+    for c in &mut lay.material { masks.extend(c.masks.iter_mut().chain(c.protect.iter_mut().map(|p| &mut p.0)).map(|m| (c.name.as_str(), m))); }
+    for c in &mut lay.cages { if let Some(m) = &mut c.mask { masks.push((&c.name, m)); } }
+    masks.retain(|m| m.1.has_path());
+    if masks.is_empty() { return Ok(()); }
+    let at = |i: usize| [positions[3 * i] as f64, positions[3 * i + 1] as f64 - ground, positions[3 * i + 2] as f64];
+    let faces: Vec<_> = indices.chunks_exact(3).map(|f| ([f[0], f[1], f[2]], region[f[0] as usize])).collect();
+    let on = crate::sculpt::Ground::new(&at, &faces, split, 2.0 * voxel, draft);
+    for (name, m) in masks { on.lay(m, name, &lay.regions)?; }
+    Ok(())
 }
 
 /// The field an operation edits: its target region's, else the body's.

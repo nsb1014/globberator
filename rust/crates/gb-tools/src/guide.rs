@@ -1,0 +1,189 @@
+//! `guide`: how to do one thing, from the pages in `rust/docs`. The pages are
+//! built into the program, so they match it and need no checkout.
+
+/// A page's name, when to read it, and its text.
+type Page = (&'static str, &'static str, &'static str);
+
+macro_rules! pages { ($($name:literal: $when:literal,)*) => { &[$(($name, $when, include_str!(concat!("../../../docs/", $name, ".md")))),*] } }
+
+const PAGES: &[(&str, &[Page])] = &[
+    ("Start here", pages! {
+        "start": "Build a creature: the loop, and which tool does what",
+        "designing-a-creature": "Design from a text brief, with a worked example",
+        "research": "Turn references and footage into shapes and timing",
+        "review": "Check, export and hand over a finished creature",
+    }),
+    ("Edit and look", pages! {
+        "try": "See an edit in seconds, with no checks",
+        "keep": "Save a version and check it while you go on editing",
+        "check": "Choose which checks to run, and reuse what still stands",
+        "check-glb": "Check a file that has no recipe",
+        "inspect": "Find where a clip clips, pinches or tears",
+        "optimize": "Search for better values against measurements",
+    }),
+    ("Match a reference", pages! {
+        "reference-measure": "Measure proportions in an image",
+        "reference-compare": "Compare every version with orthographic views",
+        "anatomy": "Pin proportions so a later edit can't break them",
+        "project-standards": "Share a finished creature's look across a project",
+    }),
+    ("Shape", pages! {
+        "trunk-frames": "Bend or roll the trunk, or make its sides differ",
+        "creature-assembly": "Put limbs, tips and parts together",
+        "tips-and-hinges": "Feet, hands, claws and hinged pieces",
+        "rows": "Scales, plates, spines and feathers, and which lies on top",
+        "volumes-and-membranes": "Muscles, hanging masses, webs and skin wings",
+        "cages": "Change the proportions of a head, legs or any region at once",
+        "sculpting": "Ridges, grooves, mouth lines, wrinkles, sockets and scars",
+        "material": "Color, scales and short fur in the finished textures",
+        "import": "Use a model made elsewhere",
+        "presets": "Reuse a part, limb or motion in another recipe, and pass on improvements",
+    }),
+    ("Rig", pages! {
+        "rig-workflow": "Build and check a rig before animating",
+        "rig-fit": "Fit a skeleton to measured landmarks",
+        "rig-inspect": "See joints, limits and skin weights",
+        "rig-pose": "Pose joints at their extremes",
+        "rig-optimize": "Improve bending without changing the rest shape",
+        "rig-controls": "How a part meets the body: blends, weights, joints, slides, and separate objects",
+        "skeleton": "Joints that branch, with limits and reach targets",
+        "topology-edits": "Swap a tip or trunk, previewed first",
+    }),
+    ("Animate", pages! {
+        "motion-controls": "Move single bones, reuse or mirror a clip, and tune walks and flight",
+        "motion-ops": "Gaits, holds, waves and other typed moves, and motion audits",
+        "drivers": "Fold, raise or curl many bones from one value",
+        "shapes": "Fill a pouch, move a face, flex a muscle, or stretch and squash",
+        "links": "Jaws, beaks, pistons and other loops of joined bars",
+        "loose": "Bellies, dewlaps, jowls and ears that swing and settle",
+    }),
+    ("Finish", pages! {
+        "blender": "Sculpt detail or clean up clips in Blender",
+    }),
+];
+
+fn pages() -> impl Iterator<Item = &'static Page> { PAGES.iter().flat_map(|(_, p)| p.iter()) }
+
+/// A heading as it is written in a link.
+fn slug(heading: &str) -> String {
+    heading.trim_start_matches('#').trim().to_lowercase().chars().filter_map(|c| match c { ' ' | '-' => Some('-'), c if c.is_alphanumeric() || c == '_' => Some(c), _ => None }).collect()
+}
+
+/// Each heading's line, depth and link, skipping code.
+fn headings(text: &str) -> Vec<(usize, usize, String)> {
+    let mut code = false;
+    text.lines().enumerate().filter_map(|(i, l)| {
+        if l.trim_start().starts_with("```") { code = !code; }
+        let depth = l.chars().take_while(|c| *c == '#').count();
+        (!code && depth > 0 && l[depth..].starts_with(' ')).then(|| (i, depth, slug(l)))
+    }).collect()
+}
+
+fn section(text: &str, name: &str) -> Option<String> {
+    let all = headings(text);
+    let at = all.iter().position(|h| h.2 == name)?;
+    let end = all[at + 1..].iter().find(|h| h.1 <= all[at].1).map_or(usize::MAX, |h| h.0);
+    Some(text.lines().skip(all[at].0).take(end - all[at].0).collect::<Vec<_>>().join("\n") + "\n")
+}
+
+/// The sections that mention every word, those that name one in a heading first.
+fn search(words: &str) -> Vec<String> {
+    let words: Vec<String> = words.to_lowercase().split_whitespace().map(String::from).collect();
+    let mut found = vec![];
+    for (name, _, text) in pages() {
+        let (all, lines) = (headings(text), text.lines().collect::<Vec<_>>());
+        for (k, (line, _, link)) in all.iter().enumerate() {
+            let end = all.get(k + 1).map_or(lines.len(), |h| h.0);
+            let body = lines[*line..end].join("\n").to_lowercase();
+            if !words.iter().all(|w| body.contains(w.as_str())) { continue; }
+            let named = words.iter().filter(|w| lines[*line].to_lowercase().contains(w.as_str())).count();
+            let count: usize = words.iter().map(|w| body.matches(w.as_str()).count()).sum();
+            let at = if k == 0 { name.to_string() } else { format!("{name}#{link}") };
+            found.push((named, count, format!("  {at:<60} {}", lines[*line].trim_start_matches('#').trim())));
+        }
+    }
+    found.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    found.into_iter().take(12).map(|f| f.2).collect()
+}
+
+fn index() -> String {
+    let mut out = String::from("globberator guide TOPIC            read a page\nglobberator guide TOPIC#SECTION    read one section\nglobberator guide WORDS            find sections that mention them\n");
+    for (group, pages) in PAGES {
+        out += &format!("\n{group}\n");
+        for (name, when, _) in *pages { out += &format!("  {name:<22} {when}\n"); }
+    }
+    out
+}
+
+/// The index, a page, a section of one, or the sections that mention some words.
+/// The pages are also read in a checkout, where the command is `pf rust`.
+pub fn guide(topic: Option<&str>) -> anyhow::Result<String> { Ok(read(topic)?.replace("pf rust ", "globberator ")) }
+
+fn read(topic: Option<&str>) -> anyhow::Result<String> {
+    let Some(topic) = topic.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(index()) };
+    let (name, part) = topic.split_once('#').map_or((topic, None), |(n, p)| (n, Some(p)));
+    let name = name.rsplit('/').next().unwrap_or(name).trim_end_matches(".md");
+    if let Some((_, _, text)) = pages().find(|p| p.0 == name) {
+        let Some(part) = part else { return Ok(text.to_string()) };
+        return section(text, &slug(part)).ok_or_else(|| anyhow::anyhow!("{name} has no section {part:?}. It has: {}", headings(text).iter().skip(1).map(|h| h.2.as_str()).collect::<Vec<_>>().join(", ")));
+    }
+    let found = search(topic);
+    anyhow::ensure!(!found.is_empty(), "no guide mentions {topic:?}. Run guide with no topic for the list");
+    Ok(format!("Sections that mention {topic:?}. Read one with globberator guide TOPIC#SECTION\n\n{}\n", found.join("\n")))
+}
+
+/// Where to read about a warning, by the check it came from.
+pub fn for_warning(flag: &serde_json::Value) -> Option<&'static str> {
+    Some(match flag["source"].as_str()? {
+        "buried" => "rows",
+        "material" => "material",
+        "object" => "rig-controls#separate-objects",
+        "layer" => "rows#keep-overlapping-pieces-in-order",
+        "slide" => "rig-controls#slide-a-part-along-a-line",
+        "link" => "links",
+        "clipping" | "deformation" => "inspect",
+        "rom" => "rig-pose",
+        "lock" | "design" => "reference-compare",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_page_is_listed_and_every_link_leads_somewhere() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let files: std::collections::BTreeSet<String> = std::fs::read_dir(&dir).unwrap().filter_map(|f| f.unwrap().file_name().into_string().ok()?.strip_suffix(".md").map(String::from)).collect();
+        assert_eq!(files, pages().map(|p| p.0.to_string()).collect());
+        for (name, _, text) in pages() {
+            for link in text.split("](").skip(1).filter_map(|l| l.split(')').next()) {
+                if link.contains("://") || link.starts_with("..") { continue; }
+                let (page, part) = link.split_once('#').unwrap_or((link, ""));
+                let page = if page.is_empty() { *name } else { page.trim_end_matches(".md") };
+                let Some(target) = pages().find(|p| p.0 == page) else { panic!("{name} links to {link}") };
+                assert!(part.is_empty() || section(target.2, part).is_some(), "{name} links to {link}");
+            }
+        }
+        for source in ["buried", "object", "material", "layer", "slide", "link", "clipping", "deformation", "rom", "lock", "design"] {
+            guide(for_warning(&serde_json::json!({"source": source}))).unwrap();
+        }
+        // The start and review pages send people to topics by name.
+        for page in ["start", "review"] { for word in guide(Some(page)).unwrap().split("See `").skip(1) { guide(Some(word.split('`').next().unwrap())).unwrap(); } }
+    }
+
+    #[test]
+    fn a_topic_a_section_or_words() {
+        // One name for the command, on every page.
+        for p in pages() { assert!(!guide(Some(p.0)).unwrap().contains("pf rust "), "{}", p.0); }
+        assert!(guide(None).unwrap().contains("rows "));
+        assert!(guide(Some("rows")).unwrap().starts_with("# Thin pieces"));
+        assert_eq!(guide(Some("rust/docs/rows.md")).unwrap(), guide(Some("rows")).unwrap());
+        let part = guide(Some("rows#keep-overlapping-pieces-in-order")).unwrap();
+        assert!(part.starts_with("## Keep overlapping") && part.len() < guide(Some("rows")).unwrap().len());
+        assert!(guide(Some("feathers")).unwrap().contains("rows"));
+        assert!(guide(Some("rows#nothing")).unwrap_err().to_string().contains("keep-overlapping"));
+        assert!(guide(Some("zzzz")).is_err());
+    }
+}

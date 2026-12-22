@@ -1,4 +1,4 @@
-//! The showcase recipes pass all hard gates through the same build
+//! The finished creature fixtures pass all hard gates through the same build
 //! entry point the CLI uses, and report their quality flags.
 use gb_core::Recipe;
 use std::path::PathBuf;
@@ -6,15 +6,15 @@ use std::path::PathBuf;
 #[path = "../examples/three_playback.rs"]
 mod playback;
 
-fn showcase(name: &str) -> Recipe {
+fn creature(name: &str) -> Recipe {
     Recipe::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples").join(name).join("recipe.json")).unwrap()
+        .join(format!("tests/fixtures/creatures/{name}.recipe.json"))).unwrap()
 }
 
 #[test]
 fn static_gate_check_does_not_require_deformation_clips() {
     use serde_json::json;
-    let mut recipe = showcase("beagle");
+    let mut recipe = creature("beagle");
     recipe.0["expectations"]["clips"] = json!([]);
     recipe.0["expectations"]["deformations"] = json!([{
         "clip":"walk", "bone":"fore_lower_L", "kind":"compression",
@@ -30,13 +30,23 @@ fn static_gate_check_does_not_require_deformation_clips() {
     let _ = std::fs::remove_dir_all(out);
 }
 
+/// `check` no longer builds twice to show this, so it is shown here.
 #[test]
-fn showcases_pass_hard_gates() {
+fn the_same_recipe_builds_the_same_file() {
+    for name in ["beagle", "moth", "ray"] {
+        let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 8, checks: gb_tools::checks::Plan::none(), ..Default::default() };
+        let build = || gb_tools::build_asset(&creature(name), &opts).unwrap().glb;
+        assert!(build() == build(), "{name} came out different the second time");
+    }
+}
+
+#[test]
+fn creature_fixtures_pass_hard_gates() {
     let scratch = std::env::temp_dir().join(format!("gb-gates-{}", std::process::id()));
     for (name, texture) in [("beagle", 256), ("moth", 1024), ("ray", 1024)] {
         let opts = gb_tools::BuildOptions { texture, ao_rays: 8, ..Default::default() };
         let out = scratch.join(name);
-        let v = gb_tools::cmd::write_build(&showcase(name), &opts, &out, Some(name), true, false)
+        let v = gb_tools::cmd::write_build(&creature(name), &opts, &out, Some(name), true, false)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         // Keep the Rust-only suite usable without optional Node tooling.
         if PathBuf::from(playback::TOOLS).join("node_modules/three/package.json").is_file() {
@@ -65,7 +75,8 @@ fn showcases_pass_hard_gates() {
         let checks = anatomy["checks"].as_array().unwrap();
         assert!(checks.len() >= 7 && checks.iter().all(|c| c["pass"] == true), "{name}: {checks:?}");
         let gates = report["gates"]["gates"].as_array().expect("gates");
-        assert_eq!(gates.len(), 5, "{name}: expected all five hard gates");
+        assert_eq!(gates.len(), 5, "{name}: expected four export gates and the required proportions");
+        assert!(gates.iter().any(|g| g["gate"] == "required anatomy" && g["blocking"] == true), "{name}: {gates:?}");
         for gate in gates {
             assert_eq!(gate["pass"], true, "{name}: {}", serde_json::to_string_pretty(gate).unwrap());
         }
@@ -83,7 +94,7 @@ fn showcases_pass_hard_gates() {
 
 #[test]
 fn renders_the_creature() {
-    let src = gb_tools::render::Source::from_recipe(&showcase("beagle"), None, false).unwrap();
+    let src = gb_tools::render::Source::from_recipe(&creature("beagle"), None, false).unwrap();
     let a = gb_tools::render::RenderArgs { width: 320, height: 200, ..Default::default() };
     let img = gb_tools::render::render_one(&src, "side", None, 0.0, &a).unwrap();
     // Clay is darker than the background/ground: a side view covers a fair share of the frame.
@@ -92,13 +103,13 @@ fn renders_the_creature() {
     assert!(frac > 0.08 && frac < 0.6, "clay covers {frac} of the frame");
 }
 
-/// The range-of-motion sweep runs on every build: the surface is closed (its
+/// The range-of-motion sweep runs unless a build is told only to build: the surface is closed (its
 /// volume is exact), every joint that moves skin is swept, rest keeps its
 /// volume, and a clean joint (the beagle's elbow) stays below the flag while
 /// both shoulders stay below the warning thresholds.
 #[test]
 fn range_of_motion_runs_on_every_build() {
-    let recipe = showcase("beagle");
+    let recipe = creature("beagle");
     let opts = gb_tools::BuildOptions { anim: false, texture: 256, ao_rays: 4, ..Default::default() };
     let res = gb_tools::build_asset(&recipe, &opts).unwrap();
     let rom = &res.report["rom"];
@@ -136,7 +147,7 @@ fn range_of_motion_runs_on_every_build() {
 
 #[test]
 fn painted_weights_reach_both_sides_and_give_a_girdle_its_skin() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json");
     let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     for l in value["limbs"].as_array_mut().unwrap() {
         if l["uid"] == "fore" { l["girdle"] = serde_json::json!([-0.04, 0.16, -0.10]); }
@@ -167,13 +178,13 @@ fn painted_weights_reach_both_sides_and_give_a_girdle_its_skin() {
 }
 
 #[test]
-fn reference_checks_detect_the_previous_showcase_defects() {
+fn reference_checks_detect_the_previous_fixture_defects() {
     for (name, missing) in [
         ("beagle", &["shoulder / ribs L", "shoulder / ribs R", "front outline"][..]),
         ("moth", &["thoracic legs", "spoon spacing / span"][..]),
         ("ray", &["paired eye", "paired lobe", "pectoral roots meet the disc"][..]),
     ] {
-        let mut recipe = showcase(name);
+        let mut recipe = creature(name);
         match name {
             "beagle" => {
                 recipe.0["limbs"][0]["rootOffset"] = serde_json::json!([0,0,0]);

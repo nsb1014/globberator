@@ -2,20 +2,18 @@
 //! before layout so an unknown key fails at its full JSON Pointer and writes
 //! nothing.
 //!
-//! Covered: native limb generator params (against the generator's catalog
-//! card), limb tip params (library tips against their card plus `size`,
-//! `blend` and `tone`; `prims` tips and stock presets against the prims keys
-//! and each shape's keys; `paw_digitigrade` against `size` and `dewclaw`), and
-//! part params (library parts as library tips; `prims` parts as prims tips plus
-//! `joints`; `membrane` parts against the membrane keys and each anchor's). `blob` params and the structural keys around these blocks are
-//! checked in `gb_core::recipe`. Additional nested blocks (`body`, `body.params`,
-//! `motion`, `skin`, `anatomy`, `expectations`, `rig`) and numeric catalog
-//! control values are checked in `strict`.
+//! Covered: limb tip params (`prims` tips and stock presets against the prims
+//! keys and each shape's keys; `paw_digitigrade` against `size` and
+//! `dewclaw`), and part params (`prims` parts as prims tips plus `joints`;
+//! `membrane` parts against the membrane keys and each anchor's). `blob`
+//! params and the structural keys around these blocks are checked in
+//! `gb_core::recipe`. Additional nested blocks (`body`, `body.params`,
+//! `motion`, `skin`, `anatomy`, `expectations`, `rig`) are checked in `strict`.
 //!
-//! Version 2 rejects every unknown key and non-numeric catalog control.
-//! Version 1 keeps the outcome it always had: library and prims params already
-//! refused unknown keys (now with this code and pointer), while native limb,
-//! paw, and the nested blocks in `strict` warn via `warnings()`.
+//! Version 2 rejects every unknown key. Version 1 keeps the outcome it always
+//! had: prims params already refused unknown keys (now with this code and
+//! pointer), while the paw and the nested blocks in `strict` warn via
+//! `warnings()`.
 mod strict;
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::json;
@@ -42,12 +40,7 @@ impl Unknown {
     }
 }
 
-const LIBRARY_EXTRA: [&str; 3] = ["size", "blend", "tone"];
 const PAW_KEYS: [&str; 2] = ["size", "dewclaw"];
-
-fn catalog(id: &str) -> Option<Vec<String>> {
-    parts::library::load(id).ok().and_then(|d| d["params"].as_object().map(|o| o.keys().cloned().collect()))
-}
 
 fn check(out: &mut Vec<Unknown>, params: &Value, known: &[String], path: &str, id: &str, owner: &str, v1_rejects: bool) {
     for key in params.as_object().into_iter().flat_map(|o| o.keys()) {
@@ -69,24 +62,11 @@ fn prims(out: &mut Vec<Unknown>, params: &Value, extra: &[&str], path: &str, id:
     }
 }
 
-/// A library part's params: its catalog controls plus size, blend and tone.
-fn library(out: &mut Vec<Unknown>, params: &Value, part: &str, path: &str, id: &str) {
-    let Some(mut known) = catalog(part) else { return };
-    known.extend(strings(&LIBRARY_EXTRA));
-    check(out, params, &known, path, id, part, true);
-}
-
 /// Every unknown key in the nested params blocks, in recipe order.
 pub fn unknown(recipe: &Value) -> Vec<Unknown> {
     let mut out = vec![];
     for (i, limb) in json::arr(recipe, "limbs").iter().enumerate() {
         let uid = json::s(limb, "uid").unwrap_or("");
-        let generator = json::s(limb, "generator").unwrap_or("chain");
-        if generator != "chain" && parts::LIMB_IDS.contains(&generator) {
-            if let Some(known) = catalog(generator) {
-                check(&mut out, &limb["params"], &known, &format!("/limbs/{i}/params"), uid, generator, false);
-            }
-        }
         let tip = &limb["tip"];
         let Some(id) = json::s(tip, "part") else { continue };
         let path = format!("/limbs/{i}/tip/params");
@@ -94,8 +74,6 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
             prims(&mut out, &tip["params"], &[], &path, uid, id);
         } else if id == "paw_digitigrade" {
             check(&mut out, &tip["params"], &strings(&PAW_KEYS), &path, uid, id, false);
-        } else if parts::library::exists(id) {
-            library(&mut out, &tip["params"], id, &path, uid);
         }
     }
     for (i, part) in json::arr(recipe, "parts").iter().enumerate() {
@@ -128,8 +106,6 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
                     cur = x.get("from");
                 }
             }
-        } else if id != "blob" && parts::library::exists(id) {
-            library(&mut out, &part["params"], id, &path, uid);
         }
     }
     out

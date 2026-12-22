@@ -32,8 +32,36 @@ pub fn pose_at(asset: &Asset, clip: Option<&Clip>, t: f64) -> (Vec<[f64; 9]>, Ve
     (wm, wp)
 }
 
+/// One skin point and its normal, in a pose from `pose_at`.
+pub(crate) fn posed_point(p: &crate::contact::Point, wm: &[[f64; 9]], wp: &[V3], rest: &[V3]) -> (V3, V3) {
+    let turn = |m: &[f64; 9], v: V3| [0, 1, 2].map(|r| m[r] * v[0] + m[3 + r] * v[1] + m[6 + r] * v[2]);
+    let (mut at, mut n) = ([0.0; 3], [0.0; 3]);
+    for &(b, w) in p.on.iter().filter(|o| o.1 > 0.0) {
+        at = add(at, scale(add(wp[b], turn(&wm[b], sub(p.rest, rest[b]))), w));
+        n = add(n, scale(turn(&wm[b], p.normal), w));
+    }
+    (at, norm(n))
+}
+
+/// The skin at time t of a clip (None = rest), with the clip's shapes on.
+pub fn posed_skin(asset: &Asset, clip: Option<&Clip>, t: f64) -> (Vec<f32>, Vec<f32>) {
+    let (wm, wp) = pose_at(asset, clip, t);
+    let on = clip.filter(|c| !c.shapes.is_empty()).map(|c| c.shape_weights(t, asset.shapes.len())).unwrap_or_default();
+    if on.iter().all(|w| *w == 0.0) { return skin_vertices(asset, &wm, &wp); }
+    let (mut p, mut n) = (asset.positions.clone(), asset.normals.clone());
+    for (s, w) in asset.shapes.iter().zip(&on).filter(|(_, w)| **w != 0.0) {
+        for (p, d) in p.iter_mut().zip(s.moves.iter().flatten()) { *p += d * *w as f32; }
+        for (n, d) in n.iter_mut().zip(s.normals.iter().flatten()) { *n += d * *w as f32; }
+    }
+    skin(asset, &p, &n, &wm, &wp)
+}
+
 /// Skin the rest positions (and normals) with world bone transforms.
 pub fn skin_vertices(asset: &Asset, wm: &[[f64; 9]], wp: &[V3]) -> (Vec<f32>, Vec<f32>) {
+    skin(asset, &asset.positions, &asset.normals, wm, wp)
+}
+
+fn skin(asset: &Asset, positions: &[f32], normals: &[f32], wm: &[[f64; 9]], wp: &[V3]) -> (Vec<f32>, Vec<f32>) {
     let n = asset.vertex_count();
     let mats: Vec<([f64; 9], V3)> = wm.iter().zip(wp).zip(&asset.bones).map(|((m, p), b)| {
         let m = *m;
@@ -42,8 +70,8 @@ pub fn skin_vertices(asset: &Asset, wm: &[[f64; 9]], wp: &[V3]) -> (Vec<f32>, Ve
         (m, sub(*p, rr))
     }).collect();
     let out: Vec<([f32; 3], [f32; 3])> = (0..n).into_par_iter().map(|v| {
-        let x = [asset.positions[3 * v] as f64, asset.positions[3 * v + 1] as f64, asset.positions[3 * v + 2] as f64];
-        let nn = [asset.normals[3 * v] as f64, asset.normals[3 * v + 1] as f64, asset.normals[3 * v + 2] as f64];
+        let x = [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64];
+        let nn = [normals[3 * v] as f64, normals[3 * v + 1] as f64, normals[3 * v + 2] as f64];
         let (mut px, mut nx) = ([0.0; 3], [0.0; 3]);
         for k in 0..4 {
             let w = asset.skin_weight[4 * v + k] as f64;

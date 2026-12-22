@@ -1,20 +1,23 @@
+//! Limbs and parts on a body with no trunk.
+mod common;
+use common::{bead, star};
 use gb_core::{math::*, Recipe};
 use gb_render::scene::GlbAsset;
 use serde_json::json;
 
 #[test]
-fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
+fn seated_children_keep_their_physical_mounts_during_a_reimported_pulse() {
     let recipe = Recipe::from_value(json!({
         "format":"globberator3js.recipe",
-        "body":{"part":"bell_radial"},
+        "body":star(8, false),
         "clay":{"voxel":0.012},
         "scale":{"metersPerUnit":0.5},
-        "motion":{"include":["pulse"]},
-        "limbs":[{"uid":"arm","role":"arm","mount":{"socket":"rim_1"},
+        "motion":{"locomotion":"pulse","include":["pulse"]},
+        "limbs":[{"uid":"limb","role":"arm","mount":{"socket":"arm_1"},
             "segments":[[0.13,-0.06,0.04]],"radii":[0.04,0.036]}],
         "parts":[
-            {"uid":"shield","part":"plate","onLimb":"arm","at":0.75,"theta":0.0,
-                "surface":"independent","params":{"size":0.5}},
+            {"uid":"shield","part":"prims","orient":"surface","onLimb":"limb","at":0.75,"theta":0.0,
+                "surface":"independent","params":bead(true)},
             {"uid":"detail","part":"blob","on":"shield","surface":"independent","params":{"bone":true,"radii":[0.025,0.025,0.025],"blend":0.004}}
         ]
     })).unwrap();
@@ -36,7 +39,7 @@ fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
         let suffix = format!("_{side}");
         let shield_name = format!("shield{suffix}");
         let detail_name = format!("detail{suffix}");
-        let swing = format!("arm_0{suffix}");
+        let swing = format!("limb_0{suffix}");
         let shield = asset
             .layout
             .anatomy
@@ -124,12 +127,12 @@ fn catalog_children_keep_their_physical_mounts_during_a_reimported_pulse() {
 }
 
 #[test]
-fn an_independent_sibling_cannot_capture_a_catalog_child_mount() {
+fn an_independent_sibling_cannot_capture_a_seated_child_mount() {
     let mut recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe","body":{"part":"urchin_test"},
-        "limbs":[{"uid":"arm","mount":{"socket":"plate_1"},"mirror":false,
+        "format":"globberator3js.recipe","body":star(10, true),
+        "limbs":[{"uid":"limb","mount":{"socket":"arm_1"},"mirror":false,
             "segments":[[0.13,-0.06,0.04]],"radii":[0.04,0.036]}],
-        "parts":[{"uid":"shield","part":"plate","onLimb":"arm","at":0.75}]
+        "parts":[{"uid":"shield","part":"prims","orient":"surface","onLimb":"limb","at":0.75,"params":bead(true)}]
     }))
     .unwrap();
     let point = |recipe: &Recipe| {
@@ -148,7 +151,7 @@ fn an_independent_sibling_cannot_capture_a_catalog_child_mount() {
     recipe.0["parts"].as_array_mut().unwrap().insert(
         0,
         json!({
-            "uid":"obstacle","part":"blob","onLimb":"arm","at":0.75,
+            "uid":"obstacle","part":"blob","onLimb":"limb","at":0.75,
             "surface":"independent","params":{"bone":true,"radii":[0.11,0.11,0.11]}
         }),
     );
@@ -156,57 +159,31 @@ fn an_independent_sibling_cannot_capture_a_catalog_child_mount() {
 }
 
 #[test]
-fn direct_membrane_supports_are_reported_separately_from_transform_parent() {
-    let recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe","body":{"part":"bell_radial"},
-        "limbs":[{"uid":"wing","generator":"bat_flight_wing","mount":{"socket":"rim_1"}}]
-    }))
-    .unwrap();
-    let layout = gb_rig::layout(&recipe).unwrap();
-    let wings: Vec<_> = layout
-        .anatomy
-        .instances
-        .iter()
-        .filter(|i| i.id.uid == "wing")
-        .collect();
-    assert_eq!(wings.len(), 2);
-    for wing in wings {
-        let parent = wing.transform_parent.as_ref().unwrap();
-        assert!(parent.starts_with("rim_"));
-        assert!(wing.direct_skin_supports.len() > 1);
-        assert!(wing
-            .direct_skin_supports
-            .iter()
-            .all(|bone| { bone.ends_with(wing.id.side.suffix()) && bone != parent }));
-    }
-}
-
-#[test]
 fn a_child_follows_the_placed_center_of_an_unboned_blob() {
     let recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe","body":{"part":"urchin_test"},
+        "format":"globberator3js.recipe","body":star(10, true),
         "parts":[
             {"uid":"child","part":"blob","on":"parent","mirror":false,"params":{"bone":true}},
-            {"uid":"parent","part":"blob","mount":{"socket":"plate_1"},"mirror":false,
+            {"uid":"parent","part":"blob","mount":{"socket":"arm_1"},"mirror":false,
                 "params":{"offset":[0.07,-0.03,0.02]}}
         ]
     }))
     .unwrap();
     let layout = gb_rig::layout(&recipe).unwrap();
     let child = layout.bones.iter().find(|b| b.name == "child").unwrap();
-    let socket = layout.sockets.iter().find(|s| s.name == "plate_1").unwrap();
+    let socket = layout.sockets.iter().find(|s| s.name == "arm_1").unwrap();
     assert_eq!(child.position, add(socket.point, [0.07, -0.03, 0.02]));
     assert_eq!(child.parent.as_deref(), Some(socket.owner.as_str()));
 }
 
 #[test]
-fn mirrored_catalog_children_share_an_unpaired_off_axis_parent() {
+fn mirrored_seated_children_share_an_unpaired_off_axis_parent() {
     let recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe","body":{"part":"urchin_test"},
+        "format":"globberator3js.recipe","body":star(10, true),
         "parts":[
-            {"uid":"parent","part":"blob","mount":{"socket":"plate_2"},"mirror":false,
+            {"uid":"parent","part":"blob","mount":{"socket":"arm_2"},"mirror":false,
                 "params":{"radii":[0.05,0.05,0.05],"bone":true}},
-            {"uid":"shield","part":"plate","on":"parent","normal":[1,0,0],"mirror":true}
+            {"uid":"shield","part":"prims","orient":"surface","on":"parent","normal":[1,0,0],"mirror":true,"params":bead(true)}
         ]
     }))
     .unwrap();

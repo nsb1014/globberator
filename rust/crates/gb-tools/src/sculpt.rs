@@ -57,13 +57,18 @@ impl<'a> Surface<'a> {
         let c = p.map(|x| (x / self.h).floor() as i64);
         let mut best = f64::INFINITY;
         let mut seen = HashSet::new();
-        for x in -rings..=rings { for y in -rings..=rings { for z in -rings..=rings {
+        // Outward, a shell of cells at a time, until no further one can be nearer.
+        for ring in 0..=rings {
+        if best <= (ring - 1) as f64 * self.h { break; }
+        for x in -ring..=ring { for y in -ring..=ring { for z in -ring..=ring {
+            if x.abs().max(y.abs()).max(z.abs()) != ring { continue; }
             for &t in self.cells.get(&[c[0] + x, c[1] + y, c[2] + z]).into_iter().flatten() {
                 if !seen.insert(t) { continue; }
                 let q = [0, 1, 2].map(|k| v3(self.pos, self.tris[3 * t + k] as usize, self.ground));
                 best = best.min(crate::connections::point_triangle(p, q[0], q[1], q[2]));
             }
         }}}
+        }
         best.min(rings as f64 * self.h)
     }
 }
@@ -138,6 +143,9 @@ fn topology(asset: &Asset) -> (usize, i64) {
     (pieces, v - edges.len() as i64 + tris.len() as i64)
 }
 
+/// How many separate pieces the clay is in.
+pub fn pieces(asset: &Asset) -> usize { topology(asset).0 }
+
 fn adjacency(asset: &Asset) -> HashSet<(u32, u32)> {
     let mut out = HashSet::new();
     for t in asset.indices.chunks_exact(3) {
@@ -151,10 +159,12 @@ fn adjacency(asset: &Asset) -> HashSet<(u32, u32)> {
 /// enabled operation or the build ran with sculpt off.
 pub fn repair(recipe: &Recipe, asset: &Asset, voxel: Option<f64>, smoothing: Option<usize>) -> Result<Option<Value>> {
     if asset.layout.sculpt.is_empty() || asset.report["sculpt"]["mode"] == "off" { return Ok(None); }
+    // The stack is written, and compared, before any cage.
+    let asset = asset.uncaged.as_deref().unwrap_or(asset);
     // The unsculpted build made alongside, else a fresh one.
     let fresh;
     let base: &Asset = match &asset.unsculpted { Some(b) => b, None => {
-        fresh = gb_rig::assemble(recipe, &AssembleOptions { voxel, smoothing, falloff: None, sculpt: SculptMode::Off })?; &fresh } };
+        fresh = gb_rig::assemble(recipe, &AssembleOptions { voxel, smoothing, falloff: None, sculpt: SculptMode::Off, uncaged: true })?; &fresh } };
     // With envelopes and other ops in one stack: the envelopes alone, so
     // the merges they are allowed are told apart from other damage.
     let ops = &asset.layout.sculpt;
@@ -162,7 +172,7 @@ pub fn repair(recipe: &Recipe, asset: &Asset, voxel: Option<f64>, smoothing: Opt
         let mut r = recipe.clone();
         for o in ops.iter().filter(|o| o.group.is_empty()) { r.0["sculpt"]["ops"][o.index]["enabled"] = json!(false); }
         let mode = if asset.report["sculpt"]["mode"] == "dense" { SculptMode::Dense } else { SculptMode::Bounded };
-        Some(gb_rig::assemble(&r, &AssembleOptions { voxel: asset.report["voxel"].as_f64().or(voxel), smoothing, falloff: None, sculpt: mode })?)
+        Some(gb_rig::assemble(&r, &AssembleOptions { voxel: asset.report["voxel"].as_f64().or(voxel), smoothing, falloff: None, sculpt: mode, uncaged: true })?)
     } else { None };
     Ok(Some(compare(recipe, asset, base, envelope_only.as_ref())))
 }
@@ -391,10 +401,10 @@ pub fn displacement(asset: &Asset, base: &Asset) -> Vec<f64> {
 pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel: Option<f64>, size: (usize, usize)) -> Result<Value> {
     use gb_render::{contact_sheet, render, Camera, Options};
     std::fs::create_dir_all(out)?;
-    let asset = gb_rig::assemble(recipe, &AssembleOptions { voxel, ..Default::default() })?;
+    let asset = gb_rig::assemble(recipe, &AssembleOptions { voxel, uncaged: true, ..Default::default() })?;
     if asset.layout.sculpt_entries.is_empty() { anyhow::bail!("the recipe has no sculpt ops"); }
     let fresh;
-    let base: &Asset = match &asset.unsculpted { Some(b) => b, None => { fresh = gb_rig::assemble(recipe, &AssembleOptions { voxel, sculpt: SculptMode::Off, ..Default::default() })?; &fresh } };
+    let base: &Asset = match &asset.unsculpted { Some(b) => b, None => { fresh = gb_rig::assemble(recipe, &AssembleOptions { voxel, sculpt: SculptMode::Off, uncaged: true, ..Default::default() })?; &fresh } };
     let disp = displacement(&asset, base);
     let max = disp.iter().cloned().fold(0.0, f64::max).max(1e-9);
     let opts = Options { width: size.0, height: size.1, ..Default::default() };

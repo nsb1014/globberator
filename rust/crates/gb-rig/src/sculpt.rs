@@ -28,10 +28,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub const KEYS: [&str; 2] = ["protect", "ops"];
-pub const OP_KEYS: [&str; 19] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
-    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group"];
-pub const OPS: [&str; 10] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope"];
-const MASK_KINDS: [&str; 9] = ["sphere", "capsule", "curve", "plane", "region", "bone", "union", "intersect", "invert"];
+pub const OP_KEYS: [&str; 20] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
+    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group", "pinch"];
+pub const OPS: [&str; 13] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope", "crease", "ridge", "pinch"];
+const MASK_KINDS: [&str; 10] = ["sphere", "capsule", "curve", "path", "plane", "region", "bone", "union", "intersect", "invert"];
 const PROTECT_KEYS: [&str; 6] = ["membrane", "region", "mask", "frame", "radius", "band"];
 
 /// A resolved operation, by side.
@@ -62,11 +62,11 @@ pub struct Entry {
     pub bounds: [V3; 2],
 }
 
-fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
+pub(crate) fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
     Diagnostic::error(code, id, path, message, fix).into()
 }
 
-fn unknown(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Result<()> {
+pub(crate) fn unknown(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Result<()> {
     for k in v.as_object().into_iter().flat_map(|o| o.keys()) {
         if !allowed.contains(&k.as_str()) {
             return Err(err("recipe.unknownField", id, format!("{path}/{}", pointer(k)), format!("{what} has no field {k:?}"),
@@ -76,7 +76,7 @@ fn unknown(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Res
     Ok(())
 }
 
-fn number(v: &Value, key: &str, path: &str, id: &str, default: f64, lo: f64, hi: f64) -> Result<f64> {
+pub(crate) fn number(v: &Value, key: &str, path: &str, id: &str, default: f64, lo: f64, hi: f64) -> Result<f64> {
     match v.get(key) {
         None => Ok(default),
         Some(x) => x.as_f64().filter(|n| n.is_finite() && *n >= lo && *n <= hi).ok_or_else(|| err("recipe.invalidField", id,
@@ -91,7 +91,7 @@ fn vec3(v: &Value, path: &str, id: &str) -> Result<V3> {
 
 /// A frame resolved for one side: origin, axes, and whether local x mirrors.
 #[derive(Clone, Copy)]
-struct Frame { origin: V3, axes: [V3; 3], flip: bool }
+pub(crate) struct Frame { pub(crate) origin: V3, pub(crate) axes: [V3; 3], pub(crate) flip: bool }
 
 impl Frame {
     fn point(&self, q: V3) -> V3 { add(self.origin, self.dir(q)) }
@@ -111,7 +111,7 @@ pub struct Scene<'a> {
     pub voxel: f64,
 }
 
-fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
+pub(crate) fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
     let Some(v) = v else { return Ok((Frame { origin: [0.0; 3], axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], flip: suffix == "_R" }, None)) };
     if v.get("surface").is_some() {
         return Err(err("sculpt.invalidFrame", id, format!("{path}/surface"), "a sculpt frame is a joint, station or socket".into(),
@@ -145,14 +145,14 @@ fn split(scene: &Scene, pick: &dyn Fn(usize, &Prim) -> bool, pad: f64) -> Option
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, id: &str, suffix: &str) -> Result<Mask> {
+pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, id: &str, suffix: &str) -> Result<Mask> {
     let kinds: Vec<&str> = MASK_KINDS.iter().copied().filter(|k| v.get(*k).is_some()).collect();
     if kinds.len() != 1 {
         return Err(err("sculpt.invalidMask", id, path.into(), format!("a mask names exactly one of {} (found {})", MASK_KINDS.join(", "),
             if kinds.is_empty() { "none".into() } else { kinds.join(", ") }), "Write e.g. {\"sphere\": [x, y, z], \"radius\": r}"));
     }
     let kind = kinds[0];
-    let allowed: &[&str] = match kind { "plane" => &["plane", "normal"], "sphere" | "capsule" | "curve" => &[kind, "radius"], _ => &[kind] };
+    let allowed: &[&str] = match kind { "plane" => &["plane", "normal"], "path" => &["path", "radius", "on"], "sphere" | "capsule" | "curve" => &[kind, "radius"], _ => &[kind] };
     unknown(v, allowed, path, id, &format!("a {kind} mask"))?;
     let r = number(v, "radius", path, id, radius, 1e-6, 10.0)?;
     let points = |key: &str, min: usize| -> Result<Vec<V3>> {
@@ -169,6 +169,8 @@ fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, 
         "sphere" => Mask::Sphere { c: f.point(vec3(&v["sphere"], &format!("{path}/sphere"), id)?), r },
         "capsule" => { let p = points("capsule", 2)?; if p.len() != 2 { return Err(err("sculpt.invalidMask", id, format!("{path}/capsule"), "a capsule has two points".into(), "Give [from, to]")); } Mask::Capsule { a: p[0], b: p[1], r } }
         "curve" => Mask::Curve { points: points("curve", 2)?, r },
+        "path" => Mask::Path { points: points("path", 2)?, r, runs: Default::default(),
+            on: match v.get("on") { None => None, Some(n) => Some(region(scene, n.as_str().unwrap_or(""), suffix, &format!("{path}/on"), id)?) } },
         "plane" => {
             let n = vec3(v.get("normal").unwrap_or(&serde_json::json!([0, 1, 0])), &format!("{path}/normal"), id)?;
             if len(n) < 1e-9 { return Err(err("sculpt.invalidMask", id, format!("{path}/normal"), "the normal is zero".into(), "Give a direction")); }
@@ -194,12 +196,12 @@ fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, 
 }
 
 /// The zones every operation leaves alone, by side.
-fn protect(scene: &Scene, v: &Value, id: &str) -> Result<Vec<(Mask, f64)>> {
+pub(crate) fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<Vec<(Mask, f64)>> {
     let mut out = vec![];
-    let list = match v.get("protect") { None => return Ok(out), Some(l) => l.as_array().ok_or_else(|| err("recipe.invalidField", id, "/sculpt/protect".into(),
+    let list = match v.get("protect") { None => return Ok(out), Some(l) => l.as_array().ok_or_else(|| err("recipe.invalidField", id, format!("{root}/protect"),
         "protect is an array".into(), "Write protect: [{\"membrane\": UID}]"))? };
     for (i, p) in list.iter().enumerate() {
-        let path = format!("/sculpt/protect/{i}");
+        let path = format!("{root}/protect/{i}");
         unknown(p, &PROTECT_KEYS, &path, id, "a protected zone")?;
         let band = number(p, "band", &path, id, 2.0 * scene.voxel, 0.0, 10.0)?;
         if let Some(uid) = p.get("membrane") {
@@ -240,21 +242,225 @@ fn protect(scene: &Scene, v: &Value, id: &str) -> Result<Vec<(Mask, f64)>> {
     Ok(out)
 }
 
+/// Skin that paths are laid on, in the recipe's space.
+pub(crate) struct Ground {
+    tris: Vec<[V3; 3]>,
+    region: Vec<u32>,
+    /// Which connected surface each triangle is part of.
+    piece: Vec<u32>,
+    /// The cells each triangle is in, sorted.
+    cells: Vec<(u64, u32)>,
+    /// Triangles that would fill more cells than they are worth.
+    large: Vec<u32>,
+    step: f64,
+    /// For a build that only another build reads: never fail.
+    draft: bool,
+}
+
+/// A triangle whose box holds more cells than this is kept out of them.
+const SPREAD: i64 = 64;
+/// Places along one path. More is far finer than the skin it lies on.
+const LONG: usize = 50_000;
+
+/// Shells of cells to look through before going over every triangle.
+const RINGS: i32 = 6;
+
+impl Ground {
+    /// `faces` with the region of each, `step` between the places on a line.
+    /// Vertices from `split` on belong to meshes that may give each face its own.
+    pub fn new(at: &(dyn Fn(usize) -> V3 + Sync), faces: &[([u32; 3], u32)], split: usize, step: f64, draft: bool) -> Ground {
+        use rayon::prelude::*;
+        let tris: Vec<[V3; 3]> = faces.par_iter().map(|(f, _)| f.map(|i| at(i as usize))).collect();
+        fn top(up: &mut [u32], mut i: u32) -> u32 { while up[i as usize] != i { up[i as usize] = up[up[i as usize] as usize]; i = up[i as usize]; } i }
+        let mut up: Vec<u32> = (0..faces.iter().flat_map(|f| f.0).max().map_or(0, |m| m + 1)).collect();
+        for (f, _) in faces { for k in 1..3 { let (a, b) = (top(&mut up, f[0]), top(&mut up, f[k])); up[a as usize] = b; } }
+        // Those are joined where their corners meet.
+        let mut corners: Vec<([i64; 3], u32)> = tris.par_iter().zip(faces).filter(|(_, f)| f.0[0] as usize >= split).flat_map_iter(|(t, f)| [0, 1, 2].map(|k| (t[k].map(|x| (x * 1e6).round() as i64), f.0[k]))).collect();
+        corners.par_sort_unstable();
+        for w in corners.windows(2) { if w[0].0 == w[1].0 && w[0].1 != w[1].1 { let (a, b) = (top(&mut up, w[0].1), top(&mut up, w[1].1)); up[a as usize] = b; } }
+        let boxed = |t: &[V3; 3]| [f64::min as fn(f64, f64) -> f64, f64::max].map(|f| Self::cell([0, 1, 2].map(|k| f(f(t[0][k], t[1][k]), t[2][k])), step));
+        let wide = |t: &[V3; 3]| { let [lo, hi] = boxed(t); (0..3).map(|k| hi[k] as i64 - lo[k] as i64 + 1).product::<i64>() > SPREAD };
+        let large: Vec<u32> = (0..tris.len() as u32).filter(|&n| wide(&tris[n as usize])).collect();
+        let mut cells: Vec<(u64, u32)> = tris.par_iter().enumerate().filter(|(_, t)| !wide(t)).flat_map_iter(|(n, t)| {
+            let [lo, hi] = boxed(t);
+            (lo[0]..=hi[0]).flat_map(move |x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| (Self::key([x, y, z]), n as u32))))
+        }).collect();
+        cells.par_sort_unstable();
+        let piece = faces.iter().map(|f| top(&mut up, f.0[0])).collect();
+        Ground { tris, region: faces.iter().map(|f| f.1).collect(), piece, cells, large, step, draft }
+    }
+
+    /// The triangles that reach into a cell.
+    fn held(&self, c: [i32; 3]) -> impl Iterator<Item = usize> + '_ {
+        let c = Self::key(c);
+        let from = self.cells.partition_point(|x| x.0 < c);
+        self.cells[from..].iter().take_while(move |x| x.0 == c).map(|x| x.1 as usize)
+    }
+
+    fn key(c: [i32; 3]) -> u64 { c.iter().fold(0, |k, x| k << 21 | (*x as i64 + (1 << 20)) as u64 & 0x1f_ffff) }
+
+    fn cell(p: V3, step: f64) -> [i32; 3] { p.map(|x| (x / step).floor() as i32) }
+
+    /// The place nearest `p` on the triangles `of` accepts, and which triangle has it.
+    fn nearest(&self, p: V3, of: &(dyn Fn(usize) -> bool + Sync)) -> Option<(V3, usize)> {
+        use rayon::prelude::*;
+        let look = |best: &mut (f64, V3, usize), i: usize| {
+            let [a, b, c] = self.tris[i];
+            // Too far for any place on it to be nearer.
+            if len(sub(p, a)) - len(sub(b, a)).max(len(sub(c, a))) >= best.0 || !of(i) { return; }
+            let q = gb_clay::mesh_sdf::on_triangle(p, a, b, c);
+            let d = len(sub(p, q));
+            if d < best.0 { *best = (d, q, i); }
+        };
+        let none = (f64::INFINITY, p, usize::MAX);
+        let mut best = none;
+        for &i in &self.large { look(&mut best, i as usize); }
+        let c = Self::cell(p, self.step);
+        for ring in 0..=RINGS {
+            for x in -ring..=ring { for y in -ring..=ring { for z in -ring..=ring {
+                if x.abs().max(y.abs()).max(z.abs()) != ring { continue; }
+                for i in self.held([c[0] + x, c[1] + y, c[2] + z]) { look(&mut best, i); }
+            } } }
+            if best.0 <= ring as f64 * self.step { return Some((best.1, best.2)); }
+        }
+        let all: Vec<usize> = (0..self.tris.len()).collect();
+        let best = all.par_chunks(4096).map(|list| { let mut best = none; for &i in list { look(&mut best, i); } best }).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        (best.2 != usize::MAX).then_some((best.1, best.2))
+    }
+
+    /// A smooth line through the places nearest `points`, all on one surface.
+    fn path(&self, points: &[V3], on: Option<u32>, id: &str, names: &[String]) -> Result<Vec<V3>> {
+        let all = |i: usize| on.is_none_or(|r| self.region[i] == r);
+        let Some(first) = self.nearest(points[0], &all) else {
+            return Err(err("sculpt.pathNoSkin", id, String::new(), format!("there is no skin{} for the path to lie on here", on.map_or(String::new(), |r| format!(" of {}", names[r as usize]))), "Name a part with skin of its own, or leave out on"));
+        };
+        let piece = self.piece[first.1];
+        let one = |i: usize| self.draft || self.piece[i] == piece;
+        if on.is_none() && !self.draft {
+            for (i, p) in points.iter().enumerate() {
+                let (_, t) = self.nearest(*p, &|_| true).unwrap();
+                if self.piece[t] != piece {
+                    let name = |t: usize| &names[self.region[t] as usize];
+                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path starts on {} and its point {i} is nearest to {}, a separate surface", name(first.1), name(t)), "Name a part of the surface to draw on with on, or give each surface its own path"));
+                }
+            }
+        }
+        let near = |p: V3| self.nearest(p, &one).map_or(p, |x| x.0);
+        let on: Vec<V3> = points.iter().map(|p| near(*p)).collect();
+        let n = on.len();
+        let mut out = vec![on[0]];
+        for i in 0..n - 1 {
+            let (a, b) = (on[i], on[i + 1]);
+            // A cubic through the points, straight past the ends.
+            let before = if i > 0 { on[i - 1] } else { sub(scale(a, 2.0), b) };
+            let after = if i + 2 < n { on[i + 2] } else { sub(scale(b, 2.0), a) };
+            let steps = (len(sub(b, a)) / self.step).ceil().clamp(1.0, 2.0 * LONG as f64) as usize;
+            for k in 1..=steps {
+                let t = k as f64 / steps as f64;
+                let (t2, t3) = (t * t, t * t * t);
+                let p = [0, 1, 2].map(|c| 0.5 * (2.0 * a[c] + (b[c] - before[c]) * t + (2.0 * before[c] - 5.0 * a[c] + 4.0 * b[c] - after[c]) * t2 + (3.0 * a[c] - before[c] - 3.0 * b[c] + after[c]) * t3));
+                let q = if k == steps { b } else { near(p) };
+                if out.len() > LONG { return Err(err("sculpt.pathTooLong", id, String::new(), format!("the path is more than {LONG} steps of {} long", self.step), "Use a coarser clay.voxel, or a shorter path")); }
+                if !self.join(&near, &mut out, q, 8) {
+                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path can't stay on the skin between its points {i} and {}", i + 1), "Add a point between them, on the side the path should take"));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Go on to `q`, with places between if it is far. False when the skin has a gap there.
+    fn join(&self, near: &dyn Fn(V3) -> V3, out: &mut Vec<V3>, q: V3, deep: usize) -> bool {
+        let last = *out.last().unwrap();
+        if len(sub(q, last)) <= 2.0 * self.step { out.push(q); return true; }
+        if deep == 0 { if self.draft { out.push(q); } return self.draft; }
+        let mid = near(scale(add(last, q), 0.5));
+        self.join(near, out, mid, deep - 1) && self.join(near, out, q, deep - 1)
+    }
+
+    pub fn lay(&self, m: &mut Mask, id: &str, names: &[String]) -> Result<()> { m.lay(&|p, on| self.path(p, on, id, names)) }
+}
+
 /// Resolve the stack. A version 1 recipe, or one without `sculpt`, has none.
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entry>)> {
     let Some(s) = recipe.get("sculpt") else { return Ok((vec![], vec![])) };
     if gb_core::recipe::version_of(recipe) < gb_core::recipe::STRICT_VERSION { return Ok((vec![], vec![])); }
+    stack(scene, s, "/sculpt", json::s(recipe, "name").unwrap_or("recipe"))
+}
+
+/// A surface the skin can move to and back while a clip plays.
+#[derive(Clone)]
+pub struct Shape { pub name: String, pub ops: Vec<Op>, pub stretch: Option<Stretch> }
+
+/// Make the skin on `bones` `by` times as long. `volume` is how much of its
+/// volume it keeps by growing thinner or fatter: 1 all of it, 0 none.
+#[derive(Clone, Debug)]
+pub struct Stretch { pub bones: Vec<String>, pub by: f64, pub volume: f64 }
+
+fn stretch(v: &Value, root: &str, rid: &str) -> Result<Option<Stretch>> {
+    let Some(v) = v.get("stretch") else { return Ok(None) };
+    let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/stretch"), what.into(), "Write {\"bones\": [\"neck_1\", \"neck_2\"], \"by\": 1.4}");
+    if !v.is_object() { return Err(bad("stretch is an object")); }
+    unknown(v, &["bones", "by", "volume"], &format!("{root}/stretch"), rid, "a stretch")?;
+    let names: Vec<String> = v["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
+    if names.is_empty() || Some(names.len()) != v["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
+    let by = v["by"].as_f64().filter(|b| (0.3..=3.0).contains(b) && *b != 1.0).ok_or_else(|| bad("by is how many times as long the skin gets, from 0.3 to 3"))?;
+    let volume = match v.get("volume") { None => 1.0, Some(x) => x.as_f64().filter(|x| (0.0..=1.0).contains(x)).ok_or_else(|| bad("volume is how much of it to keep, from 0 to 1"))? };
+    Ok(Some(Stretch { bones: names, by, volume }))
+}
+
+/// `shapes.NAME {pair, ops, stretch, protect}`: the sculpt ops that move a surface
+/// point, applied to the finished skin instead of the clay.
+pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
+    let Some(all) = recipe.get("shapes") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    if !s.is_object() { return Err(err("recipe.invalidField", rid, "/sculpt".into(), "sculpt is an object".into(), "Write {\"ops\": [...]}")); }
-    unknown(s, &KEYS, "/sculpt", rid, "sculpt")?;
-    let zones = protect(scene, s, rid)?;
-    let ops = match s.get("ops") { None => return Ok((vec![], vec![])), Some(o) => o.as_array().ok_or_else(|| err("recipe.invalidField", rid, "/sculpt/ops".into(),
+    let all = all.as_object().ok_or_else(|| err("recipe.invalidField", rid, "/shapes".into(), "shapes is an object".into(), "Write {\"NAME\": {\"ops\": [...]}}"))?;
+    let mut out: Vec<Shape> = vec![];
+    for (name, v) in all {
+        let root = format!("/shapes/{name}");
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
+        }
+        if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
+        unknown(v, &["ops", "stretch", "protect", "pair", "note"], &root, rid, "a shape")?;
+        let pair = v["pair"] == true;
+        let long = stretch(v, &root, rid)?;
+        let none = if long.is_some() { Value::Array(vec![]) } else { Value::Null };
+        let mut s = serde_json::json!({"ops": v.get("ops").cloned().unwrap_or(none)});
+        if let Some(p) = v.get("protect") { s["protect"] = p.clone(); }
+        for (i, op) in s["ops"].as_array_mut().into_iter().flatten().enumerate() {
+            let kind = json::s(op, "op").unwrap_or("");
+            if ["smooth", "noise", "envelope"].contains(&kind) {
+                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), "Use inflate, deflate, grab, flatten, bend, twist, taper, crease, ridge or pinch"));
+            }
+            if !op.is_object() { continue; }
+            if op.get("id").is_none() { op["id"] = Value::from(format!("op{i}")); }
+            if pair { op["mirror"] = Value::from("pair"); }
+        }
+        let (ops, _) = stack(scene, &s, &root, rid)?;
+        if ops.is_empty() && long.is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
+        for side in if pair { vec!["_L", "_R"] } else { vec![""] } {
+            out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect(),
+                stretch: long.clone().map(|s| Stretch { bones: s.bones.iter().map(|b| format!("{b}{side}")).collect(), ..s }) });
+        }
+    }
+    for (i, a) in out.iter().enumerate() {
+        if out[..i].iter().any(|b| b.name == a.name) { return Err(err("recipe.invalidField", rid, "/shapes".into(), format!("two shapes are named {}", a.name), "Rename one")); }
+    }
+    Ok(out)
+}
+
+fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptOp>, Vec<Entry>)> {
+    if !s.is_object() { return Err(err("recipe.invalidField", rid, root.into(), "sculpt is an object".into(), "Write {\"ops\": [...]}")); }
+    unknown(s, &KEYS, root, rid, "sculpt")?;
+    let zones = protect(scene, s, root, rid)?;
+    let ops = match s.get("ops") { None => return Ok((vec![], vec![])), Some(o) => o.as_array().ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/ops"),
         "ops is an array".into(), "Write ops: [{...}]"))? };
     let mut out = vec![];
     let mut entries = vec![];
     let mut ids = std::collections::HashSet::new();
     for (i, v) in ops.iter().enumerate() {
-        let path = format!("/sculpt/ops/{i}");
+        let path = format!("{root}/ops/{i}");
         unknown(v, &OP_KEYS, &path, rid, "a sculpt op")?;
         let id = json::s(v, "id").filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
             .ok_or_else(|| err("recipe.invalidField", rid, format!("{path}/id"), "every op has an id of letters, digits and _".into(), "Give the op an id"))?;
@@ -272,8 +478,13 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
         let enabled = match v.get("enabled") { None => true, Some(Value::Bool(b)) => *b, Some(x) => return Err(err("recipe.invalidField", id, format!("{path}/enabled"), format!("enabled is true or false, got {x}"), "Use true or false")) };
         let pair = match json::s(v, "mirror").unwrap_or("none") { "none" => false, "pair" => true,
             other => return Err(err("recipe.invalidField", id, format!("{path}/mirror"), format!("mirror is none or pair, got {other:?}"), "Use none or pair")) };
-        let radius = number(v, "radius", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?;
-        let falloff = number(v, "falloff", &path, id, 2.0 * scene.voxel, 0.0, 10.0)?;
+        // A crease is a line, and its width is its falloff.
+        let line = ["crease", "ridge", "pinch"].contains(&name);
+        let radius = number(v, "radius", &path, id, if line { 1e-6 } else { 2.0 * scene.voxel }, 1e-6, 10.0)?;
+        let falloff = number(v, "falloff", &path, id, if line { 4.0 } else { 2.0 } * scene.voxel, if line { 1e-6 } else { 0.0 }, 10.0)?;
+        if v.get("pinch").is_some() && !["crease", "ridge"].contains(&name) {
+            return Err(err("recipe.invalidField", id, format!("{path}/pinch"), format!("pinch is for crease and ridge, not {name}"), "Remove it, or add a pinch op"));
+        }
         let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), "Use e.g. 1"))? };
         let names: Vec<&str> = match v.get("group") {
             None if name == "envelope" => return Err(err("sculpt.invalidGroup", id, format!("{path}/group"), "an envelope needs a group of regions".into(), "Add group: [\"region\", ...]")),
@@ -334,8 +545,16 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
                 "twist" => Kind::Twist { degrees: strength(15.0, -180.0, 180.0)? * if f.flip { -1.0 } else { 1.0 }, length },
                 "taper" => Kind::Taper { scale: strength(0.8, 0.05, 20.0)?, length },
                 "envelope" => Kind::Envelope { offset: strength(2.0 * scene.voxel, 0.0, 1.0)?, iterations: number(v, "iterations", &path, id, 2.0, 0.0, 50.0)? as usize },
+                "crease" | "ridge" => Kind::Crease { raise: strength(2.0 * scene.voxel, 0.0, 1.0)? * if name == "crease" { -1.0 } else { 1.0 }, pinch: number(v, "pinch", &path, id, 0.5, 0.0, 0.9)? },
+                "pinch" => Kind::Crease { raise: 0.0, pinch: strength(0.5, 0.0, 0.9)? },
                 _ => Kind::Noise { amount: strength(scene.voxel * 0.5, 0.0, 1.0)?, size: number(v, "size", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?, seed },
             };
+            if let Kind::Crease { raise, .. } = kind { if raise.abs() >= falloff {
+                return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a {name} is wider than it is deep: strength {} is not less than falloff {falloff}", raise.abs()), "Widen falloff, or lower strength"));
+            } }
+            if line && m.core([0.0; 3]).is_none() {
+                return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), format!("{name} draws the skin toward a point or a line"), "Use a path, curve, capsule or sphere mask, or a union of only those"));
+            }
             let mut axes = f.axes;
             if f.flip { axes[0] = scale(axes[0], -1.0); }
             let op = Op { id: format!("{id}{suffix}"), kind, mask: m, falloff, protect: zones.clone(), origin: f.origin, axes };

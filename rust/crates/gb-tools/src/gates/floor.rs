@@ -112,7 +112,7 @@ mod tests {
             ..Default::default()
         };
         let animation = |name: &str, grounded| Animation {
-            name: name.into(),
+            name: name.into(), weights: None,
             extras: Some(json!({"grounded":grounded,"loop":false})),
             tracks: vec![Track {
                 joint: 0,

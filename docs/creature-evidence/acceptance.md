@@ -1,5 +1,8 @@
 # PR #55 acceptance audit
 
+This records work done before the part library was removed. Its library
+commands and scripts exist only in earlier revisions.
+
 This audit follows the [reviewed plan](../rust-creature-implementation-plan.md),
 including its stage exits, and the [review thread](https://github.com/nsb1014/globberator/pull/55).
 This continuation starts at [7ba1c9f](https://github.com/nsb1014/globberator/commit/7ba1c9f). The earlier 96f1950 controls remain the binary compatibility baseline.
@@ -18,10 +21,10 @@ mechanical behavior and visual approval are four separate questions.
 
 | Criterion | Assessment | Code and evidence |
 | --- | --- | --- |
-| Account for every locked family, reject a missing or unsupported claim | Implemented | [evidence.rs](../../rust/crates/gb-tools/src/evidence.rs) verifies lock file digests, IDs, actual slot kinds, generator status and exact counts of 269 surfaces, 40 tips, 15 limbs and four cores. The audit fails on a missing constructor or reference fixture. |
+| Account for every locked family, reject a missing or unsupported claim | Implemented | evidence.rs verifies lock file digests, IDs, actual slot kinds, generator status and exact counts of 269 surfaces, 40 tips, 15 limbs and four cores. The audit fails on a missing constructor or reference fixture. |
 | Defaults, extremes, discrete choices, variants, seeded combinations | Implemented for declared samples | The matrix records controls, snapped choices, resolved variant and case kind. Four combinations per family use seed 55. An empty assignment no longer adds a duplicate variant test. Arbitrary combinations outside the sample remain unverified. |
-| Test each advertised tip class and each native terminal, with real negatives | Implemented for reference hosts | [Placement regression](../../rust/crates/gb-tools/tests/catalog_attachment.rs) checks 47 distinct tip/socket claims across 472 sampled mirrored placements plus 11 terminal probes, 483 placement rows in total. Both sides must have geometry owned by the fitted tip or terminal. The procedural paw supplies heel and toe before meshing. Native terminal probes reject the incompatible class. Surface and native slot cases use real layouts. |
-| Separate geometry, attachment, binding, articulation, behavior and export | Partial | [Native probes](../../rust/crates/gb-tools/src/evidence/native.rs) require a moving weighted channel and compare dense exported vertices to the in-memory pose at nine times. The matrix keeps behavioral tolerances untested, some static stages inapplicable, and records pending work. The matrix does not certify deformation on arbitrary hosts or give each surface and tip an animated export. |
+| Test each advertised tip class and each native terminal, with real negatives | Implemented for reference hosts | Placement regression checks 47 distinct tip/socket claims across 472 sampled mirrored placements plus 11 terminal probes, 483 placement rows in total. Both sides must have geometry owned by the fitted tip or terminal. The procedural paw supplies heel and toe before meshing. Native terminal probes reject the incompatible class. Surface and native slot cases use real layouts. |
+| Separate geometry, attachment, binding, articulation, behavior and export | Partial | Native probes require a moving weighted channel and compare dense exported vertices to the in-memory pose at nine times. The matrix keeps behavioral tolerances untested, some static stages inapplicable, and records pending work. The matrix does not certify deformation on arbitrary hosts or give each surface and tip an animated export. |
 | Key by engine, lock, family, variant and socket | Partial | [Build digest](../../rust/crates/gb-tools/build.rs), lock hash and family hash invalidate discovery evidence. Socket-specific placement rows include variants and controls. Search can require a socket and stage. Top-level stage results are fixture summaries. CLI and MCP can restrict searches to an exact control assignment, resolved variant and socket. Untested values have no verified hit. There is no interpolation or certification of entire ranges. Generation never depends on the ledger. |
 
 ## 2 · Composition, identity and ownership
@@ -37,10 +40,10 @@ mechanical behavior and visual approval are four separate questions.
 
 ## 3–4 · All nineteen constructors
 
-[Native limb resolution and sculpting](../../rust/crates/gb-parts/src/native.rs)
+Native limb resolution and sculpting
 and [non-axial cores](../../rust/crates/gb-rig/src/core_body.rs) build actual
 geometry and supports. See [limb tests](../../rust/crates/gb-tools/tests/native_limbs.rs),
-[export checks](../../rust/crates/gb-tools/tests/native_export.rs) and
+export checks and
 [core tests](../../rust/crates/gb-tools/tests/native_cores.rs).
 Construction and the tested action are implemented for each row. **Functional
 validation of the complete row is partial** unless qualified below.

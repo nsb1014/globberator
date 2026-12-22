@@ -1,6 +1,6 @@
 # GLB import
 
-Optional: open an existing skinned, animated GLB as an editable Blender scene, edit it, and export it again with a check of the mesh, rig and animation. New creatures don't need this; build them with the [agent workflow](../AGENTS.md).
+Optional: open an existing skinned, animated GLB as an editable Blender scene, edit it, and export it again with a check of the mesh, rig and animation. New creatures don't need this; see [Build a creature](../rust/docs/start.md).
 
 Write `pf glb` as `python3 pf.py glb` from this checkout. `compare` and `verify` need only Python with NumPy; `import` needs Blender.
 

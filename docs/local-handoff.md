@@ -1,9 +1,9 @@
 # From a local Rust recipe to Blender
 
-The [Rust engine](../rust/README.md) is the default builder. Hand its output
-to Blender for detail work and animation cleanup. The optional
-[Blender builder](blender-builder.md) uses a different recipe format. The
-two exchange meshes and baked animations only as GLB.
+The [Rust engine](../rust/README.md) builds the creature. Hand its output to
+Blender for detail work and animation cleanup. The two exchange meshes and
+baked animations as GLB. To bring a model the other way, into a recipe, use
+[model import](../rust/docs/import.md).
 
 ## Set up the local engine
 
@@ -30,9 +30,9 @@ the command with a Python installation containing bpy. The import opens a
 fresh scene. Run this in a separate process with a new output directory.
 
 ```sh
-python3 pf.py rust handoff rust/examples/moth/recipe.json --out out/moth
-python3 pf.py glb verify out/moth/edit
-blender out/moth/edit/creature.blend
+python3 pf.py rust handoff RECIPE.json --out out/creature
+python3 pf.py glb verify out/creature/edit
+blender out/creature/edit/creature.blend
 ```
 
 The handoff copies the recipe, builds a dense skinned GLB in `dense/`, and
@@ -50,8 +50,8 @@ tracks. Blender edits stay in the scene and do not rewrite the Rust recipe.
 ## Game export
 
 ```sh
-python3 pf.py rust build rust/examples/moth/recipe.json --name moth --out out/game
-python3 pf.py rust handoff rust/examples/moth/recipe.json --check-rig out/game/moth.glb --out out/rig-check
+python3 pf.py rust build RECIPE.json --name creature --out out/game
+python3 pf.py rust handoff RECIPE.json --check-rig out/game/creature.glb --out out/rig-check
 ```
 
 Game exports can contain multiple skinned detail levels and baked maps.
@@ -97,6 +97,7 @@ copy first.
 python3 pf.py rust bake-controls edited.blend --out baked.blend
 python3 pf.py ship baked.blend --exact --out export
 python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
+python3 pf.py rust check --glb export/baked.glb
 ```
 
 The bake compares evaluated deform matrices and sampled mesh landmarks

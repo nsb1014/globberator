@@ -1,5 +1,6 @@
 //! Signed-distance primitives. Each is negative inside, accurate near the
 //! surface and correctly signed elsewhere.
+use crate::field::smin;
 use gb_core::math::*;
 use std::sync::Arc;
 
@@ -45,6 +46,30 @@ pub enum Shape {
     Custom(CustomSdf),
 }
 
+/// What a primitive is there for: the clay's form, whose the skin on it is, or both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Role { Both, Form, Skin }
+
+/// How far a point is from each of the shapes that share a cut form, worked out
+/// together. Kept for the last point asked about, as each shape asks in turn.
+pub struct Shares { id: u64, all: Box<dyn Fn(V3) -> Vec<f64> + Send + Sync> }
+
+impl Shares {
+    fn new(all: impl Fn(V3) -> Vec<f64> + Send + Sync + 'static) -> Arc<Self> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Arc::new(Shares { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), all: Box::new(all) })
+    }
+
+    fn one(&self, p: V3, i: usize) -> f64 {
+        thread_local! { static LAST: std::cell::RefCell<(u64, V3, Vec<f64>)> = const { std::cell::RefCell::new((0, [0.0; 3], vec![])) }; }
+        if let Some(d) = LAST.with_borrow(|l| (l.0 == self.id && l.1 == p).then(|| l.2[i])) { return d; }
+        let all = (self.all)(p);
+        let d = all[i];
+        LAST.set((self.id, p, all));
+        d
+    }
+}
+
 #[derive(Clone)]
 pub struct Prim {
     pub shape: Shape,
@@ -54,6 +79,9 @@ pub struct Prim {
     pub owner: Owner,
     pub tag: String,
     pub subtract: bool,
+    pub role: Role,
+    /// The shapes it shares a cut form with.
+    shares: Option<Arc<Shares>>,
     /// Clay group: 0 is the base (body, head and the parts on them); each
     /// appendage, with what is mounted on it, is its own group and joins the
     /// rest only through its `Join` (see `field::Join`).
@@ -62,7 +90,7 @@ pub struct Prim {
 
 impl Prim {
     fn new(shape: Shape, bounds: Bounds) -> Self {
-        Prim { shape, bounds, blend: 0.0, tone: None, owner: Owner::None, tag: String::new(), subtract: false, group: 0 }
+        Prim { shape, bounds, blend: 0.0, tone: None, owner: Owner::None, tag: String::new(), subtract: false, role: Role::Both, shares: None, group: 0 }
     }
     pub fn blend(mut self, k: f64) -> Self { self.blend = k; self }
     pub fn tone(mut self, t: Option<f64>) -> Self { self.tone = t; self }
@@ -78,9 +106,13 @@ impl Prim {
     pub fn round_cone(a: V3, b: V3, r1: f64, r2: f64) -> Self {
         let ba = sub(b, a);
         let l2 = dot(ba, ba);
+        // Two ends in almost the same place are one ball. The cone's sums lose their scale there.
+        if l2 < EPS {
+            return Prim::ellipsoid(if r1 >= r2 { a } else { b }, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [r1.max(r2).max(EPS); 3]);
+        }
         let rr = r1 - r2;
         let a2 = l2 - rr * rr;
-        let il2 = 1.0 / l2.max(EPS);
+        let il2 = 1.0 / l2;
         let r = r1.max(r2);
         let bounds = Bounds::padded(
             [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])],
@@ -151,8 +183,86 @@ impl Prim {
         let inner = Arc::new(self.clone());
         let mut out = Prim::custom(Arc::new(move |p: V3| inner.sdf(to_local(p))), min, max);
         out.blend = self.blend; out.tone = self.tone; out.owner = owner; out.tag = self.tag;
-        out.subtract = self.subtract; out.group = self.group;
+        out.subtract = self.subtract; out.role = self.role; out.group = self.group;
         out
+    }
+
+    /// What `parts` make together, blended in order, that is also inside `by`,
+    /// with the new edge rounded over about `round`. Cuts among them come first
+    /// in what is returned, as they also cut whatever was there before.
+    pub fn within(parts: Vec<Prim>, by: &Prim, round: f64) -> Vec<Prim> {
+        let form: Vec<Prim> = parts.iter().filter(|p| p.role != Role::Skin).cloned().collect();
+        let solid: Vec<&Prim> = form.iter().filter(|p| !p.subtract).collect();
+        // A blend reaches a quarter of its radius outside the shapes it joins.
+        let blend = solid.iter().map(|p| p.blend).fold(0.0, f64::max);
+        let pad = 0.25 * solid.iter().map(|p| p.blend).sum::<f64>();
+        let min = [0, 1, 2].map(|k| (solid.iter().map(|p| p.bounds.min[k]).fold(f64::INFINITY, f64::min) - pad).max(by.bounds.min[k]));
+        let max = [0, 1, 2].map(|k| (solid.iter().map(|p| p.bounds.max[k]).fold(f64::NEG_INFINITY, f64::max) + pad).min(by.bounds.max[k]));
+        let by = by.clone();
+        let whole: CustomSdf = Arc::new(move |p: V3| {
+            let mut f = f64::INFINITY;
+            for q in &form {
+                let d = q.sdf(p);
+                f = if f == f64::INFINITY { if q.subtract { f } else { d } } else if q.subtract { -smin(-f, d, q.blend) } else { smin(f, d, q.blend) };
+            }
+            -smin(-f, -by.sdf(p), round)
+        });
+        let (mut out, skins): (Vec<Prim>, Vec<Prim>) = parts.into_iter().filter(|p| p.role != Role::Form).partition(|p| p.subtract);
+        let like = |q: &Prim, sdf: CustomSdf, role: Role| {
+            let mut n = Prim::custom(sdf, min, max);
+            n.blend = blend; n.tone = q.tone; n.owner = q.owner.clone(); n.tag = q.tag.clone(); n.group = q.group; n.role = role;
+            n
+        };
+        if let [one] = &skins[..] { out.push(like(one, whole, Role::Both)); return out; }
+        // Each shape stays nearest where it was, for the bone and tone it gives.
+        // Those an earlier cut left are asked for together, so that cut after
+        // cut costs a little more each time and not many times more.
+        let mut from: Vec<Result<Arc<Shares>, Prim>> = vec![];
+        for q in &skins {
+            match &q.shares {
+                Some(s) => if !matches!(from.last(), Some(Ok(l)) if l.id == s.id) { from.push(Ok(s.clone())); },
+                None => from.push(Err(q.clone())),
+            }
+        }
+        let form = whole.clone();
+        let shares = Shares::new(move |p: V3| {
+            let mut d: Vec<f64> = vec![];
+            for f in &from { match f { Ok(s) => d.extend((s.all)(p)), Err(q) => d.push(q.sdf(p)) } }
+            let (whole, near) = (form(p), d.iter().copied().fold(f64::INFINITY, f64::min));
+            for x in &mut d { *x = whole + (*x - near); }
+            d
+        });
+        for (i, q) in skins.iter().enumerate() {
+            let of = shares.clone();
+            let mut n = like(q, Arc::new(move |p: V3| of.one(p, i)), Role::Skin);
+            n.shares = Some(shares.clone());
+            out.push(n);
+        }
+        out.push(like(&skins[0], whole, Role::Form));
+        out
+    }
+
+    /// Whether none of it can be there. False when in doubt: it stops looking at
+    /// boxes smaller than `fine`, and after enough of them.
+    pub fn is_empty(&self, fine: f64) -> bool {
+        if self.bounds.is_empty() { return true; }
+        let mut left = vec![(self.bounds.min, self.bounds.max)];
+        for _ in 0..100_000 {
+            let Some((lo, hi)) = left.pop() else { return true };
+            let (c, out) = (scale(add(lo, hi), 0.5), 0.5 * len(sub(hi, lo)));
+            let d = self.sdf(c);
+            if d < 0.0 { return false; }
+            // Some distances are estimates, so leave room.
+            if d > 2.0 * out { continue; }
+            if out < 0.5 * fine { return false; }
+            let k = (0..3).max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b]))).unwrap();
+            let (mut a, mut b) = (hi, lo);
+            a[k] = c[k];
+            b[k] = c[k];
+            left.push((lo, a));
+            left.push((b, hi));
+        }
+        false
     }
 
     pub fn custom(sdf: CustomSdf, min: V3, max: V3) -> Self {

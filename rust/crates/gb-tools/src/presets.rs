@@ -4,60 +4,11 @@ use crate::{animations, ops};
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_motion::anim::{AnimRig, Animator};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path};
 
-const FORMAT: &str = "globberator.preset.v1";
+pub const FORMAT: &str = "globberator.preset.v1";
 
-fn library_part(id: &str) -> Result<Value> {
-    let card = ops::describe_part(id)?;
-    let mount = &card["attach"];
-    let pos = &mount["default_position"];
-    let (kind, value) = match mount["kind"].as_str() {
-        Some("limb") => {
-            // The chain constructor consumes offsets and radii, not the
-            // catalog's anatomical joint descriptions or the sculpt.
-            let chain = &card["chain"];
-            (
-                "limb",
-                json!({
-                    "uid": id, "family": id, "role": card["motion"]["role"],
-                    "segments": chain["segments"], "radii": chain["radii"],
-                    "mirror": mount["symmetry"] == "pair",
-                    "mount": {"u": pos["u"], "theta": pos["theta"], "depth": 1}
-                }),
-            )
-        }
-        Some("surface" | "tip") => {
-            let data = gb_parts::library::load(id)?;
-            let mut params = Map::new();
-            for (key, range) in data["params"]
-                .as_object()
-                .context("missing part controls")?
-            {
-                // Leave sizing to the socket or span until explicitly edited.
-                if key != "size" && id != "paw_digitigrade" {
-                    params.insert(key.clone(), range[2].clone());
-                }
-            }
-            if mount["kind"] == "tip" {
-                ("tip", json!({"part": id, "params": params}))
-            } else {
-                ("part", json!({"part": id, "uid": id, "params": params}))
-            }
-        }
-        Some("core") => ("reference", json!({})),
-        _ => bail!("choose a library family, or use local-part for a recipe instance"),
-    };
-    let note = match kind {
-        "reference" => "Core reference only. Author the body with a spine or profile.",
-        "tip" => "Set --uid to the target limb. This replaces its tip in the output recipe.",
-        "limb" => "Editable chain based on the family's rest offsets, radii and motion data.",
-        _ if mount["host"] == "limb" => "Set value.onLimb to a target limb before applying.",
-        _ => "Uses the family's default position unless you supply a mount or host.",
-    };
-    Ok(json!({"kind": kind, "value": value, "reference": card, "note": note}))
-}
 
 fn study(recipe: &Recipe, id: &str) -> Result<Value> {
     let entry = animations::load_catalog(&animations::library_root())?
@@ -111,10 +62,11 @@ fn study(recipe: &Recipe, id: &str) -> Result<Value> {
     Ok(json!({"kind":kind,"name":name,"value":value,"reference":card,"note":note}))
 }
 
-pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Result<Value> {
+/// Save a piece of a recipe as a preset. `replace` puts it in place of an
+/// earlier version, which keeps its name, placement, inputs, remap and summary.
+pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary: Option<&str>, replace: bool) -> Result<Value> {
     let source = || recipe.context("this preset kind requires --recipe");
     let mut preset = match kind {
-        "part" => library_part(id)?,
         "motion" => study(source()?, id)?,
         "local-part" | "limb" => {
             let src = source()?;
@@ -133,11 +85,14 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Resu
             json!({"kind":"clip","name":id,"value":value})
         }
         "component" => crate::components::derive(source()?, id)?,
-        _ => bail!("expected part, motion, local-part, limb, clip or component"),
+        _ => bail!("expected motion, local-part, limb, clip or component"),
     };
     preset["format"] = json!(FORMAT);
     preset["source"] = json!({"kind":kind,"id":id});
     preset["remap"] = json!({});
+    if preset["inputs"].is_null() && matches!(j::s(&preset, "kind"), Some("part" | "limb" | "clip")) { preset["inputs"] = json!({}); }
+    if replace { return replaced(preset, recipe.context("--replace needs --recipe")?, id, out, summary); }
+    if let Some(s) = summary { preset["summary"] = json!(s); }
     if let Some(dir) = out.parent() {
         fs::create_dir_all(dir)?;
         let canonical = if dir.as_os_str().is_empty() {
@@ -145,16 +100,8 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Resu
         } else {
             dir.canonicalize()?
         };
-        for root in [
-            gb_parts::library::root(),
-            crate::library::home().join("library"),
-        ] {
-            if let Ok(locked) = root.canonicalize() {
-                ensure!(
-                    !canonical.starts_with(locked),
-                    "choose a project path outside the locked library"
-                );
-            }
+        if let Ok(locked) = crate::library::root().canonicalize() {
+            ensure!(!canonical.starts_with(locked), "choose a project path outside the engine's library folder");
         }
     }
     let mut file = fs::File::create_new(out).with_context(|| {
@@ -168,6 +115,37 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Resu
         json!({"preset":out,"kind":preset["kind"],"value":preset["value"],"note":preset["note"],
         "status":preset["reference"]["status"],"sheet":preset["reference"]["sheet"]}),
     )
+}
+
+fn replaced(new: Value, recipe: &Recipe, id: &str, out: &Path, summary: Option<&str>) -> Result<Value> {
+    let old: Value = serde_json::from_slice(&fs::read(out).with_context(|| format!("no preset to replace at {}", out.display()))?)?;
+    ensure!(old["format"] == FORMAT && old["kind"] == new["kind"], "{} is a {}, not a {}", out.display(), old["kind"], new["kind"]);
+    ensure!(old["kind"] != "component" || old["name"] == new["name"],
+        "this copy goes by {} and the preset by {}; replace it from a model that uses the preset's own name, or edit the preset file", new["name"], old["name"]);
+    crate::updates::may_replace(&recipe.0, &out.file_name().unwrap_or_default().to_string_lossy(), id, &old)?;
+    let mut next = old.clone();
+    next["value"] = new["value"].clone();
+    if matches!(j::s(&old, "kind"), Some("part" | "limb")) {
+        for k in crate::updates::PLACEMENT {
+            match old["value"].get(*k) { Some(v) => next["value"][*k] = v.clone(), None => { next["value"].as_object_mut().unwrap().remove(*k); } }
+        }
+    }
+    if !new["requires"].is_null() { next["requires"] = new["requires"].clone(); }
+    if let Some(s) = summary { next["summary"] = json!(s); }
+    // The model's own settings of the inputs stay with the model.
+    placed(&next, None, &json!({})).context("the new version no longer has what an input sets")?;
+    for (_, i) in old["inputs"].as_object().into_iter().flatten() {
+        for t in j::arr(i, "targets").iter().filter_map(Value::as_str) {
+            if let (Some(v), Some(slot)) = (old["value"].pointer(t).cloned(), next["value"].pointer_mut(t)) { *slot = v; }
+        }
+    }
+    let changes = crate::updates::between(&old["value"], &next["value"]);
+    // Ranges sampled on the old shape say nothing about the new one.
+    if !changes.is_empty() {
+        for i in next["inputs"].as_object_mut().into_iter().flat_map(|o| o.values_mut()) { if let Some(o) = i.as_object_mut() { o.remove("tested"); } }
+    }
+    fs::write(out, crate::jsfmt::pretty(&next) + "\n")?;
+    Ok(json!({"preset": out, "kind": next["kind"], "replaced": true, "changes": changes}))
 }
 
 fn remap(target: &mut Value, names: &Value) {
@@ -281,8 +259,25 @@ fn apply_clip(
 pub fn apply_with(recipe: &Recipe, preset: &Value, uid: Option<&str>, inputs: &Value) -> Result<(Value, Vec<gb_core::diagnostic::Diagnostic>)> {
     ensure!(preset["format"] == FORMAT, "expected {FORMAT}");
     if preset["kind"] == "component" { return crate::components::apply(recipe, preset, uid, inputs); }
-    ensure!(inputs.as_object().is_none_or(|o| o.is_empty()), "only a component takes --inputs");
-    Ok((apply(recipe, preset, uid)?, vec![]))
+    let mut set = preset.clone();
+    let warnings = crate::components::set_inputs(preset, &mut set["value"], inputs)?;
+    Ok((apply(recipe, &set, uid)?, warnings))
+}
+
+/// What a preset gives a recipe, before it has a place there.
+pub fn placed(preset: &Value, uid: Option<&str>, inputs: &Value) -> Result<(Value, Vec<gb_core::diagnostic::Diagnostic>)> {
+    if preset["kind"] == "component" { return crate::components::placed(preset, uid, inputs); }
+    let mut value = preset["value"].clone();
+    let warnings = crate::components::set_inputs(preset, &mut value, inputs)?;
+    if preset["kind"] == "clip" { remap_clip(&mut value, &preset["remap"])?; } else { remap_part(&mut value, &preset["remap"]); }
+    if let (Some(u), Some(o)) = (uid, value.as_object_mut()) { if preset["kind"] != "clip" { o.insert("uid".into(), json!(u)); } }
+    Ok((value, warnings))
+}
+
+fn remap_part(value: &mut Value, names: &Value) {
+    for path in ["/on", "/onLimb", "/bone", "/params/bone", "/mount/bind/0", "/mount/bind/1"] {
+        if let Some(target) = value.pointer_mut(path) { remap(target, names); }
+    }
 }
 
 pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>) -> Result<Value> {
@@ -336,18 +331,7 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>) -> Result<Value
                     "expected a part"
                 );
             }
-            for path in [
-                "/on",
-                "/onLimb",
-                "/bone",
-                "/params/bone",
-                "/mount/bind/0",
-                "/mount/bind/1",
-            ] {
-                if let Some(target) = value.pointer_mut(path) {
-                    remap(target, names);
-                }
-            }
+            remap_part(&mut value, names);
             if let Some(mount) = value.get_mut("mount").and_then(Value::as_object_mut) {
                 if let Some(pos) = mount.remove("u") {
                     ensure!(!mount.contains_key("bind"), "choose mount.u or mount.bind");
@@ -384,9 +368,9 @@ mod tests {
         let r = recipe("quadruped");
         let dir = std::env::temp_dir().join(format!("gb-preset-{}", std::process::id()));
         let path = dir.join("nose.json");
-        derive("local-part", "nose", Some(&r), &path)?;
+        derive("local-part", "nose", Some(&r), &path, None, false)?;
         ensure!(
-            derive("local-part", "snout", Some(&r), &path).is_err(),
+            derive("local-part", "snout", Some(&r), &path, None, false).is_err(),
             "preset overwritten"
         );
         let mut copy: Value = serde_json::from_slice(&fs::read(&path)?)?;
@@ -400,24 +384,6 @@ mod tests {
         assert_eq!(item["params"]["tone"], 0.25);
         assert_eq!(item["uid"], "second_nose");
         assert_eq!(r.parts().len() + 1, next["parts"].as_array().unwrap().len());
-        Ok(())
-    }
-
-    #[test]
-    fn library_chain_tip_and_surface_fit_their_slots() -> Result<()> {
-        let mut arm = library_part("arm_grasping")?;
-        arm["format"] = json!(FORMAT);
-        let r = Recipe::from_value(apply(&recipe("blank"), &arm, Some("arm"))?)?;
-        assert!(r.limbs()[0]["mount"]["bind"].is_array());
-        let mut tip = library_part("hand_pincer")?;
-        tip["format"] = json!(FORMAT);
-        assert!(apply(&r, &tip, None).is_err());
-        let r = Recipe::from_value(apply(&r, &tip, Some("arm"))?)?;
-        assert_eq!(r.limbs()[0]["tip"]["part"], "hand_pincer");
-        let mut ear = library_part("ear_pinna")?;
-        ear["format"] = json!(FORMAT);
-        let next = apply(&r, &ear, Some("ear"))?;
-        assert_eq!(next["parts"][0]["uid"], "ear");
         Ok(())
     }
 

@@ -23,7 +23,15 @@ pub struct MeshData {
     /// Source region of each vertex, written as the application attribute
     /// `_REGION`, a float index into the scene extras' `regions`.
     pub regions: Option<Vec<u16>>,
+    /// Morph targets: every mesh of a document has the same ones, in order.
+    pub targets: Vec<Target>,
+    /// A separate object and the detail level it belongs to. These come after
+    /// the creature's own meshes.
+    pub object: Option<(String, usize)>,
 }
+
+/// How far each vertex and normal moves with the target fully on.
+pub struct Target { pub name: String, pub positions: Vec<f32>, pub normals: Vec<f32> }
 
 pub enum Material {
     /// Vertex-coloured clay.
@@ -34,7 +42,13 @@ pub enum Material {
 
 pub enum Channel { Rotation(Vec<[f32; 4]>), Translation(Vec<[f32; 3]>), Scale(Vec<[f32; 3]>) }
 pub struct Track { pub joint: usize, pub times: Vec<f32>, pub channel: Channel }
-pub struct Animation { pub name: String, pub tracks: Vec<Track>, pub extras: Option<Value> }
+pub struct Animation {
+    pub name: String,
+    pub tracks: Vec<Track>,
+    pub extras: Option<Value>,
+    /// Key times, and at each how far on every morph target is.
+    pub weights: Option<(Vec<f32>, Vec<f32>)>,
+}
 
 pub struct Document {
     pub scene_name: String,
@@ -69,6 +83,24 @@ impl Builder {
             for c in data.chunks_exact(comps) { for k in 0..comps { lo[k] = lo[k].min(c[k]); hi[k] = hi[k].max(c[k]); } }
             a["min"] = json!(lo);
             a["max"] = json!(hi);
+        }
+        self.accessors.push(a);
+        self.accessors.len() - 1
+    }
+    /// Offsets of a morph target. Most of a mesh does not move, so only the
+    /// rows that do are written when that is smaller.
+    fn accessor_moves(&mut self, data: &[f32], minmax: bool) -> usize {
+        let rows: Vec<u32> = data.chunks_exact(3).enumerate().filter(|(_, r)| r.iter().any(|x| *x != 0.0)).map(|(i, _)| i as u32).collect();
+        if rows.is_empty() || rows.len() * 16 >= data.len() * 4 { return self.accessor_f32(data, 3, "VEC3", None, minmax); }
+        let at: Vec<u8> = rows.iter().flat_map(|i| i.to_le_bytes()).collect();
+        let to: Vec<u8> = rows.iter().flat_map(|&i| &data[3 * i as usize..3 * i as usize + 3]).flat_map(|x| x.to_le_bytes()).collect();
+        let (at, to) = (self.view(&at, None), self.view(&to, None));
+        let mut a = json!({"componentType": 5126, "count": data.len() / 3, "type": "VEC3",
+            "sparse": {"count": rows.len(), "indices": {"bufferView": at, "componentType": 5125}, "values": {"bufferView": to}}});
+        if minmax {
+            let ends = |f: fn(f32, f32) -> f32| [0, 1, 2].map(|k| data.chunks_exact(3).map(|r| r[k]).fold(0.0, f));
+            a["min"] = json!(ends(f32::min));
+            a["max"] = json!(ends(f32::max));
         }
         self.accessors.push(a);
         self.accessors.len() - 1
@@ -154,8 +186,21 @@ impl Document {
                 attrs.insert("_REGION".into(), json!(b.accessor_f32(&f, 1, "SCALAR", Some(34962), false)));
             }
             let idx = b.indices(&m.indices, n);
-            meshes.push(json!({"name": m.name, "primitives": [{"attributes": attrs, "indices": idx, "material": 0, "mode": 4}]}));
+            let mut mesh = json!({"name": m.name, "primitives": [{"attributes": attrs, "indices": idx, "material": 0, "mode": 4}]});
+            if !m.targets.is_empty() {
+                let mut targets = vec![];
+                for t in &m.targets {
+                    if t.positions.len() != n * 3 || t.normals.len() != n * 3 { bail!("mesh {} has mismatched lengths in target {}", m.name, t.name); }
+                    targets.push(json!({"POSITION": b.accessor_moves(&t.positions, true), "NORMAL": b.accessor_moves(&t.normals, false)}));
+                }
+                mesh["primitives"][0]["targets"] = json!(targets);
+                mesh["weights"] = json!(vec![0; targets.len()]);
+                // The common place for target names, which the format has no field for.
+                mesh["extras"] = json!({"targetNames": m.targets.iter().map(|t| &t.name).collect::<Vec<_>>()});
+            }
+            meshes.push(mesh);
             nodes.push(json!({"name": m.name, "mesh": meshes.len() - 1, "skin": 0}));
+            if let Some((name, lod)) = &m.object { nodes.last_mut().unwrap()["extras"] = json!({"globberator": {"object": name, "lod": lod}}); }
             scene_nodes.push(nodes.len() - 1);
         }
 
@@ -172,6 +217,12 @@ impl Document {
                 };
                 samplers.push(json!({"input": input, "output": output, "interpolation": "LINEAR"}));
                 channels.push(json!({"sampler": samplers.len() - 1, "target": {"node": t.joint, "path": path}}));
+            }
+            if let Some((times, on)) = &a.weights {
+                let (input, output) = (b.accessor_f32(times, 1, "SCALAR", None, true), b.accessor_f32(on, 1, "SCALAR", None, false));
+                samplers.push(json!({"input": input, "output": output, "interpolation": "LINEAR"}));
+                // Every mesh is one detail level of the same creature.
+                for k in 0..self.meshes.len() { channels.push(json!({"sampler": samplers.len() - 1, "target": {"node": nj + k, "path": "weights"}})); }
             }
             let mut v = json!({"name": a.name, "samplers": samplers, "channels": channels});
             if let Some(e) = &a.extras { v["extras"] = json!({"globberator": e}); }
@@ -231,28 +282,64 @@ impl Glb {
         if u(8) != bytes.len() { bail!("GLB length header {} != file size {}", u(8), bytes.len()); }
         let jl = u(12);
         if &bytes[16..20] != b"JSON" { bail!("first chunk is not JSON"); }
-        let json: Value = serde_json::from_slice(&bytes[20..20 + jl])?;
+        let json: Value = serde_json::from_slice(bytes.get(20..20 + jl).context("the GLB is cut short: its JSON chunk runs past the end of the file")?).context("the GLB's JSON chunk is damaged")?;
         let mut bin = vec![];
         let o = 20 + jl;
         if o + 8 <= bytes.len() {
             let bl = u(o);
             if &bytes[o + 4..o + 8] != b"BIN\0" { bail!("second chunk is not BIN"); }
-            bin = bytes[o + 8..o + 8 + bl].to_vec();
+            bin = bytes.get(o + 8..o + 8 + bl).context("the GLB is cut short: its binary chunk runs past the end of the file")?.to_vec();
         }
         Ok(Glb { json, bin })
     }
     fn comps(ty: &str) -> usize { match ty { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, _ => 0 } }
-    /// Read any accessor as f64 values (flattened).
+    /// Read any accessor as f64 values (flattened), sparse overrides applied
+    /// and normalized integers turned back into the fractions they stand for.
     pub fn read(&self, accessor: usize) -> Result<(Vec<f64>, usize)> {
         let a = &self.json["accessors"][accessor];
         let count = a["count"].as_u64().context("accessor count")? as usize;
         let comps = Self::comps(a["type"].as_str().unwrap_or(""));
+        if comps == 0 { bail!("accessor {accessor} has unknown type {}", a["type"]); }
         let ct = a["componentType"].as_u64().unwrap_or(0);
-        let v = &self.json["bufferViews"][a["bufferView"].as_u64().context("sparse/empty accessor")? as usize];
-        let off = v["byteOffset"].as_u64().unwrap_or(0) as usize + a["byteOffset"].as_u64().unwrap_or(0) as usize;
-        let size = match ct { 5126 | 5125 => 4, 5123 | 5122 => 2, 5121 | 5120 => 1, _ => bail!("component type {ct}") };
+        let mut out = match a.get("bufferView") {
+            Some(_) => self.values(a, ct, count, comps)?,
+            // No base view means zeros, normally with sparse values on top.
+            None => {
+                if count.saturating_mul(comps) > 1 << 27 { bail!("accessor {accessor} is too large"); }
+                component_size(ct)?;
+                vec![0.0; count * comps]
+            }
+        };
+        if let Some(sp) = a.get("sparse") {
+            let n = sp["count"].as_u64().context("sparse accessor count")? as usize;
+            let at = self.values(&sp["indices"], sp["indices"]["componentType"].as_u64().unwrap_or(0), n, 1).context("sparse accessor indices")?;
+            let to = self.values(&sp["values"], ct, n, comps).context("sparse accessor values")?;
+            for (k, i) in at.iter().map(|&i| i as usize).enumerate() {
+                if i >= count { bail!("sparse accessor {accessor} overrides element {i} of {count}"); }
+                out[i * comps..(i + 1) * comps].copy_from_slice(&to[k * comps..(k + 1) * comps]);
+            }
+        }
+        if a["normalized"] == true {
+            let most = match ct { 5121 => 255.0, 5120 => 127.0, 5123 => 65535.0, 5122 => 32767.0, _ => 1.0 };
+            for v in &mut out { *v = (*v / most).max(-1.0); }
+        }
+        Ok((out, comps))
+    }
+    /// `count` elements from the buffer view that `at` names.
+    fn values(&self, at: &Value, ct: u64, count: usize, comps: usize) -> Result<Vec<f64>> {
+        let view = at["bufferView"].as_u64().context("no buffer view")? as usize;
+        let v = self.json["bufferViews"].get(view).with_context(|| format!("buffer view {view} is missing"))?;
+        // Only the GLB's own binary chunk is loaded, so data anywhere else
+        // must stop the read, not come from the wrong bytes.
+        let buffer = v["buffer"].as_u64().unwrap_or(0) as usize;
+        if buffer != 0 || self.json["buffers"][0].get("uri").is_some() {
+            bail!("buffer {buffer} is stored outside the GLB's binary chunk; export one self-contained .glb file");
+        }
+        let off = v["byteOffset"].as_u64().unwrap_or(0) as usize + at["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let size = component_size(ct)?;
         let stride = v["byteStride"].as_u64().map(|s| s as usize).unwrap_or(size * comps);
-        let mut out = Vec::with_capacity(count * comps);
+        if stride < size * comps { bail!("buffer view {view} has a stride of {stride} bytes for {} byte elements", size * comps); }
+        let mut out = vec![];
         for i in 0..count {
             for c in 0..comps {
                 let o = off + i * stride + c * size;
@@ -267,6 +354,10 @@ impl Glb {
                 });
             }
         }
-        Ok((out, comps))
+        Ok(out)
     }
+}
+
+fn component_size(ct: u64) -> Result<usize> {
+    Ok(match ct { 5126 | 5125 => 4, 5123 | 5122 => 2, 5121 | 5120 => 1, _ => bail!("component type {ct}") })
 }

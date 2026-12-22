@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn inspect_walk_marks_a_measured_frame() {
         let recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
         )
         .unwrap();
         let dir = std::env::temp_dir().join(format!("gb-inspect-{}", std::process::id()));

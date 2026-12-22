@@ -2,13 +2,18 @@
 //! posing (including IK) and before spring simulation, for every locomotion mode.
 use super::m3::{euler, smooth};
 use anyhow::{ensure, Context, Result};
-use gb_core::math::{add, lerp3, quat_mul, Quat, V3};
+use gb_core::math::{add, lerp3, quat_conj, quat_mul, quat_slerp, Quat, QID, V3};
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Channel {
     Rotation,
     Translation,
+    /// Turns the bone to `turn`, more and more over the span of the two keys.
+    /// `turn` is in the axes the bones in `under` leave, wherever they are.
+    Pose,
+    /// `bones` are the asset's shapes, and a key is how far each is on.
+    Shape,
 }
 
 pub(super) struct BoneTrack {
@@ -17,6 +22,10 @@ pub(super) struct BoneTrack {
     keys: Vec<[f64; 4]>,
     delay: f64,
     pub(super) phase: bool,
+    turn: Quat,
+    under: Vec<usize>,
+    /// Read the keys at this driver value instead of at the time.
+    by: Option<Vec<[f64; 2]>>,
 }
 
 impl BoneTrack {
@@ -26,14 +35,26 @@ impl BoneTrack {
         names: &[String],
         parents: &[Option<usize>],
         phase: bool,
+        slides: &[(usize, V3, [f64; 2])],
     ) -> Result<Self> {
         let (bone, channel) = name
             .rsplit_once('.')
-            .context("expected bone:NAME.rotation or bone:NAME.translation")?;
+            .context("expected bone:NAME.rotation, bone:NAME.translation or bone:NAME.slide")?;
+        if channel == "slide" {
+            let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
+            let (_, axis, [least, most]) = slides.iter().find(|s| s.0 == b)
+                .with_context(|| format!("{bone} does not slide; give its part params.slide {{axis, range}}"))?;
+            let keys: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, distance], ...]")?;
+            for [t, d] in &keys {
+                ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} at {t} is past the slide's limits, {least} to {most}");
+            }
+            let keys: Vec<[f64; 4]> = keys.iter().map(|[t, d]| [*t, axis[0] * d, axis[1] * d, axis[2] * d]).collect();
+            return Self::parse(&format!("{bone}.translation"), &serde_json::json!(keys), names, parents, phase, slides);
+        }
         let channel = match channel {
             "rotation" => Channel::Rotation,
             "translation" => Channel::Translation,
-            _ => anyhow::bail!("unknown bone channel {channel:?}; use rotation or translation"),
+            _ => anyhow::bail!("unknown bone channel {channel:?}; use rotation, translation or slide"),
         };
         let index = |n: &str| -> Result<usize> {
             let i = names
@@ -97,10 +118,55 @@ impl BoneTrack {
             keys,
             delay,
             phase,
+            turn: QID,
+            under: vec![],
+            by: None,
         })
     }
 
+    /// Turn `bone` from wherever the clip has it to `turn` as a driver goes
+    /// from `range[0]` to `range[1]`.
+    /// `under` are the bones just above it that the pose leaves alone, from the top.
+    pub(super) fn pose(bone: usize, turn: Quat, under: Vec<usize>, range: [f64; 2]) -> Self {
+        let keys = vec![[range[0], 0., 0., 0.], [range[1], 1., 0., 0.]];
+        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None }
+    }
+
+    /// `shape:NAME`, or both sides of a paired shape written without its side.
+    pub(super) fn shape(name: &str, value: &Value, shapes: &[String], phase: bool) -> Result<Self> {
+        let named = |n: String| shapes.iter().position(|s| *s == n);
+        let bones: Vec<usize> = match named(name.into()) { Some(i) => vec![i], None => ["_L", "_R"].iter().filter_map(|s| named(format!("{name}{s}"))).collect() };
+        ensure!(!bones.is_empty(), "no shape {name:?}; shapes: {}", if shapes.is_empty() { "none (add them under the recipe's shapes, in a version 2 recipe)".into() } else { shapes.join(", ") });
+        let rows: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, how far on], ...]")?;
+        ensure!(!rows.is_empty() && rows[0][0] >= 0. && rows.windows(2).all(|w| w[0][0] < w[1][0]) && (!phase || rows.last().unwrap()[0] <= 1.), "expected keys in strictly increasing order, starting at or after zero{}", if phase { " and ending by 1" } else { "" });
+        ensure!(rows.iter().all(|r| (0. ..=1.).contains(&r[1])), "a shape goes from 0 to 1");
+        Ok(Self { bones, channel: Channel::Shape, keys: rows.iter().map(|r| [r[0], r[1], 0., 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None })
+    }
+
+    pub(super) fn shapes(&self) -> bool { self.channel == Channel::Shape }
+
+    /// Add how far on this puts each shape, at every key.
+    pub(super) fn blend(&self, duration: f64, looped: bool, on: &mut std::collections::BTreeMap<usize, Vec<f32>>, frames: usize) {
+        if self.idle() { return; }
+        for &s in &self.bones {
+            let row = on.entry(s).or_insert_with(|| vec![0.; frames + 1]);
+            for (i, w) in row.iter_mut().enumerate() { *w += self.value(i, frames, duration, looped, 0)[0] as f32; }
+        }
+    }
+
+    pub(super) fn driven(self, curve: Vec<[f64; 2]>, phase: bool) -> Self { Self { by: Some(curve), phase, ..self } }
+
+    /// Whether a driver's move adds nothing at the driver's 0.
+    pub(super) fn starts_from_nothing(&self) -> bool { self.channel == Channel::Pose || self.keys[0][1..] == [0.; 3] }
+
+    /// Driven by a value that stays at 0, so it moves and claims nothing. A
+    /// shape that is on at 0 still plays.
+    pub(super) fn idle(&self) -> bool { self.starts_from_nothing() && self.by.as_ref().is_some_and(|c| c.iter().all(|k| k[1] == 0.)) }
+
+    pub(super) fn first(&self) -> usize { self.bones[0] }
+
     pub(super) fn end_time(&self) -> f64 {
+        if let Some(curve) = &self.by { return curve.last().unwrap()[0]; }
         self.keys.last().unwrap()[0] + self.delay * (self.bones.len() - 1) as f64
     }
 
@@ -114,7 +180,22 @@ impl BoneTrack {
         let Some(&b) = self.keys.get(i) else {
             return xyz(a);
         };
-        lerp3(xyz(a), xyz(b), smooth((t - a[0]) / (b[0] - a[0])))
+        let s = (t - a[0]) / (b[0] - a[0]);
+        // A driver's own curve is eased already, and its moves keep in proportion.
+        lerp3(xyz(a), xyz(b), if self.by.is_some() { s } else { smooth(s) })
+    }
+
+    /// The value at key `i` of `frames`, for the k-th bone.
+    fn value(&self, i: usize, frames: usize, duration: f64, looped: bool, k: usize) -> V3 {
+        let period = if self.phase { 1. } else { duration };
+        let time = period * i as f64 / frames as f64;
+        match &self.by {
+            Some(curve) => self.sample(eased(curve, time) - k as f64 * self.delay),
+            None => {
+                let at = time - k as f64 * self.delay;
+                self.sample(if looped { at.rem_euclid(period) } else { at })
+            }
+        }
     }
 
     pub(super) fn apply(
@@ -124,29 +205,40 @@ impl BoneTrack {
         q: &mut [Vec<Quat>],
         t: &mut [Vec<V3>],
     ) {
-        let period = if self.phase { 1. } else { duration };
+        if self.idle() { return; }
         let frames = q.len() - 1;
         for (i, (rot, pos)) in q.iter_mut().zip(t).enumerate() {
-            let time = period * i as f64 / frames as f64;
             for (k, &b) in self.bones.iter().enumerate() {
-                let at = time - k as f64 * self.delay;
-                let value = self.sample(if looped { at.rem_euclid(period) } else { at });
+                let value = self.value(i, frames, duration, looped, k);
                 match self.channel {
                     Channel::Rotation => {
                         let [x, y, z] = value.map(f64::to_radians);
                         rot[b] = quat_mul(rot[b], euler(x, y, z).to_quat());
                     }
                     Channel::Translation => pos[b] = add(pos[b], value),
+                    Channel::Pose => {
+                        let above = self.under.iter().fold(QID, |q, &u| quat_mul(q, rot[u]));
+                        rot[b] = quat_slerp(rot[b], quat_mul(quat_conj(above), self.turn), value[0]);
+                    }
+                    Channel::Shape => {}
                 }
             }
         }
     }
 
     pub(super) fn translates(&self, bone: usize) -> bool {
-        self.channel == Channel::Translation && self.bones.contains(&bone)
+        !self.idle() && self.channel == Channel::Translation && self.bones.contains(&bone)
     }
 
     pub(super) fn rotates(&self, bone: usize) -> bool {
-        self.channel == Channel::Rotation && self.bones.contains(&bone)
+        !self.idle() && matches!(self.channel, Channel::Rotation | Channel::Pose) && self.bones.contains(&bone)
     }
+}
+
+/// A driver's value at `t`, eased between its keys.
+fn eased(curve: &[[f64; 2]], t: f64) -> f64 {
+    let i = curve.partition_point(|k| k[0] < t);
+    if i == 0 { return curve[0][1]; }
+    let a = curve[i - 1];
+    curve.get(i).map_or(a[1], |b| a[1] + (b[1] - a[1]) * smooth((t - a[0]) / (b[0] - a[0])))
 }

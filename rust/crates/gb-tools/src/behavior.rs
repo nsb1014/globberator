@@ -244,14 +244,11 @@ struct Chain {
 
 fn chains(recipe: &Recipe, names: &[String], rest: &[V3]) -> Vec<Chain> {
     let mut chains = Vec::new();
-    for source in recipe.limbs() {
-        let Ok(l) = gb_parts::native::resolve(source) else {
-            continue;
-        };
+    for l in recipe.limbs() {
         let Some(uid) = l["uid"].as_str() else {
             continue;
         };
-        let count = gb_core::json::arr(&l, "segments").len();
+        let count = gb_core::json::arr(l, "segments").len();
         let mut local_names: Vec<_> = (0..count)
             .map(|k| {
                 l["joints"][k]

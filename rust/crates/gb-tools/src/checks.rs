@@ -1,0 +1,211 @@
+//! Which checks to run, and what each one found the last time it saw the same
+//! thing. A check gives the same answer for the same input, so its result is
+//! stored under a digest of everything it reads and is not worked out twice,
+//! whichever version, folder or command asks.
+use anyhow::{ensure, Result};
+use gb_core::Recipe;
+use gb_motion::Clip;
+use gb_rig::Asset;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+/// The engine's own code: another build of it may answer differently.
+const ENGINE: &str = env!("GB_ENGINE_DIGEST");
+
+/// Stored results beyond this many are dropped, oldest first.
+const KEPT: usize = 4000;
+
+pub struct Check { pub name: &'static str, pub asks: &'static str, pub again: &'static str, pub always: bool }
+
+/// Every check that can be chosen. The rest are read off the build and are free.
+pub const CHECKS: [Check; 7] = [
+    Check { name: "clips", asks: "Are the expected clips there, do loops close and do joints stay in their limits?", again: "anything in the file changes", always: true },
+    Check { name: "ground", asks: "Do planted feet stay put, and does skin stay above the floor?", again: "anything in the file changes", always: true },
+    Check { name: "pieces", asks: "Is anything missing, loose or torn off, at every detail level?", again: "anything in the file changes", always: true },
+    Check { name: "overlap", asks: "Do body parts pass through each other or the floor in a clip?", again: "the shape or that clip changes", always: true },
+    Check { name: "stretch", asks: "Does skin stretch, pinch or fold in a clip?", again: "the shape or that clip changes", always: true },
+    Check { name: "bend", asks: "Does each joint bend well alone, through its whole range?", again: "the shape or rig changes", always: true },
+    Check { name: "rebuild", asks: "Does the recipe build the same file twice? For work on the engine itself", again: "always", always: false },
+];
+
+fn digest(parts: &[&[u8]]) -> String {
+    let mut h = Sha256::new();
+    // Lengths, so that no two lists of parts run together the same way.
+    for p in parts { h.update((p.len() as u64).to_le_bytes()); h.update(p); }
+    format!("{:x}", h.finalize())
+}
+
+/// Ties a stored result to the check and the input it answers. The input is a
+/// digest that starts from the engine's own.
+fn seal(name: &str, key: &str, result: &Value) -> String { digest(&[name.as_bytes(), key.as_bytes(), result.to_string().as_bytes()]) }
+
+/// How a check went: time spent on it now, time it once took, and how much of
+/// it was already known.
+#[derive(Clone, Copy, Default, Debug)]
+struct Cost { spent: f64, took: f64, known: usize, parts: usize }
+
+/// The checks to run and where their results are kept.
+#[derive(Clone, Default, Debug)]
+pub struct Plan {
+    only: Option<BTreeSet<String>>,
+    store: Option<PathBuf>,
+    /// Work everything out, and store it.
+    fresh: bool,
+    /// Work nothing out: say what is already known.
+    look: bool,
+    costs: Arc<Mutex<BTreeMap<&'static str, Cost>>>,
+}
+
+impl Plan {
+    /// Every check, with nothing stored.
+    pub fn all() -> Self { Plan::default() }
+
+    /// The checks an agent asked for by name. Results are kept with the project.
+    pub fn of(only: Option<Vec<String>>, fresh: bool) -> Result<Self> {
+        for n in only.iter().flatten() {
+            ensure!(CHECKS.iter().any(|c| c.name == n), "no check is called {n:?}; choose from {}", CHECKS.map(|c| c.name).join(", "));
+        }
+        ensure!(only.as_ref().is_none_or(|o| !o.is_empty()), "--only needs the names of checks: {}", CHECKS.map(|c| c.name).join(", "));
+        // Somewhere that can't be written to, every check just runs.
+        let store = crate::project::folder(None).ok().map(|p| p.join("checks"));
+        Ok(Plan { only: only.map(|o| o.into_iter().collect()), store, fresh, ..Plan::default() })
+    }
+
+    /// None: a build that only builds.
+    pub fn none() -> Self { Plan { only: Some(BTreeSet::new()), ..Plan::default() } }
+
+    pub fn looking(mut self) -> Self { self.look = true; self }
+
+    pub fn wants(&self, name: &str) -> bool {
+        match &self.only { Some(o) => o.contains(name), None => CHECKS.iter().any(|c| c.name == name && c.always) }
+    }
+
+    fn file(&self, name: &str, key: &str) -> Option<PathBuf> {
+        // An answer from last time would not show that it builds the same now.
+        if name == "rebuild" { return None; }
+        Some(self.store.as_ref()?.join(format!("{name}-{key}.json")))
+    }
+
+    fn known(&self, name: &str, key: &str) -> Option<(Value, f64)> {
+        if self.fresh { return None; }
+        let v: Value = serde_json::from_slice(&std::fs::read(self.file(name, key)?).ok()?).ok()?;
+        // Edited, cut short, or the answer to another question under this
+        // one's name: work it out again.
+        (v["sha256"] == seal(name, key, &v["result"])).then(|| (v["result"].clone(), v["seconds"].as_f64().unwrap_or(0.0)))
+    }
+
+    fn keep(&self, name: &str, key: &str, result: &Value, seconds: f64) {
+        let Some(at) = self.file(name, key) else { return };
+        // A result that can't be stored is only slower next time.
+        let _ = (|| -> std::io::Result<()> {
+            let dir = at.parent().unwrap();
+            std::fs::create_dir_all(dir)?;
+            let tmp = at.with_extension(format!("{}.tmp", std::process::id()));
+            std::fs::write(&tmp, json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string())?;
+            std::fs::rename(&tmp, &at)?;
+            let mut all: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
+            if all.len() > KEPT {
+                all.sort();
+                for (_, p) in &all[..all.len() - KEPT * 3 / 4] { let _ = std::fs::remove_file(p); }
+            }
+            Ok(())
+        })();
+    }
+
+    /// The results of one check for each of `keys`, working out together the ones not
+    /// known. None where it was not asked for, or only looked for and not found.
+    pub fn results(&self, name: &'static str, keys: &[String], work: impl FnOnce(&[usize]) -> Result<Vec<Value>>) -> Result<Vec<Option<Value>>> {
+        if !self.look && !self.wants(name) { return Ok(vec![None; keys.len()]); }
+        let mut cost = Cost { parts: keys.len(), ..Cost::default() };
+        let mut out: Vec<Option<Value>> = keys.iter().map(|k| self.known(name, k).map(|(v, s)| { cost.known += 1; cost.took += s; v })).collect();
+        let missing: Vec<usize> = (0..keys.len()).filter(|&i| out[i].is_none()).collect();
+        if !missing.is_empty() && !self.look {
+            let t = Instant::now();
+            let found = work(&missing)?;
+            cost.spent = t.elapsed().as_secs_f64();
+            cost.took += cost.spent;
+            for (&i, v) in missing.iter().zip(found) { self.keep(name, &keys[i], &v, cost.spent / missing.len() as f64); out[i] = Some(v); }
+        }
+        let mut costs = self.costs.lock().unwrap();
+        let c = costs.entry(name).or_default();
+        *c = Cost { spent: c.spent + cost.spent, took: c.took + cost.took, known: c.known + cost.known, parts: c.parts + cost.parts };
+        Ok(out)
+    }
+
+    pub fn result(&self, name: &'static str, key: &str, work: impl FnOnce() -> Result<Value>) -> Result<Option<Value>> {
+        Ok(self.results(name, &[key.to_string()], |_| Ok(vec![work()?]))?.remove(0))
+    }
+
+    /// Each check: what it asks, whether it has an answer for this version, and
+    /// what it cost. `found` says how it came out.
+    pub fn summary(&self, found: impl Fn(&str) -> &'static str) -> Value {
+        let costs = self.costs.lock().unwrap();
+        CHECKS.iter().map(|c| {
+            let cost = costs.get(c.name).copied().unwrap_or_default();
+            let ran = if self.look { cost.known == cost.parts && cost.parts > 0 } else { self.wants(c.name) };
+            let mut v = json!({"asks": c.asks, "result": if ran { found(c.name) } else { "not run" }});
+            if ran || cost.known > 0 {
+                let secs = |s: f64| json!(gb_core::math::round_dp(s, 2));
+                v["seconds"] = secs(cost.spent);
+                if cost.known > 0 { v["reused"] = json!(format!("{} of {}", cost.known, cost.parts)); v["took"] = secs(cost.took); }
+            }
+            (c.name.to_string(), v)
+        }).collect::<serde_json::Map<_, _>>().into()
+    }
+
+}
+
+/// Whether every check that a delivery needs has an outcome in this summary,
+/// however it came out. Being asked for is not enough.
+pub fn complete(summary: &Value) -> bool { CHECKS.iter().all(|c| !c.always || summary[c.name]["result"].as_str().is_some_and(|r| r != "not run")) }
+
+/// `check --list`: the checks themselves.
+pub fn list() -> Value {
+    CHECKS.iter().map(|c| (c.name.to_string(), json!({"asks": c.asks, "runsAgainWhen": c.again, "default": c.always}))).collect::<serde_json::Map<_, _>>().into()
+}
+
+fn floats(v: &[f32]) -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() }
+
+/// The recipe without the clips, which no check of the shape alone may read.
+pub fn still(recipe: &Recipe) -> Recipe {
+    let mut r = recipe.clone();
+    if let Some(m) = r.0.get_mut("motion").and_then(Value::as_object_mut) { for k in ["clips", "include", "drivers"] { m.shift_remove(k); } }
+    r
+}
+
+/// Everything but the clips: the engine, the recipe without them and the skin
+/// and bones it made.
+pub fn shape_key(asset: &Asset, recipe: &Recipe) -> String {
+    let bones: String = asset.bones.iter().map(|b| format!("{:?}{:?}{:?}{:?};", b.name, b.parent, b.rest, b.leaf)).collect();
+    digest(&[ENGINE.as_bytes(), still(recipe).0.to_string().as_bytes(), bones.as_bytes(),
+        &floats(&asset.positions), &floats(&asset.normals), &floats(&asset.skin_weight),
+        &asset.skin_index.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(), &asset.indices.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
+        format!("{:?}{:?}{:?}", asset.shapes, asset.ground, asset.report["voxel"]).as_bytes()])
+}
+
+/// One clip on that shape.
+pub fn clip_key(shape: &str, clip: &Clip) -> String {
+    digest(&[shape.as_bytes(), format!("{:?}{:?}{:?}{:?}{:?}{:?}", clip.name, clip.duration, clip.times, clip.tracks, clip.shapes, clip.report["grounded"]).as_bytes()])
+}
+
+/// The exported file, and the recipe that says what it should hold.
+pub fn file_key(glb: &[u8], recipe: &Recipe) -> String { digest(&[ENGINE.as_bytes(), glb, recipe.0.to_string().as_bytes()]) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_check_without_an_outcome_is_not_complete() {
+        let plan = Plan::all();
+        assert!(complete(&plan.summary(|_| "failed")));
+        // Asked for, but the file could not be read far enough to run it.
+        assert!(!complete(&plan.summary(|n| if n == "ground" { "not run" } else { "passed" })));
+        assert!(!complete(&Plan::of(Some(vec!["ground".into()]), false).unwrap().summary(|_| "failed")));
+        assert!(!complete(&Value::Null));
+    }
+}

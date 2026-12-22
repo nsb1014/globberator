@@ -1,82 +1,15 @@
 //! Recipe tools for the agent loop. Pure and deterministic: JSON in, JSON out.
 use crate::jsfmt::to_precision;
-use crate::library::load_specs;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use gb_core::{diagnostic::{pointer as json_pointer_seg, Diagnostic}, json as j, math::*, Recipe, Spine};
 use gb_parts::{BODY_IDS, LIMB_IDS, PART_IDS, TIP_IDS};
 use gb_rig::layout;
-use serde_json::{json, Map, Value};
-
-// Status means "usable in the card's advertised recipe slot", not merely
-// "has evaluable geometry".
-pub(crate) fn catalog_generator(spec: &Value) -> &'static str {
-    let id = j::s(spec, "id").unwrap_or("");
-    match j::s(&spec["attach"], "kind") {
-        Some("surface" | "tip") if gb_parts::library::exists(id) => "implemented",
-        Some("core") if BODY_IDS.contains(&id) => "implemented",
-        Some("limb") if LIMB_IDS.contains(&id) => "implemented",
-        _ => "pending",
-    }
-}
+use serde_json::{json, Value};
 
 fn sorted(ids: &[&str]) -> Vec<String> { let mut v: Vec<String> = ids.iter().map(|s| s.to_string()).collect(); v.sort(); v }
 
 pub fn generator_list() -> Value {
     json!({"body": sorted(BODY_IDS), "limb": sorted(LIMB_IDS), "tip": sorted(TIP_IDS), "part": sorted(PART_IDS)})
-}
-
-fn words(v: &Value) -> Vec<String> {
-    let s = match v { Value::String(s) => s.clone(), Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","), Value::Null => String::new(), other => other.to_string() };
-    s.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
-}
-
-/// JS String.localeCompare for ASCII ids (case-insensitive first, then case).
-fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| b.cmp(a))
-}
-
-pub fn search_parts(term: &str, category: Option<&str>, host: Option<&str>, limit: usize) -> Result<Value> {
-    search_matching(term,category,host,limit,None,None)
-}
-
-pub fn search_matching(term:&str, category:Option<&str>, host:Option<&str>, limit:usize, socket:Option<&str>, role:Option<&str>) -> Result<Value> {
-    let specs = load_specs()?;
-    let q = words(&json!(term));
-    let mut hits: Vec<(f64, String, Value)> = vec![];
-    for s in &specs {
-        let sockets = crate::evidence::sockets(s);
-        if socket.is_some_and(|k| !sockets.contains(&k)) { continue; }
-        if role.is_some() && j::s(&s["motion"],"role") != role { continue; }
-        if category.is_some() && j::s(s, "category") != category { continue; }
-        let attach = s.get("attach").cloned().unwrap_or(Value::Null);
-        if host.is_some() && j::s(&attach, "host") != host { continue; }
-        let fields = [
-            (words(&s["id"]), 5.0), (words(&s["search_terms"]), 4.0), (words(&s["summary"]), 2.0), (words(&s["function"]), 2.0),
-            (words(&s["category"]), 1.0), (words(&s["capability"]), 2.0), (words(&attach["host"]), 1.0), (words(&s["purpose"]), 1.0),
-        ];
-        let mut score = 0.0;
-        for w in &q {
-            for (ws, weight) in &fields {
-                if ws.contains(w) { score += weight; }
-                else if ws.iter().any(|x| x.starts_with(w.as_str()) || (w.len() > 3 && x.contains(w.as_str()))) { score += weight / 2.0; }
-            }
-        }
-        if q.is_empty() || score > 0.0 {
-            let id = j::s(s, "id").unwrap_or("").to_string();
-            let att = match (j::s(&attach, "kind"), attach.get("host")) {
-                (Some(k), Some(h)) if !k.is_empty() => json!(format!("{k} on {}", h.as_str().map(String::from).unwrap_or_else(|| h.to_string()))),
-                _ => Value::Null,
-            };
-            hits.push((score, id.clone(), json!({
-                "id": id, "score": score, "summary": s.get("summary").cloned().unwrap_or(Value::Null), "category": s.get("category").cloned().unwrap_or(Value::Null),
-                "function": s.get("function").cloned().unwrap_or(Value::Null), "attach": att,
-                "generator": catalog_generator(s), "declaredSockets":crate::evidence::sockets(s), "role":s["motion"]["role"],
-            })));
-        }
-    }
-    hits.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap().then_with(|| locale_cmp(&a.1, &b.1)));
-    let count = hits.len();
-    Ok(json!({"term": term, "count": count, "results": hits.into_iter().take(limit).map(|h| h.2).collect::<Vec<_>>()}))
 }
 
 /// The smallest runnable construction examples. Each one is an `apply` ops
@@ -110,12 +43,41 @@ pub fn describe_examples() -> Value {
              "ops": [{"op": "add", "to": "parts", "item": {
                  "uid": "hump", "part": "blob",
                  "mount": {"bind": ["r0", "r1", 0.4], "theta": 90, "depth": 0.8},
-                 "params": {"radii": [0.08, 0.06, 0.12]}}}]}
+                 "params": {"radii": [0.08, 0.06, 0.12]}}}]},
+            {"id": "horn",
+             "summary": "A mirrored pair of horns standing on the trunk's surface: orient seats the part's y axis on the clay, and a tapering loft bends it back.",
+             "fields": "describe --part prims",
+             "bones": [],
+             "ops": [{"op": "add", "to": "parts", "item": {
+                 "uid": "horn", "part": "prims", "mirror": true, "orient": "face", "inset": 0.01,
+                 "mount": {"bind": ["r0", "r1", 0.85], "theta": 60},
+                 "params": {"blend": 0.015, "shapes": [{"type": "loft", "rings": [
+                     [0, 0, 0, 0.032, 0.032], [0, 0.07, -0.01, 0.026, 0.026], [0, 0.14, -0.045, 0.017, 0.017], [0, 0.19, -0.1, 0.005, 0.005]]}]}}}]},
+            {"id": "ear",
+             "summary": "A mirrored pair of jointed ears that flop with the walk: a thin loft along a three-joint chain, seated like the horn.",
+             "fields": "describe --part prims",
+             "bones": ["ear_L", "ear_1_L", "ear_end_L", "ear_R", "ear_1_R", "ear_end_R"],
+             "ops": [{"op": "add", "to": "parts", "item": {
+                 "uid": "ear", "part": "prims", "mirror": true, "orient": "face",
+                 "mount": {"bind": ["r0", "r1", 0.9], "theta": 35},
+                 "params": {"cap": "flop", "blend": 0.015, "chain": [[0, 0, 0], [0, 0.08, 0], [0, 0.17, 0]],
+                     "shapes": [{"type": "loft", "rings": [[0, -0.01, 0, 0.03, 0.02], [0, 0.08, 0, 0.045, 0.016], [0, 0.17, 0, 0.012, 0.01]]}]}}}]},
+            {"id": "jaw",
+             "summary": "A snout with a hinged lower jaw on the front of the trunk: cap mouth and a jaw hinge give the rig its bite and roar clips.",
+             "fields": "describe --part prims",
+             "bones": ["snout", "snout_jaw"],
+             "ops": [{"op": "add", "to": "parts", "item": {
+                 "uid": "snout", "part": "prims",
+                 "mount": {"bind": ["r0", "r1", 1.0], "theta": 90, "depth": 0.1},
+                 "params": {"cap": "mouth", "blend": 0.02,
+                     "hinges": {"jaw": {"pivot": [0, -0.02, 0.06], "axis": [1, 0, 0], "angle": 28, "role": "jaw"}},
+                     "shapes": [{"type": "cone", "a": [0, 0.02, 0], "b": [0, 0.01, 0.26], "r": [0.07, 0.035]},
+                                {"type": "cone", "hinge": "jaw", "blend": 0.0, "a": [0, -0.055, 0.08], "b": [0, -0.06, 0.24], "r": [0.035, 0.018]}]}}}]}
         ]
     })
 }
 
-/// Cards for the built-in generators, which are not in the part library.
+/// Cards for the built-in generators.
 fn generator_card(id: &str) -> Option<Value> {
     let placement = json!({
         "on": "a host part uid (offset direction is the normal), else the spine",
@@ -127,7 +89,7 @@ fn generator_card(id: &str) -> Option<Value> {
     Some(match id {
         "prims" => json!({
             "id": "prims", "generator": "built-in",
-            "summary": "A part built from shapes listed in the recipe, with an optional bone chain: any feature the library lacks (horns, crests, upright ears, antennae, fins, spikes).",
+            "summary": "A part built from shapes listed in the recipe, with an optional bone chain: any feature (horns, crests, ears, antennae, fins, spikes, jaws).",
             "frame": "Part frame at the mount: x outward (for the left instance; mirrored for the right), y up, z forward. All coordinates are creature units in this frame.",
             "placement": placement,
             "params": {
@@ -140,15 +102,22 @@ fn generator_card(id: &str) -> Option<Value> {
                 "shapes": "the shape list (below); at least one",
                 "dynamics": "spring chain on the bones: freq, damping, inertia, drag, stiffen, maxDeg, gravity",
                 "contacts": "{name: [x, y, z]}: ground contact points",
-                "cap": "motion capability: look, flop, flap, sway, paddle",
+                "cap": "how built-in clips move the part: look (eye), flop, flap, sway, paddle, mouth (with a jaw hinge, for bite and roar), scan (an ear that turns with the look), hood (spreads for display), glide (a gliding skin). With no chain it gets a bone of its own",
+                "joint": "true gives a part without a chain one bone of its own at its root, so motion can turn it",
+                "slide": "{axis, range: [least, most]}: the part moves along a line between two distances from where it is built, by bone:NAME.slide tracks. Gives it a bone of its own",
+                "hinges": "{name: {pivot, axis, angle, role}}: moving pieces, each on its own bone uid_name. angle is the open angle in degrees about axis; role picks what opens it: jaw, grip, digit, fin, gill, spine, lure or eye. Bind shapes to one with hinge: name",
+                "orient (on the part, beside params)": "seats the part on the clay: its y axis grows out of the surface. surface (z along the body), face (z kept up), forward (z out of the surface), native (mount axes) or flush (as surface, but square to the real slope of the clay there, for pieces that lie along a body that swells or narrows). inset sinks it by a depth in recipe units. Also seats a part on an authored joint's socket (mount.socket)",
+                "row (on the part, beside params)": "{count, to}: many pieces from this one entry, named uid_1, uid_2, ... The part as written is the first; to holds the last one's numbers, or a list of stops with a t from 0 to 1",
                 "rootReach, pivot (on the part, beside params)": "as on a limb (describe --part chain): how far along its first bone the part blends into its host, and \"mount\" to keep its root joint where authored",
-                "size": "uniform scale (or `span` on the part: greatest span as a multiple of the host's thickness)",
             },
             "shapes": {
                 "ellipsoid": "center [x,y,z], radii [rx,ry,rz], optional pitch/yaw/roll (same convention)",
                 "cone": "a [x,y,z], b [x,y,z], r [r_a, r_b]: a rounded cone from a to b",
                 "loft": "rings [[x, y, z, width, thickness], ...] (two or more), width along `across` (default [1,0,0])",
-                "every shape": "optional blend, tone, subtract (true cuts it away), bone (index into chain: binds rigidly to that bone)",
+                "sweep": "a round tube along a smooth line, for horns, tentacles, spiral shells and ridges: path [[x, y, z], ...] through every point, or coil {turns, radius, shrink, rise}; r is a radius, [start, end], or one for each path point. A coil starts at center heading +z and curls up toward +y; shrink sizes each turn next to the one before (default 1), rise is how far the first turn climbs along +x (default 0), and r shrinks with it. Optional ridges {count, height as a share of the radius}, center, pitch/yaw/roll",
+                "mesh": "an imported model: mesh (data written by `globberator import FILE.glb|FILE.obj --out SHAPE.json`), optional center [x,y,z], size (scale), pitch/yaw/roll. By default a closed mesh fuses into the clay; keep: true leaves its surface as it is, and accepts open meshes",
+                "plate": "a thin leaf, scale or slab with its own surface that never bends: length (along y), width (across x), optional thickness (along z, default 0.06 of the width), outline [[along 0..1, share of the width], ...], bend and cup (degrees its length and width curl toward +z), segments [along, across] (default [8, 4]), center, pitch/yaw/roll. It follows one bone",
+                "every shape": "optional blend, tone, subtract (true cuts it away), intersect (true keeps only what the shapes before it in this part have inside it, so two overlapping balls make a lens; blend then rounds the new edge, default 0), bone (index into chain: binds rigidly to that bone) or hinge (name of a moving piece)",
             },
             "errors": "Unknown keys and malformed vectors are errors, never ignored.",
             "check": "render RECIPE --views part:UID frames the part; diagnostics.partFits reports its size and seat; restFusion flags it if it lies on its host beyond its root.",
@@ -183,13 +152,15 @@ fn generator_card(id: &str) -> Option<Value> {
                 "thickness": "slab thickness in recipe units (default 0.004)",
                 "edge": "thickness at the two free edges that join the rails' ends (default thickness)",
                 "columns, rows": "patch grid steps along the rails (default 12) and across them (default 6)",
+                "closed": "true for a sheet that goes all the way round, such as a collar or a frill (default false)",
                 "billow": "bows the middle of each span along the patch normal, as a fraction of the span (default 0)",
                 "tone": "albedo 0..1",
-                "support": "0..1 share of the middle row's skin given to the bone both rails descend from, falling to 0 on each rail (default 0.75); it keeps the free edge from bowing when the rails turn opposite ways",
+                "support": "0..1 share of the middle row's skin given to the bone both rails descend from, falling to 0 on each rail (default 0.75, or 0 with folds); it keeps the free edge from bowing when the rails turn opposite ways",
+                "folds": "true for a sheet that closes up in a clip, such as a folded wing or fan; it may then cross and turn over there, and check still fails if it leaves its anchors",
             },
             "skin": "each grid point blends its two rail points' weights across the patch, sharing up to `support` with the rails' nearest common bone mid-span; a rail point blends its neighbouring anchors' bones along the rail",
             "errors": "Rails that cross, a face that turns over or a span shorter than twice the thickness at rest fail at /parts/N/params/rails (membrane.crossedRails, membrane.invertedFace, membrane.collapsedSpan). An unknown or ambiguous anchor fails at its pointer (rig.unknownAnchor, rig.ambiguousAnchor).",
-            "check": "the build report's membranes lists each membrane's roots, root gap, free-edge bow and faults at rest and at sampled clip poses; check fails its membranes gate on any fault; exported vertices carry their region in _REGION",
+            "check": "the build report's membranes lists each membrane's roots, root gap, free-edge bow and faults at rest and at sampled clip poses; check fails its membranes gate on any fault not covered by folds; exported vertices carry their region in _REGION",
             "source": "crates/gb-parts/src/membrane.rs, crates/gb-rig/src/anchor.rs",
         }),
         "blob" => json!({"id": "blob", "generator": "built-in", "summary": "One ellipsoid at a mount or on a host part (blockout volume).",
@@ -213,19 +184,27 @@ fn generator_card(id: &str) -> Option<Value> {
                 "segments": "[[x, y, z], ...] joint-to-joint offsets in the limb frame", "joints": "segment names", "terminal": "end bone name",
                 "radii": "radius at each joint", "scale": "uniform scale", "blend": "blend between segments (default 0)",
                 "rootBlend": "blend radius where the limb meets the body (units, default 0.05)",
-                "surface": "joined (root blend), continuous (full host blend), or independent (separate shell with its own weights). On a limb or part beside uid. See describe --skin.",
+                "surface": "joined (root blend), continuous (full host blend), independent (its own shell and weights) or separate (a thing it wears, holds or lives in, exported as its own mesh). On a limb or part beside uid. See describe --skin.",
                 "rootReach": "how far along the first bone the limb blends into the body, in its lengths (default 1/3). Widen it where the upper limb is enclosed in the body (a quadruped's upper arm and thigh, a bird's thigh, a flipper to the wrist); past it the limb keeps a two-voxel seam from the body",
                 "girdle": "[x, y, z]: adds a bone inside the body (a shoulder blade) from this offset of the mount down to the limb's root joint. It carries the root joint and the skin over it, and swings fore and aft with the limb. Give it skin with skin.paint (describe --skin)",
                 "girdleFollow": "share of the limb's fore-and-aft swing the girdle takes (default 0.3)",
                 "pivot": "\"mount\" keeps the authored root joint; otherwise it is moved across the bone to the point that keeps the bent skin's volume (report.pivots)",
-                "tip": "the end: a library foot, hand or hoof id, paw_digitigrade, prims (your own shapes and contacts), or a preset sized from the limb's end radius: cap, hoof, foot, pad, claw, bird_foot ({part: hoof, params: {size: 1.2}}). By default a library tip's socket matches the limb end as built; tip.fit {length, width} (fractions of the limb's length and its end's width) states the anatomy and the scale is solved, and diagnostics.partFits says how far the socket then differs. tip.contactMode tipMesh samples the tip's rest clay for ground contacts, anatomical uses the card's heel, sole and toe (docs/native-tip-rig.md)",
+                "tip": "the end: prims (your own shapes, contacts and hinges), paw_digitigrade, or a preset sized from the limb's end radius: cap, hoof, foot, pad, claw, bird_foot ({part: hoof, params: {size: 1.2}}). On a leg, tip.contactMode says where its ground contacts come from: the terminal's skin (default), anatomical (params.contacts heel, sole and toe) or tipMesh (the tip's own skin, on its own bone)",
                 "shapes": "the prims shape list in the limb frame instead of round cones (describe --part prims). Shapes without bone are weighted along the chain; bone N binds one rigidly to the Nth bone, the last being the terminal that plants flat. A flipper is a short chain buried in the body wall with a broad blade on the terminal bone, not a leg with a paddle on the end",
                 "stance": "foot roll: plantigrade, digitigrade, unguligrade or point (the tip sets it by default)",
-                "bendLimits, family": "per inner joint limits, or a library joint family; the rom sweep bends a limited joint between its limits",
+                "bendLimits": "per inner joint limits; the rom sweep bends a limited joint between them. articulation also names joint axes and poses (docs/rig-controls.md)",
+                "motionCap": "extra built-in motion: paddle, or curl (adds the curl clip)",
                 "dynamics": "spring chain (freq, damping, inertia, drag, stiffen, maxDeg, gravity). Tails follow through by default; false turns it off. Clip reports list each chain's peak deflection under secondary",
                 "motion": "motion role overrides"},
             "check": "rom RECIPE --joints BONE shows each joint bent, side-bent and twisted; render RECIPE --bone BONE shows the skin a bone owns",
             "source": "crates/gb-parts/src/limb.rs"}),
+        "radial_body" => json!({"id": "radial_body", "generator": "built-in", "summary": "A body without a spine: shapes around the origin with evenly spaced arms, for a star, a bell or a disc.",
+            "frame": "x left, y up, z forward, centred on the origin",
+            "params": {"shapes": "the prims shape list, closed clay only", "arms": "2 to 64 directions (default 5). The first faces forward; two face left and right. Each end is a mount socket",
+                "armName": "socket and bone names, arm_0, arm_1, ... (default arm)", "rigid": "true keeps one bone; otherwise each arm bends on its own", "blend, tone, offset, pitch, yaw, roll": "as in prims"},
+            "placement": {"mount": "{socket: arm_0} for limbs and parts on this body"},
+            "motion": "motion.locomotion pulse (a bell), crawl (a star) or paddling (a swimming disc) adds that clip to idle",
+            "source": "crates/gb-rig/src/core_body.rs"}),
         _ => return None,
     })
 }
@@ -236,7 +215,7 @@ pub fn describe_skin() -> Value {
         "rig.pivots": "Exact bone names mapped to absolute [x,y,z] in ungrounded recipe units. Use rig edit --mode pivot to move a joint without reshaping the clay.",
         "skin.diffusion": "Optional mesh-edge diffusion from primitive ownership. iterations 1..256, strength and anchor 0..1. Use regions with exact bone names for local overrides. See docs/rig-controls.md.",
         "summary": "skin.paint: brush strokes applied in order to the automatic skin weights, the way a rigger paints weights. Each stroke acts in a region measured in a bone's own frame, so it stays on the same anatomy when the model changes. A stroke naming a bone without its side suffix (fore_upper) paints both sides, mirrored.",
-        "surface": "On a limb or part beside uid, joined (default) uses the root blend, continuous makes a boned appendage blend into its host throughout, independent builds a separate shell per side with no automatic weight sharing. Children inherit the shell. Seat independent surfaces at the host so they stay attached. See docs/rig-controls.md.",
+        "surface": "On a limb or part beside uid, joined (default) uses the root blend, continuous makes a boned appendage blend into its host throughout, independent builds a separate shell per side with no automatic weight sharing, separate is a thing the creature could be without (a hermit crab's shell, a saddle): its own solid, bone and exported mesh. Children inherit the shell. Seat independent surfaces at the host so they stay attached. See docs/rig-controls.md.",
         "example": {"skin": {"paint": [
             {"op": "set", "bone": "fore_girdle", "value": 0.6, "region": {"along": [-0.1, 1.0], "within": 0.45, "edge": 0.4}},
             {"op": "limit", "bone": "hind_lower", "region": {"along": [0.0, 1.2], "within": 1.0}},
@@ -262,38 +241,8 @@ pub fn describe_skin() -> Value {
 
 pub fn describe_part(id: &str) -> Result<Value> {
     if let Some(card) = generator_card(id) { return Ok(card); }
-    let specs = load_specs()?;
-    let Some(s) = specs.iter().find(|x| j::s(x, "id") == Some(id)) else {
-        let near: Vec<String> = search_parts(id, None, None, 5)?["results"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect();
-        bail!("no part \"{id}\". Closest ids: {}", near.join(", "));
-    };
-    let g = |k: &str| s.get(k).cloned().unwrap_or(Value::Null);
-    let mut controls = Map::new();
-    if let Some(c) = s.get("controls").and_then(Value::as_object) {
-        for (k, v) in c {
-            let mut o = Map::new();
-            for f in ["min", "max", "default", "changes"] { if let Some(x) = v.get(f) { o.insert(f.into(), x.clone()); } }
-            controls.insert(k.clone(), Value::Object(o));
-        }
-    }
-    let card = g("spec_card");
-    let placement = json!({
-        "surface parts": "seated on the clay surface along the mount normal, sunk by the family's root depth. Mount on the spine (mount), on a part (on + offset, whose direction is the normal) or on a limb (onLimb + at 0..1 along the chain + theta)",
-        "size": "params.size, or span on the part: its greatest span as a multiple of the host's thickness there (span 0.9 = 0.9 of the head's depth)",
-        "tips": "tip: {part: ID} seats on the chain end (describe --part chain, tip)",
-        "adapt": "the library is locked: adapt a part with its controls, scale, tip.fit or a prims shape, never by editing library files",
-        "check": "render RECIPE --views part:UID frames it; diagnostics.partFits gives its size, span, root, seat shift and shape ratios against the design ranges, with the fix for an extreme ratio. The close-up and the reference decide: a part right in every number can still be the wrong part"});
-    Ok(json!({
-        "id": id,
-        "generator": catalog_generator(s), "declaredSockets":crate::evidence::sockets(s), "role":s["motion"]["role"],
-        "summary": g("summary"), "purpose": g("purpose"), "category": g("category"), "function": g("function"),
-        "construction": g("construction"), "attach": g("attach"), "controls": controls,
-        "motion": g("motion"), "hinges": g("hinges"), "chain": g("chain"),
-        "fit": g("fit"), "closest": g("closest"), "differs": g("differs"), "limits": g("limits"),
-        "rest_pose": card.get("rest_pose").cloned().unwrap_or(Value::Null),
-        "proportions": card.get("default_proportions").cloned().unwrap_or(json!([])),
-        "placement": placement,
-    }))
+    bail!("no generator \"{id}\"; describe one of: {}. Build any other shape from prims, or bring in a model with import",
+        LIMB_IDS.iter().chain(BODY_IDS).chain(TIP_IDS).chain(PART_IDS).copied().collect::<Vec<_>>().join(", "))
 }
 
 fn r4(v: f64) -> f64 { round_dp(v, 4) }
@@ -319,12 +268,17 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
     }
     for p in recipe.parts() {
         let uid = j::s(p, "uid").unwrap();
-        let pe = lay.parts.iter().find(|e| e.uid == uid);
-        items.push(json!({
+        // A row is one entry here, as in the recipe, shown at its first piece.
+        let row = gb_core::row::count(p).map(|n| (n, gb_core::row::piece(uid, 0), gb_core::row::piece(uid, n - 1)));
+        let first = row.as_ref().map_or(uid, |(_, first, _)| first);
+        let pe = lay.parts.iter().find(|e| e.uid == first);
+        let mut item = json!({
             "uid": uid, "kind": "part", "part": p["part"], "on": p.get("on").cloned().unwrap_or(Value::Null),
             "mount": p.get("mount").cloned().unwrap_or(Value::Null), "u": match p.get("mount").filter(|m| m["bind"].is_array()) { Some(m) => json!(u_for(&m["bind"])?), None => Value::Null },
             "origin": pe.map(|e| json!(e.origin.map(r4))).unwrap_or(Value::Null), "bone": pe.map(|e| json!(e.bone)).unwrap_or(Value::Null),
-        }));
+        });
+        if let Some((n, first, last)) = &row { item["row"] = json!({"count": n, "first": first, "last": last}); }
+        items.push(item);
     }
     let mut stations = vec![];
     for s in j::arr(&recipe.0, "spine") {
@@ -351,7 +305,7 @@ pub fn new_recipe(name: &str, template: &str) -> Result<Value> {
     let text = match template {
         "blank" => include_str!("../templates/blank.json"),
         "quadruped" => bail!(
-            "template \"quadruped\" was removed; start with `new --template blank` (default) and author the target anatomy, or inspect an opt-in showcase under rust/examples/"
+            "template \"quadruped\" was removed; start with `new --template blank` (default) and author the target anatomy (`describe --examples` shows small edits)"
         ),
         other => bail!("unknown template {other}; have blank (use `new --template blank`)"),
     };
@@ -360,8 +314,7 @@ pub fn new_recipe(name: &str, template: &str) -> Result<Value> {
     Ok(v)
 }
 
-/// Internal legacy quadruped fixture used only by regression tests and catalog
-/// host checks. Not a public starter template.
+/// Internal legacy quadruped fixture used only by regression tests. Not a public starter template.
 #[doc(hidden)]
 pub fn legacy_quadruped_fixture(name: &str) -> Value {
     let mut v: Value = serde_json::from_str(include_str!("../tests/fixtures/legacy/quadruped.recipe.json"))
@@ -711,7 +664,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                 "swapTip" => {
                     ensure!(revision_checked, "rig.revisionRequired: preview swapTip with rig resolve");
                     let uid = j::s(op, "uid").context("swapTip needs a limb uid")?;
-                    let tip = j::s(op, "tip").context("swapTip needs a tip family ID")?;
+                    let tip = op.get("tip").context("swapTip needs a tip: a built-in id, a tip object, or null")?;
                     let before = swap_tip(&mut next, uid, tip)?;
                     changes.push(json!({"op": name, "uid": uid, "before": before, "after": tip}));
                 }
@@ -721,7 +674,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let id = j::s(body, "part").context("swapCore body needs part")?;
                     ensure!(BODY_IDS.contains(&id), "unknown core {id}");
                     let before = next["body"].clone();
-                    let axial = matches!(id, "spine_body" | "profile_body");
+                    let axial = id != "radial_body";
                     next["body"] = body.clone();
                     if axial {
                         if let Some(spine) = op.get("spine") {
@@ -765,12 +718,21 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let to = op.get("to").cloned().unwrap_or(Value::Null);
                     let (key, i) = find_item(&mut next, &uid)?;
                     if next[key][i].get("uid").is_none() { bail!("rename applies to limbs and parts"); }
+                    let before = layout(&Recipe::from_value(next.clone())?);
                     next[key][i]["uid"] = to.clone();
                     if let Some(parts) = next.get_mut("parts").and_then(Value::as_array_mut) {
                         for p in parts {
                             for field in ["on", "onLimb"] {
                                 if j::s(p, field) == Some(uid.as_str()) { p[field] = to.clone(); }
                             }
+                        }
+                    }
+                    // So does the order of overlapping pieces.
+                    for p in next.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten() {
+                        match p.pointer_mut("/layer/over") {
+                            Some(t @ Value::String(_)) if *t == uid.as_str() => *t = to.clone(),
+                            Some(Value::Array(a)) => for t in a.iter_mut().filter(|t| **t == uid.as_str()) { *t = to.clone(); },
+                            _ => {}
                         }
                     }
                     // Connections that name it follow the rename.
@@ -786,7 +748,26 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             }
                         }
                     }
-                    changes.push(json!({"op": "rename", "uid": uid, "to": to}));
+                    // So do the drivers that pose a limb or move a row by its uid.
+                    if let Some(name) = to.as_str() {
+                        for d in next.pointer_mut("/motion/drivers").and_then(Value::as_object_mut).into_iter().flat_map(|d| d.values_mut()) {
+                            let Some(moves) = d.get_mut("moves").and_then(Value::as_object_mut) else { continue };
+                            *moves = std::mem::take(moves).into_iter().map(|(k, v)| {
+                                let row = k.strip_prefix("row:").and_then(|r| r.strip_prefix(uid.as_str())).filter(|r| r.starts_with('.')).map(|ch| format!("row:{name}{ch}"));
+                                // A driver for one side names it: pose:UID_L.
+                                let pose = ["", "_L", "_R"].iter().find(|s| k == format!("pose:{uid}{s}")).map(|s| format!("pose:{name}{s}"));
+                                (row.or(pose).unwrap_or(k), v)
+                            }).collect();
+                        }
+                    }
+                    if let Some(name) = to.as_str() {
+                        if key == "limbs" { crate::topology::rename_limb(&mut next, &uid, name); }
+                        crate::topology::rename_region(&mut next, &uid, name);
+                    }
+                    let bones = crate::topology::rename_bones(&mut next, &uid, to.as_str().unwrap_or(""), before)?;
+                    let mut change = json!({"op": "rename", "uid": uid, "to": to});
+                    if !bones.is_empty() { change["bones"] = json!(bones); }
+                    changes.push(change);
                 }
                 n if n.starts_with("sculpt") => changes.push(sculpt_op(&mut next, op, n)?),
                 n if crate::topology::OPS.contains(&n) => {
@@ -856,44 +837,42 @@ fn sculpt_op(recipe: &mut Value, op: &Value, name: &str) -> Result<Value> {
     })
 }
 
-/// Swap the part seated on an authored joint's socket. The socket's label is
-/// its class when it names a tip class; any other label takes any tip.
-fn swap_seated(recipe: &mut Value, uid: &str, tip: &str) -> Option<Result<Value>> {
-    let (index, part) = recipe["parts"].as_array_mut()?.iter_mut().enumerate()
-        .find(|(_, p)| p["uid"] == uid && p["mount"]["socket"].is_string())?;
-    let label = part["mount"]["socket"].as_str().unwrap().to_string();
-    let fit = gb_parts::library::socket_fit(tip, &label)
-        .and_then(|_| if gb_parts::library::spec(tip)["attach"]["kind"] == "tip" { Ok(()) } else { Err("a library tip".into()) });
-    if let Err(class) = fit {
-        return Some(Err(Diagnostic::error("socket.incompatible", uid, format!("/parts/{index}/part"),
-            format!("{uid} sits on socket {label} and needs {class}, not {tip}"), "Search by socket class for a compatible tip").into()));
-    }
-    let before = part["part"].clone();
-    part["part"] = json!(tip);
-    if let Some(o) = part.as_object_mut() { o.remove("params"); }
-    Some(Ok(before))
-}
-
-fn swap_tip(recipe: &mut Value, uid: &str, tip: &str) -> Result<Value> {
-    ensure!(!tip.is_empty() && tip.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'), "rig.invalidTip");
-    if !recipe["limbs"].as_array().is_some_and(|l| l.iter().any(|x| x["uid"] == uid)) {
-        if let Some(r) = swap_seated(recipe, uid, tip) { return r; }
+/// Replace a limb's tip: a built-in id (`hoof`, `paw_digitigrade`), or a tip
+/// object with its own shapes and hinges. `null` removes it.
+fn swap_tip(recipe: &mut Value, uid: &str, tip: &Value) -> Result<Value> {
+    if !j::arr(recipe, "limbs").iter().any(|l| l["uid"] == uid) {
+        if let Some(i) = j::arr(recipe, "parts").iter().position(|p| p["uid"] == uid && p["mount"]["socket"].is_string()) { return swap_seated(recipe, i, uid, tip); }
     }
     let (index, limb) = recipe["limbs"].as_array_mut().context("rig.noLimbs")?
         .iter_mut().enumerate().find(|(_, l)| l["uid"] == uid)
         .ok_or_else(|| Diagnostic::error("rig.unknownLimb", uid, "/limbs",
             format!("No limb named {uid}"), "Select a UID from rig resolve"))?;
-    let incompatible = |message: String| Diagnostic::error(
-        "socket.incompatible", uid, format!("/limbs/{index}/tip"), message,
-        "Use rig resolve to check the terminal and search by socket class");
-    let class = gb_rig::layout::terminal_class(limb)
-        .ok_or_else(|| incompatible(format!("{uid} has no terminal socket class")))?;
-    crate::evidence::require_tip(&gb_parts::library::spec(tip), &class)
-        .map_err(|_| incompatible(format!("{uid} needs a {class} tip and cannot use {tip}")))?;
+    let next = match tip { Value::String(id) => json!({"part": id}), Value::Object(_) | Value::Null => tip.clone(), _ => bail!("rig.invalidTip: give a tip id or a tip object") };
+    if !next.is_null() {
+        let id = next["part"].as_str().unwrap_or("");
+        if id != "prims" && !TIP_IDS.contains(&id) && !gb_parts::prims::TIP_PRESETS.contains(&id) {
+            return Err(Diagnostic::error("rig.unknownTip", uid, format!("/limbs/{index}/tip/part"), format!("there is no tip {id:?}"),
+                &format!("Use prims with your own shapes, or {}", [TIP_IDS, gb_parts::prims::TIP_PRESETS].concat().join(", "))).into());
+        }
+    }
     let before = limb["tip"].clone();
-    limb["tip"] = json!({"part":tip});
-    if class == "foot" && tip != "paw_digitigrade" {
-        limb["tip"]["contactMode"] = json!(if tip == "tarsal_hook" { "anatomical" } else { "tipMesh" });
+    if next.is_null() { limb.as_object_mut().unwrap().remove("tip"); } else { limb["tip"] = next; }
+    Ok(before)
+}
+
+/// Replace the shape of a part seated on an authored joint's socket. Its uid,
+/// socket and connection stay.
+fn swap_seated(recipe: &mut Value, index: usize, uid: &str, tip: &Value) -> Result<Value> {
+    let id = j::s(tip, "part").or(tip.as_str()).unwrap_or("");
+    if !["prims", "blob"].contains(&id) || !tip.is_object() {
+        return Err(Diagnostic::error("rig.unknownTip", uid, format!("/parts/{index}/part"), format!("{uid} is a part on a socket and cannot use tip {tip}"),
+            "Give a file with a prims or blob shape").into());
+    }
+    let part = recipe["parts"][index].as_object_mut().context("part must be an object")?;
+    let mut before = json!({});
+    for key in ["part", "params", "orient", "inset", "offset"] {
+        if let Some(v) = part.remove(key) { before[key] = v; }
+        if let Some(v) = tip.get(key) { part.insert(key.into(), v.clone()); }
     }
     Ok(before)
 }
@@ -911,8 +890,8 @@ pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, V
     let mut item = shape.clone();
     if let Some(u) = &w.uid { item["uid"] = json!(u); }
     if let Some(limb_uid) = &w.on_limb {
-        let surface = item.get("part").and_then(Value::as_str).is_some_and(|id|
-            gb_parts::library::spec(id)["attach"]["kind"] == "surface");
+        // A shape with an orient stands on the limb's surface; others end it.
+        let surface = item.get("orient").is_some();
         if surface {
             item["onLimb"] = json!(limb_uid);
             item.as_object_mut().unwrap().remove("on");
@@ -924,7 +903,7 @@ pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, V
             let part = item.get("part").cloned().ok_or_else(|| anyhow!("a limb tip needs a \"part\""))?;
             let limb = next.get_mut("limbs").and_then(Value::as_array_mut).and_then(|a| a.iter_mut().find(|l| j::s(l, "uid") == Some(limb_uid.as_str()))).ok_or_else(|| anyhow!("no limb {limb_uid}"))?;
             let mut tip = json!({"part": part});
-            for key in ["params", "forward", "up", "fit", "rot", "contactMode"] {
+            for key in ["params", "forward", "up", "contactMode"] {
                 if let Some(value) = item.get(key) { tip[key] = value.clone(); }
             }
             limb["tip"] = tip;
@@ -1053,49 +1032,3 @@ fn connect_referrers(recipe: &Value, uid: &str) -> Vec<String> {
     }).filter_map(|item| j::s(item, "uid").map(String::from)).collect()
 }
 
-/// Every library family's capability row: how it mounts and on what, the
-/// sockets it provides or takes, its controls with bounds and defaults, its
-/// motion role, and (with an audit matrix) its fit evidence per stage. `gaps`
-/// lists each family field that is missing or out of its own bounds.
-pub fn capabilities(evidence: Option<&Value>) -> Result<Value> {
-    let mut rows = vec![];
-    let mut gaps = vec![];
-    for id in gb_parts::library::ids() {
-        let card = describe_part(&id)?;
-        let attach = &card["attach"];
-        let mut gap = |field: &str, why: &str| gaps.push(json!({"id": id, "field": field, "gap": why}));
-        let kind = j::s(attach, "kind").unwrap_or("");
-        if kind.is_empty() { gap("attach.kind", "missing"); }
-        if attach.get("host").is_none_or(Value::is_null) && kind != "core" { gap("attach.host", "missing"); }
-        for field in ["summary", "function", "category"] {
-            if card[field].as_str().is_none_or(|s| s.trim().is_empty()) { gap(field, "missing"); }
-        }
-        let mut controls = serde_json::Map::new();
-        for (name, c) in card["controls"].as_object().into_iter().flatten() {
-            let (lo, hi, d) = (c["min"].as_f64(), c["max"].as_f64(), c["default"].as_f64());
-            match (lo, hi, d) {
-                (Some(lo), Some(hi), Some(d)) if lo <= d && d <= hi => {}
-                (Some(_), Some(_), Some(_)) => gap(&format!("controls.{name}"), "default outside [min, max]"),
-                _ => gap(&format!("controls.{name}"), "min, max and default must be numbers"),
-            }
-            controls.insert(name.clone(), json!({"min": c["min"], "max": c["max"], "default": c["default"], "changes": c["changes"]}));
-        }
-        let mut row = json!({
-            "id": id, "kind": kind, "host": attach["host"], "category": card["category"], "function": card["function"],
-            "summary": card["summary"], "role": card["role"], "generator": card["generator"],
-            "declaredSockets": card["declaredSockets"], "socketKinds": attach.get("socket_kinds").cloned().unwrap_or(json!([])),
-            "compatibleFamilies": attach.get("compatible_families").cloned().unwrap_or(json!([])),
-            "defaultPosition": attach.get("default_position").cloned().unwrap_or(Value::Null),
-            "controls": controls, "limits": card.get("limits").cloned().unwrap_or(Value::Null),
-        });
-        if let Some(m) = evidence {
-            let e = crate::evidence::lookup(m, &id)?;
-            row["evidence"] = if e.get("state") == Some(&json!("untested")) { json!("untested") } else {
-                json!({"geometry": e["geometry"]["state"], "attachment": e["attachment"], "binding": e["binding"],
-                    "articulation": e["articulation"], "behavior": e["behavior"], "export": e["export"]})
-            };
-        }
-        rows.push(row);
-    }
-    Ok(json!({"count": rows.len(), "families": rows, "gaps": gaps}))
-}

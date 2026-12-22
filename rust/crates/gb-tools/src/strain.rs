@@ -3,7 +3,7 @@
 //! many bones or persisting for an entire stride doesn't flood the report.
 use crate::deformations::Rules;
 use gb_core::math::*;
-use gb_motion::{pose_at, skin_vertices, Clip};
+use gb_motion::{posed_skin, Clip};
 use gb_rig::Asset;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -242,8 +242,7 @@ pub(crate) fn find(asset: &Asset, clips: &[Clip], rules: &Rules) -> Vec<Finding>
             thresholds.push((0., limit, Some(limit)));
         }
         for (frame, &time) in clip.times.iter().enumerate() {
-            let (q, p) = pose_at(asset, Some(clip), time as f64);
-            let (positions, _) = skin_vertices(asset, &q, &p);
+            let (positions, _) = posed_skin(asset, Some(clip), time as f64);
             for &(compression, stretch, strict) in &thresholds {
                 let affected = hits(&rest, &positions, &asset.indices, compression, stretch);
                 for i in 0..2 {
@@ -393,6 +392,7 @@ mod tests {
         )
         .unwrap();
         let clip = Clip {
+            shapes: vec![],
             name: "pulse".into(),
             duration: 1.,
             times: vec![0., 0.137, 1.],
@@ -435,6 +435,7 @@ mod tests {
         assert_eq!(blocked[0].flag["severity"], "error");
         assert_eq!(summary(&blocked)["pass"], false);
         let shallow = Clip {
+            shapes: vec![],
             name: "pulse".into(),
             duration: 1.,
             times: vec![0., 1.],

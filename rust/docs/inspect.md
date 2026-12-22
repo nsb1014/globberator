@@ -5,7 +5,7 @@ The MCP tool is `inspect`. Omit the clip list to use the recipe's normal
 selection. Choose 1–12 rows. This renders dense clay before game export.
 
 For a single stride, try
-`globberator inspect examples/beagle/recipe.json --clips gallop --top 4 --out review`.
+`globberator inspect RECIPE.json --clips gallop --top 4 --out review`.
 Open `inspect.png`. Each row shows the whole posed animal and a close-up
 at the same time. A ring marks a sample on the affected surface,
 even when another surface hides it. The close-up hides unrelated triangles.
@@ -80,7 +80,8 @@ limit produces `severity: "error"`, `blocking: true` and fails the physical
 gate in `check`, `build --check` and `run finish`. The original measurements
 remain alongside `declaration` (rule index, kind, measured value, limit and
 pass). See `declaredDeformations` in inspect JSON and
-`diagnostics.declaredDeformations` in check JSON. They retain matched
+`diagnostics.declaredDeformations` in check JSON. In `check` the limits are
+a gate of their own. They retain matched
 peaks separately from other findings, even when the sheet's `--top`
 budget or ordinary event cap would exclude them. The sheet spends its
 rows on blocking findings first, ranked by how many times they exceed
@@ -141,7 +142,7 @@ Loop position, orientation and scale closure are structural gate checks.
 The joint location allowance is 0.1% of the asset's gate height and the
 basis-direction allowance is 0.1 degrees. World basis lengths may change
 by at most 0.001 across a looping seam. Velocity seams and foot mechanics
-remain review findings alongside the five gates. Slip and penetration
+remain review findings alongside the hard gates. Slip and penetration
 screening uses 0.08 leg lengths, with no anatomy-specific reference
 range. A seam is flagged when its sampled velocity gap exceeds four
 times the mean interior velocity change and 0.04 normalization lengths
@@ -234,8 +235,7 @@ reported separately. These surface observations are advisory.
 The GLB playback report includes `playback[].skinBoundaries`. At LOD 0,
 the inspector groups triangle edges by the two dominant skin joints at
 their endpoints, counts each indexed edge once and compares 17 poses
-(including both endpoints) with the unanimated mesh. The native catalog
-probe uses the same measurement at its nine reimport times.
+(including both endpoints) with the unanimated mesh.
 
 For each region, `maxLengthWeightedAbsoluteStrain` is the largest sampled
 sum of absolute length changes divided by the sum of rest lengths.

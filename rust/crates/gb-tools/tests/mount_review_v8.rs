@@ -15,10 +15,17 @@ fn host_with(tag: &str, parts: Value) -> std::path::PathBuf {
     out
 }
 
+/// A plain spike that starts below its own seat.
+fn spike() -> Value {
+    json!({"blend": 0.005, "shapes": [{"type": "cone", "a": [0, -0.02, 0], "b": [0, 0.22, 0], "r": [0.035, 0.006]}]})
+}
+
 fn horn(extra: Value) -> Value {
-    let mut p = json!({"part": "unicorn_spiral_horn", "uid": "horn", "surface": "independent",
-        "mount": {"bind": ["r0", "r1", 0.9], "theta": 90, "depth": 0.1}});
-    for (k, v) in extra.as_object().unwrap() { p[k] = v.clone(); }
+    let mut p = json!({"part": "prims", "uid": "horn", "surface": "independent", "orient": "surface", "inset": 0.03,
+        "mount": {"bind": ["r0", "r1", 0.9], "theta": 90}, "params": spike()});
+    for (k, v) in extra.as_object().unwrap() {
+        if k == "params" { for (a, b) in v.as_object().unwrap() { p["params"][a] = b.clone(); } } else { p[k] = v.clone(); }
+    }
     p
 }
 
@@ -47,8 +54,8 @@ fn an_independent_shell_reports_seating_and_a_tip_direction() {
 #[test]
 fn an_inset_edit_moves_seating_and_a_rotation_edit_moves_the_tip() {
     let base = review(&host_with("a", json!([horn(json!({}))])), "horn", "a");
-    let inset = review(&host_with("b", json!([horn(json!({"inset": 0.06}))])), "horn", "b");
-    let turned = review(&host_with("c", json!([horn(json!({"rot": [25, 0, 0]}))])), "horn", "c");
+    let inset = review(&host_with("b", json!([horn(json!({"inset": 0.0}))])), "horn", "b");
+    let turned = review(&host_with("c", json!([horn(json!({"params": {"pitch": 25}}))])), "horn", "c");
     let seat = |r: &Value| num(r, "seating", "seatedAreaFraction");
     let ang = |r: &Value| num(r, "tip", "angleFromNormalDeg");
     assert!(seat(&base) - seat(&inset) > 0.05, "less inset seats less of the shell: {} vs {}", seat(&base), seat(&inset));
@@ -59,7 +66,7 @@ fn an_inset_edit_moves_seating_and_a_rotation_edit_moves_the_tip() {
 
 #[test]
 fn a_fused_part_says_it_has_no_separate_shell() {
-    let fused = json!({"part": "unicorn_spiral_horn", "uid": "horn", "mount": {"bind": ["r0", "r1", 0.9], "theta": 90, "depth": 0.1}});
+    let fused = json!({"part": "prims", "uid": "horn", "orient": "surface", "inset": 0.03, "mount": {"bind": ["r0", "r1", 0.9], "theta": 90}, "params": spike()});
     let r = review(&host_with("fused", json!([fused])), "horn", "fused");
     assert_eq!(r["seating"]["separateShell"], false);
     assert!(r["seating"]["seamTriangles"].as_u64().is_some());
@@ -75,7 +82,7 @@ fn an_unknown_part_is_an_error_not_an_empty_report() {
 
 #[test]
 fn a_fully_buried_shell_has_a_seat_but_no_exposed_tip() {
-    let r = review(&host_with("buried", json!([horn(json!({"scale": 0.25, "inset": 11.0}))])), "horn", "buried");
+    let r = review(&host_with("buried", json!([horn(json!({"inset": 0.12, "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.03, 0.04, 0.03]}]}}))])), "horn", "buried");
     assert_eq!(r["seating"]["separateShell"], true, "{r}");
     assert_eq!(r["seating"]["seatedAreaFraction"], 1.0, "{r}");
     assert_eq!(r["seating"]["exposedAreaFraction"], 0.0, "{r}");
@@ -103,7 +110,10 @@ fn a_zero_area_shell_reports_an_error() {
 fn a_cutaway_uses_canonical_axes_for_each_plane() {
     let recipe = host_with("axes", json!([horn(json!({}))]));
     let out = recipe.parent().unwrap().join("axes_renders");
-    for (plane, right, up) in [("x=0", "z", "y"), ("y=0.5", "x", "z"), ("z=0", "x", "y")] {
+    // Level with the horn's seat, so every plane passes through it.
+    let seat = cli(&["mount", "review", recipe.to_str().unwrap(), "horn", "--out", out.to_str().unwrap()]).unwrap()["parts"][0]["tip"]["seat"][1].as_f64().unwrap();
+    let level = format!("y={seat}");
+    for (plane, right, up) in [("x=0", "z", "y"), (level.as_str(), "x", "z"), ("z=0", "x", "y")] {
         let r = cli(&["mount", "review", recipe.to_str().unwrap(), "horn", "--plane", plane, "--out", out.to_str().unwrap()]).unwrap();
         assert_eq!(r["section"]["axes"], json!({"right": right, "up": up}), "{plane}");
         assert!(std::path::Path::new(r["section"]["image"].as_str().unwrap()).is_file());
@@ -112,8 +122,8 @@ fn a_cutaway_uses_canonical_axes_for_each_plane() {
 
 #[test]
 fn a_mirrored_pair_is_reported_per_side_with_non_midplane_seats() {
-    let paired = json!({"part": "unicorn_spiral_horn", "uid": "horn", "mirror": true, "surface": "independent",
-        "mount": {"bind": ["r0", "r1", 0.9], "theta": 45, "depth": 0.1}});
+    let paired = json!({"part": "prims", "uid": "horn", "mirror": true, "surface": "independent", "orient": "surface", "inset": 0.03,
+        "mount": {"bind": ["r0", "r1", 0.9], "theta": 45}, "params": spike()});
     let recipe = host_with("paired", json!([paired]));
     let out = recipe.parent().unwrap().join("paired_out");
     let r = cli(&["mount", "review", recipe.to_str().unwrap(), "horn", "--out", out.to_str().unwrap()]).unwrap();

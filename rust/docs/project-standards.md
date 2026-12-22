@@ -5,8 +5,7 @@ Start the CLI or MCP server in the game project directory. Set
 An explicit `--project DIR` takes precedence. Each project keeps its own
 `.globberator/references/` and `.globberator/presets/`. The first
 `run init`, `reference list` or `preset list` creates the folders and
-a local Git ignore file. The repository keeps just the beagle, moth and ray
-showcases. Project standards start empty.
+a local Git ignore file. Project standards start empty.
 
 ## Establish a standard
 
@@ -19,7 +18,7 @@ showcases. Project standards start empty.
 
 Promotion saves a copy of the recipe from export time, the GLB, sidecar,
 report, review sheet and any review video. The manifest records the brief,
-clip speeds and flags. Only finished runs passing the five hard gates can be
+clip speeds and flags. Only finished runs passing the hard gates can be
 promoted. Re-run `run finish` on older runs to capture the recipe.
 Keep these outputs local. Nothing is uploaded by the tool.
 

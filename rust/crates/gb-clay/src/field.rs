@@ -1,7 +1,7 @@
 //! Sample primitives onto a regular f32 grid with smooth union, in primitive
 //! order. Each primitive touches only the cells inside its padded box; slabs
 //! along z are filled in parallel, so results are deterministic.
-use crate::prim::{Bounds, Prim};
+use crate::prim::{Bounds, Prim, Role};
 use anyhow::{bail, Result};
 use rayon::prelude::*;
 
@@ -51,12 +51,12 @@ impl Join {
 }
 
 /// The base primitives (group 0 and any group without a join) and, for each
-/// join in order, its group's primitives. Primitive order is kept within each.
+/// join in order, its group's primitives, less those that only own skin. Primitive order is kept within each.
 pub fn staged<'a>(prims: &'a [Prim], joins: &'a [Join]) -> Vec<(Option<&'a Join>, Vec<&'a Prim>)> {
     let joined = |g: u32| joins.iter().any(|j| j.group == g && g != 0);
-    let mut out = vec![(None, prims.iter().filter(|p| !joined(p.group)).collect::<Vec<_>>())];
+    let mut out = vec![(None, prims.iter().filter(|p| p.role != Role::Skin && !joined(p.group)).collect::<Vec<_>>())];
     for j in joins.iter().filter(|j| j.group != 0) {
-        out.push((Some(j), prims.iter().filter(|p| p.group == j.group).collect()));
+        out.push((Some(j), prims.iter().filter(|p| p.role != Role::Skin && p.group == j.group).collect()));
     }
     out
 }

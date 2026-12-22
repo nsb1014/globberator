@@ -20,7 +20,7 @@ pub const VOLUME_KEYS: [&str; 13] = ["anchors", "shape", "width", "depth", "tape
 const BULGE_KEYS: [&str; 4] = ["at", "spread", "amount", "toward"];
 
 /// Params a membrane takes.
-pub const MEMBRANE_KEYS: [&str; 8] = ["rails", "thickness", "edge", "columns", "rows", "billow", "tone", "support"];
+pub const MEMBRANE_KEYS: [&str; 10] = ["closed", "folds", "rails", "thickness", "edge", "columns", "rows", "billow", "tone", "support"];
 
 /// A membrane as built: its rails' anchors, its grid and where its mesh sits
 /// in the layout's direct meshes.
@@ -36,6 +36,12 @@ pub struct MembraneEntry {
     pub columns: usize,
     pub rows: usize,
     pub thickness: f64,
+    /// The author expects it to close up in clips.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub folds: bool,
+    /// A ring: its last column lies on its first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
     /// Rail A and rail B anchors.
     pub rails: [Vec<Anchor>; 2],
     /// Grid point of each rail anchor (row 0 for rail A, the last row for B).
@@ -145,6 +151,22 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
     let rows = number(params, "rows", 6.0, 1.0, 48.0, &path, uid)?.round() as usize;
     let billow = number(params, "billow", 0.0, -0.5, 0.5, &path, uid)?;
     let tone = match params.get("tone") { None => None, Some(_) => Some(number(params, "tone", 0.55, 0.0, 1.0, &path, uid)?) };
+    let flag = |k: &str, what: &str| match params.get(k) {
+        None => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/{k}"), format!("{k} is true or false"), what)),
+    };
+    let folds = flag("folds", "Set true for a sheet that closes up in a clip")?;
+    let closed = flag("closed", "Set true for a sheet that goes all the way round")?;
+    if closed && rails_v.iter().any(|r| r.as_array().unwrap().len() < 3) {
+        return Err(err("recipe.invalidField", uid, format!("{path}/closed"), "a ring needs three or more anchors on each rail".into(),
+            "Add anchors round each rail; the last joins the first by itself"));
+    }
+    // A column for every anchor, or the sheet would cut a corner. The report's
+    // `grid` has the number used.
+    let columns = columns.max(rails_v.iter().map(|r| r.as_array().unwrap().len() - usize::from(!closed)).max().unwrap_or(0));
+    if columns > 96 {
+        return Err(err("recipe.invalidField", uid, format!("{path}/rails"), "a rail has more anchors than the 96 columns a sheet can have".into(), "Use fewer anchors, or split the sheet in two"));
+    }
     let mut rails: [Vec<Anchor>; 2] = [vec![], vec![]];
     for (r, rail) in rails_v.iter().enumerate() {
         for (k, a) in rail.as_array().unwrap().iter().enumerate() {
@@ -156,15 +178,17 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
             }
         }
     }
-    let to_rail = |r: &[Anchor]| r.iter().map(|a| RailPoint { point: a.point, weights: a.weights.clone() }).collect::<Vec<_>>();
+    // A ring comes back to its first anchor.
+    let to_rail = |r: &[Anchor]| r.iter().chain(r.first().filter(|_| closed)).map(|a| RailPoint { point: a.point, weights: a.weights.clone() }).collect::<Vec<_>>();
     let (ra, rb) = (to_rail(&rails[0]), to_rail(&rails[1]));
-    let support = number(params, "support", 0.75, 0.0, 1.0, &path, uid)?;
+    // Support holds the middle open, so a sheet that closes starts without it.
+    let support = number(params, "support", if folds { 0.0 } else { 0.75 }, 0.0, 1.0, &path, uid)?;
     let shared = common_ancestor(ctx.bones, rails.iter().flatten().map(|a| a.bone.as_str()));
-    let spec = Spec { thickness, edge, columns, rows, billow, tone, support: shared.filter(|_| support > 0.0).map(|b| (b, support)) };
+    let spec = Spec { thickness, edge, columns, rows, billow, tone, support: shared.filter(|_| support > 0.0).map(|b| (b, support)), closed };
     let grid = mem::grid([&ra, &rb], &spec);
     // At rest: rails must not cross, faces not invert, spans not collapse.
     // Crossing rails also pinch the span where they meet: name the crossing.
-    let faults = mem::check(columns, rows, &grid.points, 2.0 * thickness);
+    let faults = mem::check(columns, rows, closed, &grid.points, 2.0 * thickness);
     if let Some(f) = faults.iter().find(|f| f.code == "membrane.crossedRails").or(faults.first()) {
         let what = match f.code {
             "membrane.crossedRails" => "the rails cross",
@@ -190,7 +214,7 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
             roots.push(grid.index(k, row));
         }
     }
-    Ok((m, MembraneEntry { name: format!("{uid}{suffix}"), uid: uid.into(), source: index, mesh: mesh_index, columns, rows, thickness, rails, roots }))
+    Ok((m, MembraneEntry { name: format!("{uid}{suffix}"), uid: uid.into(), source: index, mesh: mesh_index, columns, rows, thickness, folds, closed, rails, roots }))
 }
 
 /// A volume as built: its anchors, the prim index and its sampled radii.

@@ -4,7 +4,7 @@
     pf glb compare SOURCE.glb RESULT.glb [--exact-mesh]                     content comparison of two GLBs
     pf glb verify  DIR                                                      re-hash an import folder
 
-The Rust engine builds creatures (AGENTS.md); `pf rust handoff` uses this
+The Rust engine builds creatures (`pf rust guide`); `pf rust handoff` uses this
 import to open its output in Blender. Only `import` needs Blender. See
 docs/glb-import.md.
 """

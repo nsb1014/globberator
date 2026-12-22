@@ -1,7 +1,7 @@
 //! Skin clay vertices by the primitives that lie closest: influence falls off
 //! exponentially with distance beyond the nearest primitive.
 use crate::{CLAY_TONE, MAX_INFLUENCES};
-use gb_clay::{Join, Owner, Prim};
+use gb_clay::{prim::Role, Join, Owner, Prim};
 use anyhow::{anyhow, Result};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -48,6 +48,22 @@ fn accumulate(acc: &mut Vec<(String, f64)>, name: &str, w: f64) {
     if let Some(e) = acc.iter_mut().find(|(n, _)| n == name) { e.1 += w } else { acc.push((name.to_string(), w)) }
 }
 
+/// Move clay that has been cut away out of reach. Inside a cut, the shapes it
+/// cut lie as far off as its wall, whatever was solid there before, so that
+/// something built later in the hole keeps its own skin. On the wall itself
+/// nothing moves.
+fn clear_cuts(prims: &[Prim], d: &mut [f64]) {
+    for (j, cut) in prims.iter().enumerate().filter(|(_, q)| q.subtract) {
+        let c = d[j];
+        if c == f64::INFINITY { continue; }
+        let earlier = |i: usize| i < j && prims[i].group == cut.group;
+        let solid = (0..j).filter(|&i| earlier(i) && !prims[i].subtract).map(|i| d[i]).fold(f64::INFINITY, f64::min);
+        let off = (-c - solid).max(0.0);
+        for (i, x) in d.iter_mut().enumerate().take(j) { if earlier(i) { *x += off; } }
+        if c < 0.0 { d[j] = (c + off).max(-c); }
+    }
+}
+
 /// Weights cross between clay groups (the body and each appendage, see
 /// `gb_clay::Join`) at the normal falloff only near the appendage's root.
 /// Past it, a primitive of another group than the nearest one falls off over
@@ -64,10 +80,13 @@ pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: 
         let mut group = 0;
         let (mut nearest, mut dnear) = (0u32, f64::INFINITY);
         for (i, q) in prims.iter().enumerate() {
-            if !q.bounds.contains(p, reach) { continue; }
+            if q.role == Role::Form || !q.bounds.contains(p, reach) { continue; }
             d[i] = q.sdf(p);
-            if d[i] < dmin { dmin = d[i]; if !q.subtract { group = q.group; } }
             if !q.subtract && d[i].abs() < dnear { dnear = d[i].abs(); nearest = i as u32; }
+        }
+        clear_cuts(prims, &mut d);
+        for (i, q) in prims.iter().enumerate() {
+            if d[i] < dmin { dmin = d[i]; if !q.subtract { group = q.group; } }
         }
         let share = |g: u32| -> f64 {
             if g == 0 { return 1.0; }

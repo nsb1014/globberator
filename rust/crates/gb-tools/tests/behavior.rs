@@ -12,7 +12,7 @@ fn walk() -> (Recipe, &'static BuildResult) {
     static FIXTURE: OnceLock<(Recipe, BuildResult)> = OnceLock::new();
     let (recipe, output) = FIXTURE.get_or_init(|| {
         let mut recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
         )
         .unwrap();
         recipe.0["motion"]["trunkFlexibility"] = json!("flexible");
@@ -491,9 +491,7 @@ fn angular_seam_calibration_across_exported_body_plans() {
             (recipe, build)
         } else {
             let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../examples")
-                .join(case)
-                .join("recipe.json");
+                .join(format!("tests/fixtures/creatures/{case}.recipe.json"));
             let recipe = Recipe::load(&path).unwrap();
             owned = pipeline::build_asset(
                 &recipe,

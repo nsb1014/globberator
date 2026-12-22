@@ -164,9 +164,9 @@ Each item has a destination in the roadmap's
   side (phase 7).
 
 Phase 4 added [closed section contours](#closed-section-contours).
-Phase 3 closed two earlier items. Library tips, `on` and `onLimb` children
+Phase 3 closed two earlier items. Tips, `on` and `onLimb` children
 and capability frames now mirror across the mount's lateral axis
-([joint trees](skeleton.md#version-2-trunk-frames-and-library-parts)). Unknown
+([joint trees](skeleton.md#version-2-trunk-frames-and-paired-items)). Unknown
 nested fields are covered in [strict nested fields](#strict-nested-fields).
 
 ## Strict nested fields
@@ -176,18 +176,15 @@ pointer and before writing anything, an unknown key in any of these:
 
 - a limb, its `mount` or its `tip`, or a part or its `mount`;
 - `blob` params;
-- native limb params, checked against the generator's catalog card;
-- library tip and library part params, checked against the part's card plus
-  `size`, `blend` and `tone`;
 - `prims` part and tip params, and each prims shape (a `prims` part may also
   carry `joints`);
 - `paw_digitigrade` tip params (`size`, `dewclaw`);
 - authored joints and their constraints.
 
-A version 1 recipe keeps the outcome it always had. Library and prims params
+A version 1 recipe keeps the outcome it always had. Prims params
 already refused unknown keys and now say where. Other unknown nested keys
 load with a `recipe.ignoredField` warning at the same pointer.
 
 Not inventoried yet: `body.params`, `motion`, `skin`, `anatomy`,
-`expectations` and `rig`, and the inside of a catalog control's own value.
+`expectations` and `rig`.
 The roadmap tracks them as a phase 3 deferral.

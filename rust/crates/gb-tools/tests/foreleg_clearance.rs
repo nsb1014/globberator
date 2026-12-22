@@ -9,7 +9,7 @@ use std::path::Path;
 #[test]
 fn beagle_opposite_foreleg_patches_stay_separate() {
     let mut recipe = Recipe::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
     )
     .unwrap();
     recipe.0["motion"]["wholeBody"] = json!(true);

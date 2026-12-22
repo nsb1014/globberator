@@ -96,6 +96,9 @@ Generated limbs keep their own `bendLimits`. `rig reach` and `rig inspect`
 read both kinds: authored constraints in the joint frame, and limb bend
 limits about each knee or elbow's bend axis, relative to its rest bend.
 
+A tree can't hold a closed loop of bones, as a four-bar jaw needs. See
+[linked joints](links.md).
+
 ## Edit the tree
 
 Topology edits go through [the resolver](topology-edits.md) with a revision,
@@ -136,7 +139,7 @@ tracks, constraints, weights, deformation declarations, skinned regions and
 attachments. Live
 references to a removed or renamed joint are rewritten only through an
 explicit `remap`. These are `bone:NAME.rotation` tracks and their chains,
-`rig.pivots`, skin paint and diffusion regions, the joints a `prims` part
+`rig.pivots`, `rig.links`, skin paint and diffusion regions, the joints a `prims` part
 follows, membrane rail and volume anchors, and `expectations.deformations`
 bones:
 
@@ -215,10 +218,10 @@ hinge axis in teal, and swing cones. `rig.json` lists the same limits under
 `limits`, in rest-world axes and degrees, with their `source`
 (`constraint` or `bendLimits`).
 
-## Version 2 trunk frames and library parts
+## Version 2 trunk frames and paired items
 
 On a bent or rolled version 2 trunk, mirrored items use the mount's frame
-rather than world X. A library tip, a part `on` a mirrored part or `onLimb` a
+rather than world X. A tip, a part `on` a mirrored part or `onLimb` a
 mirrored limb, and their motion capability frames all sit at the mirror
 across the lateral axis of their spine mount. Assembly checks every pair with
 `rig.reflection` against that plane. A straight trunk, a version 1 recipe or

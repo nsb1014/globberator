@@ -5,8 +5,9 @@ use crate::raster::{RenderMesh, Textures};
 use anyhow::{anyhow, bail, Result};
 use gb_core::math::*;
 use gb_gltf::Glb;
-use gb_motion::{pose_at, skin_vertices, Clip};
+use gb_motion::{pose_at, posed_skin, Clip};
 use gb_rig::Asset;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub struct Scene {
@@ -27,8 +28,8 @@ impl Scene {
 
 /// Asset at time t of a clip (None = rest), optionally as a weight heat map of one bone.
 pub fn from_asset(asset: &Asset, clip: Option<&Clip>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
-    let (wq, wp) = pose_at(asset, clip, t);
-    let (positions, normals) = skin_vertices(asset, &wq, &wp);
+    let (_, wp) = pose_at(asset, clip, t);
+    let (positions, normals) = posed_skin(asset, clip, t);
     let heat = match heat_bone {
         Some(b) => {
             let bi = *asset.bone_index.get(b).ok_or_else(|| anyhow!("no bone {b}"))? as u16;
@@ -65,9 +66,62 @@ pub struct JointTransform {
     pub basis: [V3; 3],
 }
 
+/// Put a creature's separate objects back into its meshes, as further surfaces,
+/// so that each mesh is a whole detail level. That only holds while an object
+/// has the skeleton and shape keys of its level, so a file edited otherwise is
+/// refused, before anything is changed. A node's own transform has no effect
+/// on a skinned mesh, here as in any viewer.
+fn gather(glb: &mut Glb) -> Result<()> {
+    let none = vec![];
+    let j = &glb.json;
+    let nodes = j["nodes"].as_array().unwrap_or(&none);
+    let mark = |n: &serde_json::Value| n["extras"]["globberator"].get("object").is_some() && n["mesh"].is_u64();
+    let own: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i]["mesh"].is_u64() && !mark(&nodes[i])).collect();
+    // What each animation does to a node's shapes: the times, values and how they are joined.
+    let shaped = |a: &serde_json::Value, node: usize| -> Result<Option<(Vec<f64>, Vec<f64>, String)>> {
+        let Some(c) = a["channels"].as_array().into_iter().flatten().find(|c| c["target"]["node"] == node && c["target"]["path"] == "weights") else { return Ok(None) };
+        let s = &a["samplers"][c["sampler"].as_u64().unwrap_or(u64::MAX) as usize];
+        let read = |k: &str| -> Result<Vec<f64>> { Ok(glb.read(s[k].as_u64().ok_or_else(|| anyhow!("an animation has no {k}"))? as usize)?.0) };
+        Ok(Some((read("input")?, read("output")?, s["interpolation"].as_str().unwrap_or("LINEAR").into())))
+    };
+    let mut moves: Vec<(usize, u64, Vec<serde_json::Value>)> = vec![];
+    for (i, n) in nodes.iter().enumerate().filter(|(_, n)| mark(n)) {
+        let tag = &n["extras"]["globberator"];
+        let refuse = |why: &str| anyhow!("{}: this mesh is marked as a separate object, but {why}. Build or export the file again, or remove the globberator extras from its node to read it as a mesh of its own", n["name"].as_str().unwrap_or("a mesh"));
+        if !tag["object"].is_string() { return Err(refuse("its object has no name")); }
+        let Some(&level) = tag["lod"].as_u64().and_then(|l| own.get(l as usize)) else { return Err(refuse(&format!("the creature has no detail level {}", tag["lod"]))) };
+        let to = &nodes[level];
+        if !n["skin"].is_u64() || n["skin"] != to["skin"] { return Err(refuse("it is not on the creature's skeleton")); }
+        let mesh = |n: &serde_json::Value| n["mesh"].as_u64().and_then(|m| j["meshes"].get(m as usize));
+        let (Some(from), Some(host)) = (mesh(n), mesh(to)) else { return Err(refuse("its mesh is missing")) };
+        let targets = |m: &serde_json::Value| m["primitives"].as_array().into_iter().flatten().map(|p| p["targets"].as_array().map_or(0, Vec::len)).collect::<std::collections::BTreeSet<_>>();
+        let standing = |n: &serde_json::Value, m: &serde_json::Value| { let w = if n["weights"].is_array() { &n["weights"] } else { &m["weights"] }; w.as_array().map_or(vec![], |w| w.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>()) };
+        let mut same = targets(from) == targets(host) && standing(n, from) == standing(to, host);
+        for a in j["animations"].as_array().into_iter().flatten() { same = same && shaped(a, i)? == shaped(a, level)?; }
+        if !same { return Err(refuse("its shape keys differ from the creature's")); }
+        let mut more = from["primitives"].as_array().cloned().unwrap_or_default();
+        for p in &mut more { p["extras"] = n["extras"].clone(); }
+        moves.push((i, to["mesh"].as_u64().unwrap(), more));
+    }
+    let gone: std::collections::HashSet<u64> = moves.iter().map(|m| m.0 as u64).collect();
+    let j = &mut glb.json;
+    for (i, to, more) in moves {
+        j["meshes"][to as usize]["primitives"].as_array_mut().unwrap().extend(more);
+        // The node stays, empty, so that no other number in the file changes.
+        let n = j["nodes"][i].as_object_mut().unwrap();
+        for k in ["mesh", "skin", "weights"] { n.remove(k); }
+    }
+    if gone.is_empty() { return Ok(()); }
+    for a in j["animations"].as_array_mut().into_iter().flatten() {
+        if let Some(c) = a["channels"].as_array_mut() { c.retain(|c| c["target"]["path"] != "weights" || !c["target"]["node"].as_u64().is_some_and(|n| gone.contains(&n))); }
+    }
+    Ok(())
+}
+
 impl GlbAsset {
     pub fn load(bytes: &[u8]) -> Result<Self> {
-        let glb = Glb::parse(bytes)?;
+        let mut glb = Glb::parse(bytes)?;
+        gather(&mut glb)?;
         let nodes = glb.json["nodes"].as_array().cloned().unwrap_or_default();
         let mut parents = vec![None; nodes.len()];
         for (i, n) in nodes.iter().enumerate() {
@@ -89,50 +143,94 @@ impl GlbAsset {
         Some(d)
     }
 
+    /// What every channel of an animation sets at time t: node, path, value.
+    fn played(&self, name: &str, t: f64) -> Result<Vec<(usize, String, Vec<f64>)>> {
+        let a = self.glb.json["animations"].as_array().and_then(|x| x.iter().find(|a| a["name"] == name)).ok_or_else(|| anyhow!("no animation {name}"))?;
+        let mut out = vec![];
+        for ch in a["channels"].as_array().into_iter().flatten() {
+            let s = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+            let (times, _) = self.glb.read(s["input"].as_u64().unwrap() as usize)?;
+            let (vals, comps) = self.glb.read(s["output"].as_u64().unwrap() as usize)?;
+            let node = ch["target"]["node"].as_u64().unwrap() as usize;
+            let path = ch["target"]["path"].as_str().unwrap_or("");
+            let n = times.len();
+            // Morph weights come as plain numbers: one for each target, at each key.
+            let comps = match path {
+                "rotation" | "translation" | "scale" => comps,
+                "weights" => {
+                    let mesh = self.glb.json["nodes"][node]["mesh"].as_u64().map(|m| &self.glb.json["meshes"][m as usize]);
+                    let targets = mesh.and_then(|m| m["primitives"][0]["targets"].as_array()).map_or(0, Vec::len);
+                    let each = if s["interpolation"] == "CUBICSPLINE" { 3 } else { 1 };
+                    if targets == 0 || vals.len() != n * targets * each { bail!("animation {name} sets morph targets its mesh does not have"); }
+                    targets
+                }
+                _ => bail!("unsupported animation path"),
+            };
+            let tc = clamp(t, times[0], times[n - 1]);
+            let mut i = 0;
+            while i + 1 < n - 1 && times[i + 1] <= tc { i += 1; }
+            let j = (i + 1).min(n - 1);
+            let f = if times[j] > times[i] { (tc - times[i]) / (times[j] - times[i]) } else { 0.0 };
+            let at = |k: usize, c: usize| vals[k * comps + c];
+            let mix = |f: f64| -> Vec<f64> {
+                if path == "rotation" { return quat_slerp([at(i, 0), at(i, 1), at(i, 2), at(i, 3)], [at(j, 0), at(j, 1), at(j, 2), at(j, 3)], f).to_vec(); }
+                (0..comps).map(|c| at(i, c) + (at(j, c) - at(i, c)) * f).collect()
+            };
+            let v = match s["interpolation"].as_str() {
+                // Holds each value until the next key.
+                Some("STEP") => mix(if f < 1.0 { 0.0 } else { 1.0 }),
+                // In-tangent, value and out-tangent per key.
+                Some("CUBICSPLINE") => {
+                    let at = |k: usize, part: usize, c: usize| vals[(3 * k + part) * comps + c];
+                    let (dt, f2, f3) = (times[j] - times[i], f * f, f * f * f);
+                    let v: Vec<f64> = (0..comps).map(|c| (2.0 * f3 - 3.0 * f2 + 1.0) * at(i, 1, c) + dt * (f3 - 2.0 * f2 + f) * at(i, 2, c)
+                        + (3.0 * f2 - 2.0 * f3) * at(j, 1, c) + dt * (f3 - f2) * at(j, 0, c)).collect();
+                    if path == "rotation" { quat_normalize([v[0], v[1], v[2], v[3]]).to_vec() } else { v }
+                }
+                _ => mix(f),
+            };
+            out.push((node, path.to_string(), v));
+        }
+        Ok(out)
+    }
+
     /// Local TRS of every node at time t of an animation (None = rest).
-    fn locals(&self, anim: Option<&str>, t: f64) -> Result<Vec<(V3, Quat, V3)>> {
+    fn locals(&self, anim: Option<&str>, t: f64) -> Result<Vec<(V3, Quat, V3)>> { Ok(self.pose(anim, t)?.0) }
+
+    /// The same, with the weights the animation sets on each node's shapes.
+    fn pose(&self, anim: Option<&str>, t: f64) -> Result<(Vec<(V3, Quat, V3)>, BTreeMap<usize, Vec<f64>>)> {
         let nodes = self.glb.json["nodes"].as_array().cloned().unwrap_or_default();
         let v3 = |v: &serde_json::Value, d: V3| v.as_array().map(|a| [a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), a[2].as_f64().unwrap()]).unwrap_or(d);
         let mut out: Vec<(V3, Quat, V3)> = nodes.iter().map(|n| {
             let q = n["rotation"].as_array().map(|a| [a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), a[2].as_f64().unwrap(), a[3].as_f64().unwrap()]).unwrap_or(QID);
             (v3(&n["translation"], [0.0; 3]), q, v3(&n["scale"], [1.0; 3]))
         }).collect();
-        if let Some(name) = anim {
-            let a = self.glb.json["animations"].as_array().and_then(|x| x.iter().find(|a| a["name"] == name)).ok_or_else(|| anyhow!("no animation {name}"))?.clone();
-            for ch in a["channels"].as_array().into_iter().flatten() {
-                let s = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
-                let (times, _) = self.glb.read(s["input"].as_u64().unwrap() as usize)?;
-                let (vals, comps) = self.glb.read(s["output"].as_u64().unwrap() as usize)?;
-                let node = ch["target"]["node"].as_u64().unwrap() as usize;
-                let n = times.len();
-                let tc = clamp(t, times[0], times[n - 1]);
-                let mut i = 0;
-                while i + 1 < n - 1 && times[i + 1] <= tc { i += 1; }
-                let j = (i + 1).min(n - 1);
-                let f = if times[j] > times[i] { (tc - times[i]) / (times[j] - times[i]) } else { 0.0 };
-                let get = |k: usize| &vals[k * comps..k * comps + comps];
-                match ch["target"]["path"].as_str() {
-                    Some("rotation") => { let (a, b) = (get(i), get(j)); out[node].1 = quat_slerp([a[0], a[1], a[2], a[3]], [b[0], b[1], b[2], b[3]], f); }
-                    Some("translation") => { let (a, b) = (get(i), get(j)); out[node].0 = lerp3([a[0], a[1], a[2]], [b[0], b[1], b[2]], f); }
-                    Some("scale") => { let (a, b) = (get(i), get(j)); out[node].2 = lerp3([a[0], a[1], a[2]], [b[0], b[1], b[2]], f); }
-                    _ => bail!("unsupported animation path"),
-                }
+        let mut weights = BTreeMap::new();
+        for (node, path, v) in anim.map(|a| self.played(a, t)).transpose()?.into_iter().flatten() {
+            match path.as_str() {
+                "rotation" => out[node].1 = [v[0], v[1], v[2], v[3]],
+                "translation" => out[node].0 = [v[0], v[1], v[2]],
+                "scale" => out[node].2 = [v[0], v[1], v[2]],
+                _ => { weights.insert(node, v); }
             }
         }
-        Ok(out)
+        Ok((out, weights))
     }
 
     fn worlds(&self, locals: &[(V3, Quat, V3)]) -> Vec<M4> {
         let n = locals.len();
         let mut w: Vec<Option<M4>> = vec![None; n];
-        fn get(i: usize, w: &mut Vec<Option<M4>>, p: &[Option<usize>], l: &[(V3, Quat, V3)]) -> M4 {
+        let fixed: Vec<Option<M4>> = self.glb.json["nodes"].as_array().into_iter().flatten()
+            .map(|n| n["matrix"].as_array().filter(|a| a.len() == 16).map(|a| std::array::from_fn(|k| a[k].as_f64().unwrap_or(0.0)))).collect();
+        fn get(i: usize, w: &mut Vec<Option<M4>>, p: &[Option<usize>], l: &[(V3, Quat, V3)], fixed: &[Option<M4>]) -> M4 {
             if let Some(m) = w[i] { return m; }
-            let local = m_trs(l[i].0, l[i].1, l[i].2);
-            let m = match p[i] { Some(pi) => { let pm = get(pi, w, p, l); m_mul(&pm, &local) } None => local };
+            // A node given as a matrix cannot be animated.
+            let local = fixed[i].unwrap_or_else(|| m_trs(l[i].0, l[i].1, l[i].2));
+            let m = match p[i] { Some(pi) => { let pm = get(pi, w, p, l, fixed); m_mul(&pm, &local) } None => local };
             w[i] = Some(m);
             m
         }
-        (0..n).map(|i| get(i, &mut w, &self.parents, locals)).collect()
+        (0..n).map(|i| get(i, &mut w, &self.parents, locals, &fixed)).collect()
     }
 
     /// World positions of every named node at time t.
@@ -150,10 +248,43 @@ impl GlbAsset {
         }).collect())
     }
 
+    /// The weights of a node's shapes where no animation sets them.
+    fn standing(&self, node: usize) -> Vec<f64> {
+        let nd = &self.glb.json["nodes"][node];
+        let mesh = &self.glb.json["meshes"][nd["mesh"].as_u64().unwrap_or(u64::MAX) as usize];
+        let set = nd["weights"].as_array().or(mesh["weights"].as_array());
+        let count = mesh["primitives"][0]["targets"].as_array().map_or(0, Vec::len);
+        (0..count).map(|i| set.and_then(|w| w.get(i)).and_then(|w| w.as_f64()).unwrap_or(0.0)).collect()
+    }
+
+    /// How far a clip's shapes leave the skin at time `b` from where they have
+    /// it at `a`, with the bones as they are at `a`: the furthest any point is
+    /// moved, on which mesh, and the shape whose weight differs most.
+    pub fn shape_gap(&self, anim: &str, a: f64, b: f64) -> Result<Option<(f64, String, String)>> {
+        let (from, to) = (self.pose(Some(anim), a)?.1, self.pose(Some(anim), b)?.1);
+        let mut worst: Option<(f64, String, String)> = None;
+        for (lod, (node, name)) in self.mesh_nodes().into_iter().enumerate() {
+            let (Some(p), Some(q)) = (from.get(&node), to.get(&node)) else { continue };
+            let Some((i, _)) = p.iter().zip(q).map(|(p, q)| (p - q).abs()).enumerate().max_by(|x, y| x.1.total_cmp(&y.1)).filter(|x| x.1 > 0.0) else { continue };
+            let (p, q) = (self.scene_shaped(lod, Some(anim), a, a, false)?, self.scene_shaped(lod, Some(anim), a, b, false)?);
+            let moved = p.meshes.iter().zip(&q.meshes).flat_map(|(p, q)| p.positions.chunks_exact(3).zip(q.positions.chunks_exact(3)))
+                .map(|(p, q)| len([0, 1, 2].map(|k| (p[k] - q[k]) as f64))).fold(0.0, f64::max);
+            if worst.as_ref().is_none_or(|w| moved > w.0) {
+                let mesh = &self.glb.json["meshes"][self.glb.json["nodes"][node]["mesh"].as_u64().unwrap() as usize];
+                worst = Some((moved, name, mesh["extras"]["targetNames"][i].as_str().map_or_else(|| format!("target_{i}"), String::from)));
+            }
+        }
+        Ok(worst)
+    }
+
     /// Skinned scene of one mesh node (by LOD index among mesh nodes) at time t.
-    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> {
+    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> { self.scene_shaped(lod, anim, t, t, textures) }
+
+    /// The bones at time `t` with the shapes they have at `shaped`.
+    fn scene_shaped(&self, lod: usize, anim: Option<&str>, t: f64, shaped: f64, textures: bool) -> Result<Scene> {
         let j = &self.glb.json;
-        let locals = self.locals(anim, t)?;
+        let (locals, mut set) = self.pose(anim, t)?;
+        if shaped != t { set = self.pose(anim, shaped)?.1; }
         let worlds = self.worlds(&locals);
         let mesh_nodes = self.mesh_nodes();
         let (node, _) = *mesh_nodes.get(lod).ok_or_else(|| anyhow!("GLB has {} mesh nodes; no LOD {lod}", mesh_nodes.len()))?;
@@ -168,6 +299,7 @@ impl GlbAsset {
             }
             None => vec![worlds[node]],
         };
+        let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
         let mut meshes = vec![];
         for prim in mesh["primitives"].as_array().into_iter().flatten() {
             let attr = |n: &str| prim["attributes"][n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
@@ -176,9 +308,19 @@ impl GlbAsset {
             let joints = attr("JOINTS_0")?;
             let weights = attr("WEIGHTS_0")?;
             let nv = pos.len() / 3;
+            // The shape the file stands in: its morph targets at their set weights.
+            let (mut pos, mut nrm, mut tangents) = (pos, nrm, attr("TANGENT")?);
+            for (target, w) in prim["targets"].as_array().into_iter().flatten().zip(&morph) {
+                let w = *w;
+                if w == 0.0 { continue; }
+                let moved = |n: &str| target[n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
+                if let Some(d) = moved("POSITION")? { for (p, d) in pos.iter_mut().zip(d) { *p += w * d; } }
+                if let Some(d) = moved("NORMAL")? { for (n, d) in nrm.iter_mut().zip(d) { *n += w * d; } }
+                // A tangent's fourth number is its side, which targets leave out.
+                if let (Some(t), Some(d)) = (&mut tangents, moved("TANGENT")?) { for (k, d) in d.into_iter().enumerate() { t[k / 3 * 4 + k % 3] += w * d; } }
+            }
             let mut p_out = Vec::with_capacity(pos.len());
             let mut n_out = Vec::with_capacity(pos.len());
-            let tangents = attr("TANGENT")?;
             let mut t_out = tangents.as_ref().map(|_| Vec::with_capacity(nv * 4));
             for v in 0..nv {
                 let (p, n) = ([pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]], [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]]);

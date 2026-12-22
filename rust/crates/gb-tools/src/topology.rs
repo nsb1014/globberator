@@ -101,7 +101,7 @@ fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
         format!("{parent} is {id} or one of its descendants"), "Choose a parent outside the joint's subtree").into()
 }
 
-/// Rewrite live references to joints: clip tracks and chains, pivots, skin
+/// Rewrite live references to joints: clip tracks and chains, typed ops, pivots, skin
 /// paint and diffusion, deformation declarations, and the joints a prims
 /// part follows. Returns the
 /// rewritten pointers.
@@ -159,6 +159,31 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
             }
         }
     }
+    for (name, d) in next.pointer_mut("/motion/drivers").and_then(Value::as_object_mut).into_iter().flatten() {
+        let Some(moves) = d.get_mut("moves").and_then(Value::as_object_mut) else { continue };
+        let at = format!("/motion/drivers/{}/moves", gb_core::diagnostic::pointer(name));
+        // A paired driver leaves the side off its bone names.
+        let driven = |n: &str| rename(n).or_else(|| rename(&format!("{n}_L")).map(|to| to.strip_suffix("_L").map_or(to.clone(), String::from)));
+        for (key, track) in moves.iter_mut() {
+            for (i, c) in track.get_mut("chain").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+                if let Some(to) = c.as_str().and_then(driven) {
+                    *c = json!(to);
+                    changed.push(format!("{at}/{}/chain/{i}", gb_core::diagnostic::pointer(key)));
+                }
+            }
+        }
+        let key_of = |k: &str| k.strip_prefix("bone:").and_then(|k| k.rsplit_once('.')).and_then(|(n, ch)| driven(n).map(|to| format!("bone:{to}.{ch}")));
+        rekey(moves, &at, &key_of, &mut changed)?;
+    }
+    for (at, op) in typed_ops(next) {
+        for k in ["bone", "to", "chain"] {
+            let named = |v: &str| match v.strip_prefix("bone:") { Some(b) => rename(b).map(|to| format!("bone:{to}")), None if k == "bone" => rename(v), None => None };
+            if let Some(to) = op[k].as_str().and_then(named) { op[k] = json!(to); changed.push(format!("{at}/{k}")); }
+        }
+        for (i, c) in op.get_mut("chain").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+            if let Some(to) = c.as_str().and_then(rename) { *c = json!(to); changed.push(format!("{at}/chain/{i}")); }
+        }
+    }
     if let Some(pivots) = next.pointer_mut("/rig/pivots").and_then(Value::as_object_mut) {
         rekey(pivots, "/rig/pivots", &|k: &str| rename(k), &mut changed)?;
     }
@@ -175,12 +200,36 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
     for (i, rule) in next.pointer_mut("/expectations/deformations").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         if let Some(to) = rule.get("bone").and_then(Value::as_str).and_then(rename) { rule["bone"] = json!(to); changed.push(format!("/expectations/deformations/{i}/bone")); }
     }
+    // A link may leave the side off its bone names.
+    for (name, l) in next.pointer_mut("/rig/links").and_then(Value::as_object_mut).into_iter().flatten() {
+        let at = format!("/rig/links/{}", gb_core::diagnostic::pointer(name));
+        let linked = |n: &str| rename(n).or_else(|| rename(&format!("{n}_L")).map(|to| to.strip_suffix("_L").map_or(to.clone(), String::from)));
+        let mut names: Vec<(String, &mut Value)> = vec![];
+        let l = l.as_object_mut().into_iter().flatten();
+        for (k, v) in l {
+            for (i, v) in v.as_array_mut().into_iter().flatten().enumerate() {
+                if k == "follow" { names.push((format!("{at}/follow/{i}"), v)); continue; }
+                for (key, v) in v.as_object_mut().into_iter().flatten() {
+                    if v.is_string() { names.push((format!("{at}/{k}/{i}/{key}"), v)); continue; }
+                    for (j, v) in v.as_array_mut().into_iter().flatten().enumerate() { names.push((format!("{at}/{k}/{i}/{key}/{j}"), v)); }
+                }
+            }
+        }
+        for (at, v) in names { if let Some(to) = v.as_str().and_then(linked) { *v = json!(to); changed.push(at); } }
+    }
     // An anchor names a joint by its authored id and is sided by its
     // feature: a paired remap (X_L to Y_L, X_R to Y_R) renames X to Y.
     let anchor_rename = |v: &str| rename(v).or_else(|| {
         let (l, r) = (rename(&format!("{v}_L"))?, rename(&format!("{v}_R"))?);
         let base = l.strip_suffix("_L")?;
         (r.strip_suffix("_R") == Some(base)).then(|| base.to_string())
+    });
+    // Sculpting, shapes and loose areas name a bone in a mask or as a host,
+    // and a joint in a frame.
+    sculpts(next, &mut |at, k, v| {
+        let to = if ["bone", "joint", "host"].contains(&k) { anchor_rename(v) } else { None };
+        if to.is_some() { changed.push(at); }
+        to
     });
     for (i, part) in next.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         for (k, v) in part.pointer_mut("/params/joints").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
@@ -208,6 +257,79 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
         }
     }
     Ok(changed)
+}
+
+/// Every typed op of every clip.
+fn typed_ops(next: &mut Value) -> impl Iterator<Item = (String, &mut Value)> {
+    next.pointer_mut("/motion/clips").and_then(Value::as_object_mut).into_iter().flatten().flat_map(|(clip, spec)| {
+        let at = format!("/motion/clips/{}/ops", gb_core::diagnostic::pointer(clip));
+        spec.get_mut("ops").and_then(Value::as_array_mut).into_iter().flatten().enumerate().map(move |(i, op)| (format!("{at}/{i}"), op))
+    })
+}
+
+/// Offer every name in the sculpt stack, the shapes, the loose areas and the material for a new one.
+fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
+    fn walk(v: &mut Value, at: &str, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
+        match v {
+            Value::Object(o) => for (k, v) in o {
+                let at = format!("{at}/{}", gb_core::diagnostic::pointer(k));
+                match v.as_str().and_then(|s| to(at.clone(), k, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
+            },
+            // A layer's `on` and a stretch's `bones` list names, where the others have one to a key.
+            Value::Array(a) => for (i, v) in a.iter_mut().enumerate() {
+                let kind = if at.starts_with("/material/") { "on" } else if at.ends_with("/stretch/bones") { "bone" } else { "" };
+                let at = format!("{at}/{i}");
+                match v.as_str().filter(|_| !kind.is_empty()).and_then(|s| to(at.clone(), kind, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
+            },
+            _ => {}
+        }
+    }
+    for k in ["sculpt", "shapes", "loose", "material", "cages"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
+}
+
+/// Sculpt masks and protected zones name a limb or part, with or without a side.
+pub fn rename_region(next: &mut Value, uid: &str, to: &str) {
+    sculpts(next, &mut |_, k, v| ["region", "membrane", "on"].contains(&k).then(|| v.strip_prefix(uid)).flatten().filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
+}
+
+/// Typed ops name a limb by its uid, with or without a side.
+pub fn rename_limb(next: &mut Value, uid: &str, to: &str) {
+    for (_, op) in typed_ops(next) {
+        for k in ["limb", "to", "chain"] {
+            let Some(side) = op[k].as_str().and_then(|v| v.strip_prefix(uid)).filter(|s| ["", "_L", "_R"].contains(s)) else { continue };
+            op[k] = json!(format!("{to}{side}"));
+        }
+    }
+}
+
+/// What follows from renaming a limb or part: the bones named after it, and
+/// whatever names those. `before` is the layout with the old name.
+pub fn rename_bones(next: &mut Value, uid: &str, to: &str, before: Result<gb_rig::Layout>) -> Result<BTreeMap<String, String>> {
+    let found = before.and_then(|old| {
+        // A part that spans or follows these bones lays out only once it has
+        // their new names, so try the likely ones and read back the real ones.
+        let others: Vec<String> = ["limbs", "parts"].iter().flat_map(|k| j::arr(next, k)).filter_map(|x| j::s(x, "uid"))
+            .filter(|o| o.strip_prefix(uid).is_some_and(|r| r.starts_with('_'))).map(String::from).collect();
+        let under = |b: &str, u: &str| b.strip_prefix(u).is_some_and(|r| r.is_empty() || r.starts_with('_'));
+        let likely: BTreeMap<String, String> = old.bones.iter().map(|b| &b.name).filter(|b| under(b, uid) && !others.iter().any(|o| under(b, o)))
+            .map(|b| (b.clone(), format!("{to}{}", &b[uid.len()..]))).collect();
+        let mut guess = next.clone();
+        let new = remap_references(&mut guess, &likely, false).and_then(|_| layout(&guess)).or_else(|_| layout(next))?;
+        ensure!(old.bones.len() == new.bones.len() && old.bones.iter().zip(&new.bones).all(|(a, b)| len(sub(a.position, b.position)) < REST_TOL), "its bones would move");
+        Ok(old.bones.into_iter().zip(new.bones).filter(|(a, b)| a.name != b.name).map(|(a, b)| (a.name, b.name)).collect::<BTreeMap<_, _>>())
+    });
+    let map = match found {
+        Ok(map) => map,
+        // An earlier edit in the batch left it unfinished, so the bones are
+        // not known. That matters only if something names one.
+        Err(why) => {
+            let text = next.to_string();
+            if !text.contains(&format!("\"{uid}_")) && !text.contains(&format!("bone:{uid}")) { return Ok(BTreeMap::new()); }
+            return Err(why.context(format!("renaming {uid} also renames bones that the recipe uses, and here it can't be laid out to find them; rename it before the other edits, or once it builds")));
+        }
+    };
+    remap_references(next, &map, false)?;
+    Ok(map)
 }
 
 fn remap_arg(op: &Value) -> Result<BTreeMap<String, String>> {

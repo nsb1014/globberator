@@ -44,7 +44,9 @@ fn times(c: &Clip, frames: usize) -> Vec<f64> {
 
 /// The free edge (the last column, from rail A to rail B): its largest
 /// distance from the chord between its corners over the chord's length.
-fn bow(columns: usize, rows: usize, grid: &[V3]) -> f64 {
+fn bow(columns: usize, rows: usize, closed: bool, grid: &[V3]) -> f64 {
+    // A ring has no free edge.
+    if closed { return 0.0; }
     let at = |r: usize| grid[r * (columns + 1) + columns];
     let (a, b) = (at(0), at(rows));
     let chord = sub(b, a);
@@ -91,14 +93,14 @@ pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
         let sample = |clip: Option<&Clip>, t: f64| -> (Vec<gb_parts::membrane::Fault>, (f64, usize), f64) {
             let (wm, wp) = pose_at(asset, clip, t);
             let grid: Vec<V3> = (0..n).map(|k| scale(add(skin(asset, &wm, &wp, start + k), skin(asset, &wm, &wp, start + n + k)), 0.5)).collect();
-            let faults = gb_parts::membrane::check(m.columns, m.rows, &grid, 2.0 * m.thickness);
+            let faults = gb_parts::membrane::check(m.columns, m.rows, m.closed, &grid, 2.0 * m.thickness);
             // The gap from each anchor, moved with its bone, to its rail as
             // exported (the grid's first or last row), so the column spacing
             // does not count as a gap.
             let gap = m.roots.iter().zip(&rest_anchor).zip(&bone).enumerate()
                 .filter_map(|(i, ((&k, &p), b))| b.map(|b| (rail_distance(&grid, m.columns, k / (m.columns + 1), moved(asset, &wm, &wp, b, p)), i)))
                 .fold((0.0, 0), |a, x| if x.0 > a.0 { x } else { a });
-            (faults, gap, bow(m.columns, m.rows, &grid))
+            (faults, gap, bow(m.columns, m.rows, m.closed, &grid))
         };
         let gap_fault = |gap: (f64, usize), clip: Option<&str>, t: Option<f64>| -> Option<Value> {
             if gap.0 <= tolerance { return None; }
@@ -127,8 +129,10 @@ pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
             let mut gap = (0.0f64, 0usize, 0.0f64);
             let mut bent: f64 = 0.0;
             let ts = times(c, 16);
+            let mut open = false;
             for &t in &ts {
                 let (f, g, b) = sample(Some(c), t);
+                open |= f.is_empty();
                 if g.0 > gap.0 { gap = (g.0, g.1, t); }
                 bent = bent.max(b);
                 // The first sample of each fault code and column is enough to find it.
@@ -136,12 +140,21 @@ pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
                     if !faults.iter().any(|(y, _): &(gb_parts::membrane::Fault, f64)| y.code == x.code && y.column == x.column) { faults.push((x, t)); }
                 }
             }
+            // A sheet declared to fold may close, cross and turn over. What it
+            // does is still listed, so that a mangled one can be told from a folded one.
+            let folded = if m.folds { std::mem::take(&mut faults) } else { vec![] };
             let mut listed: Vec<Value> = faults.iter().map(|(f, t)| fault_json(f, Some(*t))).collect();
             listed.extend(gap_fault((gap.0, gap.1), Some(&c.name), Some(gap.2)));
             total += listed.len();
             worst_gap = worst_gap.max(gap.0);
             worst_bow = worst_bow.max(bent);
-            per_clip.insert(c.name.clone(), json!({"samples": ts.len(), "maxRootGap": r(gap.0 * s), "maxBow": r(bent), "faults": listed}));
+            let mut row = json!({"samples": ts.len(), "maxRootGap": r(gap.0 * s), "maxBow": r(bent), "faults": listed});
+            if let Some(t) = folded.iter().map(|f| f.1).min_by(f64::total_cmp) {
+                row["closesAt"] = json!(r(t));
+                row["folded"] = folded.iter().map(|(f, t)| fault_json(f, Some(*t))).collect();
+                if !open { row["neverOpen"] = json!(true); }
+            }
+            per_clip.insert(c.name.clone(), row);
         }
         out.push(json!({
             "name": m.name, "uid": m.uid, "path": format!("/parts/{}", m.source),

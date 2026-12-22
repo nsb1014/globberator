@@ -213,6 +213,56 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     assert!(check.to_string().contains("membrane"), "{check}");
 }
 
+/// The same fold passes once the recipe says the sheet closes there, and only
+/// for that: one that leaves its anchors still fails.
+#[test]
+fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
+    let tmp = scratch("v4-membrane-folds");
+    let mut r = webbed();
+    for j in r["skeleton"]["joints"].as_array_mut().unwrap() {
+        if j.get("constraint").is_some() { j["constraint"]["min"] = json!(-90); j["constraint"]["max"] = json!(90); }
+    }
+    let k = r["parts"].as_array().unwrap().iter().position(|p| p["uid"] == "web").unwrap();
+    // The default with `folds`, so that both sheets move alike.
+    r["parts"][k]["params"]["support"] = json!(0);
+    let undeclared = with_spread(&tmp, "undeclared.json", &mut r.clone(), 70.0);
+    let (_, report) = build_lods(&undeclared, &tmp.join("undeclared"));
+    let undeclared_faults = report["membranes"][0]["clips"]["spread"]["faults"].clone();
+    let gate = &gb_tools::cmd::seam_gates(&report)[0];
+    assert!(gate["pass"] == false && gate["detail"][0]["fix"].as_str().unwrap().contains("params.folds"), "{gate}");
+    r["parts"][k]["params"]["folds"] = json!(true);
+    let recipe = with_spread(&tmp, "folds.json", &mut r, 70.0);
+    let (_, report) = build_lods(&recipe, &tmp.join("folds"));
+    let m = &report["membranes"][0];
+    assert!(m["pass"] == true && m["clips"]["spread"]["closesAt"].as_f64().unwrap() > 0.0 && m["clips"]["swim"].get("closesAt").is_none(), "{m}");
+    // What the fold does is still told, as fully as when it was a fault.
+    let spread = &m["clips"]["spread"];
+    let before: Vec<Value> = undeclared_faults.as_array().unwrap().iter().filter(|f| f["code"] != "membrane.rootGap").cloned().collect();
+    assert!(!before.is_empty() && spread["folded"] == json!(before) && spread.get("neverOpen").is_none(), "{spread}");
+    // One held shut throughout says so, and a rail with more anchors than columns gets one for each.
+    let mut shut = read_json(&recipe);
+    for t in shut["motion"]["clips"]["spread"]["tracks"].as_object_mut().unwrap().values_mut() {
+        let worst = t.as_array().unwrap().iter().max_by(|a, b| size(a).total_cmp(&size(b))).unwrap().clone();
+        for k in t.as_array_mut().unwrap() { let at = k[0].clone(); *k = worst.clone(); k[0] = at; }
+    }
+    shut["parts"][k]["params"]["columns"] = json!(1);
+    let file = tmp.join("shut.json");
+    write_json(&file, &shut);
+    let (_, report) = build_lods(&file, &tmp.join("shut"));
+    let m = &report["membranes"][0];
+    assert!(m["clips"]["spread"]["neverOpen"] == true && m["clips"]["swim"].get("neverOpen").is_none(), "{m}");
+    let most = shut["parts"][k]["params"]["rails"].as_array().unwrap().iter().map(|r| r.as_array().unwrap().len()).max().unwrap();
+    assert!(most > 2 && m["grid"][0] == json!(most - 1), "{m}");
+    let strokes: Vec<Value> = ["fin_mid", "fin_a", "fin_b", "fin_a_tip", "fin_b_tip"].iter().map(|b| json!({"op": "transfer", "bone": b, "to": "bend"})).collect();
+    r["skin"] = json!({"paint": strokes});
+    let off = with_spread(&tmp, "off.json", &mut r, 70.0);
+    let (_, report) = build_lods(&off, &tmp.join("off"));
+    let gate = &gb_tools::cmd::seam_gates(&report)[0];
+    assert!(gate["pass"] == false && gate["detail"][0].get("fix").is_none(), "{gate}");
+}
+
+fn size(key: &Value) -> f64 { key.as_array().unwrap()[1..].iter().filter_map(Value::as_f64).map(f64::abs).sum() }
+
 /// An intact sheet that pulls away from its anchors fails on its root gap,
 /// naming the anchor, clip and time, in metres, while its grid stays clean.
 /// Here every fin branch bone's weight moves onto `bend`, so the web and
@@ -333,17 +383,16 @@ fn rest_of(recipe: &Path) -> BTreeMap<String, V3> {
 fn reflect(p: V3, o: V3, n: V3) -> V3 { sub(p, scale(n, 2.0 * dot(sub(p, o), n))) }
 
 /// Phase 3 deferral (phase 4 item 1): a socket on an authored joint is a
-/// target for attach and swapTip. A library tip seated there mirrors
+/// target for attach and swapTip. A tip seated there mirrors
 /// locally on the bent trunk, follows a reparent with its world rest kept,
-/// and the preview names the socket; an incompatible tip is refused at the
-/// part's pointer.
+/// and the preview names the socket; an unknown tip is refused.
 #[test]
 fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     let tmp = scratch("v4-socket");
     let mut r = finned();
     for j in r["skeleton"]["joints"].as_array_mut().unwrap() { if j["id"] == "fin_a_tip" { j["socket"] = json!("hand"); j["facing"] = json!([0.08, 0, 0.03]); } }
     let src = save(&tmp, "src.json", &r);
-    let shape = save(&tmp, "claw.json", &json!({"uid": "claw", "part": "hand_pincer", "span": 4}));
+    let shape = save(&tmp, "claw.json", &{ let mut c = pincer(0.08); c["uid"] = json!("claw"); c });
     let seated = tmp.join("seated.json");
     cli(&["attach", src.to_str().unwrap(), shape.to_str().unwrap(), "--socket", "hand", "--out", seated.to_str().unwrap()]).unwrap();
     let rec = read_json(&seated);
@@ -367,15 +416,15 @@ fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     assert!(len(sub(bone("claw_R").position, reflected)) < 1e-6, "claw_R is not the local mirror of claw_L");
     build(&seated, &tmp.join("glb"));
 
-    // swapTip: a hand tip is accepted, a foot tip refused at the part.
+    // swapTip: a tip file is accepted, an unknown id refused.
+    let mitt = save(&tmp, "mitten.json", &mitten(0.07));
     let rev = cli(&["rig", "resolve", seated.to_str().unwrap()]).unwrap()["revision"].as_str().unwrap().to_string();
-    let ok = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", "hand_basic", "--revision", &rev]).unwrap();
+    let ok = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", mitt.to_str().unwrap(), "--revision", &rev]).unwrap();
     assert_eq!(ok["applicable"], true, "{}", ok["diagnostics"]);
     let swapped = ok["candidate"]["parts"].as_array().unwrap().iter().find(|p| p["uid"] == "claw").unwrap().clone();
-    assert_eq!((swapped["part"].as_str(), &swapped["mount"]), (Some("hand_basic"), &json!({"socket": "hand"})));
+    assert_eq!((swapped["part"].as_str(), &swapped["mount"]), (Some("prims"), &json!({"socket": "hand"})));
     let err = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", "bat_hindfoot", "--revision", &rev]).unwrap_err();
-    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
-    assert_eq!((d.code, d.path.as_str()), ("socket.incompatible", "/parts/1/part"));
+    assert!(format!("{err:#}").contains("rig.unknownTip"), "{err:#}");
 
     // Reparent fin_a onto fin, keeping world rest: the claw stays put and
     // the preview names the socket it sits on.
@@ -434,24 +483,6 @@ fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
             len(sub(ja.position, jb.position)), len(sub(sa.normal, sb.normal)), len(sub(ba.position, bb.position)));
     }
     build(&moved, &tmp.join("glb3"));
-
-    // The class rule holds on every entry path: attach --socket and an
-    // authored mount refuse a foot on the hand socket, as swapTip does.
-    let foot = save(&tmp, "foot.json", &json!({"uid": "claw", "part": "bat_hindfoot", "span": 4}));
-    let err = cli(&["attach", src.to_str().unwrap(), foot.to_str().unwrap(), "--socket", "hand", "--out", tmp.join("foot-out.json").to_str().unwrap()]).unwrap_err();
-    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
-    assert_eq!((d.code, d.path.as_str()), ("socket.incompatible", "/parts/1/part"));
-    assert!(!tmp.join("foot-out.json").exists());
-    let mut authored = rec.clone();
-    authored["parts"][1]["part"] = json!("bat_hindfoot");
-    let (code, path) = refused(&authored, &tmp, "authored-foot");
-    assert_eq!((code.as_str(), path.as_str()), ("socket.incompatible", "/parts/1/part"));
-    // A label that names no class takes any part.
-    let mut free = rec.clone();
-    free["skeleton"]["joints"].as_array_mut().unwrap().iter_mut().filter(|j| j["id"] == "fin_a_tip").for_each(|j| j["socket"] = json!("grip"));
-    free["parts"][1]["mount"]["socket"] = json!("grip");
-    free["parts"][1]["part"] = json!("bat_hindfoot");
-    gb_rig::layout(&gb_core::Recipe::from_value(free).unwrap()).unwrap();
 
     // A socket label nobody carries fails at the mount, naming the labels.
     let mut bad = rec.clone();

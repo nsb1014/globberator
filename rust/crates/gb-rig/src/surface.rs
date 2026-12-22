@@ -41,11 +41,11 @@ impl Surfaces {
                 self.continuous.insert(uid.into());
                 inherited
             }
-            Some(v) if v == "independent" => {
+            Some(v) if v == "independent" || v == "separate" => {
                 self.names.push(format!("{uid}{suffix}"));
                 self.names.len()
             }
-            Some(_) => bail!("{uid}.surface must be joined, continuous or independent"),
+            Some(_) => bail!("{uid}.surface must be joined, continuous, independent or separate"),
         };
         let key = (uid.into(), suffix.into());
         if let Some(previous) = self.previous.replace(key.clone()) {

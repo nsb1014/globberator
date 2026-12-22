@@ -6,7 +6,7 @@ ground, flight or swimming clip. The scene root is reserved for root motion.
 
 For a named clip in `motion.clips`, supply `base` and `overlay` to layer
 offsets on a supported procedural clip. This fragment applies a traveling
-bend to the beagle's spine.
+bend to a dog's spine.
 
 ```json
 {
@@ -26,12 +26,17 @@ bend to the beagle's spine.
   `overlay`, time and delay are fractions of the recorded clip (0 to 1).
   For a new action, omit `base` and put the keys in `tracks` in seconds.
   Its default duration includes the last child's delay. Explicit `length`
-  can trim or extend the recording. Actions are limited to eight million
+  can trim or extend the recording. A looping action plays over an idle that
+  fits whole breaths into it, or holds still when it lasts under 3 seconds. Actions are limited to eight million
   bone samples across all frames.
 - Rotation adds right-handed local Euler angles in degrees, applying Z,
   then X, then Y. Translation adds a vector in the parent's frame in recipe
   units. The baker eases each component between keys. For fast turns use
   enough frames to keep consecutive rotations below 180 degrees.
+- `bone:NAME.slide` moves a part that has a [slide](rig-controls.md#slide-a-part-along-a-line)
+  along its line. Its keys are `[t, distance]`, within the part's limits.
+- `driver:NAME` moves many bones from one 0 to 1 value. See [drivers](drivers.md).
+- `shape:NAME` swells or reshapes the skin by a value from 0 to 1. See [shapes](shapes.md).
 - A plain array addresses one bone. The object form optionally repeats the
   curve down a list of direct children in the exported hierarchy. Each step
   adds the given nonnegative delay, default zero. Loops wrap the delay and
@@ -43,6 +48,41 @@ bend to the beagle's spine.
   break foot planting or exceed joint limits. Footfall events still describe
   the underlying gait. Review the rendered strip and run `check` on the
   exported motion before accepting changes.
+
+## Reuse a clip
+
+`copy` plays another clip as its mirror image, at another pace, backwards or in part. Edit the source and
+every copy follows.
+
+```json
+"strike_R": {"copy": "strike_L", "mirror": true},
+"stroll": {"copy": "walk", "speed": 0.7},
+"snap": {"copy": "strike_L", "timing": [[0, 0], [1.0, 0.3], [1.1, 0.6], [1.6, 1.2]]}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `copy` | The clip to play, built in or authored. It can be a copy itself, and it need not be exported. |
+| `mirror` | `true` swaps left and right, footfalls and grips included. |
+| `speed` | Times as fast as the source. Below 0 plays it backwards. |
+| `length` | Seconds to fit the whole source into, instead of `speed`. |
+| `timing` | `[seconds here, seconds in the source]` rows, instead of `speed`. The pace eases from row to row. Repeat a source time to hold that pose. Start or end inside the source to use part of it. |
+| `loop` | Set it to loop a one-shot that ends where it starts, or to stop a loop. |
+
+- **Pace changes everything.** Springs in the source speed up or slow down with it, instead of being worked out
+  again. Loose skin is worked out for the copy itself.
+- **A walk keeps its footing** at an even pace, because its ground speed changes to match. `timing` that speeds up and
+  slows down makes planted feet slide, and the clip reports `motion.unevenPace`.
+- **Mirroring needs two like sides.** Partners end in `_L` and `_R`. Joints with no side in their names pair with the one
+  that stands opposite. A joint with no partner stays still (`motion.mirrorNoPartner`). One placed
+  differently from its partner turns by the same angles, so its grips and contacts may miss
+  (`motion.mirrorUneven`). `pf rust try --clip` lists these under `warnings`.
+- **`timing` keeps its rows exactly.** Each row, footfall, event and grip gets its own key, and the source's own keys are
+  added where it plays faster than the frame rate. Between keys, a change of pace is a series of straight steps.
+- **Travel has its own times.** When the keys are uneven, `travelTimes` in the clip's metadata gives the second of each `travel` row.
+  Without it, the rows are evenly spaced.
+- **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
+- A copy takes no `overlay` or `ops`.
 
 ## IK controls
 
@@ -77,26 +117,17 @@ under `secondary`. `secondarySupportCheck` records contact changes after
 springs. `wholeBodyCorrection` reports the walk solver's reach, contact and
 clearance measurements before the overlays and spring pass.
 
-## Showcase motion
+## Gaits and strokes
 
-Review the actual named clip in each exported GLB. The beagle also exports
-the general-purpose `run`. Select `gallop` for the dedicated canine gait.
-
-```sh
-gb=./target/release/globberator
-"$gb" check examples/beagle/recipe.json --out out/dog
-"$gb" render --glb out/dog/beagle.glb --clip gallop --frames 12 --views side,front --out out/stride
-"$gb" check examples/ray/recipe.json --out out/ray
-"$gb" render --glb out/ray/vesper_ray.glb --clip pelagic_cruise --frames 12 --views front,three_quarter,top --out out/stroke
-```
+Review the actual named clip in each exported GLB. Select `gallop` for the
+dedicated canine gait and `run` for the general one.
 
 ### Canine gallop
 
-The [original observations](https://github.com/nsb1014/globberator/blob/HEAD/examples/land/revision-references.md)
-use a [slow-motion greyhound](https://commons.wikimedia.org/wiki/File:Slow_motion_of_running_greyhound.webm)
+The canine gallop follows a [slow-motion greyhound](https://commons.wikimedia.org/wiki/File:Slow_motion_of_running_greyhound.webm)
 at 4.6–8.0 display seconds and [Muybridge's mastiff](https://commons.wikimedia.org/wiki/File:Dog_Dread_galloping_(rbm-QP301M8-1887-707).jpg).
-Use these proxies for the order of poses. The beagle's 0.4 s period and
-excursions are authored choices. Look for hind drive, suspended extension,
+Use these proxies for the order of poses. Period and excursions are
+authored choices. Look for hind drive, suspended extension,
 staggered forepaw loading and a second suspension with paws gathered.
 Check chest continuity at full reach and paw orientation before landing.
 
@@ -113,8 +144,7 @@ Check slide and sink using the reported forward speed for in-place motion.
 ### Shoulder travel and limb folding
 
 The quadruped solver accepts upper and lower links ending directly in a
-paw, or a separate pastern between the lower link and paw. The beagle uses
-both layouts. Pastern controls only affect limbs with that extra link.
+paw, or a separate pastern between the lower link and paw. Pastern controls only affect limbs with that extra link.
 For an offset paw pivot in `rig.pivots`, the solver compensates for paw
 rotation so the tip attachment follows the swing path. Use `curl` for the
 fold during recovery and `reach` for the opposite rotation before landing.
@@ -132,7 +162,7 @@ into the GLB. The general animator's `girdleFollow` is a separate control.
 For quadruped gaits, `headNod.bias` sets the steady pitch in degrees
 under the cyclic nod. Positive values lower the muzzle. The neck shares
 half the rotation and the head takes the rest. It defaults to zero.
-The beagle trot uses this to lower the gaze without pitching the chest
+Use it to lower the gaze without pitching the chest
 or changing the paw targets.
 
 Optional gait `bendLimits` are minimum and maximum flexion of the first
@@ -154,27 +184,25 @@ An authored `pasternCycle` replaces both the follow and swing
 controls with at least three evenly spaced angles in degrees, starting at
 touchdown. Positive angles rotate the resting segment about the lateral
 axis toward the rear for a vertical segment. The paw target stays fixed
-during this rotation. The beagle uses this to keep the hock behind the
+during this rotation. Use it to keep the hock behind the
 knee as the paw moves forward under the body.
 
 These parameters are authored per gait. No species limits are imposed.
 
 ### Paired fin stroke
 
-The ray ports the [original swimming study](https://github.com/nsb1014/globberator/blob/HEAD/examples/swim/swim.py).
 Both fins lift together. Each successive section trails its parent. In front
 view the tips should finish the previous stroke as the roots reverse. In top
 view the disc should narrow as the fins rise without sweeping back like oars.
 
-Study the `finWave` settings in the [ray showcase](../examples/ray/recipe.json)
-and fit the stroke to your own fin chain. A `swim`
+Fit the stroke to your own fin chain. A `swim`
 base on a paddling rig can opt into `finWave`. Its `limb` names a paired fin.
 Supply one angle per segment from root to tip, excluding the terminal bone.
 `bend` sets lift, `harmonic` shapes the stroke at twice the frequency and
 `feather` twists the local section. `lag` and `harmonicLag` delay each successive
 joint. Angles and phase lags are degrees. Body `pitch` uses degrees and
 `heave` uses recipe units. Optionally supply a `tail` UID with `tailPitch`
-and `tailYaw` per segment. The showcase uses 124 intervals at 30 fps.
+and `tailYaw` per segment.
 Keep at least 24 samples per stroke. Plain swim clips retain the paddle motion.
 
 ## Check dispatch before recording

@@ -49,13 +49,9 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
         ("part", Box::new(|r: &mut Value| { r["parts"][0]["colour"] = json!("red"); }), "/parts/0/colour"),
         ("part mount", Box::new(|r: &mut Value| { r["parts"][0]["mount"]["depht"] = json!(1); }), "/parts/0/mount/depht"),
         ("blob params", Box::new(|r: &mut Value| { r["parts"][1]["params"]["radius"] = json!(0.1); }), "/parts/1/params/radius"),
-        ("native params", Box::new(|r: &mut Value| {
-            r["limbs"][0] = json!({"uid": "fore", "generator": "leg_digitigrade", "role": "foreleg",
-                "mount": {"bind": ["r0", "r1", 0.8], "theta": -27, "depth": 0.8}, "params": {"lenght": 1}});
-        }), "/limbs/0/params/lenght"),
         ("paw params", Box::new(|r: &mut Value| { r["limbs"][0]["tip"]["params"]["lenght"] = json!(1); }), "/limbs/0/tip/params/lenght"),
-        ("library tip params", Box::new(|r: &mut Value| {
-            r["limbs"][0]["tip"] = json!({"part": "foot_hoof", "params": {"lenght": 1}});
+        ("own tip params", Box::new(|r: &mut Value| {
+            r["limbs"][0]["tip"] = json!({"part": "prims", "params": {"lenght": 1, "shapes": hoof()["params"]["shapes"]}});
         }), "/limbs/0/tip/params/lenght"),
         ("prims tip params", Box::new(|r: &mut Value| {
             r["limbs"][0]["tip"] = json!({"part": "hoof", "params": {"lenght": 1}});
@@ -65,17 +61,11 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
     ];
     // Recognised controls on every one of those paths still load.
     let mut ok = base();
-    ok["limbs"][0]["tip"] = json!({"part": "foot_hoof", "params": {"split": 0.5, "size": 1.0}});
+    ok["limbs"][0]["tip"] = hoof();
     ok["limbs"][1]["tip"] = json!({"part": "hoof", "params": {"blend": 0.02}});
     ok["parts"].as_array_mut().unwrap().push(sail(json!({"tone": 0.5}), json!({"blend": 0.01})));
     let p = save(&tmp, "known_nested.json", &ok);
     cli(&["rig", "resolve", p.to_str().unwrap()]).unwrap_or_else(|e| panic!("known nested params: {e:#}"));
-    // A recognised generator parameter and a v1 control still load.
-    let mut ok = base();
-    ok["limbs"][0] = json!({"uid": "fore", "generator": "leg_digitigrade", "role": "foreleg",
-        "mount": {"bind": ["r0", "r1", 0.8], "theta": -27, "depth": 0.8}, "params": {"hock_lift": 0.4, "size": 0.9}});
-    let p = save(&tmp, "known_params.json", &ok);
-    cli(&["rig", "resolve", p.to_str().unwrap()]).unwrap_or_else(|e| panic!("known generator params: {e:#}"));
     for (name, edit, path) in cases {
         let mut r = base();
         edit(&mut r);
@@ -85,13 +75,13 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
         let (code, at) = refused(&["build", p.to_str().unwrap(), "--out", out.to_str().unwrap()], &out.join("creature.glb"));
         assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name}");
         assert_eq!(digest(&p), before);
-        // Version 1 keeps its outcome: library and prims params always
+        // Version 1 keeps its outcome: prims params always
         // refused unknown keys (now with the same pointer); the rest load
         // with a warning at that pointer.
         let mut v1 = r.clone();
         v1["version"] = json!(1);
         let p1 = save(&tmp, &format!("{}_v1.json", name.replace(' ', "_")), &v1);
-        if matches!(name, "library tip params" | "prims tip params" | "prims params" | "prims shape") {
+        if matches!(name, "own tip params" | "prims tip params" | "prims params" | "prims shape") {
             let out1 = tmp.join(format!("{}_v1_out", name.replace(' ', "_")));
             let (code, at) = refused(&["build", p1.to_str().unwrap(), "--out", out1.to_str().unwrap()], &out1.join("creature.glb"));
             assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name} v1");
@@ -104,17 +94,16 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
     }
 }
 
-/// Every template, showcase and `describe --examples` recipe migrates to
+/// Every template, creature fixture and `describe --examples` recipe migrates to
 /// version 2 and validates under the strict nested rules.
 #[test]
-fn templates_showcases_and_examples_validate_strictly() {
+fn templates_creatures_and_examples_validate_strictly() {
     let tmp = scratch("v3-strict-corpus");
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut sources: Vec<PathBuf> = vec![
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("templates/blank.json"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy/quadruped.recipe.json"),
     ];
-    sources.extend(["beagle", "moth", "ray"].iter().map(|n| root.join(format!("examples/{n}/recipe.json"))));
+    sources.extend(["beagle", "moth", "ray"].iter().map(|n| fixture_dir().join(format!("creatures/{n}.recipe.json"))));
     let examples = cli(&["describe", "--examples"]).unwrap();
     for ex in examples["examples"].as_array().unwrap() {
         let mut r = gb_tools::ops::new_recipe("Example", "blank").unwrap();
@@ -1012,28 +1001,31 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
     assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().code, "rig.contradiction");
 }
 
-/// The bent swimmer with a paired grasping arm carrying a hinged library
-/// tip, a paired library part with a child on it, a child on the arm, and a
+/// The bent swimmer with a paired grasping arm carrying a hinged
+/// tip, a paired seated part with a child on it, a child on the arm, and a
 /// paired prims flap: everything a phase 2 deferral left on world X.
 fn local_pairs() -> Value {
     let mut r = swimmer(Some(DX));
-    r["limbs"] = json!([{"uid": "arm", "generator": "arm_grasping", "mount": {"bind": ["r0", "mid", 0.9], "theta": -20, "depth": 0.8},
-        "tip": {"part": "hand_pincer"}}]);
+    r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mount": {"bind": ["r0", "mid", 0.9], "theta": -20, "depth": 0.8},
+        "segments": [[0.14, -0.05, 0.03], [0.13, -0.04, 0.05]], "radii": [0.035, 0.028, 0.02], "tip": pincer(0.09)}]);
     r["parts"].as_array_mut().unwrap().extend([
-        json!({"uid": "gill", "part": "hinged_gill_cover", "mount": {"bind": ["mid", "r1", 0.4], "theta": 0}, "mirror": true}),
-        json!({"uid": "eye", "part": "eye_simple", "on": "gill", "offset": [0.012, 0.02, -0.01]}),
-        json!({"uid": "spur", "part": "eye_simple", "onLimb": "arm", "at": 0.5, "theta": 90, "offset": [0.01, 0.0, 0.015]}),
+        json!({"uid": "gill", "part": "prims", "orient": "surface", "mount": {"bind": ["mid", "r1", 0.4], "theta": 0}, "mirror": true, "params": {
+            "hinges": {"cover": {"pivot": [0, 0, 0.04], "axis": [1, 0, 0], "angle": 30, "role": "gill"}},
+            "shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.03, 0.02, 0.05]},
+                {"type": "ellipsoid", "hinge": "cover", "center": [0, 0.02, 0], "radii": [0.035, 0.01, 0.045]}]}}),
+        json!({"uid": "eye", "part": "prims", "orient": "surface", "on": "gill", "offset": [0.012, 0.02, -0.01], "params": bead(true)}),
+        json!({"uid": "spur", "part": "prims", "orient": "surface", "onLimb": "arm", "at": 0.5, "theta": 90, "offset": [0.01, 0.0, 0.015], "params": bead(true)}),
         json!({"uid": "flap", "part": "prims", "mount": {"bind": ["mid", "r1", 0.7], "theta": 30, "depth": 0.5}, "mirror": true,
             "params": {"cap": "flop", "chain": [[0, 0, 0], [0.08, 0, 0]], "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.08, 0, 0], "r": [0.02, 0.008]}]}}),
     ]);
     r
 }
 
-/// Phase 2 deferral (phase 3 item 5): on a bent version 2 trunk a library
+/// Phase 2 deferral (phase 3 item 5): on a bent version 2 trunk a hinged
 /// tip, a child on a paired part and their capability frames sit at the
 /// local mirror, and both sides pass `rig.reflection`.
 #[test]
-fn library_tips_children_and_capability_frames_mirror_locally() {
+fn hinged_tips_children_and_capability_frames_mirror_locally() {
     let tmp = scratch("v3-local");
     let src = save(&tmp, "src.json", &local_pairs());
     let recipe = gb_core::Recipe::load(&src).unwrap();
@@ -1053,8 +1045,8 @@ fn library_tips_children_and_capability_frames_mirror_locally() {
         assert_close(&format!("{family}: root pair along the lateral"), norm(sub(l, r)), n, 1e-6);
         let names: Vec<&str> = at.keys().filter(|k| k.starts_with(family) && k.ends_with("_L")).copied().collect();
         assert!(!names.is_empty(), "{family}: no bones");
-        // A library child is seated by probing its host's voxelized clay on
-        // the left; the right reuses that seat, so the pair is exact too.
+        // A seated child probes its host's voxelized clay on the left; the
+        // right reuses that seat, so the pair is exact too.
         let tol = 1e-7;
         for name in names {
             let right = name.replace("_L", "_R");
@@ -1074,7 +1066,7 @@ fn library_tips_children_and_capability_frames_mirror_locally() {
         assert_close(&format!("tip hinge frame column {k}"), cr, sub(cl, scale(n, 2.0 * dot(cl, n))), 1e-6);
     }
     assert_eq!(limb(1.0).jaws.iter().map(|j| (j.axis, j.angle)).collect::<Vec<_>>(), limb(-1.0).jaws.iter().map(|j| (j.axis, j.angle)).collect::<Vec<_>>());
-    // Capability frames of parts: a library part's frame mirrors with its
+    // Capability frames of parts: a seated part's frame mirrors with its
     // geometry; a prims flap turns with its mount on both sides.
     let part = |uid: &str| rig.parts.iter().find(|p| asset.bones[p.bone].name == uid).unwrap_or_else(|| panic!("no part {uid}"));
     for (uid, bind) in [("gill", json!(["mid", "r1", 0.4]))] {

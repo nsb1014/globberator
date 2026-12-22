@@ -45,6 +45,17 @@ class Glb:
     def accessor(self, index):
         """Accessor `index` as a float64 array of shape (count, width)."""
         acc = self.json["accessors"][index]
+        if "sparse" in acc:
+            sparse = acc["sparse"]
+            base = self._values({k: v for k, v in acc.items() if k != "sparse"})
+            rows = self._values({**sparse["indices"], "type": "SCALAR", "count": sparse["count"]}).ravel().astype(np.int64)
+            out = np.array(base)
+            out[rows] = self._values({**sparse["values"], "count": sparse["count"], "type": acc["type"],
+                                      "componentType": acc["componentType"], "normalized": acc.get("normalized", False)})
+            return out
+        return self._values(acc)
+
+    def _values(self, acc):
         dtype = np.dtype(_COMPONENT[acc["componentType"]])
         width = _WIDTH[acc["type"]]
         count = acc["count"]
@@ -105,7 +116,41 @@ class Glb:
                           else np.arange(count, dtype=np.int64))
         return out
 
+    def shapes(self, mesh=0):
+        """{name: how far each vertex moves} for a mesh's morph targets."""
+        m = self.json["meshes"][mesh]
+        targets = m["primitives"][0].get("targets", [])
+        names = m.get("extras", {}).get("targetNames") or [f"target_{i}" for i in range(len(targets))]
+        count = self.json["accessors"][m["primitives"][0]["attributes"]["POSITION"]]["count"]
+        return {n: self.accessor(t["POSITION"]) if "POSITION" in t else np.zeros((count, 3)) for n, t in zip(names, targets)}
+
     # ---------------------------------------------------------------- motion
+
+    def shape_channel(self, anim, mesh):
+        """The key times and sampler of the clip's shape weights for a mesh, or None."""
+        for c in anim["channels"]:
+            node = c["target"].get("node")
+            if c["target"]["path"] == "weights" and node is not None and self.nodes[node].get("mesh") == mesh:
+                s = anim["samplers"][c["sampler"]]
+                return self.accessor(s["input"]).ravel(), s
+        return None
+
+    def shape_weights(self, anim, mesh, times):
+        """{shape name: how far on it is at each time}, played as the file says to.
+
+        Where the clip leaves shapes alone they stand at the node's weights, else the mesh's.
+        """
+        names = list(self.shapes(mesh))
+        found = self.shape_channel(anim, mesh)
+        if found is None:
+            node = next((n for n in self.nodes if n.get("mesh") == mesh), {})
+            still = node.get("weights", self.json["meshes"][mesh].get("weights", [0.0] * len(names)))
+            return {n: np.full(len(times), float(still[i])) for i, n in enumerate(names)}
+        keys, s = found
+        how = s.get("interpolation", "LINEAR")
+        values = self.accessor(s["output"]).reshape(-1, len(names))
+        on = np.array([_sample(keys, values, how, t, False) for t in times])
+        return {n: on[:, i] for i, n in enumerate(names)}
 
     def animations(self):
         # Match the Blender importer's NLA track names, including collisions
@@ -181,7 +226,8 @@ class Glb:
 
 def _sample(times, values, interpolation, t, rotation):
     if interpolation == "CUBICSPLINE":
-        values = values[1::3]
+        # Each key is an in-tangent, a value and an out-tangent.
+        into, values, out = values[0::3], values[1::3], values[2::3]
     if len(times) == 1 or t <= times[0]:
         v = values[0]
     elif t >= times[-1]:
@@ -190,6 +236,11 @@ def _sample(times, values, interpolation, t, rotation):
         i = int(np.searchsorted(times, t, side="right")) - 1
         if interpolation == "STEP":
             v = values[i]
+        elif interpolation == "CUBICSPLINE":
+            span = times[i + 1] - times[i]
+            f = (t - times[i]) / span
+            v = ((2 * f**3 - 3 * f**2 + 1) * values[i] + span * (f**3 - 2 * f**2 + f) * out[i]
+                 + (3 * f**2 - 2 * f**3) * values[i + 1] + span * (f**3 - f**2) * into[i + 1])
         else:
             f = (t - times[i]) / (times[i + 1] - times[i])
             a, b = values[i], values[i + 1]

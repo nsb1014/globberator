@@ -1,86 +1,79 @@
 # Assemble and inspect a creature
 
 Run from the repository root. Rust resolves the recipe, builds the skinned
-mesh and exports the game GLB. The CLI and MCP use the same dispatcher.
-This exercise edits a pawed rig to demonstrate socket fitting. Keep the
-original recipe for comparison. For a new animal, [choose the body and
-joint layout](designing-a-creature.md) before fitting tips.
+mesh and exports the game GLB. The CLI and MCP use the same commands. For a
+new animal, [choose the body and joint layout](designing-a-creature.md)
+before fitting tips.
 
-## Find a host and try a paired change
+## Try a change on both sides
 
 ```sh
-cp rust/examples/beagle/recipe.json walker.json
-python3 pf.py rust search hoof --socket foot
-python3 pf.py rust catalog audit --seed 55 > evidence.json
-python3 pf.py rust describe --part foot_hoof --evidence evidence.json
 python3 pf.py rust rig resolve walker.json > original.json
 rev=$(python3 -c 'import json; print(json.load(open("original.json"))["revision"])')
-python3 pf.py rust rig resolve walker.json --limb fore --tip foot_hoof --revision "$rev" --out hoof.json
+python3 pf.py rust rig resolve walker.json --limb fore --tip hoof --revision "$rev" --out hoof.json
 python3 pf.py rust motion plan hoof.json --clips walk
 python3 pf.py rust check hoof.json --out game
 ```
 
 Omit `--out` to preview. Both sides rebuild from a single UID. A changed
-recipe, engine or library lock invalidates the revision. Resolve it again
-before editing. The destination must be new. Substituting `hand_pincer`
-for the hoof should return `socket.incompatible` without creating a recipe.
-Review removed bones, fitted contact evidence and the rebuilt clips. A
-missing mesh sample is reported as unavailable.
+recipe or engine invalidates the revision. Resolve it again before editing.
+The destination must be new. An unknown tip fails without creating a recipe.
+Review removed bones, fitted contacts and the rebuilt clips. A missing mesh
+sample is reported as unavailable.
 
+`--tip` also takes a JSON file with [your own shapes](tips-and-hinges.md).
 For MCP use `rig` with `{"action":"resolve","recipe":"walker.json"}`,
 then repeat with `limb`, `tip` and the returned `revision`. Pass `out` to
-save. The `catalog` and `motion` tools take actions `audit` and `plan`.
-Search accepts `socket` and `role`. Search and describe accept an `evidence`
-path. With a current matrix, try `search hoof --socket foot --evidence
-evidence.json --verified attachment`. Attachment checks use the requested
-socket class. Default export evidence applies only to the recorded host.
-See [topology edits](topology-edits.md) to add a pair, replace the core
+save. See [topology edits](topology-edits.md) to add a pair, replace the body
 or repair stale tracks in one preview. Use [adaptive walking](motion-controls.md#preview-an-adaptive-walk)
 to compare new support schedules after each edit.
-An outdated audit yields untested evidence. A verified default placement on
-a proxy host says nothing about movement or the fit on your creature.
 
 ## Choose a body and limbs
 
 An axial recipe uses a spine and optional `spine_body` or `profile_body`.
-For a radial or continuous body omit the spine and its rig stations.
-Example with a deforming rim and an idle clip included by default
+For a star, jelly or disc, omit the spine and use `radial_body`. You write its
+shapes, and it finds a socket at the end of each arm.
 
 ```json
-{"format":"globberator3js.recipe","name":"bell",
- "body":{"part":"bell_radial","params":{"lobes":8,"dome":0.45}},
- "motion":{"include":["idle","pulse"]}}
+{"format":"globberator3js.recipe","name":"star",
+ "body":{"part":"radial_body","params":{"arms":5,"shapes":[
+   {"type":"ellipsoid","center":[0,0,0],"radii":[0.16,0.09,0.16]},
+   {"type":"cone","a":[0,0,0],"b":[0,0,0.36],"r":[0.08,0.035]},
+   {"type":"cone","a":[0,0,0],"b":[0.342,0,0.111],"r":[0.08,0.035]},
+   {"type":"cone","a":[0,0,0],"b":[0.212,0,-0.291],"r":[0.08,0.035]},
+   {"type":"cone","a":[0,0,0],"b":[-0.212,0,-0.291],"r":[0.08,0.035]},
+   {"type":"cone","a":[0,0,0],"b":[-0.342,0,0.111],"r":[0.08,0.035]}]}},
+ "motion":{"locomotion":"crawl","include":["idle","crawl"]}}
 ```
 
-| Body part | Socket names | Action beyond idle |
-| --- | --- | --- |
-| bell_radial | rim_0 through lobes minus one | pulse |
-| sea_star_rayed_core | ray_0 through ray_4 | crawl |
-| urchin_test | plate_0 through plate_9 on one rigid core | none |
-| ray_continuous_pectoral_disc | pectoral_0 and pectoral_1 | swim |
+- `arms` is 2 to 64, evenly spaced. Arm 0 faces forward. With two arms they
+  face left and right.
+- Sockets and bones are `arm_0`, `arm_1` and so on. `armName` renames them.
+- `rigid: true` keeps the body on one bone.
+- `motion.locomotion` picks the action: `pulse`, `crawl` or `paddling` (`swim`).
 
-Use `describe RECIPE` for positions and owners. Set `mount.socket` on
-an attached limb or catalog surface. Use `mirror:false` for a single site.
-Core actions carry attached chains with their supports. Axial gait tools
-require a spine.
+Use `describe RECIPE` for positions and owners. Set `mount.socket` on an
+attached limb or part. Use `mirror:false` for a single site. Body actions
+carry attached chains with their supports. Axial gait tools require a spine.
 
-Use `limbs[].generator` to select one of the 15 native families. Example
-replacement for the template's first limb
+Limbs are joint chains: `segments`, `radii` and an optional
+[tip](tips-and-hinges.md). An explicit `tip:null` removes the tip.
 
-```json
-{"uid":"fore","role":"foreleg","generator":"leg_digitigrade",
- "mount":{"bind":["r4","r5",0.6],"theta":-27,"depth":0.8},
- "terminal":"paw","params":{"hock_lift":0.6}}
-```
+## Seat a part on the surface
 
-Keep the template's hind mount for rear legs. The foreleg variant has a
-trailing elbow. The default paw uses procedural geometry. An explicit
-`tip:null` removes the tip. Catalog feet use the fitted mesh by default
-except the point-contact tarsal hook, which uses anatomical landmarks.
-A request for `tipMesh` fails if there are too few dominant vertices.
-The original `chain` generator still accepts authored geometry and family hints.
-Native flight wings and swim flippers infer locomotion when the recipe does
-not specify it. Review the actual clips with `rig resolve`.
+Add `orient` to a `prims` part to stand it on the clay. Its y axis then grows
+out of the surface.
+
+| `orient` | Its z axis |
+| --- | --- |
+| `surface` | Along the body |
+| `face` | Kept up |
+| `forward` | Out of the surface |
+| `native` | The mount's own axes |
+| `flush` | Along the body, following the real slope of the clay |
+
+`inset` sinks it by a depth in recipe units. `describe --examples` has a horn,
+an ear and a hinged jaw to start from.
 
 ## Inspect movement
 
@@ -129,8 +122,8 @@ two groups of numbers that do not depend on each other:
 
 It also writes `section_PLANE.png`, a cross-section through the seat: host
 outline in grey, the part inside the host in blue and the exposed part in
-orange. The `inset` control (in root radii) moves a seated shell in or out
-and changes `seating`; `rot` turns the part and changes `tip`. Change one,
+orange. On a seated part, `inset` moves the shell in or out and changes
+`seating`; `params.pitch` turns it and changes `tip`. Change one,
 rerun the review and compare. The tip angle is measured against the normal
 of the nearest host vertex, which is rough on a fused part, so treat the tip
 numbers of a `joined` part as approximate. This command is a pilot: it
@@ -140,7 +133,7 @@ reads the clay as built and does not validate a mount.
 
 Use `changedAttachments` in an edit preview to identify existing instances
 whose host, socket, parent, seating frame or direct mesh supports changed.
-A catalog child's `attachment.point` is the contact site before root
+A seated child's `attachment.point` is the contact site before root
 inset. The layout records recipe coordinates. Exported rig metadata uses
 grounded metres. The normal and tangent describe the placement axes.
 A paired child on an unpaired offset part seats on opposite sides of that

@@ -6,7 +6,7 @@
 //! value, with units, a supported range and, once sampled, the range it was
 //! tested over), the `requires` list of everything outside the component it
 //! names (bones, stations, parts, limbs), and remappable joint IDs. Applying
-//! one never runs project code or touches the locked library: it edits the
+//! one never runs project code: it edits the
 //! destination recipe and validates it with the ordinary layout.
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{diagnostic::Diagnostic, json as j, Recipe};
@@ -156,7 +156,7 @@ impl Names<'_> {
 }
 
 /// Values of the component's inputs, set into the value: (warnings).
-fn set_inputs(preset: &Value, value: &mut Value, given: &Value) -> Result<Vec<Diagnostic>> {
+pub fn set_inputs(preset: &Value, value: &mut Value, given: &Value) -> Result<Vec<Diagnostic>> {
     let inputs = preset["inputs"].as_object().cloned().unwrap_or_default();
     let name = j::s(preset, "name").unwrap_or("component").to_string();
     let mut warnings = vec![];
@@ -205,10 +205,9 @@ fn set_inputs(preset: &Value, value: &mut Value, given: &Value) -> Result<Vec<Di
     Ok(warnings)
 }
 
-/// Apply a component to `recipe`: (next recipe, warnings).
-pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) -> Result<(Value, Vec<Diagnostic>)> {
+/// The component's joints and parts under the names they take in a recipe.
+pub fn placed(preset: &Value, uid: Option<&str>, given: &Value) -> Result<(Value, Vec<Diagnostic>)> {
     let name = j::s(preset, "name").context("a component names its root joint")?.to_string();
-    ensure!(gb_core::recipe::version_of(&recipe.0) >= 2 && !recipe.get("spine").is_null(), "a component needs a version 2 destination with a spine");
     let mut value = preset["value"].clone();
     let warnings = set_inputs(preset, &mut value, given)?;
     let remap = preset.get("remap").cloned().unwrap_or(json!({}));
@@ -242,6 +241,15 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) 
         let uid = j::s(p, "uid").unwrap_or("").to_string();
         p["uid"] = json!(names.owned(&uid));
     }
+    Ok((value, warnings))
+}
+
+/// Apply a component to `recipe`: (next recipe, warnings).
+pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) -> Result<(Value, Vec<Diagnostic>)> {
+    let name = j::s(preset, "name").context("a component names its root joint")?.to_string();
+    ensure!(gb_core::recipe::version_of(&recipe.0) >= 2 && !recipe.get("spine").is_null(), "a component needs a version 2 destination with a spine");
+    let (value, warnings) = placed(preset, uid, given)?;
+    let remap = preset.get("remap").cloned().unwrap_or(json!({}));
     let mut next = recipe.0.clone();
     // Everything the component names outside itself must exist here.
     let lay = gb_rig::layout(recipe)?;

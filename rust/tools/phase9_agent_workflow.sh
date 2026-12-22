@@ -187,7 +187,7 @@ fi
 AFTER_SHA=$(sha256sum swimmer_v2.json | awk '{print $1}')
 test "$ORIG_SHA" = "$AFTER_SHA"
 mkdir -p recovered_project
-cp "$PKG_DIR/examples/moth/recipe.json" recovered_project/moth_v1.json
+cp "$ROOT/rust/crates/gb-tools/tests/fixtures/creatures/moth.recipe.json" recovered_project/moth_v1.json
 "${RUN[@]}" "$APP" build recovered_project/moth_v1.json --out recovered_project/out --lods 12000 --clips wingbeat > /dev/null
 test -s recovered_project/out/samara_moth.glb
 echo "recovery non-overwrite sha256=$ORIG_SHA unchanged=true, recovered moth ok"

@@ -51,11 +51,13 @@ fn swapping_a_tip_on_one_pair_leaves_neighbouring_limbs_unchanged() {
     let src = tmp.join("src.json");
     write_json(&src, &base);
     let rev = cli(&["rig", "resolve", src.to_str().unwrap()]).unwrap()["revision"].as_str().unwrap().to_string();
-    let swap = cli(&["rig", "resolve", src.to_str().unwrap(), "--limb", "claw", "--tip", "hand_basic", "--revision", &rev]).unwrap();
+    let tip = tmp.join("mitten.json");
+    write_json(&tip, &mitten(0.07));
+    let swap = cli(&["rig", "resolve", src.to_str().unwrap(), "--limb", "claw", "--tip", tip.to_str().unwrap(), "--revision", &rev]).unwrap();
     assert_eq!(swap["applicable"], true, "{}", swap["diagnostics"]);
     let swapped = swap["candidate"].clone();
     let claw = swapped["parts"].as_array().unwrap().iter().find(|p| p["uid"] == "claw").unwrap();
-    assert_eq!((claw["part"].as_str(), &claw["mount"], &claw["connect"]), (Some("hand_basic"), &json!({"socket": "claw"}), &json!({"mode": "weld"})));
+    assert_eq!((claw["part"].as_str(), &claw["mount"], &claw["connect"]), (Some("prims"), &json!({"socket": "claw"}), &json!({"mode": "weld"})));
 
     let (a, ra) = built(&tmp, "before", &base);
     let (b, rb) = built(&tmp, "after", &swapped);

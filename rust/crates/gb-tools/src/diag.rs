@@ -4,7 +4,7 @@
 use gb_core::math::*;
 use crate::deformations::Rules;
 use gb_game::{bvh::Bvh, lod::Lod};
-use gb_motion::{pose_at, skin_vertices, Clip};
+use gb_motion::{posed_skin, Clip};
 use gb_rig::Asset;
 use rayon::prelude::*;
 use serde_json::{json, Value};
@@ -87,8 +87,7 @@ pub fn deformation(asset: &Asset, clips: &[Clip], frames: usize) -> Value {
         let mut entry = json!({"maxStretch": {"ratio": 1.0}, "maxPinch": {"ratio": 1.0}, "interpenetration": {"vertices": 0}});
         for i in 0..frames {
             let t = c.duration * i as f64 / frames as f64;
-            let (wq, wp) = pose_at(asset, Some(c), t);
-            let (pos, nrm) = skin_vertices(asset, &wq, &wp);
+            let (pos, nrm) = posed_skin(asset, Some(c), t);
             let (mut smax, mut smin) = ((1.0f64, 0usize), (1.0f64, 0usize));
             for (k, &(a, b)) in es.iter().enumerate() {
                 if rest_len[k] < min_len { continue; }
@@ -336,6 +335,9 @@ pub fn bone_frames(asset: &Asset) -> (Vec<V3>, Vec<V3>, Vec<usize>) {
 /// part mounted on the spine that other parts are mounted `on` (a head or
 /// skull carrying ears and horns).
 pub fn appendages(recipe: &gb_core::Recipe, asset: &Asset) -> Vec<String> {
+    // Each piece of a row moves on its own.
+    let expanded = recipe.expanded();
+    let recipe = expanded.as_deref().unwrap_or(recipe);
     let parts = recipe.parts();
     let owns = |u: &str| asset.bones.iter().any(|b| b.name == u || b.name.starts_with(&format!("{u}_")));
     let section = |p: &Value| p["on"].is_null() && p["onLimb"].is_null() && !p["params"]["chain"].is_array()
@@ -541,8 +543,7 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
         let mut events: BTreeMap<(&str, usize, usize, Option<usize>), ClipEvent> = BTreeMap::new();
         for i in 0..frames {
             let t = c.duration * i as f64 / frames as f64;
-            let (wq, wp) = pose_at(asset, Some(c), t);
-            let (pos, nrm) = skin_vertices(asset, &wq, &wp);
+            let (pos, nrm) = posed_skin(asset, Some(c), t);
             let bvh = Bvh::new(&pos, &asset.indices);
             let inside = inside_set(&bvh, &pos, &nrm, height);
             let fresh: Vec<usize> = (0..inside.len()).filter(|&v| inside[v] && !rest_inside[v]).collect();
@@ -626,7 +627,7 @@ mod clipping_tests {
     #[test]
     fn root_clearance_is_independent_of_export_scale() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/beagle/recipe.json");
+            .join("tests/fixtures/creatures/beagle.recipe.json");
         let mut recipe = gb_core::Recipe::load(&path).unwrap();
         recipe.0["limbs"][0]["rootReach"] = json!(0.5);
         let mut asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();

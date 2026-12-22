@@ -404,11 +404,8 @@ pub fn inspect(
     // read still gets its other sheets.
     let body = crate::reach::Body::new(recipe, &asset);
     let mut limit_tiles = vec![];
-    // Recipe to asset coordinates: the grounding shift seen on the first trunk bone.
-    let shift = asset.layout.trunk.names.first().and_then(|n| {
-        let laid = asset.layout.bones.iter().find(|b| &b.name == n)?;
-        Some(sub(asset.bones[*asset.bone_index.get(n)?].rest, laid.position))
-    }).unwrap_or([0.0; 3]);
+    // Recipe to asset coordinates.
+    let shift = [0.0, asset.ground, 0.0];
     for view in [FRONT, SIDE, TOP] {
         let mut image = render_orthographic(
             &rest.meshes,
@@ -575,7 +572,7 @@ mod tests {
     #[test]
     fn inspect_indexes_pairs_and_renders_selected_bone() {
         let recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/beagle/recipe.json"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
         )
         .unwrap();
         let out = std::env::temp_dir().join(format!("gb-rig-inspect-{}", std::process::id()));

@@ -1,0 +1,308 @@
+//! `check --glb`: the same answers as a recipe's own check where both can
+//! judge, and honest ones for files from other tools.
+mod common;
+use gb_core::Recipe;
+use gb_gltf::{Animation, Channel, Document, Glb, Joint, Material, MeshData, Track};
+use gb_render::scene::GlbAsset;
+use gb_tools::check_file::check;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("gb-check-glb-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn bytes(doc: &Value, bin: &[u8]) -> Vec<u8> {
+    let mut json = serde_json::to_vec(doc).unwrap();
+    while json.len() % 4 != 0 { json.push(b' '); }
+    let mut bin = bin.to_vec();
+    while bin.len() % 4 != 0 { bin.push(0); }
+    let mut out = b"glTF".to_vec();
+    for n in [2, 28 + json.len() + bin.len(), json.len()] { out.extend((n as u32).to_le_bytes()); }
+    out.extend(b"JSON"); out.extend(&json);
+    out.extend((bin.len() as u32).to_le_bytes()); out.extend(b"BIN\0"); out.extend(&bin);
+    out
+}
+
+/// Add an accessor over new data and return its index.
+fn accessor(doc: &mut Value, bin: &mut Vec<u8>, data: &[u8], mut desc: Value) -> usize {
+    while bin.len() % 4 != 0 { bin.push(0); }
+    let views = doc["bufferViews"].as_array_mut().unwrap();
+    views.push(json!({"buffer": 0, "byteOffset": bin.len(), "byteLength": data.len()}));
+    desc["bufferView"] = json!(views.len() - 1);
+    bin.extend(data);
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    let all = doc["accessors"].as_array_mut().unwrap();
+    all.push(desc);
+    all.len() - 1
+}
+
+/// A flat square on one bone, as another tool would write it: nothing in the
+/// file says which clips loop or stand on the ground. It sinks and stays down.
+fn outside() -> (Value, Vec<u8>) {
+    let track = |to: f32| Track { joint: 0, times: vec![0., 1.], channel: Channel::Translation(vec![[0.; 3], [0., to, 0.]]) };
+    let doc = Document {
+        scene_name: "outside".into(),
+        joints: vec![Joint { name: "bone".into(), parent: None, rest: [0.; 3] }],
+        meshes: vec![MeshData { name: "Slab".into(), positions: vec![0., 0., 0., 1., 0., 0., 0., 0., 1., 1., 0., 1.], normals: [0., 1., 0.].repeat(4),
+            joints: vec![0; 16], weights: [1., 0., 0., 0.].repeat(4), indices: vec![0, 2, 1, 1, 2, 3], ..Default::default() }],
+        material: Material::Clay { name: "plain".into(), roughness: 0.5 },
+        animations: vec![Animation { name: "sink".into(), weights: None, extras: None, tracks: vec![track(-0.5)] }],
+        scene_extras: None,
+    }.to_glb().unwrap();
+    let g = Glb::parse(&doc).unwrap();
+    (g.json, g.bin)
+}
+
+fn run(name: &str, doc: &Value, bin: &[u8], expected: &[&str]) -> anyhow::Result<Value> {
+    let path = dir(name).join("file.glb");
+    std::fs::write(&path, bytes(doc, bin)).unwrap();
+    check(&path, &expected.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+}
+
+fn kinds(v: &Value) -> Vec<&str> { v["findings"].as_array().unwrap().iter().filter_map(|f| f["kind"].as_str()).collect() }
+
+#[test]
+fn an_exported_file_and_its_recipe_agree_on_every_shared_check() {
+    let mut r = gb_tools::ops::legacy_quadruped_fixture("walker");
+    r["expectations"] = json!({"clips": ["idle", "walk"]});
+    let recipe = Recipe::from_value(r).unwrap();
+    // Coarser than the recipe says: the file must carry the voxel it was built with.
+    let opts = gb_tools::BuildOptions { voxel: Some(0.016), texture: 64, ao_rays: 4, clips: Some(vec!["idle".into(), "walk".into()]), ..Default::default() };
+    let out = dir("recipe");
+    let v = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("walker"), true, false).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(v["report"].as_str().unwrap()).unwrap()).unwrap();
+    let glb = PathBuf::from(v["glb"].as_str().unwrap());
+    // Written the way the report is, so 6.0 and 6 compare equal.
+    let file: Value = serde_json::from_str(&gb_tools::jsfmt::pretty(&check(&glb, &["idle".into(), "walk".into()]).unwrap())).unwrap();
+    let mut shared = 0;
+    for a in report["gates"]["gates"].as_array().unwrap() {
+        let Some(b) = file["gates"].as_array().unwrap().iter().find(|b| b["gate"] == a["gate"]) else { continue };
+        shared += 1;
+        assert_eq!(a["pass"], b["pass"], "{}", a["gate"]);
+        for (k, want) in a["detail"].as_object().unwrap() {
+            // What only the recipe can say: declared limits, part names, leg lengths.
+            if matches!(k.as_str(), "missingParts" | "declaredDeformations" | "jointLimits") { continue; }
+            let mut want = want.clone();
+            for foot in want.as_object_mut().into_iter().flatten().flat_map(|(_, c)| c.as_object_mut().into_iter().flatten()) {
+                if let Some(f) = foot.1.as_object_mut() { for k in ["legLengthM", "slideOfLeg", "sinkOfLeg"] { f.remove(k); } }
+            }
+            assert_eq!(want, b["detail"][k], "{} {k}", a["gate"]);
+        }
+    }
+    assert_eq!(shared, 4);
+    assert!((file["gates"][3]["detail"]["touchDistance"].as_f64().unwrap() - 0.048 * report["metersPerUnit"].as_f64().unwrap()).abs() < 1e-6);
+    assert!(file["skipped"].as_array().unwrap().iter().any(|s| s["check"] == "deterministic build"));
+}
+
+#[test]
+fn a_file_that_promises_nothing_gets_findings_and_one_that_does_is_held_to_it() {
+    let (mut doc, bin) = outside();
+    let v = run("silent", &doc, &bin, &["sink"]).unwrap();
+    assert_eq!(v["pass"], true, "{v:#}");
+    assert_eq!(v["undeclaredClips"], json!(["sink"]));
+    assert!(kinds(&v).contains(&"loop closure") && kinds(&v).contains(&"skin stays above the floor"), "{v:#}");
+    // A clip that was asked for and is not there is a failure either way.
+    let v = run("missing", &doc, &bin, &["sink", "walk"]).unwrap();
+    assert_eq!((&v["pass"], &v["gates"][1]["detail"]["missing"]), (&json!(false), &json!(["walk"])));
+    // The same motion under a promise to loop and stay on the ground.
+    doc["animations"][0]["extras"] = json!({"globberator": {"loop": true, "grounded": true}});
+    let v = run("promised", &doc, &bin, &[]).unwrap();
+    assert_eq!((&v["pass"], &v["gates"][1]["pass"], &v["gates"][2]["pass"]), (&json!(false), &json!(false), &json!(false)));
+}
+
+#[test]
+fn clips_that_cannot_be_played_are_named_and_never_pass_for_a_required_one() {
+    let (mut doc, bin) = outside();
+    let mut morph = doc["animations"][0].clone();
+    morph["name"] = json!("smile");
+    morph["channels"][0]["target"]["path"] = json!("weights");
+    let twin = doc["animations"][0].clone();
+    doc["animations"].as_array_mut().unwrap().extend([morph, twin]);
+    let v = run("morph", &doc, &bin, &[]).unwrap();
+    assert_eq!(v["pass"], true);
+    assert_eq!(v["unplayedClips"], json!([{"clip": "smile", "why": "it moves morph targets its mesh does not have"}]));
+    assert!(kinds(&v).contains(&"clipName"), "the repeated name goes unmentioned");
+    assert_eq!(run("morph", &doc, &bin, &["smile"]).unwrap()["pass"], false);
+}
+
+#[test]
+fn files_the_checks_would_misread_are_refused() {
+    let (doc, bin) = outside();
+    let edit = |f: &dyn Fn(&mut Value)| { let mut d = doc.clone(); f(&mut d); run("refused", &d, &bin, &[]).err().map(|e| e.to_string()).unwrap_or_default() };
+    let mesh = |d: &mut Value, k: &str, v: Value| d["meshes"][0]["primitives"][0][k] = v;
+    for (want, f) in [
+        ("KHR_draco", &(|d: &mut Value| d["extensionsRequired"] = json!(["KHR_draco_mesh_compression"])) as &dyn Fn(&mut Value)),
+        ("points, lines", &|d| mesh(d, "mode", json!(0))),
+        ("four bone weights", &|d| { let a = d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].clone(); d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_1"] = a; }),
+        ("does not have", &|d| mesh(d, "indices", json!(999))),
+        ("does not have", &|d| d["nodes"][0]["children"] = json!([999])),
+        ("twice", &|d| { let n = d["nodes"].as_array().unwrap().iter().position(|n| n["name"] == "bone").unwrap(); d["nodes"][n]["children"] = json!([n]); }),
+        ("no mesh", &|d| for n in d["nodes"].as_array_mut().unwrap() { n.as_object_mut().unwrap().remove("mesh"); }),
+    ] {
+        let e = edit(f);
+        assert!(e.contains(want), "wanted {want:?}, got {e:?}");
+    }
+}
+
+/// Matrix nodes, stepped and curved keys and byte weights, as other exporters write them.
+#[test]
+fn the_reader_plays_what_other_exporters_write() {
+    let (doc, bin) = outside();
+    let height = |doc: &Value, bin: &[u8], clip: Option<&str>, t: f64| {
+        let s = GlbAsset::load(&bytes(doc, bin)).unwrap().scene(0, clip, t, false).unwrap();
+        s.meshes[0].positions[1] as f64
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} is not {b}");
+    near(height(&doc, &bin, Some("sink"), 0.5), -0.25);
+    let mut step = doc.clone();
+    step["animations"][0]["samplers"][0]["interpolation"] = json!("STEP");
+    near(height(&step, &bin, Some("sink"), 0.99), 0.0);
+    near(height(&step, &bin, Some("sink"), 1.0), -0.5);
+    // Leaves level and arrives at speed 3: the cubic is worked out by hand.
+    let (mut curve, mut more) = (doc.clone(), bin.clone());
+    let keys: Vec<u8> = [[0f32; 3], [0.; 3], [0.; 3], [0., 3., 0.], [0., -0.5, 0.], [0.; 3]].iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+    let k = accessor(&mut curve, &mut more, &keys, json!({"componentType": 5126, "count": 6, "type": "VEC3"}));
+    curve["animations"][0]["samplers"][0]["output"] = json!(k);
+    curve["animations"][0]["samplers"][0]["interpolation"] = json!("CUBICSPLINE");
+    near(height(&curve, &more, Some("sink"), 0.5), 0.5 * -0.5 + (0.125 - 0.25) * 3.0);
+    near(height(&curve, &more, Some("sink"), 1.0), -0.5);
+    // Weights as bytes, where 255 means 1.
+    let (mut small, mut more) = (doc.clone(), bin.clone());
+    let k = accessor(&mut small, &mut more, &[255u8, 0, 0, 0].repeat(4), json!({"componentType": 5121, "normalized": true, "count": 4, "type": "VEC4"}));
+    small["meshes"][0]["primitives"][0]["attributes"]["WEIGHTS_0"] = json!(k);
+    near(height(&small, &more, Some("sink"), 1.0), -0.5);
+    // The bone placed by a matrix, one unit up.
+    let mut placed = doc.clone();
+    let bone = placed["nodes"].as_array().unwrap().iter().position(|n| n["name"] == "bone").unwrap();
+    for k in ["translation", "rotation", "scale"] { placed["nodes"][bone].as_object_mut().unwrap().remove(k); }
+    placed["nodes"][bone]["matrix"] = json!([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1]);
+    near(height(&placed, &bin, None, 0.0), 1.0);
+}
+
+/// Bytes for a list of points.
+fn points(p: &[[f32; 3]]) -> Vec<u8> { p.iter().flatten().flat_map(|x| x.to_le_bytes()).collect() }
+
+#[test]
+fn an_invalid_file_fails_with_a_report() {
+    let (mut doc, mut bin) = outside();
+    let half: Vec<u8> = [0.5f32, 0., 0., 0.].repeat(4).iter().flat_map(|x| x.to_le_bytes()).collect();
+    let k = accessor(&mut doc, &mut bin, &half, json!({"componentType": 5126, "count": 4, "type": "VEC4"}));
+    doc["meshes"][0]["primitives"][0]["attributes"]["WEIGHTS_0"] = json!(k);
+    let v = run("invalid", &doc, &bin, &["sink", "walk"]).unwrap();
+    assert_eq!((&v["pass"], v["gates"].as_array().unwrap().len()), (&json!(false), 1), "{v:#}");
+    assert!(v["validation"]["errors"].as_u64().unwrap() > 0);
+    assert!(v["skipped"][0]["why"].as_str().unwrap().contains("not valid"));
+}
+
+#[test]
+fn a_shape_set_by_morph_weights_is_the_shape_checked() {
+    let (mut doc, mut bin) = outside();
+    let k = accessor(&mut doc, &mut bin, &points(&[[0., -0.25, 0.]; 4]), json!({"componentType": 5126, "count": 4, "type": "VEC3", "min": [0, -0.25, 0], "max": [0, -0.25, 0]}));
+    doc["meshes"][0]["primitives"][0]["targets"] = json!([{"POSITION": k}]);
+    // Holds still on the ground, so only the morph can take it below.
+    for s in doc["animations"][0]["channels"].as_array_mut().unwrap() { s["target"]["path"] = json!("scale"); }
+    let ones = accessor(&mut doc, &mut bin, &points(&[[1.; 3]; 2]), json!({"componentType": 5126, "count": 2, "type": "VEC3"}));
+    doc["animations"][0]["samplers"][0]["output"] = json!(ones);
+    doc["animations"][0]["extras"] = json!({"globberator": {"loop": true, "grounded": true}});
+    let low = |d: &Value| GlbAsset::load(&bytes(d, &bin)).unwrap().scene(0, None, 0.0, false).unwrap().meshes[0].positions[1];
+    assert_eq!((low(&doc), &run("morph-off", &doc, &bin, &[]).unwrap()["pass"]), (0.0, &json!(true)));
+    let mut set = doc.clone();
+    set["meshes"][0]["weights"] = json!([1.0]);
+    assert_eq!((low(&set), &run("morph-on", &set, &bin, &[]).unwrap()["gates"][2]["pass"]), (-0.25, &json!(false)));
+    // The node's own weights win over the mesh's.
+    let node = set["nodes"].as_array().unwrap().iter().position(|n| n.get("mesh").is_some()).unwrap();
+    set["nodes"][node]["weights"] = json!([0.0]);
+    assert_eq!((low(&set), &run("morph-node", &set, &bin, &[]).unwrap()["pass"]), (0.0, &json!(true)));
+}
+
+/// The still square with two shapes, `up` by 0.4 and `down` by 0.25, played by
+/// `keys` rows of two weights at the times 0, 1, 2, ...
+fn shaped(how: &str, rows: &[[f32; 2]]) -> (Value, Vec<u8>) {
+    let (mut doc, mut bin) = outside();
+    let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let targets: Vec<Value> = [0.4f32, -0.25].iter().map(|y| {
+        json!({"POSITION": accessor(&mut doc, &mut bin, &points(&[[0., *y, 0.]; 4]), json!({"componentType": 5126, "count": 4, "type": "VEC3", "min": [0, y, 0], "max": [0, y, 0]}))})
+    }).collect();
+    doc["meshes"][0]["primitives"][0]["targets"] = json!(targets);
+    doc["meshes"][0]["extras"] = json!({"targetNames": ["up", "down"]});
+    let count = if how == "CUBICSPLINE" { rows.len() / 3 } else { rows.len() };
+    let times: Vec<f32> = (0..count).map(|i| i as f32).collect();
+    let input = accessor(&mut doc, &mut bin, &f32s(&times), json!({"componentType": 5126, "count": count, "type": "SCALAR", "min": [0], "max": [count - 1]}));
+    let output = accessor(&mut doc, &mut bin, &f32s(&rows.concat()), json!({"componentType": 5126, "count": rows.len() * 2, "type": "SCALAR"}));
+    let node = doc["nodes"].as_array().unwrap().iter().position(|n| n.get("mesh").is_some()).unwrap();
+    doc["animations"][0] = json!({"name": "swell", "samplers": [{"input": input, "output": output, "interpolation": how}],
+        "channels": [{"sampler": 0, "target": {"node": node, "path": "weights"}}], "extras": {"globberator": {"loop": true, "grounded": true}}});
+    (doc, bin)
+}
+
+#[test]
+fn a_clip_of_shapes_alone_has_to_close_its_loop_and_stay_off_the_floor() {
+    let (mut doc, bin) = shaped("LINEAR", &[[0., 0.], [1., 0.]]);
+    let v = run("snaps", &doc, &bin, &[]).unwrap();
+    let clip = &v["gates"][1]["detail"]["clips"]["swell"];
+    assert_eq!((&v["gates"][1]["pass"], &clip["shapeGap"], &clip["shapeGapShape"], &clip["loopGap"]), (&json!(false), &json!(0.4), &json!("up"), &json!(0.0)), "{v:#}");
+    // Played once, it may end in another shape.
+    doc["animations"][0]["extras"]["globberator"]["loop"] = json!(false);
+    assert_eq!(run("once", &doc, &bin, &[]).unwrap()["pass"], true);
+    let (doc, bin) = shaped("LINEAR", &[[0., 0.], [1., 0.], [0., 0.]]);
+    let v = run("closes", &doc, &bin, &[]).unwrap();
+    assert_eq!((&v["pass"], v["unplayedClips"].as_array().map_or(0, Vec::len)), (&json!(true), 0), "{v:#}");
+    // It closes, and goes under the floor on the way.
+    let (doc, bin) = shaped("LINEAR", &[[0., 0.], [0., 1.], [0., 0.]]);
+    let v = run("sinks", &doc, &bin, &[]).unwrap();
+    assert_eq!((&v["gates"][1]["pass"], &v["gates"][2]["pass"]), (&json!(true), &json!(false)), "{v:#}");
+}
+
+#[test]
+fn several_shapes_play_between_their_keys_as_the_file_says() {
+    let height = |(doc, bin): &(Value, Vec<u8>), t: f64| GlbAsset::load(&bytes(doc, bin)).unwrap().scene(0, Some("swell"), t, false).unwrap().meshes[0].positions[1] as f64;
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} is not {b}");
+    let line = shaped("LINEAR", &[[0., 1.], [1., 0.]]);
+    near(height(&line, 0.25), 0.25 * 0.4 - 0.75 * 0.25);
+    let step = shaped("STEP", &[[0., 1.], [1., 0.]]);
+    near(height(&step, 0.75), -0.25);
+    near(height(&step, 1.0), 0.4);
+    // In-tangents, values and out-tangents for each key: `up` arrives at speed 2.
+    let curve = shaped("CUBICSPLINE", &[[0., 0.], [0., 1.], [0., 0.], [2., 0.], [1., 0.], [0., 0.]]);
+    near(height(&curve, 0.5), (0.5 + (0.125 - 0.25) * 2.0) * 0.4 - 0.5 * 0.25);
+}
+
+#[test]
+fn a_rigid_moving_part_has_to_close_its_loop() {
+    let (mut doc, bin) = outside();
+    let nodes = doc["nodes"].as_array_mut().unwrap();
+    let node = nodes.iter().position(|n| n.get("mesh").is_some()).unwrap();
+    nodes[node].as_object_mut().unwrap().remove("skin");
+    let a = doc["meshes"][0]["primitives"][0]["attributes"].as_object_mut().unwrap();
+    a.remove("JOINTS_0"); a.remove("WEIGHTS_0");
+    doc["animations"][0]["channels"][0]["target"]["node"] = json!(node);
+    doc["animations"][0]["extras"] = json!({"globberator": {"loop": true, "grounded": false}});
+    let v = run("rigid", &doc, &bin, &[]).unwrap();
+    let clip = &v["gates"][1]["detail"]["clips"]["sink"];
+    assert_eq!((&v["pass"], &clip["loopGapBone"], &clip["loopGap"]), (&json!(false), &json!("Slab"), &json!(0.5)), "{v:#}");
+    // Moving the root is travel only for what hangs from it.
+    doc["nodes"][node]["name"] = json!("root");
+    assert_eq!(run("travel", &doc, &bin, &[]).unwrap()["pass"], true);
+}
+
+#[test]
+fn a_clip_is_held_only_to_the_half_it_declares() {
+    let (mut doc, bin) = outside();
+    for (says, gate, finding) in [("loop", 1, "skin stays above the floor"), ("grounded", 2, "loop closure")] {
+        doc["animations"][0]["extras"] = json!({"globberator": {says: true}});
+        let v = run("half-true", &doc, &bin, &[]).unwrap();
+        assert_eq!(v["gates"][gate]["pass"], false, "{says}: {v:#}");
+        assert_eq!(v["gates"][3 - gate]["pass"], true, "{says}: {v:#}");
+        assert!(kinds(&v).contains(&finding), "{says}: {v:#}");
+        let other = if says == "loop" { "grounded" } else { "loop" };
+        assert_eq!(v["partlyDeclaredClips"], json!([{"clip": "sink", "unsaid": other}]));
+        // A one-shot or floating clip passes, and what it leaves unsaid is still shown.
+        doc["animations"][0]["extras"] = json!({"globberator": {says: false}});
+        let v = run("half-false", &doc, &bin, &[]).unwrap();
+        assert_eq!(v["pass"], true, "{says}: {v:#}");
+        assert!(kinds(&v).contains(&finding), "{says}: {v:#}");
+    }
+}

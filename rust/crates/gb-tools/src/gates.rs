@@ -2,8 +2,8 @@
 //! to review unless a declared limit is violated) and diagnostics (numbers,
 //! no thresholds). Gates are measured on the exported GLB as an engine loads it.
 //!   1. valid GLB   2. requested clips exist and loop   3. planted feet neither
-//!   slide nor sink; whole-mesh ground and declared limits   4. no detached or missing geometry   5. deterministic build
-use anyhow::Result;
+//!   slide nor sink; whole-mesh ground and declared limits   4. no detached or missing geometry   5. deterministic build, when asked
+use anyhow::{ensure, Result};
 mod floor;
 use crate::behavior::ground::GroundFrame;
 use gb_core::{json as j, math::*, Recipe};
@@ -16,8 +16,16 @@ fn gate(name: &str, pass: bool, detail: Value) -> Value { json!({"gate": name, "
 /// Body size for tolerances: the height, or half the longest horizontal
 /// extent for low, long bodies (a centipede is barely taller than its legs).
 fn height(glb: &GlbAsset) -> Result<f64> {
-    let s = glb.scene(0, None, 0.0, false)?;
-    let (lo, hi) = s.bounds();
+    // Every piece of the model at its finest level: one mesh in our exports.
+    let nodes = glb.mesh_nodes();
+    let level = |name: &str| crate::import::detail(name);
+    let finest = |name: &str| { let (piece, n) = level(name); !nodes.iter().any(|(_, o)| { let (p, m) = level(o); p == piece && m < n }) };
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for (i, _) in nodes.iter().enumerate().filter(|(_, (_, name))| finest(name)) {
+        let (a, b) = glb.scene(i, None, 0.0, false)?.bounds();
+        for k in 0..3 { lo[k] = lo[k].min(a[k]); hi[k] = hi[k].max(b[k]); }
+    }
+    ensure!((0..3).all(|k| lo[k].is_finite() && hi[k].is_finite()), "the GLB has no mesh to measure");
     Ok((hi[1] - lo[1]).max(0.5 * (hi[0] - lo[0]).max(hi[2] - lo[2])).max(1e-6))
 }
 
@@ -36,9 +44,16 @@ fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&s
     let mut loops = serde_json::Map::new();
     let mut ok = missing.is_empty();
     let anims = glb.glb.json["animations"].as_array().cloned().unwrap_or_default();
-    // Mesh nodes are scene roots and stay still when the skeleton encodes
-    // travel. Only skeleton nodes can participate in root-relative closure.
-    let mesh_nodes: HashSet<_> = glb.mesh_nodes().iter().map(|(i,_)| *i).collect();
+    // A skinned mesh's own node does not move it: its bones do. A mesh without
+    // a skin moves with its node, so that has to close too.
+    let nodes = j::arr(&glb.glb.json, "nodes");
+    let skinned: HashSet<usize> = nodes.iter().enumerate().filter(|(_, n)| n.get("mesh").is_some() && n.get("skin").is_some()).map(|(i, _)| i).collect();
+    // Travel is taken off whatever the root carries, and nothing else.
+    let mut carried = HashSet::new();
+    let mut todo: Vec<usize> = nodes.iter().position(|n| n["name"] == "root").into_iter().collect();
+    while let Some(i) = todo.pop() {
+        if carried.insert(i) { todo.extend(j::arr(&nodes[i], "children").iter().filter_map(Value::as_u64).map(|c| c as usize)); }
+    }
     for n in names.iter().filter(|n| only.is_none_or(|name| n.as_str() == name)) {
         // One-shot actions (extras loop: false) need not close.
         let looping = anims.iter().find(|a| a["name"].as_str() == Some(n)).map_or(true, |a| a["extras"]["globberator"]["loop"].as_bool() != Some(false));
@@ -48,8 +63,10 @@ fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&s
         let b = glb.joint_transforms(Some(n), d)?;
         let root = |v: &[JointTransform]| v.iter().find(|x| x.name == "root").map(|x| x.position).unwrap_or([0.0; 3]);
         let (ra, rb) = (root(&a), root(&b));
-        let joints = || a.iter().zip(&b).enumerate().filter(|(i,_)| !mesh_nodes.contains(i)).map(|(_,pair)| pair);
-        let (bone, gap) = joints().map(|(p, q)| (&p.name, len(sub(sub(p.position, ra), sub(q.position, rb)))))
+        let joints = || a.iter().zip(&b).enumerate().filter(|(i,_)| !skinned.contains(i)).map(|(_,pair)| pair);
+        let travel = sub(rb, ra);
+        let (bone, gap) = a.iter().zip(&b).enumerate().filter(|(i, _)| !skinned.contains(i))
+            .map(|(i, (p, q))| (&p.name, len(sub(sub(q.position, p.position), if carried.contains(&i) { travel } else { [0.0; 3] }))))
             .max_by(|a,b|a.1.total_cmp(&b.1)).map_or(("",0.0), |(n,v)|(n.as_str(),v));
         let mut rotation = ("", 0.0f64);
         let mut axis_scale = ("", 0.0f64);
@@ -63,11 +80,15 @@ fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&s
                 }
             }
         }
-        let loop_ok = gap <= tol && rotation.1 <= ORIENTATION_TOLERANCE_DEGREES && axis_scale.1 <= SCALE_TOLERANCE;
+        // Skin that ends in another shape jumps as surely as a bone does.
+        let shape = glb.shape_gap(n, 0.0, d)?;
+        let loop_ok = gap <= tol && shape.as_ref().is_none_or(|s| s.0 <= tol) && rotation.1 <= ORIENTATION_TOLERANCE_DEGREES && axis_scale.1 <= SCALE_TOLERANCE;
         ok &= loop_ok;
-        loops.insert(n.clone(), json!({"duration": round_dp(d, 6), "loopGap": round_dp(gap, 6), "loopGapBone":bone,
+        let mut row = json!({"duration": round_dp(d, 6), "loopGap": round_dp(gap, 6), "loopGapBone":bone,
             "orientationGapDegrees":rotation.1,"orientationGapBone":rotation.0,"axisScaleGap":axis_scale.1,"axisScaleGapBone":axis_scale.0,
-            "class":"structural","blocking":true,"pass": loop_ok}));
+            "class":"structural","blocking":true,"pass": loop_ok});
+        if let Some((by, mesh, name)) = shape { row["shapeGap"] = json!(round_dp(by, 6)); row["shapeGapMesh"] = json!(mesh); row["shapeGapShape"] = json!(name); }
+        loops.insert(n.clone(), row);
     }
     Ok(gate("clips exist and loop", ok, json!({"expected": expected, "missing": missing, "clips": loops, "tolerance": tol,
         "orientationToleranceDegrees":ORIENTATION_TOLERANCE_DEGREES,"axisScaleTolerance":SCALE_TOLERANCE})))
@@ -157,16 +178,41 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
 
 /// Gate 4: every LOD has geometry; every small connected piece touches the
 /// main body; every recipe limb and part owns some vertices in LOD0.
-fn geometry_gate(glb: &GlbAsset, recipe: &Recipe, touch: f64) -> Result<Value> {
+/// Without a recipe, ownership is not judged.
+fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<Value> {
     let mut ok = true;
     let mut lods = vec![];
     for (li, (_, name)) in glb.mesh_nodes().iter().enumerate() {
         let s = glb.scene(li, None, 0.0, false)?;
-        let m = &s.meshes[0];
+        // Which part or limb each vertex came from, where the file says.
+        let named = &glb.glb.json["scenes"][0]["extras"]["globberator"]["regions"];
+        let mut region: Vec<u32> = vec![];
+        let mut object: Vec<String> = vec![];
+        let prims = glb.mesh_nodes().get(li).and_then(|(n, _)| glb.glb.json["nodes"][*n]["mesh"].as_u64()).map(|m| &glb.glb.json["meshes"][m as usize]["primitives"]);
+        for (m, p) in s.meshes.iter().zip(prims.and_then(Value::as_array).into_iter().flatten()) {
+            object.extend(std::iter::repeat_n(p["extras"]["globberator"]["object"].as_str().unwrap_or("").to_string(), m.positions.len() / 3));
+            match p["attributes"]["_REGION"].as_u64() {
+                Some(a) => region.extend(glb.glb.read(a as usize)?.0.iter().map(|r| *r as u32)),
+                None => region.extend(std::iter::repeat_n(u32::MAX, m.positions.len() / 3)),
+            }
+        }
+        // One surface per material: judged together as one mesh.
+        let mut surfaces = s.meshes.into_iter();
+        let mut m = surfaces.next().unwrap_or_default();
+        for more in surfaces {
+            let base = (m.positions.len() / 3) as u32;
+            m.positions.extend(more.positions);
+            m.indices.extend(more.indices.iter().map(|i| i + base));
+        }
         let n = m.positions.len() / 3;
+        if n == 0 { ok = false; lods.push(json!({"mesh": name, "triangles": 0, "pieces": 0, "detachedPieces": []})); continue; }
+        // The creature and each separate object are judged alone, since they come apart.
+        object.resize(n, String::new());
+        let mut groups: Vec<&str> = vec![""];
+        let group: Vec<usize> = object.iter().map(|o| groups.iter().position(|g| g == o).unwrap_or_else(|| { groups.push(o); groups.len() - 1 })).collect();
         // Weld by position, union-find over triangles.
-        let mut weld: HashMap<[u32; 3], usize> = HashMap::new();
-        let id: Vec<usize> = (0..n).map(|v| { let k = [m.positions[3 * v].to_bits(), m.positions[3 * v + 1].to_bits(), m.positions[3 * v + 2].to_bits()]; let l = weld.len(); *weld.entry(k).or_insert(l) }).collect();
+        let mut weld: HashMap<(usize, [u32; 3]), usize> = HashMap::new();
+        let id: Vec<usize> = (0..n).map(|v| { let k = (group[v], [m.positions[3 * v].to_bits(), m.positions[3 * v + 1].to_bits(), m.positions[3 * v + 2].to_bits()]); let l = weld.len(); *weld.entry(k).or_insert(l) }).collect();
         let mut parent: Vec<usize> = (0..weld.len()).collect();
         fn find(p: &mut [usize], x: usize) -> usize { let mut r = x; while p[r] != r { r = p[r]; } let mut y = x; while p[y] != r { let nx = p[y]; p[y] = r; y = nx; } r }
         for t in m.indices.chunks_exact(3) {
@@ -177,48 +223,89 @@ fn geometry_gate(glb: &GlbAsset, recipe: &Recipe, touch: f64) -> Result<Value> {
         for v in 0..n { let r = find(&mut parent, id[v]); comp.entry(r).or_default().push(v); }
         let mut comps: Vec<Vec<usize>> = comp.into_values().collect();
         comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
-        // A piece touches the main body when one of its vertices lies within
-        // `touch` of the main body's surface (its triangles, not only its
-        // vertices: a reduced LOD's vertices can be far apart).
-        let main_root = find(&mut parent, id[comps[0][0]]);
+        let team: Vec<usize> = comps.iter().map(|c| group[c[0]]).collect();
+        // Two pieces touch when a vertex of the smaller lies within `touch` of
+        // the other's surface (its triangles, not only its vertices: a reduced
+        // LOD's vertices can be far apart), or when they pass through each
+        // other, or when one is inside the other. A piece is attached if touching pieces
+        // of its own group lead to the largest one.
         let cell = touch.max(1e-6);
         let at = |v: usize| -> V3 { [m.positions[3 * v] as f64, m.positions[3 * v + 1] as f64, m.positions[3 * v + 2] as f64] };
         let key = |p: V3| p.map(|x| (x / cell).floor() as i64);
+        let mut piece = vec![0usize; n];
+        for (i, c) in comps.iter().enumerate() { for &v in c { piece[v] = i; } }
+        let mut faces: Vec<Vec<[V3; 3]>> = vec![vec![]; comps.len()];
         let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
         for (ti, t) in m.indices.chunks_exact(3).enumerate() {
-            if find(&mut parent, id[t[0] as usize]) != main_root { continue; }
             let q = [at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)];
+            faces[piece[t[0] as usize]].push(q);
+            if comps.len() == 1 { continue; }
             let lo = key([0, 1, 2].map(|k| q[0][k].min(q[1][k]).min(q[2][k])));
             let hi = key([0, 1, 2].map(|k| q[0][k].max(q[1][k]).max(q[2][k])));
             if (0..3).map(|k| hi[k] - lo[k] + 1).product::<i64>() > 100_000 { continue; }
             for x in lo[0]..=hi[0] { for y in lo[1]..=hi[1] { for z in lo[2]..=hi[2] { grid.entry([x, y, z]).or_default().push(ti); } } }
         }
-        let mut detached = vec![];
-        for c in &comps[1..] {
-            let near = c.iter().any(|&v| {
-                let p = at(v);
-                let k = key(p);
-                (-1..=1).any(|dx| (-1..=1).any(|dy| (-1..=1).any(|dz| grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]).is_some_and(|l| l.iter().any(|&ti| {
-                    let t = &m.indices[3 * ti..3 * ti + 3];
-                    crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch
-                })))))
-            });
-            if !near { detached.push(c.len()); }
+        let mut joined: Vec<usize> = (0..comps.len()).collect();
+        for (i, c) in comps.iter().enumerate().skip(1) {
+            for &v in c {
+                let (p, k) = (at(v), key(at(v)));
+                for d in 0..27 {
+                    for &ti in grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1]).into_iter().flatten() {
+                        let t = &m.indices[3 * ti..3 * ti + 3];
+                        let other = piece[t[0] as usize];
+                        if other == i || team[other] != team[i] { continue; }
+                        let (a, b) = (find(&mut joined, i), find(&mut joined, other));
+                        if a != b && crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch { joined[a] = b; }
+                    }
+                }
+            }
         }
+        let (mut detached, mut names) = (vec![], vec![]);
+        let mut broken = std::collections::BTreeSet::new();
+        for g in 0..groups.len() {
+            let mine: Vec<usize> = (0..comps.len()).filter(|&i| team[i] == g).collect();
+            let Some(&main) = mine.first() else { continue };
+            // Slower, so only where it decides something: from what is attached, outward.
+            let mut todo = vec![main];
+            let mut tried = vec![false; comps.len()];
+            while let Some(a) = todo.pop() {
+                if std::mem::replace(&mut tried[a], true) { continue; }
+                for &b in &mine[1..] {
+                    if find(&mut joined, b) != find(&mut joined, main) && (crate::connections::crosses(&faces[b], &faces[a]) || crate::connections::wraps(faces[b][0][0], &faces[a]) > 0.5) {
+                        let (x, y) = (find(&mut joined, b), find(&mut joined, main));
+                        joined[x] = y;
+                    }
+                }
+                if mine[1..].iter().any(|&b| find(&mut joined, b) != find(&mut joined, main)) {
+                    todo.extend(mine[1..].iter().copied().filter(|&b| !tried[b] && find(&mut joined, b) == find(&mut joined, main)).collect::<Vec<_>>());
+                }
+            }
+            for &i in &mine[1..] {
+                if find(&mut joined, i) == find(&mut joined, main) { continue; }
+                detached.push(comps[i].len());
+                if g > 0 { broken.insert(groups[g]); }
+                if let Some(name) = region.get(comps[i][0]).and_then(|r| named[*r as usize].as_str()) { names.push(name); }
+            }
+        }
+        let missing: Vec<&str> = glb.glb.json["scenes"][0]["extras"]["globberator"]["objects"].as_array().into_iter().flatten()
+            .filter_map(|o| o["name"].as_str()).filter(|o| !groups.contains(o)).collect();
         let empty = m.indices.is_empty();
-        ok &= detached.is_empty() && !empty;
-        lods.push(json!({"mesh": name, "triangles": m.indices.len() / 3, "pieces": comps.len(), "detachedPieces": detached}));
+        ok &= detached.is_empty() && !empty && missing.is_empty();
+        names.sort_unstable();
+        names.dedup();
+        let mut row = json!({"mesh": name, "triangles": m.indices.len() / 3, "pieces": comps.len(), "detachedPieces": detached});
+        if !names.is_empty() { row["detached"] = json!(names); }
+        if !broken.is_empty() { row["brokenObjects"] = json!(broken); }
+        if !missing.is_empty() { row["missingObjects"] = json!(missing); }
+        lods.push(row);
     }
+    let Some(recipe) = recipe else { return Ok(gate("no detached or missing geometry", ok, json!({"lods": lods, "touchDistance": touch}))); };
     // Ownership: each limb/part's bones dominate some LOD0 vertices.
-    let skin = &glb.glb.json["skins"][0];
-    let jn: Vec<String> = skin["joints"].as_array().map(|a| a.iter().map(|x| glb.glb.json["nodes"][x.as_u64().unwrap() as usize]["name"].as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
-    let prim = &glb.glb.json["meshes"][glb.glb.json["nodes"][glb.mesh_nodes()[0].0]["mesh"].as_u64().unwrap() as usize]["primitives"][0];
-    let (js, _) = glb.glb.read(prim["attributes"]["JOINTS_0"].as_u64().unwrap() as usize)?;
-    let (ws, _) = glb.glb.read(prim["attributes"]["WEIGHTS_0"].as_u64().unwrap() as usize)?;
+    let (jn, js, ws) = crate::motion_audit::lod_skin(glb, 0)?;
     let mut owned: HashMap<&str, usize> = HashMap::new();
-    for v in 0..js.len() / 4 {
-        let k = (0..4).max_by(|&a, &b| ws[4 * v + a].partial_cmp(&ws[4 * v + b]).unwrap()).unwrap();
-        *owned.entry(jn[js[4 * v + k] as usize].as_str()).or_default() += 1;
+    for (j, w) in js.iter().zip(&ws) {
+        let k = (0..4).max_by(|&a, &b| w[a].partial_cmp(&w[b]).unwrap()).unwrap();
+        *owned.entry(jn[j[k]].as_str()).or_default() += 1;
     }
     let mut missing = vec![];
     for l in recipe.limbs() {
@@ -321,28 +408,42 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
 
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
 pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
+    check_some(glb_bytes, recipe, validation, rebuilt, &["clips", "ground", "pieces"])
+}
+
+/// The chosen gates. Whether the file is valid is always among them.
+pub fn check_some(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>, only: &[&str]) -> Result<Value> {
+    let recipe = &*recipe.expanded()?;
+    let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
+    run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt, only)
+}
+
+/// The gates that need only the file. `glb` holds the clips to judge.
+pub fn check_file(bytes: &[u8], glb: GlbAsset, expected: &[String], validation: &Value) -> Result<Value> {
+    run(bytes, &Ok(glb), None, expected, validation, None, &["clips", "ground", "pieces"])
+}
+
+fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>, only: &[&str]) -> Result<Value> {
     let mut gates = vec![];
-    let loaded = GlbAsset::load(glb_bytes);
     let errors = validation["errors"].as_u64().unwrap_or(1);
     let required_sockets = loaded.as_ref().map(socket_findings).unwrap_or_default();
     gates.push(gate("valid GLB", errors == 0 && loaded.is_ok() && required_sockets.is_empty(), json!({"validator": validation["validator"], "errors": errors, "warnings": validation["warnings"], "messages": validation["messages"], "imports": loaded.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "ok".into()), "findings": required_sockets})));
     let valid_asset = loaded.as_ref().ok().filter(|_| errors == 0);
     if let Some(glb) = valid_asset {
         let h = height(glb)?;
-        let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
-        gates.push(clips_gate(glb, &expected, h * 1e-3)?);
+        if only.contains(&"clips") { gates.push(clips_gate(glb, expected, h * 1e-3)?); }
+        if only.contains(&"ground") {
         let mut feet=feet_gate(glb,h*0.01,h*0.01)?;
         let rest:HashMap<_,_>=glb.joint_positions(None,0.)?.into_iter().collect();
         if let Some(per)=feet["detail"]["clips"].as_object_mut(){
-            for limb in recipe.limbs(){
-                let Ok(l)=gb_parts::native::resolve(limb) else {continue};
-                if !j::s(&l,"role").unwrap_or("").contains("leg"){continue;}
-                let uid=j::s(&l,"uid").unwrap_or("");
-                let segs=j::arr(&l,"segments");
+            for l in recipe.into_iter().flat_map(|r|r.limbs()){
+                if !j::s(l,"role").unwrap_or("").contains("leg"){continue;}
+                let uid=j::s(l,"uid").unwrap_or("");
+                let segs=j::arr(l,"segments");
                 for suffix in ["","_L","_R"]{
                     let key=format!("{uid}{suffix}");
                     let names=(0..segs.len()).map(|i|l["joints"][i].as_str().map(String::from).unwrap_or_else(||i.to_string()))
-                        .chain(std::iter::once(j::s(&l,"terminal").unwrap_or("end").to_string()));
+                        .chain(std::iter::once(j::s(l,"terminal").unwrap_or("end").to_string()));
                     let Some(points)=names.map(|n|rest.get(&format!("{uid}_{n}{suffix}")).copied()).collect::<Option<Vec<_>>>()else{continue};
                     let length:f64=points.windows(2).map(|p|len(sub(p[1],p[0]))).sum();
                     if length<1e-8{continue;}
@@ -360,15 +461,30 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
         if floor["pass"] == false { feet["pass"] = json!(false); }
         feet["detail"]["wholeMeshGround"] = floor;
         gates.push(feet);
-        let voxel = j::f(recipe.get("clay"), "voxel", 0.008);
-        let mpu = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
-        gates.push(geometry_gate(glb, recipe, voxel * mpu * 3.0)?);
+        }
+        if only.contains(&"pieces") {
+        let meta = &glb.glb.json["scenes"][0]["extras"]["globberator"];
+        // The voxel it was built with, from the file, so a file and its recipe
+        // are judged alike.
+        let voxel = meta["clayVoxelM"].as_f64().or_else(|| Some(j::f(recipe?.get("clay"), "voxel", 0.008) * meta["metersPerUnit"].as_f64().unwrap_or(1.0)));
+        gates.push(match voxel {
+            Some(v) => geometry_gate(glb, recipe, v * 3.0)?,
+            // How far apart is detached depends on how it was made, so pieces
+            // standing clear are left for the caller to report.
+            None => {
+                let mut g = geometry_gate(glb, None, h * 0.01)?;
+                g["pass"] = json!(j::arr(&g["detail"], "lods").iter().all(|l| l["triangles"] != 0));
+                g["detail"]["judged"] = json!("only that each mesh has triangles: the file does not say how it was built");
+                g
+            }
+        });
+        }
     }
     if let Some(b) = rebuilt {
         let same = b == glb_bytes;
         gates.push(gate("deterministic build", same, json!({"bytes": [glb_bytes.len(), b.len()], "identical": same})));
     }
-    let behavior=valid_asset.map(|g|crate::behavior::report(g,recipe)).transpose()?;
+    let behavior=valid_asset.zip(recipe).filter(|_|only.contains(&"clips")).map(|(g,r)|crate::behavior::report(g,r)).transpose()?;
     if let Some(clips) = behavior.as_ref().and_then(|r| r["clips"].as_object()) {
         let failures: Vec<_> = clips.values().flat_map(|c| j::arr(c, "jointLimits"))
             .filter(|row| row["blocking"] == true).collect();
@@ -388,7 +504,7 @@ pub const CLIP_WARN_DEPTH: f64 = 0.05;
 /// rest-pose seam is graded a warning rather than info.
 pub const REST_WARN_REACH: f64 = 0.10;
 
-/// Range-of-motion grading, set against the strips of the three showcases.
+/// Range-of-motion grading, set against the strips of the three creature fixtures.
 /// Volume change is a share of the part the joint moves: a clean wrist or
 /// fin tip changes by about 10%, a hip that reads as a thigh moving under
 /// the skin about 13%, and a shoulder whose leg tears out of the chest or a
@@ -499,6 +615,70 @@ pub fn diagnostics(report: &Value) -> Value {
     })
 }
 
+/// One warning per sliding part that leaves its host in a clip, where the
+/// recipe declares no connection to check.
+pub fn slide_flags(connections: &Value) -> Vec<Value> {
+    connections["connections"].as_array().into_iter().flatten().filter(|c| c["declared"] == false).filter_map(|c| {
+        let f = c["faults"].as_array()?.iter().find(|f| f["code"] == "attachment.detached" && f["clip"].is_string())?;
+        Some(json!({"severity": "warning", "class": "design", "blocking": false, "source": "slide", "piece": c["name"], "clip": f["clip"], "time": f["time"],
+            "look": format!("{} at {:.4}s: {} slides off its host", f["clip"].as_str()?, f["time"].as_f64().unwrap_or(0.0), c["name"].as_str()?)}))
+    }).collect()
+}
+
+/// One warning per layer whose pieces cut through each other.
+pub fn layer_flags(layers: &Value) -> Vec<Value> {
+    layers.as_object().into_iter().flatten().filter(|(_, l)| l["cutting"].as_u64().unwrap_or(0) > 0).map(|(name, l)| {
+        let (w, n) = (&l["worst"], l["cutting"].as_u64().unwrap_or(0));
+        let when = w["clip"].as_str().map_or("at rest".to_string(), |c| format!("{c} at {:.4}s", w["time"].as_f64().unwrap_or(0.0)));
+        let deep = w["depth"].as_f64().map_or("at too steep an angle for one to lie on the other".to_string(), |d| format!("{d:.3} deep"));
+        json!({"severity": "warning", "class": "design", "blocking": false, "source": "layer", "layer": name, "clip": w["clip"], "time": w["time"],
+            "cutting": n, "steep": l["steep"].as_u64().unwrap_or(0), "depth": w["depth"],
+            "look": format!("{when}: {n} pair{} in layer {name} cut through each other, such as {} and {}, {deep}", if n == 1 { "" } else { "s" }, w["pieces"][0].as_str().unwrap_or(""), w["pieces"][1].as_str().unwrap_or(""))})
+    }).collect()
+}
+
+/// One warning per clip that asks a linked loop for a pose its bars can't reach.
+pub fn link_flags(clips: &Value) -> Vec<Value> {
+    clips.as_array().into_iter().flatten().flat_map(|c| c["links"].as_object().into_iter().flatten().filter(|(_, l)| l["open"] == true || l["flipped"] == true).map(|(name, l)| {
+        if l["open"] != true {
+            return json!({"severity": "warning", "class": "design", "blocking": false, "source": "link", "issue": "flipped", "link": name, "clip": c["name"],
+                "look": format!("{}: the bars of {name} line up and then bend the other way, so the loop jumps where it repeats; stop the driving bar short of that", c["name"].as_str().unwrap_or(""))});
+        }
+        let (t, gap) = (l["time"].as_f64().unwrap_or(0.0), l["gap"].as_f64().unwrap_or(0.0));
+        let why = if l["betweenKeys"] == true { "between two keys, because the bars turn far from one to the next; raise motion.fps or slow the clip" }
+            else { "because its bars can't reach; move the driving bar less, change their lengths, or hang both ends of the loop on one bone" };
+        json!({"severity": "warning", "class": "design", "blocking": false, "source": "link", "issue": "open", "link": name, "clip": c["name"], "time": l["time"], "gap": l["gap"],
+            "look": format!("{} at {t:.4}s: a pin of {name} is {gap:.4} apart {why}", c["name"].as_str().unwrap_or(""))})
+    })).collect()
+}
+
+/// A pattern too fine for the texture to hold.
+pub fn material_flags(material: &Value) -> Vec<Value> {
+    material["layers"].as_array().into_iter().flatten().filter_map(|l| {
+        let across = l["texelsAcross"].as_f64().filter(|t| *t < 4.0)?;
+        Some(json!({"severity": "warning", "class": "design", "blocking": false, "source": "material", "piece": l["name"], "texelsAcross": across,
+            "look": format!("material {} is {across} texels wide, too fine to show: use a size about {:.1} times as large, or a larger --texture", l["name"].as_str().unwrap_or(""), 6.0 / across.max(0.1))}))
+    }).collect()
+}
+
+/// A separate object whose skin also follows the creature, so it would
+/// stretch when it is left behind.
+pub fn object_flags(objects: &Value) -> Vec<Value> {
+    objects.as_array().into_iter().flatten().filter(|o| o["alsoMovedBy"].is_object()).map(|o| {
+        let (name, by) = (o["name"].as_str().unwrap_or(""), &o["alsoMovedBy"]);
+        let bones: Vec<&str> = by["bones"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        json!({"severity": "warning", "class": "design", "blocking": false, "source": "object", "piece": name, "share": by["share"],
+            "look": format!("{name} is a separate object, but {} also moves its skin, by up to {:.0}%: it will stretch when the two part. Check skin.paint and skin.diffusion", bones.join(", "), 100.0 * by["share"].as_f64().unwrap_or(0.0))})
+    }).collect()
+}
+
+/// One warning per piece hidden inside the model, so an edit that buries
+/// another one shows as new.
+pub fn buried_flags(names: &Value) -> Vec<Value> {
+    names.as_array().into_iter().flatten().filter_map(Value::as_str).map(|n| json!({"severity": "warning", "class": "design", "blocking": false, "source": "buried", "piece": n,
+        "look": format!("{n} is wholly inside the model at rest and in every clip built: move it out or remove it, unless meant")})).collect()
+}
+
 #[cfg(test)]
 mod grading_tests {
     use super::*;
@@ -525,10 +705,38 @@ mod export_gate_tests {
     use super::*;
     use gb_gltf::{Animation, Channel, Document, Joint, Material, MeshData, Track};
 
+    /// Loose pieces of a mesh made of flat strips, `[x0, x1, y]` each.
+    fn loose(strips: &[[f32; 3]]) -> Vec<Value> {
+        let positions: Vec<f32> = strips.iter().enumerate().flat_map(|(i, &[a, b, y])| {
+            // The first has more corners, so that it is the main piece.
+            let z = if i == 0 { 0.2 } else { 0.1 };
+            let m = (a + b) / 2.;
+            if i == 0 { vec![a, y, -z, m, y, -z, b, y, -z, a, y, z, m, y, z, b, y, z] } else { vec![a, y, -z, b, y, -z, a, y, z, b, y, z] }
+        }).collect();
+        let n = positions.len() / 3;
+        let mut indices = vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5];
+        for i in 1..strips.len() as u32 { let k = 6 + 4 * (i - 1); indices.extend([k, k + 2, k + 1, k + 1, k + 2, k + 3]); }
+        let bytes = Document {
+            scene_name: "strips".into(), joints: vec![Joint { name: "bone".into(), parent: None, rest: [0.; 3] }],
+            meshes: vec![MeshData { name: "strips".into(), positions, normals: [0., 1., 0.].repeat(n), joints: vec![0; 4 * n], weights: [1., 0., 0., 0.].repeat(n), indices, ..Default::default() }],
+            material: Material::Clay { name: "plain".into(), roughness: 0.5 }, animations: vec![], scene_extras: None,
+        }.to_glb().unwrap();
+        geometry_gate(&GlbAsset::load(&bytes).unwrap(), None, 0.01).unwrap()["detail"]["lods"][0]["detachedPieces"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn a_piece_may_reach_the_body_through_another_piece() {
+        // B rests on A, and A on the body, in either order.
+        assert!(loose(&[[0., 1., 0.], [0.9, 1.5, 0.005], [1.4, 2., 0.01]]).is_empty());
+        assert!(loose(&[[0., 1., 0.], [1.4, 2., 0.01], [0.9, 1.5, 0.005]]).is_empty());
+        // Two that touch only each other are both loose.
+        assert_eq!(loose(&[[0., 1., 0.], [1.2, 1.6, 0.], [1.5, 2., 0.005]]).len(), 2);
+    }
+
     #[test]
     fn malformed_motion_blocks_only_its_own_requested_clip() {
         let animation = |name: &str| Animation {
-            name: name.into(),
+            name: name.into(), weights: None,
             extras: Some(json!({"grounded":true,"loop":true})),
             tracks: vec![Track {
                 joint: 0,
@@ -562,9 +770,9 @@ mod export_gate_tests {
         assert_eq!(before["clips"][&walk]["pass"], true, "{before}");
         assert_eq!(before["clips"][&other]["pass"], true, "{before}");
 
-        // A standard target not implemented by this reader: decoding the clip
+        // A target path this reader does not know: decoding the clip
         // returns an ordinary sampling error without affecting the rest mesh.
-        glb.glb.json["animations"][1]["channels"][0]["target"]["path"] = json!("weights");
+        glb.glb.json["animations"][1]["channels"][0]["target"]["path"] = json!("pointer");
         let walk_only = export_clip_gates(&glb, &[walk.clone()]).unwrap();
         assert_eq!(walk_only["clips"][&walk], before["clips"][&walk]);
         let mixed = export_clip_gates(&glb, &[walk.clone(), other.clone()]).unwrap();

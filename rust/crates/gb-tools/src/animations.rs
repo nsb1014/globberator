@@ -26,7 +26,7 @@ const RUST_BINDINGS: [(&str, &str); 12] = [
     ("pawed_quadruped.gallop", "gallop"), ("hoofed_quadruped.gallop", "gallop"), ("hoofed_quadruped.planted_turn", "turn_left_90"),
 ];
 
-pub fn library_root() -> PathBuf { gb_parts::library::root().join("animations") }
+pub fn library_root() -> PathBuf { crate::library::root().join("animations") }
 
 fn slug(s: &str) -> bool {
     let mut parts = s.split('_');
@@ -74,34 +74,32 @@ pub fn find_archetypes(rig: &AnimRig, recipe: &Recipe) -> Vec<String> {
     let legs: Vec<&gb_motion::anim::rig::LimbInfo> = rig.limbs.iter().filter(|l| l.role == "leg").collect();
     let tip_of = |uid: &str| recipe.limbs().iter().find(|l| j::s(l, "uid") == Some(uid)).and_then(|l| l.get("tip")).and_then(|t| j::s(t, "part")).unwrap_or("").to_string();
     let tips: Vec<String> = legs.iter().map(|l| tip_of(&l.uid)).collect();
-    let all_tips: Vec<String> = rig.limbs.iter().map(|l| tip_of(&l.uid)).collect();
-    let families: Vec<String> = rig.limbs.iter().filter_map(|l| l.family.clone()).collect();
     let names: Vec<String> = recipe.parts().iter().flat_map(|p| [j::s(p, "part").unwrap_or("").to_string(), j::s(p, "uid").unwrap_or("").to_string()]).collect();
-    let has = |needle: &str| families.iter().chain(&names).any(|x| x.contains(needle));
+    let has = |needle: &str| names.iter().any(|x| x.contains(needle));
     let profile = rig.locomotion.as_deref();
     let wings = rig.limbs.iter().any(|l| l.role == "wing") || rig.parts.iter().any(|p| p.cap == "flap");
     let mut decks: Vec<&str> = vec![];
     match legs.len() {
         1 => decks.push("hopper"),
         2 if !wings || rig.gait_humanoid => decks.push("biped"),
-        4 if tips.iter().all(|t| t == "hoof" || t == "foot_hoof") => decks.push("hoofed_quadruped"),
-        4 if tips.iter().all(|t| matches!(t.as_str(), "foot_paw" | "paw_padded" | "paw_digitigrade" | "pad")) => decks.push("pawed_quadruped"),
+        4 if tips.iter().all(|t| t == "hoof") => decks.push("hoofed_quadruped"),
+        4 if tips.iter().all(|t| matches!(t.as_str(), "paw_digitigrade" | "pad")) => decks.push("pawed_quadruped"),
         6 => decks.push("hexapod"),
         _ => {}
     }
-    if names.iter().any(|n| n == "multianchor_glide_membrane") || wings { decks.push("glider"); }
+    if rig.parts.iter().any(|p| p.cap == "glide") || wings { decks.push("glider"); }
     if wings {
-        if families.iter().any(|f| f.contains("bat_")) || has("bat_tail_membrane") { decks.push("bat"); }
+        if has("bat_") { decks.push("bat"); }
         else if legs.len() >= 6 || has("insect") || has("elytron") { decks.push("flying_insect"); }
         // Feathered parts, or two legs on bird feet.
         else if has("feather") || has("avian") || (legs.len() == 2 && tips.iter().all(|t| t == "bird_foot")) { decks.push("bird"); }
     }
-    if legs.len() >= 2 && (all_tips.iter().any(|t| t == "foot_grasping" || t == "hand_basic") || families.iter().any(|f| f == "arm_grasping")) { decks.push("climber"); }
-    if profile == Some("axial_vertical") || has("flukes_cetacean") { decks.push("cetacean"); }
+    if legs.len() >= 2 && (rig.limbs.iter().any(gb_motion::anim::animator::grasps)) { decks.push("climber"); }
+    if profile == Some("axial_vertical") || has("fluke") { decks.push("cetacean"); }
     let fins = rig.limbs.iter().any(|l| l.role == "fin") || rig.parts.iter().any(|p| p.cap == "paddle") || names.iter().any(|n| n.contains("fin") || n.contains("caudal") || n.starts_with("pec"));
     if (profile == Some("axial_lateral") && fins) || has("fish_") { decks.push("fish"); }
     if profile == Some("paddling") || rig.limbs.iter().any(|l| l.motion_cap.as_deref() == Some("paddle")) { decks.push("paddler"); }
-    if names.iter().any(|n| n == "bell_radial") || rig.bell_center.is_some() { decks.push("radial"); }
+    if rig.bell_center.is_some() { decks.push("radial"); }
     else if legs.is_empty() && !wings && !fins && !matches!(profile, Some("axial_vertical" | "paddling"))
         && (profile == Some("axial_lateral") || rig.body_len > 4.0 * rig.body_h.max(rig.body_w)) { decks.push("serpentine"); }
     let mut out: Vec<String> = decks.into_iter().map(String::from).collect();
@@ -163,7 +161,7 @@ impl Discovery {
     fn resolve(recipe: &Recipe) -> Result<Self> {
         let asset = gb_rig::assemble(recipe, &Default::default())?;
         if asset.layout.spine.is_none() {
-            let archetypes = if recipe.get("body")["part"]=="ray_continuous_pectoral_disc" {
+            let archetypes = if recipe.get("motion")["locomotion"]=="paddling" {
                 vec!["fish".into()]
             } else { vec!["radial".into()] };
             return Ok(Self { animator:None, archetypes, clips:gb_motion::core_body::actions(recipe) });
@@ -274,7 +272,7 @@ pub fn bake(recipe: &Recipe, entry_ids: &[String], out: &Path) -> Result<Value> 
     if !problems.is_empty() { bail!("animation selection failed:\n{}", problems.join("\n")); }
     let mut clips: Vec<String> = vec![];
     for s in &selections { let c = s["clip"].as_str().unwrap().to_string(); if !clips.contains(&c) { clips.push(c); } }
-    let opts = BuildOptions { clips: Some(clips.clone()), ..Default::default() };
+    let opts = BuildOptions { clips: Some(clips.clone()), checks: crate::checks::Plan::of(None, false)?, ..Default::default() };
     let name = format!("{}.animated", crate::cmd::base_name(recipe));
     // The gates expect exactly the selected clips.
     let mut selected = recipe.clone();

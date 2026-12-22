@@ -45,25 +45,15 @@ Use the draft to question joint placement and bend direction. Repeat without
 
 ## Compare the projected motion
 
-Adapt the closest `study.json` measurement setup to your own recipe.
-Replace the bone names, clip and observations for the new rig. Run from
-the repository root to inspect the three supplied studies.
+Write a study file for your recipe that names the bones, the clip and the
+observations, then compare it with the baked motion:
 
 ```sh
-for name in beagle moth ray; do
-  dir="examples/$name"
-  globberator study "$dir/recipe.json" --spec "$dir/study.json" --out "out/$name/study"
-done
+globberator study RECIPE.json --spec STUDY.json --out out/study
 ```
 
-| Study | Evidence and comparison | Follow-up |
-| --- | --- | --- |
-| [Beagle](../examples/beagle/study.json) | Three private side drawings give approximate chest and hock locations. The panel order and phase assignments are inferred. | Compare the trunk slope and recovering hind leg. Watch the shoulder and paw contacts from the front. |
-| [Moth](../examples/moth/study.json) | The Samara plate gives resting proportions. The flying insect study suggests a thoracic sweep. | Compare left and right tip reversals from the front. Review spoon clearance from above. |
-| [Ray](../examples/ray/study.json) | A dorsal image informs disc proportions. An authored stroke supplies the root-to-tip delay. | Follow the five sections on each side through reversal. Check the disc outline from above. |
-
-The last two studies deliberately omit `references`. They show predicted
-motion without assigning a score to observations the sources cannot support.
+Leave out `references` when no source supports a measurement. The study then
+shows the predicted motion without scoring it.
 
 ### Specify the comparison
 
@@ -82,7 +72,7 @@ motion without assigning a score to observations the sources cannot support.
   in pixels per rest span. The tool subtracts the origin, divides by scale
   and flips image Y automatically. Keep one calibration for a fixed camera.
   Rescaling every frame to its posed length would erase foreshortening.
-- For example, the beagle's middle panel has mirrored hip [467, 633] and
+- For example, a panel has mirrored hip [467, 633] and
   chest [286, 641]. At 188 pixels per estimated rest span, the chest target
   is [−181/188, −8/188]. The drawing shows toes, but the rig's paw pivots
   sit above them. Excluding the toes avoids fitting two different landmarks.
@@ -101,12 +91,9 @@ The origin is always zero by construction. It can anchor a reference line,
 but contributes no distance or observation count. A null score means no
 other points were observed.
 
-For example, at the proposed gathered pose (phase 0.79), the beagle
-study puts the drawn chest below the hip and the hock behind it. The
-showcase raises the chest and carries the hock forward. Recheck the pose
-assignment and the visible leg against a timed sequence before increasing
-back flexion or pushing a joint farther. Record a timing ambiguity even
-when the other two poses agree more closely.
+Recheck the pose assignment and the visible leg against a timed sequence
+before increasing back flexion or pushing a joint farther. Record a timing
+ambiguity even when the other poses agree more closely.
 
 Check camera direction, calibration and phase alignment before editing.
 If several joints shift together, inspect their common parent. If the
@@ -131,18 +118,17 @@ Use a synthetic target to test the measurement and fitting process in
 isolation. This exercise checks whether the tools recover an authored
 control. It provides no evidence that the control is anatomically correct.
 
-1. Run the assembled beagle study. In its report, find the indices of
-   `hind_paw_L` and `hind_pastern_L` in `bones`. Copy their normalized
-   `frames[].points` at the keys nearest phases 0.375 and 0.625 into a
-   local study. Replace the drawing references, omit their pixel calibration
-   and set `source` to the original recipe revision. Reserve 0.50 and 0.75
-   in a separate study for testing. Use the exact key phases from the report.
-2. In a working copy, change `/motion/clips/gallop/legs/hindleg/lift` from
-   0.11 to 0.16. Run the reserved study on that copy to get a baseline.
-3. Use [optimize](optimize.md) with only that variable, bounds 0.06 to 0.26,
+1. Study a four-legged recipe with a gallop. In its report, find the indices
+   of a hind paw and pastern in `bones`. Copy their normalized
+   `frames[].points` at the keys nearest phases 0.375 and 0.625 into a local
+   study, and set `source` to the recipe revision. Reserve 0.50 and 0.75 in a
+   separate study for testing. Use the exact key phases from the report.
+2. In a working copy, change `/motion/clips/gallop/legs/hindleg/lift` by
+   about 0.05. Run the reserved study on that copy to get a baseline.
+3. Use [optimize](optimize.md) with only that variable, bounds around both values,
    three rounds and one `study` objective naming the first local study.
-4. Run the reserved study on `candidate.json`. In this experiment the
-   fitter recovered 0.11 and the reserved landmark error fell from about
-   0.052 rest spans to effectively zero. Inspect the trajectory between
+4. Run the reserved study on `candidate.json`. The
+   fitter should recover the original value and the reserved landmark error
+   should fall to about zero. Inspect the trajectory between
    sampled phases and repeat with real observations before drawing
    conclusions about the animal.

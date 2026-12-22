@@ -34,7 +34,7 @@ The [previous implementation plan](rust-creature-implementation-plan.md) and
 coordinated motion. Keep their passing controls. Carry forward partial findings
 on seam ownership, post-bake contacts, channel conflicts, calibration and
 handoff. Link each new result to the affected audit row and its reproducer.
-The [connectivity](body-connectivity-plan.md) and [asset review](asset-review-plan.md)
+The connectivity and asset review
 plans supply detailed cases for phases 4 and 6.
 The [autonomous iteration follow-up](autonomous-iteration-follow-up.md)
 plans blind candidate comparison and human review only at a quality plateau.
@@ -46,7 +46,7 @@ It does not change the current Phase 9 scope.
 | Skeleton | [Resolved instances](../rust/crates/gb-rig/src/graph.rs), [landmark fitting](../rust/docs/rig-fit.md) and editable pivots | Author branches, joint frames and constraints independently of generated geometry | 3 |
 | Limbs | [Segment vectors, radii and girdles](../rust/crates/gb-parts/src/limb.rs) | Branching digits, explicit bend planes, arbitrary sections and reusable contact sets | 3–4 |
 | Volumes | [Distance fields](../rust/crates/gb-clay/src/prim.rs) and [custom shapes](../rust/crates/gb-parts/src/prims.rs) | Multiple anchors, tissue profiles, controlled transitions and predictable weight transfer | 4 |
-| Parts | [328 audited families](../rust/docs/catalog-audit.md) and [presets](../rust/docs/presets.md) | Discover fit limits and compose new project-local parts without modifying the catalog | 1, 4 |
+| Parts | 328 audited families and [presets](../rust/docs/presets.md) | Discover fit limits and compose new project-local parts without modifying the catalog | 1, 4 |
 | Attachments | [Socket resolution](../rust/docs/creature-assembly.md) and shell modes | Multi-point bindings, sliding surfaces and seam lineage through remeshing | 2, 4 |
 | Sculpting | Recipe shape edits, additions and cuts | Ordered, masked surface edits that survive pose and LOD changes | 5 |
 | Rigging | [Automatic weights, paint, diffusion and pivot edits](../rust/docs/rig-controls.md) | Local weight repair, twist distribution and pose-dependent corrections across LODs | 3–5, 7 |
@@ -464,7 +464,7 @@ heavy trunks with identical joint transforms. Swap a tip on one pair and
 confirm neighbouring limbs are unchanged. Intentionally cross the membrane
 rails, detach a tip and fuse a free limb to its neighbour. Identify the
 correct failing attachment in each case. Repeat the
-[catalog audit](../rust/docs/catalog-audit.md) for affected families and
+catalog audit for affected families and
 run all 328 before expanding the supported matrix.
 
 Phase 4 resolved the phase 3 deferrals of branch profiles, girdles and
@@ -670,7 +670,7 @@ Keep authored root hinge limits and authored support checks on game LODs
 out of support claims until verified. Report the heading fallback for
 world-frame mounts and uneven bone scales.
 
-**Bounded sliding remains unsupported.** Track implementation and
+**Bounded sliding was unsupported here. Straight slides have since been [built](../rust/docs/rig-controls.md#slide-a-part-along-a-line).** Track implementation and
 the required auxiliary bone and export work separately from phase 9.
 Retain the following test for future support claims. Bind a part to a slide
 range on its host, reimport the baked clip and show it reaches both limits,
@@ -738,7 +738,7 @@ Keep authored root hinge limits and authored support checks on game LODs
 out of support claims until verified. Report the heading fallback for
 world-frame mounts and uneven bone scales.
 
-**Bounded sliding remains unsupported.** Track implementation and
+**Bounded sliding was unsupported here. Straight slides have since been [built](../rust/docs/rig-controls.md#slide-a-part-along-a-line).** Track implementation and
 the required auxiliary bone and export work separately from phase 9.
 Retain the following test for future support claims. Bind a part to a slide
 range on its host, reimport the baked clip and show it reaches both limits,

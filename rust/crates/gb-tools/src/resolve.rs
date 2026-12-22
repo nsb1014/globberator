@@ -1,4 +1,4 @@
-//! Preview topology edits against the exact recipe and locked catalog.
+//! Preview topology edits against the exact recipe and engine.
 use anyhow::{ensure, Context, Result};
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::Recipe;
@@ -28,7 +28,7 @@ pub fn revision(recipe: &Recipe) -> Result<String> {
     let mut h = Sha256::new();
     for bytes in [
         serde_json::to_vec(&normalized)?,
-        std::fs::read(gb_parts::library::root().join("LOCK.json"))?,
+        std::fs::read(crate::library::root().join("LOCK.json"))?,
         env!("GB_ENGINE_DIGEST").as_bytes().to_vec(),
     ] {
         h.update((bytes.len() as u64).to_be_bytes());
@@ -137,8 +137,7 @@ pub(crate) fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
         };
         limbs.push(
             json!({"id":id,"uid":l.uid,"role":l.role,"bones":l.bones,"owner":l.parent_bone,
-            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim,
-            "terminalClass":gb_rig::layout::terminal_class(&l.resolved),"seatedSocketClass":l.tip_socket}),
+            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim,}),
         );
     }
     let actions = actions(recipe, asset)?;
@@ -315,7 +314,7 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
             "rig.stale",
             recipe.name(),
             "",
-            "recipe or catalog revision changed",
+            "recipe or engine revision changed",
             "Run rig resolve again before applying the edit"
         )
     );
@@ -324,9 +323,11 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
     let candidate = Recipe::from_value(candidate)?;
     let layout = gb_rig::layout(&candidate)?;
     let original = gb_rig::asset::draft(recipe)?;
+    // The draft has its cages applied and `layout` does not.
+    let before = gb_rig::layout(recipe)?;
     for change in &mut changes {
         if change["op"].as_str().is_some_and(|op| crate::topology::OPS.contains(&op)) {
-            change["reach"] = crate::topology::reach(&original.layout, &layout, &candidate.0, change);
+            change["reach"] = crate::topology::reach(&before, &layout, &candidate.0, change);
         }
     }
     let original_bones: BTreeMap<_, _> =
@@ -451,7 +452,7 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
     Ok(result)
 }
 
-pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Value> {
+pub fn resolve(recipe: &Recipe, edit: Option<(&str, &Value, &str)>) -> Result<Value> {
     if let Some((uid, tip, expected)) = edit {
         let operation = json!({"op":"swapTip","uid":uid,"tip":tip});
         return resolve_ops(recipe, &[operation], expected);
@@ -463,6 +464,17 @@ pub fn resolve(recipe: &Recipe, edit: Option<(&str, &str, &str)>) -> Result<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A body with no trunk: a ball with `arms` spokes.
+    fn star(arms: usize, rigid: bool) -> Value {
+        let shapes: Vec<Value> = std::iter::once(json!({"type":"ellipsoid","center":[0,0,0],"radii":[0.16,0.09,0.16]}))
+            .chain((0..arms).map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / arms as f64;
+                json!({"type":"cone","blend":0.05,"a":[0,0,0],"b":[0.36*a.sin(),0,0.36*a.cos()],"r":[0.08,0.035]})
+            })).collect();
+        json!({"part":"radial_body","params":{"arms":arms,"rigid":rigid,"shapes":shapes}})
+    }
+
     #[test]
     fn paired_edit_is_revision_bound() {
         let mut r = Recipe(crate::ops::legacy_quadruped_fixture("demo"));
@@ -471,14 +483,14 @@ mod tests {
         let mut reordered = r.clone();
         reordered.0.as_object_mut().unwrap().sort_keys();
         assert_eq!(revision(&reordered).unwrap(), rev);
-        let bad = resolve(&r, Some(("fore", "hand_pincer", &rev))).unwrap_err();
+        let bad = resolve(&r, Some(("fore", &json!("hand_pincer"), &rev))).unwrap_err();
         let diagnostic = bad.downcast_ref::<Diagnostic>().unwrap();
-        assert_eq!(diagnostic.code, "socket.incompatible");
+        assert_eq!(diagnostic.code, "rig.unknownTip");
         assert_eq!(diagnostic.id, "fore");
-        assert_eq!(diagnostic.path, "/limbs/0/tip");
-        assert_eq!(format!("{bad:#}").matches("socket.incompatible").count(), 1);
-        let result = resolve(&r, Some(("fore", "foot_hoof", &rev))).unwrap();
-        assert_eq!(result["candidate"]["limbs"][0]["tip"]["part"], "foot_hoof");
+        assert_eq!(diagnostic.path, "/limbs/0/tip/part");
+        assert_eq!(format!("{bad:#}").matches("rig.unknownTip").count(), 1);
+        let result = resolve(&r, Some(("fore", &json!("hoof"), &rev))).unwrap();
+        assert_eq!(result["candidate"]["limbs"][0]["tip"]["part"], "hoof");
         assert_eq!(
             result["limbs"]
                 .as_array()
@@ -490,7 +502,7 @@ mod tests {
         );
         assert_ne!(result["revision"], rev);
         r.0["name"] = json!("different");
-        assert!(resolve(&r, Some(("fore", "foot_hoof", &rev)))
+        assert!(resolve(&r, Some(("fore", &json!("hoof"), &rev)))
             .unwrap_err()
             .to_string()
             .contains("rig.stale"));
@@ -561,18 +573,18 @@ mod tests {
     #[test]
     fn core_swap_moves_both_sockets_and_lists_changed_actions() {
         let recipe = Recipe::from_value(json!({
-            "format":"globberator3js.recipe","name":"swap core","body":{"part":"bell_radial"},
-            "clay":{"voxel":0.018},"limbs":[{"uid":"arm","generator":"chain","role":"arm",
-                "mount":{"socket":"rim_1"},"segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}]
+            "format":"globberator3js.recipe","name":"swap core","motion":{"locomotion":"pulse"},"body":star(8, false),
+            "clay":{"voxel":0.018},"limbs":[{"uid":"limb","generator":"chain","role":"arm",
+                "mount":{"socket":"arm_1"},"segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}]
         }))
         .unwrap();
-        let next = json!({"op":"swapCore","body":{"part":"urchin_test"},"mounts":{"arm":{"socket":"plate_1"}}});
+        let next = json!({"op":"swapCore","body":star(10, true),"mounts":{"limb":{"socket":"arm_1"}}});
         let preview = resolve_ops(&recipe, &[next], &revision(&recipe).unwrap()).unwrap();
         assert_eq!(preview["applicable"], true, "{}", preview["diagnostics"]);
         assert_eq!(
             preview["changedAttachments"],
             json!([
-                {"uid":"arm","side":"left"},{"uid":"arm","side":"right"}
+                {"uid":"limb","side":"left"},{"uid":"limb","side":"right"}
             ])
         );
         assert_eq!(preview["lostActions"], json!(["pulse"]));
@@ -581,11 +593,11 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|node| node["id"]["uid"] == "arm")
+            .filter(|node| node["id"]["uid"] == "limb")
             .collect();
         assert_eq!(pair.len(), 2);
-        assert_eq!(pair[0]["socket"], "plate_1");
-        assert_eq!(pair[1]["socket"], "plate_9");
+        assert_eq!(pair[0]["socket"], "arm_1");
+        assert_eq!(pair[1]["socket"], "arm_9");
         assert!(pair.iter().all(|node| node["transformParent"] == "core"));
     }
 
@@ -607,10 +619,10 @@ mod tests {
     #[test]
     fn authored_children_bind_to_each_resolved_limb_side() {
         let recipe = Recipe::from_value(json!({
-            "format":"globberator3js.recipe","body":{"part":"urchin_test"},
-            "limbs":[{"uid":"arm","mount":{"socket":"plate_1"},
+            "format":"globberator3js.recipe","body":star(10, true),
+            "limbs":[{"uid":"limb","mount":{"socket":"arm_1"},
                 "segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}],
-            "parts":[{"uid":"detail","part":"blob","onLimb":"arm","at":0.25,
+            "parts":[{"uid":"detail","part":"blob","onLimb":"limb","at":0.25,
                 "params":{"bone":true,"radii":[0.02,0.02,0.02]}}]
         }))
         .unwrap();
@@ -624,9 +636,9 @@ mod tests {
             .collect();
         assert_eq!(detail.len(), 2);
         for (node, side) in detail.into_iter().zip(["L", "R"]) {
-            assert_eq!(node["host"]["uid"], "arm");
+            assert_eq!(node["host"]["uid"], "limb");
             assert_eq!(node["host"]["side"], node["id"]["side"]);
-            assert_eq!(node["transformParent"], format!("arm_0_{side}"));
+            assert_eq!(node["transformParent"], format!("limb_0_{side}"));
             assert_eq!(node["features"][0]["bone"], format!("detail_{side}"));
         }
     }

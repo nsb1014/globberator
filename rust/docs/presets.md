@@ -7,8 +7,8 @@ Use `--project DIR` or `GLOBBERATOR_PROJECT` to choose that project, or
 existing files intact. Use another filename for a second variant.
 
 ```sh
-globberator preset derive part ear_pinna
-globberator preset apply recipe.json .globberator/presets/part-ear_pinna.json --uid ears --out next.json
+globberator preset derive local-part ears --recipe finished.json
+globberator preset apply recipe.json .globberator/presets/local-part-ears.json --uid ears --out next.json
 globberator preset derive motion pawed_quadruped.walk --recipe next.json
 globberator preset apply next.json .globberator/presets/motion-pawed_quadruped.walk.json --uid amble --out animated.json
 ```
@@ -21,35 +21,29 @@ sheet and compare the resulting clip strip with the project standard.
 
 | Kind | ID | Editable value |
 | --- | --- | --- |
-| `part` | Library family | Part instance, tip or joint chain |
 | `motion` | Study ID | Base clip with style and overlay, or an empty track scaffold |
 | `local-part` | Recipe part UID | Complete instance, including its mount and controls |
 | `limb` | Recipe limb UID | Chain with any custom shapes and tip |
 | `clip` | Authored clip name | The entry from `motion.clips` |
 | `component` | Root joint of an authored tree | The joint subtree with the parts that depend on it, plus inputs and dependencies |
 
-All except `part` require `--recipe FILE`. A promoted project's
+All except `motion` require `--recipe FILE`. A promoted project's
 `references/NAME/recipe.json` can serve as the source. Copy host parts before
 their children. Extracting one fragment leaves global settings, skin paint
 and separately mounted children in the source.
 
 ## Editing and applying
 
-Edit `value` in the preset. The `reference` section preserves the library
-card or study for inspection. Changes to the card have no effect on the
-locked library. Applying a preset copies the edited definition into an
-ordinary recipe. The recipe still uses the installed library for any family
-IDs, and can be built without the preset file.
+Edit `value` in the preset. The `reference` section preserves the
+study or source for inspection. Applying a preset copies the edited definition into an
+ordinary recipe. The recipe builds without the preset file. A project's own presets can also
+[keep their copies up to date](#share-one-between-models).
 
 - A matching UID or clip name replaces that entry in the output. Use a
   fresh `--uid` for a separate variant. For a tip, `--uid` identifies
   the destination limb and replaces its tip.
-- Surface parts use the family's normal mount rules. For a limb-mounted
-  surface set `value.onLimb`. Set `value.mount.u` to a normalized spine
+- For a limb-mounted part set `value.onLimb`. Set `value.mount.u` to a normalized spine
   position in [0, 1] in place of `value.mount.bind` for a portable mount.
-  Library limbs use the card's editable rest chain and family motion limits.
-  Core sculpts are reference cards only. The body still needs a spine or
-  profile. The native `paw_digitigrade` tip uses its native controls.
 - The optional top-level `remap` maps exact source names to destination
   names, e.g. `{"fore_L":"arm_L","elbow_L":"wrist_L","r8":"nose"}`.
   It applies to host IDs, mount stations, bone references, limb channels,
@@ -68,13 +62,46 @@ IDs, and can be built without the preset file.
   to an explicit `motion.include` if missing. Set `expectations.clips`
   separately to require it at delivery.
 
+## Share one between models
+
+Models in one project can share a piece, such as the horns of every beast in a herd. Each
+model has its own copy and may reshape it. When you improve the preset, offer it to the copies.
+
+```sh
+globberator preset derive local-part horn --recipe ram.json --summary "every beast in the herd has these"
+globberator preset apply goat.json .globberator/presets/local-part-horn.json --inputs '{"length": 0.1}' --out goat2.json
+globberator preset status goat2.json ibex.json     # or a folder of recipes
+globberator preset update goat2.json               # a preview
+globberator preset update goat2.json --out goat3.json
+```
+
+- **What a copy remembers.** Applying a preset from the project's own `presets` folder adds a
+  row to the recipe's `presets` list: the file, the piece's name, its inputs and what the preset
+  gave it. A preset from anywhere else is a plain copy, and ends the tracking of a piece it
+  replaces. Delete the row to stop following. The
+  engine doesn't read it.
+- **What `update` does.** It takes what only the preset changed (`offered`) and leaves what only the
+  model changed (`own`). Where both changed, the model's value stays and `both` lists
+  the two, once. To use the preset's value there, set it with an ordinary edit. If a new
+  version adds a joint or part whose name the model already uses for something else, the
+  copy is `blocked` and left alone until you rename that.
+- **Placement stays with the model.** `mount`, `on`, `onLimb`, `bone`, `at` and `theta` are never offered.
+- **What varies.** Name it as an input, as [components](#local-components) do, and each
+  model keeps the value it was built with, even one it took by default. Parts, limbs and clips can have `inputs` too.
+- **Improve the preset** by editing its file. Or reshape one model's copy and give it back
+  with `preset derive ... --recipe goat3.json --replace`, which keeps the preset's name, placement,
+  inputs and summary, and lists the changes. It takes every change that model made, so
+  edit the file instead to share only some. The model must be up to date with the preset
+  first, so that two models can improve it in turn. Sampled input ranges are cleared.
+
+A copy is `gone` if its piece was removed or renamed, and has `no preset` if the file is missing.
+
 ## Local components
 
 A component carries a version 2 joint subtree and everything that hangs from
 it as recipe data. That includes membranes and volumes anchored to its
 joints, parts on its joint sockets and parts mounted on those. Applying one
-edits the destination recipe only. It never runs project code or changes the
-locked library.
+edits the destination recipe only. It never runs project code.
 
 ```sh
 globberator preset derive component fin --recipe swimmer.json --out fin.json
@@ -121,13 +148,3 @@ globberator preset search pectoral --socket claw --fits forward=0.15
 
 Authoring a fresh component in the recipe is always an option. A component is
 only a copy of recipe data.
-
-## Library capabilities
-
-`describe --capabilities` lists every library family's mount kind, host,
-declared sockets and socket kinds, compatible families, default position and
-controls with `min`, `max` and `default`. `gaps` names any missing field or any
-default outside its bounds. Add `--evidence AUDIT.json` from
-`catalog audit` to include each family's fit evidence per stage. A matrix from
-another engine or library build reads as `untested`.
-

@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: globberator <command> [args]
 
+  guide                                start here: how to build and animate a creature, one page per task
+  guide TOPIC[#SECTION] | WORDS        read a page or a section, or find the sections that mention something
   preview MODEL.glb --out VIEWER.html
   mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
@@ -37,7 +39,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the rest surface, weight overlay and worst pose with its neighbours, weight, geometry
                                        and motion indicators and the control to edit; --like repeats an earlier diagnosis
                                        on the same samples and camera to measure one edit and its undo
-  rig resolve RECIPE [--limb UID --tip ID --revision SHA [--out NEW.json]]
+  rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
   rig fit RECIPE --spec FIT.json --out DIR
@@ -61,8 +63,12 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        view's gains, regressions and unchanged measures
   reference list|use NAME|promote NAME --dir RUN [--project DIR]
   preset list [--project DIR]
-  preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR]
+  preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR] [--summary TEXT] [--replace]
   preset apply RECIPE PRESET --out FILE [--uid UID] [--inputs JSON]
+  preset status RECIPE|DIR ... [--project DIR]
+                                       which copies are behind the project's presets, and what changed on each side
+  preset update RECIPE [--uid UID] [--out NEXT] [--project DIR]
+                                       take what the preset improved and keep the model's own changes; a preview without --out
   preset sample RECIPE COMPONENT --out FILE [--uid ROOT] [--lods N,N,N] [--renders DIR] [--views V,V]
   preset search TERM [--socket LABEL] [--fits NAME=VALUE] [--project DIR]
   inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
@@ -70,17 +76,17 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   optimize RECIPE --spec SPEC.json --out DIR
   new --out RECIPE.json [--name NAME] [--template blank]
     blank (default and only public starter) is a two-station trunk with bones pelvis and chest,
-    no limbs, parts or clips. Opt-in showcases live under examples/.
+    no limbs, parts or clips.
   migrate RECIPE --to 1|2 --out NEW.json
     --to 2 writes a version 2 copy that honours station x, roll and section extents, listing
     applied fields and moved bones. --to 1 downgrades only when lossless and rejects lossy
     downgrades with recipe.lossyDowngrade and the incompatible feature paths.
-  catalog audit [--seed N]
-  search TERM [--socket foot|hand] [--evidence AUDIT.json [--verified STAGE] [--controls JSON]] [--role ROLE] [--category C] [--host H] [--limit N]
-  describe --part ID | --capabilities [--evidence AUDIT.json] | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
-  animations list RECIPE.json [--type BODY_PLAN]     library studies that fit this rig, with status
+  describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
+  animations list RECIPE.json [--type BODY_PLAN]     motion studies that fit this rig, with status
   animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
   surface RECIPE.json X Y Z
+  import FILE.glb|FILE.obj --out SHAPE.json [--uid UID] [--size SPAN] [--node NAME] [--keep]
+                                       an outside model as a shape to attach: geometry only, fused into the clay or kept as it is
   attach RECIPE.json SHAPE.json --out NEXT.json [--uid UID]
          [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID]
   apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; paths accept JSON Pointer
@@ -90,8 +96,18 @@ pub const USAGE: &str = "usage: globberator <command> [args]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
         [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
   check RECIPE.json [--out DIR] [--references LOCK.json]
-                                       build, then the five hard gates, flags + diagnostics; with references, the
+  check RECIPE.json --against DIR|REPORT.json
+                                       only what changed since that check; the full list stays in the report file
+                                       build, then the hard gates, flags + diagnostics; with references, the
                                        exported GLB's declared design checks as the reference gate
+  check --list                         the checks, what each asks and when its result no longer stands
+  check RECIPE.json --list             which of them already have a result for this version
+  check RECIPE.json --only a,b [--clips a,b]
+                                       only the checks named. A result still stands while what it looked at is the same, so
+                                       a full check later repeats nothing; --fresh runs them again. pass is null until all have run
+  check --glb FILE.glb [--clips a,b] [--out DIR]
+                                       every check that needs only the file, from any tool; --clips
+                                       names clips it must hold. Lists the checks it had to skip
   render RECIPE.json --out DIR [--views side,front,...] [--size 1200x800] [--clip NAME --frames 8]
          [--bone NAME (weight heat map)] [--wire] [--voxel V]
   render --glb FILE.glb --out DIR [--lod N] [...]
@@ -101,6 +117,18 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the whole creature's displacement from side, front and top
   rom RECIPE.json --out DIR [--joints BONE,...] [--top 8] [--voxel V]
                                        every joint bent, side-bent and twisted alone: volume kept, strips
+  try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk [--paths leg,head [--hold-still chest]] [--clock]] [--frames 4] [--fine] [--voxel V] [--out DIR]
+                                       draw an edit with no checks; saves a numbered recipe and sheet; coarse clay unless --fine;
+                                       --compare also draws the version before the edit, above it;
+                                       --paths draws the clip as one picture: the path of each limb, part or bone, over ghosts;
+                                       head:top follows a marker held off the point, which shows a turn; --hold-still draws all of it as seen from a bone;
+                                       --clock matches compared frames by seconds, to judge timing
+  keep RECIPE.json [--note TEXT] [--wait] [--out DIR] [build options]
+                                       fix this version under an ID, then export and check that copy while you edit
+  kept RECIPE.json [--id N] [--wait]   each kept version: pending, passed or failed, and what changed since the last good one
+  kept RECIPE.json --id N --reject|--restore|--override --note TEXT
+                                       reject it, put its exact recipe back, or accept a failed check (the user's call)
+  try RECIPE.json --watch              redraw on every save, one JSON line per draw; motion edits reuse the built creature
   video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
   run init DIR --recipe RECIPE.json [--brief TEXT] [--reference IMG.png]... [--ratios REF_RATIOS.json] [--project DIR] [--standard NAME|none]
          [--references MANIFEST.json]   lock the reference views on the start recipe; every candidate is compared
@@ -145,6 +173,8 @@ impl Args {
 
 fn need(cond: bool, msg: &str) -> Result<()> { if cond { Ok(()) } else { bail!("{msg}") } }
 fn read_json(p: &str) -> Result<Value> { Ok(serde_json::from_str(&std::fs::read_to_string(p).with_context(|| p.to_string())?).with_context(|| format!("{p} is not valid JSON"))?) }
+/// An OPS.json: a list, or `{"ops": [...]}`.
+fn ops_list(v: &Value) -> Vec<Value> { v.as_array().or(v["ops"].as_array()).cloned().unwrap_or_default() }
 fn write_recipe(p: &str, v: &Value) -> Result<()> {
     if let Some(d) = Path::new(p).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
     std::fs::write(p, crate::jsfmt::pretty(v) + "\n")?;
@@ -201,39 +231,101 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
+    let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())
+        .map(|h| (format!("{}/{}", h["clip"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or("")), h["surfaceGapM"].clone())).collect();
+    if !gaps.is_empty() { summary["holdGapsM"] = json!(gaps); }
+    let missed: Vec<Value> = held(&report).into_iter().filter(|h| h["reached"] == false).collect();
+    if !missed.is_empty() { summary["missedHolds"] = json!(missed); }
+    let partial: Vec<Value> = held(&report).into_iter().filter(|h| h["partial"] == true).collect();
+    if !partial.is_empty() { summary["partialHolds"] = json!(partial); }
+    if report["buried"].as_array().is_some_and(|b| !b.is_empty()) { summary["buried"] = report["buried"].clone(); }
     if check {
-        let again = crate::build_asset(recipe, opts)?;
-        let mut gates = crate::gates::check(&res.glb, recipe, &res.report["validation"], Some(&again.glb))?;
+        let plan = &opts.checks;
+        let expanded = &*recipe.expanded()?;
+        let file = crate::checks::file_key(&res.glb, expanded);
+        let some = |only: &[&str]| crate::gates::check_some(&res.glb, recipe, &res.report["validation"], None, only);
+        // Whether the file is valid is always asked, of this very file.
+        let mut gates = some(&[])?;
+        // A file that is not valid can't be read further, and nothing is stored about it.
+        let valid = res.report["validation"]["errors"] == 0;
+        for name in ["clips", "ground", "pieces"].into_iter().filter(|_| valid) {
+            let Some(mut found) = plan.result(name, &file, || some(&[name]))? else { continue };
+            gates["gates"].as_array_mut().unwrap().extend(found["gates"].as_array_mut().unwrap().drain(1..));
+            if !found["behavior"].is_null() { gates["behavior"] = found["behavior"].take(); }
+        }
+        if let Some(same) = plan.result("rebuild", &file, || { let b = crate::build_asset(recipe, opts)?.glb; Ok(json!({"bytes": [res.glb.len(), b.len()], "identical": b == res.glb})) })? {
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "deterministic build", "pass": same["identical"], "detail": same, "class": "structural", "blocking": true}));
+        }
+        gates["pass"] = json!(gates["gates"].as_array().unwrap().iter().all(|g| g["pass"] == true));
         let mut diag = crate::gates::diagnostics(&res.report);
         let t = std::time::Instant::now();
         diag["restFusion"] = crate::diag::rest_fusion_scaled(&res.asset, &crate::diag::appendages(recipe, &res.asset), res.report["metersPerUnit"].as_f64().unwrap_or(1.0));
-        diag["deformation"] = crate::diag::deformation(&res.asset, &res.clips, 6);
         let mpu = res.report["metersPerUnit"].as_f64().unwrap_or(1.0);
         let voxel = res.asset.report["voxel"].as_f64().unwrap_or(0.0) * mpu;
         // Static builds deliberately omit all clips, just like a clip subset
         // omits some. Still validate declaration structure and bone names.
         let subset = !opts.anim || opts.clips.is_some();
         let rules = crate::deformations::Rules::read(recipe, &res.asset, &res.clips, subset, mpu, 1.)?;
-        diag["clipping"] = crate::diag::clipping_with_rules(&res.asset, &res.clips, 15.0, 6, voxel, &rules);
+        let shape = crate::checks::shape_key(&res.asset, expanded);
+        let keys: Vec<String> = res.clips.iter().map(|c| crate::checks::clip_key(&shape, c)).collect();
+        let these = |at: &[usize]| at.iter().map(|&i| res.clips[i].clone()).collect::<Vec<_>>();
+        // Each clip is judged alone, so a change to one leaves the others' results standing.
+        let overlap = plan.results("overlap", &keys, |at| {
+            let v = crate::diag::clipping_with_rules(&res.asset, &these(at), 15.0, 6, voxel, &rules);
+            Ok(at.iter().map(|&i| v["clips"][&res.clips[i].name].clone()).collect())
+        })?;
+        let stretch = plan.results("stretch", &keys, |at| {
+            let v = crate::diag::deformation(&res.asset, &these(at), 6);
+            let found: Vec<Value> = crate::strain::find(&res.asset, &these(at), &rules).into_iter().map(|f| f.flag).collect();
+            Ok(at.iter().map(|&i| {
+                let name = &res.clips[i].name;
+                json!({"clip": v["clips"][name], "embeddedAtRest": v["embeddedAtRest"], "events": found.iter().filter(|f| f["clip"] == name.as_str()).collect::<Vec<_>>()})
+            }).collect())
+        })?;
+        if plan.wants("overlap") {
+            diag["clipping"] = crate::diag::clipping_with_rules(&res.asset, &[], 15.0, 6, voxel, &rules);
+            for (c, v) in res.clips.iter().zip(overlap) { diag["clipping"]["clips"][&c.name] = v.unwrap_or_default(); }
+        }
+        let mut strain = vec![];
+        if plan.wants("stretch") {
+            diag["deformation"] = crate::diag::deformation(&res.asset, &[], 6);
+            for (c, v) in res.clips.iter().zip(stretch) {
+                let mut v = v.unwrap_or_default();
+                diag["deformation"]["clips"][&c.name] = v["clip"].take();
+                if let Some(e) = v["events"].as_array_mut() { strain.append(e); }
+            }
+        }
         // Flags: quality findings to review, warnings first.
         if let Some(v) = report.get("anatomy") { diag["anatomy"] = v.clone(); }
         diag["rom"] = res.report["rom"].clone();
         let mut flags = crate::gates::rest_flags(&diag["restFusion"]);
         flags.extend(crate::gates::rom_flags(&diag["rom"]));
         flags.extend(crate::gates::clipping_flags(&diag["clipping"]));
-        let strain: Vec<_> = crate::strain::find(&res.asset, &res.clips, &rules).into_iter().map(|f| f.flag).collect();
-        diag["deformation"]["events"] = json!(strain);
+        if plan.wants("stretch") { diag["deformation"]["events"] = json!(strain); }
         flags.extend(strain);
+        flags.extend(crate::gates::buried_flags(&summary["buried"]));
+        flags.extend(crate::gates::material_flags(&report["game"]["material"]));
+        flags.extend(crate::gates::object_flags(&report["objects"]));
+        flags.extend(crate::gates::slide_flags(&report["connections"]));
+        flags.extend(crate::gates::layer_flags(&report["layers"]));
+        flags.extend(crate::gates::link_flags(&report["clips"]));
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
         let declared = crate::deformations::summary(flags.iter());
-        if let Some(physical) = gates["gates"].as_array_mut().unwrap().iter_mut().find(|g| g["class"] == "physical") {
-            physical["detail"]["declaredDeformations"] = declared.clone();
-            if declared["pass"] == false {
-                physical["pass"] = json!(false);
-                gates["pass"] = json!(false);
-            }
+        // Folds come from overlap and strain from stretch. What neither looked for is not judged.
+        let limits = expanded.get("expectations").get("deformations").and_then(Value::as_array).is_some_and(|r| !r.is_empty());
+        if limits && !res.clips.is_empty() && (plan.wants("overlap") || plan.wants("stretch")) {
+            if declared["pass"] == false { gates["pass"] = json!(false); }
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "declared deformations stay in their limits", "pass": declared["pass"], "detail": declared, "class": "physical", "blocking": true}));
         }
         diag["declaredDeformations"] = declared;
+        // The proportions the recipe marks as required. `run accept` refuses these too.
+        let required: Vec<Value> = report["anatomy"]["checks"].as_array().into_iter().flatten().filter(|c| c["required"] == true).cloned().collect();
+        if !required.is_empty() {
+            let pass = report["anatomy"]["pass"] == true;
+            let failed: Vec<&Value> = required.iter().filter(|c| c["pass"] != true).collect();
+            if !pass { gates["pass"] = json!(false); }
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "required anatomy", "pass": pass, "detail": {"required": required.len(), "failed": failed}, "class": "design", "blocking": true}));
+        }
         for g in seam_gates(&report) {
             if g["pass"] != true { gates["pass"] = json!(false); }
             gates["gates"].as_array_mut().unwrap().push(g);
@@ -246,8 +338,27 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         diag["seconds"] = json!(gb_core::math::round_dp(t.elapsed().as_secs_f64(), 2));
         report["gates"] = gates.clone();
         report["diagnostics"] = diag;
+        for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
+            if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }
+        }
         report["flags"] = json!(flags);
-        summary["gates"] = json!({"pass": gates["pass"], "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
+        // Which check a gate or a warning came from.
+        let gate = |name: &str| match name { "clips" => "clips exist", "ground" => "planted feet", "pieces" => "no detached", _ => "deterministic" };
+        report["checks"] = plan.summary(|name| {
+            let from = |f: &&Value| match name { "overlap" => f["source"] == "clipping", "stretch" => f["source"] == "deformation", "bend" => f["source"] == "rom", _ => false };
+            if ["overlap", "stretch", "bend"].contains(&name) {
+                let of: Vec<&Value> = flags.iter().filter(from).collect();
+                return if of.iter().any(|f| f["severity"] == "error") { "failed" } else if of.iter().any(|f| f["severity"] == "warning") { "warnings" } else { "passed" };
+            }
+            let ran: Vec<&Value> = gates["gates"].as_array().unwrap().iter().filter(|g| g["gate"].as_str().is_some_and(|g| g.starts_with(gate(name)))).collect();
+            if ran.is_empty() { "not run" } else if ran.iter().all(|g| g["pass"] == true) { "passed" } else { "failed" }
+        });
+        // Some checks passing is not a pass.
+        let complete = crate::checks::complete(&report["checks"]);
+        report["gates"]["complete"] = json!(complete);
+        if !complete && gates["pass"] == true { gates["pass"] = Value::Null; report["gates"]["pass"] = Value::Null; }
+        summary["checks"] = report["checks"].clone();
+        summary["gates"] = json!({"pass": gates["pass"], "complete": complete, "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
         summary["flags"] = report["flags"].clone();
     }
     std::fs::write(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
@@ -377,12 +488,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos[0]=="resolve" {
                 let result = match (a.get("ops"), a.get("limb"), a.get("tip"), a.get("revision")) {
                     (None, None, None, None) => crate::resolve::resolve(&recipe, None)?,
-                    (None, Some(uid), Some(tip), Some(rev)) => crate::resolve::resolve(&recipe, Some((uid,tip,rev)))?,
+                    (None, Some(uid), Some(tip), Some(rev)) => {
+                        let tip = if tip.ends_with(".json") { read_json(tip)? } else { json!(tip) };
+                        crate::resolve::resolve(&recipe, Some((uid, &tip, rev)))?
+                    },
                     (Some(path), None, None, Some(rev)) => {
                         let ops = read_json(path)?;
                         crate::resolve::resolve_ops(&recipe, ops.as_array().context("rig.ops: expected an array of edits")?, rev)?
                     }
-                    _ => bail!("rig.edit: use --ops FILE or --limb UID --tip ID with --revision SHA"),
+                    _ => bail!("rig.edit: use --ops FILE or --limb UID --tip ID|TIP.json with --revision SHA"),
                 };
                 if let Some(out)=a.get("out"){
                     if result["applicable"] == false {
@@ -523,9 +637,48 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 writeln!(file, "{}", crate::jsfmt::pretty(&sampled))?;
                 return Ok(json!({"preset": out, "samples": rows, "inputs": sampled["inputs"]}));
             }
+            if a.pos.first().is_some_and(|p| p == "status") {
+                need(a.pos.len() > 1, "preset status RECIPE|DIR ...")?;
+                let dir = crate::project::folder(a.get("project"))?.join("presets");
+                let mut files: Vec<PathBuf> = vec![];
+                for p in a.pos[1..].iter().map(PathBuf::from) {
+                    if !p.is_dir() { files.push(p); continue; }
+                    let mut inside: Vec<PathBuf> = std::fs::read_dir(&p)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "json")).collect();
+                    inside.sort();
+                    files.extend(inside);
+                }
+                let mut rows = vec![];
+                for f in &files {
+                    let recipe: Value = read_json(&f.to_string_lossy())?;
+                    if recipe["presets"].as_array().is_none_or(|r| r.is_empty()) { continue; }
+                    let (copies, _) = crate::updates::compare(&recipe, &dir, None, false).with_context(|| f.display().to_string())?;
+                    rows.push(json!({"recipe": f, "behind": copies.iter().any(|c| c["state"] == "behind" || c["state"] == "blocked"), "copies": copies}));
+                }
+                return Ok(json!({"looked": files.len(), "recipes": rows}));
+            }
+            if a.pos.first().is_some_and(|p| p == "update") {
+                need(a.pos.len() == 2, "preset update RECIPE [--uid UID] [--out NEXT]")?;
+                let recipe = Recipe::load(Path::new(&a.pos[1]))?;
+                let dir = crate::project::folder(a.get("project"))?.join("presets");
+                let (copies, next) = crate::updates::compare(&recipe.0, &dir, a.get("uid"), true)?;
+                let mut out = json!({"copies": copies, "written": false});
+                match (a.get("out"), next) {
+                    (Some(path), Some(next)) => {
+                        use std::io::Write;
+                        let mut file = std::fs::File::create_new(path).context("choose a fresh output recipe path")?;
+                        writeln!(file, "{}", crate::jsfmt::pretty(&next))?;
+                        out["written"] = json!(true);
+                        out["recipe"] = json!(path);
+                    }
+                    (Some(_), None) => out["note"] = json!("nothing to update, so no file was written"),
+                    (None, Some(_)) => out["note"] = json!("a preview; add --out NEXT to write it"),
+                    (None, None) => {}
+                }
+                return Ok(out);
+            }
             need(
                 a.pos.len() == 3,
-                "preset derive KIND ID, preset apply RECIPE PRESET --out FILE, preset sample or preset search",
+                "preset derive KIND ID, preset apply RECIPE PRESET --out FILE, preset status RECIPE, preset update RECIPE, preset sample or preset search",
             )?;
             match a.pos[0].as_str() {
                 "derive" => {
@@ -544,14 +697,22 @@ fn run_command(argv: &[String]) -> Result<Value> {
                                 .join(format!("{kind}-{id}.json"))
                         }
                     };
-                    crate::presets::derive(kind, id, recipe.as_ref(), &out)
+                    crate::presets::derive(kind, id, recipe.as_ref(), &out, a.get("summary"), a.flag("replace"))
                 }
                 "apply" => {
                     let recipe = Recipe::load(Path::new(&a.pos[1]))?;
                     let inputs = a.get("inputs").map(serde_json::from_str::<Value>).transpose()?.unwrap_or(json!({}));
                     need(inputs.is_object(), "--inputs needs a JSON object")?;
-                    let (value, warnings) =
-                        crate::presets::apply_with(&recipe, &read_json(&a.pos[2])?, a.get("uid"), &inputs)?;
+                    let preset = read_json(&a.pos[2])?;
+                    let (mut value, warnings) = crate::presets::apply_with(&recipe, &preset, a.get("uid"), &inputs)?;
+                    // A preset of this project is remembered, so that a better version can be offered.
+                    let from = Path::new(&a.pos[2]).canonicalize()?;
+                    let home = a.get("project").map(PathBuf::from).or_else(|| std::env::var_os("GLOBBERATOR_PROJECT").map(PathBuf::from)).unwrap_or(std::env::current_dir()?);
+                    let ours = home.join(".globberator/presets").canonicalize().is_ok_and(|h| from.parent() == Some(h.as_path()));
+                    let row = if ours { crate::updates::row(&from.file_name().unwrap().to_string_lossy(), &preset, a.get("uid"), &inputs)? } else { None };
+                    let tracked = row.is_some();
+                    crate::updates::forget(&mut value, &preset, a.get("uid"));
+                    if let Some(row) = row { crate::updates::record(&mut value, row); }
                     let out = a.get("out").context("preset apply needs --out FILE")?;
                     if let Some(parent) = Path::new(out).parent() {
                         std::fs::create_dir_all(parent)?;
@@ -560,9 +721,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         .context("choose a fresh output recipe path")?;
                     use std::io::Write;
                     writeln!(file, "{}", crate::jsfmt::pretty(&value))?;
-                    Ok(json!({"recipe":out, "warnings": warnings}))
+                    Ok(json!({"recipe":out, "warnings": warnings, "tracked": tracked}))
                 }
-                _ => bail!("preset derive, apply, sample, search or list"),
+                _ => bail!("preset derive, apply, status, update, sample, search or list"),
             }
         }
         "anatomy" => {
@@ -629,7 +790,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.get("template").is_none() {
                 res["defaulted"] = json!(true);
                 res["note"] = json!(format!("no --template given: wrote {t}, which has no limbs, parts or clips. \
-                    Pass --template blank explicitly, or inspect opt-in showcases under rust/examples/."));
+                    Pass --template blank explicitly, or start from another recipe you own."));
             }
             Ok(res)
         }
@@ -645,61 +806,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             report["recipe"] = json!(out);
             Ok(report)
         }
-        "catalog" => {
-            need(a.pos == ["audit"], "catalog audit [--seed N]")?;
-            crate::evidence::audit(a.get("seed").unwrap_or("55").parse()?)
-        }
-        "search" => {
-            need(!a.pos.is_empty(), "search needs a TERM")?;
-            let limit = a.num("limit")?.map(|v| v as usize).unwrap_or(15);
-            let stage = a.get("verified");
-            let controls = a.get("controls").map(serde_json::from_str::<Value>).transpose()?;
-            need(controls.as_ref().is_none_or(|c| c.is_object() && a.get("evidence").is_some()), "--controls needs a JSON object and --evidence AUDIT.json")?;
-            need(stage.is_none() || a.get("evidence").is_some(), "--verified STAGE requires --evidence AUDIT.json")?;
-            need(stage.is_none_or(|s| matches!(s,"geometry"|"attachment"|"binding"|"articulation"|"behavior"|"export")), "unknown verification stage")?;
-            let mut hits = ops::search_matching(&a.pos.join(" "), a.get("category"), a.get("host"),
-                if stage.is_some() { usize::MAX } else { limit }, a.get("socket"), a.get("role"))?;
-            if let Some(path) = a.get("evidence") {
-                let audit = read_json(path)?;
-                let rows = hits["results"].as_array_mut().unwrap();
-                for row in rows.iter_mut() {
-                    let e = crate::evidence::lookup(&audit, row["id"].as_str().unwrap())?;
-                    let scoped = controls.as_ref().map(|c|crate::evidence::scoped(&e,c,a.get("socket")));
-                    let e = scoped.as_ref().unwrap_or(&e);
-                    row["evidence"] = json!({"geometry": e["geometry"]["state"], "attachment": e["attachment"],
-                        "binding":e["binding"],"articulation":e["articulation"],"behavior":e["behavior"],"export":e["export"],
-                        "placements":e["placements"],"state":e["state"]});
-                    if scoped.is_some() {
-                        row["evidence"]["sample"] = json!({"controls":e["controls"],"case":e["case"],"variant":e["variant"]});
-                    }
-                }
-                if let Some(stage) = stage {
-                    rows.retain(|row| {
-                        let e = &row["evidence"];
-                        let verified = e[stage] == "verified" || e[stage]["state"] == "verified";
-                        verified && (stage != "attachment" || a.get("socket").is_none_or(|class|
-                            e["placements"].as_array().into_iter().flatten().any(|p| p["socket"] == class && p["state"] == "verified")))
-                    });
-                    let count = rows.len();
-                    rows.truncate(limit);
-                    hits["count"] = json!(count);
-                }
-            }
-            Ok(hits)
-        }
         "describe" => {
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
             if a.flag("examples") { return Ok(ops::describe_examples()); }
-            if a.flag("capabilities") {
-                let evidence = a.get("evidence").map(read_json).transpose()?;
-                return ops::capabilities(evidence.as_ref());
-            }
-            if let Some(p) = a.get("part") {
-                let mut card=ops::describe_part(p)?;
-                if let Some(path)=a.get("evidence"){card["evidence"]=crate::evidence::lookup(&read_json(path)?,p)?;}
-                return Ok(card);
-            }
+            if let Some(p) = a.get("part") { return ops::describe_part(p); }
             if let Some(r) = a.get("motion") {
                 // The animator's view: body plan, gait numbers and the clips this rig can play.
                 let recipe = Recipe::load(Path::new(r))?;
@@ -744,6 +855,17 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let p: Vec<f64> = a.pos[1..].iter().map(|s| s.parse::<f64>()).collect::<Result<_, _>>()?;
             ops::surface_point(&Recipe::from_value(read_json(&a.pos[0])?)?, [p[0], p[1], p[2]])
         }
+        "import" => {
+            need(a.pos.len() == 1 && a.get("out").is_some(), "import needs FILE.glb|FILE.obj --out SHAPE.json")?;
+            let file = Path::new(&a.pos[0]);
+            let stem: String = file.file_stem().and_then(|s| s.to_str()).unwrap_or("mesh").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+            let (shape, mut report) = crate::import::import(file, &crate::import::Options { uid: a.get("uid").unwrap_or(&stem), node: a.get("node"), size: a.num("size")?, keep: a.flag("keep") })?;
+            let out = a.get("out").unwrap();
+            if let Some(d) = Path::new(out).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
+            std::fs::write(out, serde_json::to_string(&shape)? + "\n")?;
+            report["shape"] = json!(out);
+            Ok(report)
+        }
         "attach" => {
             need(a.pos.len() == 2 && a.get("out").is_some(), "attach needs RECIPE.json SHAPE.json --out NEXT.json")?;
             let bind = a.get("bind").map(|b| { let p: Vec<&str> = b.split(',').collect(); json!([p[0], p.get(1).copied().unwrap_or(""), p.get(2).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0)]) });
@@ -757,21 +879,55 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "apply" => {
             need(a.pos.len() == 2 && a.get("out").is_some(), "apply needs RECIPE.json OPS.json --out NEXT.json")?;
-            let ops_v = read_json(&a.pos[1])?;
-            let list = match &ops_v { Value::Array(x) => x.clone(), o => o["ops"].as_array().cloned().unwrap_or_default() };
-            let (r, changes) = ops::apply_ops(&read_json(&a.pos[0])?, &list)?;
+            let (r, changes) = ops::apply_ops(&read_json(&a.pos[0])?, &ops_list(&read_json(&a.pos[1])?))?;
             let out = a.get("out").unwrap();
             write_recipe(out, &r)?;
             Ok(json!({"recipe": out, "changes": changes}))
+        }
+        "check" if a.get("glb").is_some() => {
+            need(a.pos.is_empty(), "check takes RECIPE.json or --glb FILE.glb, not both")?;
+            for k in ["against", "references"] { need(a.get(k).is_none(), &format!("--{k} needs a recipe check, not --glb"))?; }
+            let glb = Path::new(a.get("glb").unwrap());
+            let mut v = crate::check_file::check(glb, &a.list("clips").unwrap_or_default())?;
+            if let Some(out) = a.get("out") {
+                std::fs::create_dir_all(out)?;
+                let at = Path::new(out).join(format!("{}.check.json", glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file")));
+                std::fs::write(&at, serde_json::to_string_pretty(&v)?)?;
+                v["report"] = json!(at.display().to_string());
+            }
+            Ok(v)
+        }
+        "check" if a.pos.is_empty() && a.flag("list") => Ok(crate::checks::list()),
+        "check" if a.get("list").is_some() => bail!("write check RECIPE.json --list, with the recipe first"),
+        "check" if a.flag("list") => {
+            // What is already known about this version, without checking it.
+            need(a.pos.len() == 1, "check --list takes one RECIPE.json, or nothing")?;
+            let dir = std::env::temp_dir().join(format!("globberator-list-{}", std::process::id()));
+            let mut opts = build_options(&a)?;
+            opts.checks = crate::checks::Plan::of(None, false)?.looking();
+            let v = write_build(&Recipe::load(Path::new(&a.pos[0]))?, &opts, &dir, None, true, false);
+            let _ = std::fs::remove_dir_all(&dir);
+            Ok(json!({"checks": v?["checks"]}))
         }
         "build" | "check" => {
             need(a.pos.len() == 1, &format!("{cmd} needs RECIPE.json"))?;
             let out = match (cmd.as_str(), a.get("out")) { (_, Some(o)) => PathBuf::from(o), ("check", None) => std::env::temp_dir().join("globberator-check"), _ => bail!("build needs --out DIR") };
             let recipe = Recipe::load(Path::new(&a.pos[0]))?;
-            let opts = build_options(&a)?;
-            let v = write_build(&recipe, &opts, &out, a.get("name"), cmd == "check" || a.flag("check"), a.flag("textures"))?;
+            let mut opts = build_options(&a)?;
+            let checking = cmd == "check" || a.flag("check");
+            need(!a.flag("only"), "--only needs the names of checks; check --list shows them")?;
+            need(a.get("only").is_none() || checking && a.get("against").is_none(), "--only works with check, and without --against, which compares whole checks")?;
+            opts.checks = if checking { crate::checks::Plan::of(a.list("only"), a.flag("fresh"))? } else { crate::checks::Plan::none() };
+            need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
+            // Read first: the earlier check may be in the folder this one writes to.
+            let earlier = a.get("against").map(|p| crate::delta::Checked::baseline(Path::new(p))).transpose()?;
+            let v = write_build(&recipe, &opts, &out, a.get("name"), checking, a.flag("textures"))?;
             if cmd == "check" {
                 let report: Value = read_json(v["report"].as_str().unwrap())?;
+                if let Some(earlier) = &earlier {
+                    let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
+                    return Ok(json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "glb": v["glb"], "report": v["report"]}));
+                }
                 if let Some(lock) = a.get("references") {
                     // The exported GLB's top LOD against the locked references.
                     let lock = read_json(lock)?;
@@ -784,12 +940,54 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         reproduce: format!("globberator check {} --references {}", a.pos[0], a.get("references").unwrap()) })?;
                     let mut gates = report["gates"]["gates"].as_array().cloned().unwrap_or_default();
                     gates.push(crate::reference::gate(&c));
-                    let pass = report["gates"]["pass"] == true && c["checks"]["pass"] == true;
-                    return Ok(json!({"validation": v["validation"], "pass": pass, "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"], "reference": {"report": c["report"], "findings": c["findings"]}}));
+                    // Null when nothing failed but not every check ran.
+                    let pass = if c["checks"]["pass"] == true { report["gates"]["pass"].clone() } else { json!(false) };
+                    return Ok(json!({"validation": v["validation"], "pass": pass, "checks": v["checks"], "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"], "reference": {"report": c["report"], "findings": c["findings"]}}));
                 }
-                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
+                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "checks": v["checks"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
             }
             Ok(v)
+        }
+        "keep" => {
+            if let Some(dir) = a.get("check") { crate::keep::check(Path::new(dir))?; return Ok(Value::Null); }
+            need(a.pos.len() == 1, "keep needs RECIPE.json")?;
+            crate::keep::keep(Path::new(&a.pos[0]), &a)
+        }
+        "kept" => {
+            need(a.pos.len() == 1, "kept needs RECIPE.json")?;
+            crate::keep::kept(Path::new(&a.pos[0]), &a)
+        }
+        "try" => {
+            need((1..=2).contains(&a.pos.len()), "try needs RECIPE.json [OPS.json]")?;
+            let path = Path::new(&a.pos[0]);
+            let (width, height) = a.size((600, 400))?;
+            let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, ..Default::default() };
+            if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
+            if let Some(f) = a.num("frames")? { need(f >= 1.0, "--frames needs at least 1")?; t.frames = f as usize; }
+            if let Some(p) = a.list("paths") { need(!p.is_empty() && t.clip.is_some(), "--paths needs --clip and at least one limb, part or bone")?; t.paths = p; if a.get("frames").is_none() { t.frames = 6; } }
+            t.hold_still = a.get("hold-still").map(String::from);
+            need(t.hold_still.is_none() || !t.paths.is_empty(), "--hold-still needs --paths")?;
+            t.clock = a.flag("clock");
+            need(!t.clock || t.clip.is_some() && (a.flag("compare") || a.get("against").is_some()), "--clock needs --clip, and --compare or --against")?;
+            let out = a.get("out").map(PathBuf::from).unwrap_or_else(|| crate::try_edit::folder(path));
+            if a.flag("watch") {
+                need(a.pos.len() == 1 && a.get("against").is_none(), "try --watch takes only RECIPE.json: save the recipe to draw it")?;
+                crate::try_edit::watch(path, &out, &t, a.flag("fine"), a.flag("compare"), &mut |v| {
+                    use std::io::Write;
+                    let mut o = std::io::stdout();
+                    writeln!(o, "{v}")?;
+                    Ok(o.flush()?)
+                })?;
+                return Ok(Value::Null);
+            }
+            let from = read_json(&a.pos[0])?;
+            let (after, changes) = match a.pos.get(1) {
+                Some(p) => { ops::apply_ops(&from, &ops_list(&read_json(p)?))? }
+                None => (from.clone(), vec![]),
+            };
+            let before = match a.get("against") { Some(p) => Some(read_json(p)?), None if a.flag("compare") => { need(a.pos.len() == 2, "try --compare needs an edit: add OPS.json, or name the other recipe with --against")?; Some(from) } None => None };
+            let drawn = crate::try_edit::Bench::default().draw(before.as_ref(), &after, &t, a.flag("fine"))?;
+            crate::try_edit::save(&out, &after, &drawn, json!({"from": a.pos[0], "changes": changes}))
         }
         "render" => {
             let out = a.get("out").ok_or_else(|| anyhow!("render needs --out DIR"))?;
@@ -851,6 +1049,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 other => bail!("unknown run step {other}"),
             }
         }
+        "guide" => Ok(json!({"guide": crate::guide::guide(Some(&rest.join(" ")))?})),
         "help" | "--help" => Ok(json!({"usage": USAGE})),
         other => bail!("unknown command \"{other}\"\n\n{USAGE}"),
     }
@@ -865,10 +1064,19 @@ fn motion_authoring() -> Value {
         "restyle": "motion.clips.NAME = {base: walk, style: {...}, overlay: {TRACK: [[phase, value], ...]}}: a restyled loop, overlay tracks over each stride (phase 0..1).",
         "action": "motion.clips.NAME = {tracks: {TRACK: [[seconds, value], ...]}, length: 1.6, loop: false, from: idle}: a new action; from a gait plays it over that gait.",
         "tracks": "body_pitch, body_roll (degrees), body_lift (leg lengths), spine_arch (a hump), spine_bend (a C curve), spine_twist (about the spine; the head turns back), tail_lift (degrees), and crouch, jump, head_pitch, head_yaw, head_tilt, mouth, arms_up, flap, wave, reach, shake, coil. arms_up and reach move every arm. An unknown track is an error.",
-        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}. See docs/motion-controls.md.",
+        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide. See docs/motion-controls.md.",
         "limb channels": "Ground legs accept swivel only. Use direct bone controls on wings, tails, flight, swimming and regrip. KEY.channel drives one side (arm_R), UID.channel both, mirrored. KEY.hand [t, x, y, z]: the hand from the limb root in limb lengths, body frame (x outward, y up, z forward), reached by IK. KEY.weight 0..1 blends it with the stock pose. KEY.swivel turns the elbow or knee about the root-to-hand line (degrees, positive outward). KEY.hand_pitch, hand_yaw, hand_roll turn the end bone. The IK turns the shortest way between keys: add a key where the hand must travel around the body or head.",
         "check": "Authored clips are baked, gated and flagged like native ones. Planted feet that slide in an authored clip usually mean the overlay lifts or tilts the body further than the legs reach. diagnostics.motionFit flags stock gaits that don't suit the body (paddle-tipped legs, a long body on short legs, a biped gait on forelimbs) with the fix: author the clip rather than ship the stock one. Look at the strips of every clip you change.",
     })
+}
+
+/// Every `hold` op of a build, with its clip and how close the grip stayed.
+pub fn held(report: &Value) -> Vec<Value> {
+    report["clips"].as_array().into_iter().flatten().flat_map(|c| c["holds"].as_array().into_iter().flatten().map(|h| {
+        let mut h = h.clone();
+        h["clip"] = c["name"].clone();
+        h
+    })).collect()
 }
 
 /// The blocking gates on a build's seams and sculpt stack: membranes (no
@@ -876,18 +1084,31 @@ fn motion_authoring() -> Value {
 /// roots seated), the sculpt repair checks (inside masks and bands, off
 /// protected zones, pieces, regions, faces and contacts kept) and authored
 /// connections (each weld, overlap or clear holds on every exported LOD;
-/// implied connections are reported, not gated). `check` and `run candidate`
+/// implied connections are reported, not gated) and `hold` ops (each grip
+/// within reach for as long as it lasts). `check` and `run candidate`
 /// both use them.
 pub fn seam_gates(report: &Value) -> Vec<Value> {
     let mut out = vec![];
     if let Some(ms) = report.get("membranes").and_then(|m| m.as_array()).filter(|m| !m.is_empty()) {
         let pass = ms.iter().all(|m| m["pass"] == true);
-        let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).collect();
+        let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).map(|mut d| {
+            // Every fault is in a clip and about the sheet's shape, so it may be meant.
+            let found: Vec<&Value> = ms.iter().filter(|m| m["name"] == d["name"]).flat_map(|m| m["clips"].as_object().into_iter().flat_map(|c| c.values())
+                .flat_map(|c| c["faults"].as_array().into_iter().flatten())).collect();
+            if !found.is_empty() && found.len() as u64 == d["faults"].as_u64().unwrap_or(0) && found.iter().all(|f| f["code"] != "membrane.rootGap") {
+                d["fix"] = json!("if this sheet is meant to close in the clip, set params.folds to true");
+            }
+            d
+        }).collect();
         out.push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
     }
     if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {
         out.push(json!({"gate": "sculpt", "pass": repair["pass"] == true, "detail": {"faults": repair["faults"], "warnings": repair["warnings"], "maxLeak": repair["maxLeak"],
             "tolerance": repair["tolerance"], "band": repair["band"]}, "class": "structural", "blocking": true}));
+    }
+    let holds = held(report);
+    if !holds.is_empty() {
+        out.push(json!({"gate": "holds", "pass": holds.iter().all(|h| h["reached"] != false), "unmeasured": holds.iter().filter(|h| h["partial"] == true).count(), "detail": holds, "class": "structural", "blocking": true}));
     }
     let authored = |c: &&Value| c["declared"] == true && c["membrane"] != true;
     if let Some(cs) = report["connections"]["connections"].as_array().filter(|c| c.iter().any(|c| authored(&c))) {

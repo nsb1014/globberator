@@ -237,12 +237,10 @@ pub fn run(recipe: &Recipe, spec: &Value, out: &Path, draft: bool) -> Result<Val
 mod tests {
     use super::*;
     fn example(name: &str) -> Result<(Recipe, Value)> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples")
-            .join(name);
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures");
         Ok((
-            Recipe::load(&dir.join("recipe.json"))?,
-            serde_json::from_slice(&fs::read(dir.join("study.json"))?)?,
+            Recipe::load(&dir.join(format!("{name}.recipe.json")))?,
+            serde_json::from_slice(&fs::read(dir.join(format!("{name}.study.json")))?)?,
         ))
     }
 

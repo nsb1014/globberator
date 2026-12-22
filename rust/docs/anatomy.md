@@ -14,7 +14,7 @@ carries the measurements so moving it between runs preserves the targets.
 2. Put a nonempty `anatomy.checks` array in the recipe. Copy a measured
    profile or ratio into the appropriate check. Keep that target fixed as the
    model changes. An example check for a left foreleg is shown below.
-3. Run `globberator anatomy validate examples/beagle/recipe.json`. Read
+3. Run `globberator anatomy validate RECIPE.json`. Read
    `actual`, `target`, `tolerance` and `pass` for each check. If the input
    misses a required target, correct the construction or pivot first.
 4. Compare clay, joints and bent poses with the reference. Review complementary
@@ -81,24 +81,3 @@ Geometry, weights and joint positions can be adjusted without rewriting the
 specification. Review candidate renders even when every check passes. A
 silhouette cannot detect hidden surfaces, and rest checks cannot establish
 realistic motion.
-
-## Sources and showcase decisions
-
-- **Beagle.** [Original measurements](https://github.com/nsb1014/globberator/blob/main/examples/land/references/README.md)
-  give 210 pixels of tail rise over 323.71 pixels of withers height. The
-  tail joints approximate those visible edges. Widths, elbow placement and
-  spacing preserve the [reviewed shoulder fit](beagle-rig.md).
-- **Samara moth.** The [design plate](https://github.com/nsb1014/globberator/blob/main/examples/flight/reference.svg)
-  gives 450/151 span to body and 194/450 spoon spacing to span. Its profile
-  shows three legs per side. The model uses the wing joints as proxies for
-  the painted tips. Keep the antennae out of the body baseline.
-- **Vesper ray.** The [original reference notes](https://github.com/nsb1014/globberator/blob/main/examples/swim/README.md)
-  estimate 2.17 span to body from [Fong, Hoffmann and Pate, Fig. 1a](https://doi.org/10.3390/drones6050111).
-  The model uses the two outer fin joints and excludes the whip tail. The
-  four sampled points protect the front edge of the disc at the fin roots.
-
-The silhouette profiles come from the rest geometry at commit `7f7f3d8`.
-They preserve project style across edits. They are model measurements, not
-photographic observations. Tolerances are design choices for these examples.
-The regression tests reproduce the wide shoulders, missing moth legs, wide
-spoon spacing, one-sided ray features and open fin roots.

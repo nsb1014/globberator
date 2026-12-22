@@ -42,7 +42,15 @@ pub struct LimbInfo {
     pub jaws: Vec<Jaw>,
     pub pad_roll_surface: Option<Vec<V3>>,
     pub knuckle_local: Option<V3>,
-    pub family: Option<String>,
+    /// Flap and glide in the plane of the rest sweep, lifted clear of the flank.
+    pub swept_flight: bool,
+    /// Poses that fold a wing against the body by the engine's own geometry.
+    pub flank: Vec<String>,
+    /// The axis each inner joint turns about, where the recipe gives one: at
+    /// rest, on this side of the body. It decides the bend's direction and plane.
+    pub hinges: Vec<Option<V3>>,
+    /// The recipe gave this limb's poses, so their bends are followed exactly.
+    pub authored_poses: bool,
     pub has_foot: bool,
     pub socket: bool,
     pub hand_width: Option<f64>,
@@ -77,6 +85,8 @@ pub struct PartInfo {
     pub u: f64,
     pub span: Option<V3>,
     pub stows: Vec<String>,
+    /// The direction it slides in at rest, and the least and most distance.
+    pub slide: Option<(V3, [f64; 2])>,
 }
 
 /// Authored gait style (recipe motion.style, or a custom clip's style):
@@ -193,10 +203,61 @@ pub struct AnimRig {
     pub body_w: f64,
     pub spine_radii: Vec<(f64, f64)>,
     pub locomotion: Option<String>,
+    /// The names of the asset's shapes.
+    pub shapes: Vec<String>,
+    /// How far each shape moves joints from their parents, when it is full on.
+    pub pulls: Vec<Vec<(usize, V3)>>,
+    /// How much each shape lengthens and thickens the bones it stretches.
+    pub gains: Vec<Vec<(usize, [f64; 2])>>,
+    /// Pieces that lie over one another, lowest first.
+    pub layers: Vec<super::layer::Piece>,
+    /// Limits authored on the skeleton's joints, by bone.
+    pub joint_limits: HashMap<usize, JointLimit>,
+    /// The finished skin, when some clip holds onto it.
+    pub skin: Option<std::sync::Arc<super::skin::Skin>>,
+    /// How cages move the places a clip names on the creature.
+    pub reshape: Option<gb_rig::cage::Reshape>,
+    /// Bars that follow others round a closed loop.
+    pub links: crate::links::Links,
+    /// `motion.drivers`, as written.
+    pub drivers: Value,
     pub gait_humanoid: bool,
     pub metaball: bool,
     pub bell_center: Option<V3>,
     pub bell_rim: Option<usize>,
+}
+
+/// A joint's authored `constraint`, about axes in rest space, in degrees from rest.
+#[derive(Clone, Debug)]
+pub enum JointLimit { Fixed, Hinge(V3, [f64; 2]), Swing(V3, f64, [f64; 2]) }
+
+impl JointLimit {
+    fn all(asset: &Asset) -> HashMap<usize, JointLimit> {
+        use gb_rig::skeleton::Constraint;
+        asset.layout.skeleton.joints.iter().filter_map(|j| {
+            let world = |a: V3| norm(add(add(scale(j.axes[0], a[0]), scale(j.axes[1], a[1])), scale(j.axes[2], a[2])));
+            Some((*asset.bone_index.get(&j.name)?, match j.constraint.as_ref()? {
+                Constraint::Fixed => JointLimit::Fixed,
+                Constraint::Hinge { axis, min, max, reference } => JointLimit::Hinge(world(*axis), [min - reference, max - reference]),
+                Constraint::Swing { axis, cone, twist } => JointLimit::Swing(world(*axis), *cone, *twist),
+            }))
+        }).collect()
+    }
+
+    /// How many degrees a turn from rest is past this limit; 0 or less is within it.
+    pub fn past(&self, q: Quat) -> f64 {
+        let size = |q: Quat| (2.0 * q[3].abs().min(1.0).acos()).to_degrees();
+        // A turn about the axis, and what is left over it.
+        let split = |a: V3| {
+            let about = (2.0 * dot([q[0], q[1], q[2]], a).atan2(q[3]).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+            (about, size(quat_mul(q, quat_axis_angle(a, -about.to_radians()))))
+        };
+        match self {
+            JointLimit::Fixed => size(q),
+            JointLimit::Hinge(a, [lo, hi]) => { let (t, off) = split(*a); (lo - t).max(t - hi).max(off) }
+            JointLimit::Swing(a, cone, [lo, hi]) => { let (t, off) = split(*a); (lo - t).max(t - hi).max(off - cone) }
+        }
+    }
 }
 
 /// Map a recipe limb role onto the animator's roles.
@@ -223,12 +284,6 @@ fn tip_stance(tip: &str) -> Option<&'static str> {
 fn limit_pair(v: &Value) -> Option<(f64, f64)> {
     let a = v.as_array()?;
     Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
-}
-
-/// Motion data from a library part spec (library/parts/ID.json), if present.
-fn library_motion(id: &str) -> Value {
-    let p = gb_parts::library::root().join("parts").join(format!("{id}.json"));
-    std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).map(|v| v["motion"].clone()).unwrap_or(Value::Null)
 }
 
 /// Resample a per-joint list to `count` joints (the Python _per_joint).
@@ -289,9 +344,9 @@ impl AnimRig {
             let rlast = radii.last().copied().unwrap_or(0.03);
             let sole_local = contacts.as_ref().map(|c| c.sole).unwrap_or([0.0, -rlast, 0.0]);
             let inner = joints.len().saturating_sub(2);
-            // Joint limits: the recipe's bendLimits, else a library family's motion data.
-            let fam = j::s(&limb, "family").map(str::to_string);
-            let fm = fam.as_deref().map(library_motion).unwrap_or(Value::Null);
+            // Joint limits and poses: the recipe's articulation, then bendLimits.
+            let fm = gb_parts::articulation::read(&limb, bones.len().saturating_sub(1))?.unwrap_or(Value::Null);
+            let swept_flight = gb_parts::articulation::swept_flight(&limb);
             let fam_joints = j::arr(&fm, "joints");
             let mut joint_limits: Vec<Option<(f64, f64)>> = per_joint(&fam_joints.iter().map(|jt| limit_pair(&jt["bend_deg"])).collect::<Vec<_>>(), inner);
             let mut joint_any: Vec<bool> = per_joint(&fam_joints.iter().map(|jt| matches!(j::s(jt, "type"), Some("ball" | "hydrostatic"))).collect::<Vec<_>>(), inner);
@@ -306,9 +361,17 @@ impl AnimRig {
                 }
             }
             joint_any.resize(joint_limits.len(), false);
-            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis").or_else(|| if limb.get("generator").is_some_and(|g|g!="chain") { j::v3k(jt,"bend_axis") } else { None })).collect::<Vec<_>>(), inner)
+            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis")).collect::<Vec<_>>(), inner)
                 .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
+            // Written like the segments: on the left side, in the mount's frame.
+            let turn = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
+            let hinges: Vec<Option<V3>> = j::arr(&limb["articulation"], "joints").iter().map(|jt| j::v3k(jt, "axis").map(|v| {
+                let v = if e.side < 0.0 { [v[0], -v[1], -v[2]] } else { v };
+                unit(turn.map_or(v, |a| add(add(scale(a[0], v[0]), scale(a[1], v[1])), scale(a[2], v[2]))))
+            })).collect();
             let mut states = HashMap::new();
+            let mut flank = vec![];
+            let authored_poses = limb["articulation"]["poses"].is_object();
             let has_states = fm.get("states").map_or(false, |s| s.is_object());
             if let Some(so) = fm.get("states").and_then(Value::as_object) {
                 for name in so.keys() {
@@ -319,6 +382,7 @@ impl AnimRig {
                         seen.push(s.to_string());
                         state = so.get(s).cloned().unwrap_or(Value::String("rest".into()));
                     }
+                    if state["flank"] == true { flank.push(name.clone()); }
                     let bends: Vec<Option<f64>> = match state.get("bend").and_then(Value::as_array) {
                         Some(b) => per_joint(&b.iter().map(Value::as_f64).collect::<Vec<_>>(), inner),
                         None => vec![None; inner],
@@ -327,11 +391,8 @@ impl AnimRig {
                 }
             }
             let root_range = fm.get("root").and_then(|r| limit_pair(&r["range_deg"]));
-            let tip_motion = if role == "leg" && !tip.is_empty() { library_motion(tip) } else { Value::Null };
             let stance = j::s(&limb, "stance").map(str::to_string)
-                .or_else(|| tip_stance(tip).map(str::to_string))
-                .or_else(|| j::s(&tip_motion, "stance").map(str::to_string))
-                .or_else(|| j::s(&fm, "stance").map(str::to_string));
+                .or_else(|| tip_stance(tip).map(str::to_string));
             let mirror = side < 0.0;
             let tip_frame = if mirror { M3::diag(-1.0, 1.0, 1.0) } else { I3 };
             let (tip_hinge_frame, jaws) = e.tip_anim.as_ref().map(|a| part_motion(asset, a)).unwrap_or((I3, vec![]));
@@ -374,12 +435,11 @@ impl AnimRig {
             let girdle = gb_parts::limb::is_girdle(&e.parent_bone).then(|| (parent_bone, j::f(&limb, "girdleFollow", 0.3)));
             let mut spine_bone = parent_bone;
             while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
-            let lateral = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null))
-                .ok().flatten().map_or(RIGHTV, |a| a[0]);
+            let lateral = turn.map_or(RIGHTV, |a| a[0]);
             limbs.push(LimbInfo {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
-                tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, family: fam, has_foot: role == "leg", socket: true,
+                tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, swept_flight, flank, hinges, authored_poses, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
                 membrane_guides: false, finger_guides: false, joint_support: vec![], length,
             });
@@ -407,6 +467,7 @@ impl AnimRig {
             let nchain = j::rows(params.get("chain").unwrap_or(&Value::Null)).len();
             if nchain < 2 { continue; }
             let uid = j::s(part, "uid").unwrap_or("");
+            if lay.parts.iter().any(|e| e.anim.is_some() && ["", "_L", "_R"].iter().any(|s| e.uid == format!("{uid}{s}"))) { continue; }
             let cap = j::s(&params, "cap").unwrap_or("").to_string();
             // On a turned version 2 trunk the capability axes turn with the
             // mount on both sides; the right side mirrors through `mirrored`.
@@ -418,11 +479,11 @@ impl AnimRig {
                 let frame = axes.map(|a| M3::from_cols(a[0], a[1], a[2])).unwrap_or(I3);
                 parts.push(PartInfo {
                     uid: uid.into(), part: "prims".into(), cap: cap.clone(), bone, parent, frame, frame_inv: frame.inv(), mirrored,
-                    jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
+                    jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![], slide: None,
                 });
             }
         }
-        // Library parts: their own bone, part frame, capability and hinged pieces.
+        // Seated and hinged parts: their own bone, part frame, capability and moving pieces.
         for e in &lay.parts {
             let Some(a) = &e.anim else { continue };
             let Some(&bone) = asset.bone_index.get(&e.bone) else { continue };
@@ -431,13 +492,11 @@ impl AnimRig {
             parts.push(PartInfo {
                 uid: e.uid.clone(), part: j::s(a, "part").unwrap_or("").into(), cap: j::s(a, "cap").unwrap_or("").into(), bone,
                 parent: asset.bones[bone].parent.unwrap_or(0), frame, frame_inv: frame.inv(), mirrored: a["mirrored"].as_bool() == Some(true),
+                slide: j::v3k(&a["slide"], "axis").map(|x| { let r = j::nums(&a["slide"]["range"]); (frame.mv(x), [r[0], r[1]]) }),
                 jaws, u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }
-        let native = |id:&str| lay.limbs.iter().any(|(_,e)|e.resolved["generator"]==id);
-        let inferred = if native("wing_feathered") || native("bat_flight_wing") { Some("flight") }
-            else if native("avian_swim_flipper") { Some("paddling") } else { None };
-        let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).or(inferred).map(str::to_string);
+        let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).map(str::to_string);
         let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
         let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
         let meters_per_unit = if motion["wholeBody"] == true {
@@ -455,6 +514,15 @@ impl AnimRig {
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),
             spine_radii, spine,
             locomotion: if bell { None } else { loco },
+            shapes: asset.layout.shapes.iter().map(|s| s.name.clone()).collect(),
+            pulls: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect(),
+            gains: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect(),
+            layers: super::layer::pieces(asset),
+            joint_limits: JointLimit::all(asset),
+            links: crate::links::Links::new(asset),
+            skin: super::skin::Skin::of(asset, motion),
+            reshape: asset.reshape.clone(),
+            drivers: motion["drivers"].clone(),
             gait_humanoid: j::s(&recipe.0, "gait") == Some("humanoid") || j::s(motion, "gait") == Some("humanoid"),
             metaball: false,
             bell_center: if bell { Some([0.0, 0.0, 0.0]).map(|_: V3| rest_hub(asset, &lay.trunk.names, hub)) } else { None },
@@ -518,7 +586,7 @@ fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[
         radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any: vec![false; joint_limits.len()], joint_limits, joint_axes,
         states: HashMap::new(), has_states: false, root_range: None,
         tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,
-        knuckle_local: None, family: None, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
+        knuckle_local: None, swept_flight: false, flank: vec![], hinges: vec![], authored_poses: false, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
         motion_cap: None, membrane_guides: false, finger_guides: false, joint_support: vec![], length,
     })
 }
@@ -555,7 +623,6 @@ impl AnimRig {
             if let Some(c) = &l.contacts { v["contacts"] = json!({"heel": c.heel, "sole": c.sole, "toe": c.toe}); }
             if let Some(s) = &l.stance { v["stance"] = json!(s); }
             if let Some(p) = &l.pad_roll_surface { v["pad_roll_surface"] = json!(p); }
-            if let Some(f) = &l.family { v["family"] = json!(f); }
             if let Some(w) = l.hand_width { v["hand_width"] = json!(w); }
             if l.hand_reach > 0.0 { v["hand_reach"] = json!(l.hand_reach); }
             if let Some(r) = l.root_range { v["root_range"] = json!([r.0, r.1]); }

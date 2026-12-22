@@ -800,7 +800,7 @@ mod tests {
     #[test]
     fn seeded_limb_interference_is_corrected_with_fixed_supports() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/beagle/recipe.json");
+            .join("../gb-tools/tests/fixtures/creatures/beagle.recipe.json");
         let mut recipe = gb_core::Recipe::load(&path).unwrap();
         recipe.0["motion"]["wholeBody"] = serde_json::json!(true);
         let asset = gb_rig::assemble(

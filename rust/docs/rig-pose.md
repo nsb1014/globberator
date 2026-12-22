@@ -1,8 +1,8 @@
 # Test a rig before animating it
 
 Use `globberator describe RECIPE.json` to find exact bone names. Put the
-controls you want to exercise in a local JSON file. For the beagle, try
-the shoulder and elbow alone, then together.
+controls you want to exercise in a local JSON file. On a four-legged
+rig, try the shoulder and elbow alone, then together.
 
 ```json
 {
@@ -22,7 +22,7 @@ the shoulder and elbow alone, then together.
 ```
 
 ```sh
-globberator rig pose examples/beagle/recipe.json --spec poses.json --out out/manual
+globberator rig pose RECIPE.json --spec poses.json --out out/manual
 ```
 
 Open `out/manual/pose.png`. Each column keeps one camera fixed across the
@@ -45,7 +45,7 @@ recipe and animation library unchanged.
 
 ## Check an exported LOD
 
-Add `"glb": "out/beagle/beagle.glb", "lod": 1` to the top-level spec
+Add `"glb": "out/creature.glb", "lod": 1` to the top-level spec
 to pose a previously exported Globberator mesh directly. The path is
 relative to the working directory or absolute. LOD indices start at 0,
 the default. The GLB provides the geometry, weights and skeleton. Its

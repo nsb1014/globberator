@@ -1,0 +1,254 @@
+//! `sweep`: a round tube along a smooth path or a coil, for horns, tusks,
+//! tentacles, spiral shells, coils and ridges, in one shape.
+use gb_clay::{Bounds, Prim};
+use gb_core::{json, math::*};
+use serde_json::Value;
+use std::f64::consts::TAU;
+use std::sync::Arc;
+
+pub const SWEEP_KEYS: &[&str] = &["path", "coil", "ridges"];
+const COIL_KEYS: &[&str] = &["turns", "radius", "shrink", "rise"];
+/// Steps between path points, around one turn of a coil, and along one ridge.
+const SPAN: usize = 12;
+const TURN: usize = 40;
+const RIDGE: usize = 8;
+const MOST: usize = 4096;
+
+fn number(v: &Value, what: &str) -> Result<f64, String> {
+    v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("{what} must be a number, got {v}"))
+}
+
+/// The curve through `p`, eased by the distance between points so that uneven
+/// spacing does not make it overshoot.
+pub fn through(p: &[V3], i: usize, t: f64) -> V3 {
+    let (a, b) = (p[i], p[i + 1]);
+    let h = len(sub(b, a));
+    // The slope at a point leans to its nearer neighbor; an end carries on its own span.
+    let slope = |k: usize| -> V3 {
+        if k == 0 || k + 1 == p.len() { return [f64::NAN; 3]; }
+        let (d0, d1) = (sub(p[k], p[k - 1]), sub(p[k + 1], p[k]));
+        let (h0, h1) = (len(d0), len(d1));
+        add(scale(d0, h1 / (h0 * (h0 + h1))), scale(d1, h0 / (h1 * (h0 + h1))))
+    };
+    let chord = scale(sub(b, a), 1.0 / h);
+    let (mut m0, mut m1) = (slope(i), slope(i + 1));
+    let (free0, free1) = (m0[0].is_nan(), m1[0].is_nan());
+    if free0 && free1 { m0 = chord; m1 = chord; }
+    else if free0 { m0 = scale(sub(scale(chord, 3.0), m1), 0.5); }
+    else if free1 { m1 = scale(sub(scale(chord, 3.0), m0), 0.5); }
+    let (t2, t3) = (t * t, t * t * t);
+    add(add(scale(a, 2.0 * t3 - 3.0 * t2 + 1.0), scale(b, 3.0 * t2 - 2.0 * t3)),
+        add(scale(m0, (t3 - 2.0 * t2 + t) * h), scale(m1, (t3 - t2) * h)))
+}
+
+/// Centers and radii along a sweep, in the shape's own frame.
+pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
+    let radii = match &s["r"] {
+        Value::Array(a) => a.iter().map(|v| number(v, "r")).collect::<Result<Vec<_>, _>>()?,
+        v => vec![number(v, "r")?],
+    };
+    if radii.is_empty() || radii.iter().any(|r| *r < 0.0) || radii.iter().all(|r| *r == 0.0) { return Err("r must be a radius, [start, end], or one for each path point, none below 0".into()); }
+    let ends = |t: f64| if radii.len() == 1 { radii[0] } else { radii[0] * (1.0 - t) + radii[1] * t };
+    let mut out: Vec<(V3, f64)> = vec![];
+    match (s.get("path"), s.get("coil")) {
+        (Some(path), None) => {
+            let p = path.as_array().map(|a| a.iter().map(|v| json::v3(v).filter(|p| v.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|x| x.is_finite()))).collect::<Option<Vec<V3>>>());
+            let Some(p) = p.flatten().filter(|p| p.len() >= 2) else { return Err("path must be two or more [x, y, z] points".into()) };
+            if p.windows(2).any(|w| len(sub(w[1], w[0])) < 1e-9) { return Err("two path points in a row are the same".into()); }
+            if radii.len() > 2 && radii.len() != p.len() { return Err(format!("r has {} radii for {} path points; give one, [start, end], or one for each point", radii.len(), p.len())); }
+            if p.len() * SPAN > MOST { return Err(format!("path can have at most {} points", MOST / SPAN)); }
+            for i in 0..p.len() - 1 {
+                for k in 0..SPAN { out.push((through(&p, i, k as f64 / SPAN as f64), 0.0)); }
+            }
+            out.push((p[p.len() - 1], 0.0));
+            let total = length(&out);
+            let mut at = 0.0;
+            for i in 0..out.len() {
+                if i > 0 { at += len(sub(out[i].0, out[i - 1].0)); }
+                out[i].1 = if radii.len() > 2 {
+                    let (k, t) = (i / SPAN, (i % SPAN) as f64 / SPAN as f64);
+                    if t == 0.0 { radii[k] } else { radii[k] * (1.0 - t) + radii[k + 1] * t }
+                } else { ends(at / total) };
+            }
+        }
+        (None, Some(c)) => {
+            let o = c.as_object().ok_or("coil must be {turns, radius, shrink, rise}")?;
+            if let Some(k) = o.keys().find(|k| !COIL_KEYS.contains(&k.as_str())) { return Err(format!("coil has unknown key \"{k}\" (valid: {})", COIL_KEYS.join(", "))); }
+            let get = |k: &str, d: Option<f64>| match (c.get(k), d) { (Some(v), _) => number(v, &format!("coil.{k}")), (None, Some(d)) => Ok(d), (None, None) => Err(format!("coil needs {k}")) };
+            let (turns, radius, shrink, rise) = (get("turns", None)?, get("radius", None)?, get("shrink", Some(1.0))?, get("rise", Some(0.0))?);
+            if !(turns > 0.0 && turns * TURN as f64 <= MOST as f64) { return Err(format!("coil.turns must be above 0 and at most {}", MOST / TURN)); }
+            if radius <= 0.0 { return Err("coil.radius must be above 0".into()); }
+            if !(shrink > 0.0 && shrink <= 1.0) { return Err("coil.shrink is the size of each turn next to the one before, above 0 and at most 1".into()); }
+            if radii.len() > 2 { return Err("a coil takes one r, or [start, end]".into()); }
+            // Steps of a fixed angle, so that a shorter coil has the same stations as a longer one.
+            let n = (turns * TURN as f64 - 1e-9).ceil() as usize;
+            for i in 0..=n {
+                let u = (i as f64 / TURN as f64).min(turns);
+                let k = shrink.powf(u);
+                let climb = if shrink < 1.0 { (1.0 - k) / (1.0 - shrink) } else { u };
+                let (sin, cos) = (TAU * u).sin_cos();
+                out.push(([rise * climb, radius * (1.0 - k * cos), radius * k * sin], k * ends(u / turns)));
+            }
+        }
+        _ => return Err("a sweep needs either path or coil".into()),
+    }
+    if let Some(r) = s.get("ridges") {
+        let o = r.as_object().ok_or("ridges must be {count, height}")?;
+        if let Some(k) = o.keys().find(|k| !["count", "height"].contains(&k.as_str())) { return Err(format!("ridges has unknown key \"{k}\" (valid: count, height)")); }
+        let Some(count) = r["count"].as_u64().filter(|c| (1..=256).contains(c)) else { return Err("ridges.count must be a whole number from 1 to 256".into()) };
+        let height = number(&r["height"], "ridges.height")?;
+        if !(height > 0.0 && height <= 1.0) { return Err("ridges.height is a share of the radius, above 0 and at most 1".into()); }
+        let total = length(&out);
+        let (more, at) = refine(&out, total / (count as usize * RIDGE) as f64);
+        out = more;
+        for (s, at) in out.iter_mut().zip(at) { s.1 *= 1.0 + height * (0.5 - 0.5 * (TAU * count as f64 * at / total).cos()); }
+    }
+    Ok(out)
+}
+
+fn length(p: &[(V3, f64)]) -> f64 { p.windows(2).map(|w| len(sub(w[1].0, w[0].0))).sum() }
+
+/// The same line with stations added at every multiple of `step`, and how far
+/// along each one is. The stations it had stay, so it takes the same course, and
+/// one already close to a multiple serves for it.
+fn refine(p: &[(V3, f64)], step: f64) -> (Vec<(V3, f64)>, Vec<f64>) {
+    let (mut out, mut at, mut passed, mut next) = (vec![p[0]], vec![0.0], 0.0, 1.0);
+    let close = 0.05 * step;
+    for w in p.windows(2) {
+        let l = len(sub(w[1].0, w[0].0));
+        while next * step < passed + l - close {
+            let t = (next * step - passed) / l;
+            if t * l > close { out.push((add(scale(w[0].0, 1.0 - t), scale(w[1].0, t)), w[0].1 * (1.0 - t) + w[1].1 * t)); at.push(next * step); }
+            next += 1.0;
+        }
+        passed += l;
+        if (next * step - passed).abs() <= close { next += 1.0; }
+        out.push(w[1]);
+        at.push(passed);
+    }
+    (out, at)
+}
+
+/// One solid through stations already placed in the world.
+pub fn solid(p: &[(V3, f64)]) -> Prim {
+    let cones: Vec<Prim> = p.windows(2).map(|w| {
+        let ((a, r1), (b, r2)) = (w[0], w[1]);
+        // One end can lie wholly inside the other, where a cone has no side.
+        if len(sub(b, a)) <= (r1 - r2).abs() + 1e-9 {
+            let (c, r) = if r1 >= r2 { (a, r1) } else { (b, r2) };
+            return Prim::ellipsoid(c, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [r.max(1e-9); 3]);
+        }
+        Prim::round_cone(a, b, r1, r2)
+    }).collect();
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for c in &cones { for k in 0..3 { min[k] = min[k].min(c.bounds.min[k]); max[k] = max[k].max(c.bounds.max[k]); } }
+    let outside = |b: &Bounds, p: V3| hypot3((b.min[0] - p[0]).max(p[0] - b.max[0]).max(0.0), (b.min[1] - p[1]).max(p[1] - b.max[1]).max(0.0), (b.min[2] - p[2]).max(p[2] - b.max[2]).max(0.0));
+    Prim::custom(Arc::new(move |p: V3| {
+        let mut best = f64::INFINITY;
+        // A cone is no nearer than its box, so most are passed over.
+        for c in &cones { if outside(&c.bounds, p) < best.max(1e-12) { best = best.min(c.sdf(p)); } }
+        best
+    }), min, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_path_is_smooth_and_passes_its_points() {
+        let s = stations(&json!({"path": [[0,0,0],[0,1,0],[0,1.5,0.5],[0,1.5,2]], "r": [0.2,0.3,0.1,0.05]})).unwrap();
+        for (k, (p, r)) in [([0.0, 1.0, 0.0], 0.3), ([0.0, 1.5, 0.5], 0.1)].iter().enumerate() {
+            let (c, got) = s[(k + 1) * SPAN];
+            assert!(len(sub(c, *p)) < 1e-12 && (got - r).abs() < 1e-12);
+        }
+        for w in s.windows(3) {
+            let (a, b) = (norm(sub(w[1].0, w[0].0)), norm(sub(w[2].0, w[1].0)));
+            assert!(dot(a, b) > 20f64.to_radians().cos(), "a corner of {}", dot(a, b).acos().to_degrees());
+        }
+        let straight = stations(&json!({"path": [[0,0,0],[0,0,2]], "r": [0.2, 0.1]})).unwrap();
+        assert!(straight.iter().all(|(c, r)| (r - (0.2 - 0.05 * c[2])).abs() < 1e-12));
+    }
+
+    #[test]
+    fn a_coil_is_the_same_shape_at_every_turn() {
+        let at = |turns: f64| stations(&json!({"coil": {"turns": turns, "radius": 0.5, "shrink": 0.5, "rise": 0.2}, "r": 0.1})).unwrap();
+        let s = at(2.0);
+        let (one, two) = (s[TURN], s[2 * TURN]);
+        assert!(len(sub(one.0, [0.2, 0.25, 0.0])) < 1e-9 && (one.1 - 0.05).abs() < 1e-12, "{one:?}");
+        assert!(len(sub(two.0, [0.3, 0.375, 0.0])) < 1e-9 && (two.1 - 0.025).abs() < 1e-12, "{two:?}");
+        // A shorter coil is the start of a longer one, whole turns or not, so it can hollow it out.
+        for turns in [1.0, 0.85, 0.333] {
+            let short = at(turns);
+            let shared = (turns * TURN as f64) as usize;
+            for k in 0..=shared { assert!(len(sub(short[k].0, s[k].0)) < 1e-12 && (short[k].1 - s[k].1).abs() < 1e-12, "{turns} {k}"); }
+            // Its end lies on the longer one's line, to within the bow of one step.
+            let end = short[short.len() - 1].0;
+            assert!(super::solid(&s).sdf(end) < 0.0 && s.windows(2).any(|w| { let d = sub(w[1].0, w[0].0); len(sub(end, add(w[0].0, scale(d, (dot(sub(end, w[0].0), d) / dot(d, d)).clamp(0.0, 1.0))))) < 0.002 }), "{turns}");
+        }
+        // A taper runs over the whole length given: the same one over half as long is twice as steep.
+        let taper = |turns: f64, r: [f64; 2]| stations(&json!({"coil": {"turns": turns, "radius": 0.5, "shrink": 0.5}, "r": r})).unwrap();
+        let (long, short) = (taper(2.0, [0.1, 0.02]), taper(1.0, [0.1, 0.06]));
+        for (a, b) in short.iter().zip(&long) { assert!((a.1 - b.1).abs() < 1e-12); }
+    }
+
+    #[test]
+    fn ridges_stand_out_and_the_solid_matches_its_stations() {
+        let s = stations(&json!({"path": [[0,0,0],[0,1,0]], "r": 0.1, "ridges": {"count": 4, "height": 0.5}})).unwrap();
+        // A tight bend on a short span beside a long one keeps its course and its radii.
+        let path = json!([[0,0,0],[0,2,0],[0,2.05,0.05],[0,2,0.1]]);
+        let plain = stations(&json!({"path": path, "r": [0.1, 0.02, 0.04, 0.01]})).unwrap();
+        let ridged = stations(&json!({"path": path, "r": [0.1, 0.02, 0.04, 0.01], "ridges": {"count": 5, "height": 0.2}})).unwrap();
+        for (c, r) in &plain { assert!(ridged.iter().any(|(d, q)| d == c && *q >= r - 1e-12 && *q <= r * 1.2 + 1e-12), "{c:?}"); }
+        assert!((length(&plain) - length(&ridged)).abs() < 1e-9);
+        assert_eq!(s.windows(3).filter(|w| w[1].1 > w[0].1 && w[1].1 > w[2].1).count(), 4);
+        assert!((s.iter().map(|x| x.1).fold(0.0, f64::max) - 0.15).abs() < 1e-9);
+        let coil = stations(&json!({"coil": {"turns": 3, "radius": 0.5, "shrink": 0.4}, "r": [0.2, 0.01]})).unwrap();
+        let solid = solid(&coil);
+        for (c, r) in &coil { assert!(solid.sdf(*c) <= -r + 1e-9 && solid.bounds.contains(*c, 0.0)); }
+        // Skipping far cones never changes the answer.
+        let all: Vec<Prim> = coil.windows(2).map(|w| super::solid(w)).collect();
+        for k in 0..500 {
+            let p = [((k * 7) % 11) as f64 / 11.0 - 0.5, ((k * 5) % 17) as f64 / 12.0 - 0.2, ((k * 3) % 13) as f64 / 10.0 - 0.6];
+            let plain = all.iter().map(|c| c.sdf(p)).fold(f64::INFINITY, f64::min);
+            assert!((solid.sdf(p) - plain).abs() < 1e-9 || plain < 0.0 && solid.sdf(p) < 0.0, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn no_piece_swells_past_its_stations() {
+        // Many ridge counts put a ridge's stations almost on top of a coil's own.
+        for count in 1..=48 {
+            let s = stations(&json!({"coil": {"turns": 1.3, "radius": 0.13, "shrink": 0.7, "rise": 0.12}, "r": [0.05, 0.02], "ridges": {"count": count, "height": 0.18}})).unwrap();
+            for w in s.windows(2).chain([&[([0.0; 3], 0.05), ([1e-5, 0.0, 0.0], 0.050002)][..]]) {
+                let (one, gap) = (solid(w), len(sub(w[1].0, w[0].0)));
+                for k in 0..200 {
+                    let f = |m: usize| ((k * m) % 199) as f64 / 199.0 - 0.5;
+                    let p = add(w[0].0, [f(7) * 0.4, f(31) * 0.4, f(113) * 0.4]);
+                    let ball = |(c, r): (V3, f64)| len(sub(p, c)) - r;
+                    let near = ball(w[0]).min(ball(w[1]));
+                    assert!(one.sdf(p) > near - gap - 1e-4, "{count} ridges, stations {gap} apart: {} where the nearest is {near}", one.sdf(p));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mistakes_are_named() {
+        for (s, say) in [
+            (json!({"r": 0.1}), "either path or coil"),
+            (json!({"path": [[0,0,0]], "r": 0.1}), "two or more"),
+            (json!({"path": [[0,0,0],[0,0,0]], "r": 0.1}), "the same"),
+            (json!({"path": [[0,0,0],[0,1,0]], "r": [1,1,1]}), "3 radii for 2"),
+            (json!({"path": [[0,0,0],[0,1,0]]}), "r must be"),
+            (json!({"coil": {"radius": 1}, "r": 0.1}), "needs turns"),
+            (json!({"coil": {"turns": 1, "radius": 1, "shrink": 2}, "r": 0.1}), "shrink"),
+            (json!({"coil": {"turns": 1, "radius": 1, "pitch": 2}, "r": 0.1}), "unknown key"),
+            (json!({"path": [[0,0,0],[0,1,0]], "r": 0.1, "ridges": {"count": 0, "height": 0.1}}), "ridges.count"),
+        ] {
+            let e = stations(&s).unwrap_err();
+            assert!(e.contains(say), "{e}");
+        }
+    }
+}

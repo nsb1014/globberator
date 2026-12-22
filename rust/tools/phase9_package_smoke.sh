@@ -4,10 +4,10 @@
 #
 # Extracts the candidate Linux archive into a fresh directory with spaces in its
 # path outside the checkout, strips developer environment variables (`env -i`),
-# and exercises library discovery, default/explicit blank, rejection of the
+# and exercises worked examples, default/explicit blank, rejection of the
 # removed quadruped starter (CLI and MCP), literal-dot `apply` editing,
 # project-local parts, a blank-derived synthetic animated control, legacy
-# four-legged showcase playback, offline HTML preview, and CLI/MCP parity.
+# four-legged playback, offline HTML preview, and CLI/MCP parity.
 set -euo pipefail
 ARCHIVE=$(realpath "$1")
 WORK=$2
@@ -27,39 +27,22 @@ APP="$PKG_DIR/globberator"
 VIEWER="$PKG_DIR/viewer.html"
 test -x "$APP"
 test -f "$VIEWER"
-test -d "$PKG_DIR/library/parts"
+test -d "$PKG_DIR/library/animations"
 test -f "$PKG_DIR/AGENTS.md"
 test -f "$PKG_DIR/LICENSE"
 
-# Ensure private assets, benchmark runs, and unexpected example files are excluded from the archive.
-for banned in docs/benchmarks work .globberator; do
+# Ensure private assets, benchmark runs, and removed folders are excluded from the archive.
+for banned in docs/benchmarks work .globberator examples library/parts; do
   if [ -e "$PKG_DIR/$banned" ]; then
     echo "FAIL: banned path present in archive: $banned" >&2
     exit 1
   fi
 done
-python3 - "$PKG_DIR" <<'PY'
-from pathlib import Path
-import sys
-pkg = Path(sys.argv[1])
-found = sorted(p.relative_to(pkg).as_posix() for p in (pkg / "examples").rglob("*") if p.is_file())
-expected = [
-    "examples/beagle/recipe.json",
-    "examples/beagle/study.json",
-    "examples/moth/recipe.json",
-    "examples/moth/study.json",
-    "examples/ray/recipe.json",
-    "examples/ray/study.json",
-]
-if found != expected:
-    raise SystemExit(f"Unexpected examples inventory: {found} != {expected}")
-PY
-
 # Run every CLI and MCP check with no developer env vars from outside the checkout.
 RUN=(env -i PATH=/usr/bin:/bin HOME="$WORK/home")
 cd "$PROJ"
 
-echo "== 1. Version, help text & library discovery =="
+echo "== 1. Version, help text & worked examples =="
 "${RUN[@]}" "$APP" --version
 "${RUN[@]}" "$APP" help > help.txt
 grep -q 'new --out RECIPE.json \[--name NAME\] \[--template blank\]' help.txt
@@ -68,8 +51,8 @@ if grep -q 'quadruped includes' help.txt; then
   echo "FAIL: stale quadruped starter wording found in packaged help" >&2
   exit 1
 fi
-"${RUN[@]}" "$APP" search hoof > search.json
-grep -q '"foot_hoof"' search.json
+"${RUN[@]}" "$APP" describe --examples > examples.json
+grep -q '"horn"' examples.json
 
 echo "== 2. Default & explicit blank, removed quadruped rejection, and literal-dot apply =="
 "${RUN[@]}" "$APP" new --name "Blank Smoke" --out "blank smoke.json" > blank_new.json
@@ -100,10 +83,16 @@ fi
 grep -q '/motion/clips/bob/tracks/bone:pelvis.translation' bad_err.json
 
 echo "== 3. Project-local part preset derive & apply =="
-"${RUN[@]}" "$APP" preset derive part unicorn_spiral_horn --project "my proj" --out "local horn.json" > /dev/null
+python3 - <<'PY'
+import json
+horn = next(e for e in json.load(open("examples.json"))["examples"] if e["id"] == "horn")
+json.dump(horn["ops"], open("horn ops.json", "w"))
+PY
+"${RUN[@]}" "$APP" apply "blank smoke.json" "horn ops.json" --out "horned.json" > /dev/null
+"${RUN[@]}" "$APP" preset derive local-part horn --recipe "horned.json" --project "my proj" --out "local horn.json" > /dev/null
 "${RUN[@]}" "$APP" preset apply blank_edited.json "local horn.json" --uid horn --out blank_with_horn.json > /dev/null
 
-echo "== 4. Blank-derived synthetic animated export, legacy four-legged showcase check & offline preview =="
+echo "== 4. Blank-derived synthetic animated export, four-legged check & offline preview =="
 python3 - <<'PY'
 import json
 r = json.load(open("blank smoke.json"))
@@ -121,10 +110,11 @@ grep -q '"clean": true' audit.json
 "${RUN[@]}" "$APP" preview "game out/synthswimmer.glb" --out "offline preview.html" > preview.json
 python3 "$ROOT/rust/tools/test_preview.py" "$VIEWER" "game out/synthswimmer.glb" "offline preview.html"
 
-# Retain legacy four-legged coverage via opt-in Beagle showcase bundled in examples/.
-"${RUN[@]}" "$APP" animations list "$PKG_DIR/examples/beagle/recipe.json" > beagle_anims.json
+# Four-legged coverage from the test fixture in this checkout.
+BEAGLE="$ROOT/rust/crates/gb-tools/tests/fixtures/creatures/beagle.recipe.json"
+"${RUN[@]}" "$APP" animations list "$BEAGLE" > beagle_anims.json
 grep -q 'pawed_quadruped' beagle_anims.json
-"${RUN[@]}" "$APP" build "$PKG_DIR/examples/beagle/recipe.json" --out "beagle out" --lods 6000 --clips walk > /dev/null
+"${RUN[@]}" "$APP" build "$BEAGLE" --out "beagle out" --lods 6000 --clips walk > /dev/null
 "${RUN[@]}" "$APP" motion audit "beagle out/beagle.glb" --clips walk > beagle_audit.json
 grep -q '"clean": true' beagle_audit.json
 

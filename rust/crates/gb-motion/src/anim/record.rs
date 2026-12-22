@@ -15,6 +15,9 @@ use serde_json::{json, Value};
 
 mod secondary;
 
+/// The least that stretches together may leave of a bone's length or thickness.
+const LEAST_STRETCH: f64 = 0.15;
+
 /// Minimum keys per locomotion cycle, so linear playback between keys keeps planted feet still.
 pub const MIN_CYCLE_KEYS: usize = 64;
 
@@ -27,7 +30,7 @@ fn parse_keys(v: &Value) -> Vec<(f64, f64)> { j::rows(v).iter().filter(|r| r.len
 fn parse_tracks(v: &Value) -> std::collections::HashMap<String, Vec<(f64, f64)>> {
     let mut out = std::collections::HashMap::new();
     for (k, x) in v.as_object().into_iter().flatten() {
-        if k.starts_with("bone:") { continue; }
+        if ["bone:", "driver:", "shape:"].iter().any(|p| k.starts_with(p)) { continue; }
         // `LIMB.hand` keys are [t, x, y, z]: split into hand.x, hand.y, hand.z.
         if k.ends_with(".hand") {
             let rows: Vec<Vec<f64>> = j::rows(x).into_iter().filter(|r| r.len() >= 4).collect();
@@ -52,7 +55,8 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
     }
     let procedural = base.unwrap_or(clip);
     let free_pose = (base.is_some() && is_free(procedural)) || procedural == "regrip";
-    let mut bones = vec![];
+    let (mut bones, mut driven) = (vec![], vec![]);
+    let slides: Vec<_> = rig.parts.iter().filter_map(|p| p.slide.map(|(a, r)| (p.bone, a, r))).collect();
     for field in ["tracks", "overlay"] {
         let Some(obj) = spec.get(field) else { continue };
         let tracks = obj.as_object().with_context(|| format!("motion.clips.{clip}.{field}: expected an object"))?;
@@ -60,7 +64,15 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
             if BODY_TRACKS.contains(&k.as_str()) { continue; }
             let path = format!("motion.clips.{clip}.{field}.{k}");
             if let Some(name) = k.strip_prefix("bone:") {
-                bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay").context(path)?);
+                bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay", &slides).context(path)?);
+                continue;
+            }
+            if let Some(name) = k.strip_prefix("shape:") {
+                bones.push(BoneTrack::shape(name, v, &rig.shapes, field == "overlay").context(path)?);
+                continue;
+            }
+            if let Some(name) = k.strip_prefix("driver:") {
+                driven.extend(super::drivers::compile(rig, parents, &slides, name, v, field == "overlay").context(path)?);
                 continue;
             }
             match k.rsplit_once('.') {
@@ -89,10 +101,12 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     }
                 }
                 Some((_, ch)) => anyhow::bail!("{path}: unknown limb channel {ch:?}; channels: {}", LIMB_CHANNELS.join(", ")),
-                None => anyhow::bail!("{path}: unknown track; tracks: {}, LIMB.channel ({}), bone:NAME.rotation or bone:NAME.translation", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
+                None => anyhow::bail!("{path}: unknown track; tracks: {}, driver:NAME, shape:NAME, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation or bone:NAME.slide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
             }
         }
     }
+    // Drivers come last: a pose they blend to is where the limb ends up.
+    bones.extend(driven);
     Ok(bones)
 }
 
@@ -183,6 +197,10 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         } else {
             an.play("idle");
             an.advance_to(IDLE_LOOP, 1.0 / fps);
+            // A loop that ends partway through a breath would snap back. One
+            // too short for a whole breath holds still.
+            let length = an.action_def(name).length;
+            if *lp { an.idle_rate = (length / IDLE_LOOP).round() * IDLE_LOOP / length; }
         }
         an.play(name);
         length = an.action_def(name).length;
@@ -307,10 +325,34 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     }
     let frames = quats.len() - 1;
     let duration = if turning { frames as f64 / fps } else { length };
-    let edited = !bone_tracks.is_empty() || compiled_ops.is_some();
+    let edited = bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
     for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans); }
     if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }
+    // Shapes from several tracks add up, and none goes past full.
+    let mut on = std::collections::BTreeMap::new();
+    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
+    for w in on.values_mut() {
+        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
+        if looped { w[frames] = w[0]; }
+    }
+    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
+    // Stretches that are on together add up, and can turn a bone inside out.
+    let stretched: std::collections::BTreeSet<usize> = shapes.iter().flat_map(|(s, _)| an.rig.gains[*s].iter().map(|g| g.0)).collect();
+    for b in stretched {
+        let on: Vec<(&str, [f64; 2], &Vec<f32>)> = shapes.iter().flat_map(|(s, w)| an.rig.gains[*s].iter().filter(|g| g.0 == b).map(move |g| (g.1, w)).map(|(g, w)| (an.rig.shapes[*s].as_str(), g, w))).collect();
+        if on.len() < 2 { continue; }
+        for i in 0..=frames {
+            let [long, thick] = [0, 1].map(|k| 1.0 + on.iter().map(|(_, g, w)| g[k] * w[i] as f64).sum::<f64>());
+            if long < LEAST_STRETCH || thick < LEAST_STRETCH {
+                let names: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| o.0).collect();
+                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; turn one down there, or write one shape that goes as far as you want", duration * i as f64 / frames as f64, names.join(" and "), an.rig.names[b]);
+            }
+        }
+    }
+    for (s, w) in &shapes {
+        for &(b, by) in &an.rig.pulls[*s] { for (t, w) in trans.iter_mut().zip(w) { t[b] = add(t[b], scale(by, *w as f64)); } }
+    }
     if looped {
         quats[frames] = quats[0].clone();
         trans[frames] = trans[0].clone();
@@ -324,18 +366,20 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // Bones typed ops write or lock stay free of springs, with their ancestors.
     let locked = compiled_ops.as_ref().map(|o| o.locked()).unwrap_or_default();
     let mut secondary_locked = vec![];
+    let mut cut_off: Vec<(String, f64)> = vec![];
     if coordinated_walk {
         coordinated_secondary = secondary::coordinate(
             &an.rig, poser, &bone_tracks, an.overlay.as_ref(), &locked, chains, &mut quats,
             &trans, &scales, &stance, &leg_keys, frames as f64 / duration, speed,
         );
-    } else if looped && !chains.is_empty() {
+    } else if chains.iter().any(|c| looped || !c.contacts.is_empty()) {
         let mut owners: Vec<Option<&'static str>> = vec![None; poser.len()];
         for &(bone, owner) in &locked {
             secondary::reserve(bone, owner, &poser.parent, &mut owners);
         }
         let free: Vec<crate::dynamics::Chain> = chains
             .iter()
+            .filter(|c| looped || !c.contacts.is_empty())
             .filter_map(|c| {
                 let mut c = c.clone();
                 let keep: Vec<bool> = c.bones.iter().map(|&b| owners[b].is_none()).collect();
@@ -348,13 +392,42 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 c.bones.retain(|_| *it.next().unwrap());
                 let mut it = keep.iter();
                 c.ends.retain(|_| *it.next().unwrap());
+                let mut it = keep.iter();
+                c.contacts.retain(|_| *it.next().unwrap());
                 (!c.bones.is_empty()).then_some(c)
             })
             .collect();
         let mut lq: Vec<Vec<Quat>> = quats.clone();
-        secondary = simulate_frames(poser, &mut lq, &trans, &free, frames as f64 / duration, speed);
+        let way: Vec<(Quat, V3)> = travel.iter().map(|t| (quat_axis_angle([0.0, 1.0, 0.0], t[3].to_radians()), [t[0], t[1], t[2]])).collect();
+        secondary = simulate_frames(poser, &mut lq, &trans, &free, frames as f64 / duration, speed, (!looped).then_some(&way));
+        if !looped {
+            // A chain that still swings over the last fifth of a second is cut off.
+            let back = ((0.2 * frames as f64 / duration).round() as usize).clamp(1, frames);
+            for (c, swing) in free.iter().zip(&secondary) {
+                let left = c.bones.iter().map(|&b| {
+                    let off = |f: usize| quat_mul(lq[f][b], quat_conj(quats[f][b]));
+                    let last = off(frames);
+                    (frames - back..frames).map(|f| 2.0 * last.iter().zip(off(f)).map(|(a, b)| a * b).sum::<f64>().abs().min(1.0).acos().to_degrees()).fold(0.0, f64::max)
+                }).fold(0.0, f64::max);
+                if left > 1.0 && left > 0.1 * swing.peak { cut_off.push((c.name.clone(), left)); }
+            }
+        }
         quats = lq;
     }
+    // Linked bars where the pose leaves them, so grips can hold them.
+    an.rig.links.apply(&mut quats, &mut trans, &scales);
+    // Grips last, so that nothing above moves them again.
+    let solved = match &compiled_ops {
+        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes).with_context(|| format!("clip {name}"))?,
+        None => vec![],
+    };
+    // Layers move only pieces that no grip depends on.
+    let fixed = compiled_ops.as_ref().map(|ops| super::hold::placing(ops, parents, &solved)).unwrap_or_default();
+    let layers = super::layer::apply(&an.rig, parents, &fixed, duration, looped, &mut quats, &mut trans, &scales);
+    // A grip may have moved a driving bar. Close the loops first, so that the
+    // grips are measured where the clip leaves them.
+    an.rig.links.apply(&mut quats, &mut trans, &scales);
+    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales, &shapes)).unwrap_or_default();
     // Stance on the final pose. Bone tracks and typed ops can lift a support
     // the base clip planted; they never plant one it did not. Typed plant and
     // release ops are checked against this measured stance, not added to it.
@@ -430,13 +503,36 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         "engine": "animator", "events": events, "grounded": !is_free(bname), "base": bname, "authored": custom.is_some(), "drop": an.walk_settle, "clamped": 0, "maxReach": Value::Null,
         "travel": if looped && ty == "locomotion" && !variant { Value::Null } else { json!(travel.iter().map(|t| t.map(|x| round_dp(x, 6))).collect::<Vec<_>>()) },
         "gait": {"walkSpeed": an.walk_speed, "runSpeed": an.run_speed, "duty": an.duty, "legs": an.legs.len(), "humanoid": an.humanoid},
-        "secondary": secondary.iter().map(|(c, d)| json!({"chain": c, "peakDeg": (d * 100.0).round() / 100.0})).collect::<Vec<_>>(),
+        "secondary": secondary.iter().map(|s| {
+            let mut row = s.row(frames as f64 / duration);
+            if let Some((_, left)) = cut_off.iter().find(|x| x.0 == s.chain) { row["stillMovingDeg"] = json!(round_dp(*left, 1)); }
+            row
+        }).collect::<Vec<_>>(),
         "stance": if edited { "measured on the final pose" } else { "base clip" },
     });
     if !typed_contacts.is_empty() {
         report["typedContacts"] = json!(typed_contacts);
     }
     if let Some(ops) = &compiled_ops { report["ops"] = ops.report.clone(); }
+    // Where each sliding part went, on the final pose.
+    let slid: serde_json::Map<String, Value> = an.rig.parts.iter().filter_map(|p| {
+        let (axis, [least, most]) = p.slide?;
+        let went = |t: &Vec<V3>| dot(sub(t[p.bone], poser.rest_local[p.bone]), axis);
+        let (lo, hi) = trans.iter().map(went).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), d| (a.min(d), b.max(d)));
+        let mut row = json!({"from": round_dp(lo, 5), "to": round_dp(hi, 5), "range": [least, most]});
+        // A raw translation or a carrying hold can also take it off the line.
+        let off = |t: &Vec<V3>| { let d = sub(t[p.bone], poser.rest_local[p.bone]); len(sub(d, scale(axis, dot(d, axis)))) };
+        let (at, most_off) = trans.iter().map(off).enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+        if most_off > 1e-5 { row["offLine"] = json!({"distance": round_dp(most_off, 5), "time": round_dp(duration * at as f64 / (trans.len() - 1).max(1) as f64, 4)}); }
+        if lo < least - 1e-6 || hi > most + 1e-6 { row["pastLimit"] = json!(true); }
+        Some((an.rig.names[p.bone].clone(), row))
+    }).collect();
+    if !shapes.is_empty() { report["shapes"] = json!(shapes.iter().map(|(s, w)| (an.rig.shapes[*s].clone(), json!(w.iter().fold([1f32, 0.], |[a, b], x| [a.min(*x), b.max(*x)])))).collect::<serde_json::Map<_, _>>()); }
+    let drivers = custom.map(super::drivers::used).unwrap_or_default();
+    if !drivers.is_empty() { report["drivers"] = json!(drivers); }
+    if !slid.is_empty() { report["slides"] = json!(slid); }
+    if !layers.is_empty() { report["layers"] = json!(layers); }
+    if !holds.is_empty() { report["holds"] = json!(holds); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();
@@ -456,7 +552,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
-    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report }, travel })
+    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes }, travel })
 }
 
 /// Local rotations, translations and scales against the asset hierarchy

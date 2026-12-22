@@ -43,7 +43,7 @@ pub fn specs(item: &Value) -> Vec<Spec> {
         Value::Object(_) => vec![one(&item["connect"], "/connect".into())],
         Value::Array(a) => a.iter().enumerate().map(|(k, c)| one(c, format!("/connect/{k}"))).collect(),
         _ => {
-            let mode = if item["surface"] == "independent" { "overlap" } else { "weld" };
+            let mode = if item["surface"] == "independent" || item["surface"] == "separate" { "overlap" } else { "weld" };
             vec![Spec { mode, to: vec![], gap: None, declared: false, path: String::new() }]
         }
     }
@@ -191,6 +191,8 @@ pub fn plan(lay: &crate::layout::Layout, recipe: &Recipe) -> Vec<Planned> {
             let mut targets: Vec<String> = if spec.to.is_empty() { vec![host.clone()] } else { spec.to.iter().flat_map(|t| target_regions(lay, t, suffix)).collect() };
             targets.sort();
             targets.dedup();
+            // With no clay of its own it can touch its host but never fuse with it.
+            let spec = if !spec.declared && !lay.prim_region.contains(&region) { Spec { mode: "overlap", ..spec } } else { spec };
             let targets: Vec<(String, u32)> = targets.into_iter().filter(|t| *t != region_name).filter_map(|t| region_index(lay, &t).map(|i| (t, i))).collect();
             if targets.is_empty() { continue; }
             out.push(Planned { name: format!("{uid}{suffix}"), uid: uid.into(), path: format!("{path}{}", spec.path), kind, spec, region, targets });

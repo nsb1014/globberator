@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 
-def verify(binary, folder, audit=None):
+def verify(binary, folder):
     def cli(*args, error=False):
         process = subprocess.run([binary, *args], text=True, capture_output=True)
         assert process.returncode == int(error), process.stderr
@@ -21,18 +21,6 @@ def verify(binary, folder, audit=None):
         assert result["isError"] == error, result["content"]
         return json.loads(result["content"][0]["text"])
 
-    if audit:
-        for size, expected in [(0.4, True), (0.400001, False)]:
-            controls = json.dumps({"size": size})
-            direct = cli("search", "hoof", "--socket", "foot", "--verified", "attachment",
-                         "--evidence", audit, "--controls", controls)
-            tool = mcp("search", dict(term="hoof", socket="foot", verified="attachment",
-                                      evidence=str(audit), controls=controls))
-            assert tool == direct
-            hit = any(row["id"] == "foot_hoof" for row in direct["results"])
-            assert hit == expected
-            print(json.dumps(dict(controls=controls, verifiedHoofAttachment=hit)))
-
     source = folder / "walker.json"
     legacy = Path(__file__).resolve().parents[1] / "crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json"
     source.write_text(legacy.read_text())
@@ -44,9 +32,9 @@ def verify(binary, folder, audit=None):
     original = source.read_bytes()
     revision = cli("rig", "resolve", source)["revision"]
     for case, tip, token, code in [
-        ("paired", "foot_hoof", revision, None),
-        ("invalid", "hand_pincer", revision, "socket.incompatible"),
-        ("stale", "foot_hoof", "stale", "rig.stale"),
+        ("paired", "hoof", revision, None),
+        ("invalid", "no_such_tip", revision, "rig.unknownTip"),
+        ("stale", "hoof", "stale", "rig.stale"),
     ]:
         left, right = (folder / f"{case}-{transport}.json" for transport in ("cli", "mcp"))
         bad = code is not None
@@ -73,7 +61,6 @@ def verify(binary, folder, audit=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--audit", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        verify(args.binary.resolve(), Path(directory), args.audit)
+        verify(args.binary.resolve(), Path(directory))

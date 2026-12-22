@@ -1,0 +1,60 @@
+//! `check --against` reports what changed and nothing else.
+use gb_tools::cmd::dispatch;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("globberator-against-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+fn recipe(bend: f64, sink: bool) -> Value {
+    let mut r = gb_tools::ops::new_recipe("against", "blank").unwrap();
+    r["clay"]["voxel"] = json!(0.02);
+    r["motion"]["include"] = json!(["nod", "still"]);
+    r["motion"]["clips"] = json!({"nod": {"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]}},
+        "still": {"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, 3, 0, 0], [1, 0, 0, 0]]}}});
+    if sink { r["motion"]["clips"]["nod"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.5, 0, -0.6, 0], [1, 0, 0, 0]]); }
+    r
+}
+fn check(d: &Path, name: &str, r: &Value, more: &[&str]) -> anyhow::Result<Value> {
+    let p = d.join(format!("{name}.json"));
+    std::fs::write(&p, r.to_string()).unwrap();
+    let out = d.join(name);
+    let argv = [&["check", p.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", "600,300", "--texture", "64"], more].concat();
+    dispatch(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+}
+
+#[test]
+fn an_unchanged_recipe_reports_nothing_and_a_bad_edit_reports_only_itself() {
+    let d = dir("edit");
+    let base = recipe(8.0, false);
+    check(&d, "base", &base, &[]).unwrap();
+    let old = d.join("base");
+    let old = old.to_str().unwrap();
+    let same = check(&d, "same", &base, &["--against", old]).unwrap();
+    assert_eq!(same["changes"]["same"], true, "{same}");
+    // The folder being rewritten can be the one compared with.
+    assert_eq!(check(&d, "base", &base, &["--against", old]).unwrap()["changes"]["same"], true);
+
+    let sunk = check(&d, "sunk", &recipe(8.0, true), &["--against", old]).unwrap();
+    let c = &sunk["changes"];
+    assert_eq!((&c["clips"], &c["meshes"], &c["skeletonChanged"]), (&json!({"changed": ["nod"]}), &json!({}), &json!(false)), "{c}");
+    assert_eq!((&c["gates"]["newlyFailing"], &sunk["failures"][0]["gate"]), (&json!(["planted feet neither slide nor sink"]), &json!("planted feet neither slide nor sink")), "{c}");
+    // Read the other way, the same failure is fixed.
+    let sunk_dir = d.join("sunk");
+    let back = check(&d, "back", &base, &["--against", sunk_dir.to_str().unwrap()]).unwrap();
+    assert_eq!(back["changes"]["gates"], json!({"newlyFailing": [], "stillFailing": [], "fixed": ["planted feet neither slide nor sink"]}));
+}
+
+#[test]
+fn a_missed_required_proportion_fails_the_check() {
+    let d = dir("anatomy");
+    let mut r = recipe(8.0, false);
+    r["anatomy"] = json!({"checks": [{"name": "trunk", "metric": "distance", "bones": ["pelvis", "chest"], "target": 9.0, "tolerance": 0.1, "required": true, "source": "test", "confidence": "design"}]});
+    let v = check(&d, "off", &r, &[]).unwrap();
+    assert_eq!(v["pass"], false, "{v}");
+    let g = v["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "required anatomy").expect("the gate");
+    assert_eq!((&g["pass"], &g["detail"]["failed"][0]["name"]), (&json!(false), &json!("trunk")));
+}

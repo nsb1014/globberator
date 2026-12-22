@@ -29,6 +29,13 @@ impl Source {
             Source::Glb { glb, .. } => glb.animation_duration(clip).ok_or_else(|| anyhow!("no clip {clip}; have {:?}", self.clip_names())),
         }
     }
+    /// Whether a clip ends where it starts. A GLB does not say, so it counts as a loop.
+    pub fn loops(&self, clip: &str) -> bool {
+        match self {
+            Source::Asset { clips, .. } => clips.iter().find(|c| c.name == clip).is_none_or(|c| c.report["loop"] != false),
+            Source::Glb { .. } => true,
+        }
+    }
     pub fn scene(&self, clip: Option<&str>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
         match self {
             Source::Asset { asset, clips } => {
@@ -47,16 +54,28 @@ impl Default for RenderArgs {
 }
 
 /// The rest centroid of a part with no bone of its own (a membrane), from
-/// the region its vertices carry: `uid`, or its left side `uid_L`.
+/// the region its vertices carry: `uid`, or its left side `uid_L`. For a row,
+/// that of all its pieces on that side.
 fn region_centroid(src: &Source, uid: &str) -> Option<gb_core::V3> {
     let Source::Asset { asset, .. } = src else { return None };
-    let r = [uid.to_string(), format!("{uid}_L")].iter().find_map(|n| asset.regions.iter().position(|x| x == n))? as u32;
+    let named = |f: &dyn Fn(&str) -> bool| -> Vec<u32> { (0..asset.regions.len() as u32).filter(|&i| f(&asset.regions[i as usize])).collect() };
+    let mut r = named(&|n| n == uid);
+    if r.is_empty() { r = named(&|n| n == format!("{uid}_L")); }
+    if r.is_empty() { r = pieces(asset, uid); }
     let (mut sum, mut n) = ([0.0; 3], 0.0);
-    for (v, _) in asset.region.iter().enumerate().filter(|(_, x)| **x == r) {
+    for (v, _) in asset.region.iter().enumerate().filter(|(_, x)| r.contains(x)) {
         for a in 0..3 { sum[a] += asset.positions[3 * v + a] as f64; }
         n += 1.0;
     }
     (n > 0.0).then(|| sum.map(|x| x / n))
+}
+
+/// The regions of a row's pieces, `uid_1`, `uid_2` and so on, off the right side.
+/// Empty for anything that is not a row.
+fn pieces(asset: &gb_rig::Asset, uid: &str) -> Vec<u32> {
+    if asset.regions.iter().any(|n| n == uid || n.strip_prefix(uid).is_some_and(|r| r == "_L" || r == "_R")) { return vec![]; }
+    let piece = |n: &str| n.strip_prefix(uid).and_then(|r| r.strip_prefix('_')).map(|r| r.strip_suffix("_L").unwrap_or(r)).is_some_and(|r| r.parse::<usize>().is_ok());
+    (0..asset.regions.len() as u32).filter(|&i| piece(&asset.regions[i as usize])).collect()
 }
 
 /// Fixed framing per view from the rest pose, so frames of a clip line up.
@@ -65,18 +84,32 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
     let (lo, hi) = rest.bounds();
     // Pad for motion (legs swing, head dips).
     let pad = gb_core::scale(gb_core::sub(hi, lo), 0.06);
-    // `part:UID`: a close-up of one part (its own bone; a library tip is UID_tip),
+    // `part:UID`: a close-up of one part (its own bone; a tip is UID_tip),
     // seen from outside the body, a quarter of the body size across.
     if let Some(uid) = view.strip_prefix("part:") {
         let limb_end = rest.joint_names().into_iter().filter(|n| n.starts_with(&format!("{uid}_")) && (n.ends_with("_L") || !n.ends_with("_R"))).last();
-        let p = [uid.to_string(), format!("{uid}_L"), format!("{uid}_tip_L"), format!("{uid}_tip")].iter().cloned().chain(limb_end).find_map(|n| rest.joint(&n))
+        // A row is framed whole, not at one of its joints.
+        let row = if let Source::Asset { asset, .. } = src { !pieces(asset, uid).is_empty() } else { false };
+        let p = if row { None } else { [uid.to_string(), format!("{uid}_L"), format!("{uid}_tip_L"), format!("{uid}_tip")].iter().cloned().chain(limb_end).find_map(|n| rest.joint(&n)) }
             .or_else(|| region_centroid(src, uid))
             .ok_or_else(|| anyhow!("no part {uid} to frame (use a part or limb uid)"))?;
         let center = gb_core::lerp3(lo, hi, 0.5);
         let mut out = gb_core::norm(gb_core::add(gb_core::norm(gb_core::sub(p, center)), [0.35, 0.3, 0.45]));
         out[1] = out[1].max(0.3); // never from below the ground
         let out = gb_core::norm(out);
-        let d = gb_core::len(gb_core::sub(hi, lo)) * 0.42;
+        let whole = gb_core::len(gb_core::sub(hi, lo));
+        // A row can run the length of the body: stand back until all of it fits.
+        if let (true, Source::Asset { asset, .. }) = (row, src) {
+            let regions = pieces(asset, uid);
+            let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for (v, _) in asset.region.iter().enumerate().filter(|(_, x)| regions.contains(x)) {
+                for k in 0..3 { let x = asset.positions[3 * v + k] as f64; a[k] = a[k].min(x); b[k] = b[k].max(x); }
+            }
+            let target = gb_core::lerp3(a, b, 0.5);
+            let d = gb_render::fit_box(a, b, target, out, 30.0, w as f64 / h as f64, 0.92);
+            return Ok(gb_render::Camera { eye: gb_core::add(target, gb_core::scale(out, d)), target, fov_deg: 30.0, near: d / 100.0, far: (d * 10.0).max(whole * 3.0) });
+        }
+        let d = whole * 0.42;
         let eye = gb_core::add(p, gb_core::scale(out, d));
         return Ok(gb_render::Camera { eye, target: p, fov_deg: 30.0, near: d / 100.0, far: d * 10.0 });
     }
@@ -95,6 +128,18 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
         return Ok(gb_render::Camera { eye, target: p, fov_deg: 30.0, near: d / 100.0, far: d * 10.0 });
     }
     Ok(camera_for(view, gb_core::sub(lo, pad), gb_core::add(hi, pad), rest.joint("head"), rest.joint("fore_paw_L"), w as f64 / h as f64))
+}
+
+/// One camera for two versions of a creature: close-ups follow the new one
+/// (or the old one, when an edit removes the part), and whole-body views fit both.
+pub fn shared_frame(new: &Source, old: Option<&Source>, view: &str, w: usize, h: usize) -> Result<gb_render::Camera> {
+    let Some(old) = old else { return frame_for(new, view, w, h) };
+    if view.starts_with("part:") || view.starts_with("joint:") { return frame_for(new, view, w, h).or_else(|e| frame_for(old, view, w, h).map_err(|_| e)); }
+    let (a, b) = (new.scene(None, 0.0, None)?, old.scene(None, 0.0, None)?);
+    let ((la, ha), (lb, hb)) = (a.bounds(), b.bounds());
+    let (lo, hi): (gb_core::V3, gb_core::V3) = (std::array::from_fn(|i| la[i].min(lb[i])), std::array::from_fn(|i| ha[i].max(hb[i])));
+    let pad = gb_core::scale(gb_core::sub(hi, lo), 0.06);
+    Ok(camera_for(view, gb_core::sub(lo, pad), gb_core::add(hi, pad), a.joint("head"), a.joint("fore_paw_L"), w as f64 / h as f64))
 }
 
 /// A close-up of one joint. The focus is the skin the joint moves or blends
@@ -245,4 +290,40 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     let nframes = enc.finish()?;
     let secs = nframes as f64 / fps;
     Ok(json!({"video": out.display().to_string(), "frames": nframes, "seconds": secs, "clips": clips, "renderSeconds": t0.elapsed().as_secs_f64()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_row_fits_its_own_view_and_one_piece_still_gets_a_close_up() {
+        let mut r = crate::ops::new_recipe("long", "blank").unwrap();
+        let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+        let bind = |t: f64| json!([ids[0], ids[ids.len() - 1], t]);
+        r["clay"]["voxel"] = json!(0.02);
+        r["parts"] = json!([{"uid": "fin", "part": "prims", "orient": "surface", "mount": {"bind": bind(0.0), "theta": 90},
+            "params": {"shapes": [{"type": "plate", "length": 0.1, "width": 0.05}]}, "row": {"count": 9, "to": {"mount": {"bind": bind(1.0)}}}}]);
+        let src = Source::from_recipe(&Recipe::from_value(r).unwrap(), None, false).unwrap();
+        let Source::Asset { asset, .. } = &src else { unreachable!() };
+        // The largest distance from the middle of the frame, where 1 is its edge.
+        let reach = |view: &str, piece: &str, w: usize, h: usize| {
+            let cam = frame_for(&src, view, w, h).unwrap();
+            let fwd = gb_core::norm(gb_core::sub(cam.target, cam.eye));
+            let right = gb_core::norm(gb_core::cross(fwd, [0.0, 1.0, 0.0]));
+            let up = gb_core::cross(right, fwd);
+            let t = (cam.fov_deg.to_radians() / 2.0).tan();
+            let i = asset.regions.iter().position(|n| n == piece).unwrap() as u32;
+            asset.region.iter().enumerate().filter(|(_, x)| **x == i).map(|(v, _)| {
+                let d = gb_core::sub([0, 1, 2].map(|k| asset.positions[3 * v + k] as f64), cam.eye);
+                let z = gb_core::dot(d, fwd);
+                (gb_core::dot(d, right).abs() / (z * t * w as f64 / h as f64)).max(gb_core::dot(d, up).abs() / (z * t))
+            }).fold(0.0, f64::max)
+        };
+        for (w, h) in [(1200, 800), (400, 900)] {
+            let (first, last) = (reach("part:fin", "fin_1", w, h), reach("part:fin", "fin_9", w, h));
+            assert!(first < 1.0 && last < 1.0 && first.max(last) > 0.4, "{w}x{h}: {first} {last}");
+        }
+        assert!(reach("part:fin_4", "fin_4", 1200, 800) < 1.0 && reach("part:fin_4", "fin_9", 1200, 800) > 1.0);
+    }
 }

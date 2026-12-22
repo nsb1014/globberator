@@ -1,11 +1,6 @@
 """Audit an authored rig or an independently imported delivery at the same times."""
 import hashlib
-import json
-from pathlib import Path
 from contextlib import ExitStack
-import subprocess
-import sys
-from tempfile import TemporaryDirectory
 import time
 
 import bpy
@@ -14,7 +9,9 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 from . import baker, deformation, file_format
-from .animator import AIR_MOTION, AIR_TRANSITIONS, SWIM_CLIPS
+
+# Clips that never touch the ground, in scenes saved by the former Blender builder.
+OFF_GROUND = ("fly", "glide", "fly_to_glide", "glide_to_fly", "swim", "swim_turn")
 
 
 def bindings(arm, expected=None, jump=.8):
@@ -58,39 +55,7 @@ def bindings(arm, expected=None, jump=.8):
 def clip_options(rig, clips):
     grounded = rig.get("locomotion") == "crawl" or any(limb["role"] == "leg" for limb in rig["limbs"])
     return {clip: {"ground": 0.} for clip in clips if (grounded or clip == "crawl")
-            and clip not in (*AIR_MOTION, *AIR_TRANSITIONS, *SWIM_CLIPS) and not clip.startswith("terrain_")}
-
-
-def compare_poses(source, delivered):
-    """Compare matching bone landmarks at matching elapsed times across topology changes."""
-    if source.get("playback") not in ("moving", "static bound") or source["playback"] != delivered.get("playback"):
-        return {"status": "playback unverified"}
-    times = [(np.asarray(m["sample_frames"]) - m["sample_frames"][0]) / m["fps"]
-             for m in (source, delivered)]
-    if len(times[0]) != len(times[1]) or not np.allclose(*times, atol=1e-5):
-        return {"status": "sample times differ"}
-    names = sorted(set(source["bone_names"]) & set(delivered["bone_names"]))
-    if not names:
-        return {"status": "no matching bones"}
-    poses = [np.asarray(m["world_bone_heads"])[:, [m["bone_names"].index(n) for n in names]]
-             for m in (source, delivered)]
-    errors = np.linalg.norm(poses[0] - poses[1], axis=-1)
-    surfaces = {}
-    for name, baseline in source["surface_landmarks"].items():
-        measured = delivered["surface_landmarks"].get(name)
-        if measured is None:
-            surfaces[name] = {"status": "mesh missing"}
-            continue
-        samples = []
-        for t, a, b in zip(times[0], baseline, measured):
-            rest_gap = np.linalg.norm(np.subtract(a["rest"], b["rest"]), axis=1)
-            pose_gap = np.linalg.norm(np.subtract(a["posed"], b["posed"]), axis=1)
-            samples.append({"seconds": float(t), "max_rest_gap": float(rest_gap.max()),
-                            "max_pose_gap": float(pose_gap.max()), "witness": a["rest"][pose_gap.argmax()]})
-        surfaces[name] = samples
-    return {"status": "measured", "surfaces": surfaces, "samples": [
-        {"seconds": float(t), "bone": names[row.argmax()], "max_world_distance": float(row.max())}
-        for t, row in zip(times[0], errors)]}
+            and clip not in OFF_GROUND and not clip.startswith("terrain_")}
 
 
 def inspect_tracks(arm, tracks, options, **sampling):
@@ -159,43 +124,6 @@ def read_artifact(path, expected=None, options=None, step=None, fps=30, low=.35,
             "bind": bindings(arm, rig_checks.get("expected_bones"), rig_checks.get("weight_jump", .8)) if arm else {},
             "controlled_poses": [controlled_pose(arm, spec) for spec in rig_checks.get("bends", ())] if arm else [],
             "clips": clips, "seconds": time.monotonic() - started}
-
-
-def check_export(path, checks, options):
-    """Import in a fresh process to isolate actions, slots and object names from the authoring rig."""
-    entry = str(Path(__file__).resolve().parents[1] / "pf.py")
-    command = ([bpy.app.binary_path, "-b", "-t", "2", "--python-exit-code", "1", "-P", entry, "--"]
-               if bpy.app.binary_path else [sys.executable, entry])
-    with TemporaryDirectory(dir=Path(path).parent) as directory:
-        config = Path(directory) / "options.json"
-        out = Path(directory) / "report.json"
-        options = {clip: {**options.get(clip, {}), "loop": row["deformation"].get("loop", False)}
-                   for clip, row in checks.items()}
-        for name, row in checks.items():
-            metrics = row["deformation"]
-            if "schedule" in row["contacts"]:
-                options[name]["stance"] = row["contacts"]["schedule"]
-            if "surface_landmarks" in metrics:
-                options[name]["source_start"] = metrics["strip_start"]
-                options[name]["sample_seconds"] = [(frame - metrics["strip_start"]) / metrics["fps"]
-                                                   for frame in metrics["sample_frames"]]
-                options[name]["surface_landmarks"] = {
-                    mesh: [sample["rest"] for sample in samples]
-                    for mesh, samples in metrics["surface_landmarks"].items()}
-        config.write_text(json.dumps(options))
-        args = ["audit", str(path), "--out", str(out), "--expectations", str(config),
-                "--fps", str(bpy.context.scene.render.fps)]
-        for clip in checks:
-            args.extend(["--expect-clip", clip])
-        result = subprocess.run(command + args, capture_output=True, text=True)
-        if result.returncode:
-            return {"artifact": Path(path).name, "status": "unavailable",
-                    "diagnostic": (result.stdout + result.stderr)[-4000:], "clips": {}}
-        report = json.loads(out.read_text())
-    for name, metrics in report["clips"].items():
-        if name in checks:
-            metrics["source_comparison"] = compare_poses(checks[name]["deformation"], metrics)
-    return report
 
 
 def controlled_pose(arm, spec):

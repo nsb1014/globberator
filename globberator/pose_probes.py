@@ -61,14 +61,29 @@ def constant_pose(arm, track):
 def activate_track(arm, track):
     """Activate an isolated NLA track after validating its strip binding."""
     track.mute = False
+    _refresh(arm)
+
+
+def _refresh(arm):
+    # A freshly opened scene keeps evaluating the track it started with after
+    # mutes change. Setting the action, even to the same one, makes Blender
+    # rebuild what drives the armature. Tagging it for an update is not enough.
     animation = arm.animation_data
-    # bpy 5.3 can retain the rest-only dependency graph after all tracks
-    # were muted. Refresh the action relation, then evaluate the strip
-    # itself so offsets, scale and the imported slot remain in effect.
-    if getattr(track.strips[0], "action_slot", None) is not None:
-        animation.action = track.strips[0].action
-        animation.action_slot = track.strips[0].action_slot
-        animation.action = None
+    slot = getattr(animation, "action_slot", None)
+    animation.action = animation.action
+    if slot is not None:
+        animation.action_slot = slot
+
+
+def play_only(arm, track):
+    """Leave one NLA track playing, or none. An active action keeps playing."""
+    animation = arm.animation_data
+    if animation is None:
+        return
+    for other in animation.nla_tracks:
+        other.is_solo = False
+        other.mute = other != track
+    _refresh(arm)
 
 
 def intersection_pairs(shells, points):

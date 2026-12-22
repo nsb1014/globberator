@@ -23,6 +23,8 @@ import bpy
 import bmesh
 from mathutils import Euler, Matrix, Quaternion, Vector
 
+from .pose_probes import play_only
+
 FPS = 30
 DEFAULT_VIEWS = ("threequarter", "side", "front", "top")
 # yaw: 0 looks at the face (camera on -Y), 90 at the creature's left (+X) side.
@@ -716,7 +718,9 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                         export_animations=bool(tracks),
                         export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
                         export_force_sampling=not exact, export_anim_slide_to_zero=not exact,
-                        export_materials="EXPORT", export_extras=exact, **filter_options)
+                        export_materials="EXPORT", export_extras=exact,
+                        # With it, Blender also replaces the resting normals of a mesh with shape keys.
+                        export_morph_normal=False, **filter_options)
             else:
                 # The glTF exporter evaluates animation and can leave its last
                 # sampled pose behind. Explicitly reset before saving the copy.
@@ -1028,8 +1032,7 @@ def _limit_normalize(mesh, k):
 def _rest(arm):
     if arm.animation_data:
         arm.animation_data.action = None
-        for t in arm.animation_data.nla_tracks:
-            t.mute = True
+        play_only(arm, None)
     clear_pose(arm)
 
 
@@ -1062,9 +1065,10 @@ def _pose_clip(arm, name, seconds):
     track = ad.nla_tracks.get(name) if ad else None
     action = None if track and track.strips else _clip_action(arm, name)
     ad.action = action
-    for t in ad.nla_tracks:
-        t.is_solo = False
-        t.mute = t != track
+    play_only(arm, track)
+    # Bones this clip leaves alone would otherwise keep the last clip's pose.
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
     if action is None:
         first = track.strips[0].frame_start
     else:

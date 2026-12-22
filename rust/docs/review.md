@@ -1,0 +1,70 @@
+# Review and deliver
+
+Choose the checks that fit what changed. See `check`. A local edit needs a look at the changed
+feature on its host. A finished animated creature needs all of this page.
+
+**Checks find broken files. They don't say the creature fits the brief or looks
+good.** Only looking does.
+
+## When it is finished
+
+1. Edit and look with `try` until nothing you can still improve matters to the brief.
+   You don't need to compare or check every edit.
+2. Run every check on that version, with `globberator keep` or `run finish`.
+3. If you change anything after that, go back to step 1.
+4. Deliver the file that was checked. Don't build it again.
+
+Ask the person when a problem that matters is left and you can't settle it, when more
+edits no longer help, or to accept a check that fails. Don't ask about every edit.
+
+## Look at it
+
+- Draw the reference angle and one other at the same scale. Compare the outline,
+  the proportions and the joins on both sides.
+- Bend it to its extremes. Look for gaps, pinching and pieces that come loose.
+- Play each clip at normal speed. Watch the direction joints bend, the feet on the
+  ground, and the start and end of a loop.
+- For large changes, an independent reviewer with the references and renders sees
+  more than you do. Ask which view or frame supports each finding.
+
+Compare a finding with the reference before you act on it. Note the ones you leave.
+
+## Record versions
+
+| Need | Command |
+| --- | --- |
+| Check a version while you go on editing | `globberator keep RECIPE --note TEXT`, then `globberator kept RECIPE` |
+| Track a build from brief to delivery | `globberator run init RUN --recipe RECIPE --brief TEXT`, then `run candidate`, `run accept` or `run reject`, and `run finish` |
+| Hold every version to reference views | `run init RUN --references MANIFEST.json`. See `reference-compare` |
+
+## Look closer at one thing
+
+| Question | Command |
+| --- | --- |
+| Do clips clip, pinch or tear? | `globberator inspect RECIPE --clips a,b --out DIR` |
+| Do joints bend well alone? | `globberator rom RECIPE --out DIR` |
+| Do feet slip, or joints pass their limits? | `globberator motion audit GLB --recipe RECIPE` |
+| Which clips can this rig play, and how? | `globberator motion plan RECIPE` |
+| Does this edit break one thing, such as the feet? | `globberator check RECIPE --only ground --clips walk` |
+| What changed since the last check? | `globberator check RECIPE --against DIR` |
+| Is a file from Blender or another tool sound? | `globberator check --glb FILE` |
+
+A gate that fails means the output is broken. A warning is something to look at. It
+can be right for your design. A warning names the topic that explains it.
+
+## Export
+
+| Wanted | Command |
+| --- | --- |
+| Game GLB with detail levels | `globberator build RECIPE --out DIR` |
+| Static model | `globberator build RECIPE --no-anim --out DIR` |
+| Game GLB, checks, review video and contact sheet | `globberator run finish RUN`. The video needs ffmpeg |
+| Editable Blender rig | See `blender` |
+
+## Before you hand it over
+
+1. Open the exact file you deliver, in a clean session.
+2. Check that the parts and the clip names are the ones asked for, and play each
+   clip. For a full creature that usually means idle, its way of moving at each
+   speed, feeding if it applies, and the actions in the brief.
+3. Report what you checked, and anything unresolved or untested, with the file.

@@ -96,7 +96,7 @@ pub fn paddles(l: &LimbInfo) -> bool { l.role == "fin" || l.motion_cap.as_deref(
 pub fn grasps(l: &LimbInfo) -> bool { l.jaws.iter().any(|j| j.role == "grip" || j.role == "digit") }
 
 pub fn membrane_glider(rig: &AnimRig) -> bool {
-    rig.limbs.iter().filter(|l| l.role == "leg").count() == 4 && rig.parts.iter().any(|p| p.part == "multianchor_glide_membrane")
+    rig.limbs.iter().filter(|l| l.role == "leg").count() == 4 && rig.parts.iter().any(|p| p.cap == "glide")
 }
 
 /// Baked and previewable clips for the rig's motion profile and anatomy.
@@ -117,7 +117,7 @@ pub fn available_clips(rig: &AnimRig) -> Vec<String> {
     if legs { clips.extend(["landing", "startle", "scan", "walk_halt"]); }
     if legs && mouth { clips.push("peck"); }
     if mouth && matches!(profile, Some("axial_vertical" | "axial_lateral")) { clips.push("suction_feed"); }
-    if rig.parts.iter().any(|p| p.part == "cervical_rib_hood") { clips.push("display"); }
+    if rig.parts.iter().any(|p| p.cap == "hood") { clips.push("display"); }
     if profile == Some("flight") && membrane_glider(rig) { clips.push("glide"); }
     if rig.bell_center.is_some() { clips.push("bell_pulse"); }
     if rig.bell_rim.is_some() { clips.push("rim_retract"); }
@@ -180,7 +180,8 @@ pub struct St {
     pub pivot: Option<V3>,
     pub run_hinge: Option<V3>,
     pub gait_leg: Option<usize>,
-    pub fold: Option<Vec<M3>>,
+    /// Folded wing shapes by the pose they were asked for.
+    pub fold: HashMap<String, Vec<M3>>,
     pub clear: Option<ArmInfo>,
 }
 
@@ -197,6 +198,8 @@ pub struct Animator {
     pub world: X,
     pub time: f64,
     pub otime: f64,
+    /// How fast the idle breathes, so that whole breaths fit an authored loop.
+    pub idle_rate: f64,
     pub tail_clock: f64,
     pub speed: f64,
     pub turn: f64,
@@ -278,6 +281,14 @@ fn bend_correction(incoming: V3, outgoing: V3, minimum: f64, maximum: f64) -> Op
     Some(rot(axis, target - ang))
 }
 
+/// How far a joint is bent about `axis`, in radians: the turn about it that
+/// carries the incoming bone's direction onto the outgoing one's.
+pub fn bend_about(axis: V3, incoming: V3, outgoing: V3) -> f64 {
+    let axis = unit(axis);
+    let (a, b) = (reject(incoming, axis), reject(outgoing, axis));
+    dot(axis, cross(a, b)).atan2(dot(a, b))
+}
+
 /// True for a leg that sprawls like an arthropod's (leg_pose.sprawls).
 pub fn sprawls(rest_joints: &[V3], side: f64, length: f64, limit: f64) -> bool {
     let hip = rest_joints[0];
@@ -295,7 +306,7 @@ impl Animator {
         let n = rest.len();
         let mut a = Animator {
             locomotion: rig.locomotion.clone(), spine_progress: HashMap::new(), g: vec![X::default(); n], flag: vec![false; n],
-            world: X::default(), time: 0.0, otime: 0.0, tail_clock: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
+            world: X::default(), time: 0.0, otime: 0.0, idle_rate: 1.0, tail_clock: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
             clip: "idle".into(), action: String::new(), action_t: 0.0, look_point: None, hop_from_plant: false,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
             gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0, slither_phase: 0.0,
@@ -318,13 +329,13 @@ impl Animator {
                 walk_offset: 0.0, run_offset: 0.0, foot: ZERO, lift_h: 0.1, tip_frame: l.tip_frame, pad_roll_surface: l.pad_roll_surface.clone(),
                 knuckle_local: l.knuckle_local, knuckle_level: None, flight_sweep: None, flight_lift: 0.0, bend_ref: vec![], reach: 0.0,
                 contacts: l.contacts.clone(), stance_ankles: None, footprint_shift: 0.0, stance_t: 0.0, pivot: None, run_hinge: None,
-                gait_leg: None, fold: None, clear: None,
+                gait_leg: None, fold: HashMap::new(), clear: None,
             };
             if let Some(_k) = l.knuckle_local {
                 let down = neg(UPV);
                 st.knuckle_level = Some(M3::from_quat(rotation_difference(l.tip_frame.col(2), down)));
             }
-            if l.family.as_deref() == Some("wing_feathered") {
+            if l.swept_flight {
                 let upper = sub(jj[1], jj[0]);
                 st.flight_sweep = Some(clamp((-upper[2]).atan2(st.side * upper[0]), 0.0, 45f64.to_radians()));
                 let (_, normal) = Self::trunk_gap(&a.trunk(false), jj[0]);
@@ -415,6 +426,7 @@ impl Animator {
         }
         let mut out = vec![];
         for (k, axis) in axes.iter().enumerate() {
+            if let Some(Some(authored)) = l.hinges.get(k) { out.push(Some(*authored)); continue; }
             let limited = k < l.joint_limits.len() && l.joint_limits[k].is_some();
             if !limited || (k < l.joint_any.len() && l.joint_any[k]) { out.push(None); continue; }
             let mut axis = *axis;
@@ -445,6 +457,7 @@ impl Animator {
             if reference.is_none() && len2(axis) < 1e-12 { continue; }
             let mut rest = angle(incoming, outgoing);
             if let Some(r) = reference { if dot(axis, r) < 0.0 { rest = -rest; } }
+            if let Some(Some(h)) = l.hinges.get(k - 1) { rest = bend_about(*h, incoming, outgoing); }
             let turn = rot(reference.unwrap_or_else(|| unit(axis)), clamp(0.0, low.to_radians(), high.to_radians()) - rest);
             for s in segments.iter_mut().skip(k) { *s = turn.mv(*s); }
         }
@@ -1076,8 +1089,9 @@ impl Animator {
         } else {
             let idle_w = clamp(1.0 - self.speed.abs() / self.walk_speed.max(0.01) * 1.5, 0.0, 1.0);
             let rate = if !self.legs.is_empty() { paced * IDLE_LOOP } else { 1.0 };
-            self.otime += dt * (rate + (1.0 - rate) * idle_w);
-            self.tail_clock += dt * 2.0 * (rate + (1.0 - rate) * idle_w) / IDLE_LOOP;
+            let step = dt * self.idle_rate * (rate + (1.0 - rate) * idle_w);
+            self.otime += step;
+            self.tail_clock += 2.0 * step / IDLE_LOOP;
         }
         self.pose();
     }

@@ -30,7 +30,7 @@ pub struct Joint {
     pub parent: usize,
     /// Axis (world, rest) and signed angle (radians) of each of the six poses.
     pub poses: [(V3, f64); 6],
-    /// Where the range came from: limits (bendLimits or a library family), limb, chain or trunk.
+    /// Where the range came from: limits (bendLimits or articulation), limb, chain or trunk.
     pub range: &'static str,
     /// The volume this joint's skinning blends: clay whose weight is split
     /// between the bones the joint moves and the rest, 4·W·(1−W) per sample.
@@ -114,7 +114,7 @@ pub fn mesh_volume(p: &[f32], idx: &[u32]) -> f64 {
     idx.par_chunks_exact(3).map(|t| {
         let at = |i: u32| { let i = 3 * i as usize; [p[i] as f64, p[i + 1] as f64, p[i + 2] as f64] };
         dot(at(t[0]), cross(at(t[1]), at(t[2]))) / 6.0
-    }).sum()
+    }).collect::<Vec<f64>>().iter().sum() // in order: threads share work out differently each time, and rounding with it
 }
 
 /// Edges not shared by exactly two faces (0 for a closed surface).
@@ -174,6 +174,7 @@ pub fn joints(asset: &Asset, recipe: &gb_core::Recipe, appendages: &[String]) ->
             let (inc, out) = (sub(l.joints[k], l.joints[k - 1]), sub(l.joints[k + 1], l.joints[k]));
             let mut rest = dot(norm(inc), norm(out)).clamp(-1.0, 1.0).acos();
             if dot(cross(inc, out), r) < 0.0 { rest = -rest; }
+            if l.hinges.get(k - 1).is_some_and(Option::is_some) { rest = gb_motion::anim::bend_about(r, inc, out); }
             Some((r, high.to_radians() - rest, low.to_radians() - rest))
         });
         let chain = limb.map_or(true, |(l, k)| k > 0 && matches!(l.role.as_str(), "tail" | "fin" | "wing" | "appendage"));
@@ -235,7 +236,7 @@ pub fn clip(asset: &Asset, joints: &[Joint]) -> Clip {
     }
     let tracks = keyed.into_iter().map(|(bone, v)| Track { bone, channel: Channel::Rotation(v) }).collect();
     let _ = asset;
-    Clip { name: "rom".into(), duration: (keys - 1) as f64, times, tracks, report: json!({"loop": false, "grounded": false}) }
+    Clip { name: "rom".into(), duration: (keys - 1) as f64, times, tracks, report: json!({"loop": false, "grounded": false}), shapes: vec![] }
 }
 
 /// Folds: of the surface this joint blends (triangles with a vertex weighted
@@ -256,7 +257,7 @@ fn folded(asset: &Asset, j: &Joint, pose: usize, posed: &[f32]) -> f64 {
         let mean = w.iter().sum::<f32>() as f64 / 3.0;
         let expect = quat_rotate(quat_axis_angle(axis, angle * mean), n0);
         (area, if dot(expect, tri(posed, t)) < 0.0 { area } else { 0.0 })
-    }).reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+    }).collect::<Vec<_>>().into_iter().fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
     if sum > 0.0 { bad / sum } else { 0.0 }
 }
 
@@ -404,4 +405,19 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
         Ok(f.display().to_string())
     }).collect();
     strips.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sum split among threads rounds differently from run to run, enough to
+    /// tip a left and right that are alike.
+    #[test]
+    fn a_volume_is_the_same_to_the_last_bit_every_time() {
+        let p: Vec<f32> = (0..90_000).map(|i| ((i * 7919) % 10_007) as f32 * 1e-3 + 0.1).collect();
+        let idx: Vec<u32> = (0..30_000).collect();
+        let first = mesh_volume(&p, &idx);
+        assert!((0..200).all(|_| mesh_volume(&p, &idx).to_bits() == first.to_bits()));
+    }
 }

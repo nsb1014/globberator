@@ -52,8 +52,7 @@ pub fn paw_digitigrade(ctx: &TipCtx, params: &Value) -> PartOut {
         out.primitives.push(Prim::ellipsoid(w([x, SOLE + 0.01, reach - 0.01]), axes, [0.016 * size, 0.01 * size, 0.017 * size])
             .bone(bone).blend(0.008 * size).tag(&tag).tone(Some(PAD_TONE)));
     }
-    // The library card publishes the toggle as a whole-number control,
-    // while existing recipes may use a boolean.
+    // The toggle is a boolean, or a number in some existing recipes.
     let dewclaw = params.get("dewclaw").and_then(|value| {
         value.as_bool().or_else(|| value.as_f64().map(|n| n >= 0.5))
     }).unwrap_or(false);

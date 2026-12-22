@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct Trunk {
     pub bones: Vec<BoneSpec>,
     pub weights: BoneWeights,
@@ -74,9 +75,6 @@ pub struct LimbEntry {
     pub spine_bone: String,
     pub contacts: Vec<(String, V3)>,
     pub tip_contacts: TipContacts,
-    /// The actual socket used for seating, which can differ from the role's
-    /// conventional class in legacy chain recipes.
-    pub tip_socket: Option<String>,
     pub tip_bone: Option<String>,
     /// The actual placed tip frame and hinge channels, separate from the foot-roll frame.
     pub tip_anim: Option<Value>,
@@ -85,6 +83,11 @@ pub struct LimbEntry {
 #[derive(Clone, Debug)]
 pub struct PartEntry { pub uid: String, pub part: String, pub origin: V3, pub bone: String, pub size: f64, pub pitch: f64, pub anim: Option<Value> }
 
+/// A separate object (`surface: "separate"`): its name and the bone it is on.
+#[derive(Clone)]
+pub struct Object { pub name: String, pub bone: String }
+
+#[derive(Clone)]
 pub struct Layout {
     pub spine: Option<Arc<Spine>>,
     pub sockets: Vec<crate::core_body::Socket>,
@@ -96,7 +99,7 @@ pub struct Layout {
     pub limbs: Vec<(String, LimbEntry)>,
     pub anatomy: crate::graph::ResolvedAnatomy,
     pub parts: Vec<PartEntry>,
-    /// Fit report of library parts (seat, size, host-relative and shape ratios).
+    /// Fit report of seated parts (seat, size, host-relative and shape ratios).
     pub fits: Vec<Value>,
     /// How each appendage's clay group joins the body: at its root only.
     pub joins: Vec<Join>,
@@ -108,6 +111,8 @@ pub struct Layout {
     pub(crate) shells: Vec<usize>,
     /// Names for shells 1.. in generator order.
     pub(crate) independent: Vec<String>,
+    /// Things the creature wears, holds or lives in, each on a bone of its own.
+    pub objects: Vec<Object>,
     /// Authored joint trees (`skeleton.joints`), placed.
     pub skeleton: crate::skeleton::Skeleton,
     /// Membranes spanned between anchor rails, with their meshes' indices.
@@ -122,8 +127,22 @@ pub struct Layout {
     pub mesh_region: Vec<u32>,
     /// Enabled sculpt operations, by side, in stack order.
     pub sculpt: Vec<crate::sculpt::SculptOp>,
+    /// Surfaces a clip can move the skin to.
+    pub shapes: Vec<crate::sculpt::Shape>,
+    /// Areas of the skin that a spring moves.
+    pub loose: Vec<crate::loose::Area>,
+    /// Detail baked into the game textures, lowest layer first.
+    pub material: Vec<crate::material::Cover>,
+    /// Bars pinned into closed loops, in the order they are solved.
+    pub links: Vec<crate::links::Link>,
+    /// Stiff pieces that lie over one another, lowest first, and how far each
+    /// moved at rest to do so.
+    pub layers: crate::layer::Layers,
+    pub layer_lifts: Vec<crate::layer::Settled>,
     /// Every sculpt operation (disabled ones included), for the report.
     pub sculpt_entries: Vec<crate::sculpt::Entry>,
+    /// What reshapes the finished build. Everything else here is as it was before them.
+    pub cages: Vec<crate::cage::Cage>,
 }
 
 /// How a spine-mounted limb or procedural part sits in its mount frame.
@@ -135,6 +154,16 @@ pub struct Layout {
 /// the version 1 orientation; `migrate` writes it wherever the turn would
 /// change existing geometry. The side sign still mirrors the local x before
 /// the turn, so a pair stays opposite across the local lateral axis.
+/// List a placed part once under its uid, and each moving side under its own
+/// key so the animator turns both.
+fn enter(entries: &mut Vec<PartEntry>, part: PartEntry, suffix: &str) {
+    entries.retain(|p| p.uid != part.uid);
+    if part.anim.is_some() && !suffix.is_empty() {
+        entries.push(PartEntry { uid: format!("{}{suffix}", part.uid), ..part.clone() });
+        entries.push(PartEntry { anim: None, ..part });
+    } else { entries.push(part); }
+}
+
 #[derive(Clone, Copy)]
 struct Turn { pivot: V3, axes: [V3; 3] }
 impl Turn {
@@ -168,6 +197,7 @@ impl Turn {
                 let p = self.point([v[0] as f64, v[1] as f64, v[2] as f64]);
                 v.copy_from_slice(&[p[0] as f32, p[1] as f32, p[2] as f32]);
             }
+            m.up = m.up.map(|u| sub(self.point(add(self.pivot, u)), self.pivot));
         }
     }
     fn contacts(&self, contacts: &mut [(String, V3)]) { for c in contacts { c.1 = self.point(c.1); } }
@@ -226,7 +256,7 @@ fn mount_bone(trunk: &Trunk, spine: &Spine, mount: &Value, point: V3) -> Result<
 /// A `prims` part whose shapes are weighted along existing joints
 /// (`params.joints`, exact bone names). Shapes are authored world-aligned,
 /// relative to the first joint. Returns the clay and the bone it hangs from.
-fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec]) -> Result<(Vec<Prim>, String)> {
+fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec], cell: f64) -> Result<(Vec<Prim>, Vec<DirectMesh>, String)> {
     let uid = json::s(part, "uid").unwrap_or("");
     let names: Vec<String> = part["params"]["joints"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
     if names.len() < 2 {
@@ -248,8 +278,8 @@ fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec]) -> Result<(Vec<P
     params.as_object_mut().unwrap().remove("joints");
     params["chain"] = serde_json::json!(chain.iter().map(|p| sub(*p, origin)).collect::<Vec<_>>());
     params["_bones"] = serde_json::json!(names);
-    let out = parts::prims::prims(uid, 1.0, "", origin, &names[0], &params)?;
-    Ok((out.primitives, names[0].clone()))
+    let out = parts::prims::prims(uid, 1.0, "", origin, &names[0], &params, cell)?;
+    Ok((out.primitives, out.meshes, names[0].clone()))
 }
 
 fn sides(item: &Value) -> Vec<(f64, &'static str)> {
@@ -257,6 +287,12 @@ fn sides(item: &Value) -> Vec<(f64, &'static str)> {
 }
 
 /// Preserve recipe order whenever it already satisfies the parent graph.
+/// Meshes that name no region of their own belong to the instance they came from.
+fn owned(mut meshes: Vec<DirectMesh>, name: &str) -> Vec<DirectMesh> {
+    for m in meshes.iter_mut().filter(|m| m.tag.is_empty()) { m.tag = name.into(); }
+    meshes
+}
+
 fn attachment_order(recipe:&Recipe)->Result<Vec<&Value>> {
     let path = |part: &Value, field: &str| {
         let i = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap();
@@ -295,29 +331,6 @@ fn attachment_order(recipe:&Recipe)->Result<Vec<&Value>> {
     Ok(order)
 }
 
-/// The terminal class advertised by the constructor. Legacy chain authors
-/// can supply a family, otherwise the limb role supplies the conventional class.
-pub fn terminal_class(limb: &Value) -> Option<String> {
-    let generator = json::s(limb, "generator").unwrap_or("chain");
-    if generator != "chain" {
-        return json::s(&parts::library::spec(generator)["motion"]["socket"], "kind").map(str::to_owned);
-    }
-    if let Some(class) = json::s(limb, "family")
-        .and_then(|id| parts::library::load(id).ok())
-        .and_then(|data| json::s(&data["socket"], "kind").map(str::to_owned))
-    {
-        return Some(class);
-    }
-    let role = json::s(limb, "role").unwrap_or_default().to_ascii_lowercase();
-    if role.contains("leg") || role == "foot" {
-        Some("foot".into())
-    } else if role.contains("arm") || role.contains("tail") || role == "hand" {
-        Some("hand".into())
-    } else {
-        None
-    }
-}
-
 fn validate_chain(limb: &Value, index: usize) -> Result<()> {
     let uid = json::s(limb, "uid").unwrap_or_default();
     let fail = |code, field, message, fix| Diagnostic::error(
@@ -344,6 +357,8 @@ fn validate_chain(limb: &Value, index: usize) -> Result<()> {
                 fail("rig.invalidFrame", "tip", "invalid forward or up vector", "Supply [x,y,z] directions"));
         }
     }
+    parts::articulation::read(limb, spans.len()).map_err(|e| Diagnostic::error("rig.invalidArticulation", uid,
+        format!("/limbs/{index}/articulation"), e.to_string(), "See rust/docs/rig-controls.md, Articulation"))?;
     Ok(())
 }
 
@@ -355,7 +370,7 @@ fn validate_basis(basis: [V3; 3], id: &str) -> Result<()> {
 }
 
 /// Resolve a site on the already placed chain. `at` is measured in spans
-/// using the same convention for catalog parts and authored shapes.
+/// using the same convention for every seated part.
 /// A polar site on a limb: `theta` turns about the segment from the side
 /// facing the limb's up. Up is world +Y, or on a turned trunk the limb
 /// mount's own up, which lies in the pair's mirror plane, so the right site
@@ -377,6 +392,7 @@ fn limb_site(limb: &LimbEntry, at: f64, theta: f64, axes: Option<[V3; 3]>) -> (V
 }
 
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
+    let recipe = &*recipe.expanded()?;
     recipe.validate()?;
     crate::params::refuse(recipe)?;
     crate::connect::validate(recipe)?;
@@ -395,8 +411,6 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let mut limbs = vec![];
     let mut part_entries: Vec<PartEntry> = vec![];
     let mut fits: Vec<Value> = vec![];
-    // A library tip's socket radius, measured on the left of each pair.
-    let mut socket_radius: HashMap<String, f64> = HashMap::new();
     let strict = recipe.version() >= gb_core::recipe::STRICT_VERSION;
     let mut sockets_out: Vec<crate::core_body::Socket> = vec![];
     // Prims parts that weight their shapes along named joints wait for the skeleton.
@@ -418,9 +432,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let body_primitives = primitives.len();
     for (limb_index, limb) in recipe.limbs().iter().enumerate() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
-        if !parts::LIMB_IDS.contains(&gen) { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
-        let resolved = Arc::new(parts::native::resolve(limb)?);
-        let limb = resolved.as_ref();
+        if gen != "chain" { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
+        if !limb["family"].is_null() {
+            return Err(Diagnostic::error("recipe.removedField", json::s(limb, "uid").unwrap_or(""), format!("/limbs/{limb_index}/family"),
+                "joint families came from the part library, which this version no longer has",
+                "Write the joint limits and poses in articulation (docs/rig-controls.md)").into());
+        }
         validate_chain(limb, limb_index)?;
         if let Some(tip)=limb.get("tip").filter(|v|!v.is_null()) {
             let forward=json::v3k(tip,"forward").unwrap_or([0.,0.,1.]);
@@ -452,13 +469,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let spine_bone = match owner { Some(o) => o, None => mount_bone(&trunk, spine.as_ref().unwrap(), &limb["mount"], point)? };
             let bone_start = bones.len();
             let mesh_start = meshes.len();
-            let mut lo = parts::limb::chain(limb, side, suffix, point, &spine_bone);
-            if gen != "chain" { parts::native::sculpt(limb, &mut lo, side, suffix, cell)?; }
+            let lo = parts::limb::chain(limb, side, suffix, point, &spine_bone);
             // The limb hangs from its girdle when it has one.
             let parent_bone = lo.girdle.clone().unwrap_or_else(|| spine_bone.clone());
             let limb_bones: Vec<String> = lo.out.bones.iter().map(|b| b.name.clone()).filter(|n| Some(n) != lo.girdle.as_ref()).take(lo.joints.len()).collect();
             bones.extend(lo.out.bones.iter().cloned());
-            meshes.append(&mut lo.out.meshes);
+            meshes.extend(owned(lo.out.meshes.clone(), &format!("{uid}{suffix}")));
             let limb_prims_start = primitives.len();
             surfaces.begin(limb, suffix, limb_prims_start)?;
             // `shapes`: the limb's clay authored along its chain (a flipper blade, a
@@ -469,19 +485,19 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 let mut params = serde_json::json!({"shapes": shapes, "chain": joints_local, "_bones": limb_bones,
                     "blend": json::f(limb, "shapeBlend", 0.02)});
                 if let Some(t) = limb.get("tone") { params["tone"] = t.clone(); }
-                let out = parts::prims::prims(&format!("{uid}{suffix}"), side, suffix, point, &parent_bone, &params)?;
+                let out = parts::prims::prims(&format!("{uid}{suffix}"), side, suffix, point, &parent_bone, &params, cell)?;
                 primitives.extend(out.primitives);
+                meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
                 // The girdle's own clay (its first primitive) stays.
                 if lo.girdle.is_some() { primitives.push(lo.out.primitives[0].clone()); }
             } else {
                 primitives.extend(lo.out.primitives.iter().cloned());
             }
             let mut entry = LimbEntry {
-                resolved: resolved.clone(),
+                resolved: Arc::new(limb.clone()),
                 uid: uid.into(), role: json::s(limb, "role").unwrap_or("").into(), side, suffix: suffix.into(),
                 joints: lo.joints.clone(), bones: limb_bones, parent_bone, spine_bone,
-                contacts: vec![], tip_contacts: TipContacts::TerminalMesh, tip_socket: None,
-                tip_bone: lo.out.anim.as_ref().map(|_|lo.terminal.clone()), tip_anim: lo.out.anim.clone(),
+                contacts: vec![], tip_contacts: TipContacts::TerminalMesh, tip_bone: None, tip_anim: None,
             };
             let tip = limb.get("tip").unwrap_or(&Value::Null);
             if !tip.is_null() {
@@ -492,10 +508,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     Some(v) if v == "tipMesh" => TipContacts::TipMesh,
                     Some(_) => bail!("limb {uid}: tip.contactMode must be anatomical or tipMesh (or omitted for the default)"),
                 };
-                if contacts_mode != TipContacts::TerminalMesh && (id == "paw_digitigrade" || !parts::library::exists(id)) {
-                    bail!("limb {uid}: tip.contactMode {} requires a library foot tip", tip["contactMode"]);
+                let shaped = id == "prims" || parts::prims::TIP_PRESETS.contains(&id);
+                if contacts_mode != TipContacts::TerminalMesh && (!shaped || !json::s(limb, "role").unwrap_or("").to_ascii_lowercase().contains("leg")) {
+                    bail!("limb {uid}: tip.contactMode {} needs a leg whose tip is prims or a preset", tip["contactMode"]);
                 }
-                if id == "prims" || parts::prims::TIP_PRESETS.contains(&id) {
+                if shaped {
                     // Stock presets are sized from the limb's end radius; "prims" takes explicit shapes.
                     let mut params = json::obj(tip, "params");
                     let u = json::nums(limb.get("radii").unwrap_or(&Value::Null)).last().copied().unwrap_or(0.03)
@@ -505,11 +522,23 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                         for (k, v) in params.as_object().cloned().unwrap_or_default() { base[k] = v; }
                         params = base;
                     }
-                    if params.get("yaw").is_none() {
-                        if let Some(f) = json::v3k(tip, "forward") { params["yaw"] = serde_json::json!(f[0].atan2(f[2]).to_degrees()); }
+                    if ["forward", "up"].iter().any(|k| !tip[*k].is_null()) {
+                        // z along `forward`, y as near `up` as that allows; checked above.
+                        let z = norm(json::v3k(tip, "forward").unwrap_or([0., 0., 1.]));
+                        let x = norm(cross(json::v3k(tip, "up").unwrap_or([0., 1., 0.]), z));
+                        params["_frame"] = serde_json::json!([x, cross(z, x), z]);
                     }
-                    let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params)?;
+                    if contacts_mode == TipContacts::TipMesh { params["_own"] = Value::Bool(true); }
+                    let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params, cell)?;
+                    if contacts_mode == TipContacts::Anatomical && !["heel", "sole", "toe"].iter().all(|k| t.contacts.iter().any(|(c, _)| c == k)) {
+                        bail!("limb {uid}: tip.contactMode anatomical needs heel, sole and toe in tip.params.contacts");
+                    }
+                    entry.tip_contacts = contacts_mode;
+                    entry.tip_bone = t.bones.first().map(|b| b.name.clone());
+                    entry.tip_anim = t.anim;
+                    bones.extend(t.bones);
                     primitives.extend(t.primitives);
+                    meshes.extend(owned(t.meshes, &format!("{uid}{suffix}")));
                     for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
                     entry.contacts = t.contacts;
                     if let Some(t) = turn {
@@ -524,123 +553,14 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     limbs.push((format!("{uid}{suffix}"), entry));
                     continue;
                 }
-                if id != "paw_digitigrade" && parts::library::exists(id) {
-                    // A library tip, seated on the chain end like the Python place_tips.
-                    let data = parts::library::load(id)?;
-                    if data["attach"] != "tip" { bail!("limb {uid}: library part {id} is not a tip"); }
-                    let mount = data["mount"].clone();
-                    let kinds = mount["kinds"].as_array();
-                    let compatible = |kind: &str| kinds.is_some_and(|ks| ks.iter().any(|k| k.as_str() == Some(kind)));
-                    let family = json::s(limb, "family").and_then(|f| parts::library::load(f).ok());
-                    let family_kind = family.as_ref().and_then(|f| json::s(&f["socket"], "kind")).filter(|k| compatible(k));
-                    let role = json::s(limb, "role").unwrap_or("").to_ascii_lowercase();
-                    let role_kind = if role.contains("leg") { Some("foot") }
-                        else if role.contains("arm") || role.contains("tail") || role == "hand" { Some("hand") }
-                        else { None };
-                    let kind = family_kind.or_else(|| role_kind.filter(|k| compatible(k)))
-                        .or_else(|| kinds.and_then(|ks| ks.first()).and_then(Value::as_str)).unwrap_or("hand");
-                    let radius = json::f(&mount, "radius", 0.05);
-                    let authored = json::nums(limb.get("radii").unwrap_or(&Value::Null)).last().copied().unwrap_or(0.03) * json::fo(limb, "scale").unwrap_or(1.0);
-                    let n = lo.joints.len();
-                    // The socket matches the limb end as built (the clay), not the authored radius.
-                    let end_j = lo.joints[n - 1];
-                    // In version 2, measured once per pair, on the left: the clay is
-                    // voxelized on a world grid, so each side would read a slightly
-                    // different radius and scale its tip differently. Version 1 keeps
-                    // measuring each side, as it always has.
-                    let measured = match socket_radius.get(uid) {
-                        Some(r) if strict && side < 0.0 => *r,
-                        _ => -primitives[limb_prims_start..].iter().filter(|q| !q.subtract).map(|q| q.sdf(end_j)).fold(f64::INFINITY, f64::min),
-                    };
-                    if strict && side > 0.0 { socket_radius.insert(uid.to_string(), measured); }
-                    let rlast = if measured > 1e-6 { measured } else { authored };
-                    let mut seg = sub(lo.joints[n - 1], lo.joints[n - 2]);
-                    if side < 0.0 { seg[0] = -seg[0]; }
-                    let end = lo.joints[n - 1];
-                    let origin = if side < 0.0 { [-end[0], end[1], end[2]] } else { end };
-                    let basis = parts::library::tip_frame(kind, seg);
-                    validate_basis(basis, uid)?;
-                    let params = json::obj(tip, "params");
-                    // By default match the socket to the built limb end. Proportion
-                    // extremes are reported below, not silently resized.
-                    let limb_len: f64 = lo.joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
-                    let mut size_from = if params.get("size").is_some() { "params" } else { "socket" };
-                    // Measured on the seated geometry at a trial size, scaled into the limb.
-                    let sc = rlast / radius;
-                    let ratios = |params: &Value| -> Result<(f64, f64)> {
-                        let m = parts::library::measure_sized(id, params, Some(radius), true)?;
-                        Ok((m.extents[0] * sc / (2.0 * rlast).max(1e-9), m.extents[2] * sc / limb_len.max(1e-9)))
-                    };
-                    // `fit: {length, width}` (fractions of the limb's length and its end's
-                    // width): solve the tip's uniform scale for the anatomy the agent wants,
-                    // letting the socket differ from the limb end. Without it, the socket
-                    // matches the limb end (the Python rule) and the report flags extremes.
-                    let mut tip_scale = sc;
-                    if let Some(fit) = tip.get("fit").filter(|f| f.is_object()) {
-                        let (w1, l1) = ratios(&params)?;
-                        let mut logs = vec![];
-                        for (key, measured) in [("length", l1), ("width", w1)] {
-                            if let Some(value) = fit.get(key) {
-                                let ratio = value.as_f64().filter(|v| v.is_finite() && *v > 0.0)
-                                    .ok_or_else(|| anyhow!("limb {uid}: tip.fit.{key} must be a positive number"))?;
-                                logs.push(ratio.ln() - measured.max(1e-9).ln());
-                            }
-                        }
-                        if !logs.is_empty() { tip_scale = sc * (logs.iter().sum::<f64>() / logs.len() as f64).exp(); size_from = "fit"; }
-                    }
-                    let pl = parts::library::Placement { uid: &format!("{uid}_tip"), suffix, side, origin, basis, host_bone: &lo.terminal, cell, seated: Some(radius) };
-                    let t = parts::library::place_with_detail(id, &pl, &params, json::v3k(tip, "rot"), tip_scale,gen!="chain")?;
-                    if contacts_mode != TipContacts::TerminalMesh && (kind != "foot" || !role.contains("leg")) {
-                        bail!("limb {uid}: tip.contactMode {} requires a leg with a foot socket ({id})", tip["contactMode"]);
-                    }
-                    if contacts_mode == TipContacts::Anatomical {
-                        if t.contacts.len() != 3 {
-                            bail!("limb {uid}: tip.contactMode anatomical requires heel, sole, and toe landmarks ({id})");
-                        }
-                        for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
-                        entry.contacts = t.contacts;
-                    }
-                    entry.tip_contacts = contacts_mode;
-                    entry.tip_socket = Some(kind.to_owned());
-                    entry.tip_bone = t.bones.first().map(|b| b.name.clone());
-                    entry.tip_anim = t.anim;
-                    if side > 0.0 {
-                        let m = parts::library::measure(id, &params)?;
-                        let (w0, l0) = ratios(&params)?;
-                        let (wr, lr) = (w0 * tip_scale / sc, l0 * tip_scale / sc);
-                        let mut notes: Vec<String> = vec![];
-                        if lr > 0.5 { notes.push(format!("the tip is {lr:.2} of its limb long; set tip.fit {{\"length\": ...}} to the anatomy you want")); }
-                        if wr > 3.0 || wr < 0.6 { notes.push(format!("the tip is {wr:.2} limb-end widths wide; set tip.fit {{\"width\": ...}} if that is not intended")); }
-                        fits.push(serde_json::json!({"uid": format!("{uid}.tip"), "part": id, "mount": "tip", "size": params["size"], "sizeFrom": size_from,
-                            "socketKind": kind, "socketRadius": {"measured": round_dp(measured.max(0.0), 4), "authored": round_dp(authored, 4), "used": round_dp(rlast, 4)},
-                            "widthOfLimbEnd": round_dp(wr, 3), "lengthOfLimb": round_dp(lr, 3), "socketOfLimbEnd": round_dp(tip_scale / sc, 3),
-                            "shape": parts::library::shape_checks(id, &m), "notes": notes}));
-                        if contacts_mode != TipContacts::TerminalMesh { fits.last_mut().unwrap()["contactMode"] = tip["contactMode"].clone(); }
-                    }
-                    meshes.extend(t.meshes);
-                    bones.extend(t.bones);
-                    primitives.extend(t.primitives);
-                    if let Some(t) = turn {
-                        t.bones(&mut bones[bone_start..]); t.prims(&mut primitives[limb_prims_start..]);
-                        t.meshes(&mut meshes[mesh_start..]); t.contacts(&mut contacts[contacts_start..]);
-                        t.contacts(&mut entry.contacts); for j in entry.joints.iter_mut() { *j = t.point(*j); }
-                        t.anim(&mut entry.tip_anim);
-                    }
-                    anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
-                        &entry.spine_bone, &bones[bone_start..])?;
-                    anatomy.set_direct_skin_supports(&meshes[mesh_start..]);
-                    limbs.push((format!("{uid}{suffix}"), entry));
-                    continue;
-                }
-                if id != "paw_digitigrade" { return Err(parts::missing("tip", id, &[parts::TIP_IDS, parts::prims::TIP_PRESETS, &["prims", "(any library part with a socket)"]].concat())); }
+                if id != "paw_digitigrade" { return Err(parts::missing("tip", id, &[parts::TIP_IDS, parts::prims::TIP_PRESETS, &["prims"]].concat())); }
                 let ctx = parts::paw::TipCtx {
                     side, suffix, origin: *lo.joints.last().unwrap(), bone: &lo.terminal,
                     forward: json::v3k(tip, "forward"), up: json::v3k(tip, "up"), scale: json::fo(limb, "scale"),
                 };
                 let t = parts::paw::paw_digitigrade(&ctx, &json::obj(tip, "params"));
-                entry.tip_socket = Some("foot".into());
                 primitives.extend(t.primitives);
-                meshes.extend(t.meshes);
+                meshes.extend(owned(t.meshes, &format!("{uid}{suffix}")));
                 for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
                 entry.contacts = t.contacts;
             }
@@ -683,21 +603,18 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         }
         let on = json::s(part, "on");
         let params = json::obj(part, "params");
-        if !matches!(id, "profile_head" | "blob" | "prims" | "drop_ear") && parts::library::exists(id) {
-            // A library part: mounted on the spine surface (mirrored off the
-            // midline) or on a host part, oriented by its family's orient mode.
-            let data = parts::library::load(id)?;
-            let orient = json::s(&data, "orient").unwrap_or("surface").to_string();
-            let spec = parts::library::spec(id);
-            let attach = &spec["attach"];
-            let nominal = &attach["default_position"];
+        let mut params = params;
+        // A separate object moves by itself, so it always has a bone.
+        if part["surface"] == "separate" && part["part"] == "prims" && params.get("chain").is_none() { params["joint"] = Value::Bool(true); }
+        let on_socket = strict && spine.is_some() && part["mount"]["socket"].is_string();
+        if id == "prims" && (on_socket || part.get("orient").is_some()) {
+            // Shapes seated on the clay: their y axis grows out of the surface
+            // (or of an authored joint's socket), turned by `orient`.
+            let orient = json::s(part, "orient").unwrap_or("surface");
+            if !parts::seat::ORIENTS.contains(&orient) { bail!("part {uid}: orient must be one of {}", parts::seat::ORIENTS.join(", ")); }
             let on_limb = json::s(part, "onLimb");
-            let auto_mount = part.get("mount").is_none() && on.is_none() && on_limb.is_none() && attach["kind"] == "surface";
-            let mount = if auto_mount {
-                if attach["host"] == "limb" { bail!("part {uid}: {id} needs onLimb (or an explicit alternative mount)"); }
-                serde_json::json!({"bind": spine.as_ref().ok_or_else(||anyhow!("core needs mount.socket"))?.bind_for_u(json::f(nominal, "u", 0.5)),
-                    "theta": json::f(nominal, "theta", 0.0), "depth": 1.0})
-            } else { part.get("mount").cloned().unwrap_or(Value::Null) };
+            let mount = part.get("mount").cloned().unwrap_or(Value::Null);
+            if mount.is_null() && on.is_none() && on_limb.is_none() { bail!("part {uid}: a seated part needs a mount, on or onLimb"); }
             let theta = json::f(&mount, "theta", 0.0).to_radians();
             let part_index = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap_or(0);
             // A socket on an authored joint (a version 2 skeleton), by its label.
@@ -708,40 +625,30 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     &format!("Name a joint's socket label ({})", { let mut b: Vec<&str> = joint_sockets.iter().map(|s| s.base.as_str()).collect(); b.dedup(); if b.is_empty() { "none authored".to_string() } else { b.join(", ") } })).into()),
                 _ => None,
             };
-            if let Some(n) = joint_socket {
-                socketed = true;
-                // The same class rule as swapTip and attach --socket.
-                if let Err(class) = parts::library::socket_fit(id, n) {
-                    return Err(Diagnostic::error("socket.incompatible", uid, format!("/parts/{part_index}/part"),
-                        format!("{uid} sits on socket {n} and needs {class}, not {id}"), "Search by socket class for a compatible tip").into());
-                }
-            }
+            if joint_socket.is_some() { socketed = true; }
             let paired_limb = on_limb.is_some_and(|lu| limbs.iter().any(|(_, e)| e.uid == lu && e.side < 0.0));
             let pair = if let Some(n) = joint_socket {
                 joint_sockets.iter().any(|s| s.base == n && s.name.ends_with("_L")) && part.get("mirror") != Some(&Value::Bool(false))
             } else if on_limb.is_some() {
                 paired_limb && part.get("mirror") != Some(&Value::Bool(false))
             } else {
-                part.get("mirror").and_then(Value::as_bool).unwrap_or_else(|| {
-                    if auto_mount && matches!(attach["symmetry"].as_str(), Some("center" | "centre")) { return false; }
-                    // A midline spine site is one site; do not duplicate a whole
-                    // pair/radial motif in place merely because its card says "pair".
-                    on.is_some() || theta.cos().abs() >= 1e-3
-                })
+                // As for any other shape: a part on a host part pairs by
+                // default, and one on the trunk when it asks to.
+                if on.is_some() { part.get("mirror") != Some(&Value::Bool(false)) } else { part.get("mirror") == Some(&Value::Bool(true)) }
             };
             let side_list = if pair { vec![(1.0, "_L"), (-1.0, "_R")] } else { vec![(1.0, "")] };
-            let family_inset = attach["sinks_in"]["fraction_of_root_radius"].as_f64().unwrap_or_else(|| json::f(&data, "root_inset", 0.5));
             let inset = match part.get("inset") {
-                Some(value) => value.as_f64().ok_or_else(|| anyhow!("part {uid}: inset must be a number in root radii"))?,
-                None => family_inset,
+                Some(value) => value.as_f64().ok_or_else(|| anyhow!("part {uid}: inset must be a depth in recipe units"))?,
+                None => 0.0,
             };
-            let inst_scale = json::f(part, "scale", 1.0);
 
             let mut axial_fit = None;
             // On a turned trunk the right instance of a pair reuses the left's
             // seat depth along its normal: each side's clay is voxelized on the
             // world grid, so probing both would seat them slightly differently.
             let mut local_seat: Option<Option<(f64, f64)>> = None;
+            // And its slope, as parts along the mount's normal, tangent and across.
+            let mut local_slope: Option<V3> = None;
             for (side, suffix) in side_list {
                 surfaces.begin(part, suffix, primitives.len())?;
                 let core_socket = if joint_socket.is_none() && spine.is_none() && on.is_none() && on_limb.is_none() {
@@ -785,9 +692,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                         .ok_or_else(|| anyhow!("part {uid}: no limb {lu}"))?;
                     // Resolve the polar site using the reflected physical chain, so asymmetry
                     // introduced by core sockets stays local to that side.
-                    let angle = json::f(part, "theta", json::f(nominal, "theta", 0.0));
+                    let angle = json::f(part, "theta", 0.0);
                     let (point, normal, tangent, parent) = limb_site(entry,
-                        json::f(part, "at", json::f(nominal, "u", 0.5)),
+                        json::f(part, "at", 0.5),
                         if physical_site { 180.0 - angle } else { angle }, child_axes);
                     let offset = json::v3k(part, "offset").unwrap_or([0.0; 3]);
                     (add(canonical(point), local(offset)), canonical(normal), canonical(tangent), parent)
@@ -846,46 +753,50 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     f
                 };
                 let (surface, thickness) = found.unwrap_or((approx, 0.0));
-                // Size: given, or `span` (greatest span as a multiple of the host thickness), or 1.
-                let mut params = params.clone();
-                let m0 = parts::library::measure(id, &params)?;
-                let size_from = if params.get("size").is_some() { "params" } else if let (Some(span), true) = (json::fo(part, "span"), thickness > 0.0) {
-                    params["size"] = serde_json::json!(span * thickness / (m0.greatest * inst_scale).max(1e-9));
-                    "span"
-                } else { "default" };
-                let size = json::f(&params, "size", 1.0) * inst_scale;
-                // Seat: sink the root into the surface by the family's inset (in root radii).
-                let origin = sub(surface, scale(n, inset * m0.root_radius * size));
+                let origin = sub(surface, scale(n, inset));
                 let frame_axes = [0, 1, 2].map(|k| { let mut e = [0.0; 3]; e[k] = 1.0; local(e) });
-                let basis = parts::library::orient_basis_in(json::s(part, "orient").unwrap_or(&orient), n, t, frame_axes);
+                let stands = if orient != "flush" { n } else {
+                    let across = cross(t, n);
+                    let slope = local_slope.filter(|_| mirrored_seat && side < 0.0).or_else(|| {
+                        // An authored joint's clay is laid out later: it stands square on that.
+                        if js.is_some() || found.is_none() { return None; }
+                        let e = cell;
+                        let g = [0, 1, 2].map(|k| { let mut d = [0.0; 3]; d[k] = e; host_sdf(add(surface, d)) - host_sdf(sub(surface, d)) });
+                        (len(g) > 0.2 * e).then(|| { let g = norm(g); [dot(g, n), dot(g, t), dot(g, across)] })
+                    });
+                    if mirrored_seat && side > 0.0 { local_slope = slope; }
+                    slope.map_or(n, |[a, b, c]| norm(add(add(scale(n, a), scale(t, b)), scale(across, c))))
+                };
+                let basis = parts::seat::basis(orient, stands, t, frame_axes);
                 validate_basis(basis, uid)?;
                 let parent = bone.as_str();
-                let pl = parts::library::Placement { uid, suffix, side, origin, basis, host_bone: parent, cell, seated: None };
-                let out = parts::library::place(id, &pl, &params, json::v3k(part, "rot"), inst_scale)?;
+                let o = if side < 0.0 { [-origin[0], origin[1], origin[2]] } else { origin };
+                let mut out = parts::prims::prims(uid, side, suffix, o, parent, &params, cell)?;
+                if out.anim.is_none() && !out.bones.is_empty() {
+                    out.anim = Some(serde_json::json!({"cap": params["cap"], "frame": [[side, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "mirrored": side < 0.0, "hinges": [], "part": "prims"}));
+                }
+                let span = parts::seat::span(&out);
+                let axes = if side < 0.0 { let [x, y, z] = basis; [[x[0], -x[1], -x[2]], [-y[0], y[1], y[2]], [-z[0], z[1], z[2]]] } else { basis };
+                let seat = Turn { pivot: o, axes };
+                seat.bones(&mut out.bones); seat.prims(&mut out.primitives); seat.meshes(&mut out.meshes); seat.contacts(&mut out.contacts); seat.anim(&mut out.anim);
                 if side > 0.0 || host.is_some() || core_socket.is_some() || js.is_some() {
                     let mut notes = vec![];
                     if found.is_none() { notes.push("no host surface along the mount normal: placed at the authored point".to_string()); }
-                    let r = json::nums(&data["params"]["size"]);
-                    if r.len() == 3 && (json::f(&params, "size", 1.0) < r[0] || json::f(&params, "size", 1.0) > r[1]) { notes.push(format!("size outside the family's control range [{}, {}]", r[0], r[1])); }
                     fits.push(serde_json::json!({"uid": uid, "side": Side::from_suffix(suffix), "part": id, "mount": if on.is_some() { "part" } else if on_limb.is_some() { "limb" } else if js.is_some() { "socket" } else if core_socket.is_some() { "core" } else { "spine" },
                         "socket": js.map(|s| s.name.clone()),
-                        "size": round_dp(json::f(&params, "size", 1.0), 4), "sizeFrom": size_from,
-                        "spanOfHost": if thickness > 0.0 { serde_json::json!(round_dp(m0.greatest * size / thickness, 3)) } else { Value::Null },
-                        "rootOfHost": if thickness > 0.0 { serde_json::json!(round_dp(2.0 * m0.root_radius * size / thickness, 3)) } else { Value::Null },
-                        "hostThickness": round_dp(thickness, 4), "seatShift": round_dp(len(sub(surface, approx)), 4), "inset": inset, "insetFrom": if part.get("inset").is_some() { "instance" } else { "family" },
-                        "shape": parts::library::shape_checks(id, &m0), "snapped": out.anim.as_ref().map(|a| a["snapped"].clone()), "notes": notes}));
+                        "spanOfHost": if thickness > 0.0 { serde_json::json!(round_dp(span / thickness, 3)) } else { Value::Null },
+                        "hostThickness": round_dp(thickness, 4), "seatShift": round_dp(len(sub(surface, approx)), 4), "inset": inset, "orient": orient, "notes": notes}));
                 }
                 let socket = core_socket.map(|s| s.name.clone()).or_else(|| js.map(|s| s.name.clone()));
                 anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, parent, &out.bones)?;
                 anatomy.set_attachment(reflected(surface), reflected(n), reflected(t));
+                let own = out.bones.first().map_or_else(|| parent.to_string(), |b| b.name.clone());
+                anatomy.set_direct_skin_supports(&out.meshes);
                 bones.extend(out.bones);
                 primitives.extend(out.primitives);
-                let o = if side < 0.0 { [-origin[0], origin[1], origin[2]] } else { origin };
-                surfaces.remember(uid, suffix, o, &format!("{uid}{suffix}"));
-                part_entries.push(PartEntry { uid: format!("{uid}{suffix}"), part: id.into(), origin: o, bone: format!("{uid}{suffix}"), size, pitch: 0.0, anim: out.anim });
-                if suffix != "_R" && part_entries.iter().all(|p| p.uid != uid) {
-                    part_entries.push(PartEntry { uid: uid.into(), part: id.into(), origin: o, bone: format!("{uid}{suffix}"), size, pitch: 0.0, anim: None });
-                }
+                meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
+                surfaces.remember(uid, suffix, o, &own);
+                enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin: o, bone: own, size: 1.0, pitch: 0.0, anim: out.anim }, suffix);
             }
             continue;
         }
@@ -935,7 +846,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let out = match id {
                 "profile_head" => parts::head::profile_head(origin, &bone, &params).out,
                 "blob" => parts::blob::blob(uid, side, suffix, origin, &bone, &params),
-                "prims" => parts::prims::prims(uid, side, suffix, origin, &bone, &params)?,
+                "prims" => parts::prims::prims(uid, side, suffix, origin, &bone, &params, cell)?,
                 "drop_ear" => {
                     let h = host.as_ref().ok_or_else(|| anyhow!("drop_ear {uid} needs `on` a host part"))?;
                     let others: Vec<&Prim> = primitives.iter().filter(|p| p.bone_name() != Some(bone.as_str())).collect();
@@ -952,7 +863,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let mut out = out;
             if let Some(axes) = turn_axes {
                 let t = Turn { pivot: origin, axes };
-                t.bones(&mut out.bones); t.prims(&mut out.primitives); t.meshes(&mut out.meshes); t.contacts(&mut out.contacts);
+                t.bones(&mut out.bones); t.prims(&mut out.primitives); t.meshes(&mut out.meshes); t.contacts(&mut out.contacts); t.anim(&mut out.anim);
             }
             let (mount, parent) = out.bones.first().map_or_else(
                 || (if id == "blob" { parts::blob::center(origin, side, &params) } else { origin }, bone.as_str()),
@@ -965,11 +876,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             surfaces.remember(uid, suffix, anchor, parent);
             anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, &bone, &out.bones)?;
             anatomy.set_direct_skin_supports(&out.meshes);
+            // Motion turns a part that has its own bone; everything else rides its host.
+            let own = out.anim.as_ref().and(out.bones.first()).map(|b| b.name.clone());
             bones.extend(out.bones);
             primitives.extend(out.primitives);
-            meshes.extend(out.meshes);
-            part_entries.retain(|p| p.uid != uid);
-            part_entries.push(PartEntry { uid: uid.into(), part: id.into(), origin, bone: bone.clone(), size: json::f(&params, "size", 1.0), pitch: out.pitch.unwrap_or(0.0), anim: out.anim.clone() });
+            meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
+            enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin, bone: own.unwrap_or_else(|| bone.clone()), size: json::f(&params, "size", 1.0), pitch: out.pitch.unwrap_or(0.0), anim: out.anim }, suffix);
         }
     }
 
@@ -997,11 +909,13 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             .map(|s| crate::core_body::Socket { name: s.name, owner: s.owner, point: s.point, normal: s.normal, up: Some(s.up) }));
     }
     for (part, index) in deferred {
-        let out = joined_prims(part, index, &bones)?;
+        let out = joined_prims(part, index, &bones, cell)?;
         let uid = json::s(part, "uid").unwrap();
         surfaces.begin(part, "", primitives.len())?;
-        anatomy.record(uid, Side::Center, "part", None, None, &out.1, &[])?;
+        anatomy.record(uid, Side::Center, "part", None, None, &out.2, &[])?;
+        anatomy.set_direct_skin_supports(&out.1);
         primitives.extend(out.0);
+        meshes.extend(owned(out.1, uid));
     }
 
     // Late features: anchored on the finished skeleton, sockets and clay.
@@ -1072,21 +986,68 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         None => 0,
     }).collect();
     let mesh_region: Vec<u32> = meshes.iter().map(|m| if m.tag.is_empty() { 0 } else { region_of(&m.tag) }).collect();
+    let layers = crate::layer::resolve(recipe, &meshes, json::f(recipe.get("clay"), "voxel", 0.008))?;
+    let layer_lifts = layers.settle(&mut meshes, |p| {
+        // Its own bone stands where it is attached. Otherwise the part's
+        // origin, which both sides of a pair share but for its x.
+        if let Some(b) = bones.iter().find(|b| p.own && b.name == p.bone) { return b.position; }
+        let (uid, side) = match p.name.strip_suffix("_L") { Some(n) => (n, 1.0), None => p.name.strip_suffix("_R").map_or((&p.name[..], 0.0), |n| (n, -1.0)) };
+        let at = part_entries.iter().find(|e| e.uid == uid).map_or([0.0; 3], |e| e.origin);
+        if side == 0.0 { at } else { [side * at[0].abs(), at[1], at[2]] }
+    }, |p, at| {
+        let uid = p.name.strip_suffix("_L").or_else(|| p.name.strip_suffix("_R")).unwrap_or(&p.name);
+        let on_body = recipe.parts().iter().any(|q| q["uid"] == uid && q.get("mount").is_some() && q.get("on").is_none() && q.get("onLimb").is_none());
+        let line = &spine.as_ref().filter(|_| on_body)?.stations;
+        let center = line.windows(2).map(|w| {
+            let (a, b) = ([w[0].x, w[0].y, w[0].z], [w[1].x, w[1].y, w[1].z]);
+            let d = sub(b, a);
+            add(a, scale(d, (dot(sub(at, a), d) / dot(d, d).max(1e-12)).clamp(0.0, 1.0)))
+        }).min_by(|a, b| len(sub(at, *a)).total_cmp(&len(sub(at, *b))))?;
+        Some(sub(at, center))
+    });
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
     let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
+    let objects = objects(recipe, &bones)?;
     let mut sockets = sockets;
     sockets.extend(sockets_out);
     // Sculpt last, on the finished rest clay. Defaults scale with the
     // recipe's voxel, not a build override, so an edit is the same shape
     // at every resolution.
-    let (sculpt, sculpt_entries) = {
+    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), material, cages) = {
         let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
         let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
         let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
-        crate::sculpt::resolve(&recipe.0, &scene)?
+        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, crate::material::covers(&recipe.0, &scene)?, crate::cage::resolve(&recipe.0, &scene)?)
     };
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, sculpt_entries })
+    let mut bones = bones;
+    bones.extend(loose_bones);
+    let links = crate::links::links(&recipe.0, &bones, &skeleton, |bone| {
+        let anim = part_entries.iter().find(|p| p.bone == bone)?.anim.as_ref()?;
+        let c: Vec<V3> = anim["frame"].as_array()?.iter().filter_map(json::v3).collect();
+        let (axis, range) = (json::v3k(&anim["slide"], "axis")?, json::nums(&anim["slide"]["range"]));
+        Some((add(add(scale(c[0], axis[0]), scale(c[1], axis[1])), scale(c[2], axis[2])), [range[0], range[1]]))
+    })?;
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, material, links, layers, layer_lifts, sculpt_entries, cages })
+}
+
+/// The separate objects a recipe asks for, by side.
+fn objects(recipe: &Recipe, bones: &[BoneSpec]) -> Result<Vec<Object>> {
+    let mut out = vec![];
+    for (list, item) in [("limbs", recipe.limbs()), ("parts", recipe.parts())].into_iter().flat_map(|(k, v)| v.iter().map(move |x| (k, x))) {
+        if item["surface"] != "separate" { continue; }
+        let uid = json::s(item, "uid").unwrap_or("");
+        let before = out.len();
+        for side in ["", "_L", "_R"] {
+            // Its first bone: the parent comes before its children.
+            let first = bones.iter().find(|b| b.name.strip_suffix(side).is_some_and(|n| n == uid || (n.strip_prefix(uid).is_some_and(|r| r.starts_with('_') && r[1..].bytes().all(|c| c.is_ascii_digit()) && r.len() > 1))));
+            if let Some(b) = first { out.push(Object { name: format!("{uid}{side}"), bone: b.name.clone() }); }
+        }
+        if out.len() == before {
+            bail!("{list} {uid}: a separate object needs a bone of its own, so that it can be left behind. Build it from prims, or give it a chain");
+        }
+    }
+    Ok(out)
 }
 
 /// Group the clay by appendage and say where each joins the body.

@@ -102,4 +102,5 @@ at more than 60 degrees. Neither can lie on the other, so they have no depth and
 aren't moved apart. Each clip lists how far the
 row `opens` in degrees or `lifts`. A row that still cuts is a warning and never
 fails. A large lift means the pieces are crowded, so use fewer, narrower or
-flatter ones.
+flatter ones. Give each piece one plate. Put small covering feathers in a row of their
+own with `over`, because plates stacked in one piece push the whole row apart.

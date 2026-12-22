@@ -101,6 +101,18 @@ A section smaller than the clay voxel still builds. It warns with
 `volume.belowResolution` at the profile's pointer, because the mesh may
 lose it.
 
+### Hollow a body out
+
+`subtract` can open a cavity for something to live in, such as a neck in a shell, a
+tongue in a mouth or a claw in its sheath. Cut the body with a `subtract` shape on an
+ordinary `prims` part. Then build the moving piece inside from
+[authored joints](skeleton.md) and volumes, which are laid out after the cut. It keeps
+its own skin, and the wall stays with the body. Root it on a mass that touches the back
+of the cavity so that it is not a loose piece.
+
+Leave the walls at least two or three voxels thick and the piece about a voxel of
+room. `check` doesn't report contact shallower than one voxel.
+
 ## Membranes
 
 A membrane bridges two ordered rails of anchors with a patch grid. It is
@@ -121,11 +133,13 @@ kept as its own thin mesh, so voxel fusion cannot erase it:
 | `edge` | Thickness at the two free edges that join the rails' ends, for edge support | `thickness` |
 | `columns`, `rows` | Grid cells along and across the rails | `12`, `6` |
 | `billow` | Bow of each span along the patch normal, as a fraction of the span (−0.5 to 0.5) | `0` |
-| `support` | Share of the skin the rails' nearest common ancestor bone takes at the middle row, falling to zero on each rail (0–1). It stops the middle bowing when the branches turn opposite ways | `0.75` |
+| `support` | Share of the skin the rails' nearest common ancestor bone takes at the middle row, falling to zero on each rail (0–1). It stops the middle bowing when the branches turn opposite ways | `0.75`, or `0` with `folds` |
+| `folds` | `true` for a sheet that closes up in a clip, such as a folded wing or a fan | `false` |
 | `tone` | Clay tone | the clay default |
 
 Each grid point blends the weights of its two rail points, and each rail
-point blends its neighbouring anchors. The weights are normalised. At rest the build refuses rails that cross
+point blends its neighbouring anchors. The weights are normalised. Each anchor gets its own
+column if there are enough, so corners stay sharp. At rest the build refuses rails that cross
 (`membrane.crossedRails`), faces that invert (`membrane.invertedFace`),
 spans that collapse (`membrane.collapsedSpan`) and coincident consecutive
 anchors (`membrane.collapsedRail`). These fail at the rails' pointer. A
@@ -134,6 +148,11 @@ against the sheet's normal, not only the cell as a whole. The build then
 poses the sheet at sampled times of every clip. The report's `membranes`
 lists, per membrane, its anchors, the largest root gap and bow, the samples
 per clip and any fault with its clip, time and grid cell.
+
+A sheet that crosses itself, turns over or closes in a clip is a fault, unless you set
+`folds`. Then each clip lists when it first closes under `closesAt`. It must still be open
+at rest and stay on its anchors. Model a wing open and fold it with a
+[driver](drivers.md), turning each finger from the wrist with a `bone:` move.
 
 The root gap is how far each anchor, moved with its bone, sits from its rail
 on the exported sheet (the grid's first or last row, as a polyline), in

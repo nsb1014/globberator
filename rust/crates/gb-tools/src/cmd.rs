@@ -1080,7 +1080,15 @@ pub fn seam_gates(report: &Value) -> Vec<Value> {
     let mut out = vec![];
     if let Some(ms) = report.get("membranes").and_then(|m| m.as_array()).filter(|m| !m.is_empty()) {
         let pass = ms.iter().all(|m| m["pass"] == true);
-        let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).collect();
+        let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).map(|mut d| {
+            // Every fault is in a clip and about the sheet's shape, so it may be meant.
+            let found: Vec<&Value> = ms.iter().filter(|m| m["name"] == d["name"]).flat_map(|m| m["clips"].as_object().into_iter().flat_map(|c| c.values())
+                .flat_map(|c| c["faults"].as_array().into_iter().flatten())).collect();
+            if !found.is_empty() && found.len() as u64 == d["faults"].as_u64().unwrap_or(0) && found.iter().all(|f| f["code"] != "membrane.rootGap") {
+                d["fix"] = json!("if this sheet is meant to close in the clip, set params.folds to true");
+            }
+            d
+        }).collect();
         out.push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
     }
     if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {

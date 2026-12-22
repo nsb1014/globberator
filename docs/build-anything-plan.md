@@ -245,6 +245,12 @@ needs.
 | 13. Other animals | A songbird, a griffin and a bat fold using recipe changes only. A turtle pulls its head into its shell without cutting through it. |
 | 14. Detail material | One pattern is baked onto one creature with no slowdown to shape or motion edits. |
 
+**The four animals of step 13 are built**, each from a recipe with one driver, and pass
+`check` with warnings. The songbird and griffin needed no engine change. The bat and
+turtle turned up three general faults, now fixed: a sheet could not be declared to
+fold, its grid cut the corners between anchors, and a carved shape took over the skin
+of whatever was built in the hole. No engine code names an animal.
+
 Holds come first because they block the most and have the worst workaround. Drivers follow
 slides so that one value can move both. Step 13 is the main test. If any of them needs engine code named after an animal,
 the tools are not general enough.

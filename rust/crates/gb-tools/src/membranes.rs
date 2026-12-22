@@ -136,12 +136,17 @@ pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
                     if !faults.iter().any(|(y, _): &(gb_parts::membrane::Fault, f64)| y.code == x.code && y.column == x.column) { faults.push((x, t)); }
                 }
             }
+            // A sheet declared to fold may close, cross and turn over; when it first does is kept.
+            let closes = if m.folds { faults.iter().map(|f| f.1).min_by(f64::total_cmp) } else { None };
+            if m.folds { faults.clear(); }
             let mut listed: Vec<Value> = faults.iter().map(|(f, t)| fault_json(f, Some(*t))).collect();
             listed.extend(gap_fault((gap.0, gap.1), Some(&c.name), Some(gap.2)));
             total += listed.len();
             worst_gap = worst_gap.max(gap.0);
             worst_bow = worst_bow.max(bent);
-            per_clip.insert(c.name.clone(), json!({"samples": ts.len(), "maxRootGap": r(gap.0 * s), "maxBow": r(bent), "faults": listed}));
+            let mut row = json!({"samples": ts.len(), "maxRootGap": r(gap.0 * s), "maxBow": r(bent), "faults": listed});
+            if let Some(t) = closes { row["closesAt"] = json!(r(t)); }
+            per_clip.insert(c.name.clone(), row);
         }
         out.push(json!({
             "name": m.name, "uid": m.uid, "path": format!("/parts/{}", m.source),

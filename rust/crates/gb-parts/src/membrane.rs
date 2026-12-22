@@ -1,7 +1,7 @@
 //! A thin membrane spanned between two ordered rails of anchors.
 //!
 //! The patch grid runs `columns` steps along the rails (by arc length on
-//! each rail) and `rows` steps across, from rail A to rail B. Each grid point
+//! each rail, with a column on every anchor) and `rows` steps across, from rail A to rail B. Each grid point
 //! is skinned by blending its two rail points' weights across the patch; a
 //! rail point blends its neighbouring anchors' weights along the rail. The
 //! surface is a closed slab `thickness` thick (thicker toward the two free
@@ -60,13 +60,30 @@ fn normalized(mut w: Vec<(String, f64)>) -> Vec<(String, f64)> {
     w
 }
 
-/// A rail sampled at `n + 1` points evenly by arc length, with weights.
+/// Arc length at each of the `n + 1` columns: even, but for the column nearest
+/// each anchor, which sits on it so that the sheet does not cut its corner.
+fn stops(arc: &[f64], n: usize) -> Vec<f64> {
+    let (total, last) = (*arc.last().unwrap(), arc.len() - 1);
+    // Too few columns to give each anchor its own.
+    if last > n { return (0..=n).map(|i| total * i as f64 / n as f64).collect(); }
+    let mut at = vec![0];
+    for (k, s) in arc.iter().enumerate().take(last).skip(1) {
+        let near = (s / total.max(1e-12) * n as f64).round() as usize;
+        at.push(near.clamp(at[k - 1] + 1, n - (last - k)));
+    }
+    at.push(n);
+    let mut out = vec![0.0];
+    for k in 0..last { for i in at[k] + 1..=at[k + 1] {
+        out.push(arc[k] + (arc[k + 1] - arc[k]) * (i - at[k]) as f64 / (at[k + 1] - at[k]) as f64);
+    } }
+    out
+}
+
+/// A rail sampled at `n + 1` points along its length, with weights.
 fn sample(rail: &[RailPoint], n: usize) -> Vec<(V3, Vec<(String, f64)>)> {
     let mut arc = vec![0.0];
     for w in rail.windows(2) { arc.push(arc.last().unwrap() + len(sub(w[1].point, w[0].point))); }
-    let total = *arc.last().unwrap();
-    (0..=n).map(|i| {
-        let s = total * i as f64 / n as f64;
+    stops(&arc, n).into_iter().map(|s| {
         let k = (0..rail.len() - 1).find(|&k| s <= arc[k + 1] + 1e-12).unwrap_or(rail.len() - 2);
         let seg = (arc[k + 1] - arc[k]).max(1e-12);
         let t = ((s - arc[k]) / seg).clamp(0.0, 1.0);
@@ -317,5 +334,19 @@ mod tests {
         g.points[k][0] += 0.4;
         let f = check(g.columns, g.rows, &g.points, 0.02);
         assert!(f.iter().any(|x| x.code == "membrane.invertedFace"), "{f:?}");
+    }
+
+    /// Bent rails keep their corners, however the columns fall.
+    #[test]
+    fn every_anchor_has_a_column() {
+        for n in 3..12 {
+            let at = stops(&[0.0, 0.1, 0.13, 1.0], n);
+            assert_eq!(at.len(), n + 1);
+            assert!(at.windows(2).all(|w| w[1] > w[0]), "{at:?}");
+            for a in [0.0, 0.1, 0.13, 1.0] { assert!(at.iter().any(|x| (x - a).abs() < 1e-12), "{a} {at:?}"); }
+        }
+        // Anchors already on columns change nothing, and too few columns stay even.
+        assert!(stops(&[0.0, 0.5, 1.0], 4).iter().zip([0.0, 0.25, 0.5, 0.75, 1.0]).all(|(a, b)| (a - b).abs() < 1e-12));
+        assert_eq!(stops(&[0.0, 0.1, 0.2, 1.0], 2), [0.0, 0.5, 1.0]);
     }
 }

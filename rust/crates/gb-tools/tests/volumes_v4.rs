@@ -473,3 +473,31 @@ fn contour_mounts_and_surface_queries_follow_the_contour() {
         assert!(len(sub(p, add(f.center, add(scale(f.lateral, lat), scale(f.up, up))))) < 1e-12);
     }
 }
+
+/// Something built inside a carved hole keeps its own skin, and the wall
+/// around it stays with the body.
+#[test]
+fn a_neck_in_a_carved_cavity_moves_without_the_shell() {
+    let mut r = gb_tools::ops::new_recipe("shell", "blank").unwrap();
+    r["version"] = json!(2);
+    r["clay"]["voxel"] = json!(0.02);
+    r["spine"] = json!([{"id": "r0", "y": 0.4, "z": -0.4, "w": 0.2, "h": 0.2}, {"id": "mid", "y": 0.4, "z": 0, "w": 0.3, "h": 0.3}, {"id": "r1", "y": 0.4, "z": 0.3, "w": 0.24, "h": 0.24}]);
+    r["skeleton"] = json!({"joints": [{"id": "neck", "parent": "chest", "station": "mid", "at": [0, 0, -0.1], "radius": 0.05}, {"id": "head", "parent": "neck", "at": [0, 0, 0.35], "radius": 0.06}]});
+    r["parts"] = json!([
+        {"uid": "hole", "part": "prims", "bone": "chest", "mount": {"bind": ["mid", "r1", 0], "theta": 90, "depth": 0}, "params": {"blend": 0.02, "shapes": [
+            {"type": "loft", "subtract": true, "rings": [[0, 0, -0.2, 0.18, 0.18], [0, 0, 0.7, 0.18, 0.18]]}]}},
+        {"uid": "root", "part": "volume", "params": {"anchors": [{"station": "mid", "at": [0, 0, -0.3]}, {"joint": "neck"}], "width": 0.05}}]);
+    let asset = gb_rig::assemble(&gb_core::Recipe::from_value(r).unwrap(), &Default::default()).unwrap();
+    let share = |v: usize, names: [&str; 2]| -> f64 {
+        (0..4).filter(|k| names.contains(&asset.bones[asset.skin_index[4 * v + k] as usize].name.as_str())).map(|k| asset.skin_weight[4 * v + k] as f64).sum()
+    };
+    let (mut inner, mut wall) = (0, 0);
+    for v in 0..asset.vertex_count() {
+        let p: [f64; 3] = [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64);
+        let out = p[0].hypot(p[1] - 0.4 - asset.ground);
+        if !(0.05..0.25).contains(&p[2]) { continue; }
+        if out < 0.08 { inner += 1; assert!(share(v, ["neck", "head"]) > 0.95, "{p:?}: {}", share(v, ["neck", "head"])); }
+        if out > 0.16 { wall += 1; assert!(share(v, ["pelvis", "chest"]) > 0.95, "{p:?}: {}", share(v, ["pelvis", "chest"])); }
+    }
+    assert!(inner > 100 && wall > 100, "{inner} {wall}");
+}

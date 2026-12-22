@@ -20,7 +20,7 @@ pub const VOLUME_KEYS: [&str; 13] = ["anchors", "shape", "width", "depth", "tape
 const BULGE_KEYS: [&str; 4] = ["at", "spread", "amount", "toward"];
 
 /// Params a membrane takes.
-pub const MEMBRANE_KEYS: [&str; 8] = ["rails", "thickness", "edge", "columns", "rows", "billow", "tone", "support"];
+pub const MEMBRANE_KEYS: [&str; 9] = ["folds", "rails", "thickness", "edge", "columns", "rows", "billow", "tone", "support"];
 
 /// A membrane as built: its rails' anchors, its grid and where its mesh sits
 /// in the layout's direct meshes.
@@ -36,6 +36,9 @@ pub struct MembraneEntry {
     pub columns: usize,
     pub rows: usize,
     pub thickness: f64,
+    /// The author expects it to close up in clips.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub folds: bool,
     /// Rail A and rail B anchors.
     pub rails: [Vec<Anchor>; 2],
     /// Grid point of each rail anchor (row 0 for rail A, the last row for B).
@@ -158,7 +161,12 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
     }
     let to_rail = |r: &[Anchor]| r.iter().map(|a| RailPoint { point: a.point, weights: a.weights.clone() }).collect::<Vec<_>>();
     let (ra, rb) = (to_rail(&rails[0]), to_rail(&rails[1]));
-    let support = number(params, "support", 0.75, 0.0, 1.0, &path, uid)?;
+    let folds = match params.get("folds") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/folds"), "folds is true or false".into(), "Set true for a sheet that closes up in a clip"))?,
+    };
+    // Support holds the middle open, so a sheet that closes starts without it.
+    let support = number(params, "support", if folds { 0.0 } else { 0.75 }, 0.0, 1.0, &path, uid)?;
     let shared = common_ancestor(ctx.bones, rails.iter().flatten().map(|a| a.bone.as_str()));
     let spec = Spec { thickness, edge, columns, rows, billow, tone, support: shared.filter(|_| support > 0.0).map(|b| (b, support)) };
     let grid = mem::grid([&ra, &rb], &spec);
@@ -190,7 +198,7 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
             roots.push(grid.index(k, row));
         }
     }
-    Ok((m, MembraneEntry { name: format!("{uid}{suffix}"), uid: uid.into(), source: index, mesh: mesh_index, columns, rows, thickness, rails, roots }))
+    Ok((m, MembraneEntry { name: format!("{uid}{suffix}"), uid: uid.into(), source: index, mesh: mesh_index, columns, rows, thickness, folds, rails, roots }))
 }
 
 /// A volume as built: its anchors, the prim index and its sampled radii.

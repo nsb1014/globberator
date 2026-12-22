@@ -213,6 +213,33 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     assert!(check.to_string().contains("membrane"), "{check}");
 }
 
+/// The same fold passes once the recipe says the sheet closes there, and only
+/// for that: one that leaves its anchors still fails.
+#[test]
+fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
+    let tmp = scratch("v4-membrane-folds");
+    let mut r = webbed();
+    for j in r["skeleton"]["joints"].as_array_mut().unwrap() {
+        if j.get("constraint").is_some() { j["constraint"]["min"] = json!(-90); j["constraint"]["max"] = json!(90); }
+    }
+    let undeclared = with_spread(&tmp, "undeclared.json", &mut r.clone(), 70.0);
+    let (_, report) = build_lods(&undeclared, &tmp.join("undeclared"));
+    let gate = &gb_tools::cmd::seam_gates(&report)[0];
+    assert!(gate["pass"] == false && gate["detail"][0]["fix"].as_str().unwrap().contains("params.folds"), "{gate}");
+    let k = r["parts"].as_array().unwrap().iter().position(|p| p["uid"] == "web").unwrap();
+    r["parts"][k]["params"]["folds"] = json!(true);
+    let recipe = with_spread(&tmp, "folds.json", &mut r, 70.0);
+    let (_, report) = build_lods(&recipe, &tmp.join("folds"));
+    let m = &report["membranes"][0];
+    assert!(m["pass"] == true && m["clips"]["spread"]["closesAt"].as_f64().unwrap() > 0.0 && m["clips"]["swim"].get("closesAt").is_none(), "{m}");
+    let strokes: Vec<Value> = ["fin_mid", "fin_a", "fin_b", "fin_a_tip", "fin_b_tip"].iter().map(|b| json!({"op": "transfer", "bone": b, "to": "bend"})).collect();
+    r["skin"] = json!({"paint": strokes});
+    let off = with_spread(&tmp, "off.json", &mut r, 70.0);
+    let (_, report) = build_lods(&off, &tmp.join("off"));
+    let gate = &gb_tools::cmd::seam_gates(&report)[0];
+    assert!(gate["pass"] == false && gate["detail"][0].get("fix").is_none(), "{gate}");
+}
+
 /// An intact sheet that pulls away from its anchors fails on its root gap,
 /// naming the anchor, clip and time, in metres, while its grid stays clean.
 /// Here every fin branch bone's weight moves onto `bend`, so the web and

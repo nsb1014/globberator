@@ -17,6 +17,7 @@ cargo test --locked --release --workspace
 For a new asset, follow [Design a creature from a brief](docs/designing-a-creature.md).
 To see an edit in seconds while you work, use [`try`](docs/try.md). To check a
 version while you go on editing, use [`keep`](docs/keep.md).
+To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
 
 Cargo downloads crates on first build. The [motion studies](library/README.md)
 and engine tests live here. Install the optional Khronos validator

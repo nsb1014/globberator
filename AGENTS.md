@@ -175,6 +175,7 @@ new candidate. After inspecting the current candidate, run
 | Game GLB with detail levels | `pf rust build RECIPE --out DIR`. Add `--lods`, `--texture`, `--clips` or `--root-motion` as requested. |
 | Static model | `pf rust build RECIPE --no-anim --out DIR` |
 | Gate check of a recipe | `pf rust check RECIPE --out DIR`. Inspect the JSON `pass` field. |
+| Check of a GLB without its recipe | `pf rust check --glb FILE.glb --clips a,b`. Read `findings` and `skipped` as well as `pass`. See [checking a GLB](rust/docs/check-glb.md). |
 | Editable Blender rig | `pf rust handoff RECIPE --out DIR`. Add `--check-rig GAME.glb` to compare it with a game export. |
 
 Select motion studies marked `ready`. Compare the built clip list with the

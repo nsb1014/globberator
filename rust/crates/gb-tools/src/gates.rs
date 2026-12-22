@@ -3,7 +3,7 @@
 //! no thresholds). Gates are measured on the exported GLB as an engine loads it.
 //!   1. valid GLB   2. requested clips exist and loop   3. planted feet neither
 //!   slide nor sink; whole-mesh ground and declared limits   4. no detached or missing geometry   5. deterministic build
-use anyhow::Result;
+use anyhow::{ensure, Result};
 mod floor;
 use crate::behavior::ground::GroundFrame;
 use gb_core::{json as j, math::*, Recipe};
@@ -16,8 +16,16 @@ fn gate(name: &str, pass: bool, detail: Value) -> Value { json!({"gate": name, "
 /// Body size for tolerances: the height, or half the longest horizontal
 /// extent for low, long bodies (a centipede is barely taller than its legs).
 fn height(glb: &GlbAsset) -> Result<f64> {
-    let s = glb.scene(0, None, 0.0, false)?;
-    let (lo, hi) = s.bounds();
+    // Every piece of the model at its finest level: one mesh in our exports.
+    let nodes = glb.mesh_nodes();
+    let level = |name: &str| crate::import::detail(name);
+    let finest = |name: &str| { let (piece, n) = level(name); !nodes.iter().any(|(_, o)| { let (p, m) = level(o); p == piece && m < n }) };
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for (i, _) in nodes.iter().enumerate().filter(|(_, (_, name))| finest(name)) {
+        let (a, b) = glb.scene(i, None, 0.0, false)?.bounds();
+        for k in 0..3 { lo[k] = lo[k].min(a[k]); hi[k] = hi[k].max(b[k]); }
+    }
+    ensure!((0..3).all(|k| lo[k].is_finite() && hi[k].is_finite()), "the GLB has no mesh to measure");
     Ok((hi[1] - lo[1]).max(0.5 * (hi[0] - lo[0]).max(hi[2] - lo[2])).max(1e-6))
 }
 
@@ -157,13 +165,22 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
 
 /// Gate 4: every LOD has geometry; every small connected piece touches the
 /// main body; every recipe limb and part owns some vertices in LOD0.
-fn geometry_gate(glb: &GlbAsset, recipe: &Recipe, touch: f64) -> Result<Value> {
+/// Without a recipe, ownership is not judged.
+fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<Value> {
     let mut ok = true;
     let mut lods = vec![];
     for (li, (_, name)) in glb.mesh_nodes().iter().enumerate() {
         let s = glb.scene(li, None, 0.0, false)?;
-        let m = &s.meshes[0];
+        // One surface per material: judged together as one mesh.
+        let mut surfaces = s.meshes.into_iter();
+        let mut m = surfaces.next().unwrap_or_default();
+        for more in surfaces {
+            let base = (m.positions.len() / 3) as u32;
+            m.positions.extend(more.positions);
+            m.indices.extend(more.indices.iter().map(|i| i + base));
+        }
         let n = m.positions.len() / 3;
+        if n == 0 { ok = false; lods.push(json!({"mesh": name, "triangles": 0, "pieces": 0, "detachedPieces": []})); continue; }
         // Weld by position, union-find over triangles.
         let mut weld: HashMap<[u32; 3], usize> = HashMap::new();
         let id: Vec<usize> = (0..n).map(|v| { let k = [m.positions[3 * v].to_bits(), m.positions[3 * v + 1].to_bits(), m.positions[3 * v + 2].to_bits()]; let l = weld.len(); *weld.entry(k).or_insert(l) }).collect();
@@ -209,6 +226,7 @@ fn geometry_gate(glb: &GlbAsset, recipe: &Recipe, touch: f64) -> Result<Value> {
         ok &= detached.is_empty() && !empty;
         lods.push(json!({"mesh": name, "triangles": m.indices.len() / 3, "pieces": comps.len(), "detachedPieces": detached}));
     }
+    let Some(recipe) = recipe else { return Ok(gate("no detached or missing geometry", ok, json!({"lods": lods, "touchDistance": touch}))); };
     // Ownership: each limb/part's bones dominate some LOD0 vertices.
     let skin = &glb.glb.json["skins"][0];
     let jn: Vec<String> = skin["joints"].as_array().map(|a| a.iter().map(|x| glb.glb.json["nodes"][x.as_u64().unwrap() as usize]["name"].as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
@@ -321,20 +339,28 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
 
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
 pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
+    let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
+    run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt)
+}
+
+/// The gates that need only the file. `glb` holds the clips to judge.
+pub fn check_file(bytes: &[u8], glb: GlbAsset, expected: &[String], validation: &Value) -> Result<Value> {
+    run(bytes, &Ok(glb), None, expected, validation, None)
+}
+
+fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>) -> Result<Value> {
     let mut gates = vec![];
-    let loaded = GlbAsset::load(glb_bytes);
     let errors = validation["errors"].as_u64().unwrap_or(1);
     let required_sockets = loaded.as_ref().map(socket_findings).unwrap_or_default();
     gates.push(gate("valid GLB", errors == 0 && loaded.is_ok() && required_sockets.is_empty(), json!({"validator": validation["validator"], "errors": errors, "warnings": validation["warnings"], "messages": validation["messages"], "imports": loaded.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "ok".into()), "findings": required_sockets})));
     let valid_asset = loaded.as_ref().ok().filter(|_| errors == 0);
     if let Some(glb) = valid_asset {
         let h = height(glb)?;
-        let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
-        gates.push(clips_gate(glb, &expected, h * 1e-3)?);
+        gates.push(clips_gate(glb, expected, h * 1e-3)?);
         let mut feet=feet_gate(glb,h*0.01,h*0.01)?;
         let rest:HashMap<_,_>=glb.joint_positions(None,0.)?.into_iter().collect();
         if let Some(per)=feet["detail"]["clips"].as_object_mut(){
-            for l in recipe.limbs(){
+            for l in recipe.into_iter().flat_map(|r|r.limbs()){
                 if !j::s(l,"role").unwrap_or("").contains("leg"){continue;}
                 let uid=j::s(l,"uid").unwrap_or("");
                 let segs=j::arr(l,"segments");
@@ -359,15 +385,27 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
         if floor["pass"] == false { feet["pass"] = json!(false); }
         feet["detail"]["wholeMeshGround"] = floor;
         gates.push(feet);
-        let voxel = j::f(recipe.get("clay"), "voxel", 0.008);
-        let mpu = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
-        gates.push(geometry_gate(glb, recipe, voxel * mpu * 3.0)?);
+        let meta = &glb.glb.json["scenes"][0]["extras"]["globberator"];
+        // The voxel it was built with, from the file, so a file and its recipe
+        // are judged alike.
+        let voxel = meta["clayVoxelM"].as_f64().or_else(|| Some(j::f(recipe?.get("clay"), "voxel", 0.008) * meta["metersPerUnit"].as_f64().unwrap_or(1.0)));
+        gates.push(match voxel {
+            Some(v) => geometry_gate(glb, recipe, v * 3.0)?,
+            // How far apart is detached depends on how it was made, so pieces
+            // standing clear are left for the caller to report.
+            None => {
+                let mut g = geometry_gate(glb, None, h * 0.01)?;
+                g["pass"] = json!(j::arr(&g["detail"], "lods").iter().all(|l| l["triangles"] != 0));
+                g["detail"]["judged"] = json!("only that each mesh has triangles: the file does not say how it was built");
+                g
+            }
+        });
     }
     if let Some(b) = rebuilt {
         let same = b == glb_bytes;
         gates.push(gate("deterministic build", same, json!({"bytes": [glb_bytes.len(), b.len()], "identical": same})));
     }
-    let behavior=valid_asset.map(|g|crate::behavior::report(g,recipe)).transpose()?;
+    let behavior=valid_asset.zip(recipe).map(|(g,r)|crate::behavior::report(g,r)).transpose()?;
     if let Some(clips) = behavior.as_ref().and_then(|r| r["clips"].as_object()) {
         let failures: Vec<_> = clips.values().flat_map(|c| j::arr(c, "jointLimits"))
             .filter(|row| row["blocking"] == true).collect();

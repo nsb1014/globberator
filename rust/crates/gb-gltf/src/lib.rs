@@ -242,7 +242,8 @@ impl Glb {
         Ok(Glb { json, bin })
     }
     fn comps(ty: &str) -> usize { match ty { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, _ => 0 } }
-    /// Read any accessor as f64 values (flattened), sparse overrides applied.
+    /// Read any accessor as f64 values (flattened), sparse overrides applied
+    /// and normalized integers turned back into the fractions they stand for.
     pub fn read(&self, accessor: usize) -> Result<(Vec<f64>, usize)> {
         let a = &self.json["accessors"][accessor];
         let count = a["count"].as_u64().context("accessor count")? as usize;
@@ -266,6 +267,10 @@ impl Glb {
                 if i >= count { bail!("sparse accessor {accessor} overrides element {i} of {count}"); }
                 out[i * comps..(i + 1) * comps].copy_from_slice(&to[k * comps..(k + 1) * comps]);
             }
+        }
+        if a["normalized"] == true {
+            let most = match ct { 5121 => 255.0, 5120 => 127.0, 5123 => 65535.0, 5122 => 32767.0, _ => 1.0 };
+            for v in &mut out { *v = (*v / most).max(-1.0); }
         }
         Ok((out, comps))
     }

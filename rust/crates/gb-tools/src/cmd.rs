@@ -94,6 +94,9 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        only what changed since that check; the full list stays in the report file
                                        build, then the hard gates, flags + diagnostics; with references, the
                                        exported GLB's declared design checks as the reference gate
+  check --glb FILE.glb [--clips a,b] [--out DIR]
+                                       every check that needs only the file, from any tool; --clips
+                                       names clips it must hold. Lists the checks it had to skip
   render RECIPE.json --out DIR [--views side,front,...] [--size 1200x800] [--clip NAME --frames 8]
          [--bone NAME (weight heat map)] [--wire] [--voxel V]
   render --glb FILE.glb --out DIR [--lod N] [...]
@@ -746,6 +749,19 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let out = a.get("out").unwrap();
             write_recipe(out, &r)?;
             Ok(json!({"recipe": out, "changes": changes}))
+        }
+        "check" if a.get("glb").is_some() => {
+            need(a.pos.is_empty(), "check takes RECIPE.json or --glb FILE.glb, not both")?;
+            for k in ["against", "references"] { need(a.get(k).is_none(), &format!("--{k} needs a recipe check, not --glb"))?; }
+            let glb = Path::new(a.get("glb").unwrap());
+            let mut v = crate::check_file::check(glb, &a.list("clips").unwrap_or_default())?;
+            if let Some(out) = a.get("out") {
+                std::fs::create_dir_all(out)?;
+                let at = Path::new(out).join(format!("{}.check.json", glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file")));
+                std::fs::write(&at, serde_json::to_string_pretty(&v)?)?;
+                v["report"] = json!(at.display().to_string());
+            }
+            Ok(v)
         }
         "build" | "check" => {
             need(a.pos.len() == 1, &format!("{cmd} needs RECIPE.json"))?;

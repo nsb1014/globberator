@@ -97,6 +97,7 @@ copy first.
 python3 pf.py rust bake-controls edited.blend --out baked.blend
 python3 pf.py ship baked.blend --exact --out export
 python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
+python3 pf.py rust check --glb export/baked.glb
 ```
 
 The bake compares evaluated deform matrices and sampled mesh landmarks

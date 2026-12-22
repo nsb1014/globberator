@@ -30,10 +30,10 @@ fn local(n: &Value) -> M4 {
      2. * (x * y - z * w) * s[1], (1. - 2. * (x * x + z * z)) * s[1], 2. * (y * z + x * w) * s[1], 0.,
      2. * (x * z + y * w) * s[2], 2. * (y * z - x * w) * s[2], (1. - 2. * (x * x + y * y)) * s[2], 0., t[0], t[1], t[2], 1.]
 }
-fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] { v[k].as_array().map_or(&[], Vec::as_slice) }
+pub(crate) fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] { v[k].as_array().map_or(&[], Vec::as_slice) }
 
 /// World matrices of the nodes in the default scene.
-fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
+pub(crate) fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
     let nodes = list(doc, "nodes");
     let mut out = vec![None; nodes.len()];
     let index = |v: &Value| -> Result<usize> { v.as_u64().map(|i| i as usize).filter(|&i| i < nodes.len()).context("bad node index") };
@@ -58,7 +58,7 @@ fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
 /// What a name is a detail level of, and which: `horn_LOD1` is level 1 of
 /// `horn`. A name without a level is the finest one. A Blender copy number
 /// (`horn_LOD1.001`) stays with the piece.
-fn detail(name: &str) -> (String, u32) {
+pub(crate) fn detail(name: &str) -> (String, u32) {
     let name = name.to_ascii_lowercase();
     let (body, copy) = match name.rsplit_once('.') { Some((b, c)) if !c.is_empty() && c.bytes().all(|x| x.is_ascii_digit()) => (b, c), _ => (name.as_str(), "") };
     match body.rsplit_once("lod").and_then(|(piece, n)| Some((piece, n.parse::<u32>().ok()?))) {
@@ -68,7 +68,7 @@ fn detail(name: &str) -> (String, u32) {
 }
 
 /// Extensions that change only how a surface looks, which import leaves behind.
-fn harmless(extension: &str) -> bool {
+pub(crate) fn harmless(extension: &str) -> bool {
     extension.starts_with("KHR_materials_") || extension.starts_with("KHR_texture_") || extension.starts_with("EXT_texture_")
         || matches!(extension, "KHR_lights_punctual" | "KHR_xmp_json_ld" | "KHR_animation_pointer")
 }

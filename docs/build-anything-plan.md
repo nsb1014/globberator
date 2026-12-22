@@ -59,7 +59,7 @@ moth and ray recipes remain only as test fixtures.
 | Open in Blender, edit, export and compare with the source | Yes, with one skinned mesh |
 | Three.js playback compared with the engine | Yes, for testing |
 | Use as a shape inside a recipe | Yes, see [model import](../rust/docs/import.md) |
-| Full `check` | No, recipes only |
+| `check` | Yes, every check that needs only the file, see [checking a GLB](../rust/docs/check-glb.md) |
 | Turn a GLB back into an editable recipe | No |
 
 **Import.** Add `pf rust import FILE --out SHAPE` for GLB and OBJ files. The result
@@ -67,10 +67,10 @@ attaches like any other shape. It can fuse into the clay, or keep its own surfac
 thin or hard-edged pieces. It can also bend along joints. Only geometry comes in. The
 report lists the rig, clips and materials it leaves behind.
 
-**Check a file.** Add `check --glb`. Run every test that needs only the file, and list
-the ones skipped because there is no recipe. The motion audit already shows the value:
-on the prototype goose it found a wingtip feather passing 13 cm through the ground
-while folding, which visual review had missed.
+**Check a file.** `pf rust check --glb FILE` runs every check that needs only the file, and
+lists the ones it skipped because there is no recipe. On the prototype goose it fails the
+`fold` clip, where a wingtip feather passes 13 cm through the ground. Visual review had
+missed that.
 
 Rebuilding a recipe from a GLB is a much harder problem and is out of scope.
 

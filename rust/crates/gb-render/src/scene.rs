@@ -110,6 +110,29 @@ impl GlbAsset {
                 while i + 1 < n - 1 && times[i + 1] <= tc { i += 1; }
                 let j = (i + 1).min(n - 1);
                 let f = if times[j] > times[i] { (tc - times[i]) / (times[j] - times[i]) } else { 0.0 };
+                let (vals, f) = match s["interpolation"].as_str() {
+                    // Holds each value until the next key.
+                    Some("STEP") => (vals, if f < 1.0 { 0.0 } else { 1.0 }),
+                    // In-tangent, value and out-tangent per key: put this
+                    // moment's value in the first key's place.
+                    Some("CUBICSPLINE") => {
+                        let at = |k: usize, part: usize, c: usize| vals[(3 * k + part) * comps + c];
+                        let (dt, f2, f3) = (times[j] - times[i], f * f, f * f * f);
+                        let mut now = vec![0.0; n * comps];
+                        for c in 0..comps {
+                            now[i * comps + c] = (2.0 * f3 - 3.0 * f2 + 1.0) * at(i, 1, c) + dt * (f3 - 2.0 * f2 + f) * at(i, 2, c)
+                                + (3.0 * f2 - 2.0 * f3) * at(j, 1, c) + dt * (f3 - f2) * at(j, 0, c);
+                        }
+                        if ch["target"]["path"] == "rotation" {
+                            let k = i * comps;
+                            let q = quat_normalize([now[k], now[k + 1], now[k + 2], now[k + 3]]);
+                            now[k..k + 4].copy_from_slice(&q);
+                        }
+                        now.copy_within(i * comps..(i + 1) * comps, j * comps);
+                        (now, 0.0)
+                    }
+                    _ => (vals, f),
+                };
                 let get = |k: usize| &vals[k * comps..k * comps + comps];
                 match ch["target"]["path"].as_str() {
                     Some("rotation") => { let (a, b) = (get(i), get(j)); out[node].1 = quat_slerp([a[0], a[1], a[2], a[3]], [b[0], b[1], b[2], b[3]], f); }
@@ -125,14 +148,17 @@ impl GlbAsset {
     fn worlds(&self, locals: &[(V3, Quat, V3)]) -> Vec<M4> {
         let n = locals.len();
         let mut w: Vec<Option<M4>> = vec![None; n];
-        fn get(i: usize, w: &mut Vec<Option<M4>>, p: &[Option<usize>], l: &[(V3, Quat, V3)]) -> M4 {
+        let fixed: Vec<Option<M4>> = self.glb.json["nodes"].as_array().into_iter().flatten()
+            .map(|n| n["matrix"].as_array().filter(|a| a.len() == 16).map(|a| std::array::from_fn(|k| a[k].as_f64().unwrap_or(0.0)))).collect();
+        fn get(i: usize, w: &mut Vec<Option<M4>>, p: &[Option<usize>], l: &[(V3, Quat, V3)], fixed: &[Option<M4>]) -> M4 {
             if let Some(m) = w[i] { return m; }
-            let local = m_trs(l[i].0, l[i].1, l[i].2);
-            let m = match p[i] { Some(pi) => { let pm = get(pi, w, p, l); m_mul(&pm, &local) } None => local };
+            // A node given as a matrix cannot be animated.
+            let local = fixed[i].unwrap_or_else(|| m_trs(l[i].0, l[i].1, l[i].2));
+            let m = match p[i] { Some(pi) => { let pm = get(pi, w, p, l, fixed); m_mul(&pm, &local) } None => local };
             w[i] = Some(m);
             m
         }
-        (0..n).map(|i| get(i, &mut w, &self.parents, locals)).collect()
+        (0..n).map(|i| get(i, &mut w, &self.parents, locals, &fixed)).collect()
     }
 
     /// World positions of every named node at time t.

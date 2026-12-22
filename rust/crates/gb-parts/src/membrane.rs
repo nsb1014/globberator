@@ -257,8 +257,10 @@ pub fn check(columns: usize, rows: usize, closed: bool, p: &[V3], min_span: f64)
     out
 }
 
-/// The same faults on a ring, which faces every way: each column is held
-/// against the one before it, and each face against its own column.
+/// The same faults on a ring, which faces every way, so there is no common
+/// normal. Its rails cross where they run opposite ways beside each other; a
+/// sharp corner that both turn is not a crossing. Each face is held against
+/// its own column.
 fn check_ring(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault> {
     let at = |c: usize, r: usize| p[r * (columns + 1) + c];
     let mut out = vec![];
@@ -270,7 +272,7 @@ fn check_ring(columns: usize, rows: usize, p: &[V3], min_span: f64) -> Vec<Fault
     for c in 0..columns {
         let span = len(sub(at(c, rows), at(c, 0)));
         if span < min_span { bad[c] = true; out.push(Fault { code: "membrane.collapsedSpan", column: c, row: None, value: span }); continue; }
-        let turn = dot(facing[c], facing[(c + columns - 1) % columns]);
+        let turn = dot(sub(at(c + 1, 0), at(c, 0)), sub(at(c + 1, rows), at(c, rows)));
         if turn < 0.0 { bad[c] = true; out.push(Fault { code: "membrane.crossedRails", column: c, row: None, value: turn }); }
     }
     for r in 0..rows { for c in (0..columns).filter(|&c| !bad[c]) {
@@ -397,6 +399,20 @@ mod tests {
                 assert!((len(sub(q(k), q(k + g.len()))) - 0.01).abs() < 1e-6);
             }
         }
+        // Three flat sides turn 120 degrees at each corner, and nothing crosses.
+        let three = |z: f64| rail(&(0..=3).map(|k| { let a = std::f64::consts::TAU * (k % 3) as f64 / 3.0; [a.cos(), a.sin(), z] }).collect::<Vec<_>>(), "a");
+        for columns in [3, 12] {
+            let g = grid([&three(0.0), &three(1.0)], &Spec { columns, closed: true, ..spec() });
+            let f = check(g.columns, g.rows, true, &g.points, 0.02);
+            assert!(f.is_empty(), "{columns}: {f:?}");
+        }
+        // Half a turn between the rails pinches the middle.
+        let mut half = circle(1.0, 1.0, 1.0, "b");
+        half.pop();
+        half.rotate_left(4);
+        half.push(half[0].clone());
+        let g = grid([&circle(1.0, 0.0, 1.0, "a"), &half], &Spec { columns: 16, closed: true, ..spec() });
+        assert!(check(g.columns, g.rows, true, &g.points, 0.02).iter().any(|f| f.code == "membrane.crossedRails"));
         let g = grid([&circle(1.0, 0.0, 1.0, "a"), &circle(1.0, 1.0, -1.0, "b")], &Spec { columns: 16, closed: true, ..spec() });
         assert!(check(g.columns, g.rows, true, &g.points, 0.02).iter().any(|f| f.code == "membrane.crossedRails"));
     }

@@ -129,8 +129,10 @@ pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
             let mut gap = (0.0f64, 0usize, 0.0f64);
             let mut bent: f64 = 0.0;
             let ts = times(c, 16);
+            let mut open = false;
             for &t in &ts {
                 let (f, g, b) = sample(Some(c), t);
+                open |= f.is_empty();
                 if g.0 > gap.0 { gap = (g.0, g.1, t); }
                 bent = bent.max(b);
                 // The first sample of each fault code and column is enough to find it.
@@ -138,16 +140,20 @@ pub fn report(asset: &Asset, clips: &[Clip], voxel: f64, s: f64) -> Value {
                     if !faults.iter().any(|(y, _): &(gb_parts::membrane::Fault, f64)| y.code == x.code && y.column == x.column) { faults.push((x, t)); }
                 }
             }
-            // A sheet declared to fold may close, cross and turn over; when it first does is kept.
-            let closes = if m.folds { faults.iter().map(|f| f.1).min_by(f64::total_cmp) } else { None };
-            if m.folds { faults.clear(); }
+            // A sheet declared to fold may close, cross and turn over. What it
+            // does is still listed, so that a mangled one can be told from a folded one.
+            let folded = if m.folds { std::mem::take(&mut faults) } else { vec![] };
             let mut listed: Vec<Value> = faults.iter().map(|(f, t)| fault_json(f, Some(*t))).collect();
             listed.extend(gap_fault((gap.0, gap.1), Some(&c.name), Some(gap.2)));
             total += listed.len();
             worst_gap = worst_gap.max(gap.0);
             worst_bow = worst_bow.max(bent);
             let mut row = json!({"samples": ts.len(), "maxRootGap": r(gap.0 * s), "maxBow": r(bent), "faults": listed});
-            if let Some(t) = closes { row["closesAt"] = json!(r(t)); }
+            if let Some(t) = folded.iter().map(|f| f.1).min_by(f64::total_cmp) {
+                row["closesAt"] = json!(r(t));
+                row["folded"] = folded.iter().map(|(f, t)| fault_json(f, Some(*t))).collect();
+                if !open { row["neverOpen"] = json!(true); }
+            }
             per_clip.insert(c.name.clone(), row);
         }
         out.push(json!({

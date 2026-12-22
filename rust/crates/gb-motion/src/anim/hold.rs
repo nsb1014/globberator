@@ -95,7 +95,7 @@ fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)
 }
 
 /// A hold as solved, to be measured once every hold is.
-struct Solved { op: usize, place: V3, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
+pub struct Solved { op: usize, place: V3, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
 
 /// The largest miss of a hold on the clip as it will play, and when: at both
 /// ends of each firm span, on every key in it and between the keys.
@@ -124,8 +124,8 @@ fn measure(h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, quats
     (off, when, keys)
 }
 
-/// Solve every hold on the finished clip. Returns one report row for each.
-pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) -> Result<Vec<Value>> {
+/// Solve every hold on the finished clip.
+pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) -> Result<Vec<Solved>> {
     let frames = quats.len() - 1;
     let period = if ops.phase { 1. } else { duration };
     let mut solved = vec![];
@@ -197,9 +197,25 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         }).collect();
         solved.push(Solved { op: i, place, grip, length, spans, baked });
     }
-    // Measured last, on the poses that are exported: a later hold or the loop
-    // can move what an earlier one settled.
-    Ok(solved.iter().map(|s| {
+    Ok(solved)
+}
+
+/// The bones that place a grip or what it holds. Moving one moves the grip.
+pub fn placing(ops: &Compiled, parents: &[Option<usize>]) -> std::collections::BTreeSet<usize> {
+    let mut out = std::collections::BTreeSet::new();
+    for h in ops.ops.iter().filter_map(|o| o.hold.as_ref()) {
+        for start in h.to.into_iter().chain(h.bones.last().copied()) {
+            let mut b = Some(start);
+            while let Some(i) = b { out.insert(i); b = parents[i]; }
+        }
+    }
+    out
+}
+
+/// One report row for each hold, measured on the poses that are exported: a
+/// later hold or the loop can move what an earlier one settled.
+pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: &[Solved], duration: f64, looped: bool, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>]) -> Vec<Value> {
+    solved.iter().map(|s| {
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
         let (off, when, keys) = measure(h, s, parents, duration, quats, trans, scales);
@@ -227,7 +243,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                 else { "the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner" });
         }
         row
-    }).collect())
+    }).collect()
 }
 
 /// Turn a bone to `q` and put its grip at `aim`.

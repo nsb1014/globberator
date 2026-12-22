@@ -371,12 +371,14 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         quats = lq;
     }
     // Grips last, so that nothing above moves them again.
-    let holds = match &compiled_ops {
+    let solved = match &compiled_ops {
         Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales).with_context(|| format!("clip {name}"))?,
         None => vec![],
     };
-    // A lift moves only a piece's own bone, so no grip changes.
-    let layers = super::layer::apply(&an.rig, parents, duration, looped, &mut quats, &mut trans, &scales);
+    // Layers move only pieces that no grip depends on.
+    let fixed = compiled_ops.as_ref().map(|ops| super::hold::placing(ops, parents)).unwrap_or_default();
+    let layers = super::layer::apply(&an.rig, parents, &fixed, duration, looped, &mut quats, &mut trans, &scales);
+    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales)).unwrap_or_default();
     // Stance on the final pose. Bone tracks and typed ops can lift a support
     // the base clip planted; they never plant one it did not. Typed plant and
     // release ops are checked against this measured stance, not added to it.

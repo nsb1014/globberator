@@ -111,13 +111,16 @@ fn bounds(points: impl Iterator<Item = V3>) -> Box3 {
     points.fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(l, h), p| ([0, 1, 2].map(|i| l[i].min(p[i])), [0, 1, 2].map(|i| h[i].max(p[i]))))
 }
 
+/// Whether two sheets face more than 60 degrees apart, so that neither lies
+/// over the other.
+pub fn steep(top: &Sheet, under: &Sheet) -> bool { dot(top.up, under.up) < 0.5 }
+
 /// How far `top` has to move along the way it faces to lie over `under`, at
 /// the closest place where one covers the other, if that is more than `least`.
-/// `None` too when they face more than 60 degrees apart, so that neither
-/// lies over the other.
+/// `None` too when they are `steep`.
 pub fn lift(top: &Sheet, under: &Sheet, least: f64) -> Option<f64> {
     let up = top.up;
-    if dot(up, under.up) < 0.5 { return None; }
+    if steep(top, under) { return None; }
     let side = norm(cross(up, if up[0].abs() < 0.8 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
     let along = cross(up, side);
     let flat = |s: &Sheet| -> Vec<V3> { s.points.iter().map(|p| [dot(*p, side), dot(*p, along), dot(*p, up)]).collect() };
@@ -222,15 +225,15 @@ pub fn resolve(recipe: &Recipe, meshes: &[DirectMesh], voxel: f64) -> Result<Lay
         for side in ["", "_L", "_R"] {
             let Some(me) = find(&mut pieces, &format!("{uid}{side}")) else { continue };
             any = true;
-            let bones = |m: &DirectMesh| m.weights.iter().all(|w| w.len() == 1 && w[0].0 == pieces[me].bone);
-            if !pieces[me].meshes.iter().all(|&m| bones(&meshes[m]) && meshes[m].up.is_some()) { return Err(fail("", "only stiff pieces can be layered".into(), "Use plates or kept meshes that follow one bone")); }
+            let stiff = |p: &Piece| p.meshes.iter().all(|&m| meshes[m].up.is_some() && meshes[m].weights.iter().all(|w| w.len() == 1 && w[0].0 == p.bone));
+            if !stiff(&pieces[me]) { return Err(fail("", "only stiff pieces can be layered".into(), "Use plates or kept meshes that follow one bone")); }
             let mut list = vec![];
             for u in &under {
                 // The piece on its own side, or one that has no side.
                 let at = find(&mut pieces, &format!("{u}{side}")).or_else(|| find(&mut pieces, u));
                 match at {
-                    Some(j) if pieces[j].meshes.iter().all(|&m| meshes[m].up.is_some()) => list.push(j),
-                    _ if over.contains(&u.as_str()) => return Err(fail("/over", format!("{u} is not a thin piece on this side"), "Name plates or kept meshes. Clay is one skin with the body")),
+                    Some(j) if stiff(&pieces[j]) => list.push(j),
+                    _ if over.contains(&u.as_str()) => return Err(fail("/over", format!("{u} is not a stiff, thin piece on this side"), "Name plates or kept meshes that follow one bone. Clay is one skin with the body, and a mesh that bends has no one place to lie on")),
                     _ => {}
                 }
             }

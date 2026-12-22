@@ -182,3 +182,92 @@ fn what_is_missing_is_said_and_nothing_is_lost() {
     let done = pr.run(&["preset", "apply", p(&plain), p(&outside), "--out", p(&pr.dir.join("copy.json"))]).unwrap();
     assert!(done["tracked"] == false && read_json(&pr.dir.join("copy.json")).get("presets").is_none(), "{done}");
 }
+
+#[test]
+fn an_update_never_takes_a_name_that_is_already_used() {
+    let pr = Project::new("updates-names");
+    let mut r = creature("source");
+    r["skeleton"] = json!({"joints": [{"id": "fin", "parent": "chest", "at": [0.1, 0, 0.1]}, {"id": "fin_end", "parent": "fin", "at": [0.1, 0, 0]}]});
+    let recipe = pr.save("source.json", &r);
+    pr.run(&["preset", "derive", "component", "fin", "--recipe", p(&recipe)]).unwrap();
+    let fin = pr.preset("component-fin.json");
+    let model = pr.with("model.json", "model", &fin, &["--uid", "pec"]);
+    // The model has a joint and a limb of its own by the names the new version brings.
+    let mut v = read_json(&model);
+    v["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id": "pec_spur", "parent": "pelvis", "at": [0, 0.2, 0]}));
+    v["limbs"] = json!([{"uid": "pec_web", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": ["r0", "r1", 0], "theta": 90}, "segments": [[0, 0.1, -0.1]], "radii": [0.03, 0.02]}]);
+    write_json(&model, &v);
+    let mut f = read_json(&fin);
+    f["value"]["joints"][1]["at"] = json!([0.2, 0, 0]);
+    f["value"]["joints"].as_array_mut().unwrap().push(json!({"id": "fin_spur", "parent": "fin", "at": [0, 0.05, 0]}));
+    f["value"]["parts"] = json!([{"uid": "fin_web", "part": "volume", "params": {"anchors": [{"joint": "fin"}, {"joint": "fin_end"}]}}]);
+    write_json(&fin, &f);
+    let next = pr.dir.join("next.json");
+    let done = pr.run(&["preset", "update", p(&model), "--out", p(&next)]).unwrap();
+    assert!(done["written"] == false && !next.exists(), "{done}");
+    assert_eq!((&done["copies"][0]["state"], &done["copies"][0]["taken"]), (&json!("blocked"), &json!(["pec_spur", "pec_web"])));
+    assert_eq!(pr.run(&["preset", "status", p(&model)]).unwrap()["recipes"][0]["behind"], true);
+    // With the names free it goes through, and the renamed ones are untouched.
+    v["skeleton"]["joints"][2]["id"] = json!("spike");
+    v["limbs"][0]["uid"] = json!("tail");
+    write_json(&model, &v);
+    pr.run(&["preset", "update", p(&model), "--out", p(&next)]).unwrap();
+    let n = read_json(&next);
+    assert_eq!(n["skeleton"]["joints"].as_array().unwrap().iter().map(|j| j["id"].as_str().unwrap()).collect::<Vec<_>>(), ["pec", "pec_end", "spike", "pec_spur"]);
+    assert_eq!((&n["skeleton"]["joints"][2], &n["limbs"]), (&v["skeleton"]["joints"][2], &v["limbs"]));
+}
+
+#[test]
+fn two_models_improve_a_preset_in_turn_and_both_changes_last() {
+    for flip in [false, true] {
+        let pr = Project::new(if flip { "updates-turns-b" } else { "updates-turns-a" });
+        let (ram, preset) = horned(&pr);
+        let mut v = read_json(&preset);
+        v["inputs"]["length"]["tested"] = json!({"range": [0.1, 0.3]});
+        write_json(&preset, &v);
+        let edit = |file: &str, name: &str, at: &str, to: Value| -> PathBuf {
+            let f = pr.with(file, name, &preset, &[]);
+            let mut v = read_json(&f);
+            *v["parts"][0].pointer_mut(at).unwrap() = to;
+            write_json(&f, &v);
+            f
+        };
+        let mut models = [edit("goat.json", "goat", "/params/tone", json!(0.6)), edit("ibex.json", "ibex", "/params/shapes/0/r/0", json!(0.05))];
+        if flip { models.reverse(); }
+        let give = |f: &Path| pr.run(&["preset", "derive", "local-part", "horn", "--recipe", p(f), "--replace"]);
+        // One that was never a copy can't say what it changed.
+        assert!(give(&ram).unwrap_err().to_string().contains("not a tracked copy"));
+        give(&models[0]).unwrap();
+        let first = std::fs::read(&preset).unwrap();
+        let err = give(&models[1]).unwrap_err().to_string();
+        assert!(err.contains("preset update") && std::fs::read(&preset).unwrap() == first, "{err}");
+        let fresh = pr.dir.join("fresh.json");
+        pr.run(&["preset", "update", p(&models[1]), "--out", p(&fresh)]).unwrap();
+        give(&fresh).unwrap();
+        let now = read_json(&preset);
+        assert_eq!((&now["value"]["params"]["tone"], &now["value"]["params"]["shapes"][0]["r"][0]), (&json!(0.6), &json!(0.05)));
+        assert!(now["inputs"]["length"].get("tested").is_none(), "{now}");
+    }
+}
+
+#[test]
+fn a_replaced_piece_stops_following_and_a_default_stays_as_built() {
+    let pr = Project::new("updates-forget");
+    let (_, preset) = horned(&pr);
+    let goat = pr.with("goat.json", "goat", &preset, &[]);
+    // A new default length is for new models.
+    let mut v = read_json(&preset);
+    v["inputs"]["length"]["value"] = json!(0.3);
+    write_json(&preset, &v);
+    let s = pr.run(&["preset", "status", p(&goat)]).unwrap();
+    assert_eq!(s["recipes"][0]["copies"][0]["state"], "current", "{s}");
+    assert_eq!(horn(&read_json(&pr.with("new.json", "new", &preset, &[])))["params"]["shapes"][0]["b"][1], 0.3);
+    // An outside horn in its place is no copy of this one.
+    let mut other = v.clone();
+    other["value"]["params"]["shapes"] = json!([{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.05, 0.05, 0.05]}]);
+    other["inputs"] = json!({});
+    let outside = pr.save("elsewhere.json", &other);
+    let next = pr.dir.join("next.json");
+    pr.run(&["preset", "apply", p(&goat), p(&outside), "--out", p(&next)]).unwrap();
+    assert!(read_json(&next).get("presets").is_none());
+}

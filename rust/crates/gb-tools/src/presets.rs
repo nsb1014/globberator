@@ -91,7 +91,7 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
     preset["source"] = json!({"kind":kind,"id":id});
     preset["remap"] = json!({});
     if preset["inputs"].is_null() && matches!(j::s(&preset, "kind"), Some("part" | "limb" | "clip")) { preset["inputs"] = json!({}); }
-    if replace { return replaced(preset, out, summary); }
+    if replace { return replaced(preset, recipe.context("--replace needs --recipe")?, id, out, summary); }
     if let Some(s) = summary { preset["summary"] = json!(s); }
     if let Some(dir) = out.parent() {
         fs::create_dir_all(dir)?;
@@ -117,11 +117,12 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
     )
 }
 
-fn replaced(new: Value, out: &Path, summary: Option<&str>) -> Result<Value> {
+fn replaced(new: Value, recipe: &Recipe, id: &str, out: &Path, summary: Option<&str>) -> Result<Value> {
     let old: Value = serde_json::from_slice(&fs::read(out).with_context(|| format!("no preset to replace at {}", out.display()))?)?;
     ensure!(old["format"] == FORMAT && old["kind"] == new["kind"], "{} is a {}, not a {}", out.display(), old["kind"], new["kind"]);
     ensure!(old["kind"] != "component" || old["name"] == new["name"],
         "this copy goes by {} and the preset by {}; replace it from a model that uses the preset's own name, or edit the preset file", new["name"], old["name"]);
+    crate::updates::may_replace(&recipe.0, &out.file_name().unwrap_or_default().to_string_lossy(), id, &old)?;
     let mut next = old.clone();
     next["value"] = new["value"].clone();
     if matches!(j::s(&old, "kind"), Some("part" | "limb")) {
@@ -139,6 +140,10 @@ fn replaced(new: Value, out: &Path, summary: Option<&str>) -> Result<Value> {
         }
     }
     let changes = crate::updates::between(&old["value"], &next["value"]);
+    // Ranges sampled on the old shape say nothing about the new one.
+    if !changes.is_empty() {
+        for i in next["inputs"].as_object_mut().into_iter().flat_map(|o| o.values_mut()) { if let Some(o) = i.as_object_mut() { o.remove("tested"); } }
+    }
     fs::write(out, crate::jsfmt::pretty(&next) + "\n")?;
     Ok(json!({"preset": out, "kind": next["kind"], "replaced": true, "changes": changes}))
 }

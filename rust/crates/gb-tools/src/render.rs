@@ -97,6 +97,18 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
     Ok(camera_for(view, gb_core::sub(lo, pad), gb_core::add(hi, pad), rest.joint("head"), rest.joint("fore_paw_L"), w as f64 / h as f64))
 }
 
+/// One camera for two versions of a creature: close-ups follow the new one
+/// (or the old one, when an edit removes the part), and whole-body views fit both.
+pub fn shared_frame(new: &Source, old: Option<&Source>, view: &str, w: usize, h: usize) -> Result<gb_render::Camera> {
+    let Some(old) = old else { return frame_for(new, view, w, h) };
+    if view.starts_with("part:") || view.starts_with("joint:") { return frame_for(new, view, w, h).or_else(|e| frame_for(old, view, w, h).map_err(|_| e)); }
+    let (a, b) = (new.scene(None, 0.0, None)?, old.scene(None, 0.0, None)?);
+    let ((la, ha), (lb, hb)) = (a.bounds(), b.bounds());
+    let (lo, hi): (gb_core::V3, gb_core::V3) = (std::array::from_fn(|i| la[i].min(lb[i])), std::array::from_fn(|i| ha[i].max(hb[i])));
+    let pad = gb_core::scale(gb_core::sub(hi, lo), 0.06);
+    Ok(camera_for(view, gb_core::sub(lo, pad), gb_core::add(hi, pad), a.joint("head"), a.joint("fore_paw_L"), w as f64 / h as f64))
+}
+
 /// A close-up of one joint. The focus is the skin the joint moves or blends
 /// within a reach of the joint (twice the bone it turns, at least its blend
 /// zone). Of 26 directions around it, none from below the ground, the camera

@@ -103,6 +103,10 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the whole creature's displacement from side, front and top
   rom RECIPE.json --out DIR [--joints BONE,...] [--top 8] [--voxel V]
                                        every joint bent, side-bent and twisted alone: volume kept, strips
+  try RECIPE.json [OPS.json] [--against RECIPE.json] [--views side,head] [--clip walk] [--frames 4] [--fine] [--voxel V] [--out DIR]
+                                       draw an edit under the version before it, with no checks; saves a numbered recipe and
+                                       sheet; coarse clay unless --fine
+  try RECIPE.json --watch              redraw on every save, one JSON line per draw; motion edits reuse the built creature
   video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
   run init DIR --recipe RECIPE.json [--brief TEXT] [--reference IMG.png]... [--ratios REF_RATIOS.json] [--project DIR] [--standard NAME|none]
          [--references MANIFEST.json]   lock the reference views on the start recipe; every candidate is compared
@@ -147,6 +151,8 @@ impl Args {
 
 fn need(cond: bool, msg: &str) -> Result<()> { if cond { Ok(()) } else { bail!("{msg}") } }
 fn read_json(p: &str) -> Result<Value> { Ok(serde_json::from_str(&std::fs::read_to_string(p).with_context(|| p.to_string())?).with_context(|| format!("{p} is not valid JSON"))?) }
+/// An OPS.json: a list, or `{"ops": [...]}`.
+fn ops_list(v: &Value) -> Vec<Value> { v.as_array().or(v["ops"].as_array()).cloned().unwrap_or_default() }
 fn write_recipe(p: &str, v: &Value) -> Result<()> {
     if let Some(d) = Path::new(p).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
     std::fs::write(p, crate::jsfmt::pretty(v) + "\n")?;
@@ -770,9 +776,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "apply" => {
             need(a.pos.len() == 2 && a.get("out").is_some(), "apply needs RECIPE.json OPS.json --out NEXT.json")?;
-            let ops_v = read_json(&a.pos[1])?;
-            let list = match &ops_v { Value::Array(x) => x.clone(), o => o["ops"].as_array().cloned().unwrap_or_default() };
-            let (r, changes) = ops::apply_ops(&read_json(&a.pos[0])?, &list)?;
+            let (r, changes) = ops::apply_ops(&read_json(&a.pos[0])?, &ops_list(&read_json(&a.pos[1])?))?;
             let out = a.get("out").unwrap();
             write_recipe(out, &r)?;
             Ok(json!({"recipe": out, "changes": changes}))
@@ -803,6 +807,33 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
             }
             Ok(v)
+        }
+        "try" => {
+            need((1..=2).contains(&a.pos.len()), "try needs RECIPE.json [OPS.json]")?;
+            let path = Path::new(&a.pos[0]);
+            let (width, height) = a.size((600, 400))?;
+            let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, ..Default::default() };
+            if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
+            if let Some(f) = a.num("frames")? { need(f >= 1.0, "--frames needs at least 1")?; t.frames = f as usize; }
+            let out = a.get("out").map(PathBuf::from).unwrap_or_else(|| crate::try_edit::folder(path));
+            if a.flag("watch") {
+                need(a.pos.len() == 1 && a.get("against").is_none(), "try --watch takes only RECIPE.json: save the recipe to draw it")?;
+                crate::try_edit::watch(path, &out, &t, a.flag("fine"), &mut |v| {
+                    use std::io::Write;
+                    let mut o = std::io::stdout();
+                    writeln!(o, "{v}")?;
+                    Ok(o.flush()?)
+                })?;
+                return Ok(Value::Null);
+            }
+            let from = read_json(&a.pos[0])?;
+            let (after, changes) = match a.pos.get(1) {
+                Some(p) => { ops::apply_ops(&from, &ops_list(&read_json(p)?))? }
+                None => (from.clone(), vec![]),
+            };
+            let before = match a.get("against") { Some(p) => Some(read_json(p)?), None => a.pos.get(1).map(|_| from) };
+            let drawn = crate::try_edit::Bench::default().draw(before.as_ref(), &after, &t, a.flag("fine"))?;
+            crate::try_edit::save(&out, &after, &drawn, json!({"from": a.pos[0], "changes": changes}))
         }
         "render" => {
             let out = a.get("out").ok_or_else(|| anyhow!("render needs --out DIR"))?;

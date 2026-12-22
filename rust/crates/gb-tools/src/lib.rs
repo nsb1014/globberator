@@ -4,6 +4,7 @@ pub mod pipeline;
 pub mod validate;
 pub mod library;
 pub mod import;
+pub mod try_edit;
 pub mod evidence;
 pub mod jsfmt;
 pub mod ops;

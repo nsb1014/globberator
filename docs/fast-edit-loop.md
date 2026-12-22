@@ -1,6 +1,7 @@
 # Fast edit loop plan
 
-Status: proposal. Nothing here is implemented yet.
+Status: steps 1 and 2 are implemented. See [try](../rust/docs/try.md). The rest is a
+proposal.
 
 The Rust engine exists to make edit, view, edit as short as possible. This plan
 adds a free edit mode that runs no checks while you work, then checks the edits
@@ -42,13 +43,14 @@ pf rust try RECIPE OPS.json --views head --clip sniff
 
 - Apply the edit and show before and after with one shared camera and the same
   clip phases. Draw every part. Bake only the requested clip.
-- Show coarse clay first, then replace it with normal clay when ready. Label the
-  coarse image, and offer a flag to skip it for close work such as paws.
+- Draw coarse clay and label it, with `--fine` for close work such as paws. In
+  `--watch`, replace it with normal clay once saves pause.
 - Run no gates, flags, textures or detail levels. Stop only when the recipe
   cannot be built.
 - Save every try with a number, so any one can be reopened or branched from.
 
-Target: first image in about 2 s on the Beagle.
+Target: first image in about 2 s on the Beagle. Measured: 1.6 s for an ear edit and
+1.1 s for a `trot` edit, with before and after both built.
 
 ## 2. `try --watch`: keep the creature in memory
 
@@ -58,8 +60,8 @@ Target: first image in about 2 s on the Beagle.
 - Decide by comparing every recipe field that affects the build. When unsure,
   rebuild. A stale preview is worse than a slow one.
 
-Target: 1–2 s for a motion edit at normal clay. This is an estimate from the
-finished-GLB row above and needs measuring.
+Target: 1–2 s for a motion edit at normal clay. Measured: 0.23 s for four `trot`
+frames, before and after.
 
 ## 3. `keep`: check once, in the background
 

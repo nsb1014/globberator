@@ -132,6 +132,13 @@ clips. `pf rust rom RECIPE --out DIR` bends, side-bends and twists every joint
 alone. Check that the intended surface moves relative to its parent and stays
 attached.
 
+## Edit quickly
+
+While shaping or animating, use [`pf rust try RECIPE OPS.json`](rust/docs/try.md)
+to see each edit under the version before it, or `pf rust try RECIPE --watch` to
+redraw on every save. It runs no checks. Record a candidate when an edit is worth
+keeping, and judge small forms with `--fine`.
+
 ## Review the fitted asset
 
 Record each iteration as a candidate:

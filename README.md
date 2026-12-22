@@ -18,6 +18,7 @@ python3 pf.py rust help
 
 | Task | Command |
 | --- | --- |
+| See an edit under the version before it in seconds | [`pf rust try`](rust/docs/try.md) |
 | Use a GLB or OBJ inside a creature | [`pf rust import`](rust/docs/import.md) |
 | Continue a creature in Blender | [`pf rust handoff`](docs/local-handoff.md) |
 | Open any single skinned GLB in Blender and verify the round trip | [`pf glb import`](docs/glb-import.md) |

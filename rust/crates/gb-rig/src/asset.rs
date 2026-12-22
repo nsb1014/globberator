@@ -11,6 +11,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug)]
 pub struct Bone { pub name: String, pub parent: Option<usize>, pub rest: V3, pub leaf: bool }
 
+#[derive(Clone)]
 pub struct Asset {
     pub name: String,
     pub positions: Vec<f32>,

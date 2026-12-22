@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct Trunk {
     pub bones: Vec<BoneSpec>,
     pub weights: BoneWeights,
@@ -85,6 +86,7 @@ pub struct LimbEntry {
 #[derive(Clone, Debug)]
 pub struct PartEntry { pub uid: String, pub part: String, pub origin: V3, pub bone: String, pub size: f64, pub pitch: f64, pub anim: Option<Value> }
 
+#[derive(Clone)]
 pub struct Layout {
     pub spine: Option<Arc<Spine>>,
     pub sockets: Vec<crate::core_body::Socket>,

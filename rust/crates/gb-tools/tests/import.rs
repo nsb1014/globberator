@@ -229,7 +229,39 @@ fn concave_faces_keep_their_outline() {
             assert!((cap - area).abs() < 1e-5, "start {start}: cap {cap}");
         }
     }
-    let bow = "v 0 0 0\nv 1 1 0\nv 1 0 0\nv 0 2 0\nv -1 1 0\nf 1 2 3 4 5\n";
-    let e = format!("{:#}", read("bow", bow.as_bytes()).unwrap_err());
-    assert!(e.contains("line 6") && e.contains("triangulate the model"), "{e}");
+    // Outlines that cross themselves, lopsided and with loops that cancel out.
+    for (corners, face) in [("0 0 0/1 1 0/1 0 0/0 2 0/-1 1 0", "f 1 2 3 4 5"), ("0 0 0/1 1 0/1 0 0/0 1 0", "f 1 2 3 4"), ("0 0 0/1 1 0/2 0 0/2 1 0/1 0 0/0 1 0", "f 1 2 3 4 5 6")] {
+        let n = corners.split('/').count();
+        let text = corners.split('/').map(|c| format!("v {c}\n")).collect::<String>() + face + "\n";
+        let e = format!("{:#}", read("bow", text.as_bytes()).unwrap_err());
+        assert!(e.contains(&format!("line {}", n + 1)) && e.contains("triangulate the model"), "{face}: {e}");
+    }
+}
+
+#[test]
+fn a_damaged_file_is_an_error_and_never_a_panic() {
+    let (doc, bin) = boxed(json!([{"mesh": 0}]));
+    let whole = pack(doc.clone(), &bin);
+    let fails = |bytes: &[u8]| format!("{:#}", read("damaged", bytes).expect_err("a damaged file imported"));
+    // Cut anywhere: as it lies on disk, and with the length header made to agree.
+    for end in (4..whole.len()).step_by(3).chain([whole.len() - 1]) {
+        fails(&whole[..end]);
+        let mut agrees = whole[..end].to_vec();
+        if end >= 12 { agrees[8..12].copy_from_slice(&(end as u32).to_le_bytes()); }
+        fails(&agrees);
+    }
+    let mut cut = whole[..whole.len() - 8].to_vec();
+    let n = cut.len() as u32;
+    cut[8..12].copy_from_slice(&n.to_le_bytes());
+    assert!(fails(&cut).contains("cut short"));
+    let mut long = whole.clone();
+    long[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(fails(&long).contains("cut short"));
+    // Descriptions that would otherwise loop over nothing.
+    for (at, field, value) in [("accessors", "type", json!("VEC9")), ("bufferViews", "byteStride", json!(0))] {
+        let mut d = doc.clone();
+        d[at][0][field] = value;
+        d["accessors"][0]["count"] = json!(u64::MAX);
+        fails(&pack(d, &bin));
+    }
 }

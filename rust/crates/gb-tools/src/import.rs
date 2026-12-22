@@ -86,7 +86,17 @@ fn triangulate(face: &[u32], verts: &[[f64; 3]]) -> Result<Vec<[u32; 3]>> {
         for k in 0..3 { normal[k] += (a[(k + 1) % 3] - b[(k + 1) % 3]) * (a[(k + 2) % 3] + b[(k + 2) % 3]); }
     }
     let axis = (0..3).max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs())).unwrap();
-    if normal[axis] == 0. { return Ok(fan()); } // no area: every cut is empty
+    let crossed = || anyhow::anyhow!("a face with {n} corners crosses itself; triangulate the model and export it again");
+    // Without a direction the face is either a line, which adds nothing, or an
+    // outline whose loops cancel.
+    let (mut reach, mut widest) = (0f64, 0f64);
+    for i in 1..n {
+        let a: [f64; 3] = std::array::from_fn(|k| p(i)[k] - p(0)[k]);
+        reach = reach.max(gb_core::math::len(a));
+        for j in i + 1..n { widest = widest.max(gb_core::math::len(gb_core::math::cross(a, std::array::from_fn(|k| p(j)[k] - p(0)[k])))); }
+    }
+    let nothing = 1e-9 * reach * reach;
+    if normal[axis].abs() <= nothing { return if widest <= nothing { Ok(fan()) } else { Err(crossed()) }; }
     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
     let sign = normal[axis].signum();
     let flat: Vec<[f64; 2]> = (0..n).map(|i| [p(i)[u], p(i)[v] * sign]).collect();
@@ -104,14 +114,14 @@ fn triangulate(face: &[u32], verts: &[[f64; 3]]) -> Result<Vec<[u32; 3]>> {
             })
         // Only corners on a straight edge are left: they add no area.
         }).or_else(|| (0..m).find(|&i| cross(left[(i + m - 1) % m], left[i], left[(i + 1) % m]).abs() <= tiny));
-        let Some(i) = ear else { bail!("a face with {n} corners crosses itself; triangulate the model and export it again") };
+        let Some(i) = ear else { return Err(crossed()) };
         out.push([left[(i + m - 1) % m], left[i], left[(i + 1) % m]]);
         left.remove(i);
     }
     out.push([left[0], left[1], left[2]]);
     // The pieces must cover the face exactly once.
     let covered: f64 = out.iter().map(|t| cross(t[0], t[1], t[2]).abs()).sum();
-    ensure!((covered - normal[axis].abs()).abs() <= 1e-6 * normal[axis].abs(), "a face with {n} corners crosses itself; triangulate the model and export it again");
+    if (covered - normal[axis].abs()).abs() > 1e-6 * normal[axis].abs() { return Err(crossed()); }
     Ok(out.into_iter().map(|t| t.map(|i| face[i])).collect())
 }
 

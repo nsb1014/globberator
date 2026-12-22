@@ -231,13 +231,13 @@ impl Glb {
         if u(8) != bytes.len() { bail!("GLB length header {} != file size {}", u(8), bytes.len()); }
         let jl = u(12);
         if &bytes[16..20] != b"JSON" { bail!("first chunk is not JSON"); }
-        let json: Value = serde_json::from_slice(&bytes[20..20 + jl])?;
+        let json: Value = serde_json::from_slice(bytes.get(20..20 + jl).context("the GLB is cut short: its JSON chunk runs past the end of the file")?).context("the GLB's JSON chunk is damaged")?;
         let mut bin = vec![];
         let o = 20 + jl;
         if o + 8 <= bytes.len() {
             let bl = u(o);
             if &bytes[o + 4..o + 8] != b"BIN\0" { bail!("second chunk is not BIN"); }
-            bin = bytes[o + 8..o + 8 + bl].to_vec();
+            bin = bytes.get(o + 8..o + 8 + bl).context("the GLB is cut short: its binary chunk runs past the end of the file")?.to_vec();
         }
         Ok(Glb { json, bin })
     }
@@ -247,6 +247,7 @@ impl Glb {
         let a = &self.json["accessors"][accessor];
         let count = a["count"].as_u64().context("accessor count")? as usize;
         let comps = Self::comps(a["type"].as_str().unwrap_or(""));
+        if comps == 0 { bail!("accessor {accessor} has unknown type {}", a["type"]); }
         let ct = a["componentType"].as_u64().unwrap_or(0);
         let mut out = match a.get("bufferView") {
             Some(_) => self.values(a, ct, count, comps)?,
@@ -281,6 +282,7 @@ impl Glb {
         let off = v["byteOffset"].as_u64().unwrap_or(0) as usize + at["byteOffset"].as_u64().unwrap_or(0) as usize;
         let size = component_size(ct)?;
         let stride = v["byteStride"].as_u64().map(|s| s as usize).unwrap_or(size * comps);
+        if stride < size * comps { bail!("buffer view {view} has a stride of {stride} bytes for {} byte elements", size * comps); }
         let mut out = vec![];
         for i in 0..count {
             for c in 0..comps {

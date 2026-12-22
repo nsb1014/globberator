@@ -647,7 +647,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     let recipe: Value = read_json(&f.to_string_lossy())?;
                     if recipe["presets"].as_array().is_none_or(|r| r.is_empty()) { continue; }
                     let (copies, _) = crate::updates::compare(&recipe, &dir, None, false).with_context(|| f.display().to_string())?;
-                    rows.push(json!({"recipe": f, "behind": copies.iter().any(|c| c["state"] == "behind"), "copies": copies}));
+                    rows.push(json!({"recipe": f, "behind": copies.iter().any(|c| c["state"] == "behind" || c["state"] == "blocked"), "copies": copies}));
                 }
                 return Ok(json!({"looked": files.len(), "recipes": rows}));
             }
@@ -706,6 +706,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     let ours = home.join(".globberator/presets").canonicalize().is_ok_and(|h| from.parent() == Some(h.as_path()));
                     let row = if ours { crate::updates::row(&from.file_name().unwrap().to_string_lossy(), &preset, a.get("uid"), &inputs)? } else { None };
                     let tracked = row.is_some();
+                    crate::updates::forget(&mut value, &preset, a.get("uid"));
                     if let Some(row) = row { crate::updates::record(&mut value, row); }
                     let out = a.get("out").context("preset apply needs --out FILE")?;
                     if let Some(parent) = Path::new(out).parent() {

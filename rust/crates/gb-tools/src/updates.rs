@@ -131,11 +131,57 @@ fn put(recipe: &mut Value, row: &Value, new: &Value, merged: Value) -> Result<()
     Ok(())
 }
 
+/// Names that a new version would add to a component but that something else
+/// in the model already has.
+fn taken(recipe: &Value, row: &Value, new: &Value) -> Vec<String> {
+    if row["kind"] != "component" { return vec![]; }
+    let of = |v: &Value, k: &str| -> Vec<String> { j::arr(v, k).iter().filter_map(name_of).map(String::from).collect() };
+    let has = |paths: &[&str], n: &str| paths.iter().any(|p| recipe.pointer(p).and_then(Value::as_array).into_iter().flatten().any(|x| name_of(x) == Some(n)));
+    [("joints", &["/skeleton/joints"][..]), ("parts", &["/parts", "/limbs"][..])].into_iter().flat_map(|(k, paths)| {
+        let owned = of(&row["base"], k);
+        of(new, k).into_iter().filter(|n| !owned.contains(n) && has(paths, n)).collect::<Vec<_>>()
+    }).collect()
+}
+
+/// The preset as this copy would take it now, and the inputs it no longer has.
+fn current(preset: &Value, r: &Value) -> Result<(Value, Value, Vec<String>)> {
+    let mut preset = preset.clone();
+    // The names this copy was fitted to its model with.
+    preset["remap"] = r.get("remap").cloned().unwrap_or(json!({}));
+    let kind = j::s(r, "kind").unwrap_or("");
+    let uid = if kind != "component" || r["renamed"] == true { j::s(r, "as") } else { None };
+    let mut inputs = r.get("inputs").cloned().unwrap_or(json!({}));
+    let mut dropped = vec![];
+    if let Some(o) = inputs.as_object_mut() { o.retain(|k, _| { let has = preset["inputs"].get(k).is_some(); if !has { dropped.push(k.clone()); } has }); }
+    Ok((unplaced(kind, &placed(&preset, uid, &inputs)?.0), inputs, dropped))
+}
+
+/// Whether a model's copy may become the preset's new version: it has to hold
+/// everything the preset has now, or a better version would be lost.
+pub fn may_replace(recipe: &Value, file: &str, id: &str, preset: &Value) -> Result<()> {
+    let row = j::arr(recipe, "presets").iter().find(|r| r["preset"] == file && r["as"] == id && r["kind"] == preset["kind"])
+        .with_context(|| format!("{id} is not a tracked copy of {file}, so what it changed can't be told apart; apply the preset to this model first, or edit the preset file"))?;
+    ensure!(row.get("remap").is_none(), "{id} was fitted with other names than {file} uses; edit the preset file instead");
+    ensure!(current(preset, row)?.0 == row["base"], "{file} has changed since {id} took it; run preset update on this model first, so that neither change is lost");
+    Ok(())
+}
+
+/// The name a copy goes by in its model.
+pub fn copy_name<'a>(preset: &'a Value, uid: Option<&'a str>) -> Option<&'a str> {
+    uid.or_else(|| j::s(preset, "name")).or_else(|| j::s(&preset["value"], "uid"))
+}
+
 /// The `presets` row for a copy just applied.
 pub fn row(file: &str, preset: &Value, uid: Option<&str>, inputs: &Value) -> Result<Option<Value>> {
     let kind = j::s(preset, "kind").unwrap_or("");
     if !matches!(kind, "part" | "limb" | "clip" | "component") { return Ok(None); }
-    let name = uid.or_else(|| j::s(preset, "name")).or_else(|| j::s(&preset["value"], "uid")).context("the preset has no name")?;
+    let name = copy_name(preset, uid).context("the preset has no name")?;
+    // What it was built with, defaults included, so a new default changes no model.
+    let mut inputs = if inputs.is_object() { inputs.clone() } else { json!({}) };
+    for (k, i) in preset["inputs"].as_object().into_iter().flatten() {
+        if inputs.get(k).is_none() && i["value"].is_number() { inputs[k] = i["value"].clone(); }
+    }
+    let inputs = &inputs;
     let base = unplaced(kind, &placed(preset, uid, inputs)?.0);
     let mut row = json!({"preset": file, "kind": kind, "as": name, "base": base});
     // Under its own name a component keeps its other names too.
@@ -144,12 +190,17 @@ pub fn row(file: &str, preset: &Value, uid: Option<&str>, inputs: &Value) -> Res
     Ok(Some(row))
 }
 
-/// Add a copy's row, in place of an older one for the same piece.
+/// Drop the row of a piece that something else has replaced.
+pub fn forget(recipe: &mut Value, preset: &Value, uid: Option<&str>) {
+    let name = copy_name(preset, uid).map(String::from);
+    let Some(rows) = recipe.get_mut("presets").and_then(Value::as_array_mut) else { return };
+    rows.retain(|r| j::s(r, "as") != name.as_deref() || r["kind"] != preset["kind"]);
+    if rows.is_empty() { recipe.as_object_mut().unwrap().remove("presets"); }
+}
+
 pub fn record(recipe: &mut Value, row: Value) {
     if !recipe["presets"].is_array() { recipe["presets"] = json!([]); }
-    let rows = recipe["presets"].as_array_mut().unwrap();
-    rows.retain(|r| r["as"] != row["as"] || r["kind"] != row["kind"]);
-    rows.push(row);
+    recipe["presets"].as_array_mut().unwrap().push(row);
 }
 
 /// Compare every tracked copy in a recipe with its preset as it is now. With
@@ -168,17 +219,18 @@ pub fn compare(recipe: &Value, dir: &Path, only: Option<&str>, write: bool) -> R
         ensure!(Path::new(file).components().count() == 1 && !file.starts_with('.'), "presets/{i}/preset is a file name in the project's presets folder");
         let Some(own) = mine(recipe, r) else { report["state"] = json!("gone"); out.push(report); continue };
         let Ok(bytes) = std::fs::read(dir.join(file)) else { report["state"] = json!("no preset"); out.push(report); continue };
-        let mut preset: Value = serde_json::from_slice(&bytes).with_context(|| format!("preset {file}"))?;
+        let preset: Value = serde_json::from_slice(&bytes).with_context(|| format!("preset {file}"))?;
         ensure!(preset["format"] == FORMAT && preset["kind"] == r["kind"], "preset {file} is not a {} any more", r["kind"]);
-        // The names this copy was fitted to its model with.
-        preset["remap"] = r.get("remap").cloned().unwrap_or(json!({}));
-        let kind = j::s(r, "kind").unwrap_or("");
-        let uid = (kind != "component" || r["renamed"] == true).then_some(name);
-        // An input that the preset no longer has is left out.
-        let mut inputs = r.get("inputs").cloned().unwrap_or(json!({}));
-        let mut dropped = vec![];
-        if let Some(o) = inputs.as_object_mut() { o.retain(|k, _| { let has = preset["inputs"].get(k).is_some(); if !has { dropped.push(k.clone()); } has }); }
-        let new = unplaced(kind, &placed(&preset, uid, &inputs).with_context(|| format!("preset {file}"))?.0);
+        let (new, inputs, dropped) = current(&preset, r).with_context(|| format!("preset {file}"))?;
+        // Against the model as updated so far: two copies may want the same name.
+        let taken = taken(&next, r, &new);
+        if !taken.is_empty() {
+            report["state"] = json!("blocked");
+            report["taken"] = json!(taken);
+            report["fix"] = json!("the new version adds these names, and something else in the model has them; rename that first");
+            out.push(report);
+            continue;
+        }
         let mut found = Found::default();
         let merged = merge(Some(&r["base"]), Some(&own), Some(&new), "", &mut found);
         report["state"] = json!(if found.offered.is_empty() && found.both.is_empty() { "current" } else { "behind" });

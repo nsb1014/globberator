@@ -77,18 +77,22 @@ globberator preset update goat2.json --out goat3.json
 
 - **What a copy remembers.** Applying a preset from the project's own `presets` folder adds a
   row to the recipe's `presets` list: the file, the piece's name, its inputs and what the preset
-  gave it. A preset from anywhere else is a plain copy. Delete the row to stop following. The
+  gave it. A preset from anywhere else is a plain copy, and ends the tracking of a piece it
+  replaces. Delete the row to stop following. The
   engine doesn't read it.
 - **What `update` does.** It takes what only the preset changed (`offered`) and leaves what only the
   model changed (`own`). Where both changed, the model's value stays and `both` lists
-  the two, once. To use the preset's value there, set it with an ordinary edit.
+  the two, once. To use the preset's value there, set it with an ordinary edit. If a new
+  version adds a joint or part whose name the model already uses for something else, the
+  copy is `blocked` and left alone until you rename that.
 - **Placement stays with the model.** `mount`, `on`, `onLimb`, `bone`, `at` and `theta` are never offered.
 - **What varies.** Name it as an input, as [components](#local-components) do, and each
-  model keeps its own value. Parts, limbs and clips can have `inputs` too.
+  model keeps the value it was built with, even one it took by default. Parts, limbs and clips can have `inputs` too.
 - **Improve the preset** by editing its file. Or reshape one model's copy and give it back
   with `preset derive ... --recipe goat3.json --replace`, which keeps the preset's name, placement,
   inputs and summary, and lists the changes. It takes every change that model made, so
-  edit the file instead to share only some.
+  edit the file instead to share only some. The model must be up to date with the preset
+  first, so that two models can improve it in turn. Sampled input ranges are cleared.
 
 A copy is `gone` if its piece was removed or renamed, and has `no preset` if the file is missing.
 

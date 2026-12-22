@@ -78,9 +78,13 @@ impl Prim {
     pub fn round_cone(a: V3, b: V3, r1: f64, r2: f64) -> Self {
         let ba = sub(b, a);
         let l2 = dot(ba, ba);
+        // Two ends in almost the same place are one ball. The cone's sums lose their scale there.
+        if l2 < EPS {
+            return Prim::ellipsoid(if r1 >= r2 { a } else { b }, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [r1.max(r2).max(EPS); 3]);
+        }
         let rr = r1 - r2;
         let a2 = l2 - rr * rr;
-        let il2 = 1.0 / l2.max(EPS);
+        let il2 = 1.0 / l2;
         let r = r1.max(r2);
         let bounds = Bounds::padded(
             [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])],

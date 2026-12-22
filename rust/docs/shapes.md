@@ -25,7 +25,7 @@ flexed muscle. A clip turns it on by a value from 0 (at rest) to 1. No bones are
 ## Write a shape
 
 - **`ops`** are the [sculpt ops](sculpting.md) that move a surface: `inflate`, `deflate`,
-  `grab`, `flatten`, `bend`, `twist` and `taper`. Masks, frames, `falloff` and `protect` work the same way. `id`
+  `grab`, `flatten`, `bend`, `twist`, `taper`, `crease`, `ridge` and `pinch`. Masks, frames, `falloff` and `protect` work the same way. `id`
   is optional. `smooth`, `noise` and `envelope` rework the clay, so they are refused.
 - **Ops run in order,** and each starts from where the last one left the skin. Masks are
   always read on the resting skin.

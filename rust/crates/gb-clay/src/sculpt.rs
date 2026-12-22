@@ -24,6 +24,8 @@ pub enum Mask {
     Capsule { a: V3, b: V3, r: f64 },
     /// Within `r` of the polyline.
     Curve { points: Vec<V3>, r: f64 },
+    /// As a curve, once [`Mask::lay`] has put it on the skin.
+    Path { points: Vec<V3>, r: f64 },
     /// The half-space behind the plane through `p` with outward normal `n`.
     Plane { p: V3, n: V3 },
     /// Nearer the `inside` clay than the `outside` clay, within `bounds`.
@@ -36,12 +38,14 @@ pub enum Mask {
 /// Distance stand-in outside a split mask's bounds.
 const FAR: f64 = 1e6;
 
-fn segment(p: V3, a: V3, b: V3) -> f64 {
+fn on_segment(p: V3, a: V3, b: V3) -> V3 {
     let ab = sub(b, a);
     let l2 = dot(ab, ab);
     let t = if l2 > 0.0 { (dot(sub(p, a), ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    len(sub(p, add(a, scale(ab, t))))
+    add(a, scale(ab, t))
 }
+
+fn segment(p: V3, a: V3, b: V3) -> f64 { len(sub(p, on_segment(p, a, b))) }
 
 fn hard_union(prims: &[Prim], p: V3) -> f64 {
     let mut f = f64::INFINITY;
@@ -68,7 +72,7 @@ impl Mask {
         match self {
             Mask::Sphere { c, r } => len(sub(p, *c)) - r,
             Mask::Capsule { a, b, r } => segment(p, *a, *b) - r,
-            Mask::Curve { points, r } => points.windows(2).map(|w| segment(p, w[0], w[1])).fold(f64::INFINITY, f64::min) - r,
+            Mask::Curve { points, r } | Mask::Path { points, r } => points.windows(2).map(|w| segment(p, w[0], w[1])).fold(f64::INFINITY, f64::min) - r,
             Mask::Plane { p: o, n } => dot(sub(p, *o), *n),
             Mask::Split { inside, outside, bounds } => {
                 if !bounds.contains(p, 0.0) { return FAR; }
@@ -88,7 +92,7 @@ impl Mask {
         match self {
             Mask::Sphere { c, r } => Some(Bounds::padded(*c, *c, *r)),
             Mask::Capsule { a, b, r } => Some(Bounds::padded([0, 1, 2].map(|k| a[k].min(b[k])), [0, 1, 2].map(|k| a[k].max(b[k])), *r)),
-            Mask::Curve { points, r } => {
+            Mask::Curve { points, r } | Mask::Path { points, r } => {
                 let lo = [0, 1, 2].map(|k| points.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
                 let hi = [0, 1, 2].map(|k| points.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
                 Some(Bounds::padded(lo, hi, *r))
@@ -98,6 +102,61 @@ impl Mask {
             Mask::Union(m) => m.iter().map(Mask::bounds).reduce(|a, b| merge(a, b, true)).flatten(),
             Mask::Intersect(m) => m.iter().map(Mask::bounds).reduce(|a, b| merge(a, b, false)).flatten(),
         }
+    }
+
+    /// The nearest place on what the mask is drawn round (a point or a line),
+    /// and the mask's radius about it. None for a mask with no such middle.
+    pub fn core(&self, p: V3) -> Option<(V3, f64)> {
+        match self {
+            Mask::Sphere { c, r } => Some((*c, *r)),
+            Mask::Capsule { a, b, r } => Some((on_segment(p, *a, *b), *r)),
+            Mask::Curve { points, r } | Mask::Path { points, r } => points.windows(2).map(|w| on_segment(p, w[0], w[1]))
+                .min_by(|a, b| len(sub(p, *a)).total_cmp(&len(sub(p, *b)))).map(|c| (c, *r)),
+            Mask::Union(m) => m.iter().filter_map(|m| m.core(p)).min_by(|a, b| (len(sub(p, a.0)) - a.1).total_cmp(&(len(sub(p, b.0)) - b.1))),
+            Mask::Intersect(m) => m.iter().find_map(|m| m.core(p)),
+            _ => None,
+        }
+    }
+
+    /// How much of an open line's mark is left near `p`: none at its ends,
+    /// all of it `over` further in, or a third of the way along a short line.
+    fn ends(&self, p: V3, over: f64) -> f64 {
+        match self {
+            Mask::Curve { points, .. } | Mask::Path { points, .. } if points.first() != points.last() => {
+                let (mut near, mut along, mut whole) = (f64::INFINITY, 0.0, 0.0);
+                for w in points.windows(2) {
+                    let c = on_segment(p, w[0], w[1]);
+                    let d = len(sub(p, c));
+                    if d < near { near = d; along = whole + len(sub(c, w[0])); }
+                    whole += len(sub(w[1], w[0]));
+                }
+                let s = (along.min(whole - along) / over.min(whole / 3.0).max(1e-9)).min(1.0);
+                s * (2.0 - s)
+            }
+            Mask::Intersect(m) => m.iter().find(|m| m.core(p).is_some()).map_or(1.0, |m| m.ends(p, over)),
+            _ => 1.0,
+        }
+    }
+
+    /// Whether any part of it is a path.
+    pub fn has_path(&self) -> bool {
+        match self {
+            Mask::Path { .. } => true,
+            Mask::Union(m) | Mask::Intersect(m) => m.iter().any(Mask::has_path),
+            Mask::Invert(m) => m.has_path(),
+            _ => false,
+        }
+    }
+
+    /// Put every path in it where `on` says its points go.
+    pub fn lay(&mut self, on: &dyn Fn(&[V3]) -> Result<Vec<V3>>) -> Result<()> {
+        match self {
+            Mask::Path { points, .. } => *points = on(points)?,
+            Mask::Union(m) | Mask::Intersect(m) => for m in m { m.lay(on)?; },
+            Mask::Invert(m) => m.lay(on)?,
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -132,6 +191,9 @@ pub enum Kind {
     /// it toward its neighbours' mean at half strength `iterations` times,
     /// so gaps and creases narrower than twice the offset close.
     Envelope { offset: f64, iterations: usize },
+    /// Draw the surface toward the mask's middle by the share `pinch`, and
+    /// move it out by `raise` (negative: in) with a sharp edge along that middle.
+    Crease { raise: f64, pinch: f64 },
 }
 
 #[derive(Clone)]
@@ -154,6 +216,34 @@ impl Op {
         if w <= 0.0 { return 0.0; }
         for (m, band) in &self.protect { w *= 1.0 - weight(m.distance(p), *band); }
         w
+    }
+
+    /// A crease's weight: straight down to the middle, with no round bottom.
+    /// `f` is how far `p` is from the skin, so the width is measured along the
+    /// skin and the cut goes as deep as `raise` says.
+    fn sharp(&self, p: V3, f: f64, raise: f64) -> f64 {
+        let w = self.weight(p);
+        if w <= 0.0 { return 0.0; }
+        let d = self.mask.distance(p).max(0.0);
+        let along = 1.0 - (d * d - f * f).max(0.0).sqrt() / self.falloff;
+        let deep = raise.abs().min(0.99 * self.falloff);
+        // The last is what the protected zones leave of it.
+        along * along * self.mask.ends(p, self.falloff) * weight(d - deep, self.falloff - deep) * w / weight(d, self.falloff)
+    }
+
+    /// Where a pinch by `share` takes `p`, or with `back` where what is now at `p` was.
+    fn pinched(&self, p: V3, share: f64, back: bool) -> V3 {
+        let Some((c, r)) = self.mask.core(p).filter(|_| share > 0.0) else { return p };
+        let d = len(sub(p, c));
+        let w = self.weight(p);
+        if d < 1e-12 || w <= 0.0 { return p; }
+        let zones = w / weight(self.mask.distance(p), self.falloff);
+        let to = |x: f64| x * (1.0 - share * zones * weight(x - r, self.falloff));
+        if !back { return add(c, scale(sub(p, c), to(d) / d)); }
+        // `to` only grows, so halving finds the one place that lands here.
+        let (mut lo, mut hi) = (d, r + self.falloff);
+        for _ in 0..30 { let mid = 0.5 * (lo + hi); if to(mid) < d { lo = mid } else { hi = mid } }
+        add(c, scale(sub(p, c), 0.5 * (lo + hi) / d))
     }
 
     /// Where the operation may change the field: its mask's box grown by the
@@ -189,6 +279,8 @@ impl Op {
                 let k = 1.0 + (s - 1.0) * (dot(q, z) / length.max(1e-12)).clamp(0.0, 1.0) * w;
                 add(add(self.origin, axial), scale(sub(q, axial), k))
             }
+            // From rest, like the mask; other moves are kept.
+            Kind::Crease { raise, pinch } => add(add(p, sub(self.pinched(rest, pinch, false), rest)), scale(n, raise * self.sharp(rest, 0.0, raise))),
             _ => p,
         }
     }
@@ -365,6 +457,7 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
                         Kind::Flatten { strength, normal } => f + strength * w * (dot(sub(p, op.origin), normal) - f),
                         Kind::Noise { amount, size, seed } => f - amount * w * noise(scale(op.local(p), 1.0 / size.max(1e-9)), seed),
                         Kind::Grab(_) | Kind::Bend { .. } | Kind::Twist { .. } | Kind::Taper { .. } => sample(g, &snap, op.source(p, w)),
+                        Kind::Crease { raise, pinch } => { let f = sample(g, &snap, op.pinched(p, pinch, true)); f - raise * op.sharp(p, f, raise) }
                     };
                     out.push((i, v.min(OUTSIDE as f64) as f32));
                 }}
@@ -413,6 +506,7 @@ mod tests {
             op("smooth", Kind::Smooth { strength: 0.6, iterations: 3 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.08 }),
             op("twist", Kind::Twist { degrees: 30.0, length: 0.1 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.06 }),
             op("noise", Kind::Noise { amount: 0.01, size: 0.05, seed: 7 }, Mask::Sphere { c: [0.0, 0.2, 0.0], r: 0.05 }),
+            op("crease", Kind::Crease { raise: -0.03, pinch: 0.5 }, Mask::Path { points: vec![[0.0, 0.0, 0.25], [0.05, 0.05, 0.24], [0.1, 0.1, 0.2]], r: 1e-6 }),
         ]
     }
 
@@ -465,5 +559,18 @@ mod tests {
         assert!((weight(0.05, 0.1) - 0.5).abs() < 1e-12);
         assert!((-1.0..=1.0).contains(&noise([0.3, 1.7, -2.2], 3)));
         assert_eq!(noise([0.3, 1.7, -2.2], 3), noise([0.3, 1.7, -2.2], 3));
+    }
+
+    #[test]
+    fn a_pinch_run_back_undoes_itself() {
+        let mut o = op("pinch", Kind::Crease { raise: 0.0, pinch: 0.8 }, Mask::Curve { points: vec![[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.05, 0.0]], r: 0.005 });
+        o.protect = vec![];
+        for i in 0..200 {
+            let p = [0.001 * i as f64, 0.0002 * i as f64 + 0.001, 0.0001 * (i % 37) as f64];
+            let Some((c, _)) = o.mask.core(p) else { panic!() };
+            let q = o.pinched(p, 0.8, false);
+            // The same place on the line, so it comes back the same way.
+            if len(sub(o.mask.core(q).unwrap().0, c)) < 1e-9 { assert!(len(sub(o.pinched(q, 0.8, true), p)) < 1e-6, "{p:?} {q:?}"); }
+        }
     }
 }

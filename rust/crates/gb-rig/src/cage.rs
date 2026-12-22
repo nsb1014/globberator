@@ -34,7 +34,7 @@ pub struct Cage {
     /// How far each point moves, in the frame's axes, x fastest.
     moves: Vec<V3>,
     falloff: f64,
-    mask: Option<Mask>,
+    pub(crate) mask: Option<Mask>,
 }
 
 fn invalid(id: &str, path: String, message: &str, fix: &str) -> anyhow::Error { err("recipe.invalidField", id, path, message.into(), fix) }

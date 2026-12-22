@@ -38,6 +38,8 @@ the stack fails at its JSON Pointer, for example `/sculpt/ops/2/radus`.
 | `bend`, `twist` | Rotates about the frame's x or z, ramping along z | Degrees, default 15 | `length` |
 | `taper` | Scales across the frame's z | Scale, default 0.8 | `length` |
 | `noise` | Smooth value noise | Distance, default half a voxel | `size`, `seed` |
+| `crease`, `ridge` | Cuts or raises a sharp line, and draws the skin in beside it | Depth or height, default two voxels | `pinch`, 0–0.9 (default 0.5) |
+| `pinch` | Draws the surface toward the middle of the mask | 0–0.9, default 0.5 | |
 | `envelope` | A soft outer envelope over a group of regions: offsets their clay, then relaxes it | Offset, default two voxels | `group`, `iterations` (default 2) |
 
 Every op has an `id` made of letters, digits and `_`. Ids are unique in the
@@ -49,7 +51,29 @@ stack. Optional fields:
 - `stage` is `field`, the default. `mesh` is refused with
   `sculpt.unsupportedStage` (see [Fine detail](#fine-detail)).
 
-`radius` defaults to two voxels and `falloff` to two voxels.
+`radius` and `falloff` default to two voxels. `crease`, `ridge` and `pinch` have a line's
+`radius` and a `falloff` of four voxels.
+
+### Mouth lines, lids, wrinkles and seams
+
+Draw a `crease` or a `ridge` along a `path`. Give a few points near the skin, and the
+build joins them with a smooth line laid on it:
+
+```json
+{"id": "mouth", "op": "crease", "strength": 0.02, "falloff": 0.035,
+ "mask": {"path": [[-0.1, 1.03, 0.68], [0, 1.02, 0.84], [0.1, 1.03, 0.68]]}}
+```
+
+- `falloff` is the width on each side, and must be more than `strength`.
+- The line fades out at both ends over the length of `falloff`. A path that ends where it
+  starts has no ends.
+- `pinch` draws the skin on both sides toward the line, which tightens the edge. Use 0 for
+  a plain groove.
+- A line needs a `falloff` of about four voxels to look clean. For a finer one, use a
+  smaller `clay.voxel` or the Blender stage.
+- `crease`, `ridge` and `pinch` need a mask with a middle: a `path`, `curve`, `capsule`
+  or `sphere`.
+- In a [shape](shapes.md) they make a fold that comes and goes, such as a frown.
 
 ### Envelopes
 
@@ -84,6 +108,10 @@ A mask names exactly one of:
 
 - `sphere: [x, y, z]`, `capsule: [[a], [b]]` or `curve: [[a], [b], ...]`,
   each with an optional `radius`.
+- `path: [[a], [b], ...]`, a smooth line on the skin through the places nearest the points,
+  with an optional `radius`. A sculpt op reads the skin as it is before the stack, and
+  everything else reads the finished skin. If the line would jump a gap, the build stops
+  with `sculpt.pathJumps` and says where to add a point.
 - `plane: [x, y, z]` with a `normal`, the half-space behind the plane.
 - `region: NAME`, the clay nearer that region's primitives than any other.
 - `bone: NAME`, the clay nearer the primitives that bone owns.

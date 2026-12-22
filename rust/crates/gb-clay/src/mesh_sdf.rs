@@ -6,29 +6,32 @@ use crate::prim::{CustomSdf, Prim};
 use gb_core::math::*;
 use std::sync::Arc;
 
-fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
+fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 { len(sub(p, on_triangle(p, a, b, c))) }
+
+/// The place on a triangle nearest `p`.
+pub fn on_triangle(p: V3, a: V3, b: V3, c: V3) -> V3 {
     // Ericson, Real-Time Collision Detection 5.1.5.
     let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
     let (d1, d2) = (dot(ab, ap), dot(ac, ap));
-    if d1 <= 0.0 && d2 <= 0.0 { return len(ap); }
+    if d1 <= 0.0 && d2 <= 0.0 { return a; }
     let bp = sub(p, b);
     let (d3, d4) = (dot(ab, bp), dot(ac, bp));
-    if d3 >= 0.0 && d4 <= d3 { return len(bp); }
+    if d3 >= 0.0 && d4 <= d3 { return b; }
     let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { let v = d1 / (d1 - d3); return len(sub(p, add(a, scale(ab, v)))); }
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { let v = d1 / (d1 - d3); return add(a, scale(ab, v)); }
     let cp = sub(p, c);
     let (d5, d6) = (dot(ab, cp), dot(ac, cp));
-    if d6 >= 0.0 && d5 <= d6 { return len(cp); }
+    if d6 >= 0.0 && d5 <= d6 { return c; }
     let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { let w = d2 / (d2 - d6); return len(sub(p, add(a, scale(ac, w)))); }
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { let w = d2 / (d2 - d6); return add(a, scale(ac, w)); }
     let va = d3 * d6 - d5 * d4;
     if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
         let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return len(sub(p, add(b, scale(sub(c, b), w))));
+        return add(b, scale(sub(c, b), w));
     }
     let denom = 1.0 / (va + vb + vc);
     let (v, w) = (vb * denom, vc * denom);
-    len(sub(p, add(a, add(scale(ab, v), scale(ac, w)))))
+    add(a, add(scale(ab, v), scale(ac, w)))
 }
 
 /// A clay primitive for a closed mesh. `cell` is the grid spacing (use the

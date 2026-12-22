@@ -28,10 +28,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub const KEYS: [&str; 2] = ["protect", "ops"];
-pub const OP_KEYS: [&str; 19] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
-    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group"];
-pub const OPS: [&str; 10] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope"];
-const MASK_KINDS: [&str; 9] = ["sphere", "capsule", "curve", "plane", "region", "bone", "union", "intersect", "invert"];
+pub const OP_KEYS: [&str; 20] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
+    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group", "pinch"];
+pub const OPS: [&str; 13] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope", "crease", "ridge", "pinch"];
+const MASK_KINDS: [&str; 10] = ["sphere", "capsule", "curve", "path", "plane", "region", "bone", "union", "intersect", "invert"];
 const PROTECT_KEYS: [&str; 6] = ["membrane", "region", "mask", "frame", "radius", "band"];
 
 /// A resolved operation, by side.
@@ -152,7 +152,7 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
             if kinds.is_empty() { "none".into() } else { kinds.join(", ") }), "Write e.g. {\"sphere\": [x, y, z], \"radius\": r}"));
     }
     let kind = kinds[0];
-    let allowed: &[&str] = match kind { "plane" => &["plane", "normal"], "sphere" | "capsule" | "curve" => &[kind, "radius"], _ => &[kind] };
+    let allowed: &[&str] = match kind { "plane" => &["plane", "normal"], "sphere" | "capsule" | "curve" | "path" => &[kind, "radius"], _ => &[kind] };
     unknown(v, allowed, path, id, &format!("a {kind} mask"))?;
     let r = number(v, "radius", path, id, radius, 1e-6, 10.0)?;
     let points = |key: &str, min: usize| -> Result<Vec<V3>> {
@@ -169,6 +169,7 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
         "sphere" => Mask::Sphere { c: f.point(vec3(&v["sphere"], &format!("{path}/sphere"), id)?), r },
         "capsule" => { let p = points("capsule", 2)?; if p.len() != 2 { return Err(err("sculpt.invalidMask", id, format!("{path}/capsule"), "a capsule has two points".into(), "Give [from, to]")); } Mask::Capsule { a: p[0], b: p[1], r } }
         "curve" => Mask::Curve { points: points("curve", 2)?, r },
+        "path" => Mask::Path { points: points("path", 2)?, r },
         "plane" => {
             let n = vec3(v.get("normal").unwrap_or(&serde_json::json!([0, 1, 0])), &format!("{path}/normal"), id)?;
             if len(n) < 1e-9 { return Err(err("sculpt.invalidMask", id, format!("{path}/normal"), "the normal is zero".into(), "Give a direction")); }
@@ -240,6 +241,60 @@ pub(crate) fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<
     Ok(out)
 }
 
+/// Skin that paths are laid on, in the recipe's space.
+pub(crate) struct Ground<'a> { pub at: &'a (dyn Fn(usize) -> V3 + Sync), pub faces: Vec<[u32; 3]>, pub step: f64 }
+
+impl Ground<'_> {
+    fn nearest(&self, p: V3) -> V3 {
+        use rayon::prelude::*;
+        self.faces.par_chunks(4096).map(|faces| {
+            let mut best = (f64::INFINITY, p);
+            for f in faces {
+                let [a, b, c] = f.map(|i| (self.at)(i as usize));
+                // Too far for any place on it to be nearer.
+                if len(sub(p, a)) - len(sub(b, a)).max(len(sub(c, a))) >= best.0 { continue; }
+                let q = gb_clay::mesh_sdf::on_triangle(p, a, b, c);
+                let d = len(sub(p, q));
+                if d < best.0 { best = (d, q); }
+            }
+            best
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(p, |x| x.1)
+    }
+
+    /// A smooth line on the skin through the places nearest `points`.
+    fn path(&self, points: &[V3], id: &str) -> Result<Vec<V3>> {
+        let on: Vec<V3> = points.iter().map(|p| self.nearest(*p)).collect();
+        let n = on.len();
+        let mut out = vec![on[0]];
+        for i in 0..n - 1 {
+            let (a, b) = (on[i], on[i + 1]);
+            // A cubic through the points, straight past the ends.
+            let before = if i > 0 { on[i - 1] } else { sub(scale(a, 2.0), b) };
+            let after = if i + 2 < n { on[i + 2] } else { sub(scale(b, 2.0), a) };
+            let steps = (len(sub(b, a)) / self.step).ceil().clamp(1.0, 2000.0) as usize;
+            for k in 1..=steps {
+                let t = k as f64 / steps as f64;
+                let (t2, t3) = (t * t, t * t * t);
+                let p = [0, 1, 2].map(|c| 0.5 * (2.0 * a[c] + (b[c] - before[c]) * t + (2.0 * before[c] - 5.0 * a[c] + 4.0 * b[c] - after[c]) * t2 + (3.0 * a[c] - before[c] - 3.0 * b[c] + after[c]) * t3));
+                let q = if k == steps { b } else { self.nearest(p) };
+                if !self.join(&mut out, q, 8) {
+                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path can't stay on the skin between its points {i} and {}", i + 1), "Add a point between them, on the side the path should take"));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Go on to `q`, with places between if it is far. False when the skin has a gap there.
+    fn join(&self, out: &mut Vec<V3>, q: V3, deep: usize) -> bool {
+        let last = *out.last().unwrap();
+        if len(sub(q, last)) <= 2.0 * self.step { out.push(q); return true; }
+        deep > 0 && { let mid = self.nearest(scale(add(last, q), 0.5)); self.join(out, mid, deep - 1) && self.join(out, q, deep - 1) }
+    }
+
+    pub fn lay(&self, m: &mut Mask, id: &str) -> Result<()> { m.lay(&|p| self.path(p, id)) }
+}
+
 /// Resolve the stack. A version 1 recipe, or one without `sculpt`, has none.
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entry>)> {
     let Some(s) = recipe.get("sculpt") else { return Ok((vec![], vec![])) };
@@ -271,7 +326,7 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
         for (i, op) in s["ops"].as_array_mut().into_iter().flatten().enumerate() {
             let kind = json::s(op, "op").unwrap_or("");
             if ["smooth", "noise", "envelope"].contains(&kind) {
-                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), "Use inflate, deflate, grab, flatten, bend, twist or taper"));
+                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), "Use inflate, deflate, grab, flatten, bend, twist, taper, crease, ridge or pinch"));
             }
             if !op.is_object() { continue; }
             if op.get("id").is_none() { op["id"] = Value::from(format!("op{i}")); }
@@ -317,8 +372,13 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
         let enabled = match v.get("enabled") { None => true, Some(Value::Bool(b)) => *b, Some(x) => return Err(err("recipe.invalidField", id, format!("{path}/enabled"), format!("enabled is true or false, got {x}"), "Use true or false")) };
         let pair = match json::s(v, "mirror").unwrap_or("none") { "none" => false, "pair" => true,
             other => return Err(err("recipe.invalidField", id, format!("{path}/mirror"), format!("mirror is none or pair, got {other:?}"), "Use none or pair")) };
-        let radius = number(v, "radius", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?;
-        let falloff = number(v, "falloff", &path, id, 2.0 * scene.voxel, 0.0, 10.0)?;
+        // A crease is a line, and its width is its falloff.
+        let line = ["crease", "ridge", "pinch"].contains(&name);
+        let radius = number(v, "radius", &path, id, if line { 1e-6 } else { 2.0 * scene.voxel }, 1e-6, 10.0)?;
+        let falloff = number(v, "falloff", &path, id, if line { 4.0 } else { 2.0 } * scene.voxel, if line { 1e-6 } else { 0.0 }, 10.0)?;
+        if v.get("pinch").is_some() && !["crease", "ridge"].contains(&name) {
+            return Err(err("recipe.invalidField", id, format!("{path}/pinch"), format!("pinch is for crease and ridge, not {name}"), "Remove it, or add a pinch op"));
+        }
         let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), "Use e.g. 1"))? };
         let names: Vec<&str> = match v.get("group") {
             None if name == "envelope" => return Err(err("sculpt.invalidGroup", id, format!("{path}/group"), "an envelope needs a group of regions".into(), "Add group: [\"region\", ...]")),
@@ -379,8 +439,16 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 "twist" => Kind::Twist { degrees: strength(15.0, -180.0, 180.0)? * if f.flip { -1.0 } else { 1.0 }, length },
                 "taper" => Kind::Taper { scale: strength(0.8, 0.05, 20.0)?, length },
                 "envelope" => Kind::Envelope { offset: strength(2.0 * scene.voxel, 0.0, 1.0)?, iterations: number(v, "iterations", &path, id, 2.0, 0.0, 50.0)? as usize },
+                "crease" | "ridge" => Kind::Crease { raise: strength(2.0 * scene.voxel, 0.0, 1.0)? * if name == "crease" { -1.0 } else { 1.0 }, pinch: number(v, "pinch", &path, id, 0.5, 0.0, 0.9)? },
+                "pinch" => Kind::Crease { raise: 0.0, pinch: strength(0.5, 0.0, 0.9)? },
                 _ => Kind::Noise { amount: strength(scene.voxel * 0.5, 0.0, 1.0)?, size: number(v, "size", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?, seed },
             };
+            if let Kind::Crease { raise, .. } = kind { if raise.abs() >= falloff {
+                return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a {name} is wider than it is deep: strength {} is not less than falloff {falloff}", raise.abs()), "Widen falloff, or lower strength"));
+            } }
+            if line && m.core([0.0; 3]).is_none() {
+                return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), format!("{name} draws the skin toward a point or a line"), "Use a path, curve, capsule or sphere mask"));
+            }
             let mut axes = f.axes;
             if f.flip { axes[0] = scale(axes[0], -1.0); }
             let op = Op { id: format!("{id}{suffix}"), kind, mask: m, falloff, protect: zones.clone(), origin: f.origin, axes };

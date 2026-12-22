@@ -29,8 +29,6 @@ In suggested order. The order is a judgment.
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
 | Body that rests its weight on a surface | Shrinkwrap constraint | A limb or a prop can `hold` skin; a belly on the ground is keyed by hand | Lying down, crawling, a chest on a branch |
-| Crease and pinch | Crease, Pinch, Draw Sharp brushes | `inflate`, `flatten` | Lids, lips, wrinkles and muscle edges |
-| Groove or ridge along a path | Strokes, Bevel | A row of sculpt operations | Mouth lines, seams and shell sutures |
 | Keep only the overlap of two shapes | Boolean intersect | Union and subtract | Flat-faced and lens-shaped parts |
 | Stretch and squash that keeps volume | Stretch To, Maintain Volume | Scale keys by hand | Tongues, necks and landing squash |
 | Small irregular motion | Noise on a curve | Extra keys | Idles that don't look mechanical |
@@ -46,6 +44,7 @@ In suggested order. The order is a judgment.
 | Curve bevel, Screw | [Sweeps](../rust/docs/rig-controls.md#sweep-a-shape-along-a-line) |
 | Bend, twist, taper, smooth, displace | [Sculpting](../rust/docs/sculpting.md) |
 | Lattice, Mesh Deform | [Cages](../rust/docs/cages.md) |
+| Crease, Pinch and Draw Sharp brushes, strokes along a line | [`crease`, `ridge` and `pinch`](../rust/docs/sculpting.md#mouth-lines-lids-wrinkles-and-seams) |
 | Weight paint and smoothing | `skin.paint` and [diffusion](../rust/docs/rig-controls.md) |
 | Shape keys | [Shapes](../rust/docs/shapes.md) |
 | Shrinkwrap constraint, for a limb or a prop | [`hold` on `skin`](../rust/docs/motion-ops.md#hold-onto-skin) |

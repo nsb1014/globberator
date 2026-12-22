@@ -57,13 +57,18 @@ impl<'a> Surface<'a> {
         let c = p.map(|x| (x / self.h).floor() as i64);
         let mut best = f64::INFINITY;
         let mut seen = HashSet::new();
-        for x in -rings..=rings { for y in -rings..=rings { for z in -rings..=rings {
+        // Outward, a shell of cells at a time, until no further one can be nearer.
+        for ring in 0..=rings {
+        if best <= (ring - 1) as f64 * self.h { break; }
+        for x in -ring..=ring { for y in -ring..=ring { for z in -ring..=ring {
+            if x.abs().max(y.abs()).max(z.abs()) != ring { continue; }
             for &t in self.cells.get(&[c[0] + x, c[1] + y, c[2] + z]).into_iter().flatten() {
                 if !seen.insert(t) { continue; }
                 let q = [0, 1, 2].map(|k| v3(self.pos, self.tris[3 * t + k] as usize, self.ground));
                 best = best.min(crate::connections::point_triangle(p, q[0], q[1], q[2]));
             }
         }}}
+        }
         best.min(rings as f64 * self.h)
     }
 }

@@ -101,7 +101,7 @@ fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
         format!("{parent} is {id} or one of its descendants"), "Choose a parent outside the joint's subtree").into()
 }
 
-/// Rewrite live references to joints: clip tracks and chains, pivots, skin
+/// Rewrite live references to joints: clip tracks and chains, typed ops, pivots, skin
 /// paint and diffusion, deformation declarations, and the joints a prims
 /// part follows. Returns the
 /// rewritten pointers.
@@ -175,6 +175,15 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
         let key_of = |k: &str| k.strip_prefix("bone:").and_then(|k| k.rsplit_once('.')).and_then(|(n, ch)| driven(n).map(|to| format!("bone:{to}.{ch}")));
         rekey(moves, &at, &key_of, &mut changed)?;
     }
+    for (at, op) in typed_ops(next) {
+        for k in ["bone", "to", "chain"] {
+            let named = |v: &str| match v.strip_prefix("bone:") { Some(b) => rename(b).map(|to| format!("bone:{to}")), None if k == "bone" => rename(v), None => None };
+            if let Some(to) = op[k].as_str().and_then(named) { op[k] = json!(to); changed.push(format!("{at}/{k}")); }
+        }
+        for (i, c) in op.get_mut("chain").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+            if let Some(to) = c.as_str().and_then(rename) { *c = json!(to); changed.push(format!("{at}/chain/{i}")); }
+        }
+    }
     if let Some(pivots) = next.pointer_mut("/rig/pivots").and_then(Value::as_object_mut) {
         rekey(pivots, "/rig/pivots", &|k: &str| rename(k), &mut changed)?;
     }
@@ -224,6 +233,54 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
         }
     }
     Ok(changed)
+}
+
+/// Every typed op of every clip.
+fn typed_ops(next: &mut Value) -> impl Iterator<Item = (String, &mut Value)> {
+    next.pointer_mut("/motion/clips").and_then(Value::as_object_mut).into_iter().flatten().flat_map(|(clip, spec)| {
+        let at = format!("/motion/clips/{}/ops", gb_core::diagnostic::pointer(clip));
+        spec.get_mut("ops").and_then(Value::as_array_mut).into_iter().flatten().enumerate().map(move |(i, op)| (format!("{at}/{i}"), op))
+    })
+}
+
+/// Typed ops name a limb by its uid, with or without a side.
+pub fn rename_limb(next: &mut Value, uid: &str, to: &str) {
+    for (_, op) in typed_ops(next) {
+        for k in ["limb", "to", "chain"] {
+            let Some(side) = op[k].as_str().and_then(|v| v.strip_prefix(uid)).filter(|s| ["", "_L", "_R"].contains(s)) else { continue };
+            op[k] = json!(format!("{to}{side}"));
+        }
+    }
+}
+
+/// What follows from renaming a limb or part: the bones named after it, and
+/// whatever names those. `before` is the layout with the old name.
+pub fn rename_bones(next: &mut Value, uid: &str, to: &str, before: Result<gb_rig::Layout>) -> Result<BTreeMap<String, String>> {
+    let found = before.and_then(|old| {
+        // A part that spans or follows these bones lays out only once it has
+        // their new names, so try the likely ones and read back the real ones.
+        let others: Vec<String> = ["limbs", "parts"].iter().flat_map(|k| j::arr(next, k)).filter_map(|x| j::s(x, "uid"))
+            .filter(|o| o.strip_prefix(uid).is_some_and(|r| r.starts_with('_'))).map(String::from).collect();
+        let under = |b: &str, u: &str| b.strip_prefix(u).is_some_and(|r| r.is_empty() || r.starts_with('_'));
+        let likely: BTreeMap<String, String> = old.bones.iter().map(|b| &b.name).filter(|b| under(b, uid) && !others.iter().any(|o| under(b, o)))
+            .map(|b| (b.clone(), format!("{to}{}", &b[uid.len()..]))).collect();
+        let mut guess = next.clone();
+        let new = remap_references(&mut guess, &likely, false).and_then(|_| layout(&guess)).or_else(|_| layout(next))?;
+        ensure!(old.bones.len() == new.bones.len() && old.bones.iter().zip(&new.bones).all(|(a, b)| len(sub(a.position, b.position)) < REST_TOL), "its bones would move");
+        Ok(old.bones.into_iter().zip(new.bones).filter(|(a, b)| a.name != b.name).map(|(a, b)| (a.name, b.name)).collect::<BTreeMap<_, _>>())
+    });
+    let map = match found {
+        Ok(map) => map,
+        // An earlier edit in the batch left it unfinished, so the bones are
+        // not known. That matters only if something names one.
+        Err(why) => {
+            let text = next.to_string();
+            if !text.contains(&format!("\"{uid}_")) && !text.contains(&format!("bone:{uid}")) { return Ok(BTreeMap::new()); }
+            return Err(why.context(format!("renaming {uid} also renames bones that the recipe uses, and here it can't be laid out to find them; rename it before the other edits, or once it builds")));
+        }
+    };
+    remap_references(next, &map, false)?;
+    Ok(map)
 }
 
 fn remap_arg(op: &Value) -> Result<BTreeMap<String, String>> {

@@ -66,11 +66,57 @@ fn order(ops: &Compiled, parents: &[Option<usize>]) -> Result<Vec<usize>> {
     Ok(out)
 }
 
+/// When `op` holds at full strength, in seconds and starting with the first.
+/// Empty when its weight or ramps never let it.
+fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)> {
+    if op.weight < 1. - 1e-9 { return vec![]; }
+    if !phase {
+        let (a, b) = ((op.start + op.ramp).max(0.), (op.end - op.ramp).min(duration));
+        return if a <= b + 1e-9 { vec![(a, b.max(a))] } else { vec![] };
+    }
+    if op.end - op.start >= 1. - 1e-9 { return vec![(0., duration)]; }
+    let span = (op.end - op.start).rem_euclid(1.) - 2. * op.ramp;
+    if span < -1e-9 { return vec![]; }
+    let a = (op.start + op.ramp).rem_euclid(1.);
+    let b = a + span.max(0.);
+    if b <= 1. { vec![(a * duration, b * duration)] } else { vec![(a * duration, duration), (0., (b - 1.) * duration)] }
+}
+
+/// A hold as solved, to be measured once every hold is.
+struct Solved { op: usize, place: V3, grip: V3, length: f64, spans: Vec<(f64, f64)> }
+
+/// The largest miss of a hold on the clip as it will play, and when: at both
+/// ends of each firm span, on every key in it and between the keys.
+fn measure(h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>]) -> (f64, f64, usize) {
+    let frames = quats.len() - 1;
+    let (mut off, mut when, mut keys) = (0f64, 0., 0);
+    for &(a, b) in &s.spans {
+        let mut times = vec![a, b];
+        for f in 0..=2 * frames {
+            let t = duration * f as f64 / (2 * frames) as f64;
+            if t >= a - 1e-9 && t <= b + 1e-9 { times.push(t); keys += usize::from(f % 2 == 0); }
+        }
+        for t in times {
+            let x = (t / duration * frames as f64).clamp(0., frames as f64);
+            let k = (x as usize).min(frames.max(1) - 1);
+            let (u, n) = (x - k as f64, (k + 1).min(frames));
+            let mix = |v: &[Vec<V3>]| -> Vec<V3> { v[k].iter().zip(&v[n]).map(|(p, q)| lerp3(*p, *q, u)).collect() };
+            let mut q: Vec<Quat> = quats[k].iter().zip(&quats[n]).map(|(p, q)| quat_slerp(*p, *q, u)).collect();
+            let (mut t3, s3) = (mix(trans), mix(scales));
+            let pose = Pose { q: &mut q, t: &mut t3, s: &s3 };
+            let goal = h.to.map_or(s.place, |b| point(&pose.world(parents, b), s.place));
+            let miss = len(sub(point(&pose.world(parents, *h.bones.last().unwrap()), s.grip), goal));
+            if miss > off { (off, when) = (miss, t); }
+        }
+    }
+    (off, when, keys)
+}
+
 /// Solve every hold on the finished clip. Returns one report row for each.
 pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) -> Result<Vec<Value>> {
     let frames = quats.len() - 1;
     let period = if ops.phase { 1. } else { duration };
-    let mut rows = vec![];
+    let mut solved = vec![];
     for i in order(ops, parents)? {
         let op = &ops.ops[i];
         let h = op.hold.as_ref().unwrap();
@@ -92,17 +138,25 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         let limits = h.limb.map(|li| bends(rig, li)).unwrap_or_default();
         // A tail or tentacle bends any way it likes unless the recipe says otherwise.
         let hinged = h.limb.is_some_and(|li| ["leg", "arm", "wing", "fin"].contains(&rig.limbs[li].role.as_str()));
-        let (mut off, mut when, mut held_for) = (0f64, 0., 0usize);
+        // A firm grip that starts or ends between two keys needs both of them,
+        // unless another hold already has these bones there.
+        let spans = firm_spans(op, ops.phase, duration);
+        let near = 0.95 * duration / frames as f64;
+        let rivals: Vec<usize> = (0..ops.ops.len()).filter(|&j| j != i && ops.ops[j].hold.as_ref().is_some_and(|o| o.bones.iter().any(|b| h.bones.contains(b)))).collect();
+        let strength = |f: usize| {
+            let (time, at) = (period * f as f64 / frames as f64, duration * f as f64 / frames as f64);
+            let w = op.envelope(time, ops.phase);
+            let beside = spans.iter().any(|s| at > s.0 - near && at < s.1 + near);
+            if beside && !rivals.iter().any(|&j| ops.ops[j].envelope(time, ops.phase) > 0.) { 1. } else { w }
+        };
         // The first firm grip decides how the limb bends. Every other frame
         // starts from that bend, so a limb that could go two ways keeps to one.
         let firm = (0..=frames).map(|k| (first + k) % (frames + 1)).max_by(|&a, &b| {
-            let w = |f: usize| op.envelope(period * f as f64 / frames as f64, ops.phase);
-            w(a).total_cmp(&w(b)).then(std::cmp::Ordering::Greater)
+            strength(a).total_cmp(&strength(b)).then(std::cmp::Ordering::Greater)
         }).unwrap_or(first);
         let mut bend: Vec<Quat> = vec![QID; h.bones.len()];
         for f in std::iter::once(firm).chain((0..=frames).filter(|&f| f != firm)) {
-            let time = period * f as f64 / frames as f64;
-            let w = op.envelope(time, ops.phase);
+            let w = strength(f);
             if w <= 0. { continue; }
             let mut pose = Pose { q: &mut quats[f], t: &mut trans[f], s: &scales[f] };
             let held = h.to.map(|b| pose.world(parents, b));
@@ -111,11 +165,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             let hand = pose.world(parents, end);
             if h.limb.is_none() {
                 // Carried: it moves with what it is held by, turning about the grip.
-                let q = quat_slerp(hand.1, turned, w);
-                let at = sub(lerp3(point(&hand, grip), goal, w), quat_rotate(q, grip));
-                let up = parents[end].map(|p| pose.world(parents, p));
-                pose.t[end] = up.as_ref().map_or(at, |u| local(u, at));
-                pose.q[end] = quat_normalize(quat_mul(quat_conj(up.map_or(QID, |u| u.1)), q));
+                carry(&mut pose, parents, end, quat_slerp(hand.1, turned, w), lerp3(point(&hand, grip), goal, w), grip);
             } else {
                 let aim = lerp3(point(&hand, grip), goal, w);
                 let wrist = h.turn.then(|| quat_slerp(hand.1, turned, w));
@@ -124,22 +174,50 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                 solve(&mut pose, parents, &h.bones, &start, &limits, hinged, aim, grip, wrist, length);
                 if f == firm { bend = clip.iter().zip(&h.bones).map(|(c, &b)| quat_normalize(quat_mul(quat_conj(*c), pose.q[b]))).collect(); }
             }
-            if w >= 1. - 1e-9 {
-                held_for += 1;
-                let miss = len(sub(point(&pose.world(parents, end), grip), goal));
-                if miss > off { (off, when) = (miss, time); }
-            }
         }
         if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
-        let mut row = json!({"id": op.id, "holds": h.to.map_or("scene", |b| &rig.names[b]), "start": op.start, "end": op.end,
-            "by": &rig.names[end], "firmAt": round_dp(period * firm as f64 / frames as f64, 4), "keysHeld": held_for, "maxError": round_dp(off, 6), "maxErrorOfLength": round_dp(off / length, 5), "worstAt": round_dp(when, 4), "reached": off <= OFF * length});
-        if off > OFF * length {
-            row["code"] = json!("motion.holdOutOfReach");
-            row["reason"] = json!("the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner");
-        }
-        rows.push(row);
+        solved.push(Solved { op: i, place, grip, length, spans });
     }
-    Ok(rows)
+    // Measured last, on the poses that are exported: a later hold or the loop
+    // can move what an earlier one settled.
+    Ok(solved.iter().map(|s| {
+        let op = &ops.ops[s.op];
+        let h = op.hold.as_ref().unwrap();
+        let (off, when, keys) = measure(h, s, parents, duration, quats, trans, scales);
+        let mut row = json!({"id": op.id, "holds": h.to.map_or("scene", |b| &rig.names[b]), "start": op.start, "end": op.end,
+            "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
+        if ops.phase { row["phase"] = json!(true); }
+        let Some(&(firm, _)) = s.spans.first() else {
+            row["partial"] = json!(true);
+            row["reached"] = Value::Null;
+            row["code"] = json!("motion.holdPartial");
+            row["reason"] = json!("the hold is never at full strength, so its grip was not measured; use weight 1 and a ramp under half its length for a firm grip");
+            return row;
+        };
+        // Seconds, also where the op's own times are phases of a base clip.
+        row["firmAt"] = json!(round_dp(firm, 6));
+        row["maxError"] = json!(round_dp(off, 6));
+        row["maxErrorOfLength"] = json!(round_dp(off / s.length, 5));
+        row["worstAt"] = json!(round_dp(when, 4));
+        row["reached"] = json!(off <= OFF * s.length);
+        if off > OFF * s.length {
+            row["code"] = json!("motion.holdOutOfReach");
+            let seam = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64) && !s.spans.iter().any(|s| s.0 < 1e-9);
+            row["reason"] = json!(if seam { "the clip loops, and its first pose does not have this grip; hold it at the start as well, or let go before the end" }
+                else { "the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner" });
+        }
+        row
+    }).collect())
+}
+
+/// Turn a bone to `q` and put its grip at `aim`.
+fn carry(pose: &mut Pose, parents: &[Option<usize>], bone: usize, q: Quat, aim: V3, grip: V3) {
+    let up = parents[bone].map(|p| pose.world(parents, p));
+    pose.q[bone] = quat_normalize(quat_mul(quat_conj(up.as_ref().map_or(QID, |u| u.1)), q));
+    // Scale moves the grip too, so ask the turned bone where it is.
+    let now = pose.world(parents, bone);
+    let at = add(now.2, sub(aim, point(&now, grip)));
+    pose.t[bone] = up.as_ref().map_or(at, |u| local(u, at));
 }
 
 /// Turn a limb's joints until its grip is at `aim`, starting from its pose in
@@ -162,24 +240,35 @@ fn solve(pose: &mut Pose, parents: &[Option<usize>], bones: &[usize], start: &[Q
     }
     let at: Vec<_> = bones.iter().map(|&b| pose.world(parents, b)).collect();
     let mut turn: Vec<Quat> = at.iter().map(|w| w.1).collect();
-    let above = parents[bones[0]].map_or(QID, |p| pose.world(parents, p).1);
-    let mut joint: Vec<V3> = at.iter().map(|w| w.2).collect();
-    joint.push(point(&at[n - 1], grip));
-    // With the end's direction set, the last joint is what has to arrive.
-    let (goal, tip) = match wrist { Some(q) => (sub(aim, quat_rotate(q, grip)), n - 1), None => (aim, n) };
+    let base = parents[bones[0]].map_or(([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3]), |p| pose.world(parents, p));
+    let above = base.1;
+    // The joints and then the grip, where these turns put them, scale included.
+    let place = |turn: &[Quat]| -> Vec<V3> {
+        let (mut w, mut out) = (base, vec![]);
+        for (&b, q) in bones.iter().zip(turn) {
+            let own = quat_mul(quat_conj(w.1), *q);
+            let go = |v: V3| sub(point(&w, v), w.2);
+            let axes = [[pose.s[b][0], 0., 0.], [0., pose.s[b][1], 0.], [0., 0., pose.s[b][2]]].map(|v| go(quat_rotate(own, v)));
+            w = (axes, *q, point(&w, pose.t[b]));
+            out.push(w.2);
+        }
+        out.push(point(&w, grip));
+        out
+    };
+    // With the end's direction set, only the joints above it bring the grip in.
+    let tip = if let Some(q) = wrist { turn[n - 1] = q; n - 1 } else { n };
+    let mut joint = place(&turn);
     let free = if tip == n && len(grip) < 1e-9 { n - 1 } else { tip };
     // Damped least squares: each pass makes the smallest set of turns that
     // brings the grip closer. Starting from the clip's pose, neighbouring
     // frames get neighbouring answers. Solving joint by joint does not: the
     // limb can jump to another pose when one joint meets its limit.
-    let rotate = |r: Quat, k: usize, joint: &mut [V3], turn: &mut [Quat]| {
-        let o = joint[k];
-        for p in joint.iter_mut().skip(k + 1) { *p = add(o, quat_rotate(r, sub(*p, o))); }
-        for q in turn.iter_mut().skip(k) { *q = quat_normalize(quat_mul(r, *q)); }
+    let rotate = |r: Quat, k: usize, turn: &mut [Quat]| {
+        for q in turn[..tip].iter_mut().skip(k) { *q = quat_normalize(quat_mul(r, *q)); }
     };
     let mut nudged = false;
     for _ in 0..200 {
-        let mut e = sub(goal, joint[tip]);
+        let mut e = sub(aim, joint[n]);
         let miss = len(e);
         if miss < 1e-7 * length { break; }
         if miss > 0.2 * length { e = scale(e, 0.2 * length / miss); }
@@ -223,19 +312,51 @@ fn solve(pose: &mut Pose, parents: &[Option<usize>], bones: &[usize], start: &[Q
                 let up = if k > 0 { turn[k - 1] } else { above };
                 let now = x.2 + twist(quat_mul(quat_conj(up), turn[k]), axis);
                 let a = match x.3 { Some((lo, hi)) if hi - now < now - lo => -2f64, _ => 2. };
-                rotate(quat_axis_angle(quat_rotate(up, axis), a.to_radians()), k, &mut joint, &mut turn);
+                rotate(quat_axis_angle(quat_rotate(up, axis), a.to_radians()), k, &mut turn);
             }
+            joint = place(&turn);
             continue;
         }
         if largest < 1e-12 { break; }
         let ease = (0.5 / largest).min(1.);
         for (w, a) in ways.iter().zip(&by).rev() {
-            rotate(quat_axis_angle(w.1, (a * ease).clamp(w.2, w.3)), w.0, &mut joint, &mut turn);
+            rotate(quat_axis_angle(w.1, (a * ease).clamp(w.2, w.3)), w.0, &mut turn);
         }
+        joint = place(&turn);
     }
-    if let Some(q) = wrist { turn[n - 1] = q; }
     for k in 0..n {
         let up = if k > 0 { turn[k - 1] } else { above };
         pose.q[bones[k]] = quat_normalize(quat_mul(quat_conj(up), turn[k]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A body scaled unevenly, with a limb of three bones, and a carried bone.
+    fn scaled() -> (Vec<Option<usize>>, Vec<Quat>, Vec<V3>, Vec<V3>) {
+        let q = quat_axis_angle(norm([1., 2., 0.5]), 0.4);
+        (vec![None, Some(0), Some(1), Some(2), Some(0)], vec![q, QID, q, QID, q],
+            vec![[0.1, 0.2, 0.], [0.2, 0., 0.], [0.3, 0., 0.02], [0.3, 0.02, 0.], [0., 0.5, 0.]],
+            vec![[1.2, 0.85, 1.1], [1.; 3], [1.05, 1., 0.95], [1.1; 3], [0.8, 1.3, 1.]])
+    }
+
+    #[test]
+    fn an_off_center_grip_lands_under_an_uneven_scale() {
+        let (parents, mut q, mut t, s) = scaled();
+        let grip = [0.08, 0.05, -0.03];
+        let turned = quat_axis_angle(norm([0., 1., 1.]), 1.);
+        let mut pose = Pose { q: &mut q, t: &mut t, s: &s };
+        for (aim, wrist) in [([0.6, 0.4, 0.2], None), ([0.5, 0.3, -0.2], Some(turned))] {
+            solve(&mut pose, &parents, &[1, 2, 3], &[QID; 3], &[], false, aim, grip, wrist, 0.7);
+            let off = len(sub(point(&pose.world(&parents, 3), grip), aim));
+            assert!(off < 1e-5, "{off}");
+        }
+        assert_eq!(pose.t[2], scaled().2[2], "a limb never stretches to reach");
+        carry(&mut pose, &parents, 4, turned, [0.4, 0.1, 0.3], grip);
+        let w = pose.world(&parents, 4);
+        assert!(len(sub(point(&w, grip), [0.4, 0.1, 0.3])) < 1e-9);
+        assert!((0..4).map(|i| w.1[i] * turned[i]).sum::<f64>().abs() > 1. - 1e-9);
     }
 }

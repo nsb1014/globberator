@@ -188,3 +188,34 @@ fn the_report_says_how_far_the_hand_is_from_what_it_holds() {
     let touching = on(json!([bar[0] + 0.15, bar[1] + 0.1, bar[2]]));
     assert_eq!((&touching.row[0]["reached"], &touching.row[0]["surfaceGapM"]), (&json!(true), &json!(0.0)), "{:?}", touching.row);
 }
+
+/// Only what was measured at full strength on the final clip may claim a grip.
+#[test]
+fn a_hold_claims_only_the_grip_it_has() {
+    let hold = |id: &str, limb: &str, more: Value| { let mut op = json!({"id": id, "op": "hold", "limb": limb, "to": "bone:bar"}); for (k, v) in more.as_object().unwrap() { op[k] = v.clone(); } op };
+    // Between two keys, both of them have to grip.
+    let c = build(recipe(json!([hold("brief", "arm_L", json!({"start": 0.505, "end": 0.525})),
+        hold("ramps", "arm_R", json!({"start": 0.2, "end": 0.6, "ramp": 0.3})), hold("light", "arm_R", json!({"start": 1, "end": 1.5, "weight": 0.5}))]), json!({}))).unwrap();
+    let row = |id: &str| c.row.iter().find(|r| r["id"] == id).unwrap();
+    assert_eq!((&row("brief")["reached"], &row("brief")["firmAt"]), (&json!(true), &json!(0.505)), "{:?}", c.row);
+    assert!(spread(&c.on("arm_end_L", "bar", 0.505, 0.525)) < 0.01 * ARM * c.scale);
+    for r in [row("ramps"), row("light")] { assert_eq!((&r["reached"], &r["partial"]), (&Value::Null, &json!(true)), "{r}"); }
+    // A loop ends on its first pose, which does not have this grip.
+    let c = build(recipe(json!([hold("late", "arm_L", json!({"start": 1.2, "end": 2}))]), json!({}))).unwrap();
+    assert_eq!((&c.row[0]["reached"], &c.row[0]["worstAt"]), (&json!(false), &json!(2.0)), "{:?}", c.row);
+    assert!(c.row[0]["reason"].as_str().unwrap().contains("loops"));
+}
+
+/// Times in the report are seconds, though these ops are written in phases.
+#[test]
+fn the_gap_over_a_base_clip_is_read_at_the_right_moment() {
+    let mut r = recipe(json!([]), json!({}));
+    r["motion"]["clips"]["grip"] = json!({"base": "idle", "ops": [{"id": "h", "op": "hold", "limb": "arm_L", "to": "bone:bar", "start": 0.4, "end": 0.7, "ramp": 0.1}],
+        "overlay": {"bone:bar.translation": [[0, 0, 0, 0], [0.2, 0, 0, 0], [0.5, 0, 0.1, 0.05], [1, 0, 0, 0]]}});
+    let c = build(r).unwrap();
+    let long = c.glb.animation_duration("grip").unwrap();
+    assert!(long > 1.5, "{long}");
+    let row = &c.row[0];
+    assert!((row["firmAt"].as_f64().unwrap() - 0.5 * long).abs() < 1e-4 && row["phase"] == true && row["reached"] == true, "{row}");
+    assert!(spread(&c.on("arm_end_L", "bar", 0.5 * long, 0.6 * long)) < 0.01 * ARM * c.scale);
+}

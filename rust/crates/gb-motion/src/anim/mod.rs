@@ -7,6 +7,7 @@ pub(crate) mod clearance;
 pub mod gait;
 mod fin_wave;
 pub mod m3;
+pub mod ops;
 pub mod pose;
 pub mod record;
 pub mod rig;

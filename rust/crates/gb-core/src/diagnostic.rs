@@ -31,6 +31,19 @@ impl Diagnostic {
     }
 }
 
+impl Diagnostic {
+    /// A finding that is reported but never fails the command.
+    pub fn warning(
+        code: &'static str,
+        id: impl Into<String>,
+        path: impl Into<String>,
+        message: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Self { severity: "warning", ..Self::error(code, id, path, message, fix) }
+    }
+}
+
 impl Display for Diagnostic {
     fn fmt(&self, out: &mut Formatter<'_>) -> std::fmt::Result {
         write!(

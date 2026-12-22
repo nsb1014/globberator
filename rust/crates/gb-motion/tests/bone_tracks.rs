@@ -252,7 +252,7 @@ fn gait_bakes_moving_carriers_before_ik_and_respects_authored_flexion() {
 
 #[test]
 fn default_trot_keeps_the_hock_behind_the_shank_on_shortened_legs() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/templates/quadruped.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/tests/fixtures/legacy/quadruped.recipe.json");
     let mut recipe = Recipe::load(&path).unwrap();
     for fitted in [false, true] {
         if fitted {

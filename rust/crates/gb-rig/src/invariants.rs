@@ -27,10 +27,15 @@ fn reflected(left: &Value, right: &Value, uid: &str) -> Result<()> {
     if !a.is_empty() {
         let (lf, rf) = (j::arr(left, "frame"), j::arr(right, "frame"));
         ensure!(lf.len() == 3 && rf.len() == 3, "rig.invalidFrame {uid}");
+        // The pair mirrors across world X, or on a turned trunk across the
+        // mount frame's lateral axis.
+        let n = j::v3k(left, "mirror").map(norm).unwrap_or([1.0, 0.0, 0.0]);
+        ensure!(j::v3k(right, "mirror").is_none_or(|m| len(sub(norm(m), n)) < 1e-9),
+            "rig.reflection {uid}: the sides disagree on the mirror plane");
         for (c, d) in lf.iter().zip(rf) {
-            let [x, y, z] = j::v3(c).context("invalid left frame")?;
+            let v = j::v3(c).context("invalid left frame")?;
             let axis = j::v3(d).context("invalid right frame")?;
-            ensure!(len(sub([-x, y, z], axis)) < 1e-6, "rig.reflection {uid}");
+            ensure!(len(sub(sub(v, scale(n, 2.0 * dot(v, n))), axis)) < 1e-6, "rig.reflection {uid}");
         }
     }
     Ok(())

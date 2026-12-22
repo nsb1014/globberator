@@ -374,12 +374,14 @@ pub fn sculpt(l: &Value, lo: &mut LimbOut, side: f64, suffix: &str, cell: f64) -
         if (id == "wing_feathered" && p.slot != "base")
             || (id == "bat_flight_wing" && p.slot != "forelimb")
         {
-            lo.out.meshes.push(direct(
+            let mut m = direct(
                 &verts,
                 &p.tris,
                 verts.iter().map(|&v| weights(v)).collect(),
                 j::fo(l, "tone"),
-            ));
+            );
+            m.tag = tag.clone();
+            lo.out.meshes.push(m);
             continue;
         }
         let Some(prim) = gb_clay::mesh_sdf::mesh_prim(&verts, &p.tris, cell) else {
@@ -440,5 +442,6 @@ pub(crate) fn direct(
         indices,
         weights,
         tone,
+        tag: String::new(),
     }
 }

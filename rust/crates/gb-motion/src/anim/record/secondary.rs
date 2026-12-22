@@ -41,7 +41,7 @@ impl Span {
     }
 }
 
-fn reserve(
+pub(super) fn reserve(
     mut bone: usize,
     reason: &'static str,
     parents: &[Option<usize>],
@@ -398,6 +398,7 @@ pub(super) fn coordinate(
     poser: &Poser,
     tracks: &[BoneTrack],
     overlay: Option<&Overlay>,
+    locked: &[(usize, &'static str)],
     chains: &[Chain],
     quats: &mut [Vec<Quat>],
     trans: &[Vec<V3>],
@@ -413,6 +414,9 @@ pub(super) fn coordinate(
         scales,
     };
     let mut owners = ownership(rig, poser, tracks, overlay);
+    for &(bone, owner) in locked {
+        reserve(bone, owner, &poser.parent, &mut owners);
+    }
     let before_secondary = quats.to_vec();
     let mut ordered = chains.iter().collect::<Vec<_>>();
     ordered.sort_by(|a, b| a.name.cmp(&b.name));

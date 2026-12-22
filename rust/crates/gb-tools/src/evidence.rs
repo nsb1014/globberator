@@ -86,7 +86,7 @@ fn samples(data: &Value, seed: u64) -> Vec<Sample> {
 }
 
 fn fixture(voxel: f64) -> Result<(Value, Value)> {
-    let mut recipe = crate::ops::new_recipe("catalog", "quadruped")?;
+    let mut recipe = crate::ops::legacy_quadruped_fixture("catalog");
     let mount = recipe["limbs"][0]["mount"].clone();
     recipe.as_object_mut().unwrap().remove("scale");
     recipe["parts"] = json!([]);

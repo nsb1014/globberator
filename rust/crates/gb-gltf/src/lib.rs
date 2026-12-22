@@ -20,6 +20,9 @@ pub struct MeshData {
     pub joints: Vec<u16>,
     pub weights: Vec<f32>,
     pub indices: Vec<u32>,
+    /// Source region of each vertex, written as the application attribute
+    /// `_REGION`, a float index into the scene extras' `regions`.
+    pub regions: Option<Vec<u16>>,
 }
 
 pub enum Material {
@@ -144,6 +147,12 @@ impl Document {
             if let Some(c) = &m.colors { attrs.insert("COLOR_0".into(), json!(b.accessor_f32(c, 3, "VEC3", Some(34962), false))); }
             attrs.insert("JOINTS_0".into(), json!(b.accessor_u16(&m.joints, 4, "VEC4", Some(34962))));
             attrs.insert("WEIGHTS_0".into(), json!(b.accessor_f32(&m.weights, 4, "VEC4", Some(34962), false)));
+            if let Some(r) = &m.regions {
+                if r.len() != n { bail!("mesh {} has mismatched region length", m.name); }
+                // A float scalar: vertex attributes must keep a 4-byte stride.
+                let f: Vec<f32> = r.iter().map(|&x| x as f32).collect();
+                attrs.insert("_REGION".into(), json!(b.accessor_f32(&f, 1, "SCALAR", Some(34962), false)));
+            }
             let idx = b.indices(&m.indices, n);
             meshes.push(json!({"name": m.name, "primitives": [{"attributes": attrs, "indices": idx, "material": 0, "mode": 4}]}));
             nodes.push(json!({"name": m.name, "mesh": meshes.len() - 1, "skin": 0}));

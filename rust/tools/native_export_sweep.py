@@ -48,7 +48,8 @@ def sweep(args):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         path = folder / "host.json"
-        run(args.binary, "new", "--template", "quadruped", "--out", path)
+        legacy = Path(__file__).resolve().parents[1] / "crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json"
+        path.write_text(legacy.read_text())
         base = json.loads(path.read_text())
         for row in matrix["rows"]:
             family, kind = row["id"], row["kind"]

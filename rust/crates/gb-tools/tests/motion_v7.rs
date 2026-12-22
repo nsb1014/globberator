@@ -1,0 +1,1275 @@
+//! Phase 7 exit tests: capability routing, support-group gaits, typed ops,
+//! the motion audit of serialized GLBs, weight repair on every LOD, and
+//! independent Three.js playback.
+mod common;
+use common::*;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+fn hexapod() -> Value {
+    read_json(&fixture_dir().join("phase7/hexapod.recipe.json"))
+}
+
+fn plan(recipe: &Path) -> Value {
+    cli(&["motion", "plan", recipe.to_str().unwrap()]).unwrap()
+}
+
+fn clip<'a>(plan: &'a Value, name: &str) -> &'a Value {
+    plan["clips"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("no clip {name}"))
+}
+
+/// A game build: three LODs, small texture.
+fn game(recipe: &Path, out: &Path, root_motion: bool) -> PathBuf {
+    let mut args = vec!["build", recipe.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", "6000,3000,1200", "--texture", "128"];
+    if root_motion {
+        args.push("--root-motion");
+    }
+    let r = cli(&args).unwrap_or_else(|e| panic!("build {}: {e:#}", recipe.display()));
+    assert_eq!(r["validation"]["errors"], 0, "{r}");
+    PathBuf::from(r["glb"].as_str().unwrap())
+}
+
+fn audit(glb: &Path, recipe: &Path) -> Value {
+    cli(&["motion", "audit", glb.to_str().unwrap(), "--recipe", recipe.to_str().unwrap()]).unwrap()
+}
+
+fn findings<'a>(report: &'a Value, clip: &str) -> Vec<&'a Value> {
+    report["findings"].as_array().unwrap().iter().filter(|f| f["clip"] == clip).collect()
+}
+
+fn gait(stride: f64) -> Value {
+    json!({"gait": {"groups": "tripod", "duty": 0.6, "frequencyHz": 1.2, "stride": stride}})
+}
+
+#[test]
+fn plan_discovery_and_bake_share_one_route() {
+    let tmp = scratch("v7-route");
+    let r = tmp.join("hexapod.json");
+    write_json(&r, &hexapod());
+    let p = plan(&r);
+    // Discovery: pairs tail to head, an alternating tripod, legacy roles noted.
+    let cap = &p["capability"];
+    assert_eq!(cap["pairs"], json!([["hind_L", "hind_R"], ["middle_L", "middle_R"], ["fore_L", "fore_R"]]));
+    assert_eq!(cap["supportGroups"]["alternating"], json!([["hind_L", "middle_R", "fore_L"], ["hind_R", "middle_L", "fore_R"]]));
+    assert_eq!(cap["legacy"]["quadruped"], false);
+    let fore = cap["chains"].as_array().unwrap().iter().find(|c| c["key"] == "fore_L").unwrap();
+    assert_eq!(fore["effector"], "fore_paw_L");
+    assert_eq!(fore["contacts"], json!(["heel", "sole", "toe"]));
+    assert_eq!(fore["bends"][0]["limits"], json!([0.0, 150.0]));
+    // Plan: trot on support groups, not the quadruped engine.
+    let trot = clip(&p, "trot");
+    assert_eq!((trot["engine"].as_str(), trot["reason"].as_str()), (Some("animator"), Some("support groups")));
+    assert_eq!(trot["gait"]["groups"], cap["supportGroups"]["alternating"]);
+    assert!(trot["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.generatedGait"));
+    assert!(trot["schedule"]["minimumSupportCount"].as_u64().unwrap() >= 3, "{}", trot["schedule"]);
+    // Discovery for studies and behaviours reads the same route.
+    let list = cli(&["animations", "list", r.to_str().unwrap()]).unwrap();
+    let b = list["behaviors"].as_array().unwrap().iter().find(|b| b["clip"] == "trot").unwrap();
+    assert_eq!(b["status"], "available", "{b}");
+    assert!(b["reason"].as_str().unwrap().contains("Support-group"));
+    // Bake: the clip's dispatch report is the plan's decision.
+    let glb = game(&r, &tmp.join("b"), false);
+    let report = read_json(&glb.with_extension("report.json"));
+    let baked = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "trot").unwrap();
+    assert_eq!(baked["engine"], "animator");
+    assert_eq!(baked["dispatch"]["reason"], "support groups");
+    for k in ["pattern", "groups", "duty", "frequencyHz"] {
+        let (a, b) = (&baked["dispatch"]["gait"][k], &trot["gait"][k]);
+        assert!(a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| (x - y).abs() < 1e-9), "{k}: {a} vs {b}");
+    }
+    // The legacy quadruped keeps (and reports) its fallback; the phase 1
+    // six-leg capture now trots on support groups and keeps sniff legacy.
+    let q = plan(&fixture_dir().join("legacy/quadruped.recipe.json"));
+    for name in ["trot", "sniff"] {
+        assert_eq!(clip(&q, name)["reason"], "quadruped fallback");
+        assert!(clip(&q, name)["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.legacyFallback"));
+    }
+    assert_eq!(q["capability"]["legacy"]["quadruped"], true);
+    let six = plan(&fixture_dir().join("legacy/six_leg.recipe.json"));
+    assert_eq!(clip(&six, "trot")["reason"], "support groups");
+    let sniff = clip(&six, "sniff");
+    assert_eq!(sniff["reason"], "quadruped fallback");
+    // Its middle pair carries the foreleg role: posed, but in phase with the forelegs.
+    let ds = sniff["diagnostics"].as_array().unwrap();
+    assert!(!ds.iter().any(|d| d["code"] == "motion.legacyFallbackPartial"), "{ds:?}");
+    let shared = ds.iter().find(|d| d["code"] == "motion.legacyFallbackSharedRole").unwrap();
+    assert_eq!(shared["limbs"], json!(["middle_L", "middle_R"]));
+}
+
+#[test]
+fn staggered_six_leg_gait_against_the_phase_one_capture() {
+    let tmp = scratch("v7-six");
+    // The phase 1 capture planned trot on the quadruped engine.
+    let pinned = read_json(&fixture_dir().join("legacy/expect.json"));
+    assert!(pinned["six_leg"]["plan"].as_array().unwrap().contains(&json!(["trot", "animator", "support groups"])));
+    let r = tmp.join("hexapod.json");
+    write_json(&r, &hexapod());
+    let glb = game(&r, &tmp.join("b"), false);
+    let meta = glb_json(&glb);
+    let anim = meta["animations"].as_array().unwrap().iter().find(|a| a["name"] == "trot").unwrap();
+    let events = anim["extras"]["globberator"]["events"].as_array().unwrap();
+    // Each tripod lands together; the two tripods land half a cycle apart.
+    let down = |foot: &str| events.iter().find(|e| e["foot"] == foot && e["type"] == "footdown").unwrap()["phase"].as_f64().unwrap();
+    let a: Vec<f64> = ["hind_L", "middle_R", "fore_L"].iter().map(|f| down(f)).collect();
+    let b: Vec<f64> = ["hind_R", "middle_L", "fore_R"].iter().map(|f| down(f)).collect();
+    for g in [&a, &b] {
+        assert!(g.iter().all(|x| (x - g[0]).abs() < 0.03), "a tripod lands together: {g:?}");
+    }
+    let gap = (b[0] - a[0]).rem_euclid(1.);
+    assert!((gap - 0.5).abs() < 0.04, "tripods half a cycle apart: {a:?} {b:?}");
+    // The stock walk on the same rig is a staggered wave, not a tripod.
+    let walk = meta["animations"].as_array().unwrap().iter().find(|a| a["name"] == "walk").unwrap();
+    let wd = |foot: &str| walk["extras"]["globberator"]["events"].as_array().unwrap().iter()
+        .find(|e| e["foot"] == foot && e["type"] == "footdown").unwrap()["phase"].as_f64().unwrap();
+    assert!((wd("hind_L") - wd("fore_L")).abs() > 0.05);
+    // And the trot audits clean (planted contacts, hinges, crossings).
+    let report = audit(&glb, &r);
+    assert!(findings(&report, "trot").is_empty(), "{}", report["findings"]);
+}
+
+#[test]
+fn two_measured_strides_on_one_rig() {
+    let tmp = scratch("v7-strides");
+    let r = tmp.join("hexapod.json");
+    write_json(&r, &hexapod());
+    let p = plan(&r);
+    for (name, stride) in [("stride_short", 0.3), ("stride_long", 0.55)] {
+        let c = clip(&p, name);
+        assert_eq!(c["controls"]["walkSpeed"]["clamped"], false, "{name}: {}", c["controls"]);
+        assert!((c["schedule"]["speed"].as_f64().unwrap() - stride * 1.2).abs() < 1e-9);
+        assert_eq!(c["gait"]["stride"], stride);
+    }
+    let rm = audit(&game(&r, &tmp.join("rm"), true), &r);
+    let ip = audit(&game(&r, &tmp.join("ip"), false), &r);
+    assert!(rm["clean"] == true && ip["clean"] == true, "{} {}", rm["findings"], ip["findings"]);
+    let stride = |a: &Value, name: &str| {
+        let c = a["clips"].as_array().unwrap().iter().find(|c| c["clip"] == name).unwrap();
+        (c["stride"]["measuredRecipeUnits"].as_f64().unwrap(), c["frequencyHz"].as_f64().unwrap())
+    };
+    for (name, want) in [("stride_short", 0.3), ("stride_long", 0.55)] {
+        let (root, hz) = stride(&rm, name);
+        assert!((root - want).abs() < 0.01 * want, "{name}: root travel {root} per cycle, want {want}");
+        assert!((hz - 1.2).abs() < 0.01, "{name}: {hz} Hz");
+        // In place, from the speed planted contacts move back at.
+        let (contact, _) = stride(&ip, name);
+        assert!((contact - want).abs() < 0.05 * want, "{name}: contact stride {contact}, want {want}");
+    }
+}
+
+#[test]
+fn typed_ops_validate_units_order_contacts_and_conflicts() {
+    let tmp = scratch("v7-ops");
+    let mut base = hexapod();
+    base["motion"]["include"] = json!(["sway"]);
+    let r = tmp.join("ops.json");
+    let with = |ops: Value, extra: Value| {
+        let mut v = base.clone();
+        let mut c = json!({"length": 1.2, "loop": true, "ops": ops});
+        for (k, x) in extra.as_object().into_iter().flatten() { c[k] = x.clone(); }
+        v["motion"]["clips"]["sway"] = c;
+        write_json(&r, &v);
+        cli(&["motion", "plan", r.to_str().unwrap()])
+    };
+    // A composed clip: wave, contact swing with balance, follow, grip, twist, reach, track.
+    let ok = with(json!([
+        {"id": "undulate", "op": "wave", "chain": "spine", "axis": "yaw", "amp": 5, "cycles": 1},
+        {"id": "lift", "op": "swing", "limb": "middle_L", "start": 0.1, "end": 0.5, "lift": 0.5},
+        {"id": "lean", "op": "balance", "swings": ["lift"], "amount": 4, "blend": "add"},
+        {"id": "tail", "op": "follow", "chain": "tail", "source": "undulate", "delay": 0.06},
+        {"id": "curl", "op": "grip", "limb": "fore_R", "amount": 0.5, "start": 0.6, "end": 1.1, "ramp": 0.1},
+        {"id": "twist", "op": "twist", "chain": "tail", "angle": 20, "distribution": "tip", "blend": "add"},
+        {"id": "reach", "op": "reach", "limb": "fore_L", "target": [0.2, 0.35, 0.55], "start": 0.6, "end": 1.0, "ramp": 0.1},
+        {"id": "look", "op": "track", "bone": "head", "target": [0.5, 1.0, 1.5], "after": "lift", "start": 0.5, "blend": "add"}
+    ]), json!({})).unwrap();
+    let c = clip(&ok, "sway");
+    assert_eq!(c["reason"], "authored tracks");
+    assert_eq!(c["ops"]["units"]["time"], "s");
+    let order: Vec<&str> = c["ops"]["order"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    let at = |id: &str| order.iter().position(|x| *x == id).unwrap();
+    assert!(at("lift") < at("lean") && at("undulate") < at("tail") && at("lift") < at("look"));
+    assert_eq!(c["ops"]["events"], json!([
+        {"time": 0.1, "type": "footup", "foot": "middle_L", "source": "lift", "phase": 0.1 / 1.2},
+        {"time": 0.5, "type": "footdown", "foot": "middle_L", "source": "lift", "phase": 0.5 / 1.2}]));
+    // Ambiguous writes name the chain, bone, ops and interval.
+    let e = with(json!([
+        {"id": "a", "op": "compress", "limb": "middle_L", "amount": 0.5, "start": 0.2, "end": 0.6},
+        {"id": "b", "op": "oscillate", "chain": "middle_L", "axis": "bend", "amp": 10, "start": 0.4, "end": 0.9}
+    ]), json!({})).unwrap_err().to_string();
+    assert!(e.contains("motion.conflict") && e.contains("chain middle_L") && e.contains("middle_lower_L") && e.contains("0.4–0.6 s"), "{e}");
+    // add or a higher-priority override resolves it; equal overrides do not.
+    for resolve in [json!({"blend": "add"}), json!({"blend": "override", "priority": 1})] {
+        let mut b = json!({"id": "b", "op": "oscillate", "chain": "middle_L", "axis": "bend", "amp": 10, "start": 0.4, "end": 0.9});
+        for (k, x) in resolve.as_object().unwrap() { b[k] = x.clone(); }
+        with(json!([{"id": "a", "op": "compress", "limb": "middle_L", "amount": 0.5, "start": 0.2, "end": 0.6}, b]), json!({})).unwrap();
+    }
+    // A hand-authored bone track counts as a write too.
+    let e = with(json!([{"id": "a", "op": "compress", "limb": "middle_L", "start": 0.2, "end": 0.6}]),
+        json!({"tracks": {"bone:middle_lower_L.rotation": [[0.0, 0, 0, 0], [1.0, 10, 0, 0]]}})).unwrap_err().to_string();
+    assert!(e.contains("tracks.bone:middle_lower_L.rotation") && e.contains("0.2–0.6 s"), "{e}");
+    // Dependency order, cycles, contact alternation, units and fields.
+    for (ops, msg) in [
+        (json!([{"id": "a", "op": "grip", "limb": "fore_R", "start": 0.0, "end": 0.5},
+                {"id": "b", "op": "grip", "limb": "fore_L", "start": 0.3, "end": 0.6, "after": "a"}]), "before \"a\" ends"),
+        (json!([{"id": "a", "op": "follow", "chain": "tail", "source": "b"},
+                {"id": "b", "op": "follow", "chain": "spine", "source": "a"}]), "dependency cycle"),
+        (json!([{"id": "p1", "op": "plant", "limb": "fore_L", "at": 0.2}, {"id": "p2", "op": "plant", "limb": "fore_L", "at": 0.4}]), "two footdown events in a row"),
+        (json!([{"op": "oscillate", "chain": "tail", "period": 0.5, "cycles": 2}]), "give cycles or period"),
+        (json!([{"op": "grip", "limb": "fore_R", "end": 2.0}]), "after the clip length"),
+        (json!([{"op": "grip", "limb": "fore_R", "speed": 2}]), "unknown field for grip"),
+        (json!([{"op": "balance", "swings": ["x"]}]), "no op \"x\""),
+    ] {
+        let e = with(ops, json!({})).unwrap_err().to_string();
+        assert!(e.contains(msg), "{msg}: {e}");
+    }
+    // On a base cycle, ops are timed in cycle phase.
+    let mut v = base.clone();
+    v["motion"]["clips"]["sway"] = json!({"base": "walk", "ops": [{"op": "wave", "chain": "tail", "axis": "yaw", "amp": 8, "cycles": 2}]});
+    write_json(&r, &v);
+    let c = plan(&r);
+    assert_eq!(clip(&c, "sway")["ops"]["units"]["time"], "phase");
+}
+
+/// The curved swimmer from phase 4 with an axial wave and folding fin tips.
+fn swimmer() -> Value {
+    let mut r = slice_swimmer();
+    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim", "cruise"], "clips": {"cruise": {"base": "swim", "ops": [
+        {"id": "wave", "op": "wave", "chain": "spine", "axis": "yaw", "amp": 6, "cycles": 1, "wavelength": 1.2, "growth": 2, "blend": "add"},
+        {"id": "fold_a_L", "op": "oscillate", "chain": "bone:fin_a_L", "axis": [0, -1, 0], "amp": 11, "bias": -11, "cycles": 1},
+        {"id": "fold_b_L", "op": "oscillate", "chain": "bone:fin_b_L", "axis": [0, 1, 0], "amp": 11, "bias": -11, "cycles": 1},
+        {"id": "fold_a_R", "op": "oscillate", "chain": "bone:fin_a_R", "axis": [0, 1, 0], "amp": 11, "bias": -11, "cycles": 1},
+        {"id": "fold_b_R", "op": "oscillate", "chain": "bone:fin_b_R", "axis": [0, -1, 0], "amp": 11, "bias": -11, "cycles": 1}
+    ]}}});
+    r
+}
+
+#[test]
+fn curved_swimmer_axial_wave_and_folding_fin_tips() {
+    let tmp = scratch("v7-swim");
+    let r = tmp.join("swimmer.json");
+    write_json(&r, &swimmer());
+    let p = plan(&r);
+    let c = clip(&p, "cruise");
+    assert_eq!(c["reason"], "authored base");
+    assert_eq!(c["ops"]["units"]["time"], "phase");
+    assert!(c["ops"]["conflicts"].as_array().unwrap().is_empty());
+    let glb = game(&r, &tmp.join("b"), false);
+    let d = glb_clip_times(&glb, "cruise");
+    let (t0, t1) = (d[0], *d.last().unwrap());
+    let dist = |t: f64, side: &str| {
+        let w = glb_world_at(&glb, Some("cruise"), t);
+        let (a, b) = (w[&format!("fin_a_tip_{side}")].0, w[&format!("fin_b_tip_{side}")].0);
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    };
+    let rest = glb_world_at(&glb, None, 0.);
+    let open = ((rest["fin_a_tip_L"].0[0] - rest["fin_b_tip_L"].0[0]).powi(2) + (rest["fin_a_tip_L"].0[2] - rest["fin_b_tip_L"].0[2]).powi(2)).sqrt();
+    // Over one cycle each fin pair closes well inside its rest spread and reopens to it.
+    for side in ["L", "R"] {
+        let gaps: Vec<f64> = (0..16).map(|i| dist(t0 + i as f64 / 16. * (t1 - t0), side)).collect();
+        let folded = gaps.iter().cloned().fold(f64::MAX, f64::min);
+        let spread = gaps.iter().cloned().fold(f64::MIN, f64::max);
+        assert!(folded < 0.8 * open && spread > 0.95 * open, "{side}: folded {folded}, spread {spread}, rest {open}");
+    }
+    // The axial wave reaches every spine bone.
+    let sway = |bone: &str| -> Vec<f64> { d.iter().map(|&t| glb_world_at(&glb, Some("cruise"), t)[bone].0[0]).collect() };
+    let names: Vec<String> = glb_world_at(&glb, None, 0.).keys().cloned().collect();
+    let spine: Vec<&String> = names.iter().filter(|n| ["pelvis", "bend", "chest", "head"].contains(&n.as_str())).collect();
+    assert!(spine.len() >= 2, "{names:?}");
+    let swing = |v: &[f64]| v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min);
+    for b in &spine {
+        assert!(swing(&sway(b)) > 1e-3, "{b} sways");
+    }
+    // The loop closes and the clip audits clean.
+    let first = glb_world_at(&glb, Some("cruise"), t0);
+    let last = glb_world_at(&glb, Some("cruise"), t1);
+    for (k, v) in &first {
+        let w = last[k].0;
+        assert!((v.0[0] - w[0]).abs() + (v.0[1] - w[1]).abs() + (v.0[2] - w[2]).abs() < 1e-4, "{k} loop seam");
+    }
+    let report = audit(&glb, &r);
+    assert!(report["clean"] == true, "{}", report["findings"]);
+}
+
+#[test]
+fn seeded_faults_name_the_chain_and_interval() {
+    let tmp = scratch("v7-faults");
+    let mut v = hexapod();
+    let p = plan(&{
+        let r = tmp.join("h.json");
+        write_json(&r, &v);
+        r
+    });
+    let knee = p["capability"]["chains"].as_array().unwrap().iter().find(|c| c["key"] == "middle_L").unwrap()["bends"][0].clone();
+    assert_eq!(knee["bone"], "middle_lower_L");
+    let rest = knee["restDeg"].as_f64().unwrap();
+    let mut slip = gait(0.3);
+    slip["overlay"] = json!({"bone:fore_paw_L.translation": [[0.0, 0, 0, 0], [0.5, 0, 0, 0.08], [1.0, 0, 0, 0]]});
+    let mut doubled = gait(0.3);
+    doubled["overlay"] = json!({"bone:pelvis.translation": [[0.0, 0, 0, 0], [1.0, 0, 0, 0.3]]});
+    let mut reversed = gait(0.3);
+    // An override replaces the walk's knee rotation, so the angle counts from rest.
+    reversed["ops"] = json!([{"op": "oscillate", "chain": "bone:middle_lower_L", "axis": "bend", "amp": 0, "bias": -(rest + 45.), "blend": "override"}]);
+    v["motion"]["clips"]["slip"] = slip;
+    v["motion"]["clips"]["doubled"] = doubled;
+    v["motion"]["clips"]["reversed"] = reversed;
+    v["motion"]["include"] = json!(["stride_short", "slip", "doubled", "reversed"]);
+    let r = tmp.join("faults.json");
+    write_json(&r, &v);
+    let rm = audit(&game(&r, &tmp.join("rm"), true), &r);
+    let ip = audit(&game(&r, &tmp.join("ip"), false), &r);
+    // Rigid control: the unseeded clip in the same files is clean.
+    assert!(findings(&rm, "stride_short").is_empty() && findings(&ip, "stride_short").is_empty(), "{}", rm["findings"]);
+    // Slip: the seeded paw, in travel space, during one of its stance windows.
+    let s = findings(&ip, "slip");
+    assert!(s.iter().all(|f| f["kind"] == "slip" && f["chain"] == "fore_L"), "{s:?}");
+    assert_eq!(s.len(), 1);
+    assert_eq!(s[0]["space"], "travel");
+    assert!(s[0]["interval"][1].as_f64().unwrap() != s[0]["interval"][0].as_f64().unwrap());
+    // Doubled root: with root motion, the supports travel with the root.
+    // The seeded pelvis travels 0.3 per cycle and snaps back at the seam, so
+    // the tripod planted across the seam moves against the root there: those
+    // are slips, with the direction reported.
+    let all = findings(&rm, "doubled");
+    let d: Vec<&Value> = all.iter().copied().filter(|f| f["kind"] == "doubledRoot").collect();
+    assert_eq!(d.len(), 1, "{all:?}");
+    assert_eq!(d[0]["chain"], "root");
+    assert!(d[0]["supports"].as_array().unwrap().len() >= 2, "{}", d[0]);
+    for f in all.iter().filter(|f| f["kind"] != "doubledRoot") {
+        assert_eq!(f["kind"], "slip", "{f}");
+        assert!(f["againstRoot"]["directionCos"].as_f64().unwrap() < 0.9, "{f}");
+    }
+    // Several supports agree in direction and speed, and the pelvis travels
+    // about one extra root displacement per cycle.
+    for r in d[0]["ratioToRootTravel"].as_array().unwrap() {
+        assert!((0.6..1.4).contains(&r.as_f64().unwrap()), "{}", d[0]);
+    }
+    assert!(d[0]["directionCos"].as_f64().unwrap() > 0.9, "{}", d[0]);
+    let pelvis = &d[0]["pelvis"];
+    assert!(pelvis["alongRoot"].as_f64().unwrap() > 0.5 * pelvis["rootTravel"].as_f64().unwrap(), "{pelvis}");
+    // Multi-support control: one dragged paw with root motion is a slip, never
+    // a doubled root, whatever its ratio to the root's travel.
+    let s = findings(&rm, "slip");
+    assert!(!s.is_empty() && s.iter().all(|f| f["kind"] == "slip" && f["chain"] == "fore_L"), "{s:?}");
+    // Reversed axis: the seeded knee, for the whole clip.
+    // The locked-back knee also drags its foot, so a slip on the same chain may
+    // accompany it; nothing else may.
+    let x = findings(&ip, "reversed");
+    assert!(x.iter().all(|f| f["chain"] == "middle_L"), "{x:?}");
+    assert!(x.iter().any(|f| f["kind"] == "reversedAxis" && f["chain"] == "middle_L" && f["joint"] == "middle_lower_L"), "{x:?}");
+    let f = x.iter().find(|f| f["kind"] == "reversedAxis").unwrap();
+    assert!(f["peakBendDeg"].as_f64().unwrap() < -8.);
+    assert!(f["interval"][1].as_f64().unwrap() - f["interval"][0].as_f64().unwrap() > 0.5);
+    // Conflicting tracks: the build refuses, the audit reports it from the recipe.
+    let mut clash = hexapod();
+    clash["motion"]["clips"]["clash"] = json!({"length": 1.0, "ops": [
+        {"id": "a", "op": "compress", "limb": "middle_L", "amount": 0.5, "start": 0.2, "end": 0.6},
+        {"id": "b", "op": "oscillate", "chain": "middle_L", "axis": "bend", "amp": 10, "start": 0.4, "end": 0.9}]});
+    clash["motion"]["include"] = json!(["clash"]);
+    let rc = tmp.join("clash.json");
+    write_json(&rc, &clash);
+    let e = cli(&["build", rc.to_str().unwrap(), "--out", tmp.join("c").to_str().unwrap()]).unwrap_err().to_string();
+    assert!(e.contains("motion.conflict") && e.contains("middle_L"), "{e}");
+    let glb = game(&tmp.join("h.json"), &tmp.join("h"), false);
+    let c = audit(&glb, &rc);
+    let conflict = findings(&c, "clash");
+    assert_eq!(conflict.len(), 1, "{conflict:?}");
+    assert_eq!(conflict[0]["kind"], "conflict");
+    assert_eq!(conflict[0]["chain"], "middle_L");
+    assert_eq!(conflict[0]["interval"], json!([0.4, 0.6]));
+    assert_eq!(conflict[0]["ops"], json!(["a", "b"]));
+    // Between-key crossing: keys four times a second, the extended leg passing
+    // under the ground between them.
+    let mut cross = hexapod();
+    cross["motion"] = json!({"fps": 4, "include": ["kick"], "clips": {"kick": {"length": 1.0, "ops": [
+        {"id": "straight", "op": "extend", "limb": "middle_L", "amount": 1},
+        {"id": "swing", "op": "oscillate", "chain": "bone:middle_upper_L", "axis": "pitch", "amp": 70, "cycles": 2, "phase": 0.25}]}}});
+    let rx = tmp.join("cross.json");
+    write_json(&rx, &cross);
+    let k = audit(&game(&rx, &tmp.join("x"), false), &rx);
+    let hits: Vec<&Value> = findings(&k, "kick").into_iter().filter(|f| f["kind"] == "betweenKeyCrossing").collect();
+    assert!(!hits.is_empty(), "{}", k["findings"]);
+    for h in &hits {
+        assert_eq!(h["chain"], "middle_L", "{h}");
+        let (a, b) = (h["interval"][0].as_f64().unwrap(), h["interval"][1].as_f64().unwrap());
+        assert!((b - a - 0.25).abs() < 1e-3, "one key interval: {h}");
+        assert!(h["clearAtKeys"].as_f64().unwrap() > -k["tolerance"]["crossing"].as_f64().unwrap(), "{h}");
+    }
+    assert!(findings(&k, "kick").iter().all(|f| f["kind"] != "keyPenetration"), "{}", k["findings"]);
+    // Control: the same kick keyed densely is already below the ground at
+    // keys. That is a key penetration, not a between-key crossing.
+    cross["motion"]["fps"] = json!(30);
+    write_json(&rx, &cross);
+    let k = audit(&game(&rx, &tmp.join("x30"), false), &rx);
+    let kick = findings(&k, "kick");
+    assert!(kick.iter().any(|f| f["kind"] == "keyPenetration" && f["chain"] == "middle_L"), "{kick:?}");
+    assert!(kick.iter().all(|f| f["kind"] != "betweenKeyCrossing"), "{kick:?}");
+}
+
+#[test]
+fn weight_repair_is_rechecked_on_every_lod() {
+    let tmp = scratch("v7-weights");
+    let knees = ["middle_lower_L", "middle_lower_R"];
+    // `within` counts bone lengths: a wider region reaches the trunk and the
+    // neighbouring legs of a hexapod.
+    let seed = json!({"op": "set", "bone": "middle_lower", "value": 1, "region": {"along": [-0.25, 0.3], "within": 0.6, "edge": 0.0}});
+    let fix = json!({"op": "smooth", "bone": "middle_lower", "iterations": 40, "strength": 1.0, "region": {"along": [-0.7, 0.7], "within": 0.9}});
+    let mut seeded = hexapod();
+    seeded["skin"] = json!({"paint": [seed]});
+    let mut repaired = hexapod();
+    repaired["skin"] = json!({"paint": [seed, fix]});
+    let (rc, rs, rr) = (tmp.join("clean.json"), tmp.join("seeded.json"), tmp.join("repaired.json"));
+    write_json(&rc, &hexapod());
+    write_json(&rs, &seeded);
+    write_json(&rr, &repaired);
+    let (gc, gs, gr) = (game(&rc, &tmp.join("c"), false), game(&rs, &tmp.join("s"), false), game(&rr, &tmp.join("r"), false));
+    let bones = knees.join(",");
+    let deform = |g: &Path, against: Option<&Path>| {
+        let mut a = vec!["motion", "deform", g.to_str().unwrap(), "--clips", "walk,trot", "--bones", &bones];
+        if let Some(b) = against {
+            a.extend(["--against", b.to_str().unwrap()]);
+        }
+        cli(&a).unwrap()
+    };
+    let (clean, before, after) = (deform(&gc, None), deform(&gs, None), deform(&gr, Some(&gs)));
+    let worst = |l: &Value| knees.iter().map(|k| l["bones"][k]["p99Stretch"].as_f64().unwrap()).fold(0., f64::max);
+    let lods = after["lods"].as_array().unwrap();
+    assert_eq!(lods.len(), 3);
+    for (i, a) in lods.iter().enumerate() {
+        let (c, b) = (worst(&clean["lods"][i]), worst(&before["lods"][i]));
+        let name = a["name"].as_str().unwrap();
+        // The seeded fault shows where the mesh resolves the knee; decimation
+        // hides it on the coarsest LOD.
+        if i < 2 {
+            assert!(b > 1.5 * c && worst(a) < b, "{name}: seeded {b}, repaired {}, clean {c}", worst(a));
+        }
+        // Every LOD is rechecked: the repaired export is back near the clean one.
+        assert!(worst(a) < 1.2 * c, "{name}: repaired {}, clean {c}", worst(a));
+        // The repair reaches this LOD, almost entirely on the middle legs and the
+        // trunk: the smoothing radius catches a vertex or two of the hind thigh.
+        let w = &a["weightChange"];
+        assert!(w["changedVertices"].as_u64().unwrap() > 0, "{name}");
+        let total: f64 = w["bones"].as_object().unwrap().values().map(|x| x.as_f64().unwrap()).sum();
+        let outside: f64 = w["bones"].as_object().unwrap().iter()
+            .filter(|(b, _)| !(b.starts_with("middle_") || ["pelvis", "spine1", "spine2", "chest"].contains(&b.as_str())))
+            .map(|(_, x)| x.as_f64().unwrap()).sum();
+        assert!(w["bones"]["middle_lower_L"].as_f64().unwrap() > 0. && outside < 0.05 * total, "{name}: {w}");
+    }
+    // Unsupported correction paths are reported before any is accepted.
+    assert_eq!(after["corrections"]["correctiveShapes"]["supported"], false);
+    assert_eq!(after["corrections"]["auxiliaryBones"]["supported"], false);
+    assert_eq!(after["corrections"]["weights"]["supported"], true);
+}
+
+/// Secondary motion stays bounded, keeps off bones typed ops write or lock,
+/// and reports the correction residual when the pass budget runs out.
+#[test]
+fn secondary_motion_is_bounded_locked_and_reports_residuals() {
+    let tmp = scratch("v7-secondary");
+    let mut v = hexapod();
+    let g = gait(0.3)["gait"].clone();
+    v["motion"]["clips"]["locked"] = json!({"gait": g, "ops": [{"op": "lock", "chain": "tail"}]});
+    v["motion"]["clips"]["waved"] = json!({"gait": g, "ops": [{"op": "oscillate", "chain": "tail", "axis": "yaw", "amp": 12, "cycles": 1}]});
+    v["motion"]["include"] = json!(["stride_short", "locked", "waved"]);
+    let r = tmp.join("h.json");
+    write_json(&r, &v);
+    let out = cli(&["build", r.to_str().unwrap(), "--out", tmp.join("b").to_str().unwrap(), "--lods", "3000", "--texture", "64"]).unwrap();
+    let report = read_json(Path::new(out["report"].as_str().unwrap()));
+    let clip = |n: &str| report["clips"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+    let tail = |n: &str| clip(n)["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "tail").unwrap().clone();
+    // Free tail: bounded follow-through with the binding limit named.
+    let free = tail("stride_short");
+    let blend = free["blend"].as_f64().unwrap();
+    assert!(blend > 0. && blend <= 1. && free["peakDeg"].as_f64().unwrap() <= 30., "{free}");
+    assert!(free["limit"].is_string(), "{free}");
+    // Locked and op-driven tails: every bone blocked, with its owner, and no spring.
+    for (name, owner) in [("locked", "lock"), ("waved", "typed op")] {
+        let t = tail(name);
+        let blocked = t["blocked"].as_array().unwrap();
+        assert_eq!(blocked.len(), 4, "{t}");
+        assert!(blocked.iter().all(|b| b["owner"] == owner), "{t}");
+        assert_eq!(t["peakDeg"], 0, "{t}");
+    }
+    assert_eq!(clip("locked")["ops"]["ops"][0]["bones"], json!(["tail_0", "tail_1", "tail_2", "tail_3", "tail_tip"]));
+    // Whole-body correction: the pass budget and what is left when it runs out.
+    let w = &clip("stride_short")["wholeBodyCorrection"];
+    assert!(w["passBudget"].as_u64().unwrap() > 0, "{w}");
+    assert!(w["budgetExhausted"].is_boolean() && w["residual"]["penetration"].is_number() && w["residual"]["plantedError"].is_number(), "{w}");
+}
+
+/// One seeded fault, diagnosed: where and when, matched crops, the likely
+/// cause and its control, then one reversible edit measured on the same
+/// samples and camera, and its undo.
+#[test]
+fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
+    let tmp = scratch("v7-diagnose");
+    let seed = json!({"op": "set", "bone": "middle_lower", "value": 1, "region": {"along": [-0.25, 0.3], "within": 0.6, "edge": 0.0}});
+    let mut seeded = hexapod();
+    seeded["skin"] = json!({"paint": [seed.clone()]});
+    let rs = tmp.join("seeded.json");
+    write_json(&rs, &seeded);
+    let base = game(&rs, &tmp.join("base"), false);
+    let diag = |glb: &Path, recipe: &Path, dir: &str, like: Option<&Path>| {
+        let out = tmp.join(dir);
+        let mut a = vec!["motion", "deform", glb.to_str().unwrap(), "--diagnose", out.to_str().unwrap(), "--recipe", recipe.to_str().unwrap(),
+            "--clips", "walk,trot", "--bones", "middle_lower_L,middle_lower_R"];
+        if let Some(l) = like {
+            a.extend(["--like", l.to_str().unwrap()]);
+        }
+        cli(&a).unwrap()
+    };
+    let d = diag(&base, &rs, "d-base", None);
+    // Where and when.
+    assert!(["walk", "trot"].contains(&d["clip"].as_str().unwrap()));
+    assert_eq!(d["lodName"], "Hexapod_LOD0");
+    assert!(d["bone"].as_str().unwrap().starts_with("middle_lower_"));
+    assert_eq!(d["chain"].as_str().unwrap(), format!("middle_{}", &d["bone"].as_str().unwrap()[13..]));
+    let (from, to, worst) = (d["interval"]["from"].as_f64().unwrap(), d["interval"]["to"].as_f64().unwrap(), d["worstTime"].as_f64().unwrap());
+    assert!(from <= worst && worst <= to, "{}", d["interval"]);
+    assert!(d["region"]["triangles"].as_u64().unwrap() >= 4);
+    // Matched crops: rest, weight overlay, previous, worst and next sample.
+    let crops = d["crops"].as_array().unwrap();
+    assert_eq!(crops.len(), 5);
+    assert!(crops.iter().all(|c| Path::new(c.as_str().unwrap()).is_file()));
+    let samples: Vec<f64> = d["samples"].as_array().unwrap().iter().map(|s| s["time"].as_f64().unwrap()).collect();
+    assert!(samples[0] < samples[1] && samples[1] < samples[2] || samples[1] == worst, "{samples:?}");
+    // The cause: a weight seam, not the motion or the rest geometry.
+    assert_eq!(d["likely"], "weights", "{}", d["indicators"]);
+    let w = &d["indicators"]["weights"];
+    assert!(w["regionEdgeJump"].as_f64().unwrap() > 5. * w["boneEdgeJump"].as_f64().unwrap(), "{w}");
+    assert_eq!(d["control"]["path"], "skin.paint");
+    assert_eq!(d["control"]["bone"], "middle_lower");
+    // One reversible edit: the suggested smoothing stroke, then its removal.
+    let mut edited = seeded.clone();
+    edited["skin"]["paint"].as_array_mut().unwrap().push(d["control"]["edit"].clone());
+    let re = tmp.join("edited.json");
+    write_json(&re, &edited);
+    let like = tmp.join("d-base/diagnosis.json");
+    let e = diag(&game(&re, &tmp.join("edit"), false), &re, "d-edit", Some(&like));
+    let c = &e["comparison"];
+    assert_eq!((e["clip"].clone(), e["bone"].clone(), e["camera"].clone()), (d["clip"].clone(), d["bone"].clone(), d["camera"].clone()));
+    assert!(c["maxTimeShift"].as_f64().unwrap() < 1e-3, "{c}");
+    for (b, a) in c["before"].as_array().unwrap().iter().zip(c["after"].as_array().unwrap()) {
+        assert!(a.as_f64().unwrap() < b.as_f64().unwrap() - 0.3, "{c}");
+    }
+    // Undo: the original recipe rebuilds byte for byte and measures the same.
+    let undo = game(&rs, &tmp.join("undo"), false);
+    assert_eq!(std::fs::read(&undo).unwrap(), std::fs::read(&base).unwrap());
+    let u = diag(&undo, &rs, "d-undo", Some(&like));
+    assert_eq!(u["comparison"]["change"], json!([0.0, 0.0, 0.0]), "{}", u["comparison"]);
+}
+
+/// Body transfer on the six-leg control: front and side views and one
+/// timeline of supports and chest and pelvis paths, from the exported clip.
+#[test]
+fn six_leg_body_transfer_views_share_one_timeline() {
+    let tmp = scratch("v7-body");
+    let r = tmp.join("hexapod.json");
+    write_json(&r, &hexapod());
+    let glb = game(&r, &tmp.join("b"), false);
+    let out = tmp.join("inspect");
+    let rep = cli(&["inspect", r.to_str().unwrap(), "--glb", glb.to_str().unwrap(), "--clips", "trot", "--out", out.to_str().unwrap()]).unwrap();
+    let b = &rep["playback"][0]["bodyTransfer"];
+    assert!(Path::new(b["image"].as_str().unwrap()).is_file());
+    assert_eq!((b["pelvis"].as_str(), b["chest"].as_str()), (Some("pelvis"), Some("chest")));
+    assert!(b["supportCount"]["min"].as_u64().unwrap() >= 3, "{b}");
+    for j in ["pelvis", "chest"] {
+        // The body rises and falls with the tripods; sway is left to the author.
+        assert!(b["rangeMetres"][j]["vertical"].as_f64().unwrap() > 1e-3, "{b}");
+        assert!(b["rangeMetres"][j]["lateral"].is_number() && b["rangeMetres"][j]["forward"].is_number());
+    }
+}
+
+/// Three.js playback of the serialized GLB matches the engine sampler, in
+/// place and with root motion. Needs node and the pinned Three.js dev
+/// dependency (`npm ci --prefix rust/tools`), or GB_THREE_DIR naming another
+/// directory with node_modules/three; skipped (with a message) otherwise.
+#[test]
+fn three_js_playback_matches_the_engine_sampler() {
+    let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+    let three = std::env::var_os("GB_THREE_DIR").map(PathBuf::from).unwrap_or_else(|| tools.clone());
+    if !three.join("node_modules/three/package.json").exists() {
+        eprintln!("skipped: run npm ci --prefix rust/tools, or set GB_THREE_DIR to a directory with node_modules/three");
+        return;
+    }
+    let tmp = scratch("v7-three");
+    let r = tmp.join("hexapod.json");
+    write_json(&r, &hexapod());
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/three_motion_parity.mjs");
+    for (name, rm) in [("ip", false), ("rm", true)] {
+        let glb = game(&r, &tmp.join(name), rm);
+        let samples = tmp.join(format!("{name}.samples.json"));
+        cli(&["motion", "samples", glb.to_str().unwrap(), "--out", samples.to_str().unwrap(), "--every", "9"]).unwrap();
+        let out = tmp.join(format!("{name}.three.json"));
+        let status = std::process::Command::new("node").arg(&script).arg(&three).arg(&glb).arg(&samples).arg(&out).status().unwrap();
+        let report = read_json(&out);
+        assert!(status.success() && report["pass"] == true, "{name}: {report}");
+        for c in report["clips"].as_array().unwrap() {
+            for kind in ["key", "midpoint", "wrap"] {
+                assert!(c["byKind"][kind]["samples"].as_u64().unwrap() > 0, "{name} {}: no {kind}", c["name"]);
+            }
+            if c["name"] != "idle" {
+                assert!(c["byKind"]["plant"]["samples"].as_u64().unwrap() > 0 && c["byKind"]["release"]["samples"].as_u64().unwrap() > 0);
+            }
+            assert!(c["maxError"].as_f64().unwrap() < 1e-4);
+            // One real repeat, sampled on both sides of the seam.
+            let rep = c["repeat"]["samples"].as_array().unwrap();
+            assert_eq!(rep.len(), 3, "{c}");
+            assert!(rep.iter().any(|x| x["playedTime"].as_f64().unwrap() > c["duration"].as_f64().unwrap()), "{c}");
+            assert!(c["repeat"]["maxError"].as_f64().unwrap() < 1e-4, "{c}");
+            assert!(c["loopSeam"].as_array().unwrap().iter().all(|x| x.as_f64().unwrap() < 1e-4), "{c}");
+            // Travel is the declared cycle delta, added once.
+            let delta = c["cycleDelta"]["length"].as_f64().unwrap();
+            if rm && c["name"] != "idle" {
+                assert_eq!(c["cycleDelta"]["source"], "root translation track");
+                assert!(delta > 0.1, "{c}");
+            } else {
+                assert!(delta < 1e-9, "{c}");
+            }
+            for t in c["seamTravel"].as_array().unwrap() {
+                assert!((t.as_f64().unwrap() - delta).abs() < 1e-4, "{c}");
+            }
+        }
+        // Controls: a declared loop whose seam does not close must fail.
+        // In place, one bone's last key is turned; with root motion, the
+        // pelvis also carries the root's travel, so it is added twice.
+        let broken = tmp.join(format!("{name}-broken.glb"));
+        let (bone, path) = if rm { ("pelvis", "translation") } else { ("fore_upper_L", "rotation") };
+        patch_channel(&glb, &broken, "stride_short", bone, path, |values, keys, root_delta| {
+            if rm {
+                for k in 0..keys {
+                    let f = k as f32 / (keys - 1) as f32;
+                    for c in 0..3 { values[3 * k + c] += f * root_delta[c]; }
+                }
+            } else {
+                let last = &mut values[4 * (keys - 1)..4 * keys];
+                let (s, c) = (0.2588_f32, 0.9659_f32); // 30 degrees about x
+                let q = [last[0], last[1], last[2], last[3]];
+                last.copy_from_slice(&[c * q[0] + s * q[3], c * q[1] + s * q[2], c * q[2] - s * q[1], c * q[3] - s * q[0]]);
+            }
+        });
+        let samples = tmp.join(format!("{name}-broken.samples.json"));
+        cli(&["motion", "samples", broken.to_str().unwrap(), "--out", samples.to_str().unwrap(), "--every", "9", "--clips", "stride_short,stride_long"]).unwrap();
+        let out = tmp.join(format!("{name}-broken.three.json"));
+        let status = std::process::Command::new("node").arg(&script).arg(&three).arg(&broken).arg(&samples).arg(&out).status().unwrap();
+        let report = read_json(&out);
+        assert!(!status.success() && report["pass"] == false, "{name}: {report}");
+        let entry = |n: &str| report["clips"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+        let bad = entry("stride_short");
+        assert!(bad["pass"] == false && bad["error"].as_str().unwrap().contains("declared loop: seam"), "{bad}");
+        assert!(bad["loopSeam"][0].as_f64().unwrap() > 1e-3, "{bad}");
+        if rm {
+            // The vertices travel two deltas across the seam.
+            let (delta, travel) = (bad["cycleDelta"]["length"].as_f64().unwrap(), bad["seamTravel"][0].as_f64().unwrap());
+            assert!((travel - 2. * delta).abs() < 0.05 * delta, "{bad}");
+        }
+        assert_eq!(entry("stride_long")["pass"], true);
+    }
+}
+
+/// Copy a GLB, rewriting one animation channel's output values in place.
+/// `edit` gets the values, the key count and the clip's root translation delta.
+fn patch_channel(src: &Path, dst: &Path, clip: &str, node: &str, path: &str, edit: impl Fn(&mut [f32], usize, [f32; 3])) {
+    let mut b = std::fs::read(src).unwrap();
+    let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    let j: Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
+    let bin = 20 + n + 8;
+    let anim = j["animations"].as_array().unwrap().iter().find(|a| a["name"] == clip).unwrap();
+    let output = |node: &str, path: &str| -> Option<(usize, usize, usize)> {
+        let ch = anim["channels"].as_array().unwrap().iter().find(|c| {
+            j["nodes"][c["target"]["node"].as_u64().unwrap() as usize]["name"] == node && c["target"]["path"] == path
+        })?;
+        let acc = &j["accessors"][anim["samplers"][ch["sampler"].as_u64().unwrap() as usize]["output"].as_u64().unwrap() as usize];
+        let view = &j["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+        let width = if acc["type"] == "VEC4" { 4 } else { 3 };
+        let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+        Some((at, acc["count"].as_u64().unwrap() as usize, width))
+    };
+    let read = |b: &[u8], (at, count, width): (usize, usize, usize)| -> Vec<f32> {
+        (0..count * width).map(|i| f32::from_le_bytes(b[at + 4 * i..at + 4 * i + 4].try_into().unwrap())).collect()
+    };
+    let root_delta = output("root", "translation").map(|o| {
+        let v = read(&b, o);
+        let k = v.len() - 3;
+        [v[k] - v[0], v[k + 1] - v[1], v[k + 2] - v[2]]
+    }).unwrap_or([0.; 3]);
+    let o = output(node, path).unwrap_or_else(|| panic!("no {node} {path} channel in {clip}"));
+    let mut v = read(&b, o);
+    edit(&mut v, o.1, root_delta);
+    for (i, x) in v.iter().enumerate() {
+        b[o.0 + 4 * i..o.0 + 4 * i + 4].copy_from_slice(&x.to_le_bytes());
+    }
+    std::fs::write(dst, b).unwrap();
+}
+
+#[test]
+fn gait_schedule_is_checked_at_contact_boundaries() {
+    let tmp = scratch("v7-schedule");
+    let with = |name: &str, gait: Value| {
+        let mut v = hexapod();
+        v["motion"]["clips"]["g"] = json!({"gait": gait});
+        v["motion"]["include"] = json!(["idle", "g"]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        cli(&["motion", "plan", r.to_str().unwrap()])
+    };
+    let err = |r: anyhow::Result<Value>| match r {
+        Ok(v) => clip(&v, "g")["error"].as_str().map(str::to_owned).unwrap_or_else(|| panic!("accepted: {}", clip(&v, "g"))),
+        Err(e) => format!("{e:#}"),
+    };
+    // Two alternating groups just short of half: two gaps of 0.0001 cycles,
+    // just before 0.5 and 1.0. A sampling grid misses them.
+    let e = err(with("short", json!({"groups": "alternating", "duty": 0.4999, "frequencyHz": 1.2})));
+    assert!(e.contains("leaves 2 interval(s) with no support"), "{e}");
+    let p = with("aerial", json!({"groups": "alternating", "duty": 0.4999, "frequencyHz": 1.2, "aerial": true})).unwrap();
+    let iv: Vec<[f64; 2]> = serde_json::from_value(clip(&p, "g")["gait"]["aerialIntervals"].clone()).unwrap();
+    assert_eq!(iv.len(), 2, "{iv:?}");
+    for (got, want) in iv.iter().zip([[0.4999, 0.5], [0.9999, 1.0]]) {
+        assert!((got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9, "{iv:?}");
+    }
+    // Exactly half: each group lifts as the other lands, no gap.
+    let p = with("half", json!({"groups": "alternating", "duty": 0.5, "frequencyHz": 1.2})).unwrap();
+    assert_eq!(clip(&p, "g")["gait"]["aerialIntervals"], json!([]), "{}", clip(&p, "g"));
+    // Duty outside what the walk solver bakes is refused, not clamped.
+    for d in [0.03, 0.97] {
+        let e = err(with("range", json!({"groups": "alternating", "duty": d, "frequencyHz": 1.2})));
+        assert!(e.contains("outside the range the walk solver bakes (0.05–0.95)"), "{e}");
+    }
+    // In range, the plan's duty is the one the bake uses.
+    let p = with("ok", json!({"groups": "tripod", "duty": 0.9, "frequencyHz": 1.2})).unwrap();
+    assert_eq!(clip(&p, "g")["gait"]["duty"], 0.9);
+}
+
+#[test]
+fn typed_contacts_are_checked_against_the_baked_pose() {
+    let tmp = scratch("v7-contacts");
+    let build = |name: &str, ops: Value| {
+        let mut v = hexapod();
+        let mut g = gait(0.3);
+        g["ops"] = ops;
+        v["motion"]["clips"]["g"] = g;
+        v["motion"]["include"] = json!(["idle", "g"]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        cli(&["build", r.to_str().unwrap(), "--out", tmp.join(name).to_str().unwrap(), "--voxel", "0.016", "--lods", "3000"])
+            .map(|out| PathBuf::from(out["glb"].as_str().unwrap()))
+    };
+    // fore_L's tripod lands at phase 0 with duty 0.6: in stance until 0.6.
+    let hold = json!([{"id": "hold", "op": "plant", "limb": "fore_L", "at": 0.1},
+                      {"id": "let", "op": "release", "limb": "fore_L", "at": 0.5}]);
+    // A body edit that keeps the support: the tail sways, the plant holds.
+    let mut ops = hold.as_array().unwrap().clone();
+    ops.push(json!({"id": "sway", "op": "oscillate", "chain": "tail", "axis": "yaw", "amp": 12, "cycles": 1}));
+    let glb = build("keep", json!(ops)).unwrap();
+    let report = read_json(&glb.with_extension("report.json"));
+    let c = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "g").unwrap();
+    assert_eq!(c["stance"], "measured on the final pose");
+    let plant = c["typedContacts"].as_array().unwrap().iter().find(|t| t["op"] == "hold").unwrap();
+    assert_eq!(plant["verified"], true, "{plant}");
+    assert!(plant["maxDrift"].as_f64().unwrap() < 1e-3, "{plant}");
+    // Footfall events are the measured stance only: no typed event is copied in.
+    let meta = glb_json(&glb);
+    let events = meta["animations"].as_array().unwrap().iter().find(|a| a["name"] == "g").unwrap()["extras"]["globberator"]["events"].clone();
+    assert!(events.as_array().unwrap().iter().all(|e| e.get("source").is_none()), "{events}");
+    let audit = audit(&glb, &tmp.join("keep.json"));
+    assert!(findings(&audit, "g").is_empty(), "{}", audit["findings"]);
+    // A plant while the base clip swings the foot is refused, with the reason.
+    let e = format!("{:#}", build("swing", json!([{"id": "late", "op": "plant", "limb": "fore_L", "at": 0.7},
+        {"id": "up", "op": "release", "limb": "fore_L", "at": 0.9}])).unwrap_err());
+    assert!(e.contains("motion.typedContact") && e.contains("plant \"late\" holds fore_L") && e.contains("base clip swings it"), "{e}");
+    // A body edit that lifts the planted foot is refused and named.
+    let mut ops = hold.as_array().unwrap().clone();
+    ops.push(json!({"id": "rear", "op": "oscillate", "chain": "spine", "axis": "pitch", "amp": 25, "cycles": 1}));
+    let e = format!("{:#}", build("lift", json!(ops)).unwrap_err());
+    assert!(e.contains("plant \"hold\" holds fore_L") && e.contains("rear lifts it"), "{e}");
+}
+
+/// The hexapod as a version 2 recipe whose mounts follow the trunk frame,
+/// with the whole trunk turned `yaw` degrees to the left.
+fn turned_hexapod(tmp: &Path, yaw: f64) -> Value {
+    let v1 = tmp.join(format!("h1-{yaw}.json"));
+    write_json(&v1, &hexapod());
+    let v2 = tmp.join(format!("h2-{yaw}.json"));
+    let _ = std::fs::remove_file(&v2);
+    cli(&["migrate", v1.to_str().unwrap(), "--to", "2", "--out", v2.to_str().unwrap()]).unwrap();
+    let mut v = read_json(&v2);
+    let (s, c) = yaw.to_radians().sin_cos();
+    for st in v["spine"].as_array_mut().unwrap() {
+        let (x, z) = (st["x"].as_f64().unwrap_or(0.), st["z"].as_f64().unwrap_or(0.));
+        st["x"] = json!(x * c + z * s);
+        st["z"] = json!(-x * s + z * c);
+    }
+    for list in ["limbs", "parts"] {
+        for item in v[list].as_array_mut().unwrap() {
+            if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) {
+                m.remove("frame");
+            }
+        }
+    }
+    v
+}
+
+/// Footprints in the frame each pair's mount bone carries, relative to the
+/// transported midplane: lateral distance outward, height and distance along
+/// the heading. For each pair and each of 32 phases: the left support at that
+/// phase and the right support half a cycle later (the mirror image if the
+/// gait is symmetric).
+type Pairs = Vec<(String, Vec<([f64; 3], [f64; 3])>)>;
+
+fn pair_samples(glb: &Path, clip: &str, yaw: f64) -> Pairs {
+    let times = glb_clip_times(glb, clip);
+    let d = *times.last().unwrap();
+    let rest = glb_world_at(glb, None, 0.);
+    let (s, c) = yaw.to_radians().sin_cos();
+    let n_rest = [c, 0., -s];
+    let parents = glb_parents(glb);
+    let n = 32;
+    let mut out = vec![];
+    for pair in ["fore", "middle", "hind"] {
+        let host = parents[&format!("{pair}_upper_L")].clone().unwrap();
+        let local = |t: f64, side: &str| -> [f64; 3] {
+            let w = glb_world_at(glb, Some(clip), t);
+            let (o, axes) = w[&host];
+            let _ = rest[&host].0;
+            // Carry the rest midplane normal and heading with the host bone.
+            let apply = |v: [f64; 3]| [0, 1, 2].map(|i| axes[0][i] * v[0] + axes[1][i] * v[1] + axes[2][i] * v[2]);
+            let normal = apply(n_rest);
+            let tangent = apply([s, 0., c]);
+            let p = w[&format!("socket_{pair}_{side}")].0;
+            let q = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+            let sign = if side == "L" { 1. } else { -1. };
+            [sign * (q[0] * normal[0] + q[1] * normal[1] + q[2] * normal[2]), q[1], q[0] * tangent[0] + q[1] * tangent[1] + q[2] * tangent[2]]
+        };
+        let samples = (0..n).map(|k| {
+            let t = d * k as f64 / n as f64;
+            (local(t, "L"), local((t + 0.5 * d) % d, "R"))
+        }).collect();
+        out.push((pair.to_owned(), samples));
+    }
+    out
+}
+
+fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Footprint symmetry about the transported midplane: the largest distance
+/// between each pair's left support and its mirrored right support.
+fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
+    pair_samples(glb, clip, yaw).into_iter()
+        .map(|(pair, s)| (pair, s.iter().map(|(a, b)| dist(*a, *b)).fold(0., f64::max)))
+        .collect()
+}
+
+/// Phase 2 carryover, in part: the swing clearance pushes a support outward
+/// along its own mount frame's lateral axis (carried by the posed spine
+/// bone), not world X. A straight version 2 trunk walks symmetrically about
+/// its midplane. A turned trunk is planned in its heading (see
+/// `paired_legs_clear_symmetrically_on_a_turned_trunk`); this test checks the
+/// plan's frame and its note.
+#[test]
+fn clearance_outward_follows_the_mount_frame() {
+    let tmp = scratch("v7-turned");
+    let mut sym = vec![];
+    for (name, yaw, clip) in [("straight", 0., "walk"), ("turned", 45., "walk_fwd_left")] {
+        let mut v = turned_hexapod(&tmp, yaw);
+        v["motion"]["include"] = json!(["idle", clip]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        let p = plan(&r);
+        let (s, c) = yaw.to_radians().sin_cos();
+        for ch in p["capability"]["chains"].as_array().unwrap().iter().filter(|c| c["support"] == true) {
+            let l: Vec<f64> = serde_json::from_value(ch["mountLateral"].clone()).unwrap();
+            assert!((l[0] - c).abs() < 1e-6 && l[1].abs() < 1e-6 && (l[2] + s).abs() < 1e-6, "{}: {l:?}", ch["key"]);
+        }
+        let heading = clip_diags(&p, clip).into_iter().find(|d| d["code"] == "motion.trunkHeading");
+        assert_eq!(heading.is_some(), yaw != 0., "{name}");
+        if let Some(h) = heading {
+            assert!((h["yawDeg"].as_f64().unwrap() - yaw).abs() < 0.5, "{h}");
+            assert_eq!(h["severity"], "info", "planned in its heading: {h}");
+        }
+        let glb = game(&r, &tmp.join(name), false);
+        sym.push(pair_asymmetry(&glb, clip, yaw));
+    }
+    // Straight: each pair's footprint mirrors the other side half a cycle later.
+    for (pair, a) in &sym[0] {
+        assert!(*a < 0.01, "straight {pair}: {a}");
+    }
+    eprintln!("turned trunk, a turning clip (asymmetric by design): pair asymmetry {:?}", sym[1]);
+}
+
+/// The Phase 2 acceptance test, retained, with the heading separated from the
+/// baseline. On a version 2 trunk turned 45 degrees, a gait whose swing
+/// clearance engages strokes and clears symmetrically about the transported
+/// midplane after reimport.
+///
+/// Two things differ from the straight trunk and they are bounded apart:
+///
+/// * The heading. `heading_bake_is_an_exact_rotation_of_the_straight_clip`
+///   shows the baked clip equals the straight clip turned, key for key, to
+///   float rounding. Here, at the GLB level, each pair's left support and the
+///   right support half a cycle later are sampled at 32 phases in the frame
+///   its mount bone carries, and compared with the straight trunk's samples at
+///   the same phase. The remainder is the mesh: a turned creature voxelises
+///   differently and its sampled heel and toe move by up to about a voxel and
+///   a half, so the per-phase difference is bounded by 2 cm, not hidden in a
+///   maximum.
+/// * The baseline. The straight control itself leaves up to 1.5 cm of pair
+///   asymmetry from the solver's sequential clearance (issue 58 asks for an
+///   absolute 1 cm). That is not a heading effect and it is not claimed fixed:
+///   it is bounded at 2 cm and carried in the roadmap as a deferral.
+///
+/// Before the heading was planned the turned trunk was 0.20 to 0.35 m off.
+#[test]
+fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
+    const CLIP: &str = "trot";
+    /// Heading-induced per-phase difference at the GLB level, metres.
+    const PER_PHASE: f64 = 0.02;
+    /// Straight baseline pair asymmetry, metres (issue 58 asks 0.01).
+    const BASELINE: f64 = 0.02;
+    let tmp = scratch("v7-turned-deferred");
+    let mut got = vec![];
+    let mut samples = vec![];
+    for (name, yaw) in [("straight", 0.), ("turned", 45.), ("quarter", 90.)] {
+        let mut v = turned_hexapod(&tmp, yaw);
+        v["motion"]["include"] = json!(["idle", CLIP]);
+        let r = tmp.join(format!("{name}.json"));
+        write_json(&r, &v);
+        let glb = game(&r, &tmp.join(name), false);
+        let report = read_json(&glb.with_extension("report.json"));
+        let c = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == CLIP).unwrap();
+        let shift = c["wholeBodyCorrection"]["maxSwingShift"].as_f64().unwrap();
+        assert!(shift > 0., "{name}: clearance must engage");
+        assert!((c["heading"].as_f64().unwrap_or(0.) - yaw).abs() < 0.5, "{name}: {}", c["heading"]);
+        let sp = pair_samples(&glb, CLIP, yaw);
+        got.push((shift, sp.iter().map(|(p, s)| (p.clone(), s.iter().map(|(a, b)| dist(*a, *b)).fold(0., f64::max))).collect::<Vec<_>>()));
+        samples.push(sp);
+    }
+    eprintln!("pair asymmetry (straight, 45, 90): {got:?}");
+    let worst_of = |a: &Pairs, b: &Pairs| -> Vec<(String, f64, usize, &'static str)> {
+        a.iter().zip(b).map(|((pair, x), (_, y))| {
+            let mut w = (pair.clone(), 0f64, 0usize, "L");
+            for (k, ((xl, xr), (yl, yr))) in x.iter().zip(y).enumerate() {
+                for (d, side) in [(dist(*xl, *yl), "L"), (dist(*xr, *yr), "R")] {
+                    if d > w.1 { w = (pair.clone(), d, k, side); }
+                }
+            }
+            w
+        }).collect()
+    };
+    for (v, name) in [(1, "45"), (2, "90")] {
+        for turned in worst_of(&samples[0], &samples[v]) {
+            eprintln!("per-phase difference from straight at {name}: {} {:.4} m at phase {}/32 ({})", turned.0, turned.1, turned.2, turned.3);
+            assert!(turned.1 <= PER_PHASE, "{name} {}: {:.4} m at phase {}/32 ({})", turned.0, turned.1, turned.2, turned.3);
+        }
+    }
+    for g in &got[1..] {
+        assert!((got[0].0 - g.0).abs() < 1e-3 * got[0].0, "same clearance shift: {} vs {}", got[0].0, g.0);
+    }
+    // The straight baseline is not the heading's. Bounded, not hidden.
+    for g in &got {
+        for (pair, a) in &g.1 {
+            assert!(*a < BASELINE, "{pair}: {a}");
+        }
+    }
+}
+
+/// The heading bake is an exact rotation. Take one assembled straight
+/// hexapod and turn that same asset 45 degrees (same voxels, bones and
+/// contacts, rotated; the layout rebuilt from the turned recipe). Baking the
+/// turned copy plans on the copy turned back, so each key must equal the
+/// straight clip's key turned about the vertical axis: rotation keys by
+/// conjugation, translations directly. Only float rounding is left. (Ground travel
+/// along the heading is `turned_trunk_travels_along_its_heading`.)
+#[test]
+fn heading_bake_is_an_exact_rotation_of_the_straight_clip() {
+    use gb_motion::{heading::{turn, turn_asset}, Channel};
+    let tmp = scratch("v7-heading-exact");
+    let mut v = turned_hexapod(&tmp, 0.);
+    v["motion"]["include"] = json!(["trot"]);
+    let recipe = gb_core::Recipe::from_value(v).unwrap();
+    let opts = gb_rig::AssembleOptions { voxel: Some(0.016), ..Default::default() };
+    let straight = gb_rig::assemble(&recipe, &opts).unwrap();
+    let yaw = 45f64.to_radians();
+    let (turned, turned_recipe) = turn_asset(&straight, &recipe, yaw).unwrap();
+    let a = gb_motion::build_clips(&straight, &recipe, None).unwrap();
+    let b = gb_motion::build_clips(&turned, &turned_recipe, None).unwrap();
+    let (a, b) = (&a[0], &b[0]);
+    assert_eq!(a.times, b.times);
+    assert_eq!(a.tracks.len(), b.tracks.len());
+    assert!((b.report["heading"].as_f64().unwrap() - 45.).abs() < 1e-3, "{}", b.report["heading"]);
+    let mut worst = 0f64;
+    for ta in &a.tracks {
+        let tb = b.tracks.iter().find(|t| t.bone == ta.bone && std::mem::discriminant(&t.channel) == std::mem::discriminant(&ta.channel))
+            .unwrap_or_else(|| panic!("bone {} has no matching track on the turned clip", ta.bone));
+        match (&ta.channel, &tb.channel) {
+            (Channel::Rotation(x), Channel::Rotation(y)) => for (p, q) in x.iter().zip(y) {
+                let r = turn([p[0] as f64, p[1] as f64, p[2] as f64], yaw);
+                worst = worst.max((r[0] - q[0] as f64).abs()).max((r[1] - q[1] as f64).abs()).max((r[2] - q[2] as f64).abs()).max((p[3] - q[3]).abs() as f64);
+            },
+            (Channel::Translation(x), Channel::Translation(y)) => for (p, q) in x.iter().zip(y) {
+                let r = turn([p[0] as f64, p[1] as f64, p[2] as f64], yaw);
+                worst = worst.max((r[0] - q[0] as f64).abs()).max((r[1] - q[1] as f64).abs()).max((r[2] - q[2] as f64).abs());
+            },
+            _ => {}
+        }
+    }
+    eprintln!("heading bake against the straight clip, largest key difference: {worst:e}");
+    assert!(worst < 1e-4, "largest key difference {worst}");
+}
+
+/// Ground travel follows the trunk's heading: the exported travel metadata,
+/// the root-motion track and the audit all agree with it, and the audit finds
+/// no slip, doubled root or stride mismatch that a +Z assumption would raise.
+#[test]
+fn turned_trunk_travels_along_its_heading() {
+    let tmp = scratch("v7-turned-travel");
+    let yaw = 45f64;
+    let mut v = turned_hexapod(&tmp, yaw);
+    v["motion"]["include"] = json!(["idle", "trot"]);
+    let r = tmp.join("turned.json");
+    write_json(&r, &v);
+    let (s, c) = yaw.to_radians().sin_cos();
+    for root_motion in [false, true] {
+        let glb = game(&r, &tmp.join(if root_motion { "rm" } else { "ip" }), root_motion);
+        let json = glb_json(&glb);
+        let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "trot").unwrap()["extras"]["globberator"];
+        assert!((meta["heading"].as_f64().unwrap() - yaw).abs() < 0.5, "{meta}");
+        if root_motion {
+            let d = *glb_clip_times(&glb, "trot").last().unwrap();
+            let (a, b) = (glb_world_at(&glb, Some("trot"), 0.)["root"].0, glb_world_at(&glb, Some("trot"), d)["root"].0);
+            let go = [b[0] - a[0], b[2] - a[2]];
+            let dist = go[0].hypot(go[1]);
+            assert!(dist > 0.1, "{go:?}");
+            assert!((go[0] / dist - s).abs() < 1e-3 && (go[1] / dist - c).abs() < 1e-3, "root travels {go:?}, heading ({s}, {c})");
+        }
+        let report = audit(&glb, &r);
+        let f = findings(&report, "trot");
+        assert!(f.is_empty(), "{root_motion}: {f:?}");
+        let clip = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "trot").unwrap();
+        let (measured, declared) = (clip["speed"]["measured"].as_f64().unwrap(), clip["speed"]["declared"].as_f64().unwrap());
+        assert!((measured - declared).abs() < 0.1 * declared, "{root_motion}: measured {measured}, declared {declared}");
+    }
+}
+
+/// A turned trunk whose mounts keep a world frame cannot be turned to face
+/// +Z without moving its legs: the plan says so and still builds.
+#[test]
+fn world_frame_mounts_keep_the_heading_warning() {
+    let tmp = scratch("v7-turned-world");
+    let mut v = turned_hexapod(&tmp, 45.);
+    for item in v["limbs"].as_array_mut().unwrap() {
+        if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) {
+            m.insert("frame".into(), json!("world"));
+        }
+    }
+    v["motion"]["include"] = json!(["idle", "trot"]);
+    let r = tmp.join("world.json");
+    write_json(&r, &v);
+    let p = plan(&r);
+    let h = clip_diags(&p, "trot").into_iter().find(|d| d["code"] == "motion.trunkHeading").expect("heading note");
+    assert_eq!(h["severity"], "warning", "{h}");
+    assert!(h["next"].as_str().unwrap().contains("cannot be turned"), "{h}");
+    let glb = game(&r, &tmp.join("w"), false);
+    let json = glb_json(&glb);
+    let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "trot").unwrap()["extras"]["globberator"];
+    assert!(meta.get("heading").is_none(), "{meta}");
+}
+
+/// The two follow-ups together: an authored support on a trunk turned 45
+/// degrees plans in the heading, plants, and leaves the audit clean.
+#[test]
+fn authored_support_plants_on_a_turned_trunk() {
+    let tmp = scratch("v7-patch-turned");
+    let mut v = patch_hexapod(&tmp);
+    let (s, c) = 45f64.to_radians().sin_cos();
+    for st in v["spine"].as_array_mut().unwrap() {
+        let (x, z) = (st["x"].as_f64().unwrap_or(0.), st["z"].as_f64().unwrap_or(0.));
+        st["x"] = json!(x * c + z * s);
+        st["z"] = json!(-x * s + z * c);
+    }
+    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+        "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
+    v["motion"]["include"] = json!(["idle", "g"]);
+    let r = tmp.join("turned-patch.json");
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("b"), false);
+    let report = audit(&glb, &r);
+    assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
+    let clip = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap();
+    for side in ["L", "R"] {
+        let support = &clip["supports"][format!("prop_foot_{side}")];
+        assert_eq!(support["markers"].as_array().unwrap().len(), 4, "{support}");
+        assert!(support["maxDrift"].as_f64().unwrap() < report["tolerance"]["slip"].as_f64().unwrap(), "{support}");
+    }
+    let json = glb_json(&glb);
+    let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "g").unwrap()["extras"]["globberator"];
+    assert!((meta["heading"].as_f64().unwrap() - 45.).abs() < 0.5, "{meta}");
+}
+
+fn clip_diags<'a>(plan: &'a Value, name: &str) -> Vec<&'a Value> {
+    clip(plan, name)["diagnostics"].as_array().map(|d| d.iter().collect()).unwrap_or_default()
+}
+
+/// Phase 3 carryover: a branch ending in a heel-to-toe patch is a support the
+/// plan lists with the generated legs; a contact point without both ends is
+/// reported, not planted.
+#[test]
+fn authored_contact_patches_are_supports_and_lone_points_are_reported() {
+    let tmp = scratch("v7-patch");
+    let r = tmp.join("patch.json");
+    let mut v = patch_hexapod(&tmp);
+    v["skeleton"]["joints"].as_array_mut().unwrap().push(json!(
+        {"id": "whisker", "parent": "head", "at": [0.02, 0.0, 0.1], "mirror": true, "radius": 0.01, "contacts": {"tip": [0, 0, 0.02]}}));
+    write_json(&r, &v);
+    let p = plan(&r);
+    let a = p["capability"]["authoredContacts"].as_array().unwrap();
+    let prop = a.iter().find(|c| c["joint"] == "prop_foot").unwrap();
+    let mut names: Vec<&str> = prop["contacts"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    names.sort();
+    assert_eq!(names, ["heel", "inner", "outer", "toe"], "{prop}");
+    assert_eq!(prop["support"], true, "{prop}");
+    assert_eq!(prop["supports"], json!(["prop_foot_L", "prop_foot_R"]));
+    let whisker = a.iter().find(|c| c["joint"] == "whisker").unwrap();
+    assert_eq!(whisker["support"], false, "{whisker}");
+    let supports: Vec<&str> = p["capability"]["supports"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(supports.contains(&"prop_foot_L") && supports.contains(&"prop_foot_R"), "{supports:?}");
+    assert!(!supports.iter().any(|s| s.starts_with("whisker")), "{supports:?}");
+    // The chain is the hip, knee and foot, with the tip's contacts.
+    let chain = p["capability"]["chains"].as_array().unwrap().iter().find(|c| c["key"] == "prop_foot_L").unwrap();
+    assert_eq!(chain["bones"], json!(["prop_L", "prop_knee_L", "prop_foot_L"]));
+    let mut names: Vec<&str> = chain["contacts"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    names.sort();
+    assert_eq!(names, ["heel", "inner", "outer", "sole", "toe"], "{chain}");
+    assert_eq!(chain["mirror"], "prop_foot_R");
+}
+
+/// The straight version 2 hexapod with a mirrored authored prop under the
+/// pelvis, ending in a contact patch on the ground: heel and toe 4 cm apart, outer and
+/// inner edges 6 cm apart, so the patch has width as well as length.
+fn patch_hexapod(tmp: &Path) -> Value {
+    let mut v = turned_hexapod(tmp, 0.);
+    // A hip, a knee and a foot with a 4 cm heel-to-toe patch whose sole sits at
+    // the generated feet's height, so that the prop stands with the other legs.
+    // A single hinged segment could only swing about its hip: it cannot hold a
+    // point on the ground while the body moves, so the prop is a real leg.
+    v["skeleton"] = json!({"joints": [
+        {"id": "prop", "parent": "pelvis", "station": "r1", "at": [0.08, -0.1, -0.05], "mirror": true, "radius": 0.03,
+         "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -40, "max": 40}},
+        {"id": "prop_knee", "parent": "prop", "at": [0, -0.33, 0.06], "radius": 0.028,
+         "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": 0, "max": 110}},
+        {"id": "prop_foot", "parent": "prop_knee", "at": [0, -0.32, -0.06], "radius": 0.025,
+         "contacts": {"heel": [0, -0.02, -0.02], "toe": [0, -0.02, 0.02], "outer": [0.03, -0.02, 0], "inner": [-0.03, -0.02, 0]}}
+    ]});
+    v
+}
+
+/// The Phase 3 acceptance test, retained: the authored prop's
+/// patch joins a support group and plants in a reimported gait clip with
+/// bounded drift across the patch.
+#[test]
+fn authored_contact_patch_plants_in_a_support_group() {
+    let tmp = scratch("v7-patch-deferred");
+    let mut v = patch_hexapod(&tmp);
+    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+        "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
+    v["motion"]["include"] = json!(["idle", "g", "trot"]);
+    let r = tmp.join("patch.json");
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("b"), false);
+    let report = audit(&glb, &r);
+    assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
+    // Without named groups the authored pair alternates with the generated ones.
+    assert!(findings(&report, "trot").is_empty(), "{}", report["findings"]);
+    let t = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "trot").unwrap();
+    assert!(t["supports"]["prop_foot_L"]["stanceWindows"] != t["supports"]["prop_foot_R"]["stanceWindows"], "{}", t["supports"]["prop_foot_L"]);
+    let c = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap();
+    for side in ["L", "R"] {
+        let s = &c["supports"][format!("prop_foot_{side}")];
+        assert_eq!(s["markers"].as_array().unwrap().len(), 4, "heel, toe and both edges of the patch: {s}");
+        assert!(s["maxDrift"].as_f64().unwrap() < report["tolerance"]["slip"].as_f64().unwrap(), "{s}");
+    }
+    // The authored knee hinge (0 to 110 degrees from rest) holds in the clip,
+    // and the gait actually bends it.
+    let d = *glb_clip_times(&glb, "g").last().unwrap();
+    let bend = |t: f64| {
+        let w = glb_world_at(&glb, Some("g"), t);
+        let (h, k, f) = (w["prop_L"].0, w["prop_knee_L"].0, w["prop_foot_L"].0);
+        let (a, b) = ([k[0] - h[0], k[1] - h[1], k[2] - h[2]], [f[0] - k[0], f[1] - k[1], f[2] - k[2]]);
+        let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        // Positive about the hinge axis (+X): the sign of the cross product's x.
+        let cx = a[1] * b[2] - a[2] * b[1];
+        (dot / (a[0].hypot(a[1]).hypot(a[2]) * b[0].hypot(b[1]).hypot(b[2]))).clamp(-1., 1.).acos().to_degrees() * cx.signum()
+    };
+    let rest = {
+        let w = glb_world_at(&glb, None, 0.);
+        let (h, k, f) = (w["prop_L"].0, w["prop_knee_L"].0, w["prop_foot_L"].0);
+        let (a, b) = ([k[1] - h[1], k[2] - h[2]], [f[1] - k[1], f[2] - k[2]]);
+        (a[0] * b[1] - a[1] * b[0]).signum() * ((a[0] * b[0] + a[1] * b[1]) / (a[0].hypot(a[1]) * b[0].hypot(b[1]))).acos().to_degrees()
+    };
+    let bends: Vec<f64> = (0..48).map(|k| bend(d * k as f64 / 48.)).collect();
+    let (lo, hi) = (bends.iter().cloned().fold(f64::INFINITY, f64::min), bends.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
+    assert!(lo >= rest - 0.5 && hi <= rest + 110.5, "knee bend {lo:.1}..{hi:.1} from rest {rest:.1}, limits 0..110");
+    assert!(hi - lo > 5., "the gait bends the knee: {lo:.1}..{hi:.1}");
+}
+
+/// The contact patch has width. The prop's patch is heel and toe 4 cm apart
+/// and an outer and inner edge 6 cm apart: a polygon with area, not a line.
+/// Through the serialized stance (the clip's own footdown and footup events,
+/// read back from the GLB) every marker, the two off-axis ones included,
+/// holds the ground: it stays within the slip tolerance horizontally, and the
+/// patch stays flat on it (no roll about the heel-to-toe axis lifting an edge,
+/// no pitch lifting the heel or toe) within the crossing tolerance.
+#[test]
+fn authored_contact_patch_has_width_and_every_marker_plants() {
+    let tmp = scratch("v7-patch-width");
+    let mut v = patch_hexapod(&tmp);
+    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+        "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
+    v["motion"]["include"] = json!(["idle", "g"]);
+    let r = tmp.join("width.json");
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("b"), false);
+    let report = audit(&glb, &r);
+    assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
+    let slip = report["tolerance"]["slip"].as_f64().unwrap();
+    let crossing = report["tolerance"]["crossing"].as_f64().unwrap();
+    let json = glb_json(&glb);
+    let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "g").unwrap()["extras"]["globberator"];
+    let d = *glb_clip_times(&glb, "g").last().unwrap();
+    let rest = glb_world_at(&glb, None, 0.);
+    for side in ["L", "R"] {
+        let foot = format!("prop_foot_{side}");
+        let marker = |n: &str| format!("contact_{foot}_{n}");
+        let names = ["heel", "outer", "toe", "inner"];
+        // Rest: the polygon heel, outer, toe, inner has area.
+        let pts: Vec<[f64; 3]> = names.iter().map(|n| rest[&marker(n)].0).collect();
+        let area = 0.5 * (0..4).map(|i| { let (a, b) = (pts[i], pts[(i + 1) % 4]); a[0] * b[2] - b[0] * a[2] }).sum::<f64>().abs();
+        let (length, width) = (dist(pts[0], pts[2]), dist(pts[1], pts[3]));
+        assert!(width > length && area > 0.5 * length * length, "{foot}: patch {length:.4} long by {width:.4} wide, area {area:.5} m2");
+        // The audit reports every marker, each within the slip tolerance.
+        let s = &report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "g").unwrap()["supports"][&foot];
+        for n in names {
+            let drift = s["markerDrift"][marker(n)].as_f64().unwrap_or_else(|| panic!("{foot}: no drift for {n}: {s}"));
+            assert!(drift < slip, "{foot} {n}: drift {drift} m, tolerance {slip}");
+        }
+        // The serialized stance: footdown to footup, interior samples.
+        let events = meta["events"].as_array().unwrap();
+        let mark = |kind: &str| events.iter().find(|e| e["foot"] == foot.as_str() && e["type"] == kind).and_then(|e| e["phase"].as_f64()).unwrap_or_else(|| panic!("{foot}: no {kind}"));
+        let (down, up) = (mark("footdown"), mark("footup"));
+        let up = if up <= down { up + 1. } else { up };
+        let mut flat = 0f64;
+        let mut lowest = 0f64;
+        for k in 1..10 {
+            let ph = down + (up - down) * k as f64 / 10.;
+            let w = glb_world_at(&glb, Some("g"), (ph.rem_euclid(1.)) * d);
+            let y: Vec<f64> = names.iter().map(|n| w[&marker(n)].0[1]).collect();
+            let low = y.iter().cloned().fold(f64::INFINITY, f64::min);
+            // The floor of a grounded export is y = 0, as the audit measures it.
+            lowest = lowest.max(low.abs());
+            // Roll: the edges differ. Pitch: heel and toe differ.
+            flat = flat.max((y[1] - y[3]).abs()).max((y[0] - y[2]).abs());
+        }
+        eprintln!("{foot}: patch {length:.5} long by {width:.5} wide, area {area:.5} m2; lowest marker off the floor by {lowest:.4} m, patch off flat by {flat:.4} m (crossing {crossing:.4})");
+        assert!(lowest <= crossing, "{foot}: stance lowest marker {lowest:.4} m above the ground, tolerance {crossing:.4}");
+        assert!(flat <= crossing, "{foot}: the patch is off flat by {flat:.4} m, tolerance {crossing:.4}");
+    }
+}

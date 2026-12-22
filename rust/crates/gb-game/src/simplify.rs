@@ -324,6 +324,7 @@ impl Mesh<'_> {
 /// Optional four-lane joint IDs/weights penalize changes of influence and
 /// keep strongly bound vertices on opposite sides of a rigid boundary.
 /// The budget is a goal; do not break topology merely to hit a count.
+#[cfg(test)]
 pub(crate) fn simplify(
     indices: &[u32],
     positions: &[f32],
@@ -331,6 +332,21 @@ pub(crate) fn simplify(
     target_tris: usize,
     uvs_and_groups: Option<(&[f32], &[u32])>,
     skin: Option<(&[u16], &[f32])>,
+) -> Vec<u32> {
+    simplify_locked(indices, positions, normals, target_tris, uvs_and_groups, skin, None)
+}
+
+/// [`simplify`], never collapsing away a `locked` vertex (any wedge of it):
+/// it keeps its exact position and weights, so a feature's attachment points
+/// survive every detail level.
+pub(crate) fn simplify_locked(
+    indices: &[u32],
+    positions: &[f32],
+    normals: &[f32],
+    target_tris: usize,
+    uvs_and_groups: Option<(&[f32], &[u32])>,
+    skin: Option<(&[u16], &[f32])>,
+    locked: Option<&[bool]>,
 ) -> Vec<u32> {
     if indices.len() / 3 <= target_tris {
         return indices.to_vec();
@@ -353,6 +369,10 @@ pub(crate) fn simplify(
     } else {
         (0..n as u32).collect()
     };
+    let mut pinned = vec![false; n];
+    if let Some(l) = locked {
+        for (i, &x) in l.iter().enumerate().take(n) { if x { pinned[weld[i] as usize] = true; pinned[i] = true; } }
+    }
     let p: Vec<_> = (0..n).map(|i| triple(positions, i)).collect();
     let normal: Vec<_> = (0..n).map(|i| triple(normals, i)).collect();
     let mut q = vec![Quad::default(); n];
@@ -444,7 +464,7 @@ pub(crate) fn simplify(
             if r.nonmanifold[a] || r.nonmanifold[b] {
                 continue;
             }
-            let (ab, ba) = (legal_src(&r, e, e.a), legal_src(&r, e, e.b));
+            let (ab, ba) = (legal_src(&r, e, e.a) && !pinned[a], legal_src(&r, e, e.b) && !pinned[b]);
             if !ab && !ba {
                 continue;
             }

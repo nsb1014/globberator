@@ -242,6 +242,17 @@ fn mistakes_are_named() {
     assert!(fails(json!({"over": "blade", "tilt": 10})).contains("Use it with next"));
     assert!(fails(json!({"next": "over", "gpa": 1})).contains("no field \"gpa\""));
     assert!(fails(json!({})).contains("nothing to lie over"));
+    // A piece with a part that swings on a hinge has no one place to lie on.
+    let mut r = fan(json!({}));
+    let plate = json!({"type": "plate", "length": 0.1, "width": 0.05});
+    let mut swings = plate.clone();
+    swings["hinge"] = json!("flap");
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "lid", "part": "prims", "onLimb": "arm", "at": 0.5, "theta": 0, "orient": "native",
+        "params": {"joint": true, "hinges": {"flap": {"pivot": [0, 0.05, 0], "axis": [1, 0, 0], "angle": 30, "role": "fin"}}, "shapes": [plate, swings]}}));
+    build(r.clone()).unwrap();
+    r["parts"][1]["layer"] = json!({"over": "lid"});
+    let e = format!("{:#}", build(r).err().expect("built"));
+    assert!(e.contains("lid is not a stiff, thin piece"), "{e}");
     let mut r = fan(json!({}));
     r["parts"][0]["layer"] = json!({"next": "over", "over": "cover"});
     assert!(format!("{:#}", build(r).err().unwrap()).contains("in a circle"));

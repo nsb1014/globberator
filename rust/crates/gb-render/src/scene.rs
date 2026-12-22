@@ -67,34 +67,61 @@ pub struct JointTransform {
 }
 
 /// Put a creature's separate objects back into its meshes, as further surfaces,
-/// so that each mesh is a whole detail level. Exports list objects last.
-fn gather(j: &mut serde_json::Value) {
-    let count = j["nodes"].as_array().map_or(0, Vec::len);
-    let owner = |n: &serde_json::Value| n["extras"]["globberator"]["object"].is_string();
-    let first = (0..count).rev().take_while(|&i| owner(&j["nodes"][i])).last().unwrap_or(count);
-    let own: Vec<usize> = (0..first).filter(|&i| j["nodes"][i]["mesh"].is_u64()).collect();
-    for i in first..count {
-        let lod = j["nodes"][i]["extras"]["globberator"]["lod"].as_u64().and_then(|l| own.get(l as usize)).copied();
-        let (Some(lod), Some(m)) = (lod, j["nodes"][i]["mesh"].as_u64()) else { return };
-        let mut more = j["meshes"][m as usize]["primitives"].as_array().cloned().unwrap_or_default();
-        for p in &mut more { p["extras"] = j["nodes"][i]["extras"].clone(); }
-        let Some(to) = j["nodes"][lod]["mesh"].as_u64() else { return };
-        if let Some(p) = j["meshes"][to as usize]["primitives"].as_array_mut() { p.extend(more); }
+/// so that each mesh is a whole detail level. That only holds while an object
+/// has the skeleton and shape keys of its level, so a file edited otherwise is
+/// refused, before anything is changed. A node's own transform has no effect
+/// on a skinned mesh, here as in any viewer.
+fn gather(glb: &mut Glb) -> Result<()> {
+    let none = vec![];
+    let j = &glb.json;
+    let nodes = j["nodes"].as_array().unwrap_or(&none);
+    let mark = |n: &serde_json::Value| n["extras"]["globberator"].get("object").is_some() && n["mesh"].is_u64();
+    let own: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i]["mesh"].is_u64() && !mark(&nodes[i])).collect();
+    // What each animation does to a node's shapes: the times, values and how they are joined.
+    let shaped = |a: &serde_json::Value, node: usize| -> Result<Option<(Vec<f64>, Vec<f64>, String)>> {
+        let Some(c) = a["channels"].as_array().into_iter().flatten().find(|c| c["target"]["node"] == node && c["target"]["path"] == "weights") else { return Ok(None) };
+        let s = &a["samplers"][c["sampler"].as_u64().unwrap_or(u64::MAX) as usize];
+        let read = |k: &str| -> Result<Vec<f64>> { Ok(glb.read(s[k].as_u64().ok_or_else(|| anyhow!("an animation has no {k}"))? as usize)?.0) };
+        Ok(Some((read("input")?, read("output")?, s["interpolation"].as_str().unwrap_or("LINEAR").into())))
+    };
+    let mut moves: Vec<(usize, u64, Vec<serde_json::Value>)> = vec![];
+    for (i, n) in nodes.iter().enumerate().filter(|(_, n)| mark(n)) {
+        let tag = &n["extras"]["globberator"];
+        let refuse = |why: &str| anyhow!("{}: this mesh is marked as a separate object, but {why}. Build or export the file again, or remove the globberator extras from its node to read it as a mesh of its own", n["name"].as_str().unwrap_or("a mesh"));
+        if !tag["object"].is_string() { return Err(refuse("its object has no name")); }
+        let Some(&level) = tag["lod"].as_u64().and_then(|l| own.get(l as usize)) else { return Err(refuse(&format!("the creature has no detail level {}", tag["lod"]))) };
+        let to = &nodes[level];
+        if !n["skin"].is_u64() || n["skin"] != to["skin"] { return Err(refuse("it is not on the creature's skeleton")); }
+        let mesh = |n: &serde_json::Value| n["mesh"].as_u64().and_then(|m| j["meshes"].get(m as usize));
+        let (Some(from), Some(host)) = (mesh(n), mesh(to)) else { return Err(refuse("its mesh is missing")) };
+        let targets = |m: &serde_json::Value| m["primitives"].as_array().into_iter().flatten().map(|p| p["targets"].as_array().map_or(0, Vec::len)).collect::<std::collections::BTreeSet<_>>();
+        let standing = |n: &serde_json::Value, m: &serde_json::Value| { let w = if n["weights"].is_array() { &n["weights"] } else { &m["weights"] }; w.as_array().map_or(vec![], |w| w.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>()) };
+        let mut same = targets(from) == targets(host) && standing(n, from) == standing(to, host);
+        for a in j["animations"].as_array().into_iter().flatten() { same = same && shaped(a, i)? == shaped(a, level)?; }
+        if !same { return Err(refuse("its shape keys differ from the creature's")); }
+        let mut more = from["primitives"].as_array().cloned().unwrap_or_default();
+        for p in &mut more { p["extras"] = n["extras"].clone(); }
+        moves.push((i, to["mesh"].as_u64().unwrap(), more));
     }
-    if first == count { return; }
-    j["nodes"].as_array_mut().unwrap().truncate(first);
-    for s in j["scenes"].as_array_mut().into_iter().flatten() {
-        if let Some(n) = s["nodes"].as_array_mut() { n.retain(|n| n.as_u64().is_some_and(|n| (n as usize) < first)); }
+    let gone: std::collections::HashSet<u64> = moves.iter().map(|m| m.0 as u64).collect();
+    let j = &mut glb.json;
+    for (i, to, more) in moves {
+        j["meshes"][to as usize]["primitives"].as_array_mut().unwrap().extend(more);
+        // The node stays, empty, so that no other number in the file changes.
+        let n = j["nodes"][i].as_object_mut().unwrap();
+        for k in ["mesh", "skin", "weights"] { n.remove(k); }
     }
+    if gone.is_empty() { return Ok(()); }
     for a in j["animations"].as_array_mut().into_iter().flatten() {
-        if let Some(c) = a["channels"].as_array_mut() { c.retain(|c| c["target"]["node"].as_u64().is_some_and(|n| (n as usize) < first)); }
+        if let Some(c) = a["channels"].as_array_mut() { c.retain(|c| c["target"]["path"] != "weights" || !c["target"]["node"].as_u64().is_some_and(|n| gone.contains(&n))); }
     }
+    Ok(())
 }
 
 impl GlbAsset {
     pub fn load(bytes: &[u8]) -> Result<Self> {
         let mut glb = Glb::parse(bytes)?;
-        gather(&mut glb.json);
+        gather(&mut glb)?;
         let nodes = glb.json["nodes"].as_array().cloned().unwrap_or_default();
         let mut parents = vec![None; nodes.len()];
         for (i, n) in nodes.iter().enumerate() {

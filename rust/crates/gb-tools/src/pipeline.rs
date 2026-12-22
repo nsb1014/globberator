@@ -247,7 +247,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         Some((p.bone.clone(), json!({"axis": way, "rangeM": range.iter().map(|d| r(d * s, 6)).collect::<Vec<_>>()})))
     }).collect();
     // Each has its own mesh per detail level, and moves by its bone.
-    if !asset.layout.objects.is_empty() {
+    if !asset.layout.objects.is_empty() && !opts.dense {
         sidecar["objects"] = json!(asset.layout.objects.iter().map(|o| json!({"name": o.name, "bone": o.bone})).collect::<Vec<_>>());
     }
     if !slides.is_empty() { sidecar["slides"] = json!(slides); }
@@ -255,8 +255,9 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }
     let t_export = std::time::Instant::now();
+    let (meshes, objects) = if opts.dense { (meshes, Value::Null) } else { crate::objects::split(&asset, meshes) };
     let doc = gl::Document {
-        scene_name: name.clone(), joints: joints(&asset), meshes: if opts.dense { meshes } else { crate::objects::split(&asset, meshes) }, material,
+        scene_name: name.clone(), joints: joints(&asset), meshes, material,
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
     let glb = doc.to_glb()?;
@@ -268,6 +269,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     if let Some(rom) = rom { report["rom"] = rom; }
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
+    if !objects.is_null() { report["objects"] = objects; }
     if let Some(b) = buried { report["buried"] = json!(b); }
     if layers.is_object() { report["layers"] = layers; }
     report["metersPerUnit"] = json!(s);

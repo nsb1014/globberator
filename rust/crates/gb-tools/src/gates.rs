@@ -206,9 +206,13 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
         }
         let n = m.positions.len() / 3;
         if n == 0 { ok = false; lods.push(json!({"mesh": name, "triangles": 0, "pieces": 0, "detachedPieces": []})); continue; }
+        // The creature and each separate object are judged alone, since they come apart.
+        object.resize(n, String::new());
+        let mut groups: Vec<&str> = vec![""];
+        let group: Vec<usize> = object.iter().map(|o| groups.iter().position(|g| g == o).unwrap_or_else(|| { groups.push(o); groups.len() - 1 })).collect();
         // Weld by position, union-find over triangles.
-        let mut weld: HashMap<[u32; 3], usize> = HashMap::new();
-        let id: Vec<usize> = (0..n).map(|v| { let k = [m.positions[3 * v].to_bits(), m.positions[3 * v + 1].to_bits(), m.positions[3 * v + 2].to_bits()]; let l = weld.len(); *weld.entry(k).or_insert(l) }).collect();
+        let mut weld: HashMap<(usize, [u32; 3]), usize> = HashMap::new();
+        let id: Vec<usize> = (0..n).map(|v| { let k = (group[v], [m.positions[3 * v].to_bits(), m.positions[3 * v + 1].to_bits(), m.positions[3 * v + 2].to_bits()]); let l = weld.len(); *weld.entry(k).or_insert(l) }).collect();
         let mut parent: Vec<usize> = (0..weld.len()).collect();
         fn find(p: &mut [usize], x: usize) -> usize { let mut r = x; while p[r] != r { r = p[r]; } let mut y = x; while p[y] != r { let nx = p[y]; p[y] = r; y = nx; } r }
         for t in m.indices.chunks_exact(3) {
@@ -219,10 +223,12 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
         for v in 0..n { let r = find(&mut parent, id[v]); comp.entry(r).or_default().push(v); }
         let mut comps: Vec<Vec<usize>> = comp.into_values().collect();
         comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
+        let team: Vec<usize> = comps.iter().map(|c| group[c[0]]).collect();
         // Two pieces touch when a vertex of the smaller lies within `touch` of
         // the other's surface (its triangles, not only its vertices: a reduced
         // LOD's vertices can be far apart), or when they pass through each
-        // other, or when one is inside the other. A piece is attached if touching pieces lead to the main body.
+        // other, or when one is inside the other. A piece is attached if touching pieces
+        // of its own group lead to the largest one.
         let cell = touch.max(1e-6);
         let at = |v: usize| -> V3 { [m.positions[3 * v] as f64, m.positions[3 * v + 1] as f64, m.positions[3 * v + 2] as f64] };
         let key = |p: V3| p.map(|x| (x / cell).floor() as i64);
@@ -247,51 +253,50 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
                     for &ti in grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1]).into_iter().flatten() {
                         let t = &m.indices[3 * ti..3 * ti + 3];
                         let other = piece[t[0] as usize];
-                        if other == i { continue; }
+                        if other == i || team[other] != team[i] { continue; }
                         let (a, b) = (find(&mut joined, i), find(&mut joined, other));
                         if a != b && crate::connections::point_triangle(p, at(t[0] as usize), at(t[1] as usize), at(t[2] as usize)) <= touch { joined[a] = b; }
                     }
                 }
             }
         }
-        // A separate object may stand apart, but has to hold together itself.
-        // The creature's own largest piece counts too: its shell may be larger.
-        let mut seen = std::collections::HashSet::new();
-        for (i, c) in comps.iter().enumerate() {
-            let o = object.get(c[0]).map_or("", String::as_str);
-            if seen.insert(o) {
-                let (a, b) = (find(&mut joined, i), find(&mut joined, 0));
-                joined[a] = b;
-            }
-        }
-        // Slower, so only where it decides something: from what is attached, outward.
-        let mut todo = vec![0];
-        let mut tried = vec![false; comps.len()];
-        while let Some(a) = todo.pop() {
-            if std::mem::replace(&mut tried[a], true) { continue; }
-            for b in 1..comps.len() {
-                if find(&mut joined, b) != find(&mut joined, 0) && (crate::connections::crosses(&faces[b], &faces[a]) || crate::connections::wraps(faces[b][0][0], &faces[a]) > 0.5) {
-                    let (x, y) = (find(&mut joined, b), find(&mut joined, 0));
-                    joined[x] = y;
+        let (mut detached, mut names) = (vec![], vec![]);
+        let mut broken = std::collections::BTreeSet::new();
+        for g in 0..groups.len() {
+            let mine: Vec<usize> = (0..comps.len()).filter(|&i| team[i] == g).collect();
+            let Some(&main) = mine.first() else { continue };
+            // Slower, so only where it decides something: from what is attached, outward.
+            let mut todo = vec![main];
+            let mut tried = vec![false; comps.len()];
+            while let Some(a) = todo.pop() {
+                if std::mem::replace(&mut tried[a], true) { continue; }
+                for &b in &mine[1..] {
+                    if find(&mut joined, b) != find(&mut joined, main) && (crate::connections::crosses(&faces[b], &faces[a]) || crate::connections::wraps(faces[b][0][0], &faces[a]) > 0.5) {
+                        let (x, y) = (find(&mut joined, b), find(&mut joined, main));
+                        joined[x] = y;
+                    }
+                }
+                if mine[1..].iter().any(|&b| find(&mut joined, b) != find(&mut joined, main)) {
+                    todo.extend(mine[1..].iter().copied().filter(|&b| !tried[b] && find(&mut joined, b) == find(&mut joined, main)).collect::<Vec<_>>());
                 }
             }
-            if (1..comps.len()).any(|b| find(&mut joined, b) != find(&mut joined, 0)) {
-                todo.extend((1..comps.len()).filter(|&b| !tried[b] && find(&mut joined, b) == find(&mut joined, 0)).collect::<Vec<_>>());
+            for &i in &mine[1..] {
+                if find(&mut joined, i) == find(&mut joined, main) { continue; }
+                detached.push(comps[i].len());
+                if g > 0 { broken.insert(groups[g]); }
+                if let Some(name) = region.get(comps[i][0]).and_then(|r| named[*r as usize].as_str()) { names.push(name); }
             }
         }
-        let (mut detached, mut names) = (vec![], vec![]);
-        for (i, c) in comps.iter().enumerate().skip(1) {
-            if find(&mut joined, i) != find(&mut joined, 0) {
-                detached.push(c.len());
-                if let Some(name) = region.get(c[0]).and_then(|r| named[*r as usize].as_str()) { names.push(name); }
-            }
-        }
+        let missing: Vec<&str> = glb.glb.json["scenes"][0]["extras"]["globberator"]["objects"].as_array().into_iter().flatten()
+            .filter_map(|o| o["name"].as_str()).filter(|o| !groups.contains(o)).collect();
         let empty = m.indices.is_empty();
-        ok &= detached.is_empty() && !empty;
+        ok &= detached.is_empty() && !empty && missing.is_empty();
         names.sort_unstable();
         names.dedup();
         let mut row = json!({"mesh": name, "triangles": m.indices.len() / 3, "pieces": comps.len(), "detachedPieces": detached});
         if !names.is_empty() { row["detached"] = json!(names); }
+        if !broken.is_empty() { row["brokenObjects"] = json!(broken); }
+        if !missing.is_empty() { row["missingObjects"] = json!(missing); }
         lods.push(row);
     }
     let Some(recipe) = recipe else { return Ok(gate("no detached or missing geometry", ok, json!({"lods": lods, "touchDistance": touch}))); };
@@ -645,6 +650,17 @@ pub fn link_flags(clips: &Value) -> Vec<Value> {
         json!({"severity": "warning", "class": "design", "blocking": false, "source": "link", "issue": "open", "link": name, "clip": c["name"], "time": l["time"], "gap": l["gap"],
             "look": format!("{} at {t:.4}s: a pin of {name} is {gap:.4} apart {why}", c["name"].as_str().unwrap_or(""))})
     })).collect()
+}
+
+/// A separate object whose skin also follows the creature, so it would
+/// stretch when it is left behind.
+pub fn object_flags(objects: &Value) -> Vec<Value> {
+    objects.as_array().into_iter().flatten().filter(|o| o["alsoMovedBy"].is_object()).map(|o| {
+        let (name, by) = (o["name"].as_str().unwrap_or(""), &o["alsoMovedBy"]);
+        let bones: Vec<&str> = by["bones"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        json!({"severity": "warning", "class": "design", "blocking": false, "source": "object", "piece": name, "share": by["share"],
+            "look": format!("{name} is a separate object, but {} also moves its skin, by up to {:.0}%: it will stretch when the two part. Check skin.paint and skin.diffusion", bones.join(", "), 100.0 * by["share"].as_f64().unwrap_or(0.0))})
+    }).collect()
 }
 
 /// One warning per piece hidden inside the model, so an edit that buries

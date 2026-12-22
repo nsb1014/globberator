@@ -109,18 +109,20 @@ pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
 fn length(p: &[(V3, f64)]) -> f64 { p.windows(2).map(|w| len(sub(w[1].0, w[0].0))).sum() }
 
 /// The same line with stations added at every multiple of `step`, and how far
-/// along each one is. The stations it had stay, so it takes the same course.
+/// along each one is. The stations it had stay, so it takes the same course, and
+/// one already close to a multiple serves for it.
 fn refine(p: &[(V3, f64)], step: f64) -> (Vec<(V3, f64)>, Vec<f64>) {
     let (mut out, mut at, mut passed, mut next) = (vec![p[0]], vec![0.0], 0.0, 1.0);
+    let close = 0.05 * step;
     for w in p.windows(2) {
         let l = len(sub(w[1].0, w[0].0));
-        while next * step < passed + l - 1e-6 * step {
+        while next * step < passed + l - close {
             let t = (next * step - passed) / l;
-            if t * l > 1e-6 * step { out.push((add(scale(w[0].0, 1.0 - t), scale(w[1].0, t)), w[0].1 * (1.0 - t) + w[1].1 * t)); at.push(next * step); }
+            if t * l > close { out.push((add(scale(w[0].0, 1.0 - t), scale(w[1].0, t)), w[0].1 * (1.0 - t) + w[1].1 * t)); at.push(next * step); }
             next += 1.0;
         }
         passed += l;
-        if (next * step - passed).abs() <= 1e-6 * step { next += 1.0; }
+        if (next * step - passed).abs() <= close { next += 1.0; }
         out.push(w[1]);
         at.push(passed);
     }
@@ -211,6 +213,24 @@ mod tests {
             let p = [((k * 7) % 11) as f64 / 11.0 - 0.5, ((k * 5) % 17) as f64 / 12.0 - 0.2, ((k * 3) % 13) as f64 / 10.0 - 0.6];
             let plain = all.iter().map(|c| c.sdf(p)).fold(f64::INFINITY, f64::min);
             assert!((solid.sdf(p) - plain).abs() < 1e-9 || plain < 0.0 && solid.sdf(p) < 0.0, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn no_piece_swells_past_its_stations() {
+        // Many ridge counts put a ridge's stations almost on top of a coil's own.
+        for count in 1..=48 {
+            let s = stations(&json!({"coil": {"turns": 1.3, "radius": 0.13, "shrink": 0.7, "rise": 0.12}, "r": [0.05, 0.02], "ridges": {"count": count, "height": 0.18}})).unwrap();
+            for w in s.windows(2).chain([&[([0.0; 3], 0.05), ([1e-5, 0.0, 0.0], 0.050002)][..]]) {
+                let (one, gap) = (solid(w), len(sub(w[1].0, w[0].0)));
+                for k in 0..200 {
+                    let f = |m: usize| ((k * m) % 199) as f64 / 199.0 - 0.5;
+                    let p = add(w[0].0, [f(7) * 0.4, f(31) * 0.4, f(113) * 0.4]);
+                    let ball = |(c, r): (V3, f64)| len(sub(p, c)) - r;
+                    let near = ball(w[0]).min(ball(w[1]));
+                    assert!(one.sdf(p) > near - gap - 1e-4, "{count} ridges, stations {gap} apart: {} where the nearest is {near}", one.sdf(p));
+                }
+            }
         }
     }
 

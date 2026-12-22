@@ -11,7 +11,7 @@ fn recipe(bend: f64) -> Value {
     r
 }
 fn args(paths: &[&str]) -> TryArgs {
-    TryArgs { views: vec!["side".into()], clip: Some("nod".into()), frames: 3, paths: paths.iter().map(|s| s.to_string()).collect(), width: 480, height: 320, voxel: Some(0.02) }
+    TryArgs { views: vec!["side".into()], clip: Some("nod".into()), frames: 3, paths: paths.iter().map(|s| s.to_string()).collect(), width: 480, height: 320, voxel: Some(0.02), ..Default::default() }
 }
 fn count(i: &gb_render::Image, c: [u8; 3]) -> usize { i.px.iter().filter(|p| **p == c).count() }
 const FIRST: [u8; 3] = [213, 60, 20];
@@ -57,6 +57,71 @@ fn wrong_names_are_told() {
     let e = say(&["tusk"]);
     assert!(e.contains("tusk") && e.contains("pole_L"), "{e}");
     assert!(say(&["pole", "root", "pelvis", "r0", "chest", "r1", "r2"]).contains("--paths"));
+    // A name that only begins like an earlier one is still a mistake; a repeated one is not.
+    let e = say(&["pole", "pole_typo"]);
+    assert!(e.contains("pole_typo"), "{e}");
+    let twice = Bench::default().draw(None, &recipe(30.0), &args(&["pole", "pole_L"]), false).unwrap();
+    assert_eq!(twice.report["paths"].as_object().unwrap().len(), 2);
+    assert!(say(&["pole:left"]).contains(":side"));
     let e = dispatch(&["try", "x.json", "--paths", "pole"].map(String::from)).unwrap_err().to_string();
     assert!(e.contains("--clip"), "{e}");
+}
+
+#[test]
+fn an_edit_of_timing_alone_shows_by_the_clock() {
+    // The same turn, once in one second and once in two. Loops this short
+    // hold their breath, and an action does not, so only a loop is the same by fraction.
+    let turn = |length: f64, looped: bool| {
+        let mut r = recipe(0.0);
+        r["motion"]["clips"]["nod"] = json!({"length": length, "loop": looped, "tracks": {"bone:pole_L.rotation": [[0, 0, 0, 0], [0.2 * length, 60, 0, 0], [length, if looped { 0 } else { 80 }, 0, 0]]}});
+        r
+    };
+    let draw = |looped: bool, clock: bool, paths: &[&str]| Bench::default().draw(Some(&turn(1.0, looped)), &turn(2.0, looped), &TryArgs { clock, ..args(paths) }, false).unwrap();
+    for paths in [&["pole_L"][..], &[]] {
+        // White paths are not a change to the creature.
+        let (phase, clock) = (draw(true, false, paths).report, draw(true, true, paths).report);
+        assert_eq!(phase["changedPixels"]["side"], 0.0, "{phase}");
+        assert!(phase["notes"][0].as_str().unwrap().contains("--clock"));
+        assert!(clock["changedPixels"]["side"].as_f64().unwrap() > 0.0 && clock["notes"].is_null(), "{clock}");
+        assert_eq!(clock["clipSeconds"], json!({"before": 1.0, "after": 2.0}));
+    }
+    // The quicker action waits in its last pose: its last two frames, at one and two seconds, are the same.
+    let sheet = draw(false, true, &[]).sheet;
+    let frame = |k: usize| -> Vec<[u8; 3]> { (100..320).flat_map(|y| (k * 480 + 5..k * 480 + 475).map(move |x| (x, y))).map(|(x, y)| sheet.get(x, y)).collect() };
+    assert!(frame(1) == frame(2) && frame(0) != frame(1));
+    let r = draw(true, true, &["pole_L"]).report;
+    let speed = |k: &str| r[k]["pole_L"]["fastest"]["speed"].as_f64().unwrap();
+    assert!((speed("pathsBefore") / speed("paths") - 2.0).abs() < 0.1, "{r}");
+    let length = |k: &str| r[k]["pole_L"]["length"].as_f64().unwrap();
+    assert!((length("pathsBefore") / length("paths") - 1.0).abs() < 0.01, "{r}");
+}
+
+#[test]
+fn a_marker_shows_a_turn_that_the_far_end_does_not() {
+    // The pole turns about its own length while the chest swings under it.
+    let mut r = recipe(0.0);
+    r["parts"][0]["mount"]["theta"] = json!(90);
+    r["motion"]["clips"]["nod"]["tracks"] = json!({"bone:pole_L.rotation": [[0, 0, 0, 0], [0.5, 0, 60, 0], [1, 0, 0, 0]], "bone:pelvis.rotation": [[0, 0, 0, 0], [0.5, 25, 0, 0], [1, 0, 0, 0]]});
+    let go = |names: &[&str], hold: Option<&str>| Bench::default().draw(None, &r, &TryArgs { hold_still: hold.map(String::from), ..args(names) }, false).unwrap().report["paths"].clone();
+    let length = |p: &Value, n: &str| p[n]["length"].as_f64().unwrap();
+    let free = go(&["pole_L"], None);
+    assert!(length(&free, "pole_L") > 0.05, "{free}");
+    let parent = |r: &Value| gb_rig::assemble(&gb_core::Recipe::from_value(r.clone()).unwrap(), &gb_rig::AssembleOptions { voxel: Some(0.02), ..Default::default() }).map(|a| a.bones[a.bones[a.bone_index["pole_L"]].parent.unwrap()].name.clone()).unwrap();
+    let held = go(&["pole_L", "pole_L:side", "pole_L:front"], Some(&parent(&r)));
+    let still = length(&held, "pole_L");
+    for m in ["pole_L:side", "pole_L:front"] { assert!(length(&held, m) > 5.0 * still && length(&held, m) > 0.05, "{held}"); }
+    let e = format!("{:#}", Bench::default().draw(None, &r, &TryArgs { hold_still: Some("neck9".into()), ..args(&["pole"]) }, false).err().unwrap());
+    assert!(e.contains("neck9"), "{e}");
+}
+
+#[test]
+fn a_short_clip_is_timed_to_its_end() {
+    let mut r = recipe(0.0);
+    r["motion"]["clips"]["nod"] = json!({"length": 0.05, "loop": false, "tracks": {"bone:pole_L.rotation": [[0, 0, 0, 0], [0.05, 60, 0, 0]]}});
+    let d = Bench::default().draw(None, &r, &args(&["pole_L"]), false).unwrap();
+    let p = &d.report["paths"]["pole_L"];
+    assert!((p["length"].as_f64().unwrap() / (60f64.to_radians() * 0.33) - 1.0).abs() < 0.12, "{p}");
+    assert_eq!(d.report["clipSeconds"]["after"], 0.05);
+    // One dot at 1/30 s between the three drawn poses, and none at an even split of the clip.
+    assert!(p["fastest"]["at"].as_f64().unwrap() < 0.05);
 }

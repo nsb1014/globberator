@@ -1,6 +1,7 @@
 //! `try`: draw an edit, alone or under what it replaced, with no checks,
 //! textures or detail levels. `Bench` keeps built creatures between draws, so a motion
 //! edit does not rebuild one.
+use crate::paths::Paths;
 use crate::render::{render_at, shared_frame, RenderArgs, Source};
 use anyhow::{Context, Result};
 use gb_core::{json as j, Recipe};
@@ -11,9 +12,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Clone, Debug)]
-pub struct TryArgs { pub views: Vec<String>, pub clip: Option<String>, pub frames: usize, pub paths: Vec<String>, pub width: usize, pub height: usize, pub voxel: Option<f64> }
+pub struct TryArgs { pub views: Vec<String>, pub clip: Option<String>, pub frames: usize, pub paths: Vec<String>,
+    /// A bone kept still in a picture of paths.
+    pub hold_still: Option<String>,
+    /// Match compared versions by seconds, and not by the fraction of the clip.
+    pub clock: bool, pub width: usize, pub height: usize, pub voxel: Option<f64> }
 impl Default for TryArgs {
-    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], width: 600, height: 400, voxel: None } }
+    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, width: 600, height: 400, voxel: None } }
 }
 
 /// The clay size to draw at: `--voxel`, the recipe's own, or twice that.
@@ -92,14 +97,23 @@ impl Bench {
         let once = |s: &Source| clip.is_some_and(|c| !s.loops(c));
         let ends = once(&new) || old.as_ref().is_some_and(|(s, c)| c.is_some() && once(s));
         let at = |i: usize| match (ends, n) { (true, 1) => 1.0, (true, _) => i as f64 / (n - 1) as f64, _ => i as f64 / n as f64 };
-        if let (Some(c), Some((s, Some(_)))) = (clip, &old) {
-            let (b, a) = (s.duration(c)?, new.duration(c)?);
-            if (b - a).abs() > 1e-6 { notes.push(format!("{c} lasts {b:.2}s before and {a:.2}s after; frames match by fraction of the clip, not by time")); }
+        let mut lasts = json!({});
+        if let Some(c) = clip { lasts["after"] = json!(new.duration(c)?); if let Some((s, Some(_))) = &old { lasts["before"] = json!(s.duration(c)?); } }
+        if let (false, Some(c), Some(b), Some(x)) = (a.clock, clip, lasts["before"].as_f64(), lasts["after"].as_f64()) {
+            if (b - x).abs() > 1e-6 { notes.push(format!("{c} lasts {b:.2}s before and {x:.2}s after; frames match by fraction of the clip, not by time (--clock matches by time)")); }
         }
+        let longest = ["before", "after"].iter().filter_map(|k| lasts[*k].as_f64()).fold(0.0, f64::max);
+        // When frame `i` of a source is, on its own clip. On a shared clock a
+        // shorter action waits in its last pose and a shorter loop comes round again.
+        let time = |s: &Source, c: &str, i: usize| -> Result<f64> {
+            let d = s.duration(c)?;
+            let t = longest * at(i);
+            Ok(if !a.clock { d * at(i) } else if t <= d + 1e-9 { t.min(d) } else if s.loops(c) { t % d } else { d })
+        };
         // One picture of the whole clip in place of its frames.
         let whole = match clip {
             Some(c) if !a.paths.is_empty() => {
-                let of = |s: &Source| -> Result<(crate::paths::Paths, Vec<f64>)> { let d = s.duration(c)?; Ok((crate::paths::Paths::new(s, c, &a.paths)?, (0..n).map(|i| d * at(i)).collect())) };
+                let of = |s| Paths::new(s, c, &a.paths, a.hold_still.as_deref(), (0..n).map(|i| time(s, c, i)).collect::<Result<_>>()?);
                 let was = match &old {
                     Some((s, Some(_))) => of(s).map_err(|e| notes.push(format!("no earlier paths: {e:#}"))).ok(),
                     _ => None,
@@ -112,41 +126,48 @@ impl Bench {
         let mut changed = serde_json::Map::new();
         for view in &a.views {
             let mut cam = shared_frame(&new, old.as_ref().map(|o| &o.0), view, a.width, a.height)?;
-            if let (Some((now, was)), Some(c), true) = (&whole, clip, matches!(view.as_str(), "side" | "front" | "three_quarter" | "top" | "rear")) {
-                let (mut lo, mut hi) = crate::paths::bounds(&new, c, &now.0, &now.1)?;
-                if let (Some(w), Some((s, _))) = (was, &old) {
-                    let (l, h) = crate::paths::bounds(s, c, &w.0, &w.1)?;
+            if let (Some((now, was)), true) = (&whole, matches!(view.as_str(), "side" | "front" | "three_quarter" | "top" | "rear")) {
+                let (mut lo, mut hi) = now.bounds()?;
+                if let Some(w) = was {
+                    let (l, h) = w.bounds()?;
                     for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
                 }
                 cam = gb_render::camera_for(view, lo, hi, None, None, a.width as f64 / a.height as f64);
             }
-            let picture = |src: &Source, (paths, times): &(crate::paths::Paths, Vec<f64>), earlier, who: &str| -> Result<Vec<(String, Image)>> {
-                let label = [who, view, clip.unwrap_or("")].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(" ");
-                Ok(vec![(label, crate::paths::picture(src, clip.unwrap(), paths, earlier, times, &cam, a.width, a.height)?)])
-            };
+            let label = |who: &str, when: &str| [who, view, clip.unwrap_or(""), when].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(" ");
             let strip = |src: &Source, clip: Option<&str>, who: &str| -> Result<Vec<(String, Image)>> {
-                let d = clip.map(|c| src.duration(c)).transpose()?.unwrap_or(0.0);
                 (0..n).map(|i| {
-                    let t = d * at(i);
-                    let label = [who, view, &clip.map(|c| format!("{c} {t:.2}s")).unwrap_or_default()].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(" ");
-                    Ok((label, render_at(src, &cam, clip, t, &ra)?))
+                    let t = clip.map(|c| time(src, c, i)).transpose()?.unwrap_or(0.0);
+                    let when = match clip {
+                        // The clock's time, and where that is in the clip when the two differ.
+                        Some(_) if a.clock && (longest * at(i) - t).abs() > 1e-6 => format!("{:.2}s (clip at {t:.2}s)", longest * at(i)),
+                        Some(_) => format!("{t:.2}s"),
+                        None => String::new(),
+                    };
+                    Ok((if clip.is_some() { label(who, &when) } else { [who, view].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ") }, render_at(src, &cam, clip, t, &ra)?))
                 }).collect()
             };
-            let mut pair = vec![];
+            // What is drawn, and the creature alone, which is what gets compared.
+            let (mut pair, mut plain) = (vec![], vec![]);
             let who = if old.is_some() { "after" } else { "" };
             match &whole {
                 Some((now, was)) => {
-                    if let (Some((s, _)), Some(w)) = (&old, was) { pair.push(picture(s, w, None, "before")?); }
-                    pair.push(picture(&new, now, was.as_ref().map(|w| &w.0), who)?);
+                    let when = if a.clock { format!("0-{longest:.2}s") } else { String::new() };
+                    for (p, earlier, who) in was.iter().map(|w| (w, None, "before")).chain([(now, was.as_ref(), who)]) {
+                        let (poses, drawn) = p.picture(earlier, &cam, a.width, a.height)?;
+                        pair.push(vec![(label(who, &when), drawn)]);
+                        plain.push(vec![poses]);
+                    }
                 }
                 None => {
                     if let Some((s, c)) = &old { pair.push(strip(s, *c, "before")?); }
                     pair.push(strip(&new, clip, who)?);
                 }
             }
-            if let [b, a] = &pair[..] {
+            let shown: Vec<Vec<&Image>> = if plain.is_empty() { pair.iter().map(|r| r.iter().map(|x| &x.1).collect()).collect() } else { plain.iter().map(|r| r.iter().collect()).collect() };
+            if let [b, a] = &shown[..] {
                 let (mut diff, mut total) = (0usize, 0usize);
-                for (x, y) in b.iter().zip(a) { total += x.1.px.len(); diff += x.1.px.iter().zip(&y.1.px).filter(|(p, q)| p != q).count(); }
+                for (x, y) in b.iter().zip(a) { total += x.px.len(); diff += x.px.iter().zip(&y.px).filter(|(p, q)| p != q).count(); }
                 changed.insert(view.clone(), json!((1e4 * diff as f64 / total as f64).round() / 1e4));
             }
             // Stills sit side by side, before over after; a clip gets its own rows.
@@ -157,7 +178,11 @@ impl Bench {
         let sheet = contact_sheet(&rows.into_iter().flatten().collect::<Vec<_>>(), cols, Some(&title));
         let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}, "checked": false});
         if before.is_some() { report["changedPixels"] = Value::Object(changed); }
-        if let Some((now, _)) = &whole { report["paths"] = now.0.report(); }
+        if clip.is_some() { report["clipSeconds"] = lasts; }
+        if let Some((now, was)) = &whole {
+            report["paths"] = now.report();
+            if let Some(w) = was { report["pathsBefore"] = w.report(); }
+        }
         if !notes.is_empty() { report["notes"] = json!(notes); }
         Ok(Drawing { sheet, report })
     }

@@ -37,16 +37,35 @@ pf rust try RECIPE.json OPS.json --clip trot --paths leg --compare
 ```
 
 - **Points.** Name up to six limbs, parts or bones. A name covers both sides of a pair. A limb is
-  followed at its ground contact, anything else at its far end.
+  followed at its ground contact, anything else at its far end. The points ride on a bone. They
+  are not samples of the skin.
+- **Turns.** A bone that twists about its own length hardly moves its far end. Add `:top`, `:side`
+  or `:front` to follow a marker held off that point instead, for example `neck3:top`. Pick a
+  direction across the bone.
+- **Against the body.** `--hold-still chest` draws everything as seen from that bone, so
+  a jerk in the neck is not hidden by the body's own motion.
 - **Poses.** The first pose is solid and the later ones are ghosts. The large dots are the same
   poses, numbered in order. `--frames` sets how many, 6 by default.
 - **Speed.** Small dots are 1/30 s apart, so wide gaps are fast and crowded dots are slow.
 - **An edit.** With `--compare`, the path from before is also drawn in white under the new one.
+  `changedPixels` compares the creature without the paths.
 - **Numbers.** `paths` in the result gives each point's range in x, y and z, the length of its path,
-  and when it is fastest.
+  and when it is fastest. `pathsBefore` gives the same for the earlier version.
 
 The creature is drawn as the clip plays, in place. In a walk, a planted foot leaves a flat line
 that runs backward with evenly spaced dots.
+
+## Compare timing
+
+Compared versions show the same fractions of a clip, so an edit that only makes it slower looks almost
+unchanged. Add `--clock` to compare them at the same seconds instead:
+
+```sh
+pf rust try RECIPE.json OPS.json --clip strike --compare --clock
+```
+
+A shorter action waits in its last pose, and a shorter loop comes round again. It works with or
+without `--paths`. `clipSeconds` in the result gives both lengths.
 
 ## Watch
 

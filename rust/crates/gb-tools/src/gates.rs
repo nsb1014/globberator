@@ -589,6 +589,13 @@ pub fn diagnostics(report: &Value) -> Value {
     })
 }
 
+/// One warning per piece hidden inside the model, so an edit that buries
+/// another one shows as new.
+pub fn buried_flags(names: &Value) -> Vec<Value> {
+    names.as_array().into_iter().flatten().filter_map(Value::as_str).map(|n| json!({"severity": "warning", "class": "design", "blocking": false, "source": "buried", "piece": n,
+        "look": format!("{n} is wholly inside the model at rest and in every clip built: move it out or remove it, unless meant")})).collect()
+}
+
 #[cfg(test)]
 mod grading_tests {
     use super::*;

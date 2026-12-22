@@ -37,7 +37,7 @@ impl Checked {
 
 /// What a flag is about, without the numbers that move with every edit.
 fn identity(f: &Value) -> String {
-    ["source", "kind", "clip", "bone", "parent", "into", "with", "pose"].iter().map(|k| f[*k].as_str().unwrap_or("")).collect::<Vec<_>>().join("|")
+    ["source", "kind", "clip", "bone", "parent", "into", "with", "pose", "piece"].iter().map(|k| f[*k].as_str().unwrap_or("")).collect::<Vec<_>>().join("|")
 }
 
 /// How bad a flag is: its severity, then its largest measure.
@@ -232,5 +232,13 @@ mod tests {
         assert_eq!(looks("worse"), ["pinch 0.2", "walk head 0.04"]);
         assert_eq!((&d["worse"][0]["was"], &d["cleared"], &d["unchanged"]), (&json!("pinch 0.4"), &json!(["trot head 0.04"]), &json!(1)));
         assert_eq!(flags(&after, &after), json!({"new": [], "worse": [], "cleared": [], "unchanged": 5}));
+    }
+
+    #[test]
+    fn a_different_buried_piece_is_a_new_finding() {
+        let r = |names: &[&str]| json!({"flags": crate::gates::buried_flags(&json!(names))});
+        let d = flags(&r(&["a", "both"]), &r(&["b", "both"]));
+        assert_eq!((d["new"].as_array().unwrap().len(), &d["new"][0]["piece"], &d["unchanged"]), (1, &json!("b"), &json!(1)));
+        assert!(d["cleared"].as_array().unwrap().len() == 1 && d["cleared"][0].as_str().unwrap().starts_with("a is"));
     }
 }

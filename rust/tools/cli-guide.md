@@ -38,6 +38,11 @@ globberator render candidate.json --views side,front --out views
 globberator animations list candidate.json
 ```
 
+While editing, `globberator try candidate.json --watch` redraws the recipe on
+every save without running the checks. When a version is worth checking,
+`globberator keep candidate.json` saves a copy and checks it in the background,
+and `globberator kept candidate.json` shows the result and what changed.
+
 Check the outline and foot placement from both views. Would the animal
 read correctly in plain clay? Revise any inherited features that work
 against the brief. Check the rig supports the requested actions, then

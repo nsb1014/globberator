@@ -34,7 +34,7 @@ The [previous implementation plan](rust-creature-implementation-plan.md) and
 coordinated motion. Keep their passing controls. Carry forward partial findings
 on seam ownership, post-bake contacts, channel conflicts, calibration and
 handoff. Link each new result to the affected audit row and its reproducer.
-The [connectivity](body-connectivity-plan.md) and [asset review](asset-review-plan.md)
+The connectivity and asset review
 plans supply detailed cases for phases 4 and 6.
 The [autonomous iteration follow-up](autonomous-iteration-follow-up.md)
 plans blind candidate comparison and human review only at a quality plateau.

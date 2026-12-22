@@ -1,6 +1,6 @@
 # General building tools plan
 
-Status: steps 1 to 7 are done.
+Status: steps 1 to 8 are done.
 
 Creatures should be built from general tools, guided by research, not limited to
 a library of finished parts. This plan lists the tools a goose wing
@@ -165,7 +165,7 @@ test animals happen to need it.
 | --- | --- |
 | Holds | Built, see [holds](../rust/docs/motion-ops.md#holds). Before, `reach` aimed at one fixed point, and `plant` checked a contact without keeping it. |
 | Slides | Built, see [slides](../rust/docs/rig-controls.md#slide-a-part-along-a-line). Before, a clip could move a bone, but nothing limited it. Straight lines only: following the curve of the ribs, as a shoulder blade does, is still open. |
-| Shape change | Exports write no morph targets, and a clip cannot scale a bone. |
+| Shape change | Built, see [shapes](../rust/docs/shapes.md). Before, exports wrote no morph targets. The skin moves in a straight line between two forms. |
 | Loose material | Springs move chains of bones only. |
 | Linked joints | No way to close a loop was found. |
 

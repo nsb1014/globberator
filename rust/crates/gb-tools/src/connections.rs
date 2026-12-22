@@ -190,6 +190,35 @@ pub(crate) fn wraps(p: V3, tris: &[[V3; 3]]) -> f64 {
     sum / (2.0 * std::f64::consts::PI)
 }
 
+/// The triangles, as a flat list of corners, of every separate shell that
+/// holds some of the target's surface, leaving out the item's own; and one
+/// corner of each shell the item has.
+fn shells(v: &View, own: u32, targets: &[u16]) -> (Vec<usize>, Vec<usize>) {
+    // Exported vertices are split along texture seams: join them by place.
+    let mut first: HashMap<[u32; 3], usize> = HashMap::new();
+    let mut up: Vec<usize> = (0..v.region.len()).map(|k| *first.entry([0, 1, 2].map(|a| v.positions[3 * k + a].to_bits())).or_insert(k)).collect();
+    fn root(up: &mut [usize], mut k: usize) -> usize { while up[k] != k { up[k] = up[up[k]]; k = up[k]; } k }
+    for t in v.indices.chunks_exact(3) {
+        let a = root(&mut up, t[0] as usize);
+        for &k in &t[1..] { let b = root(&mut up, k as usize); up[b] = a; }
+    }
+    let mut on = std::collections::HashSet::new();
+    for t in v.indices.chunks_exact(3) { if t.iter().any(|&k| targets.contains(&v.region[k as usize])) { on.insert(root(&mut up, t[0] as usize)); } }
+    let (mut shell, mut seen, mut reps) = (vec![], std::collections::HashSet::new(), vec![]);
+    for t in v.indices.chunks_exact(3) {
+        let r = root(&mut up, t[0] as usize);
+        if t.iter().any(|&k| v.region[k as usize] as u32 == own) {
+            if seen.insert(r) { reps.push(*t.iter().find(|&&k| v.region[k as usize] as u32 == own).unwrap() as usize); }
+        } else if on.contains(&r) { shell.extend(t.iter().map(|&k| k as usize)); }
+    }
+    (shell, reps)
+}
+
+/// A flat list of corners as posed triangles.
+fn triangles(asset: &Asset, v: &View, pose: &Pose, corners: &[usize]) -> Vec<[V3; 3]> {
+    posed(asset, v, pose, corners).chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
+}
+
 /// Separate pieces nobody can see: wholly inside the rest of the model at
 /// rest and at 16 even steps of every clip. A piece that comes out in a clip,
 /// such as a claw, is not one.
@@ -297,16 +326,26 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 let mine: Vec<[V3; 3]> = v.indices.chunks(3).filter(|t| t.iter().all(|&k| v.region[k as usize] as u32 == c.region)).map(|t| [0, 1, 2].map(|i| at[slot[&(t[i] as usize)]])).collect();
                 crosses(&mine, &surface(pose))
             };
-            // Or drawn wholly inside the model, like a tongue in a head.
+            // The closed shells the target's surface is part of, with whatever
+            // clay is fused to it, and one corner of each shell of this item.
+            let (shell, reps) = shells(v, c.region, &target_set);
+            let open = std::cell::Cell::new(false);
+            let inside = |p: V3, tris: &[[V3; 3]]| { let w = wraps(p, tris); if (w - w.round()).abs() > 0.1 { open.set(true); } w.round() >= 1.0 };
+            // Or drawn wholly inside its target, like a tongue in a head.
             let within = |pose: &Pose| {
-                let all: Vec<usize> = (0..v.region.len()).collect();
-                let at = posed(asset, v, pose, &all);
-                let rest: Vec<[V3; 3]> = v.indices.chunks_exact(3).filter(|t| v.region[t[0] as usize] as u32 != c.region).map(|t| [0, 1, 2].map(|i| at[t[i] as usize])).collect();
-                own.first().is_some_and(|&k| wraps(at[k], &rest) > 0.5)
+                let shell = triangles(asset, v, pose, &shell);
+                posed(asset, v, pose, &reps).iter().any(|&p| inside(p, &shell))
+            };
+            // A target wholly inside this item is no further from it.
+            let around = |pose: &Pose| {
+                let mine: Vec<usize> = v.indices.chunks_exact(3).filter(|t| t.iter().all(|&k| v.region[k as usize] as u32 == c.region)).flatten().map(|&k| k as usize).collect();
+                let mine = triangles(asset, v, pose, &mine);
+                other.first().is_some_and(|&k| inside(posed(asset, v, pose, &[k])[0], &mine))
             };
             let seated = |pose: &Pose, d: f64| if d > tolerance && (through(pose) || within(pose)) { 0.0 } else { d };
-            // The same, for a pair that must keep apart: passing through is no gap.
-            let apart = |pose: &Pose, d: f64, required: f64| if d >= required && through(pose) { 0.0 } else { d };
+            // The same, for a pair that must keep apart: neither passing through
+            // nor one inside the other is a gap.
+            let apart = |pose: &Pose, d: f64, required: f64| if d >= required && (through(pose) || within(pose) || around(pose)) { 0.0 } else { d };
             let required = c.spec.gap.unwrap_or(tolerance);
             let h = tolerance.max(required).max(1e-6);
             let rest_distance = distance(&rest, h);
@@ -446,7 +485,9 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                     }
                 }
             }
-                        lods.push(row);
+            // An open surface has no inside, so being inside it was not judged.
+            if open.get() { row["openShell"] = json!(true); }
+            lods.push(row);
         }
         let mut row = json!({
             "name": c.name, "uid": c.uid, "path": c.path, "kind": c.kind, "mode": c.spec.mode, "declared": c.spec.declared,

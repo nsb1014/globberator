@@ -47,6 +47,7 @@ with paths or IDs for the current build.
 | Detail work or animation cleanup | Hand off with `pf rust handoff RECIPE --out DIR`. Edit a copy of the saved scene in Blender and export it with `pf ship SCENE.blend --exact`. See [the Blender stage](#finish-in-blender). | The untouched baseline verified before editing. The edited export keeps the rig and clip list, and only the intended surfaces and keys changed. |
 | Add scales, plates, spines or feathers | Write one `plate` and a `row` in the recipe. See [thin pieces and rows](rust/docs/rows.md). | A close-up shows every piece seated, and `check` finds none detached or buried. |
 | Fold, curl or raise many joints together | Write one [driver](rust/docs/drivers.md) and animate its value. | Renders at 0, 0.5 and 1 show the right shape, both sides match, and nothing passes into the body. |
+| Fill a pouch, change a face or flex a muscle | Write a [shape](rust/docs/shapes.md) and animate its value, directly or from a driver. | Renders at 0, 0.5 and 1 read correctly from two views, with no flat patch or steep edge around the change. |
 | Use an outside model | Run `pf rust import FILE.glb --out SHAPE.json`, then attach it like any other shape. See [model import](rust/docs/import.md). | The model reads correctly on its host from two views. Report what the import left behind, such as its rig, clips and materials. |
 
 For a standard animated creature GLB, list the expected clips before building.

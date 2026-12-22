@@ -34,6 +34,23 @@ def main():
         assert (out / "edit/creature.blend").is_file()
         assert "already exists" in pf(*args, success=False)
         pf("glb", "verify", out / "edit")
+
+        # A shape of the skin and its motion come back from Blender too.
+        shaped = json.loads(recipe.read_text())
+        x, y, z = 0, shaped["spine"][4]["y"] - shaped["spine"][4]["h"], shaped["spine"][4]["z"]
+        shaped["shapes"] = {"belly": {"ops": [{"op": "inflate", "mask": {"sphere": [x, y, z]}, "radius": 0.02, "falloff": 0.1, "strength": 0.05}]}}
+        shaped["motion"]["clips"]["wingbeat"]["overlay"]["shape:belly"] = [[0, 0], [0.5, 1], [1, 0]]
+        source = parent / "shaped.recipe.json"
+        source.write_text(json.dumps(shaped))
+        out = parent / "shaped"
+        pf("rust", "handoff", source, "--out", out)
+        checks = json.loads((out / "edit/import.json").read_text())["round_trip"]["checks"]
+        assert checks["shapes"]["ok"] and set(checks["shapes"]["max_difference"]) == {"belly"}
+        assert checks["shape_motion"]["ok"] and "wingbeat" in checks["shape_motion"]["max_difference"]
+        sys.path.insert(0, str(ROOT))
+        from globberator.glb import Glb
+        back = Glb(out / "edit/roundtrip/creature.glb")
+        assert abs(back.shape_weights(back.animations()["wingbeat"], 0, [0.0, 0.5 * back.duration(back.animations()["wingbeat"])])["belly"][1] - 1) < 0.05
         print("Local game export and editable Blender handoff passed")
 
 

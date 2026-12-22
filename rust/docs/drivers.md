@@ -36,6 +36,7 @@ reused in every clip.
 - **`row:UID.rotation`** moves every piece of a [row](rows.md). Give the first piece's and the
   last piece's keys, and the others fall evenly between. Key the ends at different values
   to make one end lead. The pieces need `"joint": true`.
+- **`shape:NAME`** turns on a [shape](shapes.md) of the skin: `[[0, 0], [1, 1]]`.
 
 ## Pairs
 

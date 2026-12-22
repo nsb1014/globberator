@@ -96,6 +96,46 @@ fn a_chain_can_slide_and_bend_at_once() {
     assert!(straight.1[1] - bent.1[1] > 0.01, "the tongue's tip did not move: {straight:?} {bent:?}");
 }
 
+/// A round piece beside the body, and what is said about a small one that `slides` by it.
+fn beside(connect: Value, slide: Value, tracks: Value) -> (Value, Value) {
+    let mut r = recipe(0.12, json!([[0, 0]]));
+    let ball = |radius: f64, thick: f64| gb_parts::plate::plate(&json!({"length": 2.0 * radius, "width": 2.0 * radius, "thickness": thick})).unwrap().to_json();
+    let piece = |uid: &str, up: f64, params: Value| json!({"uid": uid, "part": "prims", "orient": "surface", "inset": -up, "mount": {"bind": ["s1", "s2", 0.5], "theta": 90}, "params": params});
+    let kept = |radius: f64, thick: f64| json!([{"type": "mesh", "keep": true, "mesh": ball(radius, thick)}]);
+    r["parts"] = json!([piece("big", 0.1, json!({"shapes": kept(0.1, 0.2)})), piece("dart", -0.01, json!({"slide": slide, "shapes": kept(0.015, 0.02)}))]);
+    r["parts"][1]["connect"] = connect;
+    r["motion"]["clips"]["out"]["tracks"] = tracks;
+    let b = build(r).unwrap();
+    let find = |list: &Value, name: &str| list.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap().clone();
+    (find(&b.report["connections"]["connections"], "dart"), find(&b.report["clips"], "out"))
+}
+
+/// Inside some other closed piece is not inside the host.
+#[test]
+fn only_the_named_target_can_stow_a_part() {
+    let slide = json!({"axis": [0, 1, 0], "range": [0, 0.4]});
+    let far = json!({"bone:dart.slide": [[0, 0], [0.5, 0.18], [1, 0]]});
+    let (c, _) = beside(json!([{"mode": "overlap", "to": "body"}]), slide.clone(), far.clone());
+    assert_eq!(c["faults"].as_array().unwrap().iter().map(|f| &f["code"]).collect::<Vec<_>>(), [&json!("attachment.detached"); 3], "{c}");
+    // And hidden wholly inside what it must keep clear of is no gap, at any level.
+    let (c, _) = beside(json!([{"mode": "clear", "to": "big"}]), slide.clone(), far);
+    assert_eq!(c["faults"].as_array().unwrap().iter().map(|f| (&f["code"], &f["value"])).collect::<Vec<_>>(), [(&json!("attachment.tooClose"), &json!(0.0)); 3], "{c}");
+    let (c, _) = beside(json!([{"mode": "clear", "to": "big"}]), slide, json!({"bone:dart.slide": [[0, 0], [0.5, 0.05], [1, 0]]}));
+    assert_eq!(c["pass"], true, "{c}");
+}
+
+#[test]
+fn a_part_taken_off_its_line_is_reported() {
+    let slide = json!({"axis": [0, 1, 0], "range": [0, 0.4]});
+    let (_, clip) = beside(json!([{"mode": "overlap", "to": "body"}]), slide.clone(), json!({"bone:dart.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0.03], [1, 0, 0, 0]]}));
+    let row = &clip["slides"]["dart"];
+    // Straight forward, and the line leans a little because the trunk is bent.
+    assert!(row["to"].as_f64().unwrap() < 0.002 && (row["offLine"]["distance"].as_f64().unwrap() - 0.03).abs() < 1e-4, "{row}");
+    assert_eq!(row["offLine"]["time"], 0.5);
+    let (_, clip) = beside(json!([{"mode": "overlap", "to": "body"}]), slide, json!({"bone:dart.slide": [[0, 0], [0.5, 0.1], [1, 0]]}));
+    assert!(clip["slides"]["dart"].get("offLine").is_none(), "{clip}");
+}
+
 /// Drawn wholly inside, a part touches no surface. It is stowed, not loose.
 #[test]
 fn a_part_may_be_drawn_all_the_way_in() {

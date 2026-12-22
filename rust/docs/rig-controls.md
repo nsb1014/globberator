@@ -38,7 +38,7 @@ Give one connection or a list of them:
 | `mode` | Holds when | Fails with |
 | --- | --- | --- |
 | `weld` | The item and its target share triangles on every LOD, and the seam between them does not tear in sampled clip poses. | `attachment.detached`, or `attachment.seamStretch` with the clip and time |
-| `overlap` | A separate shell stays within one voxel of its target's surface at rest and at sampled clip poses. | `attachment.detached`, with the clip and time of the worst frame |
+| `overlap` | A separate shell stays within one voxel of its target's surface, or inside it, at rest and at sampled clip poses. | `attachment.detached`, with the clip and time of the worst frame |
 | `clear` | The two share no triangles and stay at least `gap` apart (default one voxel) at rest and at sampled clip poses. | `attachment.fused`, or `attachment.tooClose` with the clip and time |
 
 `to` names limbs, parts, authored joints (meaning their tree) or `body`. It
@@ -47,6 +47,12 @@ socket, otherwise the body. A paired item uses its own side's copy; an unpaired
 item uses both. `gap` applies only to `clear`. Without `connect`, an
 independent shell is measured as an `overlap` with its host and anything else
 as a `weld`. These implied connections are reported but do not gate the build.
+
+Being inside counts only for the named target's own closed shell. Clay fused together is
+one shell, so inside a leg counts as inside the body it grows from. An item inside some
+other piece is not seated, and an item inside a `clear` target, or around it, has no gap.
+A target with an open surface has no inside: the level is marked `openShell` and only
+distance and crossing are judged.
 
 Measurements use the `_REGION` tag each exported vertex carries, so a failure
 names the attachment rather than counting mesh pieces. A part lifted clear of
@@ -97,7 +103,8 @@ that a connection names is refused until that connection changes.
 - **Use a `plate` or a kept mesh.** Clay is one skin with the body, so a clay part
   stretches the skin instead of sliding.
 - The build report lists how far each part went under its clip's `slides`, with
-  `pastLimit` if a hold or raw translation took it too far. The GLB's scene extras
+  `pastLimit` if a hold or raw translation took it too far and `offLine` (the largest
+  distance and when) if one took it sideways off its line. The GLB's scene extras
   carry each axis and range in meters.
 
 The line is straight and fixed to the host. Some things that look like slides aren't:

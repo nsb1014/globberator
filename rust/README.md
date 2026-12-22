@@ -30,7 +30,8 @@ For Blender editing, use the [local handoff](../docs/local-handoff.md).
 The Rust recipe format is `globberator3js.recipe`. To use a model made
 elsewhere, see [model import](docs/import.md). For scales, plates, spines or
 feathers, see [thin pieces and rows](docs/rows.md). To fold or open them from one
-value, see [drivers](docs/drivers.md).
+value, see [drivers](docs/drivers.md). For a pouch, a face or a flexed muscle, see
+[shapes](docs/shapes.md).
 
 ## Toolchain follow-up
 

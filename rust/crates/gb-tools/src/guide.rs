@@ -52,6 +52,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "motion-ops": "Gaits, holds, waves and other typed moves, and motion audits",
         "drivers": "Fold, raise or curl many bones from one value",
         "shapes": "Fill a pouch, move a face or flex a muscle",
+        "loose": "Bellies, dewlaps, jowls and ears that swing and settle",
     }),
     ("Finish", pages! {
         "blender": "Sculpt detail or clean up clips in Blender",

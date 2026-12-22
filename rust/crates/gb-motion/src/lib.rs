@@ -5,6 +5,8 @@ pub mod clip;
 pub mod quadruped;
 pub mod skinning;
 pub mod dynamics;
+pub mod contact;
+pub mod loose;
 pub mod anim;
 
 pub use pose::{Poser, align_quat, two_bone, euler_xyz};

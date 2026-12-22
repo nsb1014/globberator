@@ -456,13 +456,15 @@ pub(super) fn coordinate(
         let mut owned = ch.clone();
         owned.bones.clear();
         owned.ends.clear();
+        owned.contacts.clear();
         let mut blocked = vec![];
-        for (&bone, &end) in ch.bones.iter().zip(&ch.ends) {
+        for (k, (&bone, &end)) in ch.bones.iter().zip(&ch.ends).enumerate() {
             if let Some(owner) = owners[bone] {
                 blocked.push(json!({"bone":rig.names[bone], "owner":owner}));
             } else if len(end) > 1e-9 {
                 owned.bones.push(bone);
                 owned.ends.push(end);
+                owned.contacts.extend(ch.contacts.get(k).cloned());
             }
         }
         if owned.bones.is_empty() {
@@ -501,6 +503,7 @@ pub(super) fn coordinate(
             std::slice::from_ref(&owned),
             fps,
             speed,
+            None,
         );
         let mut blend = 0.0;
         let mut used = RotationBounds::default();

@@ -339,18 +339,20 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // Bones typed ops write or lock stay free of springs, with their ancestors.
     let locked = compiled_ops.as_ref().map(|o| o.locked()).unwrap_or_default();
     let mut secondary_locked = vec![];
+    let mut cut_off: Vec<(String, f64)> = vec![];
     if coordinated_walk {
         coordinated_secondary = secondary::coordinate(
             &an.rig, poser, &bone_tracks, an.overlay.as_ref(), &locked, chains, &mut quats,
             &trans, &scales, &stance, &leg_keys, frames as f64 / duration, speed,
         );
-    } else if looped && !chains.is_empty() {
+    } else if chains.iter().any(|c| looped || !c.contacts.is_empty()) {
         let mut owners: Vec<Option<&'static str>> = vec![None; poser.len()];
         for &(bone, owner) in &locked {
             secondary::reserve(bone, owner, &poser.parent, &mut owners);
         }
         let free: Vec<crate::dynamics::Chain> = chains
             .iter()
+            .filter(|c| looped || !c.contacts.is_empty())
             .filter_map(|c| {
                 let mut c = c.clone();
                 let keep: Vec<bool> = c.bones.iter().map(|&b| owners[b].is_none()).collect();
@@ -363,11 +365,26 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 c.bones.retain(|_| *it.next().unwrap());
                 let mut it = keep.iter();
                 c.ends.retain(|_| *it.next().unwrap());
+                let mut it = keep.iter();
+                c.contacts.retain(|_| *it.next().unwrap());
                 (!c.bones.is_empty()).then_some(c)
             })
             .collect();
         let mut lq: Vec<Vec<Quat>> = quats.clone();
-        secondary = simulate_frames(poser, &mut lq, &trans, &free, frames as f64 / duration, speed);
+        let way: Vec<(Quat, V3)> = travel.iter().map(|t| (quat_axis_angle([0.0, 1.0, 0.0], t[3].to_radians()), [t[0], t[1], t[2]])).collect();
+        secondary = simulate_frames(poser, &mut lq, &trans, &free, frames as f64 / duration, speed, (!looped).then_some(&way));
+        if !looped {
+            // A chain that still swings over the last fifth of a second is cut off.
+            let back = ((0.2 * frames as f64 / duration).round() as usize).clamp(1, frames);
+            for (c, (_, peak)) in free.iter().zip(&secondary) {
+                let left = c.bones.iter().map(|&b| {
+                    let off = |f: usize| quat_mul(lq[f][b], quat_conj(quats[f][b]));
+                    let last = off(frames);
+                    (frames - back..frames).map(|f| 2.0 * last.iter().zip(off(f)).map(|(a, b)| a * b).sum::<f64>().abs().min(1.0).acos().to_degrees()).fold(0.0, f64::max)
+                }).fold(0.0, f64::max);
+                if left > 1.0 && left > 0.1 * peak { cut_off.push((c.name.clone(), left)); }
+            }
+        }
         quats = lq;
     }
     // Grips last, so that nothing above moves them again.
@@ -454,7 +471,11 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         "engine": "animator", "events": events, "grounded": !is_free(bname), "base": bname, "authored": custom.is_some(), "drop": an.walk_settle, "clamped": 0, "maxReach": Value::Null,
         "travel": if looped && ty == "locomotion" && !variant { Value::Null } else { json!(travel.iter().map(|t| t.map(|x| round_dp(x, 6))).collect::<Vec<_>>()) },
         "gait": {"walkSpeed": an.walk_speed, "runSpeed": an.run_speed, "duty": an.duty, "legs": an.legs.len(), "humanoid": an.humanoid},
-        "secondary": secondary.iter().map(|(c, d)| json!({"chain": c, "peakDeg": (d * 100.0).round() / 100.0})).collect::<Vec<_>>(),
+        "secondary": secondary.iter().map(|(c, d)| {
+            let mut row = json!({"chain": c, "peakDeg": (d * 100.0).round() / 100.0});
+            if let Some((_, left)) = cut_off.iter().find(|x| x.0 == *c) { row["stillMovingDeg"] = json!(round_dp(*left, 1)); }
+            row
+        }).collect::<Vec<_>>(),
         "stance": if edited { "measured on the final pose" } else { "base clip" },
     });
     if !typed_contacts.is_empty() {

@@ -33,9 +33,10 @@ pub const TOP_LEVEL_KEYS: [&str; 16] = ["format", "version", "name", "notes", "c
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets"];
 
 /// Top-level fields of a version 2 recipe: the version 1 set plus the
-/// authored `skeleton`, the `sculpt` stack and the `shapes` clips can play.
-pub const TOP_LEVEL_KEYS_V2: [&str; 19] = ["format", "version", "name", "notes", "clay", "scale", "spine",
-    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton", "sculpt", "shapes"];
+/// authored `skeleton`, the `sculpt` stack, the `shapes` clips can play and
+/// the `loose` areas that swing.
+pub const TOP_LEVEL_KEYS_V2: [&str; 20] = ["format", "version", "name", "notes", "clay", "scale", "spine",
+    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton", "sculpt", "shapes", "loose"];
 
 /// Fields a version 2 limb may carry.
 pub const LIMB_KEYS: [&str; 29] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",

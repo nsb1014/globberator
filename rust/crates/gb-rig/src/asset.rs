@@ -490,6 +490,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             fitted_contacts.insert(key.clone(),measured);
         }
     }
+    // Loose areas last: pivots and feet are fitted to the skin without them.
+    let areas: Vec<(usize, &crate::loose::Area)> = lay.loose.iter().map(|a| (bone_index[&a.bone], a)).collect();
+    let skin = crate::loose::Skin { indices: &indices, pieces: &mesh_start, region: &region, regions: &lay.regions,
+        rest: if areas.is_empty() { vec![] } else { positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64 - ground, p[2] as f64]).collect() },
+        bones: bones.iter().map(|b| [b.rest[0], b.rest[1] - ground, b.rest[2]]).collect() };
+    let loose = crate::loose::bind(&areas, &skin, &mut skin_index, &mut skin_weight)?;
     let normals = vertex_normals(&positions, &indices);
     let (lo, hi) = bounds_of(&positions);
     let mut report = json!({
@@ -520,6 +526,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };
         report["sculpt"] = json!({"mode": mode, "ms": sculpt_ms, "ops": lay.sculpt_entries, "applied": applied});
     }
+    if !loose.is_empty() { report["loose"] = json!(loose); }
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let shapes: Vec<Shape> = lay.shapes.iter().map(|s| shape_moves(s, &positions, &normals, &indices, ground)).collect();

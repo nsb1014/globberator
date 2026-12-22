@@ -1,0 +1,207 @@
+//! Loose material: areas of the skin that a spring moves, such as a belly, a
+//! dewlap or a jowl.
+//!
+//! ```json
+//! "loose": {
+//!   "belly": {"frame": {"station": "mid"}, "mask": {"sphere": [0, -0.12, 0]},
+//!             "radius": 0.05, "falloff": 0.12, "freq": 2.5, "damping": 0.25}
+//! }
+//! ```
+//!
+//! Each area is one bone, `loose_NAME`, on the bone its frame rides on. The skin
+//! follows it by the mask, fading out along the skin
+//! over `falloff`, and `gb_motion::loose` moves
+//! it in every finished clip.
+use crate::sculpt::{err, frame, mask, number, protect, unknown, Scene};
+use anyhow::Result;
+use gb_clay::sculpt::{weight, Mask};
+use gb_core::{json, math::*};
+use gb_parts::BoneSpec;
+use rayon::prelude::*;
+use serde_json::{json, Value};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+
+/// The most of its skin the loose bone holds. The rest stays with the bones
+/// below, so the area still bends with them, and the bone moves further to
+/// make up for it.
+pub const SHARE: f64 = 0.5;
+/// Further than this share of the falloff, the skin around the area folds over.
+const MOST: f64 = 0.6;
+pub const KEYS: [&str; 13] = ["frame", "mask", "protect", "radius", "falloff", "host", "pair", "freq", "damping", "inertia", "gravity", "max", "note"];
+
+#[derive(Clone)]
+pub struct Area {
+    /// Its name in the recipe, with the side of a pair.
+    pub name: String,
+    pub bone: String,
+    pub mask: Mask,
+    pub falloff: f64,
+    /// Skin that stays firm, and how wide its edge is.
+    pub firm: Vec<(Mask, f64)>,
+    /// How often it swings in a second, and how fast that dies: 1 stops
+    /// without passing its rest.
+    pub freq: f64,
+    pub damping: f64,
+    /// How much a moving body throws it, and how much it hangs when the body
+    /// turns over. 1 is physical, in meters.
+    pub inertia: f64,
+    pub gravity: f64,
+    /// The furthest the skin moves.
+    pub max: f64,
+}
+
+/// The recipe's loose areas and the bones they need.
+pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<Area>, Vec<BoneSpec>)> {
+    let (mut out, mut added): (Vec<Area>, Vec<BoneSpec>) = (vec![], vec![]);
+    let Some(all) = recipe.get("loose") else { return Ok((out, added)) };
+    let rid = json::s(recipe, "name").unwrap_or("recipe");
+    let bad = |path: String, message: String, fix: &str| err("recipe.invalidField", rid, path, message, fix);
+    let all = all.as_object().ok_or_else(|| bad("/loose".into(), "loose is an object".into(), "Write {\"NAME\": {\"mask\": {...}}}"))?;
+    for (name, v) in all {
+        let root = format!("/loose/{name}");
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(bad(root, "an area's name is letters, digits and _".into(), "Rename it")); }
+        if !v.is_object() { return Err(bad(root, "a loose area is an object".into(), "Write {\"mask\": {...}}")); }
+        unknown(v, &KEYS, &root, rid, "a loose area")?;
+        let n = |key: &str, default: f64, lo: f64, hi: f64| number(v, key, &root, name, default, lo, hi);
+        let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
+        let falloff = n("falloff", 6.0 * scene.voxel, 2.0 * scene.voxel, 10.0)?;
+        let max = n("max", 0.5 * falloff, 1e-6, 10.0)?;
+        if max > MOST * falloff + 1e-9 {
+            return Err(bad(format!("{root}/max"), format!("moving {max} with a falloff of {falloff} would fold the skin around the area"), &format!("Raise falloff to {:.3} or more, or lower max to {:.3}", max / MOST, MOST * falloff)));
+        }
+        let Some(m) = v.get("mask") else { return Err(bad(format!("{root}/mask"), "a loose area needs a mask".into(), "Add mask: {\"sphere\": [x, y, z]}")) };
+        let firm = protect(scene, v, &root, name)?;
+        for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
+            let (f, anchor) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
+            let mask = mask(scene, m, &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
+            let host = match (json::s(v, "host"), anchor) {
+                (Some(h), _) => [h.to_string(), format!("{h}{suffix}")].into_iter().find(|h| bones.iter().any(|b| b.name == *h))
+                    .ok_or_else(|| bad(format!("{root}/host"), format!("no bone {h}"), "Name the bone the area hangs on"))?,
+                (None, Some(a)) => a.bone,
+                (None, None) => return Err(bad(root, "a loose area needs to know what it hangs on".into(), "Add a frame, such as {\"joint\": BONE} or {\"station\": NAME}, or a host bone")),
+            };
+            let Some(b) = mask.bounds().filter(|b| !b.is_empty()) else { return Err(bad(format!("{root}/mask"), "a loose area's mask has a size".into(), "Intersect it with a sphere or a capsule")) };
+            let bone = format!("loose_{name}{suffix}");
+            if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), "Rename the area")); }
+            added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&host), scale(add(b.min, b.max), 0.5)) });
+            out.push(Area { name: format!("{name}{suffix}"), bone, mask, falloff, max, firm: firm.clone(),
+                freq: n("freq", 3.0, 0.2, 12.0)?, damping: n("damping", 0.3, 0.05, 2.0)?, inertia: n("inertia", 1.0, 0.0, 10.0)?, gravity: n("gravity", 1.0, 0.0, 10.0)? });
+        }
+    }
+    Ok((out, added))
+}
+
+/// The finished skin before its loose areas are given over.
+pub struct Skin<'a> {
+    pub indices: &'a [u32],
+    /// Where each piece that is not clay starts.
+    pub pieces: &'a [usize],
+    /// The part each vertex came from.
+    pub region: &'a [u32],
+    pub regions: &'a [String],
+    /// Where each vertex rests, in the recipe's space.
+    pub rest: Vec<V3>,
+    pub bones: Vec<V3>,
+}
+
+/// How much longer a path along the triangles' edges can be than the straight
+/// line it follows.
+const ZIGZAG: f64 = 1.15;
+
+impl Skin<'_> {
+    /// How loose each vertex is, 0 to 1. It fades along the skin, so a leg
+    /// beside a belly stays out of it.
+    fn looseness(&self, area: &Area, near: &[Vec<usize>], stiff: &[(std::ops::Range<usize>, V3)], index: &[u16], weights: &[f32]) -> Vec<f64> {
+        let clay = self.pieces.first().copied().unwrap_or(self.rest.len());
+        let straight: Vec<f64> = self.rest.iter().map(|p| area.mask.distance(*p).max(0.0)).collect();
+        let mut along = vec![f64::INFINITY; self.rest.len()];
+        let mut next: BinaryHeap<(Reverse<u64>, usize)> = BinaryHeap::new();
+        // Lengths of at least 0 keep their order as bits.
+        // The area is one patch: the largest the mask covers. An ear tip that hangs
+        // inside a throat's mask is not part of the throat.
+        let mut seen = vec![false; clay];
+        let mut core: Vec<usize> = vec![];
+        for start in 0..clay {
+            if seen[start] || straight[start] > 0.0 { continue; }
+            let mut patch = vec![start];
+            seen[start] = true;
+            let mut i = 0;
+            while i < patch.len() {
+                for &u in &near[patch[i]] { if u < clay && !seen[u] && straight[u] == 0.0 { seen[u] = true; patch.push(u); } }
+                i += 1;
+            }
+            if patch.len() > core.len() { core = patch; }
+        }
+        for v in core { along[v] = 0.0; next.push((Reverse(0), v)); }
+        while let Some((Reverse(d), v)) = next.pop() {
+            let d = f64::from_bits(d);
+            if d > along[v] { continue; }
+            for &u in &near[v] {
+                let to = d + len(sub(self.rest[u], self.rest[v]));
+                if to < along[u] && to < ZIGZAG * area.falloff { along[u] = to; next.push((Reverse(to.to_bits()), u)); }
+            }
+        }
+        let mut out: Vec<f64> = (0..self.rest.len()).map(|v| {
+            let loose = weight(straight[v].max(along[v] / ZIGZAG), area.falloff);
+            if loose == 0.0 { return 0.0; }
+            area.firm.iter().fold(loose, |x, (zone, edge)| x * (1.0 - weight(zone.distance(self.rest[v]), *edge)))
+        }).collect();
+        let moving: Vec<usize> = (0..clay).filter(|&v| straight[v] < area.falloff).collect();
+        let under = |p: V3| moving.iter().copied().min_by(|&a, &b| len(sub(self.rest[a], p)).total_cmp(&len(sub(self.rest[b], p))));
+        // A sheet follows as far as it shares its bones with the clay beside it. An
+        // ear that hangs against a loose throat has its own, and stays out.
+        let shared = |v: usize, u: usize| (0..4).map(|k| (0..4).filter(|l| index[4 * v + k] == index[4 * u + l]).map(|l| weights[4 * v + k].min(weights[4 * u + l])).fold(0.0, f32::max)).sum::<f32>().min(1.0) as f64;
+        let mut on: Vec<(usize, f64)> = (clay..self.rest.len()).into_par_iter().filter(|&v| straight[v] < area.falloff)
+            .filter_map(|v| under(self.rest[v]).map(|u| (v, out[u] * shared(v, u)))).collect();
+        // A stiff piece rides on the clay at its root, all of it alike.
+        for (piece, root) in stiff {
+            let x = under(*root).map_or(0.0, |u| out[u]);
+            on.extend(piece.clone().map(|v| (v, x)));
+        }
+        for v in clay..self.rest.len() { out[v] = 0.0; }
+        for (v, x) in on { out[v] = x; }
+        out
+    }
+}
+
+/// Hand each area's skin to its bone.
+pub fn bind(areas: &[(usize, &Area)], skin: &Skin, index: &mut [u16], weights: &mut [f32]) -> Result<Vec<Value>> {
+    if areas.is_empty() { return Ok(vec![]); }
+    let mut report = vec![];
+    let near = crate::skin::neighbours(skin.rest.len(), skin.indices);
+    // Stiff pieces: all of one's vertices on one and the same bone. Its own bone
+    // sits at its root. Without one, its middle stands in.
+    let clay = skin.pieces.first().copied().unwrap_or(skin.rest.len());
+    let led: std::collections::HashSet<u16> = (0..4 * clay).filter(|&k| weights[k] > 0.0).map(|k| index[k]).collect();
+    let stiff: Vec<(std::ops::Range<usize>, V3)> = skin.pieces.iter().enumerate().map(|(i, &a)| a..skin.pieces.get(i + 1).copied().unwrap_or(skin.rest.len()))
+        .filter(|r| !r.is_empty() && r.clone().all(|v| index[4 * v] == index[4 * r.start] && weights[4 * v] > 0.999))
+        .map(|r| {
+            let b = index[4 * r.start];
+            let root = if led.contains(&b) { scale(skin.rest[r.clone()].iter().copied().fold([0.0; 3], add), 1.0 / r.len() as f64) } else { skin.bones[b as usize] };
+            (r, root)
+        }).collect();
+    for &(bone, area) in areas {
+        let loose = skin.looseness(area, &near, &stiff, index, weights);
+        let mut from = BTreeMap::new();
+        let mut held = 0;
+        for (v, &x) in loose.iter().enumerate() {
+            let share = SHARE * x;
+            if share < 1e-3 { continue; }
+            held += 1;
+            *from.entry(skin.regions[skin.region[v] as usize].clone()).or_insert(0) += 1;
+            let mut on: Vec<(u16, f32)> = (0..4).map(|k| (index[4 * v + k], weights[4 * v + k])).filter(|e| e.1 > 0.0).collect();
+            on.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            on.truncate(3);
+            let sum: f32 = on.iter().map(|e| e.1).sum();
+            for e in &mut on { e.1 *= (1.0 - share as f32) / sum; }
+            on.push((bone as u16, share as f32));
+            for k in 0..4 { let (b, w) = on.get(k).copied().unwrap_or((0, 0.0)); index[4 * v + k] = b; weights[4 * v + k] = w; }
+        }
+        if held == 0 {
+            return Err(err("loose.missesSkin", &area.name, format!("/loose/{}", area.name.trim_end_matches("_L").trim_end_matches("_R")), "the mask misses the skin".into(), "Move the mask onto the surface, or raise its radius"));
+        }
+        report.push(json!({"name": area.name, "bone": area.bone, "vertices": held, "regions": from}));
+    }
+    Ok(report)
+}

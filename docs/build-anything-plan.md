@@ -166,7 +166,7 @@ test animals happen to need it.
 | Holds | Built, see [holds](../rust/docs/motion-ops.md#holds). Before, `reach` aimed at one fixed point, and `plant` checked a contact without keeping it. |
 | Slides | Built, see [slides](../rust/docs/rig-controls.md#slide-a-part-along-a-line). Before, a clip could move a bone, but nothing limited it. Straight lines only: following the curve of the ribs, as a shoulder blade does, is still open. |
 | Shape change | Built, see [shapes](../rust/docs/shapes.md). Before, exports wrote no morph targets. The skin moves in a straight line between two forms. |
-| Loose material | Springs move chains of bones only. |
+| Loose material | Built, see [loose skin](../rust/docs/loose.md). Before, springs moved chains of bones only, in loops only, and passed through the body. An area moves as one lump, without folds. |
 | Linked joints | No way to close a loop was found. |
 
 A pose must hold for any limb. Today a custom stowed pose is used by the

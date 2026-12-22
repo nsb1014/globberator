@@ -9,6 +9,7 @@ use anyhow::{anyhow, bail, Result};
 use gb_clay::Shape;
 use gb_core::{json as j, math::*};
 use gb_rig::Asset;
+use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 use std::f64::consts::{PI, TAU};
 
@@ -80,7 +81,7 @@ pub fn dynamic_chains(asset: &Asset, recipe: &gb_core::Recipe, poser: &Poser) ->
     let chain_of = |name: &str, names: &[String], params: DynParams| -> Result<Chain> {
         let idx: Vec<usize> = names.iter().map(|n| bi(n)).collect::<Result<_>>()?;
         let ends = idx.windows(2).map(|w| poser.rest_local[w[1]]).collect();
-        Ok(Chain { name: name.into(), bones: idx[..idx.len() - 1].to_vec(), ends, params })
+        Ok(Chain { name: name.into(), bones: idx[..idx.len() - 1].to_vec(), ends, params, contacts: vec![] })
     };
     let mut chains = vec![];
     for (key, e) in &asset.layout.limbs {
@@ -89,9 +90,12 @@ pub fn dynamic_chains(asset: &Asset, recipe: &gb_core::Recipe, poser: &Poser) ->
         if e.bones.len() < 2 { continue; }
         if e.role == "tail" {
             let base = DynParams::from(DynParams::tail(), motion_dyn.get("tail").unwrap_or(&Value::Null));
-            if dynv != Value::Bool(false) { chains.push(chain_of(key, &e.bones, DynParams::from(base, &dynv))?); }
+            if dynv != Value::Bool(false) {
+                let c = chain_of(key, &e.bones, DynParams::from(base, &dynv))?;
+                chains.push(if dynv.is_object() { c.asked_for(asset) } else { c });
+            }
         } else if dynv.is_object() {
-            chains.push(chain_of(key, &e.bones, DynParams::from(DynParams::appendage(), &dynv))?);
+            chains.push(chain_of(key, &e.bones, DynParams::from(DynParams::appendage(), &dynv))?.asked_for(asset));
         }
     }
     for part in recipe.parts() {
@@ -105,7 +109,7 @@ pub fn dynamic_chains(asset: &Asset, recipe: &gb_core::Recipe, poser: &Poser) ->
         for suffix in ["", "_L", "_R"] {
             let names = gb_parts::prims::chain_bone_names(uid, suffix, n);
             if names.iter().all(|nm| asset.bone_index.contains_key(nm)) {
-                chains.push(chain_of(&format!("{uid}{suffix}"), &names, DynParams::from(base.clone(), dynv))?);
+                chains.push(chain_of(&format!("{uid}{suffix}"), &names, DynParams::from(base.clone(), dynv))?.asked_for(asset));
             }
         }
     }
@@ -692,6 +696,16 @@ pub const MIN_CYCLE_KEYS: f64 = 24.0;
 /// sniff) fall back to the quadruped engine when the body has fore and hind legs.
 pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     let recipe = &*recipe.expanded()?;
+    let mut clips = posed_clips(asset, recipe, only)?;
+    // Loose skin last, thrown by the motion everything else has settled on.
+    if !asset.layout.loose.is_empty() {
+        let loose = crate::loose::Loose::new(asset, gb_rig::scale::resolve_scale(asset, recipe, None)?.meters_per_unit);
+        clips.par_iter_mut().for_each(|c| loose.apply(c));
+    }
+    Ok(clips)
+}
+
+fn posed_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     if asset.layout.spine.is_none() { return crate::core_body::record(asset,recipe,only); }
     // A turned trunk is planned facing +Z and its clips turned back to the heading.
     if let Ok(Some(c)) = crate::heading::canonical(asset, recipe) {

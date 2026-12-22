@@ -1,0 +1,237 @@
+//! `loose`: skin on a spring, read from the exported file.
+use gb_core::math::*;
+use gb_core::Recipe;
+use gb_render::scene::GlbAsset;
+use serde_json::{json, Value};
+
+const VOXEL: f64 = 0.02;
+
+/// A plain trunk with a loose belly, carried by whatever `tracks` say.
+fn recipe(area: Value, clip: Value) -> Value {
+    let mut r = gb_tools::ops::new_recipe("loose", "blank").unwrap();
+    r["version"] = json!(2);
+    r["clay"]["voxel"] = json!(VOXEL);
+    let mut belly = json!({"frame": {"station": "r0"}, "mask": {"sphere": [0, -0.12, 0.5]}, "radius": 0.06, "falloff": 0.16, "freq": 2.0, "damping": 0.2});
+    for (k, v) in area.as_object().unwrap() { belly[k] = v.clone(); }
+    r["loose"] = json!({"belly": belly});
+    r["motion"] = json!({"include": ["act"], "clips": {"act": clip}});
+    r
+}
+
+/// The body drives forward and stops dead at half a second.
+fn stop() -> Value { json!({"length": 4, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0.5], [4, 0, 0, 0.5]]}}) }
+
+struct Built { glb: GlbAsset, still: GlbAsset, report: Value, scale: f64 }
+
+fn build(r: Value) -> anyhow::Result<Built> {
+    let b = gb_tools::build_asset(&Recipe::from_value(r)?, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() })?;
+    assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
+    let glb = GlbAsset::load(&b.glb)?;
+    // The same file with its loose bones left where the body carries them.
+    let mut still = GlbAsset::load(&b.glb)?;
+    let doc = &mut still.glb.json;
+    let loose: Vec<Value> = doc["nodes"].as_array().unwrap().iter().enumerate().filter(|(_, n)| n["name"].as_str().is_some_and(|n| n.starts_with("loose_"))).map(|(i, _)| json!(i)).collect();
+    assert!(!loose.is_empty());
+    for a in doc["animations"].as_array_mut().unwrap() { a["channels"].as_array_mut().unwrap().retain(|c| !loose.contains(&c["target"]["node"])); }
+    let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+    let report = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "act").unwrap().clone();
+    Ok(Built { glb, still, report, scale })
+}
+
+impl Built {
+    fn skin(&self, g: &GlbAsset, lod: usize, clip: Option<&str>, t: f64) -> Vec<V3> {
+        g.scene(lod, clip, t, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]].map(|x| x as f64 / self.scale)).collect()
+    }
+    /// Where each vertex rests, and how far the springs move it at time t.
+    fn moved(&self, lod: usize, t: f64) -> Vec<(V3, V3)> {
+        let (on, off) = (self.skin(&self.glb, lod, Some("act"), t), self.skin(&self.still, lod, Some("act"), t));
+        self.skin(&self.glb, lod, None, 0.0).into_iter().zip(on.iter().zip(off).map(|(a, b)| sub(*a, b))).collect()
+    }
+    fn furthest(&self, lod: usize, t: f64) -> V3 { self.moved(lod, t).into_iter().map(|m| m.1).max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap() }
+}
+
+#[test]
+fn a_belly_goes_on_after_a_stop_then_settles_at_every_detail_level() {
+    let b = build(recipe(json!({}), stop())).unwrap();
+    for lod in 0..3 {
+        // Thrown forward by the stop, back past its rest, then still.
+        let after: Vec<f64> = (0..100).map(|i| b.furthest(lod, 0.5 + i as f64 / 100.0)[2]).collect();
+        let (most, least) = (after.iter().copied().fold(0.0, f64::max), after.iter().copied().fold(0.0, f64::min));
+        assert!(most > 0.03 && least < -0.01, "lod {lod}: {most} {least}");
+        assert!(len(b.furthest(lod, 3.9)) < 0.001, "lod {lod}: {:?}", b.furthest(lod, 3.9));
+        // Only the skin in the area moves, and nothing passes the limit.
+        for (p, d) in b.moved(lod, 0.6) {
+            assert!(len(d) < 0.0801, "{p:?} {d:?}");
+            if p[1] > 0.62 || p[2].abs() > 0.3 { assert!(len(d) < 1e-6, "{p:?} {d:?}"); }
+        }
+    }
+    let row = &b.report["loose"]["belly"];
+    assert!(row["moves"].as_f64().unwrap() > 0.03 && row.get("stillMoving").is_none(), "{row}");
+    // Cut the clip short and the report says that it was still swinging.
+    let mut cut = stop();
+    cut["length"] = json!(0.7);
+    cut["tracks"]["bone:pelvis.translation"][2][0] = json!(0.7);
+    let cut = build(recipe(json!({}), cut)).unwrap();
+    assert!(cut.report["loose"]["belly"]["stillMoving"].as_f64().unwrap() > 0.01, "{}", cut.report["loose"]);
+}
+
+#[test]
+fn a_loop_comes_back_to_where_it_was_and_how_fast() {
+    let hop = json!({"length": 0.6, "loop": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.3, 0, 0.1, 0], [0.6, 0, 0, 0]]}});
+    let b = build(recipe(json!({"damping": 0.1}), hop)).unwrap();
+    let at = |t: f64| b.furthest(0, t)[1];
+    assert!((at(0.0) - at(0.6)).abs() < 1e-5);
+    let step = 1.0 / 30.0;
+    let (leaving, coming) = (at(step) - at(0.0), at(0.6) - at(0.6 - step));
+    let fastest = (0..18).map(|i| (at((i + 1) as f64 * step) - at(i as f64 * step)).abs()).fold(0.0, f64::max);
+    assert!(fastest > 0.004, "{fastest}");
+    assert!((leaving - coming).abs() < 0.6 * fastest, "{leaving} {coming} {fastest}");
+}
+
+#[test]
+fn it_hangs_the_other_way_when_the_body_is_upside_down() {
+    let over = json!({"length": 3, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [1, 0, 0, 180], [3, 0, 0, 180]]}});
+    let b = build(recipe(json!({}), over.clone())).unwrap();
+    // In the world it goes down, which is up into the turned body.
+    let d = b.furthest(0, 2.95);
+    assert!(d[1] < -0.02 && d[0].abs() < 0.01 && d[2].abs() < 0.01, "{d:?}");
+    assert!(len(b.furthest(0, 0.0)) < 1e-6, "the rest pose already hangs");
+    let light = build(recipe(json!({"gravity": 0}), over)).unwrap();
+    assert!(len(light.furthest(0, 2.95)) < 0.001);
+}
+
+/// A flap under the trunk beside a post, and an ear on a chain.
+fn beside() -> Value {
+    let shake = json!({"length": 4, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.12, 0.12, 0, 0], [0.24, -0.12, 0, 0], [0.36, 0.12, 0, 0], [0.48, 0, 0, 0], [4, 0, 0, 0]]}});
+    let mut r = recipe(json!({}), shake);
+    r["parts"] = json!([
+        {"uid": "flap", "part": "prims", "orient": "native", "mount": {"bind": ["r0", "r1", 0.5], "theta": -90}, "params": {"shapes": [
+            {"type": "ellipsoid", "center": [0, -0.08, 0], "radii": [0.035, 0.16, 0.12]}]}},
+        {"uid": "post", "part": "prims", "orient": "native", "mount": {"bind": ["r0", "r1", 0.5], "theta": -28}, "params": {"shapes": [
+            {"type": "cone", "a": [0, 0, 0], "b": [0, -0.3, 0], "r": [0.065, 0.065]}]}},
+        {"uid": "ear", "part": "prims", "orient": "native", "mount": {"bind": ["r0", "r1", 0.9], "theta": 30}, "params": {
+            "chain": [[0, 0, 0], [0.06, -0.08, 0], [0.08, -0.18, 0], [0.09, -0.28, 0]], "dynamics": {"freq": 2, "damping": 0.2, "maxDeg": 60, "stiffen": 0},
+            "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.08, -0.18, 0], "r": [0.02, 0.025]}, {"type": "cone", "a": [0.08, -0.18, 0], "b": [0.09, -0.28, 0], "r": [0.025, 0.02]}]}}]);
+    r["loose"] = json!({"flap": {"frame": {"station": "r0"}, "mask": {"intersect": [{"region": "flap"}, {"sphere": [0, -0.35, 0.5]}]}, "radius": 0.06, "falloff": 0.18, "freq": 1.5, "damping": 0.1}});
+    r
+}
+
+/// How far each moving vertex is under the skin of the other parts, at most.
+fn deepest(r: &Value, part: &str) -> f64 {
+
+    let recipe = Recipe::from_value(r.clone()).unwrap();
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    let clip = gb_motion::build_clips(&asset, &recipe, None).unwrap().remove(0);
+    let own = asset.regions.iter().position(|r| r == part).unwrap() as u32;
+    let mut most = 0.0f64;
+    for f in 0..=60 {
+        let t = clip.duration * 0.4 * f as f64 / 60.0;
+        let (p, n) = gb_motion::posed_skin(&asset, Some(&clip), t);
+        let at = |a: &[f32], v: usize| [a[3 * v] as f64, a[3 * v + 1] as f64, a[3 * v + 2] as f64];
+        let (mine, others): (Vec<usize>, Vec<usize>) = (0..p.len() / 3).partition(|&v| asset.region[v] == own);
+        // The free end, away from where the part grows out of the body.
+        let low = mine.iter().map(|&v| asset.positions[3 * v + 1]).fold(f32::INFINITY, f32::min);
+        for &v in mine.iter().filter(|&&v| asset.positions[3 * v + 1] < low + 0.1).step_by(3) {
+            let q = at(&p, v);
+            let near = others.iter().copied().min_by(|&a, &b| len(sub(at(&p, a), q)).total_cmp(&len(sub(at(&p, b), q)))).unwrap();
+            most = most.max(dot(at(&n, near), sub(at(&p, near), q)));
+        }
+    }
+    most
+}
+
+#[test]
+fn swinging_skin_stops_at_the_body() {
+    let r = beside();
+    for part in ["flap", "ear"] {
+        let d = deepest(&r, part);
+        assert!(d < 2.0 * VOXEL, "{part} goes {d} deep");
+    }
+    let b = build(r.clone()).unwrap();
+    assert!(b.report["loose"]["flap"]["pushedOut"].as_f64().unwrap() > 0.0, "{}", b.report["loose"]);
+}
+
+#[test]
+fn an_area_is_one_patch_of_skin() {
+    // The post stands inside the fade, then inside the mask itself.
+    for (radius, falloff) in [(0.06, 0.18), (0.13, 0.08)] {
+        let mut r = beside();
+        r["loose"]["flap"]["mask"] = json!({"sphere": [0, -0.35, 0.5]});
+        r["loose"]["flap"]["radius"] = json!(radius);
+        r["loose"]["flap"]["falloff"] = json!(falloff);
+        let asset = gb_rig::assemble(&Recipe::from_value(r).unwrap(), &Default::default()).unwrap();
+        let took = &asset.report["loose"][0]["regions"];
+        assert!(took["flap"].as_u64().unwrap() > 100 && took["post"].as_u64().unwrap_or(0) < 10, "{radius}: {took}");
+    }
+    // Skin that is one with the area can still be kept firm.
+    let mut r = beside();
+    r["loose"]["flap"]["protect"] = json!([{"region": "body"}]);
+    let asset = gb_rig::assemble(&Recipe::from_value(r).unwrap(), &Default::default()).unwrap();
+    let took = &asset.report["loose"][0]["regions"];
+    assert!(took["flap"].as_u64().unwrap() > 100 && took["body"].as_u64().unwrap_or(0) < 10, "{took}");
+}
+
+#[test]
+fn stiff_pieces_ride_whole_on_the_skin_under_them() {
+    let mut r = recipe(json!({}), stop());
+    r["parts"] = json!([
+        {"uid": "scute", "part": "prims", "orient": "surface", "mirror": false, "mount": {"bind": ["r0", "r1", 0.5], "theta": -90}, "params": {"shapes": [{"type": "plate", "length": 0.1, "width": 0.08}]}},
+        {"uid": "spare", "part": "prims", "orient": "surface", "mirror": false, "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"shapes": [{"type": "plate", "length": 0.1, "width": 0.08}]}}]);
+    let recipe = Recipe::from_value(r).unwrap();
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    let bone = asset.bone_index["loose_belly"];
+    let on = |part: &str| -> Vec<f32> {
+        let own = asset.regions.iter().position(|r| r == part).unwrap() as u32;
+        (0..asset.vertex_count()).filter(|&v| asset.region[v] == own).map(|v| (0..4).filter(|k| asset.skin_index[4 * v + k] as usize == bone).map(|k| asset.skin_weight[4 * v + k]).sum()).collect()
+    };
+    let (under, over) = (on("scute"), on("spare"));
+    assert!(under.len() > 7 && under.iter().all(|w| (w - under[0]).abs() < 1e-6 && *w > 0.4), "{under:?}");
+    assert!(over.iter().all(|w| *w == 0.0), "{over:?}");
+}
+
+#[test]
+fn an_ear_swings_and_settles_in_a_clip_that_plays_once() {
+    let b = build(beside()).unwrap();
+    let tip = |t: f64| {
+        let find = |n: &str| b.glb.joint_transforms(Some("act"), t).unwrap().into_iter().find(|j| j.name == n).unwrap().position;
+        sub(find("ear_end"), find("ear_1"))
+    };
+    let rest = tip(0.0);
+    let off: Vec<f64> = (0..200).map(|i| len(sub(tip(i as f64 / 100.0), rest)) / len(rest)).collect();
+    assert!(off[..60].iter().copied().fold(0.0, f64::max) > 0.1 && off[60..90].iter().copied().fold(0.0, f64::max) > 0.02, "{off:?}");
+    assert!(len(sub(tip(3.95), rest)) < 0.02 * len(rest), "{:?}", tip(3.95));
+    let ear = |b: &Built| b.report["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "ear").unwrap().clone();
+    assert!(ear(&b).get("stillMovingDeg").is_none(), "{}", ear(&b));
+    let mut cut = beside();
+    cut["motion"]["clips"]["act"]["length"] = json!(0.6);
+    cut["motion"]["clips"]["act"]["tracks"]["bone:pelvis.translation"][5][0] = json!(0.6);
+    assert!(ear(&build(cut).unwrap())["stillMovingDeg"].as_f64().unwrap() > 5.0);
+}
+
+#[test]
+fn a_pair_mirrors_and_an_area_that_cannot_work_is_refused() {
+    let pair = json!({"pair": true, "mask": {"sphere": [0.12, 0, 0.5]}});
+    let up = json!({"length": 1, "loop": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, 0.15, 0], [1, 0, 0, 0]]}});
+    let b = build(recipe(pair, up)).unwrap();
+    let m = b.moved(0, 0.5);
+    let side = |s: f64| m.iter().filter(|(p, _)| p[0] * s > 0.0).map(|(_, d)| d[1].abs()).fold(0.0, f64::max);
+    assert!(side(1.0) > 0.01 && (side(1.0) - side(-1.0)).abs() < 0.002, "{} {}", side(1.0), side(-1.0));
+    for (area, says) in [
+        (json!({"max": 0.15}), "would fold the skin"),
+        (json!({"mask": {"sphere": [0, -2.0, 0]}}), "misses the skin"),
+        (json!({"frame": null, "mask": {"sphere": [0, 0, 0]}}), "frame"),
+        (json!({"wobble": 1}), "wobble"),
+    ] {
+        let e = format!("{:#}", build(recipe(area, stop())).err().unwrap());
+        assert!(e.contains(says), "{says}: {e}");
+    }
+}
+
+#[test]
+fn an_area_follows_its_bone_to_a_new_name() {
+    let mut r = json!({"loose": {"belly": {"host": "spine1", "mask": {"intersect": [{"bone": "spine1"}, {"sphere": [0, 0, 0]}]}}}});
+    let map = [("spine1".to_string(), "loin".to_string())].into_iter().collect();
+    let changed = gb_tools::topology::remap_references(&mut r, &map, false).unwrap();
+    assert_eq!((&r["loose"]["belly"]["host"], &r["loose"]["belly"]["mask"]["intersect"][0]["bone"]), (&json!("loin"), &json!("loin")));
+    assert!(changed.contains(&"/loose/belly/host".to_string()), "{changed:?}");
+}

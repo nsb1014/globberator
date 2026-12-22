@@ -62,11 +62,11 @@ pub struct Entry {
     pub bounds: [V3; 2],
 }
 
-fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
+pub(crate) fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
     Diagnostic::error(code, id, path, message, fix).into()
 }
 
-fn unknown(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Result<()> {
+pub(crate) fn unknown(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Result<()> {
     for k in v.as_object().into_iter().flat_map(|o| o.keys()) {
         if !allowed.contains(&k.as_str()) {
             return Err(err("recipe.unknownField", id, format!("{path}/{}", pointer(k)), format!("{what} has no field {k:?}"),
@@ -76,7 +76,7 @@ fn unknown(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Res
     Ok(())
 }
 
-fn number(v: &Value, key: &str, path: &str, id: &str, default: f64, lo: f64, hi: f64) -> Result<f64> {
+pub(crate) fn number(v: &Value, key: &str, path: &str, id: &str, default: f64, lo: f64, hi: f64) -> Result<f64> {
     match v.get(key) {
         None => Ok(default),
         Some(x) => x.as_f64().filter(|n| n.is_finite() && *n >= lo && *n <= hi).ok_or_else(|| err("recipe.invalidField", id,
@@ -91,7 +91,7 @@ fn vec3(v: &Value, path: &str, id: &str) -> Result<V3> {
 
 /// A frame resolved for one side: origin, axes, and whether local x mirrors.
 #[derive(Clone, Copy)]
-struct Frame { origin: V3, axes: [V3; 3], flip: bool }
+pub(crate) struct Frame { origin: V3, axes: [V3; 3], flip: bool }
 
 impl Frame {
     fn point(&self, q: V3) -> V3 { add(self.origin, self.dir(q)) }
@@ -111,7 +111,7 @@ pub struct Scene<'a> {
     pub voxel: f64,
 }
 
-fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
+pub(crate) fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
     let Some(v) = v else { return Ok((Frame { origin: [0.0; 3], axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], flip: suffix == "_R" }, None)) };
     if v.get("surface").is_some() {
         return Err(err("sculpt.invalidFrame", id, format!("{path}/surface"), "a sculpt frame is a joint, station or socket".into(),
@@ -145,7 +145,7 @@ fn split(scene: &Scene, pick: &dyn Fn(usize, &Prim) -> bool, pad: f64) -> Option
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, id: &str, suffix: &str) -> Result<Mask> {
+pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, id: &str, suffix: &str) -> Result<Mask> {
     let kinds: Vec<&str> = MASK_KINDS.iter().copied().filter(|k| v.get(*k).is_some()).collect();
     if kinds.len() != 1 {
         return Err(err("sculpt.invalidMask", id, path.into(), format!("a mask names exactly one of {} (found {})", MASK_KINDS.join(", "),
@@ -194,7 +194,7 @@ fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, 
 }
 
 /// The zones every operation leaves alone, by side.
-fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<Vec<(Mask, f64)>> {
+pub(crate) fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<Vec<(Mask, f64)>> {
     let mut out = vec![];
     let list = match v.get("protect") { None => return Ok(out), Some(l) => l.as_array().ok_or_else(|| err("recipe.invalidField", id, format!("{root}/protect"),
         "protect is an array".into(), "Write protect: [{\"membrane\": UID}]"))? };

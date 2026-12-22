@@ -1,0 +1,156 @@
+//! Moves the recipe's loose areas in a finished clip.
+//!
+//! Each area is a weight on a damped spring. The body throws it as it speeds up
+//! and stops, it hangs lower when the body turns over, and other parts of the
+//! body push it out of the way. A loop is run until it repeats. A clip that
+//! doesn't loop starts at rest and is left to settle.
+use crate::clip::{Channel, Clip, Track};
+use crate::contact::{Around, Contact};
+use crate::skinning::{pose_at, posed_point};
+use gb_core::math::*;
+use gb_rig::{loose::SHARE, Asset};
+use rayon::prelude::*;
+use serde_json::{json, Map, Value};
+use std::f64::consts::TAU;
+
+/// Meters per second, per second.
+const G: f64 = 9.81;
+
+fn turn(m: &[f64; 9], v: V3) -> V3 { [0, 1, 2].map(|r| m[r] * v[0] + m[3 + r] * v[1] + m[6 + r] * v[2]) }
+
+/// Solve m x = v by its columns.
+fn back(m: &[f64; 9], v: V3) -> V3 {
+    let c = [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]];
+    let d = dot(c[0], cross(c[1], c[2]));
+    if d.abs() < 1e-12 { return [0.0; 3]; }
+    [dot(v, cross(c[1], c[2])) / d, dot(c[0], cross(v, c[2])) / d, dot(c[0], cross(c[1], v)) / d]
+}
+
+/// The way across a clip that doesn't loop, per frame: where the body stands
+/// and which way it faces.
+fn journey(clip: &Clip, looped: bool, n: usize) -> Vec<(Quat, V3)> {
+    let rows = clip.report["travel"].as_array().filter(|r| !looped && r.len() == n);
+    (0..n).map(|i| rows.map_or((QID, [0.0; 3]), |r| {
+        let x = gb_core::json::nums(&r[i]);
+        if x.len() == 4 { (quat_axis_angle([0.0, 1.0, 0.0], x[3].to_radians()), [x[0], x[1], x[2]]) } else { (QID, [0.0; 3]) }
+    })).collect()
+}
+
+pub struct Loose<'a> { asset: &'a Asset, contacts: Vec<Contact>, gravity: f64 }
+
+impl<'a> Loose<'a> {
+    pub fn new(asset: &'a Asset, meters_per_unit: f64) -> Self {
+        let contacts = asset.layout.loose.iter().map(|a| {
+            let bone = asset.bone_index[&a.bone];
+            Contact::new(asset, |v| (0..4).filter(|k| asset.skin_index[4 * v + k] as usize == bone).map(|k| asset.skin_weight[4 * v + k] as f64).sum::<f64>() / SHARE)
+        }).collect();
+        Loose { asset, contacts, gravity: G / meters_per_unit }
+    }
+
+    pub fn apply(&self, clip: &mut Clip) {
+        let n = clip.times.len();
+        if self.contacts.is_empty() || n < 4 { return; }
+        let looped = clip.report["loop"].as_bool() != Some(false);
+        let poses: Vec<_> = clip.times.iter().map(|t| pose_at(self.asset, Some(clip), *t as f64)).collect();
+        let way = journey(clip, looped, n);
+        let mut report = Map::new();
+        for (area, contact) in self.asset.layout.loose.iter().zip(&self.contacts) {
+            let (values, row) = self.area(area, contact, &poses, &way, clip.duration / (n - 1) as f64, looped);
+            report.insert(area.name.clone(), row);
+            let bone = self.asset.bone_index[&area.bone];
+            let Some(values) = values else { continue };
+            clip.tracks.retain(|t| !(t.bone == bone && matches!(t.channel, Channel::Translation(_))));
+            clip.tracks.push(Track { bone, channel: Channel::Translation(values) });
+        }
+        clip.report["loose"] = Value::Object(report);
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn area(&self, a: &gb_rig::loose::Area, contact: &Contact, poses: &[(Vec<[f64; 9]>, Vec<V3>)], way: &[(Quat, V3)], dt: f64, looped: bool) -> (Option<Vec<[f32; 3]>>, Value) {
+        let bones = &self.asset.bones;
+        let b = self.asset.bone_index[&a.bone];
+        let host = bones[b].parent.expect("a loose area hangs on a bone");
+        let rest: Vec<V3> = bones.iter().map(|b| b.rest).collect();
+        let arm = sub(rest[b], rest[host]);
+        let keys = poses.len();
+        // Frames to run: a loop's last one is its first.
+        let n = if looped { keys - 1 } else { keys };
+        let at = |i: isize| if looped { i.rem_euclid(n as isize) as usize } else { i.clamp(0, n as isize - 1) as usize };
+        // Where the area hangs from, how far the clip itself moves it, and the
+        // extra weight it feels when its host has turned.
+        let seat: Vec<V3> = (0..n).map(|i| { let (wm, wp) = &poses[i]; add(quat_rotate(way[i].0, add(wp[host], turn(&wm[host], arm))), way[i].1) }).collect();
+        let own: Vec<V3> = (0..n).map(|i| { let (wm, wp) = &poses[i]; scale(quat_rotate(way[i].0, sub(sub(wp[b], wp[host]), turn(&wm[host], arm))), SHARE) }).collect();
+        let hang: Vec<V3> = (0..n).map(|i| {
+            let down = quat_rotate(way[i].0, norm(turn(&poses[i].0[host], [0.0, -1.0, 0.0])));
+            scale(sub([0.0, -1.0, 0.0], down), self.gravity * a.gravity)
+        }).collect();
+        let thrown: Vec<V3> = (0..n as isize).map(|i| scale(add(sub(seat[at(i + 1)], scale(seat[at(i)], 2.0)), seat[at(i - 1)]), -a.inertia / (dt * dt))).collect();
+        let w = TAU * a.freq;
+        let target = |i: usize| add(own[i], scale(hang[i], 1.0 / (w * w)));
+        // The moving skin and the body near it, facing the way the body faces.
+        let skin: Vec<Vec<V3>> = (0..n).map(|i| contact.moving.iter().map(|p| posed_point(p, &poses[i].0, &poses[i].1, &rest).0).collect()).collect();
+        let near: Vec<Around> = (0..n).into_par_iter().map(|i| contact.around(&skin[i], 1.25 * a.max, &poses[i].0, &poses[i].1, &rest)).collect();
+        let limit = |x: &mut V3, v: &mut V3, i: usize| -> (bool, bool) {
+            let (mut full, mut touched) = (false, false);
+            for _ in 0..6 {
+                let off = len(*x);
+                if off > a.max {
+                    let d = scale(*x, 1.0 / off);
+                    *x = scale(d, a.max);
+                    *v = sub(*v, scale(d, dot(*v, d).max(0.0)));
+                    full = true;
+                }
+                let local = quat_rotate(quat_conj(way[i].0), sub(*x, own[i]));
+                let Some((k, out)) = near[i].deepest(|k| add(skin[i][k], scale(local, contact.moving[k].share))) else { break };
+                let out = quat_rotate(way[i].0, out);
+                *x = add(*x, scale(out, 1.0 / contact.moving[k].share));
+                let d = norm(out);
+                *v = sub(*v, scale(d, dot(*v, d).min(0.0)));
+                touched = true;
+            }
+            (full, touched)
+        };
+        let subs = (dt * w / 0.15).ceil().max(8.0) as usize;
+        let h = dt / subs as f64;
+        let cycles = if looped { (7.0 / (a.damping.min(1.0) * w * dt * n as f64)).ceil().clamp(2.0, 60.0) as usize } else { 1 };
+        let (mut x, mut v) = (target(0), [0.0; 3]);
+        let mut out = vec![[0.0; 3]; n];
+        let (mut full, mut touched) = (0, 0);
+        for cycle in 0..cycles {
+            for i in 0..n {
+                let hit = limit(&mut x, &mut v, i);
+                if cycle + 1 == cycles {
+                    out[i] = x;
+                    full += hit.0 as usize;
+                    touched += hit.1 as usize;
+                }
+                let j = at(i as isize + 1);
+                let (from, to) = (target(i), target(j));
+                let moving = if j == i { [0.0; 3] } else { scale(sub(to, from), 1.0 / dt) };
+                for s in 0..subs {
+                    let t = (s as f64 + 0.5) / subs as f64;
+                    let force = add(scale(sub(lerp3(from, to, t), x), w * w), add(scale(sub(moving, v), 2.0 * a.damping * w), lerp3(thrown[i], thrown[j], t)));
+                    v = add(v, scale(force, h));
+                    x = add(x, scale(v, h));
+                }
+            }
+        }
+        let moved: Vec<f64> = (0..n).map(|i| len(sub(out[i], own[i]))).collect();
+        let (when, most) = moved.iter().copied().enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+        let mut row = json!({"moves": round_dp(most, 5), "time": round_dp(when as f64 * dt, 4)});
+        if full > 0 { row["atLimit"] = json!(round_dp(full as f64 / n as f64, 3)); }
+        if touched > 0 { row["pushedOut"] = json!(round_dp(touched as f64 / n as f64, 3)); }
+        if !looped {
+            // How far it would still swing after the last key.
+            let left = len(sub(out[n - 1], target(n - 1))).hypot(len(sub(out[n - 1], out[n - 2])) / dt / w);
+            if left > 0.1 * most && left > 0.1 * a.falloff.min(a.max) { row["stillMoving"] = json!(round_dp(left, 5)); }
+        }
+        if out.iter().all(|x| len(*x) < 1e-6) { return (None, row); }
+        let local = (0..keys).map(|i| {
+            let i = if looped { i % n } else { i };
+            let off = quat_rotate(quat_conj(way[i].0), scale(out[i], 1.0 / SHARE));
+            add(arm, back(&poses[i].0[host], off)).map(|x| x as f32)
+        }).collect();
+        (Some(local), row)
+    }
+}

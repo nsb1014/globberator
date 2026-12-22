@@ -1,0 +1,78 @@
+# Loose skin
+
+Mark an area of skin as loose and a spring moves it in every clip. It lags when the body
+speeds up, goes on when it stops, hangs the other way when the body turns over, and stays
+out of the rest of the body. Use it for bellies, dewlaps, jowls, throat skin and udders.
+
+```json
+"loose": {
+  "belly": {"frame": {"station": "mid"}, "mask": {"sphere": [0, -0.12, 0]},
+            "radius": 0.05, "falloff": 0.14, "freq": 2.5, "damping": 0.25},
+  "jowl": {"pair": true, "host": "head", "mask": {"sphere": [0.05, 1.02, 0.4]}, "falloff": 0.05}
+}
+```
+
+For something long that swings from one end, such as an ear, a trunk or a wattle, use a part
+with a `chain` and [`dynamics`](#ears-and-other-hanging-parts) instead.
+
+## Choose the area
+
+- **`mask`, `frame`, `radius` and `protect`** work as in [sculpting](sculpting.md). The skin inside
+  the mask is fully loose, so the mask has to touch it.
+- **`falloff`** is how far the looseness fades out. It is measured along the skin, so a leg beside
+  a belly stays firm. Wider looks softer.
+- **An area is one patch.** If the mask covers several, the largest is used.
+- **`host`** is the bone it hangs on. A `frame` already says so.
+- **`"pair": true`** adds the mirrored side.
+
+Plates, scales and other stiff pieces ride along whole. A thin sheet follows only where it
+shares its bones with the loose skin.
+
+## Set how it swings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `freq` | 3 | Swings per second. Heavier material is slower. |
+| `damping` | 0.3 | How fast the swing dies. At 1 it returns without passing its rest. |
+| `inertia` | 1 | How hard the body's motion throws it. |
+| `gravity` | 1 | How much it hangs when the body turns. The rest pose already hangs. |
+| `max` | half the falloff | The furthest the skin moves, up to 0.6 of the falloff. Past that, the skin would fold. |
+
+The defaults are a starting point, not measurements of any animal. `inertia` and `gravity`
+are physical at 1, so the recipe's `scale` matters: small animals
+need a higher `freq`.
+
+## Read the result
+
+Each clip in the report has a `loose` row per area:
+
+- **`moves`** and `time`: the furthest it went, and when.
+- **`atLimit`**: the share of the clip spent at `max`. If it is large, raise `freq` or widen the falloff.
+- **`pushedOut`**: the share of the clip where another part of the body pushed it back.
+- **`stillMoving`**: a clip that doesn't loop ended before the skin settled. Make the clip longer.
+
+The report's own `loose` list names the parts each area took skin from. If one shouldn't be
+there, add it to `protect`.
+
+A loop repeats cleanly. A clip that plays once starts at rest and settles after the body stops.
+Moving `bone:loose_NAME.translation` in a clip moves the place the spring pulls toward. The bone
+holds only half of the skin's weight and moves twice as far, so the area still bends with the body.
+
+## Ears and other hanging parts
+
+A `prims` part or a limb with a `dynamics` object swings bone by bone. Parts that set it
+themselves also swing in clips that play once, and their skin is kept out of the body. In
+those clips the report's `secondary` row has `stillMovingDeg` if the part was cut off mid-swing.
+Tails follow through in loops by default. Give one a `dynamics` object to get the rest.
+
+## Limits
+
+- An area moves as one lump. It has no folds or ripples of its own.
+- Contact is tested on a sample of the moving skin at every frame. It allows one voxel more
+  than the pose itself. Two loose areas don't push each other.
+- Skin of the same part is not tested, so a very loose dewlap can cross the chest it grows from.
+
+## In the exported file
+
+Each area is an ordinary bone, `loose_NAME`, with baked keys, on every detail level. An engine
+that has its own jiggle physics can drive that bone instead.

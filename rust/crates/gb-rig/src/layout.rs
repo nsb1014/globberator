@@ -123,6 +123,8 @@ pub struct Layout {
     pub sculpt: Vec<crate::sculpt::SculptOp>,
     /// Surfaces a clip can move the skin to.
     pub shapes: Vec<crate::sculpt::Shape>,
+    /// Areas of the skin that a spring moves.
+    pub loose: Vec<crate::loose::Area>,
     /// Stiff pieces that lie over one another, lowest first, and how far each
     /// moved at rest to do so.
     pub layers: crate::layer::Layers,
@@ -995,14 +997,16 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     // Sculpt last, on the finished rest clay. Defaults scale with the
     // recipe's voxel, not a build override, so an edit is the same shape
     // at every resolution.
-    let ((sculpt, sculpt_entries), shapes) = {
+    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones)) = {
         let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
         let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
         let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
-        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?)
+        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?)
     };
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, layers, layer_lifts, sculpt_entries })
+    let mut bones = bones;
+    bones.extend(loose_bones);
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, layers, layer_lifts, sculpt_entries })
 }
 
 /// Group the clay by appendage and say where each joins the body.

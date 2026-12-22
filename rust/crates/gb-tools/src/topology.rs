@@ -207,9 +207,10 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
         let base = l.strip_suffix("_L")?;
         (r.strip_suffix("_R") == Some(base)).then(|| base.to_string())
     });
-    // Sculpting and shapes name a bone in a mask and a joint in a frame.
+    // Sculpting, shapes and loose areas name a bone in a mask or as a host,
+    // and a joint in a frame.
     sculpts(next, &mut |at, k, v| {
-        let to = if k == "bone" || k == "joint" { anchor_rename(v) } else { None };
+        let to = if ["bone", "joint", "host"].contains(&k) { anchor_rename(v) } else { None };
         if to.is_some() { changed.push(at); }
         to
     });
@@ -249,7 +250,7 @@ fn typed_ops(next: &mut Value) -> impl Iterator<Item = (String, &mut Value)> {
     })
 }
 
-/// Offer every name in the sculpt stack and the shapes for a new one.
+/// Offer every name in the sculpt stack, the shapes and the loose areas for a new one.
 fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
     fn walk(v: &mut Value, at: &str, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
         match v {
@@ -261,7 +262,7 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
             _ => {}
         }
     }
-    for k in ["sculpt", "shapes"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
+    for k in ["sculpt", "shapes", "loose"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
 }
 
 /// Sculpt masks and protected zones name a limb or part, with or without a side.

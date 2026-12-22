@@ -80,7 +80,8 @@ limit produces `severity: "error"`, `blocking: true` and fails the physical
 gate in `check`, `build --check` and `run finish`. The original measurements
 remain alongside `declaration` (rule index, kind, measured value, limit and
 pass). See `declaredDeformations` in inspect JSON and
-`diagnostics.declaredDeformations` in check JSON. They retain matched
+`diagnostics.declaredDeformations` in check JSON. In `check` the limits are
+a gate of their own. They retain matched
 peaks separately from other findings, even when the sheet's `--top`
 budget or ordinary event cap would exclude them. The sheet spends its
 rows on blocking findings first, ranked by how many times they exceed

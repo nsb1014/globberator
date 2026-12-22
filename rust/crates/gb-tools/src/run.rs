@@ -445,7 +445,7 @@ pub fn finish(dir: &Path, opts: &crate::BuildOptions, video_seconds: f64) -> Res
         None => Value::Null,
     };
     let summary = json!({
-        "pass": out["gates"]["pass"].as_bool().unwrap_or(true) && reference["pass"] != false, "referenceGate": reference,
+        "pass": out["gates"]["pass"] == true && out["gates"]["complete"] == true && reference["pass"] != false, "referenceGate": reference,
         "standardComparison": comparison,
         "recipe": rp, "build": out, "video": video, "contactSheet": sheet_path.display().to_string(),
         "brief": state["brief"], "references": state["references"],

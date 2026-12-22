@@ -39,6 +39,10 @@ fn digest(parts: &[&[u8]]) -> String {
     format!("{:x}", h.finalize())
 }
 
+/// Ties a stored result to the check and the input it answers. The input is a
+/// digest that starts from the engine's own.
+fn seal(name: &str, key: &str, result: &Value) -> String { digest(&[name.as_bytes(), key.as_bytes(), result.to_string().as_bytes()]) }
+
 /// How a check went: time spent on it now, time it once took, and how much of
 /// it was already known.
 #[derive(Clone, Copy, Default, Debug)]
@@ -89,8 +93,9 @@ impl Plan {
     fn known(&self, name: &str, key: &str) -> Option<(Value, f64)> {
         if self.fresh { return None; }
         let v: Value = serde_json::from_slice(&std::fs::read(self.file(name, key)?).ok()?).ok()?;
-        // Edited or cut short: work it out again.
-        (v["sha256"] == digest(&[v["result"].to_string().as_bytes()])).then(|| (v["result"].clone(), v["seconds"].as_f64().unwrap_or(0.0)))
+        // Edited, cut short, or the answer to another question under this
+        // one's name: work it out again.
+        (v["sha256"] == seal(name, key, &v["result"])).then(|| (v["result"].clone(), v["seconds"].as_f64().unwrap_or(0.0)))
     }
 
     fn keep(&self, name: &str, key: &str, result: &Value, seconds: f64) {
@@ -100,7 +105,7 @@ impl Plan {
             let dir = at.parent().unwrap();
             std::fs::create_dir_all(dir)?;
             let tmp = at.with_extension(format!("{}.tmp", std::process::id()));
-            std::fs::write(&tmp, json!({"sha256": digest(&[result.to_string().as_bytes()]), "seconds": seconds, "result": result}).to_string())?;
+            std::fs::write(&tmp, json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string())?;
             std::fs::rename(&tmp, &at)?;
             let mut all: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
             if all.len() > KEPT {
@@ -152,9 +157,11 @@ impl Plan {
         }).collect::<serde_json::Map<_, _>>().into()
     }
 
-    /// Whether every check that a delivery needs has run.
-    pub fn complete(&self) -> bool { CHECKS.iter().all(|c| !c.always || self.wants(c.name)) }
 }
+
+/// Whether every check that a delivery needs has an outcome in this summary,
+/// however it came out. Being asked for is not enough.
+pub fn complete(summary: &Value) -> bool { CHECKS.iter().all(|c| !c.always || summary[c.name]["result"].as_str().is_some_and(|r| r != "not run")) }
 
 /// `check --list`: the checks themselves.
 pub fn list() -> Value {
@@ -187,3 +194,18 @@ pub fn clip_key(shape: &str, clip: &Clip) -> String {
 
 /// The exported file, and the recipe that says what it should hold.
 pub fn file_key(glb: &[u8], recipe: &Recipe) -> String { digest(&[ENGINE.as_bytes(), glb, recipe.0.to_string().as_bytes()]) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_check_without_an_outcome_is_not_complete() {
+        let plan = Plan::all();
+        assert!(complete(&plan.summary(|_| "failed")));
+        // Asked for, but the file could not be read far enough to run it.
+        assert!(!complete(&plan.summary(|n| if n == "ground" { "not run" } else { "passed" })));
+        assert!(!complete(&Plan::of(Some(vec!["ground".into()]), false).unwrap().summary(|_| "failed")));
+        assert!(!complete(&Value::Null));
+    }
+}

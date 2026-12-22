@@ -71,7 +71,15 @@ fn some_checks_are_not_a_pass_and_a_full_check_repeats_none_of_them() {
     let fresh = p.check(&["--out", "fresh", "--fresh"]);
     assert_eq!(reused(&fresh, "bend"), "none");
     let at = |d: &str| found(&p.0.join(d).join("chosen.report.json"));
-    assert!(at("again") == at("fresh") && at("all") == at("fresh"));
+    fn same(a: &Value, b: &Value, at: &str) {
+        match (a, b) {
+            (Value::Object(x), Value::Object(y)) => for k in x.keys().chain(y.keys()) { same(&a[k], &b[k], &format!("{at}/{k}")); },
+            (Value::Array(x), Value::Array(y)) if x.len() == y.len() => for (i, (p, q)) in x.iter().zip(y).enumerate() { same(p, q, &format!("{at}/{i}")); },
+            _ => assert_eq!(a, b, "{at}"),
+        }
+    }
+    same(&at("again"), &at("fresh"), "again");
+    same(&at("all"), &at("fresh"), "all");
 }
 
 #[test]
@@ -127,4 +135,61 @@ fn building_twice_is_only_on_request_and_never_remembered() {
         let e = p.run(&[&["check", "r.json"], &args[..]].concat()).unwrap_err();
         assert!(e.contains(says), "{args:?}: {e}");
     }
+}
+
+#[test]
+fn a_partial_check_that_failed_is_no_baseline_either() {
+    let p = Project::new("failed");
+    p.write(9.0, 0.12);
+    let at = p.0.join("r.json");
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+    r["expectations"] = json!({"clips": ["nod", "bow"]});
+    std::fs::write(&at, r.to_string()).unwrap();
+    let some = p.check(&["--only", "clips", "--out", "some"]);
+    assert_eq!((&some["pass"], &some["checks"]["clips"]["result"]), (&json!(false), &json!("failed")), "{some}");
+    assert!(p.run(&["check", "r.json", "--against", "some", "--out", "x"]).unwrap_err().contains("only some of the checks"));
+    // The whole check fails as well, and can be compared with.
+    assert_eq!(p.check(&["--out", "all"])["pass"], false);
+    let again = p.check(&["--against", "all", "--out", "x"]);
+    assert_eq!(again["changes"]["gates"]["newlyFailing"], json!([]), "{again}");
+}
+
+#[test]
+fn a_result_answers_only_the_check_and_version_it_was_stored_for() {
+    let p = Project::new("swap");
+    let only = ["--only", "bend,overlap", "--clips", "nod", "--out", "a"];
+    p.write(9.0, 0.12);
+    p.check(&only);
+    let first = p.stored();
+    let of = |files: &[PathBuf], n: &str| files.iter().find(|f| f.file_name().unwrap().to_str().unwrap().starts_with(n)).unwrap().clone();
+    p.write(9.0, 0.13);
+    p.check(&only);
+    let second: Vec<PathBuf> = p.stored().into_iter().filter(|f| !first.contains(f)).collect();
+    assert_eq!((first.len(), second.len()), (2, 2));
+    // Whole and unedited, but for the other version, and for the other check.
+    std::fs::copy(of(&first, "overlap"), of(&second, "overlap")).unwrap();
+    std::fs::copy(of(&first, "bend"), of(&second, "bend")).unwrap();
+    let v = p.check(&only);
+    assert_eq!([reused(&v, "bend"), reused(&v, "overlap")], ["none", "none"]);
+    std::fs::copy(of(&second, "bend"), of(&second, "overlap")).unwrap();
+    let v = p.check(&only);
+    assert_eq!([reused(&v, "bend"), reused(&v, "overlap")], ["1 of 1".to_string(), "none".into()]);
+}
+
+#[test]
+fn a_broken_declared_limit_is_named_whichever_checks_ran() {
+    let p = Project::new("declared");
+    p.write(30.0, 0.12);
+    let at = p.0.join("r.json");
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+    r["expectations"] = json!({"deformations": (["chest", "pelvis"].map(|b| json!({"clip": "nod", "bone": b, "kind": "stretch", "region": {"center": [0, 0, 0], "radius": 50}, "limit": 1.0001})))});
+    std::fs::write(&at, r.to_string()).unwrap();
+    let failed = |v: &Value| v["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let some = p.check(&["--only", "stretch", "--out", "some"]);
+    assert_eq!((&some["pass"], failed(&some), &some["checks"]["stretch"]["result"]), (&json!(false), vec!["declared deformations stay in their limits".to_string()], &json!("failed")), "{some}");
+    // The feet are not blamed for it.
+    let all = p.check(&["--out", "all"]);
+    assert_eq!((failed(&all), &all["checks"]["ground"]["result"]), (failed(&some), &json!("passed")));
+    // Not looked for, so not judged.
+    assert_eq!(p.check(&["--only", "ground", "--out", "other"])["pass"], Value::Null);
 }

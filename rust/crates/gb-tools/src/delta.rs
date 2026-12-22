@@ -30,7 +30,7 @@ impl Checked {
         let path = report_path(at)?;
         let report: Value = serde_json::from_str(&std::fs::read_to_string(&path)?).with_context(|| format!("{} is not valid JSON", path.display()))?;
         if report["gates"]["gates"].is_null() { bail!("{} comes from a build without checks; run check on it first", path.display()); }
-        if report["gates"]["pass"].is_null() { bail!("{} ran only some of the checks; run check on it without --only first", path.display()); }
+        if report["gates"]["pass"].is_null() || report["gates"]["complete"] == false { bail!("{} has results for only some of the checks; run check on it without --only first", path.display()); }
         let glb = path.with_file_name(report["glb"].as_str().context("the report names no GLB")?);
         Ok(Checked { glb: std::fs::read(&glb).with_context(|| glb.display().to_string())?, report })
     }

@@ -114,7 +114,7 @@ pub fn mesh_volume(p: &[f32], idx: &[u32]) -> f64 {
     idx.par_chunks_exact(3).map(|t| {
         let at = |i: u32| { let i = 3 * i as usize; [p[i] as f64, p[i + 1] as f64, p[i + 2] as f64] };
         dot(at(t[0]), cross(at(t[1]), at(t[2]))) / 6.0
-    }).sum()
+    }).collect::<Vec<f64>>().iter().sum() // in order: threads share work out differently each time, and rounding with it
 }
 
 /// Edges not shared by exactly two faces (0 for a closed surface).
@@ -257,7 +257,7 @@ fn folded(asset: &Asset, j: &Joint, pose: usize, posed: &[f32]) -> f64 {
         let mean = w.iter().sum::<f32>() as f64 / 3.0;
         let expect = quat_rotate(quat_axis_angle(axis, angle * mean), n0);
         (area, if dot(expect, tri(posed, t)) < 0.0 { area } else { 0.0 })
-    }).reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+    }).collect::<Vec<_>>().into_iter().fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
     if sum > 0.0 { bad / sum } else { 0.0 }
 }
 
@@ -405,4 +405,19 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
         Ok(f.display().to_string())
     }).collect();
     strips.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sum split among threads rounds differently from run to run, enough to
+    /// tip a left and right that are alike.
+    #[test]
+    fn a_volume_is_the_same_to_the_last_bit_every_time() {
+        let p: Vec<f32> = (0..90_000).map(|i| ((i * 7919) % 10_007) as f32 * 1e-3 + 0.1).collect();
+        let idx: Vec<u32> = (0..30_000).collect();
+        let first = mesh_volume(&p, &idx);
+        assert!((0..200).all(|_| mesh_volume(&p, &idx).to_bits() == first.to_bits()));
+    }
 }

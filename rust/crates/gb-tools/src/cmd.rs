@@ -239,7 +239,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         let some = |only: &[&str]| crate::gates::check_some(&res.glb, recipe, &res.report["validation"], None, only);
         // Whether the file is valid is always asked, of this very file.
         let mut gates = some(&[])?;
-        for name in ["clips", "ground", "pieces"] {
+        // A file that is not valid can't be read further, and nothing is stored about it.
+        let valid = res.report["validation"]["errors"] == 0;
+        for name in ["clips", "ground", "pieces"].into_iter().filter(|_| valid) {
             let Some(mut found) = plan.result(name, &file, || some(&[name]))? else { continue };
             gates["gates"].as_array_mut().unwrap().extend(found["gates"].as_array_mut().unwrap().drain(1..));
             if !found["behavior"].is_null() { gates["behavior"] = found["behavior"].take(); }
@@ -299,11 +301,12 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         flags.extend(crate::gates::layer_flags(&report["layers"]));
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
         let declared = crate::deformations::summary(flags.iter());
-        if let Some(physical) = gates["gates"].as_array_mut().unwrap().iter_mut().find(|g| g["class"] == "physical") {
-            physical["detail"]["declaredDeformations"] = declared.clone();
-            if declared["pass"] == false { physical["pass"] = json!(false); }
+        // Folds come from overlap and strain from stretch. What neither looked for is not judged.
+        let limits = expanded.get("expectations").get("deformations").and_then(Value::as_array).is_some_and(|r| !r.is_empty());
+        if limits && !res.clips.is_empty() && (plan.wants("overlap") || plan.wants("stretch")) {
+            if declared["pass"] == false { gates["pass"] = json!(false); }
+            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "declared deformations stay in their limits", "pass": declared["pass"], "detail": declared, "class": "physical", "blocking": true}));
         }
-        if declared["pass"] == false { gates["pass"] = json!(false); }
         diag["declaredDeformations"] = declared;
         // The proportions the recipe marks as required. `run accept` refuses these too.
         let required: Vec<Value> = report["anatomy"]["checks"].as_array().into_iter().flatten().filter(|c| c["required"] == true).cloned().collect();
@@ -341,9 +344,11 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             if ran.is_empty() { "not run" } else if ran.iter().all(|g| g["pass"] == true) { "passed" } else { "failed" }
         });
         // Some checks passing is not a pass.
-        if !plan.complete() && gates["pass"] == true { gates["pass"] = Value::Null; report["gates"]["pass"] = Value::Null; }
+        let complete = crate::checks::complete(&report["checks"]);
+        report["gates"]["complete"] = json!(complete);
+        if !complete && gates["pass"] == true { gates["pass"] = Value::Null; report["gates"]["pass"] = Value::Null; }
         summary["checks"] = report["checks"].clone();
-        summary["gates"] = json!({"pass": gates["pass"], "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
+        summary["gates"] = json!({"pass": gates["pass"], "complete": complete, "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
         summary["flags"] = report["flags"].clone();
     }
     std::fs::write(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;

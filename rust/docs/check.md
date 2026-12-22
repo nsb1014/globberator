@@ -36,8 +36,9 @@ share them. When you deliver, only what you haven't checked yet runs.
 - `globberator check RECIPE --list` shows which checks already have a result for
   this version, and runs none.
 - `--fresh` runs them again.
-- `pass` is `null` while some checks have not run. A partial check can't be used with
-  `--against`.
+- `pass` is `null` while some checks have not run, or `false` if one that ran failed.
+  `gates.complete` says whether all of them have a result. A partial check can't be
+  used with `--against`, passed or failed.
 
 `rebuild` builds the recipe twice and compares the files. It tests the engine, not
 your creature, so it runs only when you name it.

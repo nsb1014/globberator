@@ -108,20 +108,29 @@ impl Hold {
     }
 
     /// Where the grip belongs at `t`, in the op's own time, and how what it is on has turned.
+    /// `path` has the places on the skin already looked up. False when the skin has no clear side there.
     #[allow(clippy::too_many_arguments)]
-    fn goal(&self, rig: &AnimRig, place: Place, from: Option<&Spot>, pose: &PoseMut, parents: &[Option<usize>], t: f64, shapes: &[(usize, f64)]) -> (V3, Quat) {
+    fn goal(&self, rig: &AnimRig, place: Place, from: Option<&Spot>, path: &[(f64, Spot)], pose: &PoseMut, parents: &[Option<usize>], t: f64, shapes: &[(usize, f64)]) -> (V3, Quat, bool) {
         if let (Some(patch), Some(from)) = (&self.patch, from) {
-            let spot = match place { Place::Skin(s) => s, _ => patch.nearest(self.at.as_ref().unwrap().at(t)) };
+            let spot = match place { Place::Skin(s) => s, _ => {
+                let i = path.partition_point(|p| p.0 < t - 1e-9);
+                path.get(i).filter(|p| p.0 < t + 1e-9).map_or_else(|| patch.nearest(self.at.as_ref().unwrap().at(t)), |p| p.1)
+            } };
             return patch.posed(&spot, from, &pose.posed(rig, parents, shapes.to_vec()));
         }
         let p = match place { Place::Fixed(p) => p, _ => { let p = self.at.as_ref().unwrap().at(t); self.to.map_or(p, |b| sub(p, rig.rest[b])) } };
-        self.to.map_or((p, QID), |b| { let w = pose.world(parents, b); (point(&w, p), w.1) })
+        self.to.map_or((p, QID, true), |b| { let w = pose.world(parents, b); (point(&w, p), w.1, true) })
     }
 }
 
 impl PoseMut<'_> {
     fn posed<'a>(&self, rig: &'a AnimRig, parents: &[Option<usize>], shapes: Vec<(usize, f64)>) -> Posed<'a> {
-        Posed { bones: (0..parents.len()).map(|b| self.world(parents, b)).collect(), rest: &rig.rest, shapes }
+        let mut bones: Vec<World> = Vec::with_capacity(parents.len());
+        for b in 0..parents.len() {
+            let w = match parents[b] { Some(p) if p < b => Pose { q: self.q, t: self.t, s: self.s }.under(&bones[p], b), _ => self.world(parents, b) };
+            bones.push(w);
+        }
+        Posed { bones, rest: &rig.rest, shapes }
     }
 
     fn world(&self, parents: &[Option<usize>], bone: usize) -> World { Pose { q: self.q, t: self.t, s: self.s }.world(parents, bone) }
@@ -130,7 +139,11 @@ impl PoseMut<'_> {
 impl Pose<'_> {
     /// A bone's axes (with scale), direction and place in the scene.
     pub(super) fn world(&self, parents: &[Option<usize>], bone: usize) -> World {
-        let (axes, turn, place) = parents[bone].map_or(([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3]), |p| self.world(parents, p));
+        self.under(&parents[bone].map_or(([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3]), |p| self.world(parents, p)), bone)
+    }
+
+    /// The same, when its parent's is known.
+    fn under(&self, &(axes, turn, place): &World, bone: usize) -> World {
         let go = |v: V3| add(add(scale(axes[0], v[0]), scale(axes[1], v[1])), scale(axes[2], v[2]));
         let own = [[self.s[bone][0], 0., 0.], [0., self.s[bone][1], 0.], [0., 0., self.s[bone][2]]].map(|v| go(quat_rotate(self.q[bone], v)));
         (own, quat_normalize(quat_mul(turn, self.q[bone])), add(place, go(self.t[bone])))
@@ -188,13 +201,13 @@ fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)
 }
 
 /// A hold as solved, to be measured once every hold is.
-pub struct Solved { op: usize, place: Place, from: Option<Spot>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
+pub struct Solved { op: usize, place: Place, from: Option<Spot>, path: Vec<(f64, Spot)>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
 
 /// The largest miss of a hold on the clip as it will play, and when: at both
 /// ends of each firm span, on every key in it and between the keys.
-fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize) {
+fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize, Option<f64>) {
     let frames = quats.len() - 1;
-    let (mut off, mut when, mut keys) = (0f64, 0., 0);
+    let (mut off, mut when, mut keys, mut unsure) = (0f64, 0., 0, None);
     for &(a, b) in &s.spans {
         let mut times = vec![a, b];
         for f in 0..=2 * frames {
@@ -209,12 +222,13 @@ fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], durat
             let mut q: Vec<Quat> = quats[k].iter().zip(&quats[n]).map(|(p, q)| quat_slerp(*p, *q, u)).collect();
             let (mut t3, s3) = (mix(trans), mix(scales));
             let pose = PoseMut { q: &mut q, t: &mut t3, s: &s3 };
-            let goal = h.goal(rig, s.place, s.from.as_ref(), &pose, parents, t / duration * period, &shapes_at(shapes, x)).0;
+            let (goal, _, clear) = h.goal(rig, s.place, s.from.as_ref(), &s.path, &pose, parents, t / duration * period, &shapes_at(shapes, x));
+            if !clear && unsure.is_none() { unsure = Some(t); }
             let miss = len(sub(point(&pose.world(parents, *h.bones.last().unwrap()), s.grip), goal));
             if miss > off { (off, when) = (miss, t); }
         }
     }
-    (off, when, keys)
+    (off, when, keys, unsure)
 }
 
 /// Solve every hold on the finished clip.
@@ -222,7 +236,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
     let frames = quats.len() - 1;
     let period = if ops.phase { 1. } else { duration };
     let mut solved = vec![];
-    let (mut spots, mut rides, mut jumps) = (vec![None; ops.ops.len()], vec![vec![]; ops.ops.len()], vec![None; ops.ops.len()]);
+    let (mut spots, mut paths, mut rides, mut jumps) = (vec![None; ops.ops.len()], vec![vec![]; ops.ops.len()], vec![vec![]; ops.ops.len()], vec![None; ops.ops.len()]);
     for (i, op) in ops.ops.iter().enumerate() {
         let Some((h, patch)) = op.hold.as_ref().and_then(|h| Some((h, h.patch.as_ref()?))) else { continue };
         let first = ((op.start / period * frames as f64).round() as usize).min(frames);
@@ -246,6 +260,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             jumps[i] = path.windows(2).filter(|w| w[1].0 - w[0].0 < 0.75 * period / frames as f64).map(|w| (len(sub(w[1].1.place, w[0].1.place)), len(sub(way.at(w[1].0), way.at(w[0].0))), w[1].0))
                 .filter(|j| j.0 > 4. * j.1 + 0.01 * rig.body_len).max_by(|a, b| a.0.total_cmp(&b.0)).map(|j| (j.0, j.2));
         }
+        paths[i] = path;
     }
     for i in order(rig, ops, parents, &rides)? {
         let op = &ops.ops[i];
@@ -264,7 +279,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                 (None, Some(way)) => Place::Fixed(h.to.map_or(way.at(0.), |b| sub(way.at(0.), rig.rest[b]))),
                 (None, None) => Place::Fixed(h.to.map_or(point(&hand, grip), |b| local(&pose.world(parents, b), point(&hand, grip)))),
             };
-            let held = h.goal(rig, place, spots[i].as_ref(), &pose, parents, op.start, &shapes_at(shapes, first as f64)).1;
+            let held = h.goal(rig, place, spots[i].as_ref(), &paths[i], &pose, parents, op.start, &shapes_at(shapes, first as f64)).1;
             (place, quat_mul(quat_conj(held), hand.1))
         };
         let length = h.limb.map_or(rig.body_len, |li| rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).max(1e-9);
@@ -294,7 +309,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             let w = strength(f);
             if w <= 0. { continue; }
             let mut pose = PoseMut { q: &mut quats[f], t: &mut trans[f], s: &scales[f] };
-            let (goal, held) = h.goal(rig, place, spots[i].as_ref(), &pose, parents, period * f as f64 / frames as f64, &shapes_at(shapes, f as f64));
+            let (goal, held, _) = h.goal(rig, place, spots[i].as_ref(), &paths[i], &pose, parents, period * f as f64 / frames as f64, &shapes_at(shapes, f as f64));
             let turned = quat_mul(held, facing);
             let hand = pose.world(parents, end);
             if h.limb.is_none() {
@@ -317,7 +332,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             let first = on.next()?;
             Some([first, on.next_back().unwrap_or(first)].map(|f| round_dp(key * f as f64, 6)))
         }).collect();
-        solved.push(Solved { op: i, place, from: spots[i], rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked });
+        solved.push(Solved { op: i, place, from: spots[i], path: std::mem::take(&mut paths[i]), rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked });
     }
     Ok(solved)
 }
@@ -342,7 +357,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
     solved.iter().map(|s| {
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
-        let (off, when, keys) = measure(rig, h, s, parents, duration, period, quats, trans, scales, shapes);
+        let (off, when, keys, unsure) = measure(rig, h, s, parents, duration, period, quats, trans, scales, shapes);
         let mut row = json!({"id": op.id, "holds": h.skin.as_deref().unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
             "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
         if ops.phase { row["phase"] = json!(true); }
@@ -350,6 +365,9 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         if let Some((far, t)) = s.jump {
             row["jumps"] = json!({"by": round_dp(far, 5), "at": round_dp(t / period * duration, 4),
                 "reason": "the nearest skin moved far more than the path did, as across a hollow or round an edge; add rows closer to the skin there"});
+        }
+        if let Some(t) = unsure.filter(|_| h.turn || h.limb.is_none() || h.patch.as_ref().is_some_and(|p| p.gap != 0.)) {
+            row["noClearSide"] = json!({"at": round_dp(t, 4), "reason": "the skin there is squeezed flat or turned inside out, so the bones say which way it faces; look at the grip"});
         }
         let Some(&(firm, _)) = s.spans.first() else {
             row["partial"] = json!(true);

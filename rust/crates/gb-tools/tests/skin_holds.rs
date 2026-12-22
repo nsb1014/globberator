@@ -70,6 +70,10 @@ impl Clip {
     }
 }
 
+/// How far the ground is under the creature in its recipe, where a hold's
+/// places count from the ground and a mask's do not.
+const LOW: f64 = 0.229;
+
 fn most(v: &[f64]) -> f64 { v.iter().copied().fold(0.0, f64::max) }
 fn near(at: V3, r: f64) -> impl Fn(V3) -> bool { move |p| len(sub(p, at)) < r }
 
@@ -80,7 +84,7 @@ fn a_grip_stays_on_skin_that_bends_and_swells() {
     let on = |to: &str| {
         let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": to, "at": place, "end": 2}]), json!({}));
         r["version"] = json!(2);
-        r["shapes"] = json!({"swell": {"ops": [{"op": "inflate", "mask": {"sphere": [0.1, 0.15, 0.15]}, "radius": 0.1, "falloff": 0.15, "strength": 0.05}]}});
+        r["shapes"] = json!({"swell": {"ops": [{"op": "inflate", "mask": {"sphere": [0.12, 0.2 + LOW, 0.15]}, "radius": 0.1, "falloff": 0.15, "strength": 0.05}]}});
         let t = &mut r["motion"]["clips"]["grip"]["tracks"];
         t["bone:chest.rotation"] = json!([[0, 0, 0, 0], [1, 12, 25, 15], [2, 0, 0, 0]]);
         t["shape:swell"] = json!([[0, 0], [0.7, 1], [2, 0]]);
@@ -128,6 +132,58 @@ fn what_slides_round_a_body_turns_with_its_surface() {
         let b = c.at("ball", t).1;
         assert!(dot(b[1], up) > 0.97, "{t}: {b:?}");
     }
+}
+
+/// The skin's own tilt, not its bones': a shape lifts one side of the back, or
+/// two bones bend it between them.
+#[test]
+fn a_gap_and_a_turn_follow_skin_that_tilts() {
+    for (shaped, place) in [(true, [0.0, 0.45, 0.1]), (false, [0.0, 0.45, 0.25])] {
+        let mut r = recipe(json!([{"id": "h", "op": "hold", "bone": "ball", "to": "skin:body", "at": place, "gap": 0.05, "end": 2}]), json!({"loop": false, "tracks": {}}));
+        r["version"] = json!(2);
+        let t = &mut r["motion"]["clips"]["grip"]["tracks"];
+        if shaped {
+            t["shape:lift"] = json!([[0, 0], [1, 1], [2, 1]]);
+            r["shapes"] = json!({"lift": {"ops": [{"op": "grab", "mask": {"sphere": [0.12, 0.42 + LOW, 0.1]}, "radius": 0.02, "falloff": 0.2, "vector": [0, 0.12, 0]}]}});
+        } else {
+            t["bone:chest.rotation"] = json!([[0, 0, 0, 0], [1, 10, 0, 40], [2, 10, 0, 40]]);
+        }
+        let c = build(r).unwrap();
+        assert!(c.row[0].get("noClearSide").is_none(), "{:?}", c.row);
+        // The exported triangles round the grip, at rest and at `t`.
+        let rest = c.faces(None);
+        let far = |i: usize| point_triangle(place, rest[i][0], rest[i][1], rest[i][2]);
+        let least = (0..rest.len()).map(far).fold(f64::INFINITY, f64::min);
+        let on: Vec<usize> = (0..rest.len()).filter(|&i| far(i) < least + 0.004).collect();
+        let normal = |f: &[[V3; 3]]| norm(on.iter().fold([0.0; 3], |n, &i| add(n, cross(sub(f[i][1], f[i][0]), sub(f[i][2], f[i][0])))));
+        let (up, t0) = (normal(&rest), c.at("ball", 0.0));
+        for t in [0.5, 1.0, 1.7] {
+            let (f, (p, b)) = (c.faces(Some(t)), c.at("ball", t));
+            let (n, p) = (normal(&f), scale(p, 1.0 / c.scale));
+            // Which way the ball's first up now points.
+            let own = [0, 1, 2].map(|k| dot(up, t0.1[k]));
+            let now = (0..3).fold([0.0; 3], |s, k| add(s, scale(b[k], own[k])));
+            let near = on.iter().min_by(|&&a, &&b| point_triangle(p, f[a][0], f[a][1], f[a][2]).total_cmp(&point_triangle(p, f[b][0], f[b][1], f[b][2]))).unwrap();
+            // Signed: out of the skin, not into it.
+            let clear = dot(sub(p, f[*near][0]), n);
+            assert!(dot(n, now) > 0.99 && (clear - 0.05).abs() < 0.006, "{shaped} {t}: facing {} clear {clear}", dot(n, now));
+            if t == 1.0 { assert!(dot(n, up) < 0.95, "it tilts: {}", dot(n, up)); }
+        }
+    }
+}
+
+/// Without `at`, the place is the nearest before other holds move the skin.
+#[test]
+fn an_unplaced_grip_is_found_before_other_holds() {
+    let bar = json!({"id": "a", "op": "hold", "bone": "bar", "to": "scene", "at": [0.1, 0.45, 0.4], "end": 2});
+    let hand = |at: Value| { let mut h = json!({"id": "b", "op": "hold", "limb": "arm_L", "to": "skin:bar", "end": 2}); if !at.is_null() { h["at"] = at; } h };
+    let still = || json!({"loop": false, "tracks": {}});
+    // How far along the bar the hand is.
+    let along = |ops: Value| { let c = build(recipe(ops, still())).unwrap(); assert!(c.row.iter().all(|h| h["reached"] == true), "{:?}", c.row); let ((p, _), (o, b)) = (c.at("arm_end_L", 1.0), c.at("bar", 1.0)); dot(sub(p, o), b[0]) / c.scale };
+    let (alone, moved) = (along(json!([hand(Value::Null)])), along(json!([bar, hand(Value::Null)])));
+    assert!((alone - moved).abs() < 0.002, "{alone} {moved}");
+    let chosen = along(json!([bar, hand(json!([-0.06, 0.55, 0.38]))]));
+    assert!((chosen + 0.06).abs() < 0.01 && alone > 0.05, "{chosen} {alone}");
 }
 
 #[test]

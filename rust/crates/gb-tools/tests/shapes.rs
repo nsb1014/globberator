@@ -119,6 +119,19 @@ fn normals_follow_the_new_surface() {
 }
 
 #[test]
+fn a_renamed_limb_keeps_its_shapes_and_sculpting() {
+    let mut r = recipe(json!({"flex": {"pair": true, "ops": [{"op": "inflate", "frame": {"joint": "arm_0"}, "mask": {"intersect": [{"bone": "arm_0"}, {"sphere": [0.1, 0, 0]}]}, "radius": 0.05, "strength": 0.02}]}}), json!({"length": 1, "tracks": {}}));
+    let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+    r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": [ids[0], ids[ids.len() - 1], 0.4], "theta": 20}, "segments": [[0.3, 0, 0], [0.3, 0, 0]], "radii": [0.06, 0.05, 0.04]}]);
+    r["sculpt"] = json!({"protect": [{"region": "arm_L"}, {"region": "arm_R"}], "ops": [{"id": "puff", "op": "inflate", "mask": {"sphere": UNDER}, "radius": 0.05, "strength": 0.01}]});
+    build(r.clone()).unwrap();
+    let next = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "leg"})]).unwrap().0;
+    assert_eq!((&next["shapes"]["flex"]["ops"][0]["frame"]["joint"], &next["shapes"]["flex"]["ops"][0]["mask"]["intersect"][0]["bone"], &next["sculpt"]["protect"][1]["region"]),
+        (&json!("leg_0"), &json!("leg_0"), &json!("leg_R")));
+    build(next).unwrap();
+}
+
+#[test]
 fn mistakes_are_named() {
     let still = json!({"length": 1, "tracks": {}});
     let fails = |r: Value| format!("{:#}", build(r).err().expect("built"));

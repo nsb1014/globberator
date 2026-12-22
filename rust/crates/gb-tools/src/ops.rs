@@ -715,6 +715,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let to = op.get("to").cloned().unwrap_or(Value::Null);
                     let (key, i) = find_item(&mut next, &uid)?;
                     if next[key][i].get("uid").is_none() { bail!("rename applies to limbs and parts"); }
+                    let before = layout(&Recipe::from_value(next.clone())?);
                     next[key][i]["uid"] = to.clone();
                     if let Some(parts) = next.get_mut("parts").and_then(Value::as_array_mut) {
                         for p in parts {
@@ -748,7 +749,14 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             }).collect();
                         }
                     }
-                    changes.push(json!({"op": "rename", "uid": uid, "to": to}));
+                    if let Some(name) = to.as_str() {
+                        if key == "limbs" { crate::topology::rename_limb(&mut next, &uid, name); }
+                        crate::topology::rename_region(&mut next, &uid, name);
+                    }
+                    let bones = crate::topology::rename_bones(&mut next, &uid, to.as_str().unwrap_or(""), before)?;
+                    let mut change = json!({"op": "rename", "uid": uid, "to": to});
+                    if !bones.is_empty() { change["bones"] = json!(bones); }
+                    changes.push(change);
                 }
                 n if n.starts_with("sculpt") => changes.push(sculpt_op(&mut next, op, n)?),
                 n if crate::topology::OPS.contains(&n) => {

@@ -74,6 +74,8 @@ pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
                 );
                 times.sort_by(f64::total_cmp);
                 times.dedup();
+                times.retain(|&t| j::on_ground(&clip.report, t));
+                if times.is_empty() { continue; }
                 let mut gap = (0.0, 0.0);
                 let mut low = (f64::INFINITY, 0.0);
                 for &t in &times {

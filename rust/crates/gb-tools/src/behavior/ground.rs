@@ -228,7 +228,9 @@ pub(super) fn report(
     let mut rows = Vec::with_capacity(feet.len());
     let mut findings = Vec::new();
     for foot in feet {
-        let phase = phases(meta, &foot.key, steps);
+        let on = |i: usize| j::on_ground(meta, i as f64 * dt);
+        let mut phase = phases(meta, &foot.key, steps);
+        for (i, p) in phase.iter_mut().enumerate() { if !on(i) { *p = Phase::Unknown; } }
         let contacts: &[usize] = if let Some(ref p) = foot.rolling {
             p
         } else {
@@ -254,7 +256,7 @@ pub(super) fn report(
             let check = contacts.iter().copied().chain([foot.sole]);
             for k in check {
                 let y = point(i, k)[1];
-                if -y > penetration.0 {
+                if on(i) && -y > penetration.0 {
                     penetration = (-y, i, k);
                 }
             }

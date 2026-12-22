@@ -100,7 +100,8 @@ when at least three distinct posed vertex positions are **more than
 millimetre-scale sole and simplification noise; duplicated seam vertices
 do not constitute a patch by themselves. Report the worst third-deepest
 penetration (`thirdDepthM`), time, below-floor count and deepest depth
-at that time per clip/LOD. Explicitly non-grounded clips are skipped.
+at that time per clip/LOD. Clips that swim or fly are skipped, and a clip's [`ground`](motion-controls.md#say-when-a-clip-is-on-the-ground)
+times limit where it is checked. A hand-made clip that doesn't say gets a warning instead of a failure.
 This is a sampled check, not proof of continuous clearance. The dense
 inspector's existing ground heuristic is a separate review aid.
 

@@ -25,5 +25,10 @@ pub fn v3k(v: &Value, key: &str) -> Option<[f64; 3]> { v.get(key).and_then(v3) }
 pub fn rows(v: &Value) -> Vec<Vec<f64>> {
     v.as_array().map(|a| a.iter().map(nums).collect()).unwrap_or_default()
 }
+/// Whether a clip stands on the ground at `t` seconds, from its report or its
+/// exported metadata: always, never (`grounded` false), or within `groundTimes`.
+pub fn on_ground(clip: &Value, t: f64) -> bool {
+    clip["grounded"] != false && clip["groundTimes"].as_array().is_none_or(|a| a.iter().any(|w| w[0].as_f64().is_some_and(|x| t >= x - 1e-6) && w[1].as_f64().is_some_and(|x| t <= x + 1e-6)))
+}
 /// Null-safe object view.
 pub fn obj(v: &Value, key: &str) -> Value { v.get(key).cloned().unwrap_or(Value::Null) }

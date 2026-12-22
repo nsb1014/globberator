@@ -536,8 +536,6 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
     let mut out = BTreeMap::new();
     for c in clips {
         let frames = min_frames.max((c.duration * rate).ceil() as usize);
-        // Swimming and flying clips have no floor.
-        let grounded = c.report["grounded"].as_bool().unwrap_or(true);
         // kind -> (max vertices in one frame, time of it, deepest)
         let mut summary: BTreeMap<&str, (usize, f64, f64)> = BTreeMap::new();
         let mut events: BTreeMap<(&str, usize, usize, Option<usize>), ClipEvent> = BTreeMap::new();
@@ -555,6 +553,8 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 let Some((d, into)) = d else { continue };
                 frame.entry((kind(owner[*v], *into, *v), owner[*v], *into)).or_default().push((*d, *v));
             }
+            // Swimming and flying have no floor.
+            let grounded = gb_core::json::on_ground(&c.report, t);
             for v in (0..pos.len() / 3).filter(|_| grounded) {
                 let below = ground - pos[3 * v + 1] as f64;
                 if below > tol && !contact[owner[v]] { frame.entry(("ground", owner[v], owner[v])).or_default().push((below, v)); }

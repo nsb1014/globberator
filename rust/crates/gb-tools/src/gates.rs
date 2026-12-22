@@ -139,6 +139,7 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
             }
             if !looping { if let Some(first) = marks.first() { if !first.1 { windows.push((0.0, first.0 - 0.02)); } } }
             let window_of = |ph: f64| -> Option<usize> {
+                if !j::on_ground(meta, ph * d) { return None; }
                 if !has_events { return Some(0); }
                 windows.iter().position(|&(a, b)| (ph >= a && ph <= b) || (looping && ph + 1.0 >= a && ph + 1.0 <= b))
             };
@@ -151,6 +152,7 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
             let mut groups: Vec<(usize, Vec<usize>)> = vec![];
             for i in 0..=n {
                 let ph = i as f64 / n as f64;
+                if !j::on_ground(meta, ph * d) { continue; }
                 if let Some(p) = samples[i].get(foot) { if p[1]<sink { sink=p[1]; sink_frame=i; } }
                 for m in &points { if let Some(p) = samples[i].get(m) { if p[1]<sink { sink=p[1]; sink_frame=i; } } }
                 let Some(w) = window_of(ph) else { continue };
@@ -166,14 +168,34 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
                 }
             }
             let pass = slide <= tol_slide && -sink <= tol_sink;
-            ok &= pass;
+            let assumed = meta["groundAssumed"] == true;
+            ok &= pass || assumed;
             clip.insert(key.to_string(), json!({"slide": round_dp(slide, 5), "sink": round_dp(-sink, 5), "pass": pass, "rolling": rolling,
                 "units":"m","slideFrame":slide_frame,"sinkFrame":sink_frame,"slideTime":d*slide_frame as f64/n as f64,
-                "sinkTime":d*sink_frame as f64/n as f64,"intervalSeconds":d/n as f64,"class":"physical","blocking":true}));
+                "sinkTime":d*sink_frame as f64/n as f64,"intervalSeconds":d/n as f64,"class":"physical","blocking":!assumed}));
         }
         per.insert(name, Value::Object(clip));
     }
     Ok(gate("planted feet neither slide nor sink", ok, json!({"clips": per, "tolerance": {"slide": tol_slide, "sink": tol_sink}})))
+}
+
+/// What the ground gate found in clips that never said they stand on it.
+pub fn ground_flags(gates: &Value) -> Vec<Value> {
+    let Some(detail) = j::arr(gates, "gates").iter().find(|g| g["detail"]["wholeMeshGround"].is_object()).map(|g| &g["detail"]) else { return vec![] };
+    let mut found: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
+    // One line a clip, from its worst level of detail.
+    let mut worst: HashMap<&str, (f64, f64)> = HashMap::new();
+    for r in j::arr(&detail["wholeMeshGround"], "clips").iter().filter(|r| r["assumed"] == true && r["pass"] == false) {
+        let w = worst.entry(j::s(r, "clip").unwrap_or("")).or_insert((0., 0.));
+        if j::f(r, "thirdDepthM", 0.) > w.0 { *w = (j::f(r, "thirdDepthM", 0.), j::f(r, "peakTime", 0.)); }
+    }
+    for (clip, (deep, t)) in worst { found.entry(clip).or_default().push(format!("goes {deep:.3} m below the ground at {t:.3} s")); }
+    for (clip, feet) in detail["clips"].as_object().into_iter().flatten() {
+        let bad: Vec<&str> = feet.as_object().into_iter().flatten().filter(|(_, r)| r["pass"] == false && r["blocking"] == false).map(|(k, _)| k.as_str()).collect();
+        if !bad.is_empty() { found.entry(clip).or_default().push(format!("slides or sinks {}", bad.join(", "))); }
+    }
+    found.into_iter().map(|(clip, what)| json!({"severity": "warning", "class": "physical", "blocking": false, "source": "ground", "clip": clip,
+        "look": format!("{clip} {}, and does not say whether it stands on the ground. Set motion.clips.{clip}.ground to true, false (swimming, flying) or [[from, to], ...] for the seconds it is on it", what.join(" and "))})).collect()
 }
 
 /// Gate 4: every LOD has geometry; every small connected piece touches the

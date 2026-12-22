@@ -238,34 +238,47 @@ impl Copy {
                 report["travelTimes"] = json!(keys.iter().map(|k| round_dp(k.0, 6)).collect::<Vec<_>>());
             } else { report.as_object_mut().unwrap().shift_remove("travelTimes"); }
         }
+        // It is on the ground wherever the source was.
+        if let Some(on) = from.report["groundTimes"].as_array() {
+            let on: Vec<(f64, f64)> = on.iter().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect();
+            let on = carried(&on, keys, lasts, loops);
+            if on.is_empty() { report["grounded"] = json!(false); report.as_object_mut().unwrap().shift_remove("groundTimes"); }
+            else { report["groundTimes"] = json!(on.iter().map(|s| s.map(|t| round_dp(t, 6))).collect::<Vec<_>>()); }
+        }
         // A grip is firm wherever the source's was.
         for h in report["holds"].as_array_mut().into_iter().flatten() {
             let firm: Vec<(f64, f64)> = j::arr(h, "firmKeys").iter().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect();
-            let mut spans: Vec<[f64; 2]> = vec![];
-            for w in keys.windows(2) {
-                let ((t0, a), (t1, b)) = (w[0], w[1]);
-                for l in laps(a, b, lasts, loops) {
-                    for f in &firm {
-                        let (lo, hi) = (f.0 + l as f64 * lasts, f.1 + l as f64 * lasts);
-                        // The part of this step the grip is firm for.
-                        let (x, y) = if a == b { if a < lo - 1e-9 || a > hi + 1e-9 { continue; } (t0, t1) } else {
-                            let at = |s: f64| t0 + (t1 - t0) * (s - a) / (b - a);
-                            let (x, y) = (at(if b > a { lo } else { hi }).max(t0), at(if b > a { hi } else { lo }).min(t1));
-                            if x > y + 1e-9 { continue; }
-                            (x, y.max(x))
-                        };
-                        match spans.last_mut() { Some(s) if x <= s[1] + 1e-6 => s[1] = s[1].max(y), _ => spans.push([x, y]) }
-                    }
-                }
-            }
-            // A brush with the very edge of a grip is not one, unless it is all there is.
-            if spans.iter().any(|s| s[1] - s[0] > 1e-6) { spans.retain(|s| s[1] - s[0] > 1e-6); }
+            let spans = carried(&firm, keys, lasts, loops);
             let h = h.as_object_mut().unwrap();
             for k in ["start", "end", "phase", "keysHeld", "worstAt"] { h.shift_remove(k); }
             if let Some(s) = spans.first() { h.insert("firmAt".into(), json!(round_dp(s[0], 6))); } else { h.shift_remove("firmAt"); }
             h.insert("firmKeys".into(), json!(spans));
         }
     }
+}
+
+/// The source's spans of time, at the times here that reach them.
+fn carried(firm: &[(f64, f64)], keys: &[(f64, f64)], lasts: f64, loops: bool) -> Vec<[f64; 2]> {
+    let mut spans: Vec<[f64; 2]> = vec![];
+    for w in keys.windows(2) {
+        let ((t0, a), (t1, b)) = (w[0], w[1]);
+        for l in laps(a, b, lasts, loops) {
+            for f in firm {
+                let (lo, hi) = (f.0 + l as f64 * lasts, f.1 + l as f64 * lasts);
+                // The part of this step the grip is firm for.
+                let (x, y) = if a == b { if a < lo - 1e-9 || a > hi + 1e-9 { continue; } (t0, t1) } else {
+                    let at = |s: f64| t0 + (t1 - t0) * (s - a) / (b - a);
+                    let (x, y) = (at(if b > a { lo } else { hi }).max(t0), at(if b > a { hi } else { lo }).min(t1));
+                    if x > y + 1e-9 { continue; }
+                    (x, y.max(x))
+                };
+                match spans.last_mut() { Some(s) if x <= s[1] + 1e-6 => s[1] = s[1].max(y), _ => spans.push([x, y]) }
+            }
+        }
+    }
+    // A brush with the very edge of a span is not one, unless it is all there is.
+    if spans.iter().any(|s| s[1] - s[0] > 1e-6) { spans.retain(|s| s[1] - s[0] > 1e-6); }
+    spans
 }
 
 /// The least time between two keys that stay apart as f32.

@@ -218,6 +218,8 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 crosses(&mine, &surface(pose))
             };
             let seated = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64| if d > tolerance && through(pose) { 0.0 } else { d };
+            // The same, for a pair that must keep apart: passing through is no gap.
+            let apart = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64, required: f64| if d >= required && through(pose) { 0.0 } else { d };
             let required = c.spec.gap.unwrap_or(tolerance);
             let h = tolerance.max(required).max(1e-6);
             let rest_distance = distance(&rest, h);
@@ -342,10 +344,10 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 }
                 _ => {
                     if shared > 0 { faults.push(json!({"code": "attachment.fused", "lod": v.name, "value": shared})); }
-                    let mut worst = (rest_distance, None::<(String, f64)>);
+                    let mut worst = (if shared == 0 { apart(&rest, rest_distance, required) } else { rest_distance }, None::<(String, f64)>);
                     if c.spec.declared {
                         for (clip, t, pose) in &sampled {
-                            let d = distance(pose, h);
+                            let d = if worst.0 > 0.0 { apart(pose, distance(pose, h), required) } else { distance(pose, h) };
                             if d < worst.0 { worst = (d, Some((clip.clone(), *t))); }
                         }
                     }

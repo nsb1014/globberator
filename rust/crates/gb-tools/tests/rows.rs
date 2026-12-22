@@ -81,7 +81,16 @@ fn pieces_stay_stiff_on_their_own_joint_through_every_detail_level() {
 #[test]
 fn a_piece_that_touches_nothing_outside_is_named() {
     // The first quill starts so near the shoulder that the trunk swallows it.
-    let (v, report) = check(&dir("buried"), &recipe(0.12));
+    let mut r = recipe(0.12);
+    // Among close neighbours it touches the next one, so the file check calls
+    // it attached. Its own connection still says that it misses its host.
+    let (v, report) = check(&dir("among"), &r);
+    assert_eq!(v["pass"], true, "{v}");
+    assert_eq!(report["connections"]["implied"], json!(["quill_1_L", "quill_1_R"]));
+    // Alone in there, it touches nothing at all.
+    r["parts"][1]["row"]["count"] = json!(2);
+    r["motion"] = json!({"include": []});
+    let (v, report) = check(&dir("buried"), &r);
     assert_eq!(v["pass"], false);
     let gate = v["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "no detached or missing geometry").unwrap();
     assert_eq!(gate["detail"]["lods"][0]["detached"], json!(["quill_1_L", "quill_1_R"]), "{gate}");
@@ -152,4 +161,25 @@ fn flush_pieces_lie_along_the_body_wherever_it_narrows() {
     let lay = build("flush");
     let (l, r) = (heights(&lay, "_L"), heights(&lay, "_R"));
     for h in l.iter().chain(&r) { assert!((0.01..0.05).contains(h), "{l:?} {r:?}"); }
+}
+
+/// A broad slab beside the trunk, and a blade that passes through its middle.
+#[test]
+fn a_piece_that_must_keep_clear_cannot_pass_through_between_corners() {
+    let run = |up: f64| {
+        let mut r = recipe(0.4);
+        let mount = json!({"bind": r["parts"][0]["mount"]["bind"], "theta": 90});
+        r["motion"] = json!({"include": []});
+        r["parts"] = json!([
+            {"uid": "slab", "part": "prims", "orient": "native", "mount": mount, "params": {"shapes": [{"type": "plate", "length": 0.8, "width": 0.8, "thickness": 0.01, "segments": [1, 2], "center": [0, 0.5, 0], "pitch": 90}]}},
+            {"uid": "blade", "part": "prims", "orient": "native", "mount": mount, "connect": [{"mode": "clear", "to": "slab", "gap": 0.02}],
+             "params": {"shapes": [{"type": "plate", "length": 0.8, "width": 0.3, "thickness": 0.01, "segments": [1, 2], "center": [0.05, up, -0.4]}]}}]);
+        let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
+        b.report["connections"]["connections"].as_array().unwrap().iter().find(|c| c["name"] == "blade").unwrap().clone()
+    };
+    let through = run(0.3);
+    assert_eq!((&through["pass"], &through["faults"][0]["code"], &through["lods"][0]["minDistance"]), (&json!(false), &json!("attachment.tooClose"), &json!(0.0)), "{through}");
+    assert!(through["lods"][0]["restDistance"].as_f64().unwrap() > 0.02, "a corner is close enough to catch this without the crossing test: {through}");
+    let apart = run(0.6);
+    assert_eq!(apart["pass"], true, "{apart}");
 }

@@ -11,6 +11,6 @@ pub mod video;
 
 pub use image::Image;
 pub use raster::{render, RenderMesh, Textures, Options};
-pub use view::{camera_for, Camera, VIEWS};
+pub use view::{camera_for, fit_box, Camera, VIEWS};
 pub use scene::{Scene, from_asset, GlbAsset};
 pub use image::contact_sheet;

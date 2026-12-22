@@ -58,7 +58,7 @@ impl Contact {
             if gap > far { return None; }
             // Wherever the point goes, the skin nearest to it is one of these.
             let wide = (2.0 * reach + gap).powi(2);
-            let mut near = Near { point, from, gap, allowed: self.slack, skin: skin.iter().copied().filter(|s| sq(s.0, from) <= wide).collect() };
+            let mut near = Near { point, from, gap, allowed: self.slack, spacing: self.slack, skin: skin.iter().copied().filter(|s| sq(s.0, from) <= wide).collect() };
             // As deep as the pose puts it, and a voxel more.
             let deep = near.depth(from).0.max(0.0);
             near.allowed += deep;
@@ -72,7 +72,7 @@ fn sq(a: V3, b: V3) -> f64 { let d = sub(a, b); dot(d, d) }
 
 /// A moving point that can reach the body: where it is posed, how far it can go
 /// before it could touch, how deep it may be, and the skin near it.
-struct Near { point: usize, from: V3, gap: f64, allowed: f64, skin: Vec<(V3, V3)> }
+struct Near { point: usize, from: V3, gap: f64, allowed: f64, spacing: f64, skin: Vec<(V3, V3)> }
 
 impl Near {
     /// How far under the nearest skin `p` is, and the way out.
@@ -80,7 +80,11 @@ impl Near {
         let (mut best, mut least) = (0, f64::INFINITY);
         for (i, s) in self.skin.iter().enumerate() { let d = sq(s.0, p); if d < least { (best, least) = (i, d); } }
         let (at, n) = self.skin[best];
-        (dot(n, sub(at, p)), n)
+        let out = sub(at, p);
+        let deep = dot(n, out);
+        // From inside, the nearest skin is straight out. Past the edge of a thin
+        // part it is off to the side, and may face away from a point outside.
+        (if deep < 0.8 * len(out) && len(out) > self.spacing { 0.0 } else { deep }, n)
     }
 }
 

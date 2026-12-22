@@ -207,6 +207,12 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
         let base = l.strip_suffix("_L")?;
         (r.strip_suffix("_R") == Some(base)).then(|| base.to_string())
     });
+    // Sculpting and shapes name a bone in a mask and a joint in a frame.
+    sculpts(next, &mut |at, k, v| {
+        let to = if k == "bone" || k == "joint" { anchor_rename(v) } else { None };
+        if to.is_some() { changed.push(at); }
+        to
+    });
     for (i, part) in next.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         for (k, v) in part.pointer_mut("/params/joints").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
             if let Some(to) = v.as_str().and_then(rename) { *v = json!(to); changed.push(format!("/parts/{i}/params/joints/{k}")); }
@@ -241,6 +247,26 @@ fn typed_ops(next: &mut Value) -> impl Iterator<Item = (String, &mut Value)> {
         let at = format!("/motion/clips/{}/ops", gb_core::diagnostic::pointer(clip));
         spec.get_mut("ops").and_then(Value::as_array_mut).into_iter().flatten().enumerate().map(move |(i, op)| (format!("{at}/{i}"), op))
     })
+}
+
+/// Offer every name in the sculpt stack and the shapes for a new one.
+fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
+    fn walk(v: &mut Value, at: &str, to: &mut dyn FnMut(String, &str, &str) -> Option<String>) {
+        match v {
+            Value::Object(o) => for (k, v) in o {
+                let at = format!("{at}/{}", gb_core::diagnostic::pointer(k));
+                match v.as_str().and_then(|s| to(at.clone(), k, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
+            },
+            Value::Array(a) => for (i, v) in a.iter_mut().enumerate() { walk(v, &format!("{at}/{i}"), to); },
+            _ => {}
+        }
+    }
+    for k in ["sculpt", "shapes"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
+}
+
+/// Sculpt masks and protected zones name a limb or part, with or without a side.
+pub fn rename_region(next: &mut Value, uid: &str, to: &str) {
+    sculpts(next, &mut |_, k, v| ["region", "membrane"].contains(&k).then(|| v.strip_prefix(uid)).flatten().filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
 }
 
 /// Typed ops name a limb by its uid, with or without a side.

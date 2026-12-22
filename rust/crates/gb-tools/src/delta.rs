@@ -109,10 +109,17 @@ fn content(bytes: &[u8]) -> Result<Content> {
         // The bones behind the joint slots its vertices name.
         let skin = nodes.iter().find(|n| n["mesh"] == mi).and_then(|n| n["skin"].as_u64());
         let bones: Vec<String> = skin.map_or(vec![], |s| j::arr(&glb.json["skins"][s as usize], "joints").iter().map(name).collect());
+        // How much of each shape is on at rest.
+        if let Some(w) = m.get("weights") { h.update(w.to_string()); }
         for p in j::arr(m, "primitives") {
             data(&mut h, &p["indices"])?;
             for (k, a) in p["attributes"].as_object().into_iter().flatten() {
                 if bones.is_empty() || !(k.starts_with("JOINTS_") || k.starts_with("WEIGHTS_")) { h.update(k); data(&mut h, a)?; }
+            }
+            // The shapes the skin can take, by what they move.
+            for (i, t) in j::arr(p, "targets").iter().enumerate() {
+                h.update(format!("shape {}", m["extras"]["targetNames"][i]));
+                for (k, a) in t.as_object().into_iter().flatten() { h.update(k); data(&mut h, a)?; }
             }
             if bones.is_empty() { continue; }
             let mut held: Vec<Vec<(&str, f64)>> = vec![];
@@ -216,6 +223,19 @@ mod tests {
         // The same slot numbers, now naming other bones.
         assert_eq!(differs(rig(["root", "second", "first", "third"], "first", "first", 0.)), (false, true), "slots reassigned");
         assert_eq!(differs(rig(["root", "first", "second", "third"], "first", "second", 0.5)), (true, false), "bind pose moved");
+    }
+
+    #[test]
+    fn a_shape_that_moves_further_or_is_renamed_is_a_change() {
+        use gb_gltf::{Document, Material, MeshData, Target};
+        let shaped = |name: &str, by: f32| {
+            let mesh = MeshData { name: "Skin".into(), positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.], normals: [0., 0., 1.].repeat(3), indices: vec![0, 1, 2],
+                joints: vec![0; 12], weights: [1., 0., 0., 0.].repeat(3), targets: vec![Target { name: name.into(), positions: vec![0., 0., by, 0., 0., 0., 0., 0., 0.], normals: vec![0.; 9] }], ..Default::default() };
+            let bytes = Document { scene_name: "s".into(), joints: vec![gb_gltf::Joint { name: "root".into(), rest: [0.; 3], parent: None }], animations: vec![], scene_extras: None, material: Material::Clay { name: "c".into(), roughness: 0.5 }, meshes: vec![mesh] }.to_glb().unwrap();
+            content(&bytes).unwrap().meshes
+        };
+        assert!(shaped("puff", 0.1) == shaped("puff", 0.1));
+        assert!(shaped("puff", 0.1) != shaped("puff", 0.2) && shaped("puff", 0.1) != shaped("swell", 0.1));
     }
 
     #[test]

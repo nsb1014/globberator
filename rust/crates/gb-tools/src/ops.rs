@@ -749,7 +749,10 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             }).collect();
                         }
                     }
-                    if key == "limbs" { if let Some(name) = to.as_str() { crate::topology::rename_limb(&mut next, &uid, name); } }
+                    if let Some(name) = to.as_str() {
+                        if key == "limbs" { crate::topology::rename_limb(&mut next, &uid, name); }
+                        crate::topology::rename_region(&mut next, &uid, name);
+                    }
                     let bones = crate::topology::rename_bones(&mut next, &uid, to.as_str().unwrap_or(""), before)?;
                     let mut change = json!({"op": "rename", "uid": uid, "to": to});
                     if !bones.is_empty() { change["bones"] = json!(bones); }

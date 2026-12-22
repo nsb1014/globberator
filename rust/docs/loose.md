@@ -79,7 +79,8 @@ Tails follow through in loops by default. Give one a `dynamics` object to get th
 
 - An area moves as one lump. It has no folds or ripples of its own.
 - Contact is tested on a sample of the moving skin at every frame. It allows one voxel more
-  than the pose itself. An area sees the clip's [shapes](shapes.md), a swinging part doesn't. Two loose areas don't push each other.
+  than the pose itself. An area sees the clip's [shapes](shapes.md), a swinging part
+  sees neither those nor a clip's scale. Two loose areas don't push each other.
 - Skin of the same part is not tested, so a very loose dewlap can cross the chest it grows from.
 
 ## In the exported file

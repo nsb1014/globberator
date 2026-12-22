@@ -22,6 +22,26 @@ Seat each shell against the body, check for visible gaps at full extension and
 inspect each LOD. The detached geometry gate still applies. The build report
 lists shell names and dense mesh counts in `independentSurfaces`.
 
+## Sweep a shape along a line
+
+A `sweep` is one round tube along a smooth line. Use it for a horn, a tusk, a
+tentacle, a spiral shell or a raised ridge, in place of a string of cones.
+
+```json
+{"type": "sweep", "path": [[0,0,0], [0,0.1,0.02], [0,0.15,0.1]], "r": [0.03, 0.004], "ridges": {"count": 9, "height": 0.15}}
+{"type": "sweep", "coil": {"turns": 2.9, "radius": 0.165, "shrink": 0.52, "rise": 0.1}, "r": 0.125}
+```
+
+- `path` passes through every point. `r` is one radius, `[start, end]`, or one for each point.
+- `coil` starts at the shape's `center` heading along z, and curls up toward y. `shrink` is
+  the size of each turn next to the one before, and `r` shrinks with it. `rise` is how far
+  the first turn climbs along x; a negative one climbs the other way, for a coil of the
+  other hand. Turn it with `pitch`, `yaw` and `roll`.
+- A shorter coil is the start of a longer one. To hollow a shell, add the same coil
+  with fewer `turns`, a smaller `r` and `"subtract": true`.
+- `ridges` are rings around the tube. `height` is a share of the radius.
+- On a part with a `chain`, a sweep bends smoothly with the bones, as other shapes do.
+
 ## Separate objects
 
 Set `"surface": "separate"` on anything the creature wears, holds or lives in and could

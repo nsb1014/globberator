@@ -1,0 +1,382 @@
+{
+ "format": "globberator3js.recipe",
+ "version": 2,
+ "name": "Hermit crab",
+ "notes": "Judged by eye",
+ "clay": {
+  "voxel": 0.01,
+  "smoothing": 3
+ },
+ "spine": [
+  {
+   "id": "r0",
+   "y": 0.17,
+   "z": -0.2,
+   "w": 0.05,
+   "h": 0.05
+  },
+  {
+   "id": "r1",
+   "y": 0.17,
+   "z": -0.09,
+   "w": 0.08,
+   "h": 0.07
+  },
+  {
+   "id": "r2",
+   "y": 0.175,
+   "z": 0.02,
+   "w": 0.085,
+   "h": 0.07
+  },
+  {
+   "id": "r3",
+   "y": 0.17,
+   "z": 0.12,
+   "w": 0.06,
+   "h": 0.045
+  }
+ ],
+ "rig": {
+  "spine": [
+   {
+    "name": "pelvis",
+    "station": "r0"
+   },
+   {
+    "name": "chest",
+    "station": "r2"
+   }
+  ]
+ },
+ "body": {
+  "part": "spine_body",
+  "params": {}
+ },
+ "limbs": [
+  {
+   "uid": "legb",
+   "role": "leg",
+   "mount": {
+    "bind": [
+     "r2",
+     "r3",
+     0.15
+    ],
+    "theta": -20,
+    "depth": 0.8
+   },
+   "terminal": "foot",
+   "segments": [
+    [
+     0.090630778703665,
+     0.05,
+     0.04226182617406995
+    ],
+    [
+     0.090630778703665,
+     -0.07,
+     0.04226182617406995
+    ],
+    [
+     0.027189233611099498,
+     -0.12,
+     0.012678547852220983
+    ]
+   ],
+   "radii": [
+    0.022,
+    0.022,
+    0.017,
+    0.007
+   ]
+  },
+  {
+   "uid": "lega",
+   "role": "leg",
+   "mount": {
+    "bind": [
+     "r2",
+     "r3",
+     0.55
+    ],
+    "theta": -20,
+    "depth": 0.8
+   },
+   "terminal": "foot",
+   "segments": [
+    [
+     0.06427876096865394,
+     0.05,
+     0.0766044443118978
+    ],
+    [
+     0.06427876096865394,
+     -0.07,
+     0.0766044443118978
+    ],
+    [
+     0.01928362829059618,
+     -0.12,
+     0.02298133329356934
+    ]
+   ],
+   "radii": [
+    0.022,
+    0.022,
+    0.017,
+    0.007
+   ]
+  },
+  {
+   "uid": "claw",
+   "role": "arm",
+   "mount": {
+    "bind": [
+     "r2",
+     "r3",
+     0.85
+    ],
+    "theta": -10,
+    "depth": 0.8
+   },
+   "terminal": "tip",
+   "segments": [
+    [
+     0.05,
+     0.01,
+     0.07
+    ],
+    [
+     -0.01,
+     -0.03,
+     0.08
+    ],
+    [
+     -0.02,
+     -0.01,
+     0.07
+    ]
+   ],
+   "radii": [
+    0.024,
+    0.026,
+    0.045,
+    0.012
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "uid": "shell",
+   "part": "prims",
+   "mount": {
+    "bind": [
+     "r0",
+     "r1",
+     0
+    ],
+    "theta": 90,
+    "depth": 0
+   },
+   "surface": "separate",
+   "params": {
+    "blend": 0.012,
+    "shapes": [
+     {
+      "type": "sweep",
+      "coil": {
+       "turns": 2.9,
+       "radius": 0.165,
+       "shrink": 0.52,
+       "rise": -0.096
+      },
+      "r": 0.125,
+      "yaw": 180
+     },
+     {
+      "type": "sweep",
+      "coil": {
+       "turns": 0.85,
+       "radius": 0.165,
+       "shrink": 0.52,
+       "rise": -0.096
+      },
+      "r": 0.097,
+      "yaw": 180,
+      "subtract": true
+     },
+     {
+      "type": "cone",
+      "subtract": true,
+      "a": [
+       0,
+       0,
+       0
+      ],
+      "b": [
+       0,
+       0,
+       0.2
+      ],
+      "r": [
+       0.097,
+       0.155
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "uid": "eye",
+   "part": "prims",
+   "mirror": true,
+   "mount": {
+    "bind": [
+     "r2",
+     "r3",
+     0.8
+    ],
+    "theta": 60,
+    "depth": 0.8
+   },
+   "params": {
+    "blend": 0.01,
+    "shapes": [
+     {
+      "type": "cone",
+      "a": [
+       0,
+       -0.02,
+       0
+      ],
+      "b": [
+       0,
+       0.07,
+       0.02
+      ],
+      "r": [
+       0.012,
+       0.012
+      ]
+     },
+     {
+      "type": "ellipsoid",
+      "center": [
+       0,
+       0.08,
+       0.022
+      ],
+      "radii": [
+       0.017,
+       0.02,
+       0.017
+      ],
+      "tone": 0.05,
+      "blend": 0.002
+     }
+    ]
+   }
+  }
+ ],
+ "motion": {
+  "fps": 30,
+  "include": [
+   "withdraw",
+   "leave"
+  ],
+  "clips": {
+   "withdraw": {
+    "length": 2.4,
+    "loop": true,
+    "tracks": {
+     "bone:pelvis.translation": [
+      [
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0.8,
+       0,
+       0,
+       -0.09
+      ],
+      [
+       1.4,
+       0,
+       0,
+       -0.09
+      ],
+      [
+       2.4,
+       0,
+       0,
+       0
+      ]
+     ]
+    },
+    "ops": [
+     {
+      "id": "still",
+      "op": "hold",
+      "bone": "shell",
+      "to": "scene"
+     },
+     {
+      "id": "flega_L",
+      "op": "hold",
+      "limb": "lega_L",
+      "to": "scene"
+     },
+     {
+      "id": "flega_R",
+      "op": "hold",
+      "limb": "lega_R",
+      "to": "scene"
+     },
+     {
+      "id": "flegb_L",
+      "op": "hold",
+      "limb": "legb_L",
+      "to": "scene"
+     },
+     {
+      "id": "flegb_R",
+      "op": "hold",
+      "limb": "legb_R",
+      "to": "scene"
+     }
+    ]
+   },
+   "leave": {
+    "length": 2,
+    "tracks": {
+     "bone:pelvis.translation": [
+      [
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       2,
+       0,
+       0,
+       0.5
+      ]
+     ]
+    },
+    "ops": [
+     {
+      "id": "left",
+      "op": "hold",
+      "bone": "shell",
+      "to": "scene"
+     }
+    ]
+   }
+  }
+ }
+}

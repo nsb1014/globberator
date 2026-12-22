@@ -23,11 +23,10 @@ which command suits a creature.
 
 ## Worth adding
 
-In suggested order. The order is a judgment: only the first has come up in a build so far.
+In suggested order. The order is a judgment.
 
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
-| Shape swept along a curve, with a radius and a repeat | Curve bevel, Screw, Array along a curve | Many cones placed by a script | A spiral shell took 34 cones. Also horns, tusks, coils and ridges |
 | Chain that follows a curve | Spline IK, Follow Path | One key track per bone | Tentacles, snakes, tails and trunks |
 | Mirror and retime a clip | Paste flipped, Mirror, Scale keys | Author each side or speed by hand | A left strike should give the right one |
 | Part that stays on a moving surface | Shrinkwrap constraint | `hold` keeps to one point | A foot on a back, a belly on the ground, a hand sliding on a bar |
@@ -46,6 +45,7 @@ In suggested order. The order is a judgment: only the first has come up in a bui
 | Skin, Metaballs, Remesh, Decimate | Clay shapes, `voxel` and detail levels |
 | Boolean union and difference, Solidify, Mirror | Fused and `subtract` shapes, sheet thickness, `mirror` |
 | Array | [Rows](../rust/docs/rows.md) |
+| Curve bevel, Screw | [Sweeps](../rust/docs/rig-controls.md#sweep-a-shape-along-a-line) |
 | Bend, twist, taper, smooth, displace | [Sculpting](../rust/docs/sculpting.md) |
 | Weight paint and smoothing | `skin.paint` and [diffusion](../rust/docs/rig-controls.md) |
 | Shape keys | [Shapes](../rust/docs/shapes.md) |

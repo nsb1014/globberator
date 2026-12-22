@@ -10,6 +10,7 @@
 //!   "shapes": [
 //!     {"type": "loft", "rings": [[0, 0, 0, 0.05, 0.015], [0, 0.07, 0, 0.035, 0.01], [0, 0.13, 0, 0.004, 0.004]]},
 //!     {"type": "cone", "a": [0, 0, 0], "b": [0, 0.1, 0], "r": [0.02, 0.004]},
+//!     {"type": "sweep", "path": [[0, 0, 0], [0, 0.1, 0], [0, 0.13, 0.06]], "r": [0.02, 0.004]},
 //!     {"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.02, 0.03, 0.01], "pitch": 0, "yaw": 0, "roll": 0},
 //!     {"type": "mesh", "mesh": {"vertices": "...", "triangles": "..."}, "center": [0, 0, 0], "size": 1, "keep": false},
 //!     {"type": "plate", "length": 0.1, "width": 0.05, "thickness": 0.003, "bend": 10, "cup": 20}
@@ -64,7 +65,7 @@ fn seg_dist(p: V3, a: V3, b: V3) -> f64 {
 
 pub const PARAM_KEYS: &[&str] = &["offset", "pitch", "yaw", "roll", "blend", "tone", "tag", "chain", "shapes", "dynamics", "contacts", "size", "cap", "hinges", "joint", "slide", "_bones", "_own", "_frame"];
 pub const SHAPE_KEYS: &[&str] = &["type", "center", "radii", "pitch", "yaw", "roll", "a", "b", "r", "rings", "across", "blend", "tone", "subtract", "bone", "hinge", "mesh", "size", "keep",
-    "length", "width", "thickness", "outline", "bend", "cup", "segments"];
+    "length", "width", "thickness", "outline", "bend", "cup", "segments", "path", "coil", "ridges"];
 
 pub const HINGE_KEYS: &[&str] = &["pivot", "axis", "angle", "role"];
 /// What drives a hinge: the clips' mouth (jaw), hand (grip, digit), stroke
@@ -128,6 +129,7 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         let plate = json::s(sh, "type") == Some("plate");
         for (k, v) in so {
             if !plate && crate::plate::PLATE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a plate has {k}"); }
+            if json::s(sh, "type") != Some("sweep") && crate::sweep::SWEEP_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a sweep has {k}"); }
             if plate && ["subtract", "blend", "keep", "size"].contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: a plate keeps its own surface, so {k} does nothing; remove it"); }
             if !SHAPE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: unknown key \"{k}\" (valid: {})", SHAPE_KEYS.join(", ")); }
             if ["center", "radii", "a", "b", "across"].contains(&k.as_str()) { vec3(v, &format!("shape {si} {k}"))?; }
@@ -251,6 +253,12 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 }).collect();
                 Prim::loft(rings)
             }
+            "sweep" => {
+                let at = crate::sweep::stations(s).map_err(|e| anyhow::anyhow!("part {uid} shape {si}: {e}"))?;
+                let c = json::v3k(s, "center").unwrap_or([0.0; 3]);
+                let r2 = rot_xyz(json::f_or(s, "pitch", 0.0) * D2R, json::f_or(s, "yaw", 0.0) * D2R, json::f_or(s, "roll", 0.0) * D2R);
+                crate::sweep::solid(&at.into_iter().map(|(p, r)| (world(add(c, r2(p))), r)).collect::<Vec<_>>())
+            }
             // A plate is stiff: it follows one bone, even beside a chain.
             "plate" => {
                 let m = crate::plate::plate(s).map_err(|e| anyhow::anyhow!("part {uid} shape {si}: {e}"))?;
@@ -294,7 +302,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 gb_clay::mesh_sdf::mesh_union(&verts, &m.bodies(), cell, json::f(s, "blend", blend))
                     .ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: the mesh is too large for this voxel size; reduce size or raise clay.voxel"))?
             }
-            other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, mesh, plate)"),
+            other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, sweep, mesh, plate)"),
         };
         prim = prim.blend(json::f(s, "blend", blend)).tone(json::fo(s, "tone").or(tone)).tag(&tag);
         prim.subtract = json::b(s, "subtract") == Some(true);

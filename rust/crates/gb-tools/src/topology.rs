@@ -159,6 +159,13 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
             }
         }
     }
+    for (name, d) in next.pointer_mut("/motion/drivers").and_then(Value::as_object_mut).into_iter().flatten() {
+        let Some(moves) = d.get_mut("moves").and_then(Value::as_object_mut) else { continue };
+        // A paired driver leaves the side off its bone names.
+        let key_of = |k: &str| k.strip_prefix("bone:").and_then(|k| k.rsplit_once('.')).and_then(|(n, ch)| rename(n)
+            .or_else(|| rename(&format!("{n}_L")).map(|to| to.strip_suffix("_L").map_or(to.clone(), String::from))).map(|to| format!("bone:{to}.{ch}")));
+        rekey(moves, &format!("/motion/drivers/{}/moves", gb_core::diagnostic::pointer(name)), &key_of, &mut changed)?;
+    }
     if let Some(pivots) = next.pointer_mut("/rig/pivots").and_then(Value::as_object_mut) {
         rekey(pivots, "/rig/pivots", &|k: &str| rename(k), &mut changed)?;
     }

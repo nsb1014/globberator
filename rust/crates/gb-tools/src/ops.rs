@@ -736,6 +736,17 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             }
                         }
                     }
+                    // So do the drivers that pose a limb or move a row by its uid.
+                    if let Some(name) = to.as_str() {
+                        for d in next.pointer_mut("/motion/drivers").and_then(Value::as_object_mut).into_iter().flat_map(|d| d.values_mut()) {
+                            let Some(moves) = d.get_mut("moves").and_then(Value::as_object_mut) else { continue };
+                            *moves = std::mem::take(moves).into_iter().map(|(k, v)| {
+                                let row = k.strip_prefix("row:").and_then(|r| r.strip_prefix(uid.as_str())).filter(|r| r.starts_with('.')).map(|ch| format!("row:{name}{ch}"));
+                                let pose = (k == format!("pose:{uid}")).then(|| format!("pose:{name}"));
+                                (row.or(pose).unwrap_or(k), v)
+                            }).collect();
+                        }
+                    }
                     changes.push(json!({"op": "rename", "uid": uid, "to": to}));
                 }
                 n if n.starts_with("sculpt") => changes.push(sculpt_op(&mut next, op, n)?),

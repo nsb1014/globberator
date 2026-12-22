@@ -27,7 +27,7 @@ fn parse_keys(v: &Value) -> Vec<(f64, f64)> { j::rows(v).iter().filter(|r| r.len
 fn parse_tracks(v: &Value) -> std::collections::HashMap<String, Vec<(f64, f64)>> {
     let mut out = std::collections::HashMap::new();
     for (k, x) in v.as_object().into_iter().flatten() {
-        if k.starts_with("bone:") { continue; }
+        if k.starts_with("bone:") || k.starts_with("driver:") { continue; }
         // `LIMB.hand` keys are [t, x, y, z]: split into hand.x, hand.y, hand.z.
         if k.ends_with(".hand") {
             let rows: Vec<Vec<f64>> = j::rows(x).into_iter().filter(|r| r.len() >= 4).collect();
@@ -52,7 +52,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
     }
     let procedural = base.unwrap_or(clip);
     let free_pose = (base.is_some() && is_free(procedural)) || procedural == "regrip";
-    let mut bones = vec![];
+    let (mut bones, mut driven) = (vec![], vec![]);
     let slides: Vec<_> = rig.parts.iter().filter_map(|p| p.slide.map(|(a, r)| (p.bone, a, r))).collect();
     for field in ["tracks", "overlay"] {
         let Some(obj) = spec.get(field) else { continue };
@@ -62,6 +62,10 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
             let path = format!("motion.clips.{clip}.{field}.{k}");
             if let Some(name) = k.strip_prefix("bone:") {
                 bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay", &slides).context(path)?);
+                continue;
+            }
+            if let Some(name) = k.strip_prefix("driver:") {
+                driven.extend(super::drivers::compile(rig, parents, &slides, name, v, field == "overlay").context(path)?);
                 continue;
             }
             match k.rsplit_once('.') {
@@ -90,10 +94,12 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     }
                 }
                 Some((_, ch)) => anyhow::bail!("{path}: unknown limb channel {ch:?}; channels: {}", LIMB_CHANNELS.join(", ")),
-                None => anyhow::bail!("{path}: unknown track; tracks: {}, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation or bone:NAME.slide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
+                None => anyhow::bail!("{path}: unknown track; tracks: {}, driver:NAME, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation or bone:NAME.slide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
             }
         }
     }
+    // Drivers come last: a pose they blend to is where the limb ends up.
+    bones.extend(driven);
     Ok(bones)
 }
 
@@ -452,6 +458,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         if lo < least - 1e-6 || hi > most + 1e-6 { row["pastLimit"] = json!(true); }
         Some((an.rig.names[p.bone].clone(), row))
     }).collect();
+    let drivers = custom.map(super::drivers::used).unwrap_or_default();
+    if !drivers.is_empty() { report["drivers"] = json!(drivers); }
     if !slid.is_empty() { report["slides"] = json!(slid); }
     if !holds.is_empty() { report["holds"] = json!(holds); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }

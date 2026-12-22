@@ -2,13 +2,15 @@
 //! posing (including IK) and before spring simulation, for every locomotion mode.
 use super::m3::{euler, smooth};
 use anyhow::{ensure, Context, Result};
-use gb_core::math::{add, lerp3, quat_mul, Quat, V3};
+use gb_core::math::{add, lerp3, quat_mul, quat_slerp, Quat, QID, V3};
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Channel {
     Rotation,
     Translation,
+    /// Turns the bone to `turn`, more and more over the span of the two keys.
+    Pose,
 }
 
 pub(super) struct BoneTrack {
@@ -17,6 +19,9 @@ pub(super) struct BoneTrack {
     keys: Vec<[f64; 4]>,
     delay: f64,
     pub(super) phase: bool,
+    turn: Quat,
+    /// Read the keys at this driver value instead of at the time.
+    by: Option<Vec<[f64; 2]>>,
 }
 
 impl BoneTrack {
@@ -109,10 +114,22 @@ impl BoneTrack {
             keys,
             delay,
             phase,
+            turn: QID,
+            by: None,
         })
     }
 
+    /// Turn `bone` from wherever the clip has it to `turn` as a driver goes
+    /// from `range[0]` to `range[1]`.
+    pub(super) fn pose(bone: usize, turn: Quat, range: [f64; 2]) -> Self {
+        let keys = vec![[range[0], 0., 0., 0.], [range[1], 1., 0., 0.]];
+        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, by: None }
+    }
+
+    pub(super) fn driven(self, curve: Vec<[f64; 2]>, phase: bool) -> Self { Self { by: Some(curve), phase, ..self } }
+
     pub(super) fn end_time(&self) -> f64 {
+        if let Some(curve) = &self.by { return curve.last().unwrap()[0]; }
         self.keys.last().unwrap()[0] + self.delay * (self.bones.len() - 1) as f64
     }
 
@@ -126,7 +143,9 @@ impl BoneTrack {
         let Some(&b) = self.keys.get(i) else {
             return xyz(a);
         };
-        lerp3(xyz(a), xyz(b), smooth((t - a[0]) / (b[0] - a[0])))
+        let s = (t - a[0]) / (b[0] - a[0]);
+        // A driver's own curve is eased already, and its moves keep in proportion.
+        lerp3(xyz(a), xyz(b), if self.by.is_some() { s } else { smooth(s) })
     }
 
     pub(super) fn apply(
@@ -141,14 +160,20 @@ impl BoneTrack {
         for (i, (rot, pos)) in q.iter_mut().zip(t).enumerate() {
             let time = period * i as f64 / frames as f64;
             for (k, &b) in self.bones.iter().enumerate() {
-                let at = time - k as f64 * self.delay;
-                let value = self.sample(if looped { at.rem_euclid(period) } else { at });
+                let value = match &self.by {
+                    Some(curve) => self.sample(eased(curve, time) - k as f64 * self.delay),
+                    None => {
+                        let at = time - k as f64 * self.delay;
+                        self.sample(if looped { at.rem_euclid(period) } else { at })
+                    }
+                };
                 match self.channel {
                     Channel::Rotation => {
                         let [x, y, z] = value.map(f64::to_radians);
                         rot[b] = quat_mul(rot[b], euler(x, y, z).to_quat());
                     }
                     Channel::Translation => pos[b] = add(pos[b], value),
+                    Channel::Pose => rot[b] = quat_slerp(rot[b], self.turn, value[0]),
                 }
             }
         }
@@ -159,6 +184,14 @@ impl BoneTrack {
     }
 
     pub(super) fn rotates(&self, bone: usize) -> bool {
-        self.channel == Channel::Rotation && self.bones.contains(&bone)
+        self.channel != Channel::Translation && self.bones.contains(&bone)
     }
+}
+
+/// A driver's value at `t`, eased between its keys.
+fn eased(curve: &[[f64; 2]], t: f64) -> f64 {
+    let i = curve.partition_point(|k| k[0] < t);
+    if i == 0 { return curve[0][1]; }
+    let a = curve[i - 1];
+    curve.get(i).map_or(a[1], |b| a[1] + (b[1] - a[1]) * smooth((t - a[0]) / (b[0] - a[0])))
 }

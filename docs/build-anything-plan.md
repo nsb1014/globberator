@@ -1,6 +1,6 @@
 # General building tools plan
 
-Status: steps 1 to 6 are done.
+Status: steps 1 to 7 are done.
 
 Creatures should be built from general tools, guided by research, not limited to
 a library of finished parts. This plan lists the tools a goose wing

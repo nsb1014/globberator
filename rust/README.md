@@ -29,7 +29,8 @@ Video export uses ffmpeg. See [motion controls](docs/motion-controls.md),
 For Blender editing, use the [local handoff](../docs/local-handoff.md).
 The Rust recipe format is `globberator3js.recipe`. To use a model made
 elsewhere, see [model import](docs/import.md). For scales, plates, spines or
-feathers, see [thin pieces and rows](docs/rows.md).
+feathers, see [thin pieces and rows](docs/rows.md). To fold or open them from one
+value, see [drivers](docs/drivers.md).
 
 ## Toolchain follow-up
 

@@ -34,6 +34,7 @@ bend to a dog's spine.
   enough frames to keep consecutive rotations below 180 degrees.
 - `bone:NAME.slide` moves a part that has a [slide](rig-controls.md#slide-a-part-along-a-line)
   along its line. Its keys are `[t, distance]`, within the part's limits.
+- `driver:NAME` moves many bones from one 0 to 1 value. See [drivers](drivers.md).
 - A plain array addresses one bone. The object form optionally repeats the
   curve down a list of direct children in the exported hierarchy. Each step
   adds the given nonnegative delay, default zero. Loops wrap the delay and

@@ -203,6 +203,8 @@ pub struct AnimRig {
     pub body_w: f64,
     pub spine_radii: Vec<(f64, f64)>,
     pub locomotion: Option<String>,
+    /// `motion.drivers`, as written.
+    pub drivers: Value,
     pub gait_humanoid: bool,
     pub metaball: bool,
     pub bell_center: Option<V3>,
@@ -463,6 +465,7 @@ impl AnimRig {
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),
             spine_radii, spine,
             locomotion: if bell { None } else { loco },
+            drivers: motion["drivers"].clone(),
             gait_humanoid: j::s(&recipe.0, "gait") == Some("humanoid") || j::s(motion, "gait") == Some("humanoid"),
             metaball: false,
             bell_center: if bell { Some([0.0, 0.0, 0.0]).map(|_: V3| rest_hub(asset, &lay.trunk.names, hub)) } else { None },

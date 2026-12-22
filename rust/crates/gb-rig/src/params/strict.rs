@@ -83,6 +83,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             "clips",
             "style",
             "locomotion",
+            "drivers",
             "bell",
             "gait",
             "massCenter",

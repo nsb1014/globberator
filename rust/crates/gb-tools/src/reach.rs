@@ -80,7 +80,7 @@ impl Body {
                     let Some(Some((low, high))) = l.joint_limits.get(k - 1).copied() else { continue };
                     let Some(Some(axis)) = refs.get(k - 1).copied() else { continue };
                     let (a, b) = (sub(l.joints[k], l.joints[k - 1]), sub(l.joints[k + 1], l.joints[k]));
-                    let rest_bend = dot(axis, cross(a, b)).atan2(dot(a, b));
+                    let rest_bend = gb_motion::anim::bend_about(axis, a, b);
                     let Some(&bone) = l.bones.get(k) else { continue };
                     limits[bone] = Limit::Hinge { axis, min: low.to_radians() - rest_bend, max: high.to_radians() - rest_bend, reference: rest_bend };
                     sources[bone] = "bendLimits";

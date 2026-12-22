@@ -174,6 +174,7 @@ pub fn joints(asset: &Asset, recipe: &gb_core::Recipe, appendages: &[String]) ->
             let (inc, out) = (sub(l.joints[k], l.joints[k - 1]), sub(l.joints[k + 1], l.joints[k]));
             let mut rest = dot(norm(inc), norm(out)).clamp(-1.0, 1.0).acos();
             if dot(cross(inc, out), r) < 0.0 { rest = -rest; }
+            if l.hinges.get(k - 1).is_some_and(Option::is_some) { rest = gb_motion::anim::bend_about(r, inc, out); }
             Some((r, high.to_radians() - rest, low.to_radians() - rest))
         });
         let chain = limb.map_or(true, |(l, k)| k > 0 && matches!(l.role.as_str(), "tail" | "fin" | "wing" | "appendage"));

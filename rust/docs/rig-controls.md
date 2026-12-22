@@ -204,15 +204,24 @@ part the limb came from. Every field is optional.
 
 - `root` limits how far the first joint turns, in degrees.
 - `joints` has one entry for each inner joint, from the root outward. `bend` is
-  its minimum and maximum bend in degrees. `axis` is its bend axis on the left
-  or unpaired limb, and the right side is mirrored. `type` is `hinge` or `ball`.
+  its minimum and maximum bend in degrees. `type` is `hinge` or `ball`.
   `limbs[].bendLimits` still overrides `bend`.
-- `poses` names what the limb does while it stands, moves on the ground (`move`),
-  is put away (`stowed`), flies (`air`) or swims (`water`). A pose is one bend per
-  inner joint in degrees, `"rest"`, or the name of another pose. A bend is
-  measured from a straight joint.
-- For a wing, `stowed` bends set how far the elbow and wrist close while the engine keeps the
-  fold along the flank. `"flank"` lets the engine choose the angles too.
+- `axis` is the direction a joint turns about. Write it in the same frame as
+  `segments`, for the left or unpaired limb. The right side is mirrored. The
+  joint then turns only about that axis, even when the resting limb already bends
+  another way, and its bends and limits are measured around it by the right-hand
+  rule. Without an `axis`, the resting bend sets the direction. A ball joint
+  takes no axis, and an axis along the bone is refused.
+- `poses` names what the limb does while it stands (`stand`), moves on the ground
+  (`move`), is put away (`stowed`), flies (`air`) or swims (`water`). A pose is one
+  bend per inner joint in degrees, `"rest"`, or the name of another pose. A bend
+  is measured from a straight joint.
+- A wing can hold different bends in `stand`, `move` and `water`. The bends set
+  how far the elbow and wrist close, and the engine keeps the fold along the
+  flank. `"flank"` lets the engine choose the angles too. A wing's `air` pose can
+  only be `"rest"`, because it flaps from its resting shape.
+- Only a wing takes `stand` and `move`. Other limbs follow their gait.
+- `stowed` is used only where another pose names it.
 - `sweptFlight` keeps a wing's resting sweep in the flapping and gliding poses.
 
 A field that does not fit the limb stops the build and names the limb and field.

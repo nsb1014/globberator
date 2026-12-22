@@ -90,7 +90,7 @@ fn connections_hold_on_every_lod_and_name_each_failing_attachment() {
     // Each broken attachment fails the gate on the connection that broke and
     // on no other, on every LOD.
     let cases: Vec<(&str, Box<dyn Fn(&mut Value)>, Vec<&str>, &str, Vec<&str>)> = vec![
-        ("detached tip", Box::new(|r: &mut Value| { r["parts"][2]["offset"] = json!([0, 0.12, 0]); }),
+        ("detached tip", Box::new(|r: &mut Value| { r["parts"][2]["offset"] = json!([0, 0.14, 0]); }),
             vec!["claw_L", "claw_R"], "attachment.detached", vec!["/parts/2/connect"]),
         ("fused limb", Box::new(|r: &mut Value| {
             r["limbs"][1]["mount"]["bind"] = json!(["r0", "mid", 0.36]);

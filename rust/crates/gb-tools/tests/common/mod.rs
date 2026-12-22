@@ -397,6 +397,13 @@ pub fn slice_swimmer() -> Value {
     ]});
     // Small enough that the body, not the claw, sets the meshing grid.
     let mut claw = pincer(0.075);
+    // Seated back over the fin tip, which is too thin to mesh whole at this size.
+    let back = 0.03;
+    for shape in claw["params"]["shapes"].as_array_mut().unwrap() {
+        for k in ["center", "a", "b"] { if let Some(y) = shape.get(k).and_then(|p| p[1].as_f64()) { shape[k][1] = json!(y - back); } }
+    }
+    let pivot = &mut claw["params"]["hinges"]["grip"]["pivot"][1];
+    *pivot = json!(pivot.as_f64().unwrap() - back);
     claw["uid"] = json!("claw");
     claw["mount"] = json!({"socket": "claw"});
     claw["connect"] = json!({"mode": "weld"});

@@ -13,5 +13,5 @@ pub mod record;
 pub mod rig;
 pub mod solve;
 
-pub use animator::{available_clips, Animator};
+pub use animator::{available_clips, bend_about, Animator};
 pub use rig::AnimRig;

@@ -67,23 +67,23 @@ fn order(ops: &Compiled, parents: &[Option<usize>]) -> Result<Vec<usize>> {
 }
 
 /// When `op` holds at full strength, in seconds and starting with the first.
-/// Empty when its weight or ramps never let it.
+/// Empty when its weight never lets it, or its ramps meet and leave only an instant.
 fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)> {
     if op.weight < 1. - 1e-9 { return vec![]; }
     if !phase {
         let (a, b) = ((op.start + op.ramp).max(0.), (op.end - op.ramp).min(duration));
-        return if a <= b + 1e-9 { vec![(a, b.max(a))] } else { vec![] };
+        return if a < b - 1e-9 { vec![(a, b)] } else { vec![] };
     }
     if op.end - op.start >= 1. - 1e-9 { return vec![(0., duration)]; }
     let span = (op.end - op.start).rem_euclid(1.) - 2. * op.ramp;
-    if span < -1e-9 { return vec![]; }
+    if span < 1e-9 { return vec![]; }
     let a = (op.start + op.ramp).rem_euclid(1.);
-    let b = a + span.max(0.);
+    let b = a + span;
     if b <= 1. { vec![(a * duration, b * duration)] } else { vec![(a * duration, duration), (0., (b - 1.) * duration)] }
 }
 
 /// A hold as solved, to be measured once every hold is.
-struct Solved { op: usize, place: V3, grip: V3, length: f64, spans: Vec<(f64, f64)> }
+struct Solved { op: usize, place: V3, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
 
 /// The largest miss of a hold on the clip as it will play, and when: at both
 /// ends of each firm span, on every key in it and between the keys.
@@ -138,15 +138,17 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         let limits = h.limb.map(|li| bends(rig, li)).unwrap_or_default();
         // A tail or tentacle bends any way it likes unless the recipe says otherwise.
         let hinged = h.limb.is_some_and(|li| ["leg", "arm", "wing", "fin"].contains(&rig.limbs[li].role.as_str()));
-        // A firm grip that starts or ends between two keys needs both of them,
-        // unless another hold already has these bones there.
+        // A clip only has poses on its keys. A firm grip that starts or ends
+        // between two needs the key on either side too, unless another hold
+        // already has these bones there. The report says when that is.
         let spans = firm_spans(op, ops.phase, duration);
-        let near = 0.95 * duration / frames as f64;
+        let key = duration / frames as f64;
+        let keys: Vec<(usize, usize)> = spans.iter().map(|s| ((s.0 / key + 1e-6).floor() as usize, ((s.1 / key - 1e-6).ceil() as usize).min(frames))).collect();
         let rivals: Vec<usize> = (0..ops.ops.len()).filter(|&j| j != i && ops.ops[j].hold.as_ref().is_some_and(|o| o.bones.iter().any(|b| h.bones.contains(b)))).collect();
         let strength = |f: usize| {
-            let (time, at) = (period * f as f64 / frames as f64, duration * f as f64 / frames as f64);
+            let time = period * f as f64 / frames as f64;
             let w = op.envelope(time, ops.phase);
-            let beside = spans.iter().any(|s| at > s.0 - near && at < s.1 + near);
+            let beside = keys.iter().any(|k| (k.0..=k.1).contains(&f));
             if beside && !rivals.iter().any(|&j| ops.ops[j].envelope(time, ops.phase) > 0.) { 1. } else { w }
         };
         // The first firm grip decides how the limb bends. Every other frame
@@ -176,7 +178,12 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             }
         }
         if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
-        solved.push(Solved { op: i, place, grip, length, spans });
+        let baked = keys.iter().filter_map(|&(a, b)| {
+            let mut on = (a..=b).filter(|&f| strength(f) >= 1. - 1e-9);
+            let first = on.next()?;
+            Some([first, on.next_back().unwrap_or(first)].map(|f| round_dp(key * f as f64, 6)))
+        }).collect();
+        solved.push(Solved { op: i, place, grip, length, spans, baked });
     }
     // Measured last, on the poses that are exported: a later hold or the loop
     // can move what an earlier one settled.
@@ -196,6 +203,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         };
         // Seconds, also where the op's own times are phases of a base clip.
         row["firmAt"] = json!(round_dp(firm, 6));
+        row["firmKeys"] = json!(s.baked);
         row["maxError"] = json!(round_dp(off, 6));
         row["maxErrorOfLength"] = json!(round_dp(off / s.length, 5));
         row["worstAt"] = json!(round_dp(when, 4));

@@ -200,6 +200,15 @@ fn a_hold_claims_only_the_grip_it_has() {
     assert_eq!((&row("brief")["reached"], &row("brief")["firmAt"]), (&json!(true), &json!(0.505)), "{:?}", c.row);
     assert!(spread(&c.on("arm_end_L", "bar", 0.505, 0.525)) < 0.01 * ARM * c.scale);
     for r in [row("ramps"), row("light")] { assert_eq!((&r["reached"], &r["partial"]), (&Value::Null, &json!(true)), "{r}"); }
+    // The keys it took are told: here the window lies just after one, and between two.
+    assert_eq!(row("brief")["firmKeys"], json!([[0.5, 0.533333]]), "{:?}", c.row);
+    let c = build(recipe(json!([hold("after", "arm_L", json!({"start": 0.5005, "end": 0.501})), hold("exact", "arm_L", json!({"start": 1, "end": 1.5})),
+        hold("equal", "arm_R", json!({"start": 0.2, "end": 0.6, "ramp": 0.2}))]), json!({}))).unwrap();
+    let row = |id: &str| c.row.iter().find(|r| r["id"] == id).unwrap();
+    assert_eq!((&row("after")["reached"], &row("after")["firmKeys"]), (&json!(true), &json!([[0.5, 0.533333]])), "{:?}", c.row);
+    assert!(spread(&c.on("arm_end_L", "bar", 0.5005, 0.501)) < 0.01 * ARM * c.scale);
+    assert_eq!(row("exact")["firmKeys"], json!([[1.0, 1.5]]), "a hold on keys takes no others");
+    assert_eq!((&row("equal")["reached"], &row("equal")["partial"]), (&Value::Null, &json!(true)));
     // A loop ends on its first pose, which does not have this grip.
     let c = build(recipe(json!([hold("late", "arm_L", json!({"start": 1.2, "end": 2}))]), json!({}))).unwrap();
     assert_eq!((&c.row[0]["reached"], &c.row[0]["worstAt"]), (&json!(false), &json!(2.0)), "{:?}", c.row);

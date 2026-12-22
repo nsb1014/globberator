@@ -61,7 +61,7 @@ fn some_checks_are_not_a_pass_and_a_full_check_repeats_none_of_them() {
     }
     assert_eq!(some["gates"].as_array().unwrap().iter().map(|g| g["gate"].clone()).collect::<Vec<_>>(), [json!("valid GLB")]);
     // It can't stand in for a whole check.
-    assert!(p.run(&["check", "r.json", "--against", "some", "--out", "x"]).unwrap_err().contains("only some of the checks"));
+    assert!(p.run(&["check", "r.json", "--against", "some", "--out", "x"]).unwrap_err().contains("result for every check"));
 
     let all = p.check(&["--out", "all"]);
     assert_eq!(all["pass"], true, "{}", all["checks"]);
@@ -147,11 +147,17 @@ fn a_partial_check_that_failed_is_no_baseline_either() {
     std::fs::write(&at, r.to_string()).unwrap();
     let some = p.check(&["--only", "clips", "--out", "some"]);
     assert_eq!((&some["pass"], &some["checks"]["clips"]["result"]), (&json!(false), &json!("failed")), "{some}");
-    assert!(p.run(&["check", "r.json", "--against", "some", "--out", "x"]).unwrap_err().contains("only some of the checks"));
+    assert!(p.run(&["check", "r.json", "--against", "some", "--out", "x"]).unwrap_err().contains("result for every check"));
     // The whole check fails as well, and can be compared with.
     assert_eq!(p.check(&["--out", "all"])["pass"], false);
     let again = p.check(&["--against", "all", "--out", "x"]);
     assert_eq!(again["changes"]["gates"]["newlyFailing"], json!([]), "{again}");
+    // A report that doesn't say it is complete is not taken to be.
+    let report = p.0.join("all/chosen.report.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+    v["gates"].as_object_mut().unwrap().remove("complete");
+    std::fs::write(&report, v.to_string()).unwrap();
+    assert!(p.run(&["check", "r.json", "--against", "all", "--out", "x"]).unwrap_err().contains("result for every check"));
 }
 
 #[test]

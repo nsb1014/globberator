@@ -863,7 +863,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             opts.checks = if checking { crate::checks::Plan::of(a.list("only"), a.flag("fresh"))? } else { crate::checks::Plan::none() };
             need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
             // Read first: the earlier check may be in the folder this one writes to.
-            let earlier = a.get("against").map(|p| crate::delta::Checked::load(Path::new(p))).transpose()?;
+            let earlier = a.get("against").map(|p| crate::delta::Checked::baseline(Path::new(p))).transpose()?;
             let v = write_build(&recipe, &opts, &out, a.get("name"), checking, a.flag("textures"))?;
             if cmd == "check" {
                 let report: Value = read_json(v["report"].as_str().unwrap())?;

@@ -26,11 +26,18 @@ pub fn report_path(at: &Path) -> Result<PathBuf> {
 pub struct Checked { report: Value, glb: Vec<u8> }
 
 impl Checked {
+    /// A check to compare with. It has to have a result for everything.
+    pub fn baseline(at: &Path) -> Result<Self> {
+        let c = Self::load(at)?;
+        if c.report["gates"]["complete"] != true { bail!("{} doesn't have a result for every check, so it can't be compared with; run check on it without --only first", at.display()); }
+        Ok(c)
+    }
+
+    /// Any checked build, such as the one just made, which may have failed early.
     pub fn load(at: &Path) -> Result<Self> {
         let path = report_path(at)?;
         let report: Value = serde_json::from_str(&std::fs::read_to_string(&path)?).with_context(|| format!("{} is not valid JSON", path.display()))?;
         if report["gates"]["gates"].is_null() { bail!("{} comes from a build without checks; run check on it first", path.display()); }
-        if report["gates"]["pass"].is_null() || report["gates"]["complete"] == false { bail!("{} has results for only some of the checks; run check on it without --only first", path.display()); }
         let glb = path.with_file_name(report["glb"].as_str().context("the report names no GLB")?);
         Ok(Checked { glb: std::fs::read(&glb).with_context(|| glb.display().to_string())?, report })
     }

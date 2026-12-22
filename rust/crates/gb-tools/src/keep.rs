@@ -231,7 +231,11 @@ fn checked(dir: &Path) -> Result<Value> {
     match baseline(dir)? {
         Some((b, stale)) => {
             out["against"] = read(&b.join("version.json"))?["id"].clone();
-            out["changes"] = delta::compare(&delta::Checked::load(&b.join("export"))?, &delta::Checked::load(&export)?)?;
+            // An older engine's report may not say that it is complete.
+            match delta::Checked::baseline(&b.join("export")) {
+                Ok(earlier) => out["changes"] = delta::compare(&earlier, &delta::Checked::load(&export)?)?,
+                Err(e) => out["changes"] = json!({"notCompared": format!("{e:#}")}),
+            }
             // Some of the difference may come from the engine, not the edit.
             if stale { out["changes"]["engineChanged"] = json!(true); }
         }

@@ -136,7 +136,8 @@ def main():
     binary, out = args.binary.resolve(), args.out.resolve()
     out.mkdir(parents=True)
     template = out / "template.json"
-    run(binary, "new", "--template", "quadruped", "--out", template)
+    legacy = Path(__file__).resolve().parents[1] / "crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json"
+    template.write_text(legacy.read_text())
     with (out / "visual-results.jsonl").open("w") as ledger:
         for name in args.case or CASES:
             result = json.dumps(review(binary, name, template, out, args.video), sort_keys=True)

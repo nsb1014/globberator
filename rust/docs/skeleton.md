@@ -23,6 +23,7 @@ version 1 recipe does not build the field.
 | `contacts` | Named points in the joint's frame, reported as `NAME.key` | none |
 | `blend` | Smooth blend radius of the joint's clay | 0.02 |
 | `socket`, `role` | Labels kept with the placed joint | none |
+| `facing` | The direction a `socket` faces, in the joint's own axes. A right copy mirrors its x | `[0, 0, 1]` |
 
 A joint's frame has x lateral, y up and z forward, like the trunk frame.
 Declaration order does not matter: the tree is built parent first. Every
@@ -136,7 +137,8 @@ attachments. Live
 references to a removed or renamed joint are rewritten only through an
 explicit `remap`. These are `bone:NAME.rotation` tracks and their chains,
 `rig.pivots`, skin paint and diffusion regions, the joints a `prims` part
-follows, and `expectations.deformations` bones:
+follows, membrane rail and volume anchors, and `expectations.deformations`
+bones:
 
 ```json
 [{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_L", "fin_mid_R": "fin_R"}}]
@@ -221,3 +223,11 @@ mirrored limb, and their motion capability frames all sit at the mirror
 across the lateral axis of their spine mount. Assembly checks every pair with
 `rig.reflection` against that plane. A straight trunk, a version 1 recipe or
 a mount with `frame: "world"` keeps world X.
+
+## Hang shapes from the tree
+
+A joint's `socket` label makes it a target for `attach --socket` and
+`swapTip`. Volumes and membranes hang from joints, stations, sockets or
+surfaces through anchors: for example, a sampled profile along a branch, a
+girdle at its root or a web between two tips. See
+[volumes, membranes and anchors](volumes-and-membranes.md).

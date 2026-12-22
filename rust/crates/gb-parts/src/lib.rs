@@ -9,6 +9,7 @@ pub mod head;
 pub mod ear;
 pub mod blob;
 pub mod prims;
+pub mod membrane;
 pub mod library;
 
 use gb_clay::Prim;
@@ -23,12 +24,15 @@ impl BoneSpec {
 }
 
 /// A mesh built directly (features thinner than a voxel), skinned explicitly.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct DirectMesh {
     pub positions: Vec<f32>,
     pub indices: Vec<u32>,
     pub weights: Vec<Vec<(String, f64)>>,
     pub tone: Option<f64>,
+    /// The source region its vertices are attributed to (the owning uid and
+    /// side); empty takes the owner's tag when the layout records it.
+    pub tag: String,
 }
 
 #[derive(Default)]
@@ -49,7 +53,7 @@ pub const LIMB_IDS: &[&str] = &[
     "seahorse_grasping_tail", "tail_segmented", "wing_feathered", "bat_flight_wing", "avian_swim_flipper",
 ];
 pub const TIP_IDS: &[&str] = &["paw_digitigrade"];
-pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims"];
+pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims", "membrane", "volume"];
 
 pub fn implemented() -> Vec<&'static str> {
     let mut v: Vec<&str> = BODY_IDS.iter().chain(TIP_IDS).chain(PART_IDS).copied().collect();

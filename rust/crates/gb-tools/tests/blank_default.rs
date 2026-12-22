@@ -24,8 +24,21 @@ fn default_is_the_blank_template_with_no_clips() {
 
     assert_eq!(res_a["template"], "blank");
     assert_eq!(res_a["defaulted"], true);
-    assert!(res_a["note"].as_str().unwrap().contains("--template quadruped"), "{res_a}");
+    assert!(res_a["note"].as_str().unwrap().contains("--template blank"), "{res_a}");
     assert!(res_b.get("defaulted").is_none() && res_b.get("note").is_none(), "{res_b}");
+
+    // Explicitly requesting the removed quadruped starter must fail clearly without writing output.
+    let removed = tmp.join("removed_quad.json");
+    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", removed.to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    assert!(!removed.exists(), "removed quadruped starter must not write a recipe");
+
+    // CLI help text matches blank-only creation and guarded v1/v2 migration.
+    let usage = gb_tools::cmd::USAGE;
+    assert!(usage.contains("new --out RECIPE.json [--name NAME] [--template blank]"), "{usage}");
+    assert!(!usage.contains("quadruped includes"), "stale quadruped starter help remained:\n{usage}");
+    assert!(usage.contains("migrate RECIPE --to 1|2 --out NEW.json"), "{usage}");
+    assert!(usage.contains("recipe.lossyDowngrade"), "{usage}");
 
     let r = read_json(&a);
     assert_eq!(r["limbs"], json!([]));

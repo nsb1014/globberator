@@ -46,6 +46,19 @@ impl Default for RenderArgs {
     fn default() -> Self { RenderArgs { views: ["side", "front", "three_quarter", "top", "head"].map(String::from).to_vec(), width: 1200, height: 800, clip: None, frames: 8, heat_bone: None, wire: false } }
 }
 
+/// The rest centroid of a part with no bone of its own (a membrane), from
+/// the region its vertices carry: `uid`, or its left side `uid_L`.
+fn region_centroid(src: &Source, uid: &str) -> Option<gb_core::V3> {
+    let Source::Asset { asset, .. } = src else { return None };
+    let r = [uid.to_string(), format!("{uid}_L")].iter().find_map(|n| asset.regions.iter().position(|x| x == n))? as u32;
+    let (mut sum, mut n) = ([0.0; 3], 0.0);
+    for (v, _) in asset.region.iter().enumerate().filter(|(_, x)| **x == r) {
+        for a in 0..3 { sum[a] += asset.positions[3 * v + a] as f64; }
+        n += 1.0;
+    }
+    (n > 0.0).then(|| sum.map(|x| x / n))
+}
+
 /// Fixed framing per view from the rest pose, so frames of a clip line up.
 fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::Camera> {
     let rest = src.scene(None, 0.0, None)?;
@@ -57,6 +70,7 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
     if let Some(uid) = view.strip_prefix("part:") {
         let limb_end = rest.joint_names().into_iter().filter(|n| n.starts_with(&format!("{uid}_")) && (n.ends_with("_L") || !n.ends_with("_R"))).last();
         let p = [uid.to_string(), format!("{uid}_L"), format!("{uid}_tip_L"), format!("{uid}_tip")].iter().cloned().chain(limb_end).find_map(|n| rest.joint(&n))
+            .or_else(|| region_centroid(src, uid))
             .ok_or_else(|| anyhow!("no part {uid} to frame (use a part or limb uid)"))?;
         let center = gb_core::lerp3(lo, hi, 0.5);
         let mut out = gb_core::norm(gb_core::add(gb_core::norm(gb_core::sub(p, center)), [0.35, 0.3, 0.45]));

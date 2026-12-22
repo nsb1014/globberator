@@ -110,6 +110,20 @@ pub struct Layout {
     pub(crate) independent: Vec<String>,
     /// Authored joint trees (`skeleton.joints`), placed.
     pub skeleton: crate::skeleton::Skeleton,
+    /// Membranes spanned between anchor rails, with their meshes' indices.
+    pub membranes: Vec<crate::features::MembraneEntry>,
+    /// Volumes swept along anchor paths, per side.
+    pub volumes: Vec<crate::features::VolumeEntry>,
+    /// Source regions: the instances (uid and side suffix) the surface is
+    /// attributed to, `body` first.
+    pub regions: Vec<String>,
+    /// Region of each primitive and of each direct mesh, as indices into `regions`.
+    pub prim_region: Vec<u32>,
+    pub mesh_region: Vec<u32>,
+    /// Enabled sculpt operations, by side, in stack order.
+    pub sculpt: Vec<crate::sculpt::SculptOp>,
+    /// Every sculpt operation (disabled ones included), for the report.
+    pub sculpt_entries: Vec<crate::sculpt::Entry>,
 }
 
 /// How a spine-mounted limb or procedural part sits in its mount frame.
@@ -365,6 +379,7 @@ fn limb_site(limb: &LimbEntry, at: f64, theta: f64, axes: Option<[V3; 3]>) -> (V
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
     recipe.validate()?;
     crate::params::refuse(recipe)?;
+    crate::connect::validate(recipe)?;
     let ordered_parts = attachment_order(recipe)?;
     let body = recipe.get("body");
     let cell = json::f(recipe.get("clay"), "voxel", 0.008) * 0.75;
@@ -642,9 +657,26 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         }
     }
 
+    // Sockets on authored joints, for parts seated on them. The joint trees
+    // are built ahead from the trunk and limb bones only to locate them; a
+    // tree that hangs from a part cannot carry such a socket.
+    let wants_joint_socket = strict && !recipe.get("skeleton").is_null()
+        && recipe.parts().iter().any(|p| json::s(&p["mount"], "socket").is_some());
+    let (joint_sockets, joint_socket_note) = if wants_joint_socket {
+        let trunk_arcs: Vec<(String, f64)> = trunk.names.iter().cloned().zip(trunk.arcs.iter().copied()).collect();
+        let generated = crate::skeleton::Generated { bones: &bones, spine: spine.as_deref(), trunk: trunk_arcs };
+        match crate::skeleton::build(recipe, &generated) {
+            Ok(early) => (joint_sockets_of(&early, &bones), None),
+            Err(e) => (vec![], Some(format!("the joint trees could not be placed before the parts ({e:#}); a socket for a part must hang from the trunk or a limb"))),
+        }
+    } else { (vec![], None) };
+    let mut socketed = false;
+
     for part in ordered_parts {
         let id = json::s(part, "part").unwrap_or("");
         let uid = json::s(part, "uid").unwrap();
+        // Membranes resolve their anchors once every joint is placed.
+        if crate::features::LATE.contains(&id) { continue; }
         if strict && id == "prims" && part["params"].get("joints").is_some() {
             deferred.push((part, recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap()));
             continue;
@@ -667,8 +699,27 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     "theta": json::f(nominal, "theta", 0.0), "depth": 1.0})
             } else { part.get("mount").cloned().unwrap_or(Value::Null) };
             let theta = json::f(&mount, "theta", 0.0).to_radians();
+            let part_index = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap_or(0);
+            // A socket on an authored joint (a version 2 skeleton), by its label.
+            let joint_socket = match json::s(&mount, "socket") {
+                Some(n) if joint_sockets.iter().any(|s| s.base == n) => Some(n),
+                Some(n) if strict && spine.is_some() => return Err(Diagnostic::error("socket.unknown", uid, format!("/parts/{part_index}/mount/socket"),
+                    format!("no authored joint carries socket {n}{}", joint_socket_note.as_ref().map(|m| format!(": {m}")).unwrap_or_default()),
+                    &format!("Name a joint's socket label ({})", { let mut b: Vec<&str> = joint_sockets.iter().map(|s| s.base.as_str()).collect(); b.dedup(); if b.is_empty() { "none authored".to_string() } else { b.join(", ") } })).into()),
+                _ => None,
+            };
+            if let Some(n) = joint_socket {
+                socketed = true;
+                // The same class rule as swapTip and attach --socket.
+                if let Err(class) = parts::library::socket_fit(id, n) {
+                    return Err(Diagnostic::error("socket.incompatible", uid, format!("/parts/{part_index}/part"),
+                        format!("{uid} sits on socket {n} and needs {class}, not {id}"), "Search by socket class for a compatible tip").into());
+                }
+            }
             let paired_limb = on_limb.is_some_and(|lu| limbs.iter().any(|(_, e)| e.uid == lu && e.side < 0.0));
-            let pair = if on_limb.is_some() {
+            let pair = if let Some(n) = joint_socket {
+                joint_sockets.iter().any(|s| s.base == n && s.name.ends_with("_L")) && part.get("mirror") != Some(&Value::Bool(false))
+            } else if on_limb.is_some() {
                 paired_limb && part.get("mirror") != Some(&Value::Bool(false))
             } else {
                 part.get("mirror").and_then(Value::as_bool).unwrap_or_else(|| {
@@ -693,9 +744,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let mut local_seat: Option<Option<(f64, f64)>> = None;
             for (side, suffix) in side_list {
                 surfaces.begin(part, suffix, primitives.len())?;
-                let core_socket = if spine.is_none() && on.is_none() && on_limb.is_none() {
+                let core_socket = if joint_socket.is_none() && spine.is_none() && on.is_none() && on_limb.is_none() {
                     Some(crate::core_body::socket(&sockets,&mount,side)?)
                 } else { None };
+                let js = joint_socket.and_then(|n| joint_sockets.iter().find(|s| s.base == n
+                    && (s.name == format!("{n}{suffix}") || (suffix.is_empty() && s.name == format!("{n}_L")))));
                 let host = on.or(on_limb).map(|host| anatomy.host(host, Side::from_suffix(suffix))).transpose()?;
                 let host_suffix = host.as_ref().map(|h| h.side.suffix()).unwrap_or("");
                 // A paired child of an unpaired host reflects its orientation
@@ -705,7 +758,10 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 // located and seated on its own side like a physical socket.
                 let local_pair = side < 0.0 && host.is_none() && core_socket.is_none()
                     && spine.as_ref().is_some_and(|s| s.is_curved());
-                let physical_site = core_socket.is_some()
+                // An authored socket is physical on each side: the right one
+                // is the joint tree's local mirror, passed canonical (world X
+                // reflected) so placement reflects it back.
+                let physical_site = core_socket.is_some() || js.is_some()
                     || (side < 0.0 && host.is_some() && host_suffix != "_L") || local_pair;
                 let canonical = |[x, y, z]: V3| [if physical_site { x * side } else { x }, y, z];
                 let reflected = |[x, y, z]: V3| [x * side, y, z];
@@ -714,7 +770,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 // part's own on the trunk. On a turned trunk they turn with it.
                 let child_axes = match on.or(on_limb) {
                     Some(h) => host_axes(recipe, spine.as_deref(), h)?,
-                    None if core_socket.is_none() => Turn::of(spine.as_deref(), &mount, &format!("part {uid}"))?,
+                    None if core_socket.is_none() && js.is_none() => Turn::of(spine.as_deref(), &mount, &format!("part {uid}"))?,
                     None => None,
                 };
                 let local = |v: V3| match child_axes { None => v, Some(a) => canonical(add(add(scale(a[0], canonical(v)[0]), scale(a[1], canonical(v)[1])), scale(a[2], canonical(v)[2]))) };
@@ -735,6 +791,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                         if physical_site { 180.0 - angle } else { angle }, child_axes);
                     let offset = json::v3k(part, "offset").unwrap_or([0.0; 3]);
                     (add(canonical(point), local(offset)), canonical(normal), canonical(tangent), parent)
+                } else if let Some(s) = js {
+                    // An offset is in the joint's own axes, so each side's
+                    // copy follows the tree's local mirror.
+                    let o = json::v3k(part, "offset").unwrap_or([0.0; 3]);
+                    let offset = add(add(scale(s.axes[0], o[0]), scale(s.axes[1], o[1])), scale(s.axes[2], o[2]));
+                    (canonical(add(s.point, offset)), canonical(s.normal), canonical(s.up), s.owner.clone())
                 } else if let Some(s) = core_socket {
                     (canonical(s.point),canonical(s.normal),[0.,1.,0.],s.owner.clone())
                 } else {
@@ -770,7 +832,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     })
                 });
                 let mirrored_seat = child_axes.is_some() && core_socket.is_none();
-                let found = if host.is_none() && core_socket.is_none() && !local_pair {
+                // The joint's clay is laid out after the parts: seat on its
+                // sphere, one radius out along the socket normal.
+                let found = if let Some(s) = js {
+                    Some((add(approx, scale(n, s.radius)), 2.0 * s.radius))
+                } else if host.is_none() && core_socket.is_none() && !local_pair {
                     *axial_fit.get_or_insert_with(probe)
                 } else if let (true, true, Some(seat)) = (mirrored_seat, side < 0.0, local_seat) {
                     seat.map(|(depth, thickness)| (add(approx, scale(n, depth)), thickness))
@@ -796,19 +862,20 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 let parent = bone.as_str();
                 let pl = parts::library::Placement { uid, suffix, side, origin, basis, host_bone: parent, cell, seated: None };
                 let out = parts::library::place(id, &pl, &params, json::v3k(part, "rot"), inst_scale)?;
-                if side > 0.0 || host.is_some() || core_socket.is_some() {
+                if side > 0.0 || host.is_some() || core_socket.is_some() || js.is_some() {
                     let mut notes = vec![];
                     if found.is_none() { notes.push("no host surface along the mount normal: placed at the authored point".to_string()); }
                     let r = json::nums(&data["params"]["size"]);
                     if r.len() == 3 && (json::f(&params, "size", 1.0) < r[0] || json::f(&params, "size", 1.0) > r[1]) { notes.push(format!("size outside the family's control range [{}, {}]", r[0], r[1])); }
-                    fits.push(serde_json::json!({"uid": uid, "side": Side::from_suffix(suffix), "part": id, "mount": if on.is_some() { "part" } else if on_limb.is_some() { "limb" } else if core_socket.is_some() { "core" } else { "spine" },
+                    fits.push(serde_json::json!({"uid": uid, "side": Side::from_suffix(suffix), "part": id, "mount": if on.is_some() { "part" } else if on_limb.is_some() { "limb" } else if js.is_some() { "socket" } else if core_socket.is_some() { "core" } else { "spine" },
+                        "socket": js.map(|s| s.name.clone()),
                         "size": round_dp(json::f(&params, "size", 1.0), 4), "sizeFrom": size_from,
                         "spanOfHost": if thickness > 0.0 { serde_json::json!(round_dp(m0.greatest * size / thickness, 3)) } else { Value::Null },
                         "rootOfHost": if thickness > 0.0 { serde_json::json!(round_dp(2.0 * m0.root_radius * size / thickness, 3)) } else { Value::Null },
                         "hostThickness": round_dp(thickness, 4), "seatShift": round_dp(len(sub(surface, approx)), 4), "inset": inset, "insetFrom": if part.get("inset").is_some() { "instance" } else { "family" },
                         "shape": parts::library::shape_checks(id, &m0), "snapped": out.anim.as_ref().map(|a| a["snapped"].clone()), "notes": notes}));
                 }
-                let socket = core_socket.map(|s| s.name.clone());
+                let socket = core_socket.map(|s| s.name.clone()).or_else(|| js.map(|s| s.name.clone()));
                 anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, parent, &out.bones)?;
                 anatomy.set_attachment(reflected(surface), reflected(n), reflected(t));
                 bones.extend(out.bones);
@@ -921,16 +988,13 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             anatomy.record(&uid, side, "skeleton", host.as_deref(), None, &parent, &tree)?;
         }
         bones.extend(new_bones);
+        // The trees' clay is no part's: close the last part's range and
+        // return to the main field, whatever shell that part started.
+        surfaces.main_shell(primitives.len());
         primitives.extend(crate::skeleton::clay(&skeleton, recipe));
-        for j in &skeleton.joints {
-            contacts.extend(j.contacts.iter().cloned());
-            if let Some(name) = &j.socket {
-                let from = bones.iter().find(|b| b.name == j.parent).map(|b| b.position).unwrap_or(j.position);
-                let d = sub(j.position, from);
-                sockets_out.push(crate::core_body::Socket { name: format!("{name}{}", j.side.suffix()), owner: j.name.clone(),
-                    point: j.position, normal: if len(d) > 1e-9 { norm(d) } else { j.axes[2] } });
-            }
-        }
+        for j in &skeleton.joints { contacts.extend(j.contacts.iter().cloned()); }
+        sockets_out.extend(joint_sockets_of(&skeleton, &bones).into_iter()
+            .map(|s| crate::core_body::Socket { name: s.name, owner: s.owner, point: s.point, normal: s.normal, up: Some(s.up) }));
     }
     for (part, index) in deferred {
         let out = joined_prims(part, index, &bones)?;
@@ -940,6 +1004,49 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         primitives.extend(out.0);
     }
 
+    // Late features: anchored on the finished skeleton, sockets and clay.
+    let mut membranes = vec![];
+    let mut volumes: Vec<crate::features::VolumeEntry> = vec![];
+    let late = crate::features::order(recipe.parts())?;
+    if !late.is_empty() {
+        surfaces.close(primitives.len());
+        let all_sockets: Vec<crate::core_body::Socket> = sockets.iter().chain(sockets_out.iter()).cloned().collect();
+        for index in late {
+            let part = &recipe.parts()[index];
+            let uid = json::s(part, "uid").unwrap();
+            for suffix in crate::features::sides(part) {
+                let surface = |host: &str, side: &str| -> Option<Vec<Prim>> {
+                    if host == "body" { return Some(primitives[..body_primitives].to_vec()); }
+                    if let Some(r) = surfaces.range(host, side).filter(|r| !r.is_empty()) { return primitives.get(r).map(|p| p.to_vec()); }
+                    let tag = format!("{host}{side}");
+                    let tagged: Vec<Prim> = primitives.iter().filter(|q| q.tag == tag).cloned().collect();
+                    (!tagged.is_empty()).then_some(tagged)
+                };
+                let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &all_sockets, surface: &surface };
+                if json::s(part, "part") == Some("volume") {
+                    let (prim, entry) = crate::features::volume(&ctx, part, index, suffix)?;
+                    let first = &entry.anchors[0];
+                    let host = anatomy.instances.iter().find(|i| i.kind != "body" && i.features.iter().any(|f| f.bone == first.bone)).map(|i| i.id.uid.clone());
+                    anatomy.record(uid, Side::from_suffix(suffix), "part", host.as_deref(), None, &first.bone, &[])?;
+                    surfaces.begin(part, suffix, primitives.len())?;
+                    primitives.push(prim);
+                    surfaces.close(primitives.len());
+                    volumes.push(entry);
+                    continue;
+                }
+                let (mesh, entry) = crate::features::membrane(&ctx, part, index, suffix, meshes.len())?;
+                let first = &entry.rails[0][0];
+                let host = anatomy.instances.iter().find(|i| i.kind != "body" && i.features.iter().any(|f| f.bone == first.bone)).map(|i| i.id.uid.clone());
+                anatomy.record(uid, Side::from_suffix(suffix), "part", host.as_deref(), None, &first.bone, &[])?;
+                anatomy.set_direct_skin_supports(std::slice::from_ref(&mesh));
+                meshes.push(mesh);
+                membranes.push(entry);
+            }
+        }
+    }
+
+    // A part seated on an authored socket was placed before its joint.
+    if socketed { bones = parents_first(bones); anatomy.parents_first(); }
     let mut names = HashSet::new();
     for b in &bones {
         if names.contains(&b.name) { bail!("rig.ambiguous: duplicate bone {}", b.name); }
@@ -948,11 +1055,38 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         names.insert(b.name.clone());
     }
     anatomy.validate(&bones)?;
+    // Source regions: the instance each primitive and mesh came from. The
+    // trunk and anything generated outside an instance is the body; an
+    // authored tree's clay is its tree.
+    let owners = surfaces.owners(primitives.len());
+    let mut regions = vec!["body".to_string()];
+    let mut region_of = |name: &str| -> u32 {
+        match regions.iter().position(|r| r == name) { Some(i) => i as u32, None => { regions.push(name.to_string()); (regions.len() - 1) as u32 } }
+    };
+    let tree_roots: HashSet<String> = skeleton.joints.iter().map(|j| j.root.clone()).collect();
+    // A volume may name its export region.
+    let renamed: HashMap<String, String> = volumes.iter().map(|v| (v.name.clone(), v.region.clone())).collect();
+    let prim_region: Vec<u32> = primitives.iter().zip(&owners).map(|(q, o)| match o {
+        Some(o) => region_of(renamed.get(o).unwrap_or(o)),
+        None if tree_roots.contains(&q.tag) => region_of(&q.tag),
+        None => 0,
+    }).collect();
+    let mesh_region: Vec<u32> = meshes.iter().map(|m| if m.tag.is_empty() { 0 } else { region_of(&m.tag) }).collect();
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
     let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
     let mut sockets = sockets;
     sockets.extend(sockets_out);
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton })
+    // Sculpt last, on the finished rest clay. Defaults scale with the
+    // recipe's voxel, not a build override, so an edit is the same shape
+    // at every resolution.
+    let (sculpt, sculpt_entries) = {
+        let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
+        let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
+        let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
+            voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
+        crate::sculpt::resolve(&recipe.0, &scene)?
+    };
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, sculpt_entries })
 }
 
 /// Group the clay by appendage and say where each joins the body.
@@ -1084,4 +1218,44 @@ fn thickness_along(sdf: &dyn Fn(V3) -> f64, surface: V3, n: V3) -> Option<f64> {
     if sdf(sub(surface, scale(n, depth))) >= 0.0 { return None; }
     while depth < 1.2 { depth += h; if sdf(sub(surface, scale(n, depth))) >= 0.0 { return Some(depth); } }
     Some(depth)
+}
+
+/// A socket on an authored joint: at the joint, facing along the joint's
+/// `facing` (its own +z by default), with its own y as up.
+#[derive(Clone, Debug)]
+pub(crate) struct JointSocket { pub base: String, pub name: String, pub owner: String, pub point: V3, pub normal: V3, pub up: V3, pub radius: f64,
+    /// The joint's local axes in world space (this side's copy).
+    pub axes: [V3; 3] }
+
+pub(crate) fn joint_sockets_of(skeleton: &crate::skeleton::Skeleton, _bones: &[BoneSpec]) -> Vec<JointSocket> {
+    // The frame comes from the joint alone, never from where its parent
+    // sits: a reparent that keeps world rest keeps the socket and what it
+    // seats.
+    skeleton.joints.iter().filter_map(|j| {
+        let base = j.socket.clone()?;
+        let f = j.facing;
+        let normal = norm(add(add(scale(j.axes[0], f[0]), scale(j.axes[1], f[1])), scale(j.axes[2], f[2])));
+        let y = sub(j.axes[1], scale(normal, dot(j.axes[1], normal)));
+        let up = if len(y) > 1e-6 { norm(y) } else { norm(sub(j.axes[2], scale(normal, dot(j.axes[2], normal)))) };
+        Some(JointSocket { name: format!("{base}{}", j.side.suffix()), base, owner: j.name.clone(), point: j.position,
+            normal, up, radius: j.radius.unwrap_or(0.0), axes: j.axes })
+    }).collect()
+}
+
+/// Bones reordered so each parent precedes its children, otherwise keeping
+/// their order.
+fn parents_first(bones: Vec<BoneSpec>) -> Vec<BoneSpec> {
+    let mut out: Vec<BoneSpec> = Vec::with_capacity(bones.len());
+    let mut placed: HashSet<String> = HashSet::new();
+    let mut pending = bones;
+    while !pending.is_empty() {
+        let before = pending.len();
+        let mut rest = vec![];
+        for b in pending {
+            if b.parent.as_ref().is_none_or(|p| placed.contains(p)) { placed.insert(b.name.clone()); out.push(b); } else { rest.push(b); }
+        }
+        if rest.len() == before { out.extend(rest); break; } // left for the parent check to report
+        pending = rest;
+    }
+    out
 }

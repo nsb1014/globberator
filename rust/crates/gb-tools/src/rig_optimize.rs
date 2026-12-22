@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn mirrors_targets_and_preserves_dense_shape_without_clips() -> Result<()> {
-        let mut recipe = crate::ops::new_recipe("test", "quadruped")?;
+        let mut recipe = crate::ops::legacy_quadruped_fixture("test");
         recipe["clay"]["voxel"] = json!(0.025);
         recipe["motion"]["include"] = json!([]);
         let mut recipe = Recipe::from_value(recipe)?;

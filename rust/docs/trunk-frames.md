@@ -16,6 +16,7 @@ apply them.
 | `dorsal`, `ventral` | Half-height above and below the centre | `h` |
 | `exponent` | Section shape: 2 is an ellipse, higher is squarer (1 to 16) | 2 |
 | `roll` | Degrees about the trunk tangent, right-handed: positive turns the left side up | 0 |
+| `contour` | A closed section polygon of `[u, v]` points, replacing the extents (see below) | none |
 
 A version 2 recipe rejects unknown top-level or station fields, values
 that are not finite numbers, and extents of zero or less. It also rejects
@@ -25,6 +26,51 @@ to insert). A `spine_body` trunk whose sections fold through themselves on
 a tight bend is reported as `spine.foldover` with the station pair: a
 warning while the inner rings just cross, an error once more than a third
 of the inner half-section folds. Each diagnostic carries a JSON Pointer.
+
+## Closed section contours
+
+Give a station a `contour` to shape its section with a polygon instead of an
+ellipse. Each point is `[u, v]` in recipe units from the trunk curve, with
+`u` along the section's lateral axis (toward the left) and `v` along its up
+axis. The last point joins the first:
+
+```json
+{"id": "mid", "x": 0.35, "y": 0.63, "z": 0,
+ "contour": [[0.16, 0.0], [0.06, 0.24], [-0.06, 0.24], [-0.16, 0.0], [-0.08, -0.15], [0.08, -0.15]]}
+```
+
+Before lofting, every contour is put in one canonical form, so neighbours
+with different point counts, start points or windings loft point to point
+without twisting. The contour is wound counter-clockwise in (u, v), and its
+seam starts where the ray from the curve along +u leaves it. It is then
+resampled to 64 points, evenly by arc length from the seam. Writing the
+same polygon from another start point, or wound the other way, builds the
+same GLB. When any station has a contour, the stations without one are
+sampled the same way from their ellipse or superellipse. A trunk without
+contours lofts exactly as before.
+
+A contour needs three or more finite points, a non-zero area, and must
+enclose the curve (u = 0, v = 0). Otherwise the build fails with
+`recipe.invalidContour` at the contour or the bad point. A contour that
+crosses itself fails with `spine.selfCrossingContour`, naming the two edges
+that meet. Nothing is written in either case. A version 1 recipe ignores
+`contour` with a warning at its pointer.
+
+When the trunk has contours, a mount's `theta` and `depth`, the mount
+normal and `surface` queries follow the contour rather than its bounding
+extents. `theta` is the angle of a ray from the curve, from +u toward +v
+(u mirrored on the right). Depth 1 is the ray's outermost crossing of the
+contour, and the normal is the outward normal of the edge crossed there.
+Canonical form doesn't make a contour star-shaped: a concave contour, such
+as one with a notch, can cross the ray more than once. Depth 1 is still the
+outermost crossing, so a mount in the notch's shadow lands on the outer
+edge. Inside the notch, the surface lies at a depth below 1. A `surface` query inverts the same
+mapping, so its answer remounts at the queried point. On the keel above, the
+edge midpoint (0.11, 0.12) reports depth 1. This applies at every station
+of such a trunk, because the loft samples them all as contours: at an
+ellipse station there, `theta` is the polar angle rather than the ellipse's
+parametric angle. A trunk without contours keeps the ellipse and
+superellipse mapping.
 
 ## How the frame is evaluated
 
@@ -114,11 +160,10 @@ tangent), the section at each station and the mount normals.
 Each item has a destination in the roadmap's
 [phase 2 deferrals](../../docs/construction-roadmap.md#phase-2).
 
-- Closed custom section contours. Sections are ellipses or superellipses
-  per quadrant.
 - Motion strokes, outward and clearance directions still use world X per
   side (phase 7).
 
+Phase 4 added [closed section contours](#closed-section-contours).
 Phase 3 closed two earlier items. Library tips, `on` and `onLimb` children
 and capability frames now mirror across the mount's lateral axis
 ([joint trees](skeleton.md#version-2-trunk-frames-and-library-parts)). Unknown

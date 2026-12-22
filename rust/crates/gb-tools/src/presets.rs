@@ -132,7 +132,8 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path) -> Resu
                 .context("unknown authored clip")?;
             json!({"kind":"clip","name":id,"value":value})
         }
-        _ => bail!("expected part, motion, local-part, limb or clip"),
+        "component" => crate::components::derive(source()?, id)?,
+        _ => bail!("expected part, motion, local-part, limb, clip or component"),
     };
     preset["format"] = json!(FORMAT);
     preset["source"] = json!({"kind":kind,"id":id});
@@ -275,6 +276,15 @@ fn apply_clip(
     Ok(next.0)
 }
 
+/// Apply a preset with input values (components only): the next recipe and
+/// any warnings, such as an input outside its tested range.
+pub fn apply_with(recipe: &Recipe, preset: &Value, uid: Option<&str>, inputs: &Value) -> Result<(Value, Vec<gb_core::diagnostic::Diagnostic>)> {
+    ensure!(preset["format"] == FORMAT, "expected {FORMAT}");
+    if preset["kind"] == "component" { return crate::components::apply(recipe, preset, uid, inputs); }
+    ensure!(inputs.as_object().is_none_or(|o| o.is_empty()), "only a component takes --inputs");
+    Ok((apply(recipe, preset, uid)?, vec![]))
+}
+
 pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>) -> Result<Value> {
     ensure!(preset["format"] == FORMAT, "expected {FORMAT}");
     let mut value = preset["value"].clone();
@@ -364,7 +374,7 @@ mod tests {
     use super::*;
 
     fn recipe(template: &str) -> Recipe {
-        let mut r = ops::new_recipe("test", template).unwrap();
+        let mut r = if template == "quadruped" { ops::legacy_quadruped_fixture("test") } else { ops::new_recipe("test", template).unwrap() };
         r["clay"]["voxel"] = json!(0.025);
         Recipe::from_value(r).unwrap()
     }

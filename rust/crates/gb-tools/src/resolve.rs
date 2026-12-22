@@ -366,8 +366,29 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
                 .then_some(&new.id)
         })
         .collect();
+    // Anchors of late features (membranes and volumes) that the edit moves,
+    // by side.
+    let mut displaced_anchors = vec![];
+    let mut moved = |feature: &str, name: &str, old: Vec<&gb_rig::anchor::Anchor>, new: Vec<&gb_rig::anchor::Anchor>| {
+        for (a, b) in old.into_iter().zip(new) {
+            let d = gb_core::math::len(gb_core::math::sub(b.point, a.point));
+            if a.path == b.path && (d > 1e-6 || a.bone != b.bone) {
+                displaced_anchors.push(json!({feature: name, "anchor": b.path, "target": b.target,
+                    "distance": gb_core::math::round_dp(d, 6), "bone": [a.bone, b.bone]}));
+            }
+        }
+    };
+    for m in &layout.membranes {
+        let Some(old) = original.layout.membranes.iter().find(|o| o.name == m.name) else { continue };
+        moved("membrane", &m.name, old.rails.iter().flatten().collect(), m.rails.iter().flatten().collect());
+    }
+    for v in &layout.volumes {
+        let Some(old) = original.layout.volumes.iter().find(|o| o.name == v.name) else { continue };
+        moved("volume", &v.name, old.anchors.iter().collect(), v.anchors.iter().collect());
+    }
     let mut diagnostics = orphaned_bindings(&candidate, &layout);
     let mut edit = json!({
+        "displacedAnchors": displaced_anchors,
         "schema":1,"sourceRevision":expected,"revision":revision(&candidate)?,
         "candidate":candidate.0,"changes":changes,"addedBones":added,"removedBones":removed,"changedBones":changed,"changedAttachments":changed_attachments,
         "invalidated":["mesh","skin","contacts","motion"],
@@ -444,7 +465,7 @@ mod tests {
     use super::*;
     #[test]
     fn paired_edit_is_revision_bound() {
-        let mut r = Recipe(crate::ops::new_recipe("demo", "quadruped").unwrap());
+        let mut r = Recipe(crate::ops::legacy_quadruped_fixture("demo"));
         r.0["clay"]["voxel"] = json!(0.016);
         let rev = revision(&r).unwrap();
         let mut reordered = r.clone();
@@ -477,7 +498,7 @@ mod tests {
 
     #[test]
     fn added_pair_has_stable_features_and_rebaked_motion() {
-        let mut recipe = crate::ops::new_recipe("topology", "quadruped").unwrap();
+        let mut recipe = crate::ops::legacy_quadruped_fixture("topology");
         recipe["clay"]["voxel"] = json!(0.021);
         recipe["motion"]["include"] = json!(["idle", "walk"]);
         let recipe = Recipe::from_value(recipe).unwrap();
@@ -516,7 +537,7 @@ mod tests {
 
     #[test]
     fn topology_preview_reports_orphaned_track_and_chain() {
-        let mut recipe = crate::ops::new_recipe("topology", "quadruped").unwrap();
+        let mut recipe = crate::ops::legacy_quadruped_fixture("topology");
         recipe["motion"]["clips"]["pose"] = json!({"base":"idle","overlay":{
             "bone:fore_lower_L.rotation":[[0,0,0,0],[1,0,0,0]],
             "bone:fore_upper_L.rotation":{"keys":[[0,0,0,0]],"chain":["fore_lower_L"]}}});

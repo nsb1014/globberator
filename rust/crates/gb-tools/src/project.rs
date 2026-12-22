@@ -218,7 +218,7 @@ mod tests {
         assert!(selected(&root, None)?.is_none());
         let src = dir.join("final");
         fs::create_dir(&src)?;
-        let recipe = crate::ops::new_recipe("test", "quadruped")?;
+        let recipe = crate::ops::legacy_quadruped_fixture("test");
         fs::write(src.join("recipe.json"), serde_json::to_vec(&recipe)?)?;
         fs::write(
             src.join("summary.json"),

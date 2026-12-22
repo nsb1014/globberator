@@ -122,19 +122,29 @@ impl Diffusion {
         prims: &[Prim],
         index: &HashMap<String, usize>,
         skin: &mut Skin,
+        transfer: Option<&crate::skin::Transfer>,
     ) -> Result<()> {
         let n = positions.len() / 3;
         // A subtractive shape cuts a surface but cannot own its skin. Test
         // all additive candidates, even across gaps wider than weightFalloff.
+        // With pruning, seed only from primitives in regions connected to
+        // the vertex's own.
+        let prune = transfer.filter(|t| t.prune);
+        let nearest = &skin.nearest;
         let seeds: Vec<Weights> = positions
             .par_chunks_exact(3)
-            .map(|v| -> Result<_> {
+            .enumerate()
+            .map(|(vi, v)| -> Result<_> {
                 let p = [v[0] as f64, v[1] as f64, v[2] as f64];
+                let own = prune.and_then(|t| nearest.get(vi).and_then(|&k| t.regions.get(k as usize)).copied());
                 let mut best = f64::INFINITY;
                 let mut owner = None;
-                for q in prims {
+                for (i, q) in prims.iter().enumerate() {
                     if q.subtract || matches!(q.owner, Owner::None) {
                         continue;
+                    }
+                    if let (Some(t), Some(a), Some(&b)) = (prune, own, prune.and_then(|t| t.regions.get(i))) {
+                        if !t.ok(a, b) { continue; }
                     }
                     let d = q.sdf(p);
                     if d < best {
@@ -161,7 +171,35 @@ impl Diffusion {
             })
             .collect::<Result<_>>()?;
 
-        let neighbours = crate::skin::neighbours(n, triangles);
+        let mut neighbours = crate::skin::neighbours(n, triangles);
+        // With `skin.transfer: "connected"` weights spread only between
+        // vertices whose regions the connection graph links.
+        if let Some(t) = transfer.filter(|t| t.prune) {
+            let region: Vec<Option<u32>> = skin.nearest.iter().map(|&k| t.regions.get(k as usize).copied()).collect();
+            for (v, near) in neighbours.iter_mut().enumerate() {
+                near.retain(|&u| match (region[v], region[u]) { (Some(a), Some(b)) => t.ok(a, b), _ => true });
+            }
+        }
+        // Each bone may only reach regions connected to one it owns clay in,
+        // so weight cannot hop from one appendage across the body to another.
+        let bone_ok: Option<Vec<Vec<bool>>> = prune.map(|t| {
+            let regions = t.allowed.len();
+            let mut owns = vec![std::collections::BTreeSet::new(); index.len()];
+            for (q, &r) in prims.iter().zip(t.regions) {
+                if let Owner::Bone(b) = &q.owner {
+                    if let Some(&i) = index.get(b) { owns[i].insert(r); }
+                }
+            }
+            owns.iter().map(|o| (0..regions as u32).map(|a| o.is_empty() || o.iter().any(|&r| t.ok(a, r))).collect()).collect()
+        });
+        let vertex_region: Vec<Option<u32>> = match prune {
+            Some(t) => nearest.iter().map(|&k| t.regions.get(k as usize).copied()).collect(),
+            None => vec![None; n],
+        };
+        let allowed = |v: usize, b: u16| match (&bone_ok, vertex_region[v]) {
+            (Some(ok), Some(a)) => ok.get(b as usize).and_then(|r| r.get(a as usize)).copied().unwrap_or(true),
+            _ => true,
+        };
         let mut current = seeds.clone();
         let mut next = vec![Weights::default(); n];
         for _ in 0..self.iterations {
@@ -181,6 +219,10 @@ impl Diffusion {
                     current[v].contribute(acc, share);
                     for &u in near {
                         current[u].contribute(acc, share);
+                    }
+                    if bone_ok.is_some() {
+                        acc.retain(|e| allowed(v, e.0));
+                        if acc.is_empty() { *out = seed; return; }
                     }
                     *out = Weights::top(acc);
                 });

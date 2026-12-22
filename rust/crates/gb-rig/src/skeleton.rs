@@ -23,8 +23,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// Fields an authored joint may carry.
-pub const JOINT_KEYS: [&str; 14] = ["id", "parent", "at", "rotate", "station", "name", "mirror", "repeat",
-    "constraint", "radius", "contacts", "socket", "role", "blend"];
+pub const JOINT_KEYS: [&str; 15] = ["id", "parent", "at", "rotate", "station", "name", "mirror", "repeat",
+    "constraint", "radius", "contacts", "socket", "facing", "role", "blend"];
 const REPEAT_KEYS: [&str; 3] = ["count", "at", "rotate"];
 const CONSTRAINT_KEYS: [&str; 7] = ["type", "axis", "min", "max", "cone", "twist", "reference"];
 
@@ -64,6 +64,10 @@ pub struct Joint {
     pub radius: Option<f64>,
     pub role: Option<String>,
     pub socket: Option<String>,
+    /// The socket's outward direction in the joint's own axes (unit; +z by
+    /// default). Fixed in the joint's frame, so it survives a reparent that
+    /// keeps world rest.
+    pub facing: V3,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<(String, V3)>,
     /// Index into `skeleton.joints`.
@@ -81,6 +85,22 @@ pub struct Skeleton {
 impl Skeleton {
     pub fn get(&self, name: &str) -> Option<&Joint> { self.joints.iter().find(|j| j.name == name) }
     pub fn contains(&self, name: &str) -> bool { self.get(name).is_some() }
+
+    /// Authored branches that end in a contact patch: each tip joint that
+    /// carries both a `heel` and a `toe` contact, with the chain of joints
+    /// from the top of its tree down to it (at least two joints). The chain's
+    /// first joint hangs from a generated bone. These are the authored
+    /// supports of the motion engine: the walk solver plans their footprints
+    /// with the generated legs.
+    pub fn support_chains(&self) -> Vec<Vec<&Joint>> {
+        let has = |j: &Joint, key: &str| j.contacts.iter().any(|(k, _)| *k == format!("{}.{key}", j.name));
+        self.joints.iter().filter(|j| has(j, "heel") && has(j, "toe")).filter_map(|tip| {
+            let mut chain = vec![tip];
+            while let Some(parent) = self.get(&chain.last().unwrap().parent) { chain.push(parent); }
+            chain.reverse();
+            (chain.len() >= 2).then_some(chain)
+        }).collect()
+    }
 }
 
 /// Where generated bones sit and how they are oriented, for parenting.
@@ -146,6 +166,7 @@ struct Authored<'a> {
     repeat: Option<(usize, V3, V3)>,
     constraint: Option<Constraint>,
     radius: Option<f64>,
+    facing: V3,
 }
 
 fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
@@ -256,10 +277,19 @@ fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {
                 format!("{path}/radius"), format!("radius must be a number greater than 0, got {v}"), "Supply a radius"))?),
         };
         let constraint = match j.get("constraint") { Some(c) => Some(constraint(c, &id, &format!("{path}/constraint"))?), None => None };
+        let facing = match j.get("facing") {
+            None => [0.0, 0.0, 1.0],
+            Some(v) => {
+                let f = vec3(v, &id, &format!("{path}/facing"))?;
+                if len(f) < 1e-9 { return Err(err("recipe.invalidField", &id, format!("{path}/facing"),
+                    "facing must be a nonzero direction in the joint's own axes".into(), "Supply [x, y, z], e.g. [0, 0, 1] for the joint's forward axis")); }
+                norm(f)
+            }
+        };
         out.push(Authored {
             index: i, raw: j, parent: json::s(j, "parent").unwrap_or("root").to_string(), at, rotate,
             station: json::s(j, "station").map(str::to_string), name: json::s(j, "name").unwrap_or(&id).to_string(),
-            mirror: j["mirror"] == true, repeat, constraint, radius, id,
+            mirror: j["mirror"] == true, repeat, constraint, radius, facing, id,
         });
     }
     Ok(out)
@@ -369,7 +399,7 @@ impl Place<'_> {
             out.push(Joint {
                 id: a.id.clone(), name: name.clone(), parent: parent.to_string(), root: root_name.clone(), side: Side::Center,
                 position, axes: own, at, station: a.station.clone(), constraint: a.constraint.clone(), radius: a.radius,
-                role: json::s(a.raw, "role").map(str::to_string), socket: json::s(a.raw, "socket").map(str::to_string),
+                role: json::s(a.raw, "role").map(str::to_string), socket: json::s(a.raw, "socket").map(str::to_string), facing: a.facing,
                 contacts, source: a.index, mirrored: false,
             });
             for &c in self.children.get(a.id.as_str()).into_iter().flatten() {
@@ -399,6 +429,7 @@ impl Place<'_> {
                     let [x, y, z] = j.axes.map(|v| reflect_dir(v, plane_n));
                     r.axes = [scale(x, -1.0), y, z];
                     r.at = [-j.at[0], j.at[1], j.at[2]];
+                    r.facing = [-j.facing[0], j.facing[1], j.facing[2]];
                     r.constraint = j.constraint.as_ref().map(mirror_constraint);
                     r.contacts = j.contacts.iter().map(|(k, p)| (k.replacen(&j.name, &r.name, 1), reflect(*p, plane_o, plane_n))).collect();
                     r.mirrored = true;

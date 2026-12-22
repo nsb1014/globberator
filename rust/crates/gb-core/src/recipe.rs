@@ -33,17 +33,19 @@ pub const TOP_LEVEL_KEYS: [&str; 16] = ["format", "version", "name", "notes", "c
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets"];
 
 /// Top-level fields of a version 2 recipe: the version 1 set plus the
-/// authored `skeleton`.
-pub const TOP_LEVEL_KEYS_V2: [&str; 17] = ["format", "version", "name", "notes", "clay", "scale", "spine",
-    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton"];
+/// authored `skeleton` and the `sculpt` stack.
+pub const TOP_LEVEL_KEYS_V2: [&str; 18] = ["format", "version", "name", "notes", "clay", "scale", "spine",
+    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "skeleton", "sculpt"];
 
 /// Fields a version 2 limb may carry.
-pub const LIMB_KEYS: [&str; 28] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
+pub const LIMB_KEYS: [&str; 30] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
     "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
-    "shapes", "shapeBlend", "tone", "blend", "family", "dynamics", "motion", "motionCap", "bendLimits", "stance", "params"];
+    "shapes", "shapeBlend", "tone", "blend", "family", "dynamics", "motion", "motionCap", "bendLimits", "stance", "params", "surface", "connect"];
 /// Fields a version 2 part may carry.
-pub const PART_KEYS: [&str; 17] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
-    "mirror", "normal", "orient", "params", "rot", "scale", "span"];
+pub const PART_KEYS: [&str; 19] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
+    "mirror", "normal", "orient", "params", "rot", "scale", "span", "surface", "connect"];
+/// Fields of a limb or part `connect`.
+pub const CONNECT_KEYS: [&str; 3] = ["mode", "to", "gap"];
 /// Fields of a spine or core mount.
 pub const MOUNT_KEYS: [&str; 5] = ["bind", "theta", "depth", "frame", "socket"];
 /// Fields of a limb tip.
@@ -55,10 +57,10 @@ pub const BLOB_PARAM_KEYS: [&str; 9] = ["offset", "radii", "pitch", "yaw", "roll
 pub const STATION_KEYS: [&str; 5] = ["id", "y", "z", "w", "h"];
 
 /// Spine station keys a version 2 recipe reads.
-pub const STATION_KEYS_V2: [&str; 12] = ["id", "x", "y", "z", "w", "h", "roll", "left", "right", "dorsal", "ventral", "exponent"];
+pub const STATION_KEYS_V2: [&str; 13] = ["id", "x", "y", "z", "w", "h", "roll", "left", "right", "dorsal", "ventral", "exponent", "contour"];
 
 /// Station fields that a version 1 recipe ignores and migration to version 2 applies.
-pub const MIGRATED_STATION_KEYS: [&str; 7] = ["x", "roll", "left", "right", "dorsal", "ventral", "exponent"];
+pub const MIGRATED_STATION_KEYS: [&str; 8] = ["x", "roll", "left", "right", "dorsal", "ventral", "exponent", "contour"];
 
 /// The recipe's declared version (1 when absent).
 pub fn version_of(v: &Value) -> u64 { v.get("version").and_then(Value::as_u64).unwrap_or(1) }
@@ -107,11 +109,13 @@ fn nested_unknown(v: &Value) -> Vec<Unknown> {
         check(l, &LIMB_KEYS, format!("/limbs/{i}"), id, "limb");
         check(&l["mount"], &MOUNT_KEYS, format!("/limbs/{i}/mount"), id, "mount");
         check(&l["tip"], &TIP_KEYS, format!("/limbs/{i}/tip"), id, "tip");
+        check(&l["connect"], &CONNECT_KEYS, format!("/limbs/{i}/connect"), id, "connect");
     }
     for (i, p) in json::arr(v, "parts").iter().enumerate() {
         let id = json::s(p, "uid").unwrap_or("");
         check(p, &PART_KEYS, format!("/parts/{i}"), id, "part");
         check(&p["mount"], &MOUNT_KEYS, format!("/parts/{i}/mount"), id, "mount");
+        check(&p["connect"], &CONNECT_KEYS, format!("/parts/{i}/connect"), id, "connect");
         if p["part"] == "blob" { check(&p["params"], &BLOB_PARAM_KEYS, format!("/parts/{i}/params"), id, "blob param"); }
     }
     out
@@ -275,7 +279,7 @@ impl Recipe {
             Station {
                 id: json::s(s, "id").unwrap_or("").to_string(),
                 x: 0.0, y: json::f(s, "y", 0.0), z: json::f(s, "z", 0.0), w, h,
-                roll: 0.0, left: w, right: w, dorsal: h, ventral: h, exponent: 2.0,
+                roll: 0.0, left: w, right: w, dorsal: h, ventral: h, exponent: 2.0, contour: None,
             }
         }).collect();
         Ok(Spine::new(st))
@@ -318,8 +322,13 @@ pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
         }
     };
     let (w, h) = (base("w")?, base("h")?);
-    let (left, right) = (extent("left", w, "w")?, extent("right", w, "w")?);
-    let (dorsal, ventral) = (extent("dorsal", h, "h")?, extent("ventral", h, "h")?);
+    // A contour supplies the extents it reaches, for mounts and frames,
+    // unless they are given.
+    let contour = s.get("contour").map(|c| crate::contour::read(c, &id, i)).transpose()?;
+    let reach = |f: &dyn Fn(&[f64; 2]) -> f64| contour.as_ref().map(|c| c.iter().map(f).fold(0.0f64, f64::max));
+    let (cl, cr, cd, cv) = (reach(&|q| q[0]), reach(&|q| -q[0]), reach(&|q| q[1]), reach(&|q| -q[1]));
+    let (left, right) = (extent("left", cl.or(w), "w")?, extent("right", cr.or(w), "w")?);
+    let (dorsal, ventral) = (extent("dorsal", cd.or(h), "h")?, extent("ventral", cv.or(h), "h")?);
     let exponent = num("exponent")?.unwrap_or(2.0);
     if !(1.0..=16.0).contains(&exponent) {
         return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/exponent"),
@@ -329,7 +338,7 @@ pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
     Ok(Station {
         x: num("x")?.unwrap_or(0.0), y: num("y")?.unwrap_or(0.0), z: num("z")?.unwrap_or(0.0),
         w: w.unwrap_or(0.5 * (left + right)), h: h.unwrap_or(0.5 * (dorsal + ventral)),
-        roll: num("roll")?.unwrap_or(0.0), left, right, dorsal, ventral, exponent, id,
+        roll: num("roll")?.unwrap_or(0.0), left, right, dorsal, ventral, exponent, id, contour,
     })
 }
 
@@ -339,6 +348,9 @@ pub fn station_v2(s: &Value, i: usize) -> Result<Station> {
 pub struct Station {
     pub id: String, pub x: f64, pub y: f64, pub z: f64, pub w: f64, pub h: f64,
     pub roll: f64, pub left: f64, pub right: f64, pub dorsal: f64, pub ventral: f64, pub exponent: f64,
+    /// A closed custom contour in the section plane (version 2), as authored
+    /// and checked; the trunk lofts through its canonical form.
+    pub contour: Option<Vec<[f64; 2]>>,
 }
 impl Station { pub fn p(&self) -> V3 { [self.x, self.y, self.z] } }
 
@@ -347,16 +359,42 @@ pub struct Frame {
     pub center: V3, pub tangent: V3, pub lateral: V3, pub up: V3, pub w: f64, pub h: f64,
     /// The version 2 section, with independent extents. None in version 1.
     pub section: Option<Section>,
+    /// The canonical contour here, in (lateral, up), when the trunk lofts
+    /// through custom contours. Mounts and surface queries then follow it
+    /// rather than the section's bounding extents.
+    pub contour: Option<Vec<crate::contour::P2>>,
 }
 impl Frame {
     /// Outward unit normal of the section at `theta` radians on `side`.
     pub fn normal(&self, theta: f64, side: f64) -> V3 {
         let (s, c) = (theta.sin(), theta.cos());
+        if let Some((_, n)) = self.contour.as_ref().and_then(|p| crate::contour::ray(p, [c * side, s])) {
+            return norm(add(scale(self.lateral, n[0]), scale(self.up, n[1])));
+        }
         let (a, b) = match &self.section {
             Some(sec) => crate::curve::section_normal(sec, s, c, side),
             None => (side * c / self.w.max(1e-9), s / self.h.max(1e-9)),
         };
         norm(add(scale(self.lateral, a), scale(self.up, b)))
+    }
+    /// On a contour: the point at `depth` along the ray at `theta_deg`
+    /// (polar, from +lateral toward +up, lateral mirrored by `side`), as
+    /// (lateral, up). Depth 1 is on the contour.
+    pub fn contour_point(&self, theta_deg: f64, depth: f64, side: f64) -> Option<(f64, f64)> {
+        let (s, c) = theta_deg.to_radians().sin_cos();
+        let dir = [c * side, s];
+        let (r, _) = crate::contour::ray(self.contour.as_ref()?, dir)?;
+        Some((dir[0] * r * depth, dir[1] * r * depth))
+    }
+    /// The inverse of [`Frame::contour_point`]: side, theta (degrees, -90 to
+    /// 90) and depth of a point at (`lat`, `up`), on a contour.
+    pub fn contour_inverse(&self, lat: f64, up: f64) -> Option<(f64, f64, f64)> {
+        let p = self.contour.as_ref()?;
+        let side = if lat < 0.0 { -1.0 } else { 1.0 };
+        let d = lat.hypot(up);
+        if d < 1e-12 { return Some((side, 0.0, 0.0)); }
+        let (r, _) = crate::contour::ray(p, [lat, up])?;
+        Some((side, up.atan2(lat.abs()).to_degrees(), d / r))
     }
     /// Half-width and half-height on the side a mount at `theta` degrees faces.
     pub fn radii(&self, theta_deg: f64, side: f64) -> (f64, f64) {
@@ -412,7 +450,7 @@ impl Spine {
         let c = self.curve.as_ref()?;
         let (center, tangent, lateral, up) = c.frame(s);
         let sec = c.section(s);
-        Some(Frame { center, tangent, lateral, up, w: 0.5 * (sec.left + sec.right), h: 0.5 * (sec.dorsal + sec.ventral), section: Some(sec) })
+        Some(Frame { center, tangent, lateral, up, w: 0.5 * (sec.left + sec.right), h: 0.5 * (sec.dorsal + sec.ventral), section: Some(sec), contour: c.contour(s) })
     }
     pub fn length(&self) -> f64 { *self.arc.last().unwrap() }
 
@@ -450,12 +488,16 @@ impl Spine {
         let tangent = norm([0.0, lerp(ta[1], tb[1], t), lerp(ta[2], tb[2], t)]);
         let lateral = [1.0, 0.0, 0.0];
         let up = norm(cross(tangent, lateral));
-        Ok(Frame { center, tangent, lateral, up, w: lerp(a.w, bb.w, t), h: lerp(a.h, bb.h, t), section: None })
+        Ok(Frame { center, tangent, lateral, up, w: lerp(a.w, bb.w, t), h: lerp(a.h, bb.h, t), section: None, contour: None })
     }
     pub fn mount_point(&self, mount: &Value, side: f64) -> Result<MountPoint> {
         let f = self.frame_at(mount.get("bind").unwrap_or(&Value::Null))?;
         let theta = json::f(mount, "theta", 0.0) * std::f64::consts::PI / 180.0;
         let depth = json::f(mount, "depth", 0.0);
+        if let Some(lat_up) = f.contour_point(json::f(mount, "theta", 0.0), depth, side) {
+            let off = add(scale(f.lateral, lat_up.0), scale(f.up, lat_up.1));
+            return Ok(MountPoint { point: add(f.center, off), frame: f });
+        }
         if let Some(sec) = &f.section {
             // The side sign mirrors the transported lateral axis, never world X.
             let (lat, up) = crate::curve::section_point(sec, json::f(mount, "theta", 0.0), depth, side);

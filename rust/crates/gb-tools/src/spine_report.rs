@@ -30,9 +30,10 @@ pub fn frame_at_u(spine: &Spine, u: f64) -> Result<gb_core::Frame> {
 
 /// A point on the section boundary at `theta` degrees, `side` mirroring the lateral.
 pub fn boundary(f: &gb_core::Frame, theta: f64, side: f64) -> V3 {
-    let (lat, up) = match &f.section {
-        Some(s) => gb_core::curve::section_point(s, theta, 1.0, side),
-        None => { let (sn, cs) = theta.to_radians().sin_cos(); (cs * side * f.w, sn * f.h) }
+    let (lat, up) = match (&f.section, f.contour_point(theta, 1.0, side)) {
+        (_, Some(c)) => c,
+        (Some(s), None) => gb_core::curve::section_point(s, theta, 1.0, side),
+        (None, None) => { let (sn, cs) = theta.to_radians().sin_cos(); (cs * side * f.w, sn * f.h) }
     };
     add(f.center, add(scale(f.lateral, lat), scale(f.up, up)))
 }

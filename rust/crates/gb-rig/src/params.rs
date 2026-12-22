@@ -7,15 +7,16 @@
 //! `blend` and `tone`; `prims` tips and stock presets against the prims keys
 //! and each shape's keys; `paw_digitigrade` against `size` and `dewclaw`), and
 //! part params (library parts as library tips; `prims` parts as prims tips plus
-//! `joints`). `blob` params and the structural keys around these blocks are
-//! checked in `gb_core::recipe`. Not inventoried here: `body.params`,
-//! `motion`, `skin`, `anatomy`, `expectations` and `rig`, and the inside of a
-//! catalog control's own value.
+//! `joints`; `membrane` parts against the membrane keys and each anchor's). `blob` params and the structural keys around these blocks are
+//! checked in `gb_core::recipe`. Additional nested blocks (`body`, `body.params`,
+//! `motion`, `skin`, `anatomy`, `expectations`, `rig`) and numeric catalog
+//! control values are checked in `strict`.
 //!
-//! Version 2 rejects every unknown key. Version 1 keeps the outcome it always
-//! had: library and prims params already refused unknown keys (now with this
-//! code and pointer), while native limb and paw params ignored them and now
-//! warn.
+//! Version 2 rejects every unknown key and non-numeric catalog control.
+//! Version 1 keeps the outcome it always had: library and prims params already
+//! refused unknown keys (now with this code and pointer), while native limb,
+//! paw, and the nested blocks in `strict` warn via `warnings()`.
+mod strict;
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::json;
 use gb_parts as parts;
@@ -103,6 +104,30 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
         let path = format!("/parts/{i}/params");
         if id == "prims" {
             prims(&mut out, &part["params"], &["joints"], &path, uid, "prims");
+        } else if id == "membrane" {
+            check(&mut out, &part["params"], &strings(&crate::features::MEMBRANE_KEYS), &path, uid, "membrane", true);
+            for (r, rail) in part["params"]["rails"].as_array().into_iter().flatten().enumerate() {
+                for (k, a) in rail.as_array().into_iter().flatten().enumerate() {
+                    let mut at = format!("{path}/rails/{r}/{k}");
+                    let mut cur = Some(a);
+                    while let Some(x) = cur.filter(|x| x.is_object()) {
+                        check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor", true);
+                        at.push_str("/from");
+                        cur = x.get("from");
+                    }
+                }
+            }
+        } else if id == "volume" {
+            check(&mut out, &part["params"], &strings(&crate::features::VOLUME_KEYS), &path, uid, "volume", true);
+            for (k, a) in part["params"]["anchors"].as_array().into_iter().flatten().enumerate() {
+                let mut at = format!("{path}/anchors/{k}");
+                let mut cur = Some(a);
+                while let Some(x) = cur.filter(|x| x.is_object()) {
+                    check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor", true);
+                    at.push_str("/from");
+                    cur = x.get("from");
+                }
+            }
         } else if id != "blob" && parts::library::exists(id) {
             library(&mut out, &part["params"], id, &path, uid);
         }
@@ -115,6 +140,7 @@ pub fn refuse(recipe: &gb_core::Recipe) -> anyhow::Result<()> {
     let strict = recipe.version() >= gb_core::recipe::STRICT_VERSION;
     match unknown(&recipe.0).into_iter().find(|u| strict || u.v1_rejects) {
         Some(u) => Err(u.diagnostic(true).into()),
+        None if strict => strict::refuse(&recipe.0),
         None => Ok(()),
     }
 }
@@ -122,5 +148,7 @@ pub fn refuse(recipe: &gb_core::Recipe) -> anyhow::Result<()> {
 /// Version 1 warnings for keys it ignores; none for version 2, which refuses them.
 pub fn warnings(recipe: &Value) -> Vec<Diagnostic> {
     if gb_core::recipe::version_of(recipe) >= gb_core::recipe::STRICT_VERSION { return vec![]; }
-    unknown(recipe).iter().filter(|u| !u.v1_rejects).map(|u| u.diagnostic(false)).collect()
+    let mut out: Vec<Diagnostic> = unknown(recipe).iter().filter(|u| !u.v1_rejects).map(|u| u.diagnostic(false)).collect();
+    out.extend(strict::warnings(recipe));
+    out
 }

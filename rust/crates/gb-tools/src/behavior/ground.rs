@@ -5,6 +5,9 @@ use serde_json::{json, Value};
 pub(crate) struct GroundFrame {
     root_motion: bool,
     speed: f64,
+    /// The trunk's heading from +Z toward +X, radians: in-place and root
+    /// motion travel along it.
+    heading: f64,
     travel: Vec<[f64; 4]>,
 }
 
@@ -13,6 +16,7 @@ impl GroundFrame {
         Self {
             root_motion: meta["rootMotion"] == true,
             speed: j::f(meta, "speed", 0.0),
+            heading: j::f(meta, "heading", 0.0).to_radians(),
             travel: j::arr(meta, "travel")
                 .iter()
                 .filter_map(|row| {
@@ -28,7 +32,7 @@ impl GroundFrame {
             return p;
         }
         if self.travel.len() < 2 {
-            return add(p, [0.0, 0.0, self.speed * t]);
+            return add(p, self.advance(t));
         }
         let x = clamp(t / duration.max(1e-9), 0.0, 1.0) * (self.travel.len() - 1) as f64;
         let i = (x.floor() as usize).min(self.travel.len() - 2);
@@ -42,6 +46,17 @@ impl GroundFrame {
             p[1] + r[1],
             -s * p[0] + c * p[2] + r[2],
         ]
+    }
+
+    /// The unit direction of travel on the ground.
+    pub(crate) fn forward(&self) -> V3 {
+        let (s, c) = self.heading.sin_cos();
+        [s, 0.0, c]
+    }
+
+    /// Travel after `t` seconds at the declared speed, along the heading.
+    pub(crate) fn advance(&self, t: f64) -> V3 {
+        scale(self.forward(), self.speed * t)
     }
 
     fn source(&self) -> &'static str {
@@ -333,7 +348,7 @@ pub(super) fn report(
         // exactly once. Never extrapolate a turn or a one-shot action.
         let advance = sub(trajectory[steps], trajectory[0]);
         let repeat = meta["loop"] == true && ground.travel.is_empty()
-            && len(sub(advance, [0., 0., ground.speed*duration])) < 1e-3*leg_length;
+            && len(sub(advance, ground.advance(duration))) < 1e-3*leg_length;
         let mut worst: Option<(f64, usize)> = None;
         let mut empty = 0;
         let samples: Vec<_> = supports.iter().enumerate().map(|(i, planted)| {

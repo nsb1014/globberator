@@ -175,9 +175,36 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
     for (i, rule) in next.pointer_mut("/expectations/deformations").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         if let Some(to) = rule.get("bone").and_then(Value::as_str).and_then(rename) { rule["bone"] = json!(to); changed.push(format!("/expectations/deformations/{i}/bone")); }
     }
+    // An anchor names a joint by its authored id and is sided by its
+    // feature: a paired remap (X_L to Y_L, X_R to Y_R) renames X to Y.
+    let anchor_rename = |v: &str| rename(v).or_else(|| {
+        let (l, r) = (rename(&format!("{v}_L"))?, rename(&format!("{v}_R"))?);
+        let base = l.strip_suffix("_L")?;
+        (r.strip_suffix("_R") == Some(base)).then(|| base.to_string())
+    });
     for (i, part) in next.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         for (k, v) in part.pointer_mut("/params/joints").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
             if let Some(to) = v.as_str().and_then(rename) { *v = json!(to); changed.push(format!("/parts/{i}/params/joints/{k}")); }
+        }
+        // Membrane rails and volume anchors, in the direct and the
+        // projected (`from`) form.
+        let mut anchors: Vec<(String, &mut Value)> = vec![];
+        for (key, list) in part.get_mut("params").and_then(Value::as_object_mut).into_iter().flatten() {
+            let Some(list) = list.as_array_mut() else { continue };
+            match key.as_str() {
+                "rails" => for (r, rail) in list.iter_mut().enumerate() {
+                    for (k, a) in rail.as_array_mut().into_iter().flatten().enumerate() { anchors.push((format!("/parts/{i}/params/rails/{r}/{k}"), a)); }
+                },
+                "anchors" => for (k, a) in list.iter_mut().enumerate() { anchors.push((format!("/parts/{i}/params/anchors/{k}"), a)); },
+                _ => {}
+            }
+        }
+        for (at, a) in anchors {
+            for ptr in ["/joint", "/from/joint"] {
+                if let Some(v) = a.pointer_mut(ptr) {
+                    if let Some(to) = v.as_str().and_then(anchor_rename) { *v = json!(to); changed.push(format!("{at}{ptr}")); }
+                }
+            }
         }
     }
     Ok(changed)
@@ -415,9 +442,30 @@ pub fn reach(before: &gb_rig::Layout, after: &gb_rig::Layout, candidate: &Value,
     let skinned: Vec<&String> = names.iter().filter(|n| after.primitives.iter().any(|p| p.bone_name() == Some(n.as_str()))).collect();
     let sockets: Vec<&str> = after.sockets.iter().filter(|s| names.contains(&s.owner)).map(|s| s.name.as_str()).collect();
     let contacts: Vec<&str> = after.contacts.iter().filter(|(c, _)| c.split_once('.').is_some_and(|(b, _)| names.contains(b))).map(|(c, _)| c.as_str()).collect();
-    let parts: Vec<String> = candidate["parts"].as_array().into_iter().flatten().filter(|p| {
+    // Parts that follow the moved joints: joined prims, parts seated on
+    // their sockets (named), and membranes anchored on them.
+    let mut parts: Vec<String> = candidate["parts"].as_array().into_iter().flatten().filter(|p| {
         p["params"]["joints"].as_array().into_iter().flatten().any(|x| x.as_str().is_some_and(|x| names.contains(x)))
     }).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
+    let mut seated = vec![];
+    for i in &after.anatomy.instances {
+        if let (Some(socket), Some(parent)) = (&i.socket, &i.transform_parent) {
+            if names.contains(parent) && after.sockets.iter().any(|s| &s.name == socket && &s.owner == parent) {
+                seated.push(json!({"uid": i.id.uid, "side": i.id.side, "socket": socket, "joint": parent}));
+                if !parts.contains(&i.id.uid) { parts.push(i.id.uid.clone()); }
+            }
+        }
+    }
+    let mut anchored = vec![];
+    let features = after.membranes.iter().map(|m| ("membrane", &m.uid, &m.name, m.rails.iter().flatten().collect::<Vec<_>>()))
+        .chain(after.volumes.iter().map(|v| ("volume", &v.uid, &v.name, v.anchors.iter().collect())));
+    for (feature, uid, name, anchors) in features {
+        for a in &anchors {
+            if names.contains(&a.bone) { anchored.push(json!({"uid": uid, "name": name, "feature": feature, "anchor": a.path, "kind": a.kind, "target": a.target})); }
+        }
+        if anchors.iter().any(|a| names.contains(&a.bone)) && !parts.contains(uid) { parts.push(uid.clone()); }
+    }
     json!({"descendants": names, "tracks": tracks, "constraints": constraints, "weights": weights,
-        "deformations": deformations, "skinned": skinned, "attachments": {"sockets": sockets, "contacts": contacts, "parts": parts}})
+        "deformations": deformations, "skinned": skinned,
+        "attachments": {"sockets": sockets, "contacts": contacts, "parts": parts, "seated": seated, "anchored": anchored}})
 }

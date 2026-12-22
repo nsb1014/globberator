@@ -107,7 +107,7 @@ and add a front close-up of the head.
 ## Order and proof
 
 Put steps 1 and 2 in the first implementation PR, then 3 and 4 together. Steps 5
-and 6 can follow separately. Start after the construction stack merges, because
+and 6 can follow separately. The construction stack is now merged. It had to land first because
 this work touches the same command, render and run code.
 
 | Step | Done when |

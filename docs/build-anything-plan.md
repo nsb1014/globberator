@@ -83,11 +83,18 @@ release to rebuild. Their exported GLBs and saved scenes still open.
 only supports parts. The animation library matches the copy under
 `rust/library/animations/` apart from its README and REVIEW notes, so keep the Rust copy.
 
-### Order with the open stack
+### A few examples stay
 
-Phases 8 and 9 (#66 and #67) build on the library and showcases. Phase 9 tests and
-packages them, and promises that existing creature recipes keep building. Removal
-ends that promise for recipes that use library parts, so release notes must say so.
+Keep two or three short worked examples in `describe --examples`: a horn, a jointed
+ear or tail, and later a folding wing. Each is a small recipe edit that shows how to
+use a tool, and each runs as an engine test so it cannot go stale. They are not parts
+to pick from.
+
+### Order with the merged stack
+
+Phases 1 to 9 are merged. Phase 9 tests and packages the library and showcases, and
+promises that existing creature recipes keep building. Removal ends that promise for
+recipes that use library parts, so release notes must say so.
 
 Until removal lands, library parts are only for blocking out a first version, as
 `AGENTS.md` now says.
@@ -95,24 +102,48 @@ Until removal lands, library parts are only for blocking out a first version, as
 Removal makes the project smaller and simpler. Whether it makes previews faster is
 unmeasured. The [fast edit loop](fast-edit-loop.md) targets speed directly.
 
-## Accept any GLB for review
-
-At `cabed18` GLB support is uneven:
+## Bring outside models in
 
 | Task | Accepts a GLB |
 | --- | --- |
 | Rust render, video, motion audit, deformation report, reference compare | Yes |
 | Open in Blender, edit, export and compare with the source | Yes, with one skinned mesh |
 | Three.js playback compared with the engine | Yes, for testing |
+| Use as a shape inside a recipe | No, to be added first |
 | Full `check` | No, recipes only |
 | Turn a GLB back into an editable recipe | No |
 
-Add `check --glb`. Run every test that needs only the file, and list the ones skipped
-because there is no recipe. Models edited in Blender or made by a script then get the
-same review. The motion audit already shows the value: on the prototype goose it found a
-wingtip feather passing 13 cm through the ground while folding, which visual review
-had missed. Rebuilding a recipe from a GLB is a much harder problem and is out of
-scope. A GLB used as a fixed piece inside a recipe could come later.
+**Import.** Add `pf rust import FILE --out SHAPE` for GLB and OBJ files. The result
+attaches like any other shape. It can fuse into the clay, or keep its own surface for
+thin or hard-edged pieces. It can also bend along joints. Only geometry comes in. The
+report lists the rig, clips and materials it leaves behind.
+
+**Check a file.** Add `check --glb`. Run every test that needs only the file, and list
+the ones skipped because there is no recipe. The motion audit already shows the value:
+on the prototype goose it found a wingtip feather passing 13 cm through the ground
+while folding, which visual review had missed.
+
+Rebuilding a recipe from a GLB is a much harder problem and is out of scope.
+
+## A detail material, later
+
+Plain clay stays the default look. It is not what makes builds slow: on the goose at a
+0.010 voxel, shaping and meshing the clay took 0.2 of 11 seconds. A check that bends
+every joint to its limits took 7 seconds and runs even without animation. The fast
+loop should skip it until `check`.
+
+An optional detail material would let the engine finish a model without Blender. Much
+of the plumbing exists: each game model already gets a UV layout and baked color,
+bump (normal) and roughness textures. What is missing is something to put in them.
+
+- **Regions** choose where a material applies, reusing the sculpt masks.
+- **Patterns** give color, roughness and fine bumps from a few settings, such as
+  scales, short fur, skin folds or feather barbs. They follow the surface direction.
+- **Baking** writes them into the existing textures at the last step, so shape and
+  motion edits stay fast.
+
+Start with one pattern on one creature, and compare it with the same model finished in
+Blender. True fur strands and hand-painted markings stay in Blender.
 
 ## Local parts
 
@@ -205,7 +236,7 @@ named poses with their own coverings.
 
 ## Order and proof
 
-Start after the construction stack merges, with `try` and `try --watch` from the
+The construction stack is merged. Start with `try` and `try --watch` from the
 [fast edit loop](fast-edit-loop.md) alongside step 2. Build only what each step
 needs.
 
@@ -213,12 +244,13 @@ needs.
 | --- | --- |
 | 1. Research note | A new creature's run records its sources, rules and tests before the first build. |
 | 2. Remove the showcases and library | Both sides pass their remaining tests with neither present. No engine behavior depends on a part ID. The Blender round trip still matches its source. |
-| 3. `check --glb` | An exported file and its recipe give the same results for every shared test. |
+| 3. Import and `check --glb` | A horn from a GLB fuses, mirrors and bends in a recipe. An exported file and its recipe give the same results for every shared test. |
 | 4. Stiff thin pieces and rows | A recipe matches the prototype's open wing, and the same tools make a row of back plates. |
 | 5. Drivers and named poses | The goose folds and flies from one value per wing, with bone lengths unchanged. A non-wing feature, such as a crest, uses the same driver. |
 | 6. Layer order | Neighboring feathers do not cut through each other in open, half-closed and closed poses. |
 | 7. Local parts | Two creatures in one project share a horn with different lengths. An improved horn is offered to both, and a hand-edited copy keeps its changes. |
 | 8. Other animals | A songbird, a griffin and a bat fold using recipe changes only. |
+| 9. Detail material | One pattern is baked onto one creature with no slowdown to shape or motion edits. |
 
 Step 8 is the main test. If any of them needs engine code named after an animal,
 the tools are not general enough.
@@ -232,7 +264,7 @@ the tools are not general enough.
 - Feathers still cut through each other, as the table shows.
 - Its `fold` clip sends a wingtip feather through the ground. A named pose needs a
   ground check along the whole path, not only at each end.
-- A detailed body coat is out of scope.
+- A detailed body coat is out of scope until the detail material step.
 - Several source pages were blocked during research and were read only as search
   summaries. Recheck these before setting exact feather angles.
 

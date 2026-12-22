@@ -171,7 +171,13 @@ runs after every other op and after springs, so nothing moves the grip afterward
   it there.
 - **Limbs never stretch.** Hinges stay within `bendLimits`. A grip more than 1% of the
   limb's length off is out of reach: a build lists it under `missedHolds`, and `check`
-  fails its `holds` gate with the worst time.
+  fails its `holds` gate with the worst time. The grip is measured on the finished clip, at
+  and between keys. In the report, `firmAt` and `worstAt` are in seconds, even when the
+  op's own times are phases of a base clip.
+- **A hold that is never at full strength** (a `weight` under 1, or ramps that meet) can't
+  claim a grip. It is listed under `partialHolds` as not measured and fails nothing.
+- **In a looping clip,** a hold that runs to the end must also be there at the start,
+  because the last pose is the first one.
 - **Holds on holds** are solved in the order they depend on each other. Two that depend
   on each other at the same time are refused.
 - On a clip that walks in place, `scene` moves along with the body.

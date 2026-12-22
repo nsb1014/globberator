@@ -45,6 +45,17 @@ class Glb:
     def accessor(self, index):
         """Accessor `index` as a float64 array of shape (count, width)."""
         acc = self.json["accessors"][index]
+        if "sparse" in acc:
+            sparse = acc["sparse"]
+            base = self._values({k: v for k, v in acc.items() if k != "sparse"})
+            rows = self._values({**sparse["indices"], "type": "SCALAR", "count": sparse["count"]}).ravel().astype(np.int64)
+            out = np.array(base)
+            out[rows] = self._values({**sparse["values"], "count": sparse["count"], "type": acc["type"],
+                                      "componentType": acc["componentType"], "normalized": acc.get("normalized", False)})
+            return out
+        return self._values(acc)
+
+    def _values(self, acc):
         dtype = np.dtype(_COMPONENT[acc["componentType"]])
         width = _WIDTH[acc["type"]]
         count = acc["count"]
@@ -105,7 +116,29 @@ class Glb:
                           else np.arange(count, dtype=np.int64))
         return out
 
+    def shapes(self, mesh=0):
+        """{name: how far each vertex moves} for a mesh's morph targets."""
+        m = self.json["meshes"][mesh]
+        targets = m["primitives"][0].get("targets", [])
+        names = m.get("extras", {}).get("targetNames") or [f"target_{i}" for i in range(len(targets))]
+        count = self.json["accessors"][m["primitives"][0]["attributes"]["POSITION"]]["count"]
+        return {n: self.accessor(t["POSITION"]) if "POSITION" in t else np.zeros((count, 3)) for n, t in zip(names, targets)}
+
     # ---------------------------------------------------------------- motion
+
+    def shape_weights(self, anim, mesh, times):
+        """{shape name: how far on it is at each time}; 0 where the clip leaves shapes alone."""
+        names = list(self.shapes(mesh))
+        for c in anim["channels"]:
+            node = c["target"].get("node")
+            if c["target"]["path"] != "weights" or node is None or self.nodes[node].get("mesh") != mesh:
+                continue
+            s = anim["samplers"][c["sampler"]]
+            keys = self.accessor(s["input"]).ravel()
+            on = self.accessor(s["output"]).reshape(len(keys), -1, len(names))
+            on = on[:, on.shape[1] // 2]    # a cubic key is in-tangent, value, out-tangent
+            return {n: np.interp(times, keys, on[:, i]) for i, n in enumerate(names)}
+        return {n: np.zeros(len(times)) for n in names}
 
     def animations(self):
         # Match the Blender importer's NLA track names, including collisions

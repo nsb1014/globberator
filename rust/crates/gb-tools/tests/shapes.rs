@@ -1,0 +1,119 @@
+//! `shapes`: skin that moves to another form and back, read from the exported file.
+use gb_core::math::*;
+use gb_core::Recipe;
+use gb_render::scene::GlbAsset;
+use serde_json::{json, Value};
+
+/// A plain trunk with two blunt horns. One shape fills a pouch under it, and
+/// a paired one lifts and widens the skin beside its front end.
+fn recipe(shapes: Value, clip: Value) -> Value {
+    let mut r = gb_tools::ops::new_recipe("shaped", "blank").unwrap();
+    let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+    r["clay"]["voxel"] = json!(0.02);
+    r["parts"] = json!([{"uid": "horn", "part": "prims", "orient": "surface", "mirror": true, "mount": {"bind": [ids[0], ids[ids.len() - 1], 0.6], "theta": 60}, "params": {"shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.15, 0], "r": [0.04, 0.02]}]}}]);
+    r["shapes"] = shapes;
+    r["motion"] = json!({"include": ["act"], "drivers": {"smile": {"pair": true, "moves": {"shape:cheek": [[0, 0], [1, 1]]}}}, "clips": {"act": clip}});
+    r
+}
+
+fn shapes() -> Value {
+    json!({
+        "pouch": {"ops": [{"op": "inflate", "mask": {"sphere": UNDER}, "radius": 0.08, "falloff": 0.12, "strength": 0.09}]},
+        "cheek": {"pair": true, "ops": [
+            {"op": "inflate", "mask": {"sphere": SIDE}, "radius": 0.05, "falloff": 0.08, "strength": 0.03},
+            {"op": "grab", "mask": {"sphere": SIDE}, "radius": 0.05, "falloff": 0.08, "vector": [0, 0.04, 0]}]}})
+}
+
+/// Points on the bottom and the left side of the plain trunk.
+const UNDER: V3 = [0.0, 0.38, 0.1];
+const SIDE: V3 = [0.12, 0.5, 0.3];
+
+struct Built { glb: GlbAsset, plain: GlbAsset, report: Value, scale: f64 }
+
+fn build(r: Value) -> anyhow::Result<Built> {
+    let opts = gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() };
+    let b = gb_tools::build_asset(&Recipe::from_value(r)?, &opts)?;
+    assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
+    let glb = GlbAsset::load(&b.glb)?;
+    // The same file with its shapes never turned on.
+    let mut plain = GlbAsset::load(&b.glb)?;
+    for a in plain.glb.json["animations"].as_array_mut().unwrap() { a["channels"].as_array_mut().unwrap().retain(|c| c["target"]["path"] != "weights"); }
+    let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+    let report = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "act").unwrap().clone();
+    Ok(Built { glb, plain, report, scale })
+}
+
+impl Built {
+    /// Where each vertex rests, and how far the shapes move it at time t.
+    fn moved(&self, lod: usize, t: f64) -> Vec<(V3, V3)> {
+        let skin = |g: &GlbAsset, clip: Option<&str>| -> Vec<V3> {
+            g.scene(lod, clip, t, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]].map(|x| x as f64 / self.scale)).collect()
+        };
+        let (on, off) = (skin(&self.glb, Some("act")), skin(&self.plain, Some("act")));
+        skin(&self.glb, None).into_iter().zip(on.iter().zip(off).map(|(a, b)| sub(*a, b))).collect()
+    }
+}
+
+fn most(m: &[(V3, V3)], here: impl Fn(V3) -> bool) -> f64 { m.iter().filter(|(p, _)| here(*p)).map(|(_, d)| len(*d)).fold(0.0, f64::max) }
+
+#[test]
+fn a_pouch_fills_the_same_at_every_detail_level() {
+    let b = build(recipe(shapes(), json!({"length": 2, "loop": true, "tracks": {"shape:pouch": [[0, 0], [1, 1], [2, 0]]}}))).unwrap();
+    assert_eq!(b.glb.glb.json["meshes"][0]["extras"]["targetNames"], json!(["pouch", "cheek_L", "cheek_R"]));
+    assert_eq!(b.glb.mesh_nodes().len(), 3);
+    for lod in 0..3 {
+        assert!(most(&b.moved(lod, 0.0), |_| true) < 1e-6);
+        let (half, full) = (b.moved(lod, 0.5), b.moved(lod, 1.0));
+        let peak = most(&full, |_| true);
+        assert!((peak - 0.09).abs() < 0.002, "level {lod} moves {peak}");
+        assert!((most(&half, |_| true) / peak - 0.5).abs() < 0.01);
+        // Down and out, and nothing on top moves.
+        assert!(full.iter().any(|(_, d)| d[1] < -0.085) && most(&full, |p| p[1] > 0.25) < 1e-6);
+    }
+    // Only what moves is written.
+    let doc = &b.glb.glb.json;
+    let t = &doc["accessors"][doc["meshes"][0]["primitives"][0]["targets"][1]["POSITION"].as_u64().unwrap() as usize];
+    assert!(t["sparse"]["count"].as_u64().unwrap() * 4 < t["count"].as_u64().unwrap(), "{t}");
+    assert_eq!(b.report["shapes"]["pouch"], json!([0.0, 1.0]));
+}
+
+#[test]
+fn two_expressions_come_from_drivers_and_each_side_is_its_own() {
+    let b = build(recipe(shapes(), json!({"base": "idle", "overlay": {"driver:smile_R": [[0, 0], [0.5, 1], [1, 0]], "shape:pouch": [[0, 0.5]]}}))).unwrap();
+    assert_eq!((&b.report["shapes"]["cheek_R"], &b.report["shapes"]["pouch"]), (&json!([0.0, 1.0]), &json!([0.5, 0.5])));
+    assert!(b.report["shapes"].get("cheek_L").is_none());
+    let both = build(recipe(shapes(), json!({"length": 1, "tracks": {"driver:smile": [[0, 1]]}}))).unwrap();
+    let m = both.moved(0, 0.5);
+    let (left, right) = (most(&m, |p| p[0] > 0.02), most(&m, |p| p[0] < -0.02));
+    assert!(left > 0.04 && (left - right).abs() < 0.004, "{left} {right}");
+    assert!(m.iter().filter(|(p, _)| p[0] < 0.0).all(|(_, d)| d[0] <= 0.005), "the right cheek goes right");
+}
+
+#[test]
+fn normals_follow_the_new_surface() {
+    let b = build(recipe(shapes(), json!({"length": 1, "tracks": {"shape:pouch": [[0, 1]]}}))).unwrap();
+    let full = b.glb.scene(0, Some("act"), 0.5, false).unwrap().meshes.remove(0);
+    let rest = b.plain.scene(0, Some("act"), 0.5, false).unwrap().meshes.remove(0);
+    // The stored normals against the ones the moved triangles have.
+    let off = |m: &gb_render::raster::RenderMesh, stored: &[f32]| {
+        let mut own = vec![[0.0; 3]; m.positions.len() / 3];
+        let p = |i: u32| [0, 1, 2].map(|k| m.positions[3 * i as usize + k] as f64);
+        for t in m.indices.chunks_exact(3) { let n = cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0]))); for &i in t { own[i as usize] = add(own[i as usize], n); } }
+        let moved: Vec<usize> = (0..own.len()).filter(|&i| (0..3).any(|k| (rest.positions[3 * i + k] - full.positions[3 * i + k]).abs() > 0.01)).collect();
+        moved.iter().map(|&i| dot(norm(own[i]), [0, 1, 2].map(|k| stored[3 * i + k] as f64)).clamp(-1.0, 1.0).acos().to_degrees()).sum::<f64>() / moved.len() as f64
+    };
+    let (kept, new) = (off(&full, &rest.normals), off(&full, &full.normals));
+    assert!(new < 0.5 * kept && new < 8.0, "{new} degrees off, {kept} with the old normals");
+}
+
+#[test]
+fn mistakes_are_named() {
+    let still = json!({"length": 1, "tracks": {}});
+    let fails = |r: Value| format!("{:#}", build(r).err().expect("built"));
+    let op = |o: Value| json!({"s": {"ops": [o]}});
+    assert!(fails(recipe(op(json!({"op": "smooth", "mask": {"sphere": UNDER}})), still.clone())).contains("shape moves the finished skin"));
+    assert!(fails(recipe(op(json!({"op": "inflate", "mask": {"sphere": [3, 3, 3]}})), still)).contains("moves nothing"));
+    let e = fails(recipe(shapes(), json!({"length": 1, "tracks": {"shape:grin": [[0, 1]]}})));
+    assert!(e.contains("no shape \"grin\"; shapes: pouch, cheek_L, cheek_R"), "{e}");
+    assert!(fails(recipe(shapes(), json!({"length": 1, "tracks": {"shape:pouch": [[0, 1.5]]}}))).contains("from 0 to 1"));
+}

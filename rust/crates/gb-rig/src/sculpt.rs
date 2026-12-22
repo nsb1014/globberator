@@ -194,12 +194,12 @@ fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, path: &str, 
 }
 
 /// The zones every operation leaves alone, by side.
-fn protect(scene: &Scene, v: &Value, id: &str) -> Result<Vec<(Mask, f64)>> {
+fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<Vec<(Mask, f64)>> {
     let mut out = vec![];
-    let list = match v.get("protect") { None => return Ok(out), Some(l) => l.as_array().ok_or_else(|| err("recipe.invalidField", id, "/sculpt/protect".into(),
+    let list = match v.get("protect") { None => return Ok(out), Some(l) => l.as_array().ok_or_else(|| err("recipe.invalidField", id, format!("{root}/protect"),
         "protect is an array".into(), "Write protect: [{\"membrane\": UID}]"))? };
     for (i, p) in list.iter().enumerate() {
-        let path = format!("/sculpt/protect/{i}");
+        let path = format!("{root}/protect/{i}");
         unknown(p, &PROTECT_KEYS, &path, id, "a protected zone")?;
         let band = number(p, "band", &path, id, 2.0 * scene.voxel, 0.0, 10.0)?;
         if let Some(uid) = p.get("membrane") {
@@ -244,17 +244,62 @@ fn protect(scene: &Scene, v: &Value, id: &str) -> Result<Vec<(Mask, f64)>> {
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entry>)> {
     let Some(s) = recipe.get("sculpt") else { return Ok((vec![], vec![])) };
     if gb_core::recipe::version_of(recipe) < gb_core::recipe::STRICT_VERSION { return Ok((vec![], vec![])); }
+    stack(scene, s, "/sculpt", json::s(recipe, "name").unwrap_or("recipe"))
+}
+
+/// A surface the skin can move to and back while a clip plays.
+#[derive(Clone)]
+pub struct Shape { pub name: String, pub ops: Vec<Op> }
+
+/// `shapes.NAME {pair, ops, protect}`: the sculpt ops that move a surface
+/// point, applied to the finished skin instead of the clay.
+pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
+    let Some(all) = recipe.get("shapes") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    if !s.is_object() { return Err(err("recipe.invalidField", rid, "/sculpt".into(), "sculpt is an object".into(), "Write {\"ops\": [...]}")); }
-    unknown(s, &KEYS, "/sculpt", rid, "sculpt")?;
-    let zones = protect(scene, s, rid)?;
-    let ops = match s.get("ops") { None => return Ok((vec![], vec![])), Some(o) => o.as_array().ok_or_else(|| err("recipe.invalidField", rid, "/sculpt/ops".into(),
+    let all = all.as_object().ok_or_else(|| err("recipe.invalidField", rid, "/shapes".into(), "shapes is an object".into(), "Write {\"NAME\": {\"ops\": [...]}}"))?;
+    let mut out: Vec<Shape> = vec![];
+    for (name, v) in all {
+        let root = format!("/shapes/{name}");
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
+        }
+        if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
+        unknown(v, &["ops", "protect", "pair", "note"], &root, rid, "a shape")?;
+        let pair = v["pair"] == true;
+        let mut s = serde_json::json!({"ops": v.get("ops").cloned().unwrap_or(Value::Null)});
+        if let Some(p) = v.get("protect") { s["protect"] = p.clone(); }
+        for (i, op) in s["ops"].as_array_mut().into_iter().flatten().enumerate() {
+            let kind = json::s(op, "op").unwrap_or("");
+            if ["smooth", "noise", "envelope"].contains(&kind) {
+                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), "Use inflate, deflate, grab, flatten, bend, twist or taper"));
+            }
+            if !op.is_object() { continue; }
+            if op.get("id").is_none() { op["id"] = Value::from(format!("op{i}")); }
+            if pair { op["mirror"] = Value::from("pair"); }
+        }
+        let (ops, _) = stack(scene, &s, &root, rid)?;
+        if ops.is_empty() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
+        for side in if pair { vec!["_L", "_R"] } else { vec![""] } {
+            out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect() });
+        }
+    }
+    for (i, a) in out.iter().enumerate() {
+        if out[..i].iter().any(|b| b.name == a.name) { return Err(err("recipe.invalidField", rid, "/shapes".into(), format!("two shapes are named {}", a.name), "Rename one")); }
+    }
+    Ok(out)
+}
+
+fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptOp>, Vec<Entry>)> {
+    if !s.is_object() { return Err(err("recipe.invalidField", rid, root.into(), "sculpt is an object".into(), "Write {\"ops\": [...]}")); }
+    unknown(s, &KEYS, root, rid, "sculpt")?;
+    let zones = protect(scene, s, root, rid)?;
+    let ops = match s.get("ops") { None => return Ok((vec![], vec![])), Some(o) => o.as_array().ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/ops"),
         "ops is an array".into(), "Write ops: [{...}]"))? };
     let mut out = vec![];
     let mut entries = vec![];
     let mut ids = std::collections::HashSet::new();
     for (i, v) in ops.iter().enumerate() {
-        let path = format!("/sculpt/ops/{i}");
+        let path = format!("{root}/ops/{i}");
         unknown(v, &OP_KEYS, &path, rid, "a sculpt op")?;
         let id = json::s(v, "id").filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
             .ok_or_else(|| err("recipe.invalidField", rid, format!("{path}/id"), "every op has an id of letters, digits and _".into(), "Give the op an id"))?;

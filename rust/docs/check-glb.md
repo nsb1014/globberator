@@ -53,5 +53,5 @@ The check stops, and says how to export again, when it would misread the file:
 - more than four bone weights per vertex
 - points, lines or triangle strips, or GPU instancing
 
-A clip that moves morph targets is listed under `unplayedClips` with the reason.
-If `--clips` names it, the check fails.
+Morph targets are played. A clip that cannot be played, for example one that moves targets
+its mesh does not have, is listed under `unplayedClips` with the reason. If `--clips` names it, the check fails.

@@ -91,6 +91,10 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
         ground: asset.ground,
         regions: asset.regions.clone(),
         region: asset.region.clone(),
+        shapes: asset.shapes.iter().map(|s| {
+            let turned = |rows: &[[f32; 3]]| rows.iter().map(|c| turn(c.map(|x| x as f64), angle).map(|x| x as f32)).collect();
+            gb_rig::asset::Shape { name: s.name.clone(), moves: turned(&s.moves), normals: turned(&s.normals) }
+        }).collect(),
         mesh_start: asset.mesh_start.clone(),
         unsculpted: None,
     };

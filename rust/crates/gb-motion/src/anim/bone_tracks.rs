@@ -11,6 +11,8 @@ enum Channel {
     Translation,
     /// Turns the bone to `turn`, more and more over the span of the two keys.
     Pose,
+    /// `bones` are the asset's shapes, and a key is how far each is on.
+    Shape,
 }
 
 pub(super) struct BoneTrack {
@@ -126,6 +128,27 @@ impl BoneTrack {
         Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, by: None }
     }
 
+    /// `shape:NAME`, or both sides of a paired shape written without its side.
+    pub(super) fn shape(name: &str, value: &Value, shapes: &[String], phase: bool) -> Result<Self> {
+        let named = |n: String| shapes.iter().position(|s| *s == n);
+        let bones: Vec<usize> = match named(name.into()) { Some(i) => vec![i], None => ["_L", "_R"].iter().filter_map(|s| named(format!("{name}{s}"))).collect() };
+        ensure!(!bones.is_empty(), "no shape {name:?}; shapes: {}", if shapes.is_empty() { "none (add them under the recipe's shapes, in a version 2 recipe)".into() } else { shapes.join(", ") });
+        let rows: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, how far on], ...]")?;
+        ensure!(!rows.is_empty() && rows[0][0] >= 0. && rows.windows(2).all(|w| w[0][0] < w[1][0]) && (!phase || rows.last().unwrap()[0] <= 1.), "expected keys in strictly increasing order, starting at or after zero{}", if phase { " and ending by 1" } else { "" });
+        ensure!(rows.iter().all(|r| (0. ..=1.).contains(&r[1])), "a shape goes from 0 to 1");
+        Ok(Self { bones, channel: Channel::Shape, keys: rows.iter().map(|r| [r[0], r[1], 0., 0.]).collect(), delay: 0., phase, turn: QID, by: None })
+    }
+
+    pub(super) fn shapes(&self) -> bool { self.channel == Channel::Shape }
+
+    /// Add how far on this puts each shape, at every key.
+    pub(super) fn blend(&self, duration: f64, looped: bool, on: &mut std::collections::BTreeMap<usize, Vec<f32>>, frames: usize) {
+        for &s in &self.bones {
+            let row = on.entry(s).or_insert_with(|| vec![0.; frames + 1]);
+            for (i, w) in row.iter_mut().enumerate() { *w += self.value(i, frames, duration, looped, 0)[0] as f32; }
+        }
+    }
+
     pub(super) fn driven(self, curve: Vec<[f64; 2]>, phase: bool) -> Self { Self { by: Some(curve), phase, ..self } }
 
     pub(super) fn end_time(&self) -> f64 {
@@ -148,6 +171,19 @@ impl BoneTrack {
         lerp3(xyz(a), xyz(b), if self.by.is_some() { s } else { smooth(s) })
     }
 
+    /// The value at key `i` of `frames`, for the k-th bone.
+    fn value(&self, i: usize, frames: usize, duration: f64, looped: bool, k: usize) -> V3 {
+        let period = if self.phase { 1. } else { duration };
+        let time = period * i as f64 / frames as f64;
+        match &self.by {
+            Some(curve) => self.sample(eased(curve, time) - k as f64 * self.delay),
+            None => {
+                let at = time - k as f64 * self.delay;
+                self.sample(if looped { at.rem_euclid(period) } else { at })
+            }
+        }
+    }
+
     pub(super) fn apply(
         &self,
         duration: f64,
@@ -155,18 +191,10 @@ impl BoneTrack {
         q: &mut [Vec<Quat>],
         t: &mut [Vec<V3>],
     ) {
-        let period = if self.phase { 1. } else { duration };
         let frames = q.len() - 1;
         for (i, (rot, pos)) in q.iter_mut().zip(t).enumerate() {
-            let time = period * i as f64 / frames as f64;
             for (k, &b) in self.bones.iter().enumerate() {
-                let value = match &self.by {
-                    Some(curve) => self.sample(eased(curve, time) - k as f64 * self.delay),
-                    None => {
-                        let at = time - k as f64 * self.delay;
-                        self.sample(if looped { at.rem_euclid(period) } else { at })
-                    }
-                };
+                let value = self.value(i, frames, duration, looped, k);
                 match self.channel {
                     Channel::Rotation => {
                         let [x, y, z] = value.map(f64::to_radians);
@@ -174,6 +202,7 @@ impl BoneTrack {
                     }
                     Channel::Translation => pos[b] = add(pos[b], value),
                     Channel::Pose => rot[b] = quat_slerp(rot[b], self.turn, value[0]),
+                    Channel::Shape => {}
                 }
             }
         }
@@ -184,7 +213,7 @@ impl BoneTrack {
     }
 
     pub(super) fn rotates(&self, bone: usize) -> bool {
-        self.channel != Channel::Translation && self.bones.contains(&bone)
+        matches!(self.channel, Channel::Rotation | Channel::Pose) && self.bones.contains(&bone)
     }
 }
 

@@ -169,6 +169,30 @@ impl Op {
         [dot(q, self.axes[0]), dot(q, self.axes[1]), dot(q, self.axes[2])]
     }
 
+    /// Where the op takes a surface point that is now at `p`, having been at
+    /// `rest` with outward normal `n`. The mask is read at rest, so an op
+    /// moves the same skin whatever came before it.
+    pub fn carry(&self, p: V3, rest: V3, n: V3) -> V3 {
+        let w = self.weight(rest);
+        if w <= 0.0 { return p; }
+        match self.kind {
+            Kind::Inflate(d) => add(p, scale(n, d * w)),
+            Kind::Grab(v) => add(p, scale(v, w)),
+            Kind::Flatten { strength, normal } => sub(p, scale(normal, dot(sub(p, self.origin), normal) * strength * w)),
+            // A warp's source, run forward.
+            Kind::Bend { degrees, length } => Op { kind: Kind::Bend { degrees: -degrees, length }, ..self.clone() }.source(p, w),
+            Kind::Twist { degrees, length } => Op { kind: Kind::Twist { degrees: -degrees, length }, ..self.clone() }.source(p, w),
+            Kind::Taper { scale: s, length } => {
+                let z = self.axes[2];
+                let q = sub(p, self.origin);
+                let axial = scale(z, dot(q, z));
+                let k = 1.0 + (s - 1.0) * (dot(q, z) / length.max(1e-12)).clamp(0.0, 1.0) * w;
+                add(add(self.origin, axial), scale(sub(q, axial), k))
+            }
+            _ => p,
+        }
+    }
+
     /// The rest-space point whose value lands at `p`, for warps.
     fn source(&self, p: V3, w: f64) -> V3 {
         let [x, _, z] = self.axes;

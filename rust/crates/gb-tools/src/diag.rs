@@ -4,7 +4,7 @@
 use gb_core::math::*;
 use crate::deformations::Rules;
 use gb_game::{bvh::Bvh, lod::Lod};
-use gb_motion::{pose_at, skin_vertices, Clip};
+use gb_motion::{posed_skin, Clip};
 use gb_rig::Asset;
 use rayon::prelude::*;
 use serde_json::{json, Value};
@@ -87,8 +87,7 @@ pub fn deformation(asset: &Asset, clips: &[Clip], frames: usize) -> Value {
         let mut entry = json!({"maxStretch": {"ratio": 1.0}, "maxPinch": {"ratio": 1.0}, "interpenetration": {"vertices": 0}});
         for i in 0..frames {
             let t = c.duration * i as f64 / frames as f64;
-            let (wq, wp) = pose_at(asset, Some(c), t);
-            let (pos, nrm) = skin_vertices(asset, &wq, &wp);
+            let (pos, nrm) = posed_skin(asset, Some(c), t);
             let (mut smax, mut smin) = ((1.0f64, 0usize), (1.0f64, 0usize));
             for (k, &(a, b)) in es.iter().enumerate() {
                 if rest_len[k] < min_len { continue; }
@@ -544,8 +543,7 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
         let mut events: BTreeMap<(&str, usize, usize, Option<usize>), ClipEvent> = BTreeMap::new();
         for i in 0..frames {
             let t = c.duration * i as f64 / frames as f64;
-            let (wq, wp) = pose_at(asset, Some(c), t);
-            let (pos, nrm) = skin_vertices(asset, &wq, &wp);
+            let (pos, nrm) = posed_skin(asset, Some(c), t);
             let bvh = Bvh::new(&pos, &asset.indices);
             let inside = inside_set(&bvh, &pos, &nrm, height);
             let fresh: Vec<usize> = (0..inside.len()).filter(|&v| inside[v] && !rest_inside[v]).collect();

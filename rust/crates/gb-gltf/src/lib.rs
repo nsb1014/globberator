@@ -23,7 +23,12 @@ pub struct MeshData {
     /// Source region of each vertex, written as the application attribute
     /// `_REGION`, a float index into the scene extras' `regions`.
     pub regions: Option<Vec<u16>>,
+    /// Morph targets: every mesh of a document has the same ones, in order.
+    pub targets: Vec<Target>,
 }
+
+/// How far each vertex and normal moves with the target fully on.
+pub struct Target { pub name: String, pub positions: Vec<f32>, pub normals: Vec<f32> }
 
 pub enum Material {
     /// Vertex-coloured clay.
@@ -34,7 +39,13 @@ pub enum Material {
 
 pub enum Channel { Rotation(Vec<[f32; 4]>), Translation(Vec<[f32; 3]>), Scale(Vec<[f32; 3]>) }
 pub struct Track { pub joint: usize, pub times: Vec<f32>, pub channel: Channel }
-pub struct Animation { pub name: String, pub tracks: Vec<Track>, pub extras: Option<Value> }
+pub struct Animation {
+    pub name: String,
+    pub tracks: Vec<Track>,
+    pub extras: Option<Value>,
+    /// Key times, and at each how far on every morph target is.
+    pub weights: Option<(Vec<f32>, Vec<f32>)>,
+}
 
 pub struct Document {
     pub scene_name: String,
@@ -69,6 +80,24 @@ impl Builder {
             for c in data.chunks_exact(comps) { for k in 0..comps { lo[k] = lo[k].min(c[k]); hi[k] = hi[k].max(c[k]); } }
             a["min"] = json!(lo);
             a["max"] = json!(hi);
+        }
+        self.accessors.push(a);
+        self.accessors.len() - 1
+    }
+    /// Offsets of a morph target. Most of a mesh does not move, so only the
+    /// rows that do are written when that is smaller.
+    fn accessor_moves(&mut self, data: &[f32], minmax: bool) -> usize {
+        let rows: Vec<u32> = data.chunks_exact(3).enumerate().filter(|(_, r)| r.iter().any(|x| *x != 0.0)).map(|(i, _)| i as u32).collect();
+        if rows.is_empty() || rows.len() * 16 >= data.len() * 4 { return self.accessor_f32(data, 3, "VEC3", None, minmax); }
+        let at: Vec<u8> = rows.iter().flat_map(|i| i.to_le_bytes()).collect();
+        let to: Vec<u8> = rows.iter().flat_map(|&i| &data[3 * i as usize..3 * i as usize + 3]).flat_map(|x| x.to_le_bytes()).collect();
+        let (at, to) = (self.view(&at, None), self.view(&to, None));
+        let mut a = json!({"componentType": 5126, "count": data.len() / 3, "type": "VEC3",
+            "sparse": {"count": rows.len(), "indices": {"bufferView": at, "componentType": 5125}, "values": {"bufferView": to}}});
+        if minmax {
+            let ends = |f: fn(f32, f32) -> f32| [0, 1, 2].map(|k| data.chunks_exact(3).map(|r| r[k]).fold(0.0, f));
+            a["min"] = json!(ends(f32::min));
+            a["max"] = json!(ends(f32::max));
         }
         self.accessors.push(a);
         self.accessors.len() - 1
@@ -154,7 +183,19 @@ impl Document {
                 attrs.insert("_REGION".into(), json!(b.accessor_f32(&f, 1, "SCALAR", Some(34962), false)));
             }
             let idx = b.indices(&m.indices, n);
-            meshes.push(json!({"name": m.name, "primitives": [{"attributes": attrs, "indices": idx, "material": 0, "mode": 4}]}));
+            let mut mesh = json!({"name": m.name, "primitives": [{"attributes": attrs, "indices": idx, "material": 0, "mode": 4}]});
+            if !m.targets.is_empty() {
+                let mut targets = vec![];
+                for t in &m.targets {
+                    if t.positions.len() != n * 3 || t.normals.len() != n * 3 { bail!("mesh {} has mismatched lengths in target {}", m.name, t.name); }
+                    targets.push(json!({"POSITION": b.accessor_moves(&t.positions, true), "NORMAL": b.accessor_moves(&t.normals, false)}));
+                }
+                mesh["primitives"][0]["targets"] = json!(targets);
+                mesh["weights"] = json!(vec![0; targets.len()]);
+                // The common place for target names, which the format has no field for.
+                mesh["extras"] = json!({"targetNames": m.targets.iter().map(|t| &t.name).collect::<Vec<_>>()});
+            }
+            meshes.push(mesh);
             nodes.push(json!({"name": m.name, "mesh": meshes.len() - 1, "skin": 0}));
             scene_nodes.push(nodes.len() - 1);
         }
@@ -172,6 +213,12 @@ impl Document {
                 };
                 samplers.push(json!({"input": input, "output": output, "interpolation": "LINEAR"}));
                 channels.push(json!({"sampler": samplers.len() - 1, "target": {"node": t.joint, "path": path}}));
+            }
+            if let Some((times, on)) = &a.weights {
+                let (input, output) = (b.accessor_f32(times, 1, "SCALAR", None, true), b.accessor_f32(on, 1, "SCALAR", None, false));
+                samplers.push(json!({"input": input, "output": output, "interpolation": "LINEAR"}));
+                // Every mesh is one detail level of the same creature.
+                for k in 0..self.meshes.len() { channels.push(json!({"sampler": samplers.len() - 1, "target": {"node": nj + k, "path": "weights"}})); }
             }
             let mut v = json!({"name": a.name, "samplers": samplers, "channels": channels});
             if let Some(e) = &a.extras { v["extras"] = json!({"globberator": e}); }

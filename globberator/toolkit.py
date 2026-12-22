@@ -718,7 +718,9 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                         export_animations=bool(tracks),
                         export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
                         export_force_sampling=not exact, export_anim_slide_to_zero=not exact,
-                        export_materials="EXPORT", export_extras=exact, **filter_options)
+                        export_materials="EXPORT", export_extras=exact,
+                        # With it, Blender also replaces the resting normals of a mesh with shape keys.
+                        export_morph_normal=False, **filter_options)
             else:
                 # The glTF exporter evaluates animation and can leave its last
                 # sampled pose behind. Explicitly reset before saving the copy.

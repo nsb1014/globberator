@@ -142,6 +142,22 @@ def compare_mesh(a, b, report, allow_splits=True):
         diff = float(np.abs(ma[key][source_of, :width] - mb[key][:, :width]).max())
         _check(report, key.lower(), diff <= _tol(report, tol), max_difference=diff)
 
+    sa, sb = a.shapes(ma_list[0][1]), b.shapes(mb_list[0][1])
+    if sa or sb:
+        shared = [n for n in sa if n in sb]
+        moved = {n: float(np.abs(sa[n][source_of] - sb[n]).max()) for n in shared}
+        _check(report, "shapes", set(sa) == set(sb) and all(d <= _tol(report, "position") for d in moved.values()),
+               missing=sorted(set(sa) - set(sb)), extra=sorted(set(sb) - set(sa)), max_difference=moved)
+        clips_a, clips_b, played = a.animations(), b.animations(), {}
+        for clip in sorted(set(clips_a) & set(clips_b)):
+            (start_a, end_a), (start_b, end_b) = a.time_range(clips_a[clip]), b.time_range(clips_b[clip])
+            t = np.linspace(0.0, max(end_a - start_a, end_b - start_b), SAMPLES)
+            wa = a.shape_weights(clips_a[clip], ma_list[0][1], start_a + t)
+            wb = b.shape_weights(clips_b[clip], mb_list[0][1], start_b + t)
+            played[clip] = max((float(np.abs(wa[n] - wb[n]).max()) for n in shared), default=0.0)
+        bad = [c for c, d in played.items() if d > 1e-4]
+        _check(report, "shape_motion", not bad, max_difference=played, mismatched=bad)
+
     names_a, _, _ = a.skin(ma_list[0][2])
     names_b, _, _ = b.skin(mb_list[0][2])
     column = {n: i for i, n in enumerate(names_a)}

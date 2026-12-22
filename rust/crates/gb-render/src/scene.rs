@@ -5,7 +5,7 @@ use crate::raster::{RenderMesh, Textures};
 use anyhow::{anyhow, bail, Result};
 use gb_core::math::*;
 use gb_gltf::Glb;
-use gb_motion::{pose_at, skin_vertices, Clip};
+use gb_motion::{pose_at, posed_skin, Clip};
 use gb_rig::Asset;
 use std::sync::Arc;
 
@@ -27,8 +27,8 @@ impl Scene {
 
 /// Asset at time t of a clip (None = rest), optionally as a weight heat map of one bone.
 pub fn from_asset(asset: &Asset, clip: Option<&Clip>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
-    let (wq, wp) = pose_at(asset, clip, t);
-    let (positions, normals) = skin_vertices(asset, &wq, &wp);
+    let (_, wp) = pose_at(asset, clip, t);
+    let (positions, normals) = posed_skin(asset, clip, t);
     let heat = match heat_bone {
         Some(b) => {
             let bi = *asset.bone_index.get(b).ok_or_else(|| anyhow!("no bone {b}"))? as u16;
@@ -89,6 +89,57 @@ impl GlbAsset {
         Some(d)
     }
 
+    /// What every channel of an animation sets at time t: node, path, value.
+    fn played(&self, name: &str, t: f64) -> Result<Vec<(usize, String, Vec<f64>)>> {
+        let a = self.glb.json["animations"].as_array().and_then(|x| x.iter().find(|a| a["name"] == name)).ok_or_else(|| anyhow!("no animation {name}"))?;
+        let mut out = vec![];
+        for ch in a["channels"].as_array().into_iter().flatten() {
+            let s = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+            let (times, _) = self.glb.read(s["input"].as_u64().unwrap() as usize)?;
+            let (vals, comps) = self.glb.read(s["output"].as_u64().unwrap() as usize)?;
+            let node = ch["target"]["node"].as_u64().unwrap() as usize;
+            let path = ch["target"]["path"].as_str().unwrap_or("");
+            let n = times.len();
+            // Morph weights come as plain numbers: one for each target, at each key.
+            let comps = match path {
+                "rotation" | "translation" | "scale" => comps,
+                "weights" => {
+                    let mesh = self.glb.json["nodes"][node]["mesh"].as_u64().map(|m| &self.glb.json["meshes"][m as usize]);
+                    let targets = mesh.and_then(|m| m["primitives"][0]["targets"].as_array()).map_or(0, Vec::len);
+                    let each = if s["interpolation"] == "CUBICSPLINE" { 3 } else { 1 };
+                    if targets == 0 || vals.len() != n * targets * each { bail!("animation {name} sets morph targets its mesh does not have"); }
+                    targets
+                }
+                _ => bail!("unsupported animation path"),
+            };
+            let tc = clamp(t, times[0], times[n - 1]);
+            let mut i = 0;
+            while i + 1 < n - 1 && times[i + 1] <= tc { i += 1; }
+            let j = (i + 1).min(n - 1);
+            let f = if times[j] > times[i] { (tc - times[i]) / (times[j] - times[i]) } else { 0.0 };
+            let at = |k: usize, c: usize| vals[k * comps + c];
+            let mix = |f: f64| -> Vec<f64> {
+                if path == "rotation" { return quat_slerp([at(i, 0), at(i, 1), at(i, 2), at(i, 3)], [at(j, 0), at(j, 1), at(j, 2), at(j, 3)], f).to_vec(); }
+                (0..comps).map(|c| at(i, c) + (at(j, c) - at(i, c)) * f).collect()
+            };
+            let v = match s["interpolation"].as_str() {
+                // Holds each value until the next key.
+                Some("STEP") => mix(if f < 1.0 { 0.0 } else { 1.0 }),
+                // In-tangent, value and out-tangent per key.
+                Some("CUBICSPLINE") => {
+                    let at = |k: usize, part: usize, c: usize| vals[(3 * k + part) * comps + c];
+                    let (dt, f2, f3) = (times[j] - times[i], f * f, f * f * f);
+                    let v: Vec<f64> = (0..comps).map(|c| (2.0 * f3 - 3.0 * f2 + 1.0) * at(i, 1, c) + dt * (f3 - 2.0 * f2 + f) * at(i, 2, c)
+                        + (3.0 * f2 - 2.0 * f3) * at(j, 1, c) + dt * (f3 - f2) * at(j, 0, c)).collect();
+                    if path == "rotation" { quat_normalize([v[0], v[1], v[2], v[3]]).to_vec() } else { v }
+                }
+                _ => mix(f),
+            };
+            out.push((node, path.to_string(), v));
+        }
+        Ok(out)
+    }
+
     /// Local TRS of every node at time t of an animation (None = rest).
     fn locals(&self, anim: Option<&str>, t: f64) -> Result<Vec<(V3, Quat, V3)>> {
         let nodes = self.glb.json["nodes"].as_array().cloned().unwrap_or_default();
@@ -97,49 +148,12 @@ impl GlbAsset {
             let q = n["rotation"].as_array().map(|a| [a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), a[2].as_f64().unwrap(), a[3].as_f64().unwrap()]).unwrap_or(QID);
             (v3(&n["translation"], [0.0; 3]), q, v3(&n["scale"], [1.0; 3]))
         }).collect();
-        if let Some(name) = anim {
-            let a = self.glb.json["animations"].as_array().and_then(|x| x.iter().find(|a| a["name"] == name)).ok_or_else(|| anyhow!("no animation {name}"))?.clone();
-            for ch in a["channels"].as_array().into_iter().flatten() {
-                let s = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
-                let (times, _) = self.glb.read(s["input"].as_u64().unwrap() as usize)?;
-                let (vals, comps) = self.glb.read(s["output"].as_u64().unwrap() as usize)?;
-                let node = ch["target"]["node"].as_u64().unwrap() as usize;
-                let n = times.len();
-                let tc = clamp(t, times[0], times[n - 1]);
-                let mut i = 0;
-                while i + 1 < n - 1 && times[i + 1] <= tc { i += 1; }
-                let j = (i + 1).min(n - 1);
-                let f = if times[j] > times[i] { (tc - times[i]) / (times[j] - times[i]) } else { 0.0 };
-                let (vals, f) = match s["interpolation"].as_str() {
-                    // Holds each value until the next key.
-                    Some("STEP") => (vals, if f < 1.0 { 0.0 } else { 1.0 }),
-                    // In-tangent, value and out-tangent per key: put this
-                    // moment's value in the first key's place.
-                    Some("CUBICSPLINE") => {
-                        let at = |k: usize, part: usize, c: usize| vals[(3 * k + part) * comps + c];
-                        let (dt, f2, f3) = (times[j] - times[i], f * f, f * f * f);
-                        let mut now = vec![0.0; n * comps];
-                        for c in 0..comps {
-                            now[i * comps + c] = (2.0 * f3 - 3.0 * f2 + 1.0) * at(i, 1, c) + dt * (f3 - 2.0 * f2 + f) * at(i, 2, c)
-                                + (3.0 * f2 - 2.0 * f3) * at(j, 1, c) + dt * (f3 - f2) * at(j, 0, c);
-                        }
-                        if ch["target"]["path"] == "rotation" {
-                            let k = i * comps;
-                            let q = quat_normalize([now[k], now[k + 1], now[k + 2], now[k + 3]]);
-                            now[k..k + 4].copy_from_slice(&q);
-                        }
-                        now.copy_within(i * comps..(i + 1) * comps, j * comps);
-                        (now, 0.0)
-                    }
-                    _ => (vals, f),
-                };
-                let get = |k: usize| &vals[k * comps..k * comps + comps];
-                match ch["target"]["path"].as_str() {
-                    Some("rotation") => { let (a, b) = (get(i), get(j)); out[node].1 = quat_slerp([a[0], a[1], a[2], a[3]], [b[0], b[1], b[2], b[3]], f); }
-                    Some("translation") => { let (a, b) = (get(i), get(j)); out[node].0 = lerp3([a[0], a[1], a[2]], [b[0], b[1], b[2]], f); }
-                    Some("scale") => { let (a, b) = (get(i), get(j)); out[node].2 = lerp3([a[0], a[1], a[2]], [b[0], b[1], b[2]], f); }
-                    _ => bail!("unsupported animation path"),
-                }
+        for (node, path, v) in anim.map(|a| self.played(a, t)).transpose()?.into_iter().flatten() {
+            match path.as_str() {
+                "rotation" => out[node].1 = [v[0], v[1], v[2], v[3]],
+                "translation" => out[node].0 = [v[0], v[1], v[2]],
+                "scale" => out[node].2 = [v[0], v[1], v[2]],
+                _ => {}
             }
         }
         Ok(out)
@@ -194,7 +208,8 @@ impl GlbAsset {
             }
             None => vec![worlds[node]],
         };
-        let morph = nd["weights"].as_array().or(mesh["weights"].as_array()).cloned().unwrap_or_default();
+        let played = match anim { Some(a) => self.played(a, t)?.into_iter().find(|p| p.0 == node && p.1 == "weights").map(|p| p.2), None => None };
+        let morph = played.unwrap_or_else(|| nd["weights"].as_array().or(mesh["weights"].as_array()).into_iter().flatten().map(|w| w.as_f64().unwrap_or(0.0)).collect());
         let mut meshes = vec![];
         for prim in mesh["primitives"].as_array().into_iter().flatten() {
             let attr = |n: &str| prim["attributes"][n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
@@ -206,7 +221,7 @@ impl GlbAsset {
             // The shape the file stands in: its morph targets at their set weights.
             let (mut pos, mut nrm, mut tangents) = (pos, nrm, attr("TANGENT")?);
             for (target, w) in prim["targets"].as_array().into_iter().flatten().zip(&morph) {
-                let w = w.as_f64().unwrap_or(0.0);
+                let w = *w;
                 if w == 0.0 { continue; }
                 let moved = |n: &str| target[n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
                 if let Some(d) = moved("POSITION")? { for (p, d) in pos.iter_mut().zip(d) { *p += w * d; } }

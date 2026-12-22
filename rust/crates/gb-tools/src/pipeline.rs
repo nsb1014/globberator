@@ -47,6 +47,11 @@ pub fn gl_animations(asset: &Asset, clips: &[Clip], meta: &Map<String, Value>) -
     clips.iter().map(|c| gl::Animation {
         name: c.name.clone(),
         extras: meta.get(&c.name).cloned(),
+        weights: (!c.shapes.is_empty()).then(|| {
+            let mut on = vec![0f32; c.times.len() * asset.shapes.len()];
+            for (s, w) in &c.shapes { for (i, w) in w.iter().enumerate() { on[i * asset.shapes.len() + s] = *w; } }
+            (c.times.clone(), on)
+        }),
         tracks: c.tracks.iter().map(|t| gl::Track {
             joint: t.bone,
             times: c.times.clone(),
@@ -146,7 +151,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let (meshes, material, lods_summary) = if opts.dense {
         let m = gl::MeshData { name: name.clone(), positions: asset.positions.clone(), normals: asset.normals.clone(), colors: Some(asset.colors.clone()),
             joints: asset.skin_index.clone(), weights: asset.skin_weight.clone(), indices: asset.indices.clone(),
-            regions: regions_of(&asset, None), ..Default::default() };
+            regions: regions_of(&asset, None), targets: targets_of(&asset, None), ..Default::default() };
         (vec![m], gl::Material::Clay { name: "Globberator Clay".into(), roughness: 0.85 },
          json!([{"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()}]))
     } else {
@@ -185,7 +190,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let meshes = lods.iter().enumerate().map(|(i, l)| gl::MeshData {
             name: format!("{name}_LOD{i}"), positions: l.positions.clone(), normals: l.normals.clone(), uvs: Some(l.uvs.clone()),
             tangents: Some(l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(), colors: None,
-            regions: regions_of(&asset, Some(&l.source)),
+            regions: regions_of(&asset, Some(&l.source)), targets: targets_of(&asset, Some(&l.source)),
         }).collect();
         lods_out = lods;
         (meshes, gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }, json!(summary))
@@ -194,10 +199,10 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // Connections on the exported meshes (scaled units), every LOD.
     let connection_views: Vec<crate::connections::View> = if opts.dense {
         regions_of(&asset, None).map(|region| crate::connections::View { name: name.clone(), positions: &asset.positions, indices: &asset.indices,
-            skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region }).into_iter().collect()
+            skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region, source: None }).into_iter().collect()
     } else {
         lods_out.iter().enumerate().filter_map(|(i, l)| regions_of(&asset, Some(&l.source)).map(|region| crate::connections::View {
-            name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region })).collect()
+            name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region, source: Some(&l.source) })).collect()
     };
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
     let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
@@ -277,6 +282,16 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     report["timings"]["export"] = json!(export_ms);
     report["timings"]["build"] = json!(t0.elapsed().as_millis() as u64);
     Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out })
+}
+
+/// The asset's shapes as morph targets. A detail level keeps vertices of the
+/// full skin, so each moves exactly as it does there.
+fn targets_of(asset: &gb_rig::Asset, source: Option<&[u32]>) -> Vec<gl::Target> {
+    let pick = |rows: &[[f32; 3]]| -> Vec<f32> { match source {
+        None => rows.iter().flatten().copied().collect(),
+        Some(s) => s.iter().flat_map(|&v| rows[v as usize]).collect(),
+    } };
+    asset.shapes.iter().map(|s| gl::Target { name: s.name.clone(), positions: pick(&s.moves), normals: pick(&s.normals) }).collect()
 }
 
 /// Each exported vertex's source region: the dense vertex's, or for a LOD

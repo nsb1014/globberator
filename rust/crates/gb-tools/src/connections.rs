@@ -4,7 +4,6 @@
 //! check names the seam that fails rather than counting mesh components.
 use gb_core::math::*;
 use gb_core::recipe::Recipe;
-use gb_motion::skinning::pose_at;
 use gb_motion::Clip;
 use gb_rig::Asset;
 use serde_json::{json, Value};
@@ -27,6 +26,8 @@ pub struct View<'a> {
     pub skin_index: &'a [u16],
     pub skin_weight: &'a [f32],
     pub region: Vec<u16>,
+    /// The vertex of the full skin each vertex is, unless they are the same.
+    pub source: Option<&'a [u32]>,
 }
 
 type Conn = gb_rig::connect::Planned;
@@ -52,10 +53,19 @@ pub fn seam_vertices(asset: &Asset, recipe: &Recipe) -> Vec<usize> {
     out
 }
 
+/// Every bone's transform, and how far on each shape is.
+type Pose = (Vec<[f64; 9]>, Vec<V3>, Vec<f64>);
+
+fn pose_at(asset: &Asset, clip: Option<&Clip>, t: f64) -> Pose {
+    let (m, p) = gb_motion::pose_at(asset, clip, t);
+    (m, p, clip.filter(|c| !c.shapes.is_empty()).map(|c| c.shape_weights(t, asset.shapes.len())).unwrap_or_default())
+}
+
 /// Posed positions of the listed vertices of a view.
-fn posed(asset: &Asset, v: &View, wm: &[[f64; 9]], wp: &[V3], which: &[usize]) -> Vec<V3> {
+fn posed(asset: &Asset, v: &View, (wm, wp, on): &Pose, which: &[usize]) -> Vec<V3> {
     which.iter().map(|&k| {
-        let x = [v.positions[3 * k] as f64, v.positions[3 * k + 1] as f64, v.positions[3 * k + 2] as f64];
+        let mut x = [v.positions[3 * k] as f64, v.positions[3 * k + 1] as f64, v.positions[3 * k + 2] as f64];
+        for (s, w) in asset.shapes.iter().zip(on) { x = add(x, scale(s.moves[v.source.map_or(k, |s| s[k] as usize)].map(|x| x as f64), *w)); }
         let mut out = [0.0; 3];
         let mut total = 0.0;
         for s in 0..4 {
@@ -199,7 +209,7 @@ pub fn buried(asset: &Asset, v: &View, clips: &[Clip]) -> Vec<String> {
         // From the far end back, where a piece that shows most likely shows.
         own.iter().rev().all(|&p| wraps(p, &rest) > 0.5) && !crosses(&mine, &rest)
     };
-    let pose = |c: Option<&Clip>, t: f64| { let (m, p) = pose_at(asset, c, t); posed(asset, v, &m, &p, &all) };
+    let pose = |c: Option<&Clip>, t: f64| { posed(asset, v, &pose_at(asset, c, t), &all) };
     let rest = pose(None, 0.0);
     let mut left: Vec<u32> = regions.into_iter().filter(|&g| hidden(g, &rest)).collect();
     for c in clips {
@@ -229,8 +239,8 @@ pub fn grip_gap(asset: &Asset, v: &View, clip: &Clip, hold: &Value) -> Option<f6
     let mine = std::iter::successors(Some(end), |&b| asset.bones[b].parent).take(3).map(|h| faces(&|b| under(h, b) && b != held)).find(|f| !f.is_empty()).unwrap_or_default();
     let theirs = faces(&|b| b == held);
     if mine.is_empty() || theirs.is_empty() { return None; }
-    let (m, p) = pose_at(asset, Some(clip), hold["firmAt"].as_f64()?);
-    let tris = |f: &[usize]| -> Vec<[V3; 3]> { posed(asset, v, &m, &p, f).chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect() };
+    let at = pose_at(asset, Some(clip), hold["firmAt"].as_f64()?);
+    let tris = |f: &[usize]| -> Vec<[V3; 3]> { posed(asset, v, &at, f).chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect() };
     let (a, b) = (tris(&mine), tris(&theirs));
     if crosses(&a, &b) { return Some(0.0); }
     let near = |from: &[[V3; 3]], to: &[[V3; 3]]| from.iter().flatten().flat_map(|q| to.iter().map(|t| point_triangle(*q, t[0], t[1], t[2]))).fold(f64::INFINITY, f64::min);
@@ -256,7 +266,7 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
     let mut rows = vec![];
     // Rest and per-clip bone transforms, shared by every connection.
     let rest = pose_at(asset, None, 0.0);
-    let mut sampled: Vec<(String, f64, (Vec<[f64; 9]>, Vec<V3>))> = vec![];
+    let mut sampled: Vec<(String, f64, Pose)> = vec![];
     // A sliding part is followed through every clip even when nothing is
     // declared: being seated at rest says nothing about where it goes.
     let slides = |c: &Conn| asset.layout.parts.iter().any(|p| (p.uid == c.name || p.uid == c.uid) && p.anim.as_ref().is_some_and(|a| a["slide"].is_object()));
@@ -275,28 +285,28 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
             other.sort_unstable();
             other.dedup();
             let slot: HashMap<usize, usize> = other.iter().enumerate().map(|(i, &k)| (k, i)).collect();
-            let surface = |pose: &(Vec<[f64; 9]>, Vec<V3>)| -> Vec<[V3; 3]> {
-                let at = posed(asset, v, &pose.0, &pose.1, &other);
+            let surface = |pose: &Pose| -> Vec<[V3; 3]> {
+                let at = posed(asset, v, pose, &other);
                 faces.iter().map(|f| f.map(|k| at[slot[&k]])).collect()
             };
-            let distance = |pose: &(Vec<[f64; 9]>, Vec<V3>), h: f64| nearest(&posed(asset, v, &pose.0, &pose.1, &own), &surface(pose), h);
+            let distance = |pose: &Pose, h: f64| nearest(&posed(asset, v, pose, &own), &surface(pose), h);
             // Seated by passing through its target, however far its corners are.
-            let through = |pose: &(Vec<[f64; 9]>, Vec<V3>)| {
-                let at = posed(asset, v, &pose.0, &pose.1, &own);
+            let through = |pose: &Pose| {
+                let at = posed(asset, v, pose, &own);
                 let slot: HashMap<usize, usize> = own.iter().enumerate().map(|(i, &k)| (k, i)).collect();
                 let mine: Vec<[V3; 3]> = v.indices.chunks(3).filter(|t| t.iter().all(|&k| v.region[k as usize] as u32 == c.region)).map(|t| [0, 1, 2].map(|i| at[slot[&(t[i] as usize)]])).collect();
                 crosses(&mine, &surface(pose))
             };
             // Or drawn wholly inside the model, like a tongue in a head.
-            let within = |pose: &(Vec<[f64; 9]>, Vec<V3>)| {
+            let within = |pose: &Pose| {
                 let all: Vec<usize> = (0..v.region.len()).collect();
-                let at = posed(asset, v, &pose.0, &pose.1, &all);
+                let at = posed(asset, v, pose, &all);
                 let rest: Vec<[V3; 3]> = v.indices.chunks_exact(3).filter(|t| v.region[t[0] as usize] as u32 != c.region).map(|t| [0, 1, 2].map(|i| at[t[i] as usize])).collect();
                 own.first().is_some_and(|&k| wraps(at[k], &rest) > 0.5)
             };
-            let seated = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64| if d > tolerance && (through(pose) || within(pose)) { 0.0 } else { d };
+            let seated = |pose: &Pose, d: f64| if d > tolerance && (through(pose) || within(pose)) { 0.0 } else { d };
             // The same, for a pair that must keep apart: passing through is no gap.
-            let apart = |pose: &(Vec<[f64; 9]>, Vec<V3>), d: f64, required: f64| if d >= required && through(pose) { 0.0 } else { d };
+            let apart = |pose: &Pose, d: f64, required: f64| if d >= required && through(pose) { 0.0 } else { d };
             let required = c.spec.gap.unwrap_or(tolerance);
             let h = tolerance.max(required).max(1e-6);
             let rest_distance = distance(&rest, h);
@@ -372,12 +382,12 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                     let lengths = |set: &[(usize, usize)], p: &[V3]| -> Vec<f64> {
                         set.iter().map(|&(a, b)| len(sub(p[at[&a]], p[at[&b]]))).collect()
                     };
-                    let rest_p = posed(asset, v, &rest.0, &rest.1, &ends);
+                    let rest_p = posed(asset, v, &rest, &ends);
                     let (base, base_beside) = (lengths(&edges, &rest_p), lengths(&beside, &rest_p));
                     let (mut raw, mut most, mut least) = (1f64, (1.0, None::<(String, f64)>), (1.0, None::<(String, f64)>));
                     let mut opening = 0f64;
                     for (clip, t, pose) in &sampled {
-                        let p = posed(asset, v, &pose.0, &pose.1, &ends);
+                        let p = posed(asset, v, pose, &ends);
                         let (now, now_beside) = (lengths(&edges, &p), lengths(&beside, &p));
                         let local: Vec<f64> = now_beside.iter().zip(&base_beside).map(|(l, l0)| if *l0 > 1e-9 { l / l0 } else { 1.0 }).collect();
                         for (e, (l, l0)) in now.iter().zip(&base).enumerate() {

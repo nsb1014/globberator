@@ -1,4 +1,5 @@
 use crate::layout::{layout, Layout};
+use rayon::prelude::*;
 use crate::skin::{skin_clay, write_influences};
 use crate::{TipContacts, CLAY_TONE};
 use anyhow::{ensure, Context, Result};
@@ -29,11 +30,32 @@ pub struct Asset {
     /// Source regions (see `Layout::regions`) and each vertex's region.
     pub regions: Vec<String>,
     pub region: Vec<u32>,
+    /// How far each vertex moves in each shape, at full strength.
+    pub shapes: Vec<Shape>,
     /// First vertex of each of the layout's direct meshes.
     pub mesh_start: Vec<usize>,
     /// With a sculpt stack applied: the same build without it, which the
     /// joints are fitted to and the repair checks compare against.
     pub unsculpted: Option<Box<Asset>>,
+}
+
+/// One of the recipe's `shapes` on the finished skin, in rest space.
+#[derive(Clone, Debug)]
+pub struct Shape { pub name: String, pub moves: Vec<[f32; 3]>, pub normals: Vec<[f32; 3]> }
+
+/// Run a shape's ops over the skin. The new normals are the moved surface's
+/// own, less the ones it had.
+fn shape_moves(shape: &crate::sculpt::Shape, positions: &[f32], normals: &[f32], indices: &[u32], ground: f64) -> Shape {
+    let at = |v: &[f32], i: usize| [v[3 * i] as f64, v[3 * i + 1] as f64, v[3 * i + 2] as f64];
+    let moves: Vec<[f32; 3]> = (0..positions.len() / 3).into_par_iter().map(|i| {
+        let p = at(positions, i);
+        let rest = [p[0], p[1] - ground, p[2]];
+        let to = shape.ops.iter().fold(rest, |p, op| op.carry(p, rest, at(normals, i)));
+        sub(to, rest).map(|x| x as f32)
+    }).collect();
+    let there: Vec<f32> = positions.iter().zip(moves.iter().flatten()).map(|(a, b)| a + b).collect();
+    let turned = vertex_normals(&there, indices).chunks_exact(3).zip(normals.chunks_exact(3)).map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]]).collect();
+    Shape { name: shape.name.clone(), moves, normals: turned }
 }
 
 impl Asset {
@@ -252,7 +274,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     Ok(Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None,
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None,
     })
 }
 
@@ -500,9 +522,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     }
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
+    let shapes: Vec<Shape> = lay.shapes.iter().map(|s| shape_moves(s, &positions, &normals, &indices, ground)).collect();
+    if let Some(s) = shapes.iter().find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
+        anyhow::bail!("shape {} moves nothing: its masks miss the skin", s.name);
+    }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground, unsculpted,
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted,
     };
     crate::invariants::validate(&asset)?;
     Ok(asset)

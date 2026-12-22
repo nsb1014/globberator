@@ -27,7 +27,7 @@ fn parse_keys(v: &Value) -> Vec<(f64, f64)> { j::rows(v).iter().filter(|r| r.len
 fn parse_tracks(v: &Value) -> std::collections::HashMap<String, Vec<(f64, f64)>> {
     let mut out = std::collections::HashMap::new();
     for (k, x) in v.as_object().into_iter().flatten() {
-        if k.starts_with("bone:") || k.starts_with("driver:") { continue; }
+        if ["bone:", "driver:", "shape:"].iter().any(|p| k.starts_with(p)) { continue; }
         // `LIMB.hand` keys are [t, x, y, z]: split into hand.x, hand.y, hand.z.
         if k.ends_with(".hand") {
             let rows: Vec<Vec<f64>> = j::rows(x).into_iter().filter(|r| r.len() >= 4).collect();
@@ -64,6 +64,10 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                 bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay", &slides).context(path)?);
                 continue;
             }
+            if let Some(name) = k.strip_prefix("shape:") {
+                bones.push(BoneTrack::shape(name, v, &rig.shapes, field == "overlay").context(path)?);
+                continue;
+            }
             if let Some(name) = k.strip_prefix("driver:") {
                 driven.extend(super::drivers::compile(rig, parents, &slides, name, v, field == "overlay").context(path)?);
                 continue;
@@ -94,7 +98,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     }
                 }
                 Some((_, ch)) => anyhow::bail!("{path}: unknown limb channel {ch:?}; channels: {}", LIMB_CHANNELS.join(", ")),
-                None => anyhow::bail!("{path}: unknown track; tracks: {}, driver:NAME, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation or bone:NAME.slide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
+                None => anyhow::bail!("{path}: unknown track; tracks: {}, driver:NAME, shape:NAME, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation or bone:NAME.slide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
             }
         }
     }
@@ -458,6 +462,15 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         if lo < least - 1e-6 || hi > most + 1e-6 { row["pastLimit"] = json!(true); }
         Some((an.rig.names[p.bone].clone(), row))
     }).collect();
+    // Shapes from several tracks add up, and none goes past full.
+    let mut on = std::collections::BTreeMap::new();
+    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
+    for w in on.values_mut() {
+        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
+        if looped { w[frames] = w[0]; }
+    }
+    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
+    if !shapes.is_empty() { report["shapes"] = json!(shapes.iter().map(|(s, w)| (an.rig.shapes[*s].clone(), json!(w.iter().fold([1f32, 0.], |[a, b], x| [a.min(*x), b.max(*x)])))).collect::<serde_json::Map<_, _>>()); }
     let drivers = custom.map(super::drivers::used).unwrap_or_default();
     if !drivers.is_empty() { report["drivers"] = json!(drivers); }
     if !slid.is_empty() { report["slides"] = json!(slid); }
@@ -481,7 +494,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
-    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report }, travel })
+    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes }, travel })
 }
 
 /// Local rotations, translations and scales against the asset hierarchy

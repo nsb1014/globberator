@@ -49,7 +49,7 @@ fn outside() -> (Value, Vec<u8>) {
         meshes: vec![MeshData { name: "Slab".into(), positions: vec![0., 0., 0., 1., 0., 0., 0., 0., 1., 1., 0., 1.], normals: [0., 1., 0.].repeat(4),
             joints: vec![0; 16], weights: [1., 0., 0., 0.].repeat(4), indices: vec![0, 2, 1, 1, 2, 3], ..Default::default() }],
         material: Material::Clay { name: "plain".into(), roughness: 0.5 },
-        animations: vec![Animation { name: "sink".into(), extras: None, tracks: vec![track(-0.5)] }],
+        animations: vec![Animation { name: "sink".into(), weights: None, extras: None, tracks: vec![track(-0.5)] }],
         scene_extras: None,
     }.to_glb().unwrap();
     let g = Glb::parse(&doc).unwrap();
@@ -123,7 +123,7 @@ fn clips_that_cannot_be_played_are_named_and_never_pass_for_a_required_one() {
     doc["animations"].as_array_mut().unwrap().extend([morph, twin]);
     let v = run("morph", &doc, &bin, &[]).unwrap();
     assert_eq!(v["pass"], true);
-    assert_eq!(v["unplayedClips"], json!([{"clip": "smile", "why": "it moves morph targets"}]));
+    assert_eq!(v["unplayedClips"], json!([{"clip": "smile", "why": "it moves morph targets its mesh does not have"}]));
     assert!(kinds(&v).contains(&"clipName"), "the repeated name goes unmentioned");
     assert_eq!(run("morph", &doc, &bin, &["smile"]).unwrap()["pass"], false);
 }

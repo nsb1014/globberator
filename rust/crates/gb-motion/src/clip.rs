@@ -9,9 +9,23 @@ pub struct Track { pub bone: usize, pub channel: Channel }
 
 /// A baked clip: shared key times, per-bone tracks, and its report.
 #[derive(Clone, Debug)]
-pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub tracks: Vec<Track>, pub report: Value }
+pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub tracks: Vec<Track>, pub report: Value,
+    /// How far each of the asset's shapes is on, by its index, at each key.
+    pub shapes: Vec<(usize, Vec<f32>)> }
 
 impl Clip {
+    /// How far each of `count` shapes is on at time t.
+    pub fn shape_weights(&self, t: f64, count: usize) -> Vec<f64> {
+        let mut out = vec![0.0; count];
+        let last = self.times.len() - 1;
+        let i = self.times.partition_point(|&k| k as f64 <= t).clamp(1, last.max(1)) - 1;
+        let j = (i + 1).min(last);
+        let (a, b) = (self.times[i] as f64, self.times[j] as f64);
+        let s = if b > a { clamp((t - a) / (b - a), 0.0, 1.0) } else { 0.0 };
+        for (k, w) in &self.shapes { out[*k] = w[i] as f64 + (w[j] - w[i]) as f64 * s; }
+        out
+    }
+
     /// Linear sample of every track at time t (clamped), slerp for rotations.
     pub fn sample(&self, t: f64, q: &mut [Quat], p: &mut [V3], sc: &mut [V3]) {
         let n = self.times.len();

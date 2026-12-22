@@ -663,7 +663,7 @@ mod export_gate_tests {
     #[test]
     fn malformed_motion_blocks_only_its_own_requested_clip() {
         let animation = |name: &str| Animation {
-            name: name.into(),
+            name: name.into(), weights: None,
             extras: Some(json!({"grounded":true,"loop":true})),
             tracks: vec![Track {
                 joint: 0,

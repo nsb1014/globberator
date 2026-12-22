@@ -6,8 +6,9 @@ use gb_motion::{pose_at, Clip};
 use gb_rig::{asset::tip_bones, Asset, TipContacts};
 use serde_json::{json, Value};
 
-fn posed_height(asset: &Asset, lod: &Lod, v: usize, basis: &[[f64; 9]], position: &[V3]) -> f64 {
-    let p = [0, 1, 2].map(|axis| lod.positions[3 * v + axis] as f64);
+fn posed_height(asset: &Asset, lod: &Lod, v: usize, basis: &[[f64; 9]], position: &[V3], on: &[f64]) -> f64 {
+    let mut p = [0, 1, 2].map(|axis| lod.positions[3 * v + axis] as f64);
+    for (s, w) in asset.shapes.iter().zip(on) { p = add(p, scale(s.moves[lod.source[v] as usize].map(|x| x as f64), *w)); }
     (4 * v..4 * v + 4)
         .map(|k| {
             let bone = lod.skin_index[k] as usize;
@@ -77,9 +78,10 @@ pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
                 let mut low = (f64::INFINITY, 0.0);
                 for &t in &times {
                     let (basis, positions) = pose_at(asset, Some(clip), t);
+                    let on = clip.shape_weights(t, if clip.shapes.is_empty() { 0 } else { asset.shapes.len() });
                     let height = vertices
                         .iter()
-                        .map(|&v| posed_height(asset, lod, v, &basis, &positions))
+                        .map(|&v| posed_height(asset, lod, v, &basis, &positions, &on))
                         .fold(f64::INFINITY, f64::min);
                     let anchor = markers
                         .iter()

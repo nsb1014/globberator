@@ -41,7 +41,9 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], slides: &Slides,
                 for (bone, keys) in pieces(rig, row, side, v).with_context(at)? {
                     turns.push(BoneTrack::parse(&format!("{bone}.{channel}"), &mirrored(&keys, channel, side), &rig.names, parents, true, slides).with_context(at)?);
                 }
-            } else { bail!("{}: expected bone:NAME.CHANNEL, row:UID.CHANNEL or pose:LIMB", at()); }
+            } else if let Some(shape) = key.strip_prefix("shape:") {
+                turns.push(BoneTrack::shape(&format!("{shape}{side}"), v, &rig.shapes, true).with_context(at)?);
+            } else { bail!("{}: expected bone:NAME.CHANNEL, row:UID.CHANNEL, pose:LIMB or shape:NAME", at()); }
         }
     }
     // A pose sets where a limb goes. Other moves add to it.

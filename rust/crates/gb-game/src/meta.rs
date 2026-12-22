@@ -13,6 +13,7 @@ use gb_rig::scale::{dominant, spine_names};
 pub fn scale_asset(asset: &mut Asset, clips: &mut [Clip], s: f64) {
     if s == 1.0 { return; }
     for p in &mut asset.positions { *p = (*p as f64 * s) as f32; }
+    for shape in &mut asset.shapes { for m in shape.moves.iter_mut().flatten() { *m = (*m as f64 * s) as f32; } }
     for b in &mut asset.bones { b.rest = scale(b.rest, s); }
     for (_, c) in &mut asset.contacts { *c = scale(*c, s); }
     for clip in clips {

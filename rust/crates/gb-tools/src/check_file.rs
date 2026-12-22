@@ -81,7 +81,15 @@ fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
     for c in list(clip, "channels") {
         match c["target"]["path"].as_str() {
             Some("translation" | "rotation" | "scale") => {}
-            Some("weights") => return Some("it moves morph targets".into()),
+            Some("weights") => {
+                let node = c["target"]["node"].as_u64().unwrap_or(u64::MAX) as usize;
+                let targets = doc["nodes"][node]["mesh"].as_u64().map_or(0, |m| list(&doc["meshes"][m as usize]["primitives"][0], "targets").len());
+                let s = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize));
+                let count = |k: &str| s.and_then(|s| s[k].as_u64()).and_then(|i| accessors.get(i as usize)).and_then(|a| a["count"].as_u64()).unwrap_or(0) as usize;
+                let each = if s.is_some_and(|s| s["interpolation"] == "CUBICSPLINE") { 3 } else { 1 };
+                if targets == 0 || count("input") == 0 || count("output") != count("input") * targets * each { return Some("it moves morph targets its mesh does not have".into()); }
+                continue;
+            }
             _ => return Some("it animates something other than bones".into()),
         }
         let node = c["target"]["node"].as_u64().map(|n| n as usize);

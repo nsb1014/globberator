@@ -21,7 +21,7 @@ fn jaw(most: f64) -> Value {
 }
 const PIN: V3 = [0.0, 0.33, 0.78];
 
-struct Built { glb: GlbAsset, report: Value, scale: f64, ground: f64 }
+struct Built { glb: GlbAsset, report: Value, scale: f64, ground: f64, cages: Vec<gb_rig::cage::Cage> }
 
 fn build(r: Value) -> anyhow::Result<Built> {
     let b = gb_tools::build_asset(&Recipe::from_value(r)?, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() })?;
@@ -29,7 +29,7 @@ fn build(r: Value) -> anyhow::Result<Built> {
     let glb = GlbAsset::load(&b.glb)?;
     let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
     let clip = b.report["clips"][0].clone();
-    Ok(Built { glb, report: clip, scale, ground: b.asset.ground })
+    Ok(Built { glb, report: clip, scale, ground: b.asset.ground, cages: b.asset.layout.cages })
 }
 
 impl Built {
@@ -47,22 +47,36 @@ impl Built {
 }
 
 #[test]
-fn a_four_bar_jaw_opens_with_its_pins_together_and_its_bars_as_long() {
-    let b = build(jaw(40.0)).unwrap();
-    let rod = |t: f64| len(sub(b.carried("rod", PIN, t), b.joint("rod", Some("bite"), t).0));
-    let beak = |t: f64| len(sub(b.carried("beak", PIN, t), b.joint("beak", Some("bite"), t).0));
+fn a_four_bar_jaw_opens_with_its_pins_together_and_its_bars_as_long() { opens(jaw(40.0)); }
+
+/// A cage takes the joints and the pin with it, and the loop closes on them.
+#[test]
+fn a_loop_closes_after_a_cage_has_moved_it() {
+    let mut r = jaw(40.0);
+    r["cages"] = json!({"long": {"box": [[-0.3, 0, 0.5], [0.3, 0.8, 0.9]], "points": [{"z": 1, "by": [0, -0.05, 0.12]}], "falloff": 0.3}});
+    let pin = opens(r);
+    assert!(len(sub(pin, PIN)) > 0.05, "{pin:?}");
+}
+
+/// Check the opening jaw, and say where its pin rests.
+fn opens(r: Value) -> V3 {
+    let b = build(r).unwrap();
+    let pin = gb_rig::cage::carry(&b.cages, PIN);
+    let rod = |t: f64| len(sub(b.carried("rod", pin, t), b.joint("rod", Some("bite"), t).0));
+    let beak = |t: f64| len(sub(b.carried("beak", pin, t), b.joint("beak", Some("bite"), t).0));
     let crank = |t: f64| len(sub(b.joint("rod", Some("bite"), t).0, b.joint("crank", Some("bite"), t).0));
     let (r0, b0, c0) = (rod(0.0), beak(0.0), crank(0.0));
     // On the keys and between them, in the exported file.
     for i in 0..=240 {
         let t = i as f64 / 240.0;
-        let gap = len(sub(b.carried("rod", PIN, t), b.carried("beak", PIN, t)));
+        let gap = len(sub(b.carried("rod", pin, t), b.carried("beak", pin, t)));
         assert!(gap < 2e-4, "{gap} at {t}");
         assert!((rod(t) - r0).abs() < 1e-5 && (beak(t) - b0).abs() < 1e-5 && (crank(t) - c0).abs() < 1e-5);
     }
     let row = &b.report["links"]["jaw"];
     let swing = row["moves"]["beak"][1].as_f64().unwrap() - row["moves"]["beak"][0].as_f64().unwrap();
     assert!(swing > 10.0 && row.get("open").is_none(), "{row}");
+    pin
 }
 
 #[test]

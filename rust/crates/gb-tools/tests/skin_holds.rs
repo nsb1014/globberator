@@ -73,6 +73,18 @@ impl Clip {
 fn most(v: &[f64]) -> f64 { v.iter().copied().fold(0.0, f64::max) }
 fn near(at: V3, r: f64) -> impl Fn(V3) -> bool { move |p| len(sub(p, at)) < r }
 
+/// A clip's places are on the creature as a cage leaves it.
+#[test]
+fn a_grip_lands_on_skin_a_cage_has_moved() {
+    let place = [0.21, 0.2, 0.15];
+    let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:body", "at": place, "end": 2}]), json!({}));
+    r["version"] = json!(2);
+    r["cages"] = json!({"wide": {"box": [[-0.3, 0, -0.1], [0.3, 0.4, 0.35]], "points": [{"scale": [1.6, 1, 1]}], "falloff": 0.3}});
+    let c = build(r).unwrap();
+    let off = most(&c.off("arm_end_L", [0.0; 3], (0.0, 2.0), &near(place, 0.09)));
+    assert!(off < 0.004 && c.row[0]["reached"] == true, "{off} {:?}", c.row);
+}
+
 /// The side of the belly, halfway between the two bones that bend it.
 #[test]
 fn a_grip_stays_on_skin_that_bends_and_swells() {

@@ -50,6 +50,8 @@ cages add up, and each reads the creature as it was before any of them.
 - A cage is the last step of a build. Mounts, sculpting, shapes, loose areas, materials,
   `rig.pivots` and other cages keep the places they have without it. To find a place for
   one of those, remove the cage first.
+- Places in clips are the exception. Write a hold's `at` where the skin is on the reshaped
+  creature.
 - A joint in the box moves, and its axes keep their direction. Clips are made on the moved
   joints, so feet still land and holds still reach.
 - A cage stretches what is there and adds no detail. For a large change, edit the

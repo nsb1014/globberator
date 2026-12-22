@@ -222,16 +222,37 @@ fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
     for j in r["skeleton"]["joints"].as_array_mut().unwrap() {
         if j.get("constraint").is_some() { j["constraint"]["min"] = json!(-90); j["constraint"]["max"] = json!(90); }
     }
+    let k = r["parts"].as_array().unwrap().iter().position(|p| p["uid"] == "web").unwrap();
+    // The default with `folds`, so that both sheets move alike.
+    r["parts"][k]["params"]["support"] = json!(0);
     let undeclared = with_spread(&tmp, "undeclared.json", &mut r.clone(), 70.0);
     let (_, report) = build_lods(&undeclared, &tmp.join("undeclared"));
+    let undeclared_faults = report["membranes"][0]["clips"]["spread"]["faults"].clone();
     let gate = &gb_tools::cmd::seam_gates(&report)[0];
     assert!(gate["pass"] == false && gate["detail"][0]["fix"].as_str().unwrap().contains("params.folds"), "{gate}");
-    let k = r["parts"].as_array().unwrap().iter().position(|p| p["uid"] == "web").unwrap();
     r["parts"][k]["params"]["folds"] = json!(true);
     let recipe = with_spread(&tmp, "folds.json", &mut r, 70.0);
     let (_, report) = build_lods(&recipe, &tmp.join("folds"));
     let m = &report["membranes"][0];
     assert!(m["pass"] == true && m["clips"]["spread"]["closesAt"].as_f64().unwrap() > 0.0 && m["clips"]["swim"].get("closesAt").is_none(), "{m}");
+    // What the fold does is still told, as fully as when it was a fault.
+    let spread = &m["clips"]["spread"];
+    let before: Vec<Value> = undeclared_faults.as_array().unwrap().iter().filter(|f| f["code"] != "membrane.rootGap").cloned().collect();
+    assert!(!before.is_empty() && spread["folded"] == json!(before) && spread.get("neverOpen").is_none(), "{spread}");
+    // One held shut throughout says so, and a rail with more anchors than columns gets one for each.
+    let mut shut = read_json(&recipe);
+    for t in shut["motion"]["clips"]["spread"]["tracks"].as_object_mut().unwrap().values_mut() {
+        let worst = t.as_array().unwrap().iter().max_by(|a, b| size(a).total_cmp(&size(b))).unwrap().clone();
+        for k in t.as_array_mut().unwrap() { let at = k[0].clone(); *k = worst.clone(); k[0] = at; }
+    }
+    shut["parts"][k]["params"]["columns"] = json!(1);
+    let file = tmp.join("shut.json");
+    write_json(&file, &shut);
+    let (_, report) = build_lods(&file, &tmp.join("shut"));
+    let m = &report["membranes"][0];
+    assert!(m["clips"]["spread"]["neverOpen"] == true && m["clips"]["swim"].get("neverOpen").is_none(), "{m}");
+    let most = shut["parts"][k]["params"]["rails"].as_array().unwrap().iter().map(|r| r.as_array().unwrap().len()).max().unwrap();
+    assert!(most > 2 && m["grid"][0] == json!(most - 1), "{m}");
     let strokes: Vec<Value> = ["fin_mid", "fin_a", "fin_b", "fin_a_tip", "fin_b_tip"].iter().map(|b| json!({"op": "transfer", "bone": b, "to": "bend"})).collect();
     r["skin"] = json!({"paint": strokes});
     let off = with_spread(&tmp, "off.json", &mut r, 70.0);
@@ -239,6 +260,8 @@ fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
     let gate = &gb_tools::cmd::seam_gates(&report)[0];
     assert!(gate["pass"] == false && gate["detail"][0].get("fix").is_none(), "{gate}");
 }
+
+fn size(key: &Value) -> f64 { key.as_array().unwrap()[1..].iter().filter_map(Value::as_f64).map(f64::abs).sum() }
 
 /// An intact sheet that pulls away from its anchors fails on its root gap,
 /// naming the anchor, clip and time, in metres, while its grid stays clean.

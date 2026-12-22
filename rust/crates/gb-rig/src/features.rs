@@ -157,9 +157,15 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
     };
     let folds = flag("folds", "Set true for a sheet that closes up in a clip")?;
     let closed = flag("closed", "Set true for a sheet that goes all the way round")?;
-    if closed && (columns < 3 || rails_v.iter().any(|r| r.as_array().unwrap().len() < 3)) {
-        return Err(err("recipe.invalidField", uid, format!("{path}/closed"), "a ring needs three or more anchors on each rail and three or more columns".into(),
+    if closed && rails_v.iter().any(|r| r.as_array().unwrap().len() < 3) {
+        return Err(err("recipe.invalidField", uid, format!("{path}/closed"), "a ring needs three or more anchors on each rail".into(),
             "Add anchors round each rail; the last joins the first by itself"));
+    }
+    // A column for every anchor, or the sheet would cut a corner. The report's
+    // `grid` has the number used.
+    let columns = columns.max(rails_v.iter().map(|r| r.as_array().unwrap().len() - usize::from(!closed)).max().unwrap_or(0));
+    if columns > 96 {
+        return Err(err("recipe.invalidField", uid, format!("{path}/rails"), "a rail has more anchors than the 96 columns a sheet can have".into(), "Use fewer anchors, or split the sheet in two"));
     }
     let mut rails: [Vec<Anchor>; 2] = [vec![], vec![]];
     for (r, rail) in rails_v.iter().enumerate() {

@@ -58,9 +58,10 @@ the row's name means all of its pieces.
 - `inset` sinks the root so no gap shows. For a piece centered on a bone, set it to
   the limb's radius there.
 - On a sloping trunk, `native` tilts with the trunk.
-- Start a row where the limb has left the body. A piece buried inside the body
-  is listed under `connections.implied` in the report. If it touches no other piece
-  either, `check` fails and names it under `detached`.
+- Start a row where the limb has left the body. A piece wholly inside the model
+  costs triangles nobody sees, so `build` and `check` list it under `buried`. It
+  is a warning and never fails. A piece that comes out in a clip, such as a claw,
+  isn't listed.
 
 Pieces in a row can still cut through each other. Look at a close-up before you
 accept them.

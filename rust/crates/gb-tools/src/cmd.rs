@@ -217,6 +217,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
+    if report["buried"].as_array().is_some_and(|b| !b.is_empty()) { summary["buried"] = report["buried"].clone(); }
     if check {
         let again = crate::build_asset(recipe, opts)?;
         let mut gates = crate::gates::check(&res.glb, recipe, &res.report["validation"], Some(&again.glb))?;
@@ -240,6 +241,10 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         let strain: Vec<_> = crate::strain::find(&res.asset, &res.clips, &rules).into_iter().map(|f| f.flag).collect();
         diag["deformation"]["events"] = json!(strain);
         flags.extend(strain);
+        if summary["buried"].is_array() {
+            flags.push(json!({"severity": "warning", "class": "design", "blocking": false, "source": "buried", "pieces": summary["buried"],
+                "message": "wholly inside the model at rest and in every clip built: move out or remove, unless meant"}));
+        }
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
         let declared = crate::deformations::summary(flags.iter());
         if let Some(physical) = gates["gates"].as_array_mut().unwrap().iter_mut().find(|g| g["class"] == "physical") {

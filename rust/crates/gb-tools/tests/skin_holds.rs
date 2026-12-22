@@ -77,16 +77,50 @@ const LOW: f64 = 0.229;
 fn most(v: &[f64]) -> f64 { v.iter().copied().fold(0.0, f64::max) }
 fn near(at: V3, r: f64) -> impl Fn(V3) -> bool { move |p| len(sub(p, at)) < r }
 
-/// A clip's places are on the creature as a cage leaves it.
+/// Places on the creature are written as if there were no cage, and go with it.
+/// The cage also lifts the body, and a place in the scene stays put.
 #[test]
-fn a_grip_lands_on_skin_a_cage_has_moved() {
-    let place = [0.21, 0.2, 0.15];
-    let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:body", "at": place, "end": 2}]), json!({}));
-    r["version"] = json!(2);
-    r["cages"] = json!({"wide": {"box": [[-0.3, 0, -0.1], [0.3, 0.4, 0.35]], "points": [{"scale": [1.6, 1, 1]}], "falloff": 0.3}});
-    let c = build(r).unwrap();
-    let off = most(&c.off("arm_end_L", [0.0; 3], (0.0, 2.0), &near(place, 0.09)));
-    assert!(off < 0.004 && c.row[0]["reached"] == true, "{off} {:?}", c.row);
+fn a_cage_carries_what_a_hold_names_on_the_creature() {
+    let place = [0.13, 0.2, 0.15];
+    let caged = |ops: Value, looped: bool| {
+        let mut r = recipe(ops, json!({"loop": looped}));
+        r["version"] = json!(2);
+        r["cages"] = json!({"wide": {"box": [[-0.3, 0, -0.1], [0.3, 0.6, 0.35]], "points": [{"scale": [1.6, 1, 1]}, {"y": 0, "by": [0, -0.1, 0]}], "falloff": 0.3}});
+        let b = gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(), &Default::default()).unwrap();
+        (build(r).unwrap(), b.reshape.unwrap())
+    };
+    let hold = |to: &str, at: Value| json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": to, "at": at, "end": 2}]);
+    let reached = |c: &Clip| assert!(c.row[0]["reached"] == true && c.row[0].get("jumps").is_none(), "{:?}", c.row);
+    // One place, on the skin and on the bone under it.
+    for to in ["skin:body", "bone:chest"] {
+        let (c, cage) = caged(hold(to, json!(place)), true);
+        let there = cage.carry(place);
+        assert!(len(sub(there, place)) > 0.05, "{there:?}");
+        reached(&c);
+        let (p, _) = c.at("arm_end_L", 0.0);
+        assert!(len(sub(scale(p, 1.0 / c.scale), there)) < 0.04, "{to} {p:?} {there:?}");
+        if to == "skin:body" { let off = most(&c.off("arm_end_L", [0.0; 3], (0.0, 2.0), &near(there, 0.09))); assert!(off < 0.004, "{off}"); }
+    }
+    // A slide goes along the skin where the cage has taken it.
+    let (from, to) = ([0.13, 0.2, 0.0], [0.13, 0.22, 0.2]);
+    let row = |t: f64, p: V3| json!([t, p[0], p[1], p[2]]);
+    let slide = || json!([{"id": "h", "op": "hold", "bone": "ball", "to": "skin:body", "at": [row(0.0, from), row(2.0, to)], "end": 2}]);
+    let seam = caged(slide(), true).0.row;
+    assert!(seam[0]["reason"].as_str().unwrap().contains("does not end where it began"), "{seam:?}");
+    let (c, cage) = caged(slide(), false);
+    reached(&c);
+    for (t, at) in [(0.0, from), (2.0, to)] {
+        let p = scale(c.at("ball", t).0, 1.0 / c.scale);
+        assert!(len(sub(p, cage.carry(at))) < 0.04 && len(sub(cage.carry(at), at)) > 0.05, "{t} {p:?} {:?}", cage.carry(at));
+    }
+    // The gripping point goes with it too. The scene does not.
+    let (point, scene) = ([0.0, 0.47, 0.42], [0.05, 0.5, 0.5]);
+    let (c, cage) = caged(json!([{"id": "h", "op": "hold", "bone": "ball", "to": "scene", "at": scene, "point": point, "end": 2}]), true);
+    let rest = c.glb.joint_transforms(None, 0.0).unwrap().iter().find(|j| j.name == "ball").unwrap().position;
+    let (p, b) = c.at("ball", 1.0);
+    let d = sub(scale(cage.carry(point), c.scale), rest);
+    let grip = (0..3).fold(p, |s, k| add(s, scale(b[k], d[k])));
+    assert!(len(sub(scale(grip, 1.0 / c.scale), scene)) < 1e-4, "{grip:?}");
 }
 
 /// The side of the belly, halfway between the two bones that bend it.

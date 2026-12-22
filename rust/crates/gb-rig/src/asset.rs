@@ -39,6 +39,8 @@ pub struct Asset {
     pub unsculpted: Option<Box<Asset>>,
     /// With both a sculpt stack and cages: the same build before the cages.
     pub uncaged: Option<Box<Asset>>,
+    /// How the cages move a place on the creature. None without any.
+    pub reshape: Option<crate::cage::Reshape>,
     /// Where each vertex was before the cages, in the recipe's space. Empty without any.
     pub rests: Vec<V3>,
 }
@@ -280,9 +282,9 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     let asset = Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], shapes: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, rests: vec![],
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![],
     };
-    if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset) }
+    if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset, None) }
 }
 
 /// The ground direction a limb's foot faces, as (x, z): +Z unless its mount
@@ -512,6 +514,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         rest: if areas.is_empty() { vec![] } else { positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64 - ground, p[2] as f64]).collect() },
         bones: bones.iter().map(|b| [b.rest[0], b.rest[1] - ground, b.rest[2]]).collect(),
         parents: bones.iter().map(|b| b.parent).collect(), voxel };
+    let firm = (!areas.is_empty() && !lay.cages.is_empty() && !opts.uncaged).then(|| (skin_index.clone(), skin_weight.clone()));
     let loose = crate::loose::bind(&areas, &skin, &mut skin_index, &mut skin_weight)?;
     let normals = vertex_normals(&positions, &indices);
     let (lo, hi) = bounds_of(&positions);
@@ -552,9 +555,9 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, rests: vec![],
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
-    let asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset)? };
+    let asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
     crate::invariants::validate(&asset)?;
     Ok(asset)
 }

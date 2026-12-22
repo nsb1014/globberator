@@ -26,23 +26,27 @@ pub struct Hold {
 }
 
 /// Where a grip is over time: one place, or several it slides between.
-pub struct Way { rows: Vec<[f64; 4]>, linear: bool }
+pub struct Way { rows: Vec<[f64; 4]>, linear: bool, reshape: Option<gb_rig::cage::Reshape> }
 
 impl Way {
-    pub fn new(v: &Value, linear: bool, full: f64) -> Result<Way> {
-        if let Ok([x, y, z]) = serde_json::from_value::<V3>(v.clone()) { return Ok(Way { rows: vec![[0., x, y, z]], linear }); }
+    /// `reshape` is for a place on the creature, which moves with its cages.
+    pub fn new(v: &Value, linear: bool, full: f64, reshape: Option<gb_rig::cage::Reshape>) -> Result<Way> {
+        if let Ok([x, y, z]) = serde_json::from_value::<V3>(v.clone()) { return Ok(Way { rows: vec![[0., x, y, z]], linear, reshape }); }
         let rows: Vec<[f64; 4]> = serde_json::from_value(v.clone()).ok().filter(|r: &Vec<_>| !r.is_empty())
             .with_context(|| "expected [x, y, z] in rest-frame recipe units, or [[time, x, y, z], ...] to slide")?;
         ensure!(rows.windows(2).all(|w| w[1][0] > w[0][0]), "the times must increase");
         ensure!(rows[0][0] >= 0. && rows[rows.len() - 1][0] <= full + 1e-9, "the times must be within 0..{full}");
-        Ok(Way { rows, linear })
+        Ok(Way { rows, linear, reshape })
     }
 
     fn slides(&self) -> bool { self.rows.len() > 1 }
 
-    /// The place at `t`. It eases out of the first row and into the last, and
+    /// The place at `t`, on the creature as it is now.
+    fn at(&self, t: f64) -> V3 { let p = self.written(t); self.reshape.as_ref().map_or(p, |r| r.carry(p)) }
+
+    /// The place as written. It eases out of the first row and into the last, and
     /// passes the others without stopping or going past them.
-    fn at(&self, t: f64) -> V3 {
+    fn written(&self, t: f64) -> V3 {
         let r = &self.rows;
         let i = r.partition_point(|x| x[0] <= t);
         if i == 0 || i == r.len() { let x = r[if i == 0 { 0 } else { i - 1 }]; return [x[1], x[2], x[3]]; }
@@ -385,8 +389,11 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         row["reached"] = json!(off <= OFF * s.length);
         if off > OFF * s.length {
             row["code"] = json!("motion.holdOutOfReach");
-            let seam = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64) && !s.spans.iter().any(|s| s.0 < 1e-9);
+            let last = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64);
+            let seam = last && !s.spans.iter().any(|s| s.0 < 1e-9);
+            let open = last && h.at.as_ref().is_some_and(|w| len(sub(w.at(0.), w.at(period))) > OFF * s.length);
             row["reason"] = json!(if h.bones.iter().any(|b| rig.links.moves(*b)) { "it moves a bar that a link places, and the link has the last word; hold or key the bar that drives it" }
+                else if open { "the clip loops, and the slide does not end where it began; bring it back, or set \"loop\": false" }
                 else if seam { "the clip loops, and its first pose does not have this grip; hold it at the start as well, or let go before the end" }
                 else { "the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner" });
         }

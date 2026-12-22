@@ -120,6 +120,45 @@ fn a_cage_leaves_sculpting_shapes_and_loose_skin_where_they_were_written() {
     assert_eq!(fix(&a, r), fix(&plain, with(Value::Null)));
 }
 
+/// An edge can cross the whole falloff, so no vertex is where it folds.
+#[test]
+fn a_falloff_too_narrow_for_the_skin_is_reported_and_an_open_gap_is_not() {
+    let coarse = |cage: Value| { let mut r = recipe(json!({"c": cage})); r["clay"]["voxel"] = json!(0.03); built(r) };
+    for falloff in [0.0, 0.004] {
+        for by in [-0.15, 0.15] {
+            let e = coarse(json!({"box": [[-0.3, 0.2, 0.105], [0.3, 0.8, 0.6]], "points": [{"by": [0, 0, by]}], "falloff": falloff})).err().unwrap_or_else(|| panic!("{falloff} {by}: built"));
+            assert!(format!("{e:#} {e:?}").contains("cage.folds"), "{e:#}");
+        }
+    }
+    // Round all of a piece that floats clear of the body, nothing crosses.
+    let floats = |cages: Value| { let mut r = recipe(cages); r["parts"][1]["params"]["shapes"] = json!([{"type": "ellipsoid", "center": [0, 0.12, 0], "radii": [0.04, 0.03, 0.04]}]); r };
+    let plain = built(floats(Value::Null)).unwrap();
+    let r = plain.regions.iter().position(|r| r == "scale").unwrap() as u32;
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for i in (0..plain.vertex_count()).filter(|&i| plain.region[i] == r) { let p = at(&plain, i); for k in 0..3 { lo[k] = lo[k].min(p[k] - 0.01); hi[k] = hi[k].max(p[k] + 0.01); } }
+    for p in [&mut lo, &mut hi] { p[1] -= plain.ground; }
+    let a = built(floats(json!({"c": {"box": [lo, hi], "points": [{"by": [0, 0.05, 0]}], "falloff": 0}}))).unwrap();
+    for i in 0..plain.vertex_count() { let by = len(sub(at(&a, i), at(&plain, i))); assert!((by - if plain.region[i] == r { 0.05 } else { 0.0 }).abs() < 1e-6, "{by}"); }
+}
+
+/// Feet are measured on the skin as it was before a loose area took its share.
+#[test]
+fn a_loose_area_by_a_foot_leaves_its_contacts_alone() {
+    let far = || json!({"c": {"box": [[-0.3, 0.2, 0.3], [0.3, 0.8, 0.6]], "points": [{"by": [0, 0, 0.02]}], "falloff": 0.1}});
+    let with = |cages: Value, loose: bool| {
+        let mut r = gb_tools::ops::legacy_quadruped_fixture("foot");
+        r["motion"] = json!({"include": ["idle"]});
+        let a = built(r.clone()).unwrap();
+        let sole = a.contacts.iter().find(|c| c.0 == "fore_L.toe").unwrap().1;
+        if loose { r["loose"] = json!({"pad": {"host": a.layout.limbs.iter().find(|l| l.0 == "fore_L").unwrap().1.bones.last().unwrap(), "mask": {"sphere": [sole[0], sole[1] - a.ground, sole[2]]}, "radius": 0.03, "falloff": 0.05, "freq": 2.0, "damping": 0.2}}); }
+        if !cages.is_null() { r["cages"] = cages; }
+        built(r).unwrap().contacts
+    };
+    let (plain, a) = (with(Value::Null, true), with(far(), true));
+    for (p, q) in plain.iter().zip(&a) { assert!(p.0 == q.0 && len(sub(p.1, q.1)) < 1e-6, "{p:?} {q:?}"); }
+    assert_eq!(plain, with(Value::Null, false));
+}
+
 #[test]
 fn mistakes_are_named() {
     let cage = |more: Value| { let mut c = snout()["snout"].clone(); for (k, v) in more.as_object().unwrap() { c[k] = v.clone(); } json!({"c": c}) };

@@ -126,27 +126,53 @@ fn shares(u: f64, n: usize) -> [f64; MOST] {
 }
 
 impl Cage {
+    /// How much of the cage's move applies at `p`: all of it in the box.
+    fn weight(&self, p: V3) -> f64 {
+        let d = sub(p, self.origin);
+        let q = self.axes.map(|a| dot(d, a));
+        let w = weight(len(sub(q, [0, 1, 2].map(|k| q[k].clamp(self.lo[k], self.hi[k])))), self.falloff);
+        match &self.mask { Some(m) if w > 0. => w * weight(m.distance(p), self.falloff), _ => w }
+    }
+
     /// How far the cage moves what rests at `p`.
     fn shift(&self, p: V3) -> V3 {
         let d = sub(p, self.origin);
         let q = self.axes.map(|a| dot(d, a));
         let near = [0, 1, 2].map(|k| q[k].clamp(self.lo[k], self.hi[k]));
-        let mut w = weight(len(sub(q, near)), self.falloff);
-        if w <= 0. { return [0.; 3]; }
-        if let Some(m) = &self.mask { w *= weight(m.distance(p), self.falloff); }
+        let w = self.weight(p);
         if w <= 0. { return [0.; 3]; }
         let on = [0, 1, 2].map(|k| shares((near[k] - self.lo[k]) / (self.hi[k] - self.lo[k]), self.n[k]));
         let mut m = [0.; 3];
-        for (i, v) in self.moves.iter().enumerate() {
-            let share = on[0][i % self.n[0]] * on[1][i / self.n[0] % self.n[1]] * on[2][i / self.n[0] / self.n[1]];
-            if share != 0. { m = add(m, scale(*v, share)); }
-        }
+        for z in (0..self.n[2]).filter(|&z| on[2][z] != 0.) { for y in (0..self.n[1]).filter(|&y| on[1][y] != 0.) {
+            let row = self.n[0] * (y + self.n[1] * z);
+            for x in (0..self.n[0]).filter(|&x| on[0][x] != 0.) { m = add(m, scale(self.moves[row + x], on[0][x] * on[1][y] * on[2][z])); }
+        } }
         scale(add(add(scale(self.axes[0], m[0]), scale(self.axes[1], m[1])), scale(self.axes[2], m[2])), w)
     }
 }
 
 /// Where the cages take a place. Each reads the resting form, and their moves add up.
 pub fn carry(cages: &[Cage], p: V3) -> V3 { cages.iter().fold(p, |q, c| add(q, c.shift(p))) }
+
+/// What the cages did to a finished build, for a place written as if there were none.
+#[derive(Clone)]
+pub struct Reshape { cages: Vec<Cage>, from: f64, to: f64, yaw: f64 }
+
+impl Reshape {
+    /// Where a place on the creature went. Both count from the ground.
+    pub fn carry(&self, p: V3) -> V3 {
+        let turn = |p: V3, a: f64| { let (s, c) = a.sin_cos(); [c * p[0] + s * p[2], p[1], c * p[2] - s * p[0]] };
+        let q = turn(p, -self.yaw);
+        let q = carry(&self.cages, [q[0], q[1] - self.from, q[2]]);
+        turn([q[0], q[1] + self.to, q[2]], self.yaw)
+    }
+    /// The same for a copy of the build turned about the vertical axis by `yaw` more.
+    pub fn turned(&self, yaw: f64) -> Reshape { Reshape { yaw: self.yaw + yaw, ..self.clone() } }
+}
+
+impl std::fmt::Debug for Reshape {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "Reshape({} cages)", self.cages.len()) }
+}
 
 /// How the cages turn and stretch space at `p`: where each axis goes.
 fn spread(cages: &[Cage], p: V3, h: f64) -> [V3; 3] {
@@ -155,8 +181,9 @@ fn spread(cages: &[Cage], p: V3, h: f64) -> [V3; 3] {
 
 fn at(v: &[f32], i: usize, ground: f64) -> V3 { [v[3 * i] as f64, v[3 * i + 1] as f64 - ground, v[3 * i + 2] as f64] }
 
-/// Move a finished build with its cages.
-pub(crate) fn apply(mut a: Asset) -> Result<Asset> {
+/// Move a finished build with its cages. `firm` is the skin's bones and weights
+/// before any loose area, which is what feet are measured on.
+pub(crate) fn apply(mut a: Asset, firm: Option<(Vec<u16>, Vec<f32>)>) -> Result<Asset> {
     let cages = std::mem::take(&mut a.layout.cages);
     let old = a.ground;
     let keep = (!a.layout.sculpt.is_empty() && a.unsculpted.is_some()).then(|| Box::new({ let base = a.unsculpted.take(); Asset { unsculpted: base, ..a.clone() } }));
@@ -164,14 +191,31 @@ pub(crate) fn apply(mut a: Asset) -> Result<Asset> {
     let before = a.positions.clone();
     let h = 1e-4 * (0..3).map(|k| { let (lo, hi) = a.bounds(); hi[k] - lo[k] }).fold(1e-3, f64::max);
     // Skin that ends up inside out, or squeezed to nothing.
-    let folded = (0..n).into_par_iter().find_first(|&i| { let [x, y, z] = spread(&cages, at(&before, i, old), h); dot(x, cross(y, z)) < 0.02 });
+    let spreads: Vec<[V3; 3]> = (0..n).into_par_iter().map(|i| spread(&cages, at(&before, i, old), h)).collect();
+    let to: Vec<V3> = (0..n).into_par_iter().map(|i| carry(&cages, at(&before, i, old))).collect();
+    // A narrow falloff can also fit between two vertices, where neither sees it.
+    let tris = a.indices.par_chunks_exact(3);
+    let between = |t: &[u32]| {
+        let v = [t[0] as usize, t[1] as usize, t[2] as usize];
+        let rest = v.map(|i| at(&before, i, old));
+        let by = [0, 1, 2].map(|k| sub(to[v[k]], rest[k]));
+        if by == [[0.; 3]; 3] { return false; }
+        let went = |d: V3| v.iter().fold([0.; 3], |s, &i| { let [x, y, z] = spreads[i]; add(s, add(add(scale(x, d[0]), scale(y, d[1])), scale(z, d[2]))) });
+        let (e, f) = (sub(rest[1], rest[0]), sub(rest[2], rest[0]));
+        let over = dot(cross(sub(to[v[1]], to[v[0]]), sub(to[v[2]], to[v[0]])), cross(went(e), went(f))) < 0.;
+        over || (0..3).any(|k| {
+            let j = (k + 1) % 3;
+            len(sub(by[k], by[j])) > len(sub(rest[k], rest[j])) && cages.iter().any(|c| (c.weight(rest[k]) - c.weight(rest[j])).abs() > 0.9)
+        })
+    };
+    let folded = (0..n).into_par_iter().find_first(|&i| { let [x, y, z] = spreads[i]; dot(x, cross(y, z)) < 0.02 })
+        .or_else(|| tris.clone().find_first(|t| between(t)).map(|t| t.iter().map(|&i| i as usize).max_by(|&i, &j| len(sub(to[i], at(&before, i, old))).total_cmp(&len(sub(to[j], at(&before, j, old))))).unwrap()));
     if let Some(i) = folded {
         let p = at(&before, i, old);
         let c = cages.iter().max_by(|a, b| len(a.shift(p)).total_cmp(&len(b.shift(p)))).unwrap();
-        return Err(err("cage.folds", &c.name, c.path.clone(), format!("the cage folds the skin over itself near {:?}", p.map(|x| round_dp(x, 3))),
+        return Err(err("cage.folds", &c.name, c.path.clone(), format!("the cage folds or tears the skin near {:?}", p.map(|x| round_dp(x, 3))),
             &format!("Move the points less, or widen falloff (now {})", round_dp(c.falloff, 4))));
     }
-    let to: Vec<V3> = (0..n).into_par_iter().map(|i| carry(&cages, at(&before, i, old))).collect();
     let ground = if n == 0 { old } else { -to.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) };
     let lift = |p: V3| [p[0], p[1] + ground, p[2]];
     a.positions = to.iter().flat_map(|p| lift(*p).map(|x| x as f32)).collect();
@@ -187,7 +231,7 @@ pub(crate) fn apply(mut a: Asset) -> Result<Asset> {
     for (_, p) in &mut a.contacts { *p = lift(carry(&cages, [p[0], p[1] - old, p[2]])); }
     layout(&cages, &mut a.layout);
     if n > 0 {
-        let fitted = crate::asset::fit_contacts(&a.layout, &a.bones, &a.bone_index, &a.positions, &a.skin_index, &a.skin_weight, &mut a.contacts)?;
+        let fitted = crate::asset::fit_contacts(&a.layout, &a.bones, &a.bone_index, &a.positions, firm.as_ref().map_or(&a.skin_index, |f| &f.0), firm.as_ref().map_or(&a.skin_weight, |f| &f.1), &mut a.contacts)?;
         a.report["fittedContacts"] = Value::Object(fitted);
         a.normals = crate::asset::vertex_normals(&a.positions, &a.indices);
         let normals = &a.normals;
@@ -211,6 +255,7 @@ pub(crate) fn apply(mut a: Asset) -> Result<Asset> {
     }).collect::<Result<_>>()?;
     a.rests = (0..n).map(|i| at(&before, i, old)).collect();
     a.uncaged = keep;
+    a.reshape = Some(Reshape { cages: cages.clone(), from: old, to: ground, yaw: 0. });
     a.layout.cages = cages;
     Ok(a)
 }

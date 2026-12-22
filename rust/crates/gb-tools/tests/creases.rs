@@ -189,3 +189,31 @@ fn a_long_line_is_measured_as_its_pieces_are() {
         assert!(len(sub(long.core(p).unwrap().0, slow.core(p).unwrap().0)) < 1e-9);
     }
 }
+
+/// A few huge triangles and a fine line: found, and without filling the space between.
+#[test]
+fn a_path_lies_on_a_coarse_mesh_at_a_fine_voxel() {
+    let mut r = recipe(Value::Null);
+    r["clay"]["voxel"] = json!(0.006);
+    let sheet = gb_parts::mesh_shape::MeshShape { verts: vec![[-6.0, 1.0, -5.0], [6.0, 2.0, -4.0], [0.0, 9.0, 6.0]], tris: vec![[0, 1, 2]] }.to_json();
+    r["parts"] = json!([{"uid": "sail", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"shapes": [
+        {"type": "mesh", "keep": true, "mesh": sheet}]}}]);
+    r["material"] = json!({"stripe": {"mask": {"path": [[-1, 3, -2], [1, 5, 1]], "on": "sail"}, "radius": 0.02, "color": [0.3, 0.15, 0.05]}});
+    let t = std::time::Instant::now();
+    let a = built(r).unwrap();
+    let skin = faces(&a);
+    let l = line(&a.layout.material[0].masks[0]).to_vec();
+    assert!(l.len() > 100 && l.iter().step_by(20).all(|p| off(*p, &skin) < 1e-5), "{}", l.len());
+    assert!(t.elapsed().as_secs_f64() < 20.0);
+}
+
+/// Of two lines, the one whose part of the mask is nearest does the pinching.
+#[test]
+fn a_clipped_line_does_not_pull_what_another_line_marks() {
+    let clipped = Mask::Intersect(vec![Mask::Curve { points: vec![[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]], r: 0.01 }, Mask::Plane { p: [-0.1, 0.0, 0.0], n: [1.0, 0.0, 0.0] }]);
+    let other = Mask::Curve { points: vec![[0.3, 0.0, -1.0], [0.3, 0.0, 1.0]], r: 0.01 };
+    // Nearer to the first line, but on the side where it is cut away.
+    let p = [0.14, 0.0, 0.0];
+    assert_eq!(Mask::Union(vec![clipped.clone(), other.clone()]).core(p).unwrap().0[0], 0.3);
+    assert_eq!(Mask::Union(vec![other, clipped]).core(p).unwrap().0[0], 0.3);
+}

@@ -250,10 +250,17 @@ pub(crate) struct Ground {
     piece: Vec<u32>,
     /// The cells each triangle is in, sorted.
     cells: Vec<(u64, u32)>,
+    /// Triangles that would fill more cells than they are worth.
+    large: Vec<u32>,
     step: f64,
     /// For a build that only another build reads: never fail.
     draft: bool,
 }
+
+/// A triangle whose box holds more cells than this is kept out of them.
+const SPREAD: i64 = 64;
+/// Places along one path. More is far finer than the skin it lies on.
+const LONG: usize = 50_000;
 
 /// Shells of cells to look through before going over every triangle.
 const RINGS: i32 = 6;
@@ -271,14 +278,16 @@ impl Ground {
         let mut corners: Vec<([i64; 3], u32)> = tris.par_iter().zip(faces).filter(|(_, f)| f.0[0] as usize >= split).flat_map_iter(|(t, f)| [0, 1, 2].map(|k| (t[k].map(|x| (x * 1e6).round() as i64), f.0[k]))).collect();
         corners.par_sort_unstable();
         for w in corners.windows(2) { if w[0].0 == w[1].0 && w[0].1 != w[1].1 { let (a, b) = (top(&mut up, w[0].1), top(&mut up, w[1].1)); up[a as usize] = b; } }
-        let mut cells: Vec<(u64, u32)> = tris.par_iter().enumerate().flat_map_iter(|(n, t)| {
-            let lo = Self::cell([0, 1, 2].map(|k| t[0][k].min(t[1][k]).min(t[2][k])), step);
-            let hi = Self::cell([0, 1, 2].map(|k| t[0][k].max(t[1][k]).max(t[2][k])), step);
+        let boxed = |t: &[V3; 3]| [f64::min as fn(f64, f64) -> f64, f64::max].map(|f| Self::cell([0, 1, 2].map(|k| f(f(t[0][k], t[1][k]), t[2][k])), step));
+        let wide = |t: &[V3; 3]| { let [lo, hi] = boxed(t); (0..3).map(|k| hi[k] as i64 - lo[k] as i64 + 1).product::<i64>() > SPREAD };
+        let large: Vec<u32> = (0..tris.len() as u32).filter(|&n| wide(&tris[n as usize])).collect();
+        let mut cells: Vec<(u64, u32)> = tris.par_iter().enumerate().filter(|(_, t)| !wide(t)).flat_map_iter(|(n, t)| {
+            let [lo, hi] = boxed(t);
             (lo[0]..=hi[0]).flat_map(move |x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| (Self::key([x, y, z]), n as u32))))
         }).collect();
         cells.par_sort_unstable();
         let piece = faces.iter().map(|f| top(&mut up, f.0[0])).collect();
-        Ground { tris, region: faces.iter().map(|f| f.1).collect(), piece, cells, step, draft }
+        Ground { tris, region: faces.iter().map(|f| f.1).collect(), piece, cells, large, step, draft }
     }
 
     /// The triangles that reach into a cell.
@@ -305,6 +314,7 @@ impl Ground {
         };
         let none = (f64::INFINITY, p, usize::MAX);
         let mut best = none;
+        for &i in &self.large { look(&mut best, i as usize); }
         let c = Self::cell(p, self.step);
         for ring in 0..=RINGS {
             for x in -ring..=ring { for y in -ring..=ring { for z in -ring..=ring {
@@ -344,12 +354,13 @@ impl Ground {
             // A cubic through the points, straight past the ends.
             let before = if i > 0 { on[i - 1] } else { sub(scale(a, 2.0), b) };
             let after = if i + 2 < n { on[i + 2] } else { sub(scale(b, 2.0), a) };
-            let steps = (len(sub(b, a)) / self.step).ceil().max(1.0) as usize;
+            let steps = (len(sub(b, a)) / self.step).ceil().clamp(1.0, 2.0 * LONG as f64) as usize;
             for k in 1..=steps {
                 let t = k as f64 / steps as f64;
                 let (t2, t3) = (t * t, t * t * t);
                 let p = [0, 1, 2].map(|c| 0.5 * (2.0 * a[c] + (b[c] - before[c]) * t + (2.0 * before[c] - 5.0 * a[c] + 4.0 * b[c] - after[c]) * t2 + (3.0 * a[c] - before[c] - 3.0 * b[c] + after[c]) * t3));
                 let q = if k == steps { b } else { near(p) };
+                if out.len() > LONG { return Err(err("sculpt.pathTooLong", id, String::new(), format!("the path is more than {LONG} steps of {} long", self.step), "Use a coarser clay.voxel, or a shorter path")); }
                 if !self.join(&near, &mut out, q, 8) {
                     return Err(err("sculpt.pathJumps", id, String::new(), format!("the path can't stay on the skin between its points {i} and {}", i + 1), "Add a point between them, on the side the path should take"));
                 }

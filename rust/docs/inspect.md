@@ -247,3 +247,7 @@ These are observations without a calibrated cutoff. Empty regions can
 mean a rigid asset or disconnected pieces. A shared dominant joint,
 duplicated UV vertices or separate shells can hide a join from this
 measurement.
+
+## Body transfer on exported gaits
+
+`inspect RECIPE --glb GAME.glb` also writes `body-N.png` per clip. It shows front and side views with the pelvis and chest paths, and one timeline of the support intervals and those paths' offsets. See [motion ops](motion-ops.md#body-transfer-on-a-gait). For one deformation fault with matched crops and a measured edit, use `motion deform --diagnose`, described in [motion ops](motion-ops.md#diagnose-one-fault-and-measure-one-edit).

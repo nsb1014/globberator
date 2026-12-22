@@ -38,7 +38,7 @@ fn sail(params: Value, shape: Value) -> Value {
 fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
     let tmp = scratch("v3-nested");
     let base = || {
-        let mut r = gb_tools::ops::new_recipe("Nested", "quadruped").unwrap();
+        let mut r = gb_tools::ops::legacy_quadruped_fixture("Nested");
         r["version"] = json!(2);
         r
     };
@@ -110,8 +110,10 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
 fn templates_showcases_and_examples_validate_strictly() {
     let tmp = scratch("v3-strict-corpus");
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut sources: Vec<PathBuf> = ["blank", "quadruped"].iter()
-        .map(|t| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("templates/{t}.json"))).collect();
+    let mut sources: Vec<PathBuf> = vec![
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("templates/blank.json"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy/quadruped.recipe.json"),
+    ];
     sources.extend(["beagle", "moth", "ray"].iter().map(|n| root.join(format!("examples/{n}/recipe.json"))));
     let examples = cli(&["describe", "--examples"]).unwrap();
     for ex in examples["examples"].as_array().unwrap() {
@@ -970,7 +972,7 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
     assert!(s["activeLimits"].as_array().unwrap().iter().any(|a| a["joint"] == "tail0" && a["limit"] == "cone"), "{s}");
 
     // Existing limb bend limits: a quadruped foreleg keeps bendLimits.
-    let mut q = gb_tools::ops::new_recipe("Reach", "quadruped").unwrap();
+    let mut q = gb_tools::ops::legacy_quadruped_fixture("Reach");
     q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
     let quad = save(&tmp, "quad.json", &q);
     let qr = resolver_rest(&quad);
@@ -1137,7 +1139,7 @@ fn inspect_draws_limits_and_reports_the_runtime_boundary() {
     assert_eq!(kept("fin_L"), Some(json!(["frame", "station"])));
     assert_eq!(kept("arm_tip_R"), Some(json!(["frame", "constraint"])));
     // A generated limb reports its bend limits, in degrees from rest.
-    let mut q = gb_tools::ops::new_recipe("Quad", "quadruped").unwrap();
+    let mut q = gb_tools::ops::legacy_quadruped_fixture("Quad");
     q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
     let quad = save(&tmp, "quad.json", &q);
     let report = gb_tools::rig_inspect::inspect(&gb_core::Recipe::load(&quad).unwrap(), &tmp.join("quad"), None, 1).unwrap();

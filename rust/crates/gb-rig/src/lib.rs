@@ -12,6 +12,7 @@ pub mod skeleton;
 pub mod params;
 pub mod anchor;
 pub mod features;
+pub mod sculpt;
 pub mod connect;
 pub mod core_body;
 pub mod invariants;
@@ -22,7 +23,7 @@ pub mod paint;
 pub mod asset;
 
 pub use layout::{layout, Layout, LimbEntry, PartEntry, TipContacts};
-pub use asset::{assemble, assemble_layout, volume_pivot, Asset, Bone, AssembleOptions};
+pub use asset::{assemble, assemble_layout, volume_pivot, Asset, Bone, AssembleOptions, SculptMode};
 
 pub const CLAY_TONE: f64 = 0.55;
 pub const MAX_INFLUENCES: usize = 4;

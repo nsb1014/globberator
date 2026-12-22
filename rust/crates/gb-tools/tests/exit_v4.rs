@@ -11,8 +11,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The surface check allows one voxel: the grid may shift with the claw's
-/// bounds and each LOD redistributes its triangle budget.
-const LODS: &str = "4000,1600,700";
+/// bounds and each LOD redistributes its triangle budget. LOD0 is unreduced
+/// (the swimmer meshes to about 21000 triangles) so that it shows meshing alone.
+const LODS: &str = "40000,1600,700";
 const NEIGHBOURS: [&str; 7] = ["body", "barbel_a", "barbel_b", "plate", "sail", "web_L", "web_R"];
 /// The claws weld to these; they are compared away from the claw.
 const HOSTS: [&str; 2] = ["fin_L", "fin_R"];
@@ -76,8 +77,11 @@ fn swapping_a_tip_on_one_pair_leaves_neighbouring_limbs_unchanged() {
         }
     }
 
-    // Surface. LOD0 keeps every neighbour exactly: neither meshing nor its
-    // reduction changes outside the claw and its host. A reduced LOD redistributes its triangle
+    // Surface. LOD0's budget is above the dense mesh, so LOD0 is the meshing
+    // output itself, and it keeps every neighbour exactly: meshing does not
+    // change outside the claw and its host. Reduction is a global budget: a
+    // different claw changes where the last collapses land anywhere on the
+    // body, so a reduced LOD redistributes its triangle
     // budget, so there a neighbour may move by up to one voxel, or by what
     // simplification already moves it in either build (how far its LOD0
     // vertices lie from the reduced surface), whichever is larger. The host fins change where

@@ -72,7 +72,7 @@ fn posed(asset: &Asset, v: &View, wm: &[[f64; 9]], wp: &[V3], which: &[usize]) -
     }).collect()
 }
 
-fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
+pub(crate) fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
     let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
     let (d1, d2) = (dot(ab, ap), dot(ac, ap));
     if d1 <= 0.0 && d2 <= 0.0 { return len(ap); }
@@ -93,6 +93,27 @@ fn point_triangle(p: V3, a: V3, b: V3, c: V3) -> f64 {
     }
     let denom = 1.0 / (va + vb + vc);
     len(sub(p, add(a, add(scale(ab, vb * denom), scale(ac, vc * denom)))))
+}
+
+/// The target's surface, as triangles of vertex indices, and the count of
+/// triangles this instance shares with it. The target's own triangles count
+/// whole. A triangle it shares with a third region keeps only its target
+/// part: the edge between two target corners (as a degenerate triangle), or
+/// a lone target corner (as a point). A long triangle that merely touches the
+/// target on a reduced LOD is not the target's surface, but an edge that
+/// belongs to the target at both ends is.
+pub(crate) fn target_faces(indices: &[u32], mine: &dyn Fn(usize) -> bool, target: &dyn Fn(usize) -> bool) -> (Vec<[usize; 3]>, usize) {
+    let mut faces = vec![];
+    let mut shared = 0;
+    for t in indices.chunks(3) {
+        let t = [t[0] as usize, t[1] as usize, t[2] as usize];
+        let is_mine = t.iter().any(|&k| mine(k));
+        let on: Vec<usize> = t.iter().copied().filter(|&k| target(k)).collect();
+        if is_mine && !on.is_empty() { shared += 1; }
+        if on.is_empty() || is_mine { continue; }
+        faces.push(match on[..] { [a, b, c] => [a, b, c], [a, b] => [a, b, b], [a] => [a, a, a], _ => unreachable!() });
+    }
+    (faces, shared)
 }
 
 /// Smallest distance from any of `points` to the surface of `tris`: exact
@@ -151,17 +172,8 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
         let mut faults = vec![];
         for v in views {
             let own: Vec<usize> = (0..v.region.len()).filter(|&k| v.region[k] as u32 == c.region).collect();
-            // The target's surface: triangles touching a target vertex and
-            // none of this instance's.
             let mut other: Vec<usize> = vec![];
-            let mut faces: Vec<[usize; 3]> = vec![];
-            let mut shared = 0usize;
-            for t in v.indices.chunks(3) {
-                let mine = t.iter().any(|&k| v.region[k as usize] as u32 == c.region);
-                let theirs = t.iter().any(|&k| target_set.contains(&v.region[k as usize]));
-                if mine && theirs { shared += 1; }
-                if theirs && !mine { faces.push([t[0] as usize, t[1] as usize, t[2] as usize]); }
-            }
+            let (faces, shared) = target_faces(&v.indices, &|k| v.region[k] as u32 == c.region, &|k| target_set.contains(&v.region[k]));
             for f in &faces { other.extend_from_slice(f); }
             other.sort_unstable();
             other.dedup();
@@ -180,9 +192,41 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
                 lods.push(row);
                 continue;
             }
+            // A weld is one piece with its target: every part of this
+            // instance's surface reaches the target through its triangles.
+            // A cut below a surviving stub leaves the stub welded and the rest
+            // loose.
+            let loose = if c.spec.mode == "weld" && shared > 0 {
+                let mut parent: HashMap<usize, usize> = HashMap::new();
+                fn find(p: &mut HashMap<usize, usize>, x: usize) -> usize {
+                    let mut r = x;
+                    while let Some(&q) = p.get(&r) { if q == r { break; } r = q; }
+                    p.insert(x, r);
+                    r
+                }
+                // Exported LODs split vertices along texture seams: weld by position.
+                let mut first: HashMap<[u32; 3], usize> = HashMap::new();
+                let weld = |k: usize, first: &mut HashMap<[u32; 3], usize>| -> usize {
+                    *first.entry([0, 1, 2].map(|a| v.positions[3 * k + a].to_bits())).or_insert(k)
+                };
+                for t in v.indices.chunks(3) {
+                    if !t.iter().any(|&k| v.region[k as usize] as u32 == c.region) { continue; }
+                    for &k in t { let w = weld(k as usize, &mut first); parent.entry(k as usize).or_insert(w); parent.entry(w).or_insert(w); }
+                    let a = find(&mut parent, t[0] as usize);
+                    for &k in &t[1..] { let b = find(&mut parent, k as usize); if a != b { parent.insert(b, a); } }
+                }
+                let keys: Vec<usize> = parent.keys().copied().collect();
+                let welded: std::collections::HashSet<usize> = keys.iter().filter(|&&k| target_set.contains(&v.region[k])).map(|&k| find(&mut parent, k)).collect();
+                let mut loose = 0;
+                for &k in &own { if parent.contains_key(&k) && !welded.contains(&find(&mut parent, k)) { loose += 1; } }
+                loose
+            } else { 0 };
+            if loose > 0 { row["looseVertices"] = json!(loose); }
             match c.spec.mode {
                 "weld" => if shared == 0 {
                     faults.push(json!({"code": "attachment.detached", "lod": v.name, "value": r(rest_distance.min(1e6))}));
+                } else if loose > 0 {
+                    faults.push(json!({"code": "attachment.detachedPiece", "lod": v.name, "value": loose, "required": 0}));
                 } else if c.spec.declared {
                     // Seam edges join this instance's vertex to a target's.
                     // Each is judged against the target surface beside it
@@ -305,4 +349,39 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
     let gated: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == true && c["membrane"] != true).map(|c| c["name"].clone()).collect();
     let warnings: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == false).map(|c| c["name"].clone()).collect();
     json!({"connections": rows, "pass": failed.is_empty(), "failed": failed, "gated": gated, "implied": warnings})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A reduced-LOD configuration: the target keeps an edge A–B whose
+    /// triangle's third corner is on another region, and a sliver with one
+    /// target corner D runs past the appendage.
+    fn measure(own: V3) -> (f64, f64) {
+        let pos: Vec<V3> = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, -1.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.5], [3.0, 0.2, 0.0]];
+        let region = [1, 1, 2, 1, 2, 2]; // 1: the target; 2: a third region
+        let indices = [0u32, 1, 2, 3, 4, 5];
+        let (faces, shared) = target_faces(&indices, &|_| false, &|k| region[k] == 1);
+        assert_eq!((faces.clone(), shared), (vec![[0, 1, 1], [3, 3, 3]], 0));
+        let tris: Vec<[V3; 3]> = faces.iter().map(|f| f.map(|k| pos[k])).collect();
+        // Everything a whole-triangle surface would have measured, for contrast.
+        let whole: Vec<[V3; 3]> = indices.chunks(3).map(|t| [pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]]).collect();
+        (nearest(&[own], &tris, 0.1), nearest(&[own], &whole, 0.1))
+    }
+
+    #[test]
+    fn a_target_edge_counts_where_a_one_corner_sliver_does_not() {
+        // Beside the edge's midpoint, clear of both its ends: too close for
+        // `clear` (gap 0.1) and seated for `overlap` (tolerance 0.1).
+        let (d, _) = measure([0.5, 0.05, 0.0]);
+        assert!((d - 0.05).abs() < 1e-12, "{d}");
+        assert!(len(sub([0.5, 0.05, 0.0], [0.0; 3])) > 0.4 && len(sub([0.5, 0.05, 0.0], [1.0, 0.0, 0.0])) > 0.4);
+        // Beside the sliver, far from its one target corner: the sliver is
+        // not the target's surface.
+        let q = [2.6, 0.35, 0.1];
+        let (d, whole) = measure(q);
+        assert!(whole < 0.1, "the control sits beside the sliver: {whole}");
+        assert!((d - len(sub(q, [2.0, 0.0, 0.0]))).abs() < 1e-12, "{d}");
+    }
 }

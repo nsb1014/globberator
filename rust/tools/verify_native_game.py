@@ -74,7 +74,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         template = work / "template.json"
-        run(args.binary, "new", "--template", "quadruped", "--out", template)
+        legacy = Path(__file__).resolve().parents[1] / "crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json"
+        template.write_text(legacy.read_text())
         base = json.loads(template.read_text())
         for row in json.loads(args.matrix.read_text())["rows"]:
             if row["kind"] not in {"limb", "core"} or (args.family and row["id"] not in args.family):

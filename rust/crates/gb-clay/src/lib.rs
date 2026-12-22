@@ -5,6 +5,7 @@ pub mod field;
 mod sparse;
 pub mod mesh;
 pub mod mesh_sdf;
+pub mod sculpt;
 
 pub use prim::{Prim, Shape, Ring, SectionRing, Owner, BoneWeights, Bounds};
 pub use field::{Grid, Join, smin, staged, primitive_bounds, OUTSIDE};

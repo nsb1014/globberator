@@ -30,6 +30,9 @@ pub struct Asset {
     pub region: Vec<u32>,
     /// First vertex of each of the layout's direct meshes.
     pub mesh_start: Vec<usize>,
+    /// With a sculpt stack applied: the same build without it, which the
+    /// joints are fitted to and the repair checks compare against.
+    pub unsculpted: Option<Box<Asset>>,
 }
 
 impl Asset {
@@ -72,7 +75,19 @@ pub fn vertex_normals(positions: &[f32], indices: &[u32]) -> Vec<f32> {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64> }
+pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64>, pub sculpt: SculptMode }
+
+/// How the sculpt stack is applied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SculptMode {
+    /// Each operation visits its own box.
+    #[default]
+    Bounded,
+    /// Every operation visits every cell: the slow reference.
+    Dense,
+    /// No operation runs, as if every one were disabled.
+    Off,
+}
 
 /// Joint indices in the placed catalog tip's subtree, in skin order.
 /// The arm/leg terminal is deliberately not part of the tip subtree.
@@ -236,13 +251,30 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     Ok(Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], mesh_start: vec![], layout: lay, report, ground,
+        regions: lay.regions.clone(), region: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None,
     })
 }
 
+/// The ground direction a limb's foot faces, as (x, z): +Z unless its mount
+/// frame is turned more than a degree about the vertical axis.
+fn foot_heading(spine: Option<&gb_core::Spine>, limb: &Value) -> [f64; 2] {
+    let axes = crate::layout::mount_axes(spine, limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
+    match axes {
+        Some(a) if a[2][0].hypot(a[2][2]) > 1e-9 && (a[2][0].atan2(a[2][2]).to_degrees()).abs() > 1.0 => {
+            let n = a[2][0].hypot(a[2][2]);
+            [a[2][0] / n, a[2][2] / n]
+        }
+        _ => [0.0, 1.0],
+    }
+}
+
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
+    let t_layout = std::time::Instant::now();
     let lay = layout(recipe)?;
-    assemble_layout(recipe, opts, lay)
+    let layout_ms = t_layout.elapsed().as_millis() as u64;
+    let mut asset = assemble_layout(recipe, opts, lay)?;
+    asset.report["timings"]["layout"] = json!(layout_ms);
+    Ok(asset)
 }
 
 /// Complete the build after inspecting its resolved layout for blockers.
@@ -253,6 +285,11 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let smoothing = opts.smoothing.unwrap_or_else(|| json::f(clay, "smoothing", 3.0) as usize);
     let falloff = opts.falloff.unwrap_or_else(|| json::f(clay, "weightFalloff", 0.012));
 
+    // Sculpting edits the clay, never the skeleton: joints are fitted to the
+    // unsculpted build.
+    let unsculpted = if lay.sculpt.is_empty() || opts.sculpt == SculptMode::Off { None } else {
+        Some(Box::new(assemble_layout(recipe, &AssembleOptions { sculpt: SculptMode::Off, ..opts.clone() }, crate::layout::layout(recipe)?)?))
+    };
     let bone_index = index_bones(&lay);
     // Separate fields guarantee independent vertices and influences even
     // where the surfaces overlap. Preserve primitive order within each field.
@@ -275,15 +312,41 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     let (mut skin_index, mut skin_weight, mut tones) = (vec![], vec![], vec![]);
     let mut field_time = t0.elapsed();
     let mut mesh_time = std::time::Duration::ZERO;
+    let mut skin_time = std::time::Duration::ZERO;
     let mut dims = [0; 3];
     let mut shells = vec![];
+    let mut applied: Vec<Value> = vec![];
+    let mut sculpt_ms = 0.0;
     for (id, field) in fields.iter().enumerate() {
         let prims = if lay.independent.is_empty() { &lay.primitives } else { field };
         let prim_regions = if lay.independent.is_empty() { &lay.prim_region } else { &field_regions[id] };
         if id == 0 && prims.is_empty() && !lay.independent.is_empty() { continue; }
         let start = std::time::Instant::now();
-        let mut grid = Grid::new(primitive_bounds(prims, voxel), voxel)?;
+        let ops: Vec<&crate::sculpt::SculptOp> = if opts.sculpt == SculptMode::Off { vec![] } else {
+            lay.sculpt.iter().filter(|o| sculpt_field(&lay, o) == id).collect()
+        };
+        // An op whose selection is empty (say, an intersection of disjoint
+        // masks) changes nothing in either mode: report it, build as without.
+        let (ops, empty): (Vec<_>, Vec<_>) = ops.into_iter().partition(|o| !o.op.bounds().is_some_and(|b| b.is_empty()));
+        for o in &empty {
+            applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": 0, "changed": 0,
+                "maxChange": 0.0, "changedBounds": null, "empty": true}));
+        }
+        let mut grid = if ops.is_empty() { Grid::new(primitive_bounds(prims, voxel), voxel)? } else {
+            Grid::new_dense(sculpt_bounds(primitive_bounds(prims, voxel), &ops, voxel), voxel)?
+        };
         grid.sample(prims, &joins)?;
+        if !ops.is_empty() {
+            let list: Vec<gb_clay::sculpt::Op> = ops.iter().map(|o| o.op.clone()).collect();
+            let s = std::time::Instant::now();
+            let done = gb_clay::sculpt::apply(&mut grid, prims, &list, opts.sculpt == SculptMode::Dense)?;
+            let ms = s.elapsed().as_secs_f64() * 1e3;
+            for (o, a) in ops.iter().zip(done) {
+                applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": a.visited, "changed": a.changed,
+                    "maxChange": a.max_change, "changedBounds": a.bounds.map(|b| json!({"min": b.min, "max": b.max}))}));
+            }
+            sculpt_ms += ms;
+        }
         field_time += start.elapsed();
         let start = std::time::Instant::now();
         let mesh = mesh_field(&grid, smoothing);
@@ -295,11 +358,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             if mesh.indices.is_empty() { anyhow::bail!("independent surface {name} has no triangles, check its shapes or decrease the voxel size"); }
             shells.push(json!({"name": name, "grid": grid.dims, "vertices": mesh.positions.len()/3, "triangles": mesh.indices.len()/3}));
         }
+        let start = std::time::Instant::now();
         let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
         let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
         if let Some(d) = &diffusion {
             d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, Some(&transfer))?;
         }
+        skin_time += start.elapsed();
         let offset = (positions.len() / 3) as u32;
         lost.extend(skin.lost.iter().map(|&(v, a, b, w)| (v + offset, a, b, w)));
         positions.extend(mesh.positions);
@@ -330,15 +395,28 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         indices.extend(m.indices.iter().map(|i| i + vo));
     }
     // Painted weights: the recipe's `skin.paint` strokes, in order.
+    let t_paint = std::time::Instant::now();
     let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &mut skin_index, &mut skin_weight)?;
+    skin_time += t_paint.elapsed();
     let colors: Vec<f32> = tones.iter().flat_map(|&t| { let c = srgb_to_linear(t) as f32; [c, c, c] }).collect();
 
     let mut min_y = f32::INFINITY;
     for v in positions.chunks_exact(3) { min_y = min_y.min(v[1]); }
     let ground = -(min_y as f64);
     for v in positions.chunks_exact_mut(3) { v[1] = (v[1] as f64 + ground) as f32; }
-    let (bones, pivots, mut contacts) = skeleton(recipe, &lay, &bone_index, ground, |bones| {
-        centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight)
+    let (bones, pivots, mut contacts) = skeleton(recipe, &lay, &bone_index, ground, |bones| match &unsculpted {
+        // The unsculpted build's centred pivots, at this build's ground.
+        Some(base) => {
+            let rows: Vec<Value> = base.report["pivots"].as_array().cloned().unwrap_or_default();
+            for row in rows.iter().filter(|r| r.get("to").is_some()) {
+                let Some(&b) = row["bone"].as_str().and_then(|n| bone_index.get(n)) else { continue };
+                let r = base.bones[b].rest;
+                // Exact when the grounds agree, as with an empty selection.
+                bones[b].rest = [r[0], r[1] + (ground - base.ground), r[2]];
+            }
+            rows
+        }
+        None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
     })?;
     let mut fitted_contacts = serde_json::Map::new();
     {
@@ -369,8 +447,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
             let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
             let nb = band.len() as f64;
             let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
-            let heel = **band.iter().min_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
-            let toe = **band.iter().max_by(|a, b| a[2].partial_cmp(&b[2]).unwrap()).unwrap();
+            // Heel and toe are the rearmost and foremost points of the sole along
+            // the way the foot faces: +Z, or on a turned trunk the heading its
+            // mount frame carries (a world-frame mount keeps +Z).
+            let facing = foot_heading(lay.spine.as_deref(), &limb.resolved);
+            let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
+            let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
+            let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
             let mut measured=json!({"state":"measured","samples":pts.len()});
             for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
                 let k = format!("{key}.{name}");
@@ -399,16 +482,47 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         "bones": bones.len(),
         "groundShift": ground,
         "bounds": {"min": lo, "max": hi},
-        "timings": {"field": field_time.as_millis() as u64, "mesh": mesh_time.as_millis() as u64, "total": t0.elapsed().as_millis() as u64},
+        "timings": {
+            "layout": 0,
+            "field": field_time.as_millis() as u64,
+            "sculpt": sculpt_ms.round() as u64,
+            "mesh": mesh_time.as_millis() as u64,
+            "skin": skin_time.as_millis() as u64,
+            "total": t0.elapsed().as_millis() as u64,
+        },
     });
+    if !lay.sculpt_entries.is_empty() {
+        let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };
+        report["sculpt"] = json!({"mode": mode, "ms": sculpt_ms, "ops": lay.sculpt_entries, "applied": applied});
+    }
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground,
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, mesh_start, layout: lay, report, ground, unsculpted,
     };
     crate::invariants::validate(&asset)?;
     Ok(asset)
+}
+
+/// The field an operation edits: its target region's, else the body's.
+fn sculpt_field(lay: &Layout, op: &crate::sculpt::SculptOp) -> usize {
+    if lay.independent.is_empty() { return 0; }
+    op.target.and_then(|r| lay.prim_region.iter().position(|&q| q == r)).map(|i| lay.shells[i]).unwrap_or(0)
+}
+
+/// The field's box grown to hold every operation's box, by whole voxels so
+/// the lattice of the unsculpted field is kept.
+fn sculpt_bounds(base: gb_clay::Bounds, ops: &[&crate::sculpt::SculptOp], voxel: f64) -> gb_clay::Bounds {
+    let mut b = base;
+    for o in ops {
+        let Some(ob) = o.op.bounds().filter(|b| !b.is_empty()) else { continue };
+        for k in 0..3 {
+            if ob.min[k] < b.min[k] { b.min[k] -= ((b.min[k] - ob.min[k]) / voxel).ceil() * voxel; }
+            b.max[k] = b.max[k].max(ob.max[k]);
+        }
+    }
+    b
 }
 
 /// Primitives whose thickest cross-section spans fewer than ~2.5 voxels come

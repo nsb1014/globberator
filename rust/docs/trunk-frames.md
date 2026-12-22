@@ -59,8 +59,12 @@ that meet. Nothing is written in either case. A version 1 recipe ignores
 When the trunk has contours, a mount's `theta` and `depth`, the mount
 normal and `surface` queries follow the contour rather than its bounding
 extents. `theta` is the angle of a ray from the curve, from +u toward +v
-(u mirrored on the right). Depth 1 is where that ray leaves the contour, and
-the normal is that edge's outward normal. A `surface` query inverts the same
+(u mirrored on the right). Depth 1 is the ray's outermost crossing of the
+contour, and the normal is the outward normal of the edge crossed there.
+Canonical form doesn't make a contour star-shaped: a concave contour, such
+as one with a notch, can cross the ray more than once. Depth 1 is still the
+outermost crossing, so a mount in the notch's shadow lands on the outer
+edge. Inside the notch, the surface lies at a depth below 1. A `surface` query inverts the same
 mapping, so its answer remounts at the queried point. On the keel above, the
 edge midpoint (0.11, 0.12) reports depth 1. This applies at every station
 of such a trunk, because the loft samples them all as contours: at an

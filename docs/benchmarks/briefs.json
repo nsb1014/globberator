@@ -45,7 +45,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             4,
             4
@@ -95,7 +95,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             4,
             4
@@ -144,7 +144,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             4,
             4
@@ -192,7 +192,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             4,
             4
@@ -240,7 +240,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             4,
             4
@@ -403,7 +403,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             8,
             8
@@ -451,7 +451,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             4,
             4
@@ -538,7 +538,7 @@
         },
         {
           "id": "ground_contacts",
-          "measure": "distinct surface regions within 0.01 body lengths of the ground at the first locomotion frame",
+          "measure": "distinct intended support regions of the locomotion clip's feet, read over its whole cycle by the support protocol in runner.json (not at a single frame)",
           "range": [
             6,
             6

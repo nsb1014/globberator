@@ -5,6 +5,10 @@
     "gltf-validator": "2.0.0-dev.3.10"
   },
   "devDependencies": {
+    "esbuild": "0.25.12",
     "three": "0.180.0"
+  },
+  "scripts": {
+    "viewer": "node build-viewer.mjs"
   }
 }

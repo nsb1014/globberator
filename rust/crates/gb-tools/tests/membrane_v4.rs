@@ -507,3 +507,65 @@ fn host_edits_report_displaced_anchors_and_remap_rewrites_them() {
     assert_eq!(read_json(&out)["parts"][1]["params"]["rails"][0][1], json!({"joint": "fin_a"}));
     build(&out, &tmp.join("glb"));
 }
+
+/// A paired feature's right anchors are the local mirrors of its left ones,
+/// also where `at` has a lateral component in an authored joint's own frame
+/// or a socket's frame (the web's root anchor sits 0.02 along fin_mid's x).
+#[test]
+fn paired_anchors_with_lateral_offsets_mirror_locally() {
+    let mut r = slice_swimmer();
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "pin", "part": "volume", "mirror": true, "params": {
+        "anchors": [{"joint": "fin_mid", "at": [0.02, 0.01, 0.012]}, {"socket": "claw", "at": [0.01, 0.004, 0.003]}], "width": 0.01, "depth": 0.01}}));
+    let lay = gb_rig::layout(&gb_core::Recipe::from_value(r).unwrap()).unwrap();
+    let j = |n: &str| lay.skeleton.get(n).unwrap().position;
+    let (a, b) = (j("fin_L"), j("fin_R"));
+    let (o, n) = (lerp3(a, b, 0.5), norm(sub(a, b)));
+    let mut worst = 0f64;
+    let mut count = 0;
+    let web = |s: &str| lay.membranes.iter().find(|m| m.name == format!("web{s}")).unwrap().rails.iter().flatten().map(|x| x.point).collect::<Vec<_>>();
+    let pin = |s: &str| lay.volumes.iter().find(|v| v.name == format!("pin{s}")).unwrap().anchors.iter().map(|x| x.point).collect::<Vec<_>>();
+    for (l, rr) in [(web("_L"), web("_R")), (pin("_L"), pin("_R"))] {
+        for (p, q) in l.iter().zip(&rr) {
+            worst = worst.max(len(sub(reflect(*p, o, n), *q)));
+            count += 1;
+        }
+    }
+    assert!(worst < 1e-9, "a right anchor is {worst:.2e} off the left's local mirror");
+    eprintln!("evidence: {count} paired anchors (web rails, a joint and a socket anchor with lateral offsets) mirror within {worst:.1e}");
+}
+
+/// A socket facing along its joint's up has no up across its normal: its
+/// resolved basis (the joint's z, projected) is the one anchors use, on a
+/// tilted, mirrored joint, with an offset on every axis.
+#[test]
+fn a_socket_facing_its_joints_up_shares_its_basis_with_anchors() {
+    let mut r = slice_swimmer();
+    let joints = r["skeleton"]["joints"].as_array_mut().unwrap();
+    let tip = joints.iter_mut().find(|j| j["id"] == "fin_b_tip").unwrap();
+    tip["socket"] = json!("barb");
+    tip["facing"] = json!([0, 1, 0]);
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "pin", "part": "volume", "mirror": true, "params": {
+        "anchors": [{"joint": "fin_b"}, {"socket": "barb", "at": [0.01, 0.004, 0.003]}], "width": 0.01, "depth": 0.01}}));
+    let lay = gb_rig::layout(&gb_core::Recipe::from_value(r).unwrap()).unwrap();
+    let mut worst = 0f64;
+    let mut points = vec![];
+    for side in ["_L", "_R"] {
+        let s = lay.sockets.iter().find(|s| s.name == format!("barb{side}")).unwrap();
+        let up = s.up.expect("a joint socket carries its resolved up");
+        // The joint is tilted, so the socket's normal is no world axis.
+        assert!(s.normal.iter().all(|c| c.abs() < 0.999), "{:?}", s.normal);
+        assert!(dot(up, s.normal).abs() < 1e-9 && (len(up) - 1.0).abs() < 1e-9);
+        let a = &lay.volumes.iter().find(|v| v.name == format!("pin{side}")).unwrap().anchors[1];
+        worst = worst.max(len(sub(a.axes[1], up))).max(len(sub(a.axes[2], s.normal)));
+        // The offset is applied in that basis, x mirrored on the right.
+        let x = if side == "_R" { -0.01 } else { 0.01 };
+        let want = add(s.point, add(add(scale(a.axes[0], x), scale(a.axes[1], 0.004)), scale(a.axes[2], 0.003)));
+        worst = worst.max(len(sub(a.point, want)));
+        points.push(a.point);
+    }
+    let j = |n: &str| lay.skeleton.get(n).unwrap().position;
+    let (a, b) = (j("fin_L"), j("fin_R"));
+    let mirror = len(sub(reflect(points[0], lerp3(a, b, 0.5), norm(sub(a, b))), points[1]));
+    assert!(worst < 1e-9 && mirror < 1e-9, "basis {worst:.2e}, mirror {mirror:.2e}");
+    eprintln!("evidence: a socket facing its joint's up shares its basis with anchors within {worst:.1e}; the offset anchor mirrors within {mirror:.1e}");
+}

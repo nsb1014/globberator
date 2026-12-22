@@ -20,13 +20,14 @@ lists of anchors. Give each anchor one of four kinds:
 
 - `joint` names an authored joint (by `id`) or any bone. `at` is in the
   joint's local axes. An authored joint uses its own frame and a trunk bone
-  its transported frame. Other bones use world axes, with x mirrored on the
-  right.
+  its transported frame. Other bones use world axes. On a right copy, x is
+  mirrored in every frame, so the right anchor is the left's local mirror.
 - `station` names a trunk station. `at` is (lateral, up, forward) in its
   transported frame, with lateral mirrored on the right. The anchor takes
   the trunk's weights at that point.
 - `socket` names a core socket or an authored joint's `socket`. `at` is in
-  a frame whose z is the socket normal.
+  a frame whose z is the socket normal and whose y is the joint's up (world
+  up for a core socket), with x mirrored on the right.
 - `surface` names a part, limb, authored tree or `body` laid out before this
   feature. It projects the `from` anchor onto that surface and takes the
   weights of the clay that owns the point.
@@ -171,3 +172,10 @@ label that names a tip class, such as `hand` or `foot`, takes only a tip of
 that class. Any other label takes any part. Every entry path applies this
 rule: an authored mount, `attach --socket` and `swapTip`. A part that does
 not fit fails with `socket.incompatible` at `/parts/N/part`.
+
+## Sculpting what they build
+
+To edit the clay surface locally after layout, for example a ridge on a
+volume or a smoothed fin root, use a [sculpt stack](sculpting.md). Its frames
+are the same anchors. `{"membrane": UID}` in `sculpt.protect` keeps a
+membrane's seated rails from moving.

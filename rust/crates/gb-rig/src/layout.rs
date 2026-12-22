@@ -120,6 +120,10 @@ pub struct Layout {
     /// Region of each primitive and of each direct mesh, as indices into `regions`.
     pub prim_region: Vec<u32>,
     pub mesh_region: Vec<u32>,
+    /// Enabled sculpt operations, by side, in stack order.
+    pub sculpt: Vec<crate::sculpt::SculptOp>,
+    /// Every sculpt operation (disabled ones included), for the report.
+    pub sculpt_entries: Vec<crate::sculpt::Entry>,
 }
 
 /// How a spine-mounted limb or procedural part sits in its mount frame.
@@ -990,7 +994,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         primitives.extend(crate::skeleton::clay(&skeleton, recipe));
         for j in &skeleton.joints { contacts.extend(j.contacts.iter().cloned()); }
         sockets_out.extend(joint_sockets_of(&skeleton, &bones).into_iter()
-            .map(|s| crate::core_body::Socket { name: s.name, owner: s.owner, point: s.point, normal: s.normal }));
+            .map(|s| crate::core_body::Socket { name: s.name, owner: s.owner, point: s.point, normal: s.normal, up: Some(s.up) }));
     }
     for (part, index) in deferred {
         let out = joined_prims(part, index, &bones)?;
@@ -1072,7 +1076,17 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
     let mut sockets = sockets;
     sockets.extend(sockets_out);
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region })
+    // Sculpt last, on the finished rest clay. Defaults scale with the
+    // recipe's voxel, not a build override, so an edit is the same shape
+    // at every resolution.
+    let (sculpt, sculpt_entries) = {
+        let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
+        let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
+        let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
+            voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
+        crate::sculpt::resolve(&recipe.0, &scene)?
+    };
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, sculpt_entries })
 }
 
 /// Group the clay by appendage and say where each joins the body.

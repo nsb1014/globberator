@@ -2,7 +2,7 @@
 use crate::jsfmt::to_precision;
 use crate::library::load_specs;
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use gb_core::{diagnostic::Diagnostic, json as j, math::*, Recipe, Spine};
+use gb_core::{diagnostic::{pointer as json_pointer_seg, Diagnostic}, json as j, math::*, Recipe, Spine};
 use gb_parts::{BODY_IDS, LIMB_IDS, PART_IDS, TIP_IDS};
 use gb_rig::layout;
 use serde_json::{json, Map, Value};
@@ -349,13 +349,25 @@ pub const DEFAULT_TEMPLATE: &str = "blank";
 
 pub fn new_recipe(name: &str, template: &str) -> Result<Value> {
     let text = match template {
-        "quadruped" => include_str!("../templates/quadruped.json"),
         "blank" => include_str!("../templates/blank.json"),
-        other => bail!("unknown template {other}; have quadruped, blank"),
+        "quadruped" => bail!(
+            "template \"quadruped\" was removed; start with `new --template blank` (default) and author the target anatomy, or inspect an opt-in showcase under rust/examples/"
+        ),
+        other => bail!("unknown template {other}; have blank (use `new --template blank`)"),
     };
     let mut v: Value = serde_json::from_str(text)?;
     v["name"] = json!(name);
     Ok(v)
+}
+
+/// Internal legacy quadruped fixture used only by regression tests and catalog
+/// host checks. Not a public starter template.
+#[doc(hidden)]
+pub fn legacy_quadruped_fixture(name: &str) -> Value {
+    let mut v: Value = serde_json::from_str(include_str!("../tests/fixtures/legacy/quadruped.recipe.json"))
+        .expect("valid legacy quadruped fixture");
+    v["name"] = json!(name);
+    v
 }
 
 fn find_item<'a>(r: &'a mut Value, uid: &str) -> Result<(&'static str, usize)> {
@@ -366,35 +378,263 @@ fn find_item<'a>(r: &'a mut Value, uid: &str) -> Result<(&'static str, usize)> {
     bail!("no limb, part or spine station with uid \"{uid}\"")
 }
 
-enum Key { Name(String), Index(usize) }
-fn split_path(p: &str) -> Vec<Key> {
-    p.split('.').filter(|k| !k.is_empty()).map(|k| if !k.is_empty() && k.chars().all(|c| c.is_ascii_digit()) { Key::Index(k.parse().unwrap()) } else { Key::Name(k.into()) }).collect()
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Seg {
+    /// Literal object key from a segment array; never coerced to an array index.
+    Field(String),
+    /// Explicit array index from an integer in a segment array.
+    Index(usize),
+    /// String token from a JSON Pointer or dot-path; resolved against the container
+    /// (object key when traversing an Object, canonical RFC 6901 index when traversing an Array).
+    Token(String),
 }
-fn get_at<'a>(v: &'a Value, keys: &[Key]) -> Option<&'a Value> {
+
+impl Seg {
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            Seg::Field(s) | Seg::Token(s) => Some(s.as_str()),
+            Seg::Index(_) => None,
+        }
+    }
+}
+
+/// RFC 6901 array index: `"0"` or `[1-9][0-9]*` (rejects leading zeroes like `"01"`).
+fn canonical_index(s: &str) -> Option<usize> {
+    if s == "0" { return Some(0); }
+    let b = s.as_bytes();
+    if b.is_empty() || !(b'1'..=b'9').contains(&b[0]) || !b.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+/// Single-pass RFC 6901 token unescaping (`~1` -> `/`, `~0` -> `~`, rejects invalid `~` escapes).
+fn unescape_pointer_token(raw: &str) -> Result<String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '~' {
+            match chars.next() {
+                Some('0') => out.push('~'),
+                Some('1') => out.push('/'),
+                Some(other) => bail!("invalid JSON Pointer escape '~{other}' in token {raw:?}; use ~0 for '~' and ~1 for '/'"),
+                None => bail!("trailing '~' in JSON Pointer token {raw:?}; use ~0 for '~' and ~1 for '/'"),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+/// Parse an `apply` path into segments. Accepts:
+/// - RFC 6901 JSON Pointer strings starting with `/` (dots stay literal, `~1` -> `/`, `~0` -> `~`)
+/// - Explicit segment arrays (`["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"]`)
+/// - Legacy dot-paths, where `\.` escapes a literal dot and `\\` escapes a backslash.
+/// Returns `(segs, is_dot_path)` where `is_dot_path` stays `true` for all dot-path strings
+/// (even when earlier segments contain escapes) so dotted-key splits are always checked.
+fn parse_path(v: &Value) -> Result<(Vec<Seg>, bool)> {
+    match v {
+        Value::Array(items) => {
+            ensure!(!items.is_empty(), "path array must not be empty");
+            let mut segs = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    Value::String(s) => segs.push(Seg::Field(s.clone())),
+                    Value::Number(n) => segs.push(Seg::Index(n.as_u64().ok_or_else(|| anyhow!("path array index must be a non-negative integer"))? as usize)),
+                    _ => bail!("path array entries must be strings or non-negative integers"),
+                }
+            }
+            Ok((segs, false))
+        }
+        Value::String(s) if s.starts_with('/') => {
+            ensure!(s.len() > 1, "JSON Pointer path must not be empty");
+            let mut segs = vec![];
+            for raw in s[1..].split('/') {
+                segs.push(Seg::Token(unescape_pointer_token(raw)?));
+            }
+            Ok((segs, false))
+        }
+        Value::String(p) => {
+            let mut segs = vec![];
+            let mut cur = String::new();
+            let mut chars = p.chars();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => match chars.next() {
+                        Some('.') => cur.push('.'),
+                        Some('\\') => cur.push('\\'),
+                        Some(other) => { cur.push('\\'); cur.push(other); }
+                        None => cur.push('\\'),
+                    },
+                    '.' => {
+                        if !cur.is_empty() { segs.push(Seg::Token(std::mem::take(&mut cur))); }
+                    }
+                    _ => cur.push(c),
+                }
+            }
+            if !cur.is_empty() { segs.push(Seg::Token(cur)); }
+            ensure!(!segs.is_empty(), "path must not be empty");
+            Ok((segs, true))
+        }
+        _ => bail!("needs a path (JSON Pointer \"/...\", dot-path string, or segment array)"),
+    }
+}
+
+fn format_pointer(prefix: Option<(&str, usize)>, segs: &[Seg]) -> String {
+    let mut out = String::new();
+    if let Some((list, idx)) = prefix {
+        out.push('/');
+        out.push_str(list);
+        out.push('/');
+        out.push_str(&idx.to_string());
+    }
+    for k in segs {
+        out.push('/');
+        match k {
+            Seg::Field(n) | Seg::Token(n) => out.push_str(&json_pointer_seg(n)),
+            Seg::Index(i) => out.push_str(&i.to_string()),
+        }
+    }
+    out
+}
+
+/// Prevent legacy dot-paths from silently splitting a literal dotted key
+/// (such as `bone:tail_1.rotation` inside `overlay` or `tracks`) into a nested sub-object,
+/// even if earlier segments used escapes or a stray nested key already exists.
+fn guard_dotted_key(target: &Value, prefix: Option<(&str, usize)>, segs: &[Seg]) -> Result<()> {
+    let mut cur: Option<&Value> = Some(target);
+    for i in 0..segs.len() {
+        let k = &segs[i];
+        if let (Some(a), Some(b)) = (k.as_str(), segs.get(i + 1).and_then(Seg::as_str)) {
+            let joined = format!("{a}.{b}");
+            let mut suggested = segs[..i].to_vec();
+            suggested.push(Seg::Token(joined.clone()));
+            suggested.extend_from_slice(&segs[i + 2..]);
+            let ptr = format_pointer(prefix, &suggested);
+            let obj = cur.and_then(Value::as_object);
+            if obj.is_some_and(|o| o.contains_key(&joined)) {
+                bail!("dot-path split existing literal key {joined:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead");
+            }
+            let prev = i.checked_sub(1).and_then(|j| segs[j].as_str());
+            let in_track_map = matches!(prev, Some("overlay" | "tracks"));
+            let looks_like_track = a.starts_with("bone:") || matches!(b, "rotation" | "translation" | "hand" | "weight" | "swivel");
+            if in_track_map && looks_like_track {
+                bail!("dot-path split track key {joined:?} inside {prev:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead", prev = prev.unwrap_or(""));
+            }
+        }
+        cur = cur.and_then(|v| match (v, k) {
+            (Value::Object(m), Seg::Field(n) | Seg::Token(n)) => m.get(n),
+            (Value::Array(a), Seg::Index(ix)) => a.get(*ix),
+            (Value::Array(a), Seg::Token(s)) => canonical_index(s).and_then(|ix| a.get(ix)),
+            _ => None,
+        });
+    }
+    Ok(())
+}
+
+fn get_at<'a>(v: &'a Value, segs: &[Seg]) -> Option<&'a Value> {
     let mut o = v;
-    for k in keys { o = match k { Key::Name(n) => o.get(n)?, Key::Index(i) => o.get(*i)? }; }
+    for k in segs {
+        o = match (o, k) {
+            (Value::Object(m), Seg::Field(n) | Seg::Token(n)) => m.get(n)?,
+            (Value::Array(a), Seg::Index(i)) => a.get(*i)?,
+            (Value::Array(a), Seg::Token(s)) => a.get(canonical_index(s)?)?,
+            _ => return None,
+        };
+    }
     Some(o)
 }
-fn set_at(v: &mut Value, keys: &[Key], value: Value) -> Result<()> {
-    let mut o = v;
-    for (i, k) in keys.iter().enumerate() {
-        let last = i == keys.len() - 1;
-        let fresh = || match keys.get(i + 1) { Some(Key::Index(_)) => json!([]), _ => json!({}) };
-        match k {
-            Key::Name(n) => {
-                let obj = o.as_object_mut().ok_or_else(|| anyhow!("cannot set {n} on a non-object"))?;
-                if last { obj.insert(n.clone(), value); return Ok(()); }
-                let e = obj.entry(n.clone()).or_insert_with(fresh);
-                if e.is_null() { *e = fresh(); }
-                o = e;
+
+/// Schema-guided container creation for a missing intermediate parent.
+/// When `next_seg` is an explicit `Seg::Index` or `Seg::Field`, the container kind is unambiguous.
+/// When `next_seg` is a string `Seg::Token` that looks like a canonical array index (e.g. `"0"`),
+/// resolve known recipe map vs. array paths and reject ambiguous unknown missing parents instead
+/// of silently creating the wrong container shape.
+fn fresh_container(prefix: Option<(&str, usize)>, parent_segs: &[Seg], next_seg: Option<&Seg>) -> Result<Value> {
+    match next_seg {
+        Some(Seg::Index(_)) => Ok(json!([])),
+        Some(Seg::Field(_)) => Ok(json!({})),
+        Some(Seg::Token(s)) if canonical_index(s).is_some() => {
+            let names: Vec<Option<&str>> = prefix.map(|(l, _)| vec![Some(l), None]).unwrap_or_default()
+                .into_iter().chain(parent_segs.iter().map(Seg::as_str)).collect();
+            let last = names.last().copied().flatten();
+            let prev = names.len().checked_sub(2).and_then(|i| names[i]);
+            let is_known_map = matches!(
+                (prev, last),
+                (Some("motion"), Some("clips"))
+                    | (_, Some("overlay" | "tracks" | "offsets" | "landmarks" | "ratios"))
+                    | (Some("offsets"), Some(_))
+            );
+            if is_known_map {
+                return Ok(json!({}));
             }
-            Key::Index(ix) => {
-                let arr = o.as_array_mut().ok_or_else(|| anyhow!("cannot index a non-array"))?;
+            let is_known_array = matches!(
+                (prev, last),
+                (None, Some("spine" | "limbs" | "parts" | "sockets"))
+                    | (Some("rig"), Some("spine"))
+                    | (Some("motion"), Some("include"))
+                    | (Some("expectations"), Some("clips"))
+                    | (Some("sculpt"), Some("ops"))
+                    | (Some("skeleton"), Some("joints"))
+                    | (_, Some(
+                        "radii" | "offset" | "rot" | "segments" | "joints" | "shapes"
+                            | "keys" | "chain" | "ops" | "anchors" | "rails" | "connect"
+                            | "bind" | "forward" | "up" | "bendLimits" | "girdleCycle"
+                            | "pasternCycle" | "bulges" | "contour" | "paint"
+                    ))
+            );
+            if is_known_array {
+                return Ok(json!([]));
+            }
+            let parent_ptr = format_pointer(prefix, parent_segs);
+            bail!(
+                "ambiguous missing parent {parent_ptr:?} for numeric segment {s:?}: initialize {parent_ptr:?} as {{}} or [] first, or pass an explicit path array (string for object key, integer for array index)"
+            );
+        }
+        _ => Ok(json!({})),
+    }
+}
+
+fn set_at(v: &mut Value, prefix: Option<(&str, usize)>, segs: &[Seg], value: Value) -> Result<()> {
+    let mut o = v;
+    for (i, k) in segs.iter().enumerate() {
+        let last = i == segs.len() - 1;
+        let next_seg = segs.get(i + 1);
+        let parent_segs = &segs[..=i];
+        match k {
+            Seg::Field(n) => {
+                let obj = o.as_object_mut().ok_or_else(|| anyhow!("cannot set string key {n:?} on a non-object"))?;
+                if last { obj.insert(n.clone(), value); return Ok(()); }
+                if !obj.contains_key(n) || obj[n].is_null() {
+                    obj.insert(n.clone(), fresh_container(prefix, parent_segs, next_seg)?);
+                }
+                o = obj.get_mut(n).unwrap();
+            }
+            Seg::Index(ix) => {
+                let arr = o.as_array_mut().ok_or_else(|| anyhow!("cannot index a non-array with {ix}"))?;
                 while arr.len() <= *ix { arr.push(Value::Null); }
                 if last { arr[*ix] = value; return Ok(()); }
-                if arr[*ix].is_null() { arr[*ix] = fresh(); }
+                if arr[*ix].is_null() { arr[*ix] = fresh_container(prefix, parent_segs, next_seg)?; }
                 o = &mut arr[*ix];
             }
+            Seg::Token(s) => match o {
+                Value::Object(obj) => {
+                    if last { obj.insert(s.clone(), value); return Ok(()); }
+                    if !obj.contains_key(s) || obj[s].is_null() {
+                        obj.insert(s.clone(), fresh_container(prefix, parent_segs, next_seg)?);
+                    }
+                    o = obj.get_mut(s).unwrap();
+                }
+                Value::Array(arr) => {
+                    let ix = canonical_index(s).ok_or_else(|| anyhow!("invalid array index {s:?}"))?;
+                    while arr.len() <= ix { arr.push(Value::Null); }
+                    if last { arr[ix] = value; return Ok(()); }
+                    if arr[ix].is_null() { arr[ix] = fresh_container(prefix, parent_segs, next_seg)?; }
+                    o = &mut arr[ix];
+                }
+                _ => bail!("cannot traverse {s:?} on a non-container"),
+            },
         }
     }
     Ok(())
@@ -425,23 +665,27 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
         let res: Result<()> = (|| {
             match name {
                 "set" | "scale" => {
-                    let path = j::s(op, "path").ok_or_else(|| anyhow!("needs a path"))?;
-                    let keys = split_path(path);
+                    let raw_path = op.get("path").ok_or_else(|| anyhow!("needs a path"))?;
+                    let (keys, is_dot_path) = parse_path(raw_path)?;
                     let uid = j::s(op, "uid");
-                    let target: &mut Value = match uid {
-                        Some(u) => { let (k, i) = find_item(&mut next, u)?; &mut next[k][i] }
-                        None => &mut next,
+                    let (prefix, target): (Option<(&str, usize)>, &mut Value) = match uid {
+                        Some(u) => { let (k, i) = find_item(&mut next, u)?; (Some((k, i)), &mut next[k][i]) }
+                        None => (None, &mut next),
                     };
+                    if is_dot_path {
+                        guard_dotted_key(target, prefix, &keys)?;
+                    }
+                    let pointer = format_pointer(prefix, &keys);
                     let before = get_at(target, &keys).cloned();
                     let value = if name == "scale" {
                         let f = j::f(op, "factor", 1.0);
                         match &before {
                             Some(Value::Number(_)) | Some(Value::Array(_)) => scale_value(before.as_ref().unwrap(), f),
-                            _ => bail!("{path} is not numeric"),
+                            _ => bail!("{pointer} is not numeric"),
                         }
                     } else { op.get("value").cloned().unwrap_or(Value::Null) };
-                    set_at(target, &keys, value.clone())?;
-                    changes.push(json!({"op": name, "uid": uid, "path": path, "before": before.unwrap_or(Value::Null), "after": value}));
+                    set_at(target, prefix, &keys, value.clone())?;
+                    changes.push(json!({"op": name, "uid": uid, "path": raw_path, "pointer": pointer, "before": before.unwrap_or(Value::Null), "after": value}));
                 }
                 "add" | "addPair" => {
                     let key = if name == "addPair" {
@@ -544,6 +788,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     }
                     changes.push(json!({"op": "rename", "uid": uid, "to": to}));
                 }
+                n if n.starts_with("sculpt") => changes.push(sculpt_op(&mut next, op, n)?),
                 n if crate::topology::OPS.contains(&n) => {
                     ensure!(revision_checked, "rig.revisionRequired: preview {n} with rig resolve --ops");
                     changes.push(crate::topology::apply(&mut next, op, n)?);
@@ -556,6 +801,59 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
     }
     gb_core::recipe::check_station_edit(recipe, &next)?;
     Ok((next, changes))
+}
+
+/// Edits to the sculpt stack, by operation id: `sculptAdd` (`item`, optional
+/// `index`), `sculptRemove`, `sculptMove` (`index`), `sculptToggle`
+/// (optional `enabled`, else flipped) and `sculptSet` (`field`, `value`).
+/// Undo is replay: remove or disable the op and rebuild.
+fn sculpt_op(recipe: &mut Value, op: &Value, name: &str) -> Result<Value> {
+    if recipe.get("sculpt").map_or(true, |v| !v.is_object()) { recipe["sculpt"] = json!({}); }
+    if recipe["sculpt"].get("ops").map_or(true, |v| !v.is_array()) { recipe["sculpt"]["ops"] = json!([]); }
+    let ops = recipe["sculpt"]["ops"].as_array_mut().unwrap();
+    let position = |ops: &[Value], id: &str| -> Result<usize> {
+        ops.iter().position(|o| j::s(o, "id") == Some(id)).ok_or_else(|| {
+            let ids: Vec<&str> = ops.iter().filter_map(|o| j::s(o, "id")).collect();
+            Diagnostic::error("sculpt.unknownId", id, "/sculpt/ops", format!("no sculpt op {id:?}"), &format!("Name one of: {}", ids.join(", "))).into()
+        })
+    };
+    let id = j::s(op, "id").unwrap_or("");
+    Ok(match name {
+        "sculptAdd" => {
+            let item = op.get("item").filter(|v| v.is_object()).cloned().context("sculptAdd needs an item")?;
+            let new = j::s(&item, "id").context("the item needs an id")?.to_string();
+            ensure!(position(ops, &new).is_err(), "sculpt.duplicateId: an op is already named {new}");
+            let at = op.get("index").and_then(Value::as_u64).map(|i| i as usize).unwrap_or(ops.len()).min(ops.len());
+            ops.insert(at, item);
+            json!({"op": name, "id": new, "index": at})
+        }
+        "sculptRemove" => { let i = position(ops, id)?; let before = ops.remove(i); json!({"op": name, "id": id, "index": i, "before": before}) }
+        "sculptMove" => {
+            let i = position(ops, id)?;
+            let to = op.get("index").and_then(Value::as_u64).context("sculptMove needs an index")? as usize;
+            let item = ops.remove(i);
+            let to = to.min(ops.len());
+            ops.insert(to, item);
+            json!({"op": name, "id": id, "from": i, "index": to})
+        }
+        "sculptToggle" => {
+            let i = position(ops, id)?;
+            let was = ops[i].get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            let now = op.get("enabled").and_then(Value::as_bool).unwrap_or(!was);
+            ops[i]["enabled"] = json!(now);
+            json!({"op": name, "id": id, "before": was, "after": now})
+        }
+        "sculptSet" => {
+            let i = position(ops, id)?;
+            let field = j::s(op, "field").context("sculptSet needs a field")?;
+            ensure!(field != "id", "rename an op by removing and adding it");
+            let before = ops[i].get(field).cloned().unwrap_or(Value::Null);
+            let value = op.get("value").cloned().unwrap_or(Value::Null);
+            if value.is_null() { ops[i].as_object_mut().unwrap().remove(field); } else { ops[i][field] = value.clone(); }
+            json!({"op": name, "id": id, "field": field, "before": before, "after": value})
+        }
+        other => bail!("unknown op \"{other}\"; sculpt ops are sculptAdd, sculptRemove, sculptMove, sculptToggle and sculptSet"),
+    })
 }
 
 /// Swap the part seated on an authored joint's socket. The socket's label is

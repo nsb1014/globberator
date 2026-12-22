@@ -17,6 +17,7 @@ pub mod links;
 pub mod loose;
 pub mod material;
 pub mod sculpt;
+pub mod cage;
 pub mod connect;
 pub mod core_body;
 pub mod invariants;

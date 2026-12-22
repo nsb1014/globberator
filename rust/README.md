@@ -32,7 +32,8 @@ The Rust recipe format is `globberator3js.recipe`. To use a model made
 elsewhere, see [model import](docs/import.md). For scales, plates, spines or
 feathers, see [thin pieces and rows](docs/rows.md). To fold or open them from one
 value, see [drivers](docs/drivers.md). For a pouch, a face or a flexed muscle, see
-[shapes](docs/shapes.md).
+[shapes](docs/shapes.md). To change the proportions of a whole region, see
+[cages](docs/cages.md).
 
 ## Toolchain follow-up
 

@@ -141,6 +141,8 @@ pub struct Layout {
     pub layer_lifts: Vec<crate::layer::Settled>,
     /// Every sculpt operation (disabled ones included), for the report.
     pub sculpt_entries: Vec<crate::sculpt::Entry>,
+    /// What reshapes the finished build. Everything else here is as it was before them.
+    pub cages: Vec<crate::cage::Cage>,
 }
 
 /// How a spine-mounted limb or procedural part sits in its mount frame.
@@ -1011,12 +1013,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     // Sculpt last, on the finished rest clay. Defaults scale with the
     // recipe's voxel, not a build override, so an edit is the same shape
     // at every resolution.
-    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), material) = {
+    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), material, cages) = {
         let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
         let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
         let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
-        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, crate::material::covers(&recipe.0, &scene)?)
+        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, crate::material::covers(&recipe.0, &scene)?, crate::cage::resolve(&recipe.0, &scene)?)
     };
     let mut bones = bones;
     bones.extend(loose_bones);
@@ -1026,7 +1028,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         let (axis, range) = (json::v3k(&anim["slide"], "axis")?, json::nums(&anim["slide"]["range"]));
         Some((add(add(scale(c[0], axis[0]), scale(c[1], axis[1])), scale(c[2], axis[2])), [range[0], range[1]]))
     })?;
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, material, links, layers, layer_lifts, sculpt_entries })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, material, links, layers, layer_lifts, sculpt_entries, cages })
 }
 
 /// The separate objects a recipe asks for, by side.

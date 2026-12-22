@@ -91,7 +91,7 @@ fn vec3(v: &Value, path: &str, id: &str) -> Result<V3> {
 
 /// A frame resolved for one side: origin, axes, and whether local x mirrors.
 #[derive(Clone, Copy)]
-pub(crate) struct Frame { origin: V3, axes: [V3; 3], flip: bool }
+pub(crate) struct Frame { pub(crate) origin: V3, pub(crate) axes: [V3; 3], pub(crate) flip: bool }
 
 impl Frame {
     fn point(&self, q: V3) -> V3 { add(self.origin, self.dir(q)) }

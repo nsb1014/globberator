@@ -6,6 +6,9 @@ and scars. Each edit is bounded, named and reversible. The build applies the
 stack after layout and before meshing, then checks what moved against an
 unsculpted build of the same recipe.
 
+To change the proportions of a whole region, with its eyes and joints, use a
+[cage](cages.md) instead.
+
 ```json
 "sculpt": {
   "protect": [{"membrane": "web"}],

@@ -37,6 +37,10 @@ pub struct Asset {
     /// With a sculpt stack applied: the same build without it, which the
     /// joints are fitted to and the repair checks compare against.
     pub unsculpted: Option<Box<Asset>>,
+    /// With both a sculpt stack and cages: the same build before the cages.
+    pub uncaged: Option<Box<Asset>>,
+    /// Where each vertex was before the cages, in the recipe's space. Empty without any.
+    pub rests: Vec<V3>,
 }
 
 /// One of the recipe's `shapes` on the finished skin, in rest space.
@@ -98,7 +102,9 @@ pub fn vertex_normals(positions: &[f32], indices: &[u32]) -> Vec<f32> {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64>, pub sculpt: SculptMode }
+pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64>, pub sculpt: SculptMode,
+    /// Leave the cages out.
+    pub uncaged: bool }
 
 /// How the sculpt stack is applied.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -271,11 +277,12 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
         "vertices": 0, "triangles": 0, "groundShift": ground, "groundSource": source,
         "note": "Skeleton preview. Ground uses the lowest authored contact or the lowest layout joint. Automatic pivot centering and mesh-derived foot contacts require a full build."
     });
-    Ok(Asset {
+    let asset = Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], shapes: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None,
-    })
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, rests: vec![],
+    };
+    if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset) }
 }
 
 /// The ground direction a limb's foot faces, as (x, z): +Z unless its mount
@@ -289,6 +296,55 @@ fn foot_heading(spine: Option<&gb_core::Spine>, limb: &Value) -> [f64; 2] {
         }
         _ => [0.0, 1.0],
     }
+}
+
+/// Feet as built: heel, sole and toe from the vertices the foot bone carries
+/// (the Python underside_contacts), so the motion plants the real sole.
+pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<String, usize>, positions: &[f32], skin_index: &[u16], skin_weight: &[f32], contacts: &mut Vec<(String, V3)>) -> Result<serde_json::Map<String, Value>> {
+    let mut fitted_contacts = serde_json::Map::new();
+    for (key, limb) in &lay.limbs {
+        if !limb.role.to_ascii_lowercase().contains("leg") { continue; }
+        let sampled_bones = if limb.tip_contacts != TipContacts::TerminalMesh {
+            tip_bones(limb, bones, bone_index)
+        } else {
+            let Some(&terminal) = limb.bones.last().and_then(|b| bone_index.get(b)) else { continue };
+            vec![terminal]
+        };
+        let pts: Vec<V3> = (0..positions.len() / 3).filter(|&v| {
+            let (mut best, mut w) = (usize::MAX, 0f32);
+            for k in 0..4 { if skin_weight[4 * v + k] > w { w = skin_weight[4 * v + k]; best = skin_index[4 * v + k] as usize; } }
+            sampled_bones.contains(&best) && w > 0.5
+        }).map(|v| [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64]).collect();
+        if pts.len() < 3 {
+            fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len()}));
+            if limb.tip_contacts == TipContacts::TipMesh {
+                anyhow::bail!("limb {key}: tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; check tip exposure or use a finer voxel");
+            }
+            continue;
+        }
+        let low = pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        let high = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
+        let nb = band.len() as f64;
+        let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
+        // Heel and toe are the rearmost and foremost points of the sole along
+        // the way the foot faces: +Z, or on a turned trunk the heading its
+        // mount frame carries (a world-frame mount keeps +Z).
+        let facing = foot_heading(lay.spine.as_deref(), &limb.resolved);
+        let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
+        let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
+        let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
+        let mut measured=json!({"state":"measured","samples":pts.len()});
+        for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
+            let k = format!("{key}.{name}");
+            let authored=contacts.iter().find(|c|c.0==k).map(|c|c.1);
+            measured[name]=json!({"mesh":p,"declared":authored,"distance":authored.map(|a|len(sub(a,p)))});
+            if limb.tip_contacts==TipContacts::Anatomical {continue;}
+            match contacts.iter_mut().find(|c| c.0 == k) { Some(c) => c.1 = p, None => contacts.push((k, p)) }
+        }
+        fitted_contacts.insert(key.clone(),measured);
+    }
+    Ok(fitted_contacts)
 }
 
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
@@ -313,7 +369,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     // Sculpting edits the clay, never the skeleton: joints are fitted to the
     // unsculpted build.
     let unsculpted = if lay.sculpt.is_empty() || opts.sculpt == SculptMode::Off { None } else {
-        Some(Box::new(assemble_layout(recipe, &AssembleOptions { sculpt: SculptMode::Off, ..opts.clone() }, crate::layout::layout(recipe)?)?))
+        Some(Box::new(assemble_layout(recipe, &AssembleOptions { sculpt: SculptMode::Off, uncaged: true, ..opts.clone() }, crate::layout::layout(recipe)?)?))
     };
     let bone_index = index_bones(&lay);
     // Separate fields guarantee independent vertices and influences even
@@ -449,53 +505,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
         }
         None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
     })?;
-    let mut fitted_contacts = serde_json::Map::new();
-    {
-        // Feet as built: heel, sole and toe from the vertices the foot bone carries
-        // (the Python underside_contacts), so the motion plants the real sole.
-        for (key, limb) in &lay.limbs {
-            if !limb.role.to_ascii_lowercase().contains("leg") { continue; }
-            let sampled_bones = if limb.tip_contacts != TipContacts::TerminalMesh {
-                tip_bones(limb, &bones, &bone_index)
-            } else {
-                let Some(&terminal) = limb.bones.last().and_then(|b| bone_index.get(b)) else { continue };
-                vec![terminal]
-            };
-            let pts: Vec<V3> = (0..positions.len() / 3).filter(|&v| {
-                let (mut best, mut w) = (usize::MAX, 0f32);
-                for k in 0..4 { if skin_weight[4 * v + k] > w { w = skin_weight[4 * v + k]; best = skin_index[4 * v + k] as usize; } }
-                sampled_bones.contains(&best) && w > 0.5
-            }).map(|v| [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64]).collect();
-            if pts.len() < 3 {
-                fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len()}));
-                if limb.tip_contacts == TipContacts::TipMesh {
-                    anyhow::bail!("limb {key}: tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; check tip exposure or use a finer voxel");
-                }
-                continue;
-            }
-            let low = pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-            let high = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
-            let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
-            let nb = band.len() as f64;
-            let sole = [band.iter().map(|p| p[0]).sum::<f64>() / nb, low, band.iter().map(|p| p[2]).sum::<f64>() / nb];
-            // Heel and toe are the rearmost and foremost points of the sole along
-            // the way the foot faces: +Z, or on a turned trunk the heading its
-            // mount frame carries (a world-frame mount keeps +Z).
-            let facing = foot_heading(lay.spine.as_deref(), &limb.resolved);
-            let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
-            let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
-            let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
-            let mut measured=json!({"state":"measured","samples":pts.len()});
-            for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
-                let k = format!("{key}.{name}");
-                let authored=contacts.iter().find(|c|c.0==k).map(|c|c.1);
-                measured[name]=json!({"mesh":p,"declared":authored,"distance":authored.map(|a|len(sub(a,p)))});
-                if limb.tip_contacts==TipContacts::Anatomical {continue;}
-                match contacts.iter_mut().find(|c| c.0 == k) { Some(c) => c.1 = p, None => contacts.push((k, p)) }
-            }
-            fitted_contacts.insert(key.clone(),measured);
-        }
-    }
+    let fitted_contacts = fit_contacts(&lay, &bones, &bone_index, &positions, &skin_index, &skin_weight, &mut contacts)?;
     // Loose areas last: pivots and feet are fitted to the skin without them.
     let areas: Vec<(usize, &crate::loose::Area)> = lay.loose.iter().map(|a| (bone_index[&a.bone], a)).collect();
     let skin = crate::loose::Skin { indices: &indices, pieces: &mesh_start, region: &region, regions: &lay.regions,
@@ -542,8 +552,9 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> 
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted,
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, rests: vec![],
     };
+    let asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset)? };
     crate::invariants::validate(&asset)?;
     Ok(asset)
 }

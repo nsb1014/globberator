@@ -185,6 +185,8 @@ impl<'a> Coat<'a> {
         for (i, cover) in covers.iter().enumerate() {
             let weight: Vec<f32> = (0..asset.positions.len() / 3).into_par_iter().map(|v| {
                 let p = scale(at(&asset.positions, v), 1.0 / meters);
+                // A cover is placed before any cage moves the skin.
+                let p = asset.rests.get(v).map_or(p, |r| [r[0], r[1] + ground, r[2]]);
                 cover.weight([p[0], p[1] - ground, p[2]], asset.region.get(v).map_or("body", |&r| &asset.regions[r as usize])) as f32
             }).collect();
             let (size, length) = (cover.size * meters, cover.length * meters);

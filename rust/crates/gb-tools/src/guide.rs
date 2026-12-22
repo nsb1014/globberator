@@ -33,6 +33,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "tips-and-hinges": "Feet, hands, claws and hinged pieces",
         "rows": "Scales, plates, spines and feathers, and which lies on top",
         "volumes-and-membranes": "Muscles, hanging masses, webs and skin wings",
+        "cages": "Change the proportions of a head, legs or any region at once",
         "sculpting": "Ridges, grooves, sockets and scars",
         "material": "Color, scales and short fur in the finished textures",
         "import": "Use a model made elsewhere",

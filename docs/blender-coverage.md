@@ -29,7 +29,6 @@ In suggested order. The order is a judgment.
 | Ability | In Blender | Today | Why |
 | --- | --- | --- | --- |
 | Body that rests its weight on a surface | Shrinkwrap constraint | A limb or a prop can `hold` skin; a belly on the ground is keyed by hand | Lying down, crawling, a chest on a branch |
-| Bend a region with a cage | Lattice, Mesh Deform | Sculpt `grab`, one place at a time | Change a head's proportions without moving every shape |
 | Crease and pinch | Crease, Pinch, Draw Sharp brushes | `inflate`, `flatten` | Lids, lips, wrinkles and muscle edges |
 | Groove or ridge along a path | Strokes, Bevel | A row of sculpt operations | Mouth lines, seams and shell sutures |
 | Keep only the overlap of two shapes | Boolean intersect | Union and subtract | Flat-faced and lens-shaped parts |
@@ -46,6 +45,7 @@ In suggested order. The order is a judgment.
 | Array | [Rows](../rust/docs/rows.md) |
 | Curve bevel, Screw | [Sweeps](../rust/docs/rig-controls.md#sweep-a-shape-along-a-line) |
 | Bend, twist, taper, smooth, displace | [Sculpting](../rust/docs/sculpting.md) |
+| Lattice, Mesh Deform | [Cages](../rust/docs/cages.md) |
 | Weight paint and smoothing | `skin.paint` and [diffusion](../rust/docs/rig-controls.md) |
 | Shape keys | [Shapes](../rust/docs/shapes.md) |
 | Shrinkwrap constraint, for a limb or a prop | [`hold` on `skin`](../rust/docs/motion-ops.md#hold-onto-skin) |

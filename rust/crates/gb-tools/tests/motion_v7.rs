@@ -980,10 +980,20 @@ fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
 /// conjugation, translations directly. Only float rounding is left. (Ground travel
 /// along the heading is `turned_trunk_travels_along_its_heading`.)
 #[test]
-fn heading_bake_is_an_exact_rotation_of_the_straight_clip() {
+fn heading_bake_is_an_exact_rotation_of_the_straight_clip() { exact_rotation("v7-heading-exact", Value::Null) }
+
+/// The turned copy plans on the joints and feet a cage has moved.
+#[test]
+fn heading_bake_is_an_exact_rotation_with_a_cage() {
+    exact_rotation("v7-heading-cage", json!({"legs": {"frame": {"station": "r3"}, "box": [[-1, -0.9, -1.2], [1, -0.2, 1.2]],
+        "points": [{"y": 0, "by": [0, -0.08, 0], "scale": [1.1, 1, 1]}], "falloff": 0.25}}))
+}
+
+fn exact_rotation(name: &str, cages: Value) {
     use gb_motion::{heading::{turn, turn_asset}, Channel};
-    let tmp = scratch("v7-heading-exact");
+    let tmp = scratch(name);
     let mut v = turned_hexapod(&tmp, 0.);
+    if !cages.is_null() { v["cages"] = cages; }
     v["motion"]["include"] = json!(["trot"]);
     let recipe = gb_core::Recipe::from_value(v).unwrap();
     let opts = gb_rig::AssembleOptions { voxel: Some(0.016), ..Default::default() };

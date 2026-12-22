@@ -323,9 +323,11 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
     let candidate = Recipe::from_value(candidate)?;
     let layout = gb_rig::layout(&candidate)?;
     let original = gb_rig::asset::draft(recipe)?;
+    // The draft has its cages applied and `layout` does not.
+    let before = gb_rig::layout(recipe)?;
     for change in &mut changes {
         if change["op"].as_str().is_some_and(|op| crate::topology::OPS.contains(&op)) {
-            change["reach"] = crate::topology::reach(&original.layout, &layout, &candidate.0, change);
+            change["reach"] = crate::topology::reach(&before, &layout, &candidate.0, change);
         }
     }
     let original_bones: BTreeMap<_, _> =

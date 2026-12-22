@@ -90,11 +90,16 @@ which lies on top. Add `layer` to the row:
   follow each other open about their roots, and others lift. They start to move
   about a tenth of a second early, so nothing jumps.
 - **Pieces without a bone** are ordered at rest only.
+- **A piece that a [hold](motion-ops.md#holds) grips stays put,** so the grip doesn't
+  slip. So does one that carries the grip. The clip lists them under `held`, and
+  what they cut is reported.
 - **Only stiff pieces** can be layered: plates, or kept meshes that follow one bone.
 
 `build` and `check` report each row under `layers`: its `tilt`, its `restLift` and
 how many pairs are still `cutting`, with the `worst` clip, time and depth. Cuts
-shallower than a quarter of a voxel are not counted. Each clip lists how far the
+shallower than a quarter of a voxel are not counted. `steep` counts pairs that cross
+at more than 60 degrees. Neither can lie on the other, so they have no depth and
+aren't moved apart. Each clip lists how far the
 row `opens` in degrees or `lifts`. A row that still cuts is a warning and never
 fails. A large lift means the pieces are crowded, so use fewer, narrower or
 flatter ones.

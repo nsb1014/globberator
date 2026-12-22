@@ -724,6 +724,14 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             }
                         }
                     }
+                    // So does the order of overlapping pieces.
+                    for p in next.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten() {
+                        match p.pointer_mut("/layer/over") {
+                            Some(t @ Value::String(_)) if *t == uid.as_str() => *t = to.clone(),
+                            Some(Value::Array(a)) => for t in a.iter_mut().filter(|t| **t == uid.as_str()) { *t = to.clone(); },
+                            _ => {}
+                        }
+                    }
                     // Connections that name it follow the rename.
                     for group in ["limbs", "parts"] {
                         for item in next.get_mut(group).and_then(Value::as_array_mut).into_iter().flatten() {

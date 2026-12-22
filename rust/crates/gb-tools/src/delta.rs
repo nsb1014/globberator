@@ -37,16 +37,18 @@ impl Checked {
 
 /// What a flag is about, without the numbers that move with every edit.
 fn identity(f: &Value) -> String {
+    // A layer is one finding, wherever in the clips it is worst.
+    if let Some(l) = f["layer"].as_str() { return format!("layer|{l}"); }
     ["source", "kind", "clip", "bone", "parent", "into", "with", "pose", "piece"].iter().map(|k| f[*k].as_str().unwrap_or("")).collect::<Vec<_>>().join("|")
 }
 
-/// How bad a flag is: its severity, then its largest measure.
-fn size(f: &Value) -> (u8, f64) {
+/// How bad a flag is: its severity, its largest measure, then how many it counts.
+fn size(f: &Value) -> (u8, f64, u64) {
     let rank = match f["severity"].as_str() { Some("error") => 3, Some("warning") => 2, Some("info") => 1, _ => 0 };
-    let mut most = ["depthOfHeight", "reachOfHeight", "volume", "folded", "stretchRatio"].iter().filter_map(|k| f[*k].as_f64()).map(f64::abs).fold(0.0, f64::max);
+    let mut most = ["depthOfHeight", "reachOfHeight", "volume", "folded", "stretchRatio", "depth"].iter().filter_map(|k| f[*k].as_f64()).map(f64::abs).fold(0.0, f64::max);
     // A smaller compression ratio is a deeper pinch.
     if let Some(r) = f["areaRatio"].as_f64() { most = most.max(1.0 - r); }
-    (rank, most)
+    (rank, most, f["cutting"].as_u64().unwrap_or(0) + f["steep"].as_u64().unwrap_or(0))
 }
 
 fn flags(before: &Value, after: &Value) -> Value {
@@ -66,8 +68,8 @@ fn flags(before: &Value, after: &Value) -> Value {
                 (None, Some(f)) => added.push(f.clone()),
                 (Some(f), None) => cleared.push(f["look"].clone()),
                 (Some(x), Some(y)) => {
-                    let ((rx, sx), (ry, sy)) = (size(x), size(y));
-                    if ry > rx || ry == rx && sy > sx * (1.0 + WORSE) + 1e-6 {
+                    let ((rx, sx, nx), (ry, sy, ny)) = (size(x), size(y));
+                    if ry > rx || ry == rx && (sy > sx * (1.0 + WORSE) + 1e-6 || ny > nx) {
                         let mut f = y.clone();
                         f["was"] = x["look"].clone();
                         worse.push(f);
@@ -252,6 +254,21 @@ mod tests {
         assert_eq!(looks("worse"), ["pinch 0.2", "walk head 0.04"]);
         assert_eq!((&d["worse"][0]["was"], &d["cleared"], &d["unchanged"]), (&json!("pinch 0.4"), &json!(["trot head 0.04"]), &json!(1)));
         assert_eq!(flags(&after, &after), json!({"new": [], "worse": [], "cleared": [], "unchanged": 5}));
+    }
+
+    #[test]
+    fn a_layer_that_cuts_deeper_or_more_often_is_worse_and_another_layer_is_new() {
+        let r = |rows: &[(&str, &str, u64, Option<f64>, u64)]| {
+            let layers: Map<String, Value> = rows.iter().map(|(name, clip, n, depth, steep)| (name.to_string(), json!({"cutting": n, "steep": steep, "worst": {"clip": clip, "time": 0.5, "depth": depth, "pieces": ["p", "q"]}}))).collect();
+            json!({"flags": crate::gates::layer_flags(&Value::Object(layers))})
+        };
+        let count = |a: &Value, b: &Value| { let d = flags(a, b); ["new", "worse", "cleared"].map(|k| d[k].as_array().unwrap().len()) };
+        let base = r(&[("tiles", "nod", 2, Some(0.02), 0)]);
+        assert_eq!(count(&base, &r(&[("fringe", "nod", 2, Some(0.02), 0)])), [1, 0, 1], "another row");
+        assert_eq!(count(&base, &r(&[("tiles", "nod", 2, Some(0.03), 0)])), [0, 1, 0], "deeper");
+        assert_eq!(count(&base, &r(&[("tiles", "nod", 3, Some(0.02), 0)])), [0, 1, 0], "more pairs");
+        assert_eq!(count(&base, &r(&[("tiles", "nod", 2, None, 1)])), [0, 1, 0], "now straight through");
+        assert_eq!(count(&base, &r(&[("tiles", "sway", 2, Some(0.02), 0)])), [0, 0, 0], "as bad, in another clip");
     }
 
     #[test]

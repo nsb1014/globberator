@@ -164,6 +164,66 @@ fn a_scale_without_a_bone_settles_at_rest_and_is_reported_when_it_cuts() {
     assert_eq!(build(still).unwrap().report["layers"]["scale"]["cutting"], 0);
 }
 
+/// A tail held on a scale that would open as the back arches: the grip stays,
+/// and so does that scale. The others still open.
+#[test]
+fn a_piece_that_something_holds_stays_put() {
+    let mut r = scales(json!({"joint": true, "pitch": 90}), json!({"next": "over"}));
+    let free = build(r.clone()).unwrap();
+    r["limbs"] = json!([{"uid": "feeler", "generator": "chain", "role": "tentacle", "mirror": false, "mount": {"bind": ["s0", "s5", 0.5], "theta": -90},
+        "segments": [[0, -0.1, 0.05], [0, -0.1, -0.05], [0, -0.1, 0]], "radii": [0.02, 0.018, 0.016, 0.012]}]);
+    r["motion"]["clips"]["act"]["ops"] = json!([{"id": "grip", "op": "hold", "limb": "feeler", "to": "bone:scale_5", "end": 2}]);
+    let b = build(r).unwrap();
+    let hold = &b.clip()["holds"][0];
+    assert!(hold["reached"] == true, "{hold}");
+    let row = &b.clip()["layers"]["scale"];
+    assert_eq!(row["held"], json!(["scale_5"]), "{row}");
+    assert!(row["opens"]["by"].as_f64().is_some_and(|x| x > 0.5), "{row} {}", free.clip()["layers"]);
+    // On the exported file the grip keeps its place on the scale.
+    let grip = |t: f64| {
+        let j = b.glb.joint_transforms(Some("act"), t).unwrap();
+        let at = |n: &str| j.iter().find(|j| j.name == n).unwrap();
+        let (s, g) = (at("scale_5"), at(hold["by"].as_str().unwrap()).position);
+        s.basis.map(|x| dot(x, sub(g, s.position)))
+    };
+    for i in 0..=8 { assert!(len(sub(grip(0.25 * i as f64), grip(0.0))) < 1e-3, "slips at {}", 0.25 * i as f64); }
+    assert!(free.clip()["layers"]["scale"].get("held").is_none());
+}
+
+/// A cap that rides on a scale and lies over it: when the scale opens, the cap
+/// goes along, and needs no more room than it had.
+#[test]
+fn what_is_mounted_on_a_piece_goes_with_it() {
+    let mut r = scales(json!({"joint": true, "pitch": 90}), json!({"next": "over"}));
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "cap", "part": "prims", "mirror": false, "on": "scale_5", "orient": "native", "at": [0, 0.02, -0.05], "layer": {"over": "scale_5"},
+        "params": {"joint": true, "pitch": 90, "shapes": [{"type": "plate", "length": 0.05, "width": 0.05, "thickness": 0.004}]}}));
+    let b = build(r).unwrap();
+    assert_eq!(b.report["layers"]["cap"]["cutting"], 0, "{}", b.report["layers"]);
+    let row = &b.clip()["layers"];
+    assert!(row["scale"]["opens"]["by"].as_f64().unwrap() > 0.5, "{row}");
+    assert!(row["cap"]["lifts"]["by"].as_f64().unwrap_or(0.0) < 1e-4, "{row}");
+}
+
+#[test]
+fn plates_that_cross_at_a_right_angle_are_reported() {
+    let (mut r, bind) = trunk();
+    let plate = |uid: &str, pitch: f64| json!({"uid": uid, "part": "prims", "mirror": false, "orient": "native", "mount": {"bind": bind(0.5), "theta": 90}, "params": {"joint": true, "pitch": pitch, "shapes": [{"type": "plate", "length": 0.3, "width": 0.1, "thickness": 0.004}]}});
+    let (low, mut high) = (plate("low", 0.0), plate("high", 0.0));
+    high["params"]["shapes"][0]["yaw"] = json!(90);
+    high["layer"] = json!({"over": "low"});
+    r["parts"] = json!([low, high]);
+    let b = build(r).unwrap();
+    let l = &b.report["layers"]["high"];
+    assert_eq!((&l["cutting"], &l["steep"], &l["worst"]["depth"]), (&json!(1), &json!(1), &Value::Null), "{l}");
+    assert!(b.flags.len() == 1 && b.flags[0]["look"].as_str().unwrap().contains("too steep") && b.flags[0]["blocking"] == false, "{:?}", b.flags);
+}
+
+#[test]
+fn a_rename_keeps_the_order() {
+    let r = gb_tools::ops::apply_ops(&fan(json!({})), &[json!({"op": "rename", "uid": "blade", "to": "quill"})]).unwrap().0;
+    assert_eq!(r["parts"][1]["layer"]["over"], "quill");
+}
+
 #[test]
 fn the_tilt_can_be_set() {
     let mut r = fan(json!({}));

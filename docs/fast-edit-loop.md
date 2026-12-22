@@ -135,9 +135,18 @@ this work touches the same command, render and run code.
 
 ## Limits
 
-Timing so far uses the Beagle. Before `keep` lands, time first and repeat previews
-on small test recipes too, including one with thin separate pieces and one with
-custom joints.
+Small recipes were timed before `keep` landed, on a four-core machine with
+nothing else running. The swimmer has custom joints, a thin web and a separate
+plate. Each figure is one side view with a clip:
+
+| Seconds, with `try --watch --fine` | First view | After a motion edit | After a shape edit |
+| --- | --- | --- | --- |
+| Swimmer (custom joints, web, plate) | 0.15 | 0.20 | 0.24 |
+| Moth | 0.38 | 0.25 | 0.46 |
+| Beagle | 3.6 | 0.29 | 3.3 |
+
+A single coarse `try` with no clip took 0.06 s for the swimmer, 0.12 s for the
+moth and about 1 s for the Beagle.
 
 The trials covered one animal, two features and four full challenger checks. That
 is not enough to choose flags to delete. Record which flags affect a decision

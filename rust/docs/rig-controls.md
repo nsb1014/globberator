@@ -59,7 +59,9 @@ part, have inside it. Use it for a form with a sharp rim or a flat face:
 These two flat shapes overlap in a leaf with a pointed tip, for an ear. To cut one side of
 a head flat, as on an owl's face, use an ellipsoid far wider than the head.
 
-- **Order matters.** Shapes after it are added whole.
+- **Order matters.** It cuts the shapes before it as one blended form. Shapes after it are
+  added whole.
+- **Clay only.** A `plate` or a kept mesh before it is an error, so put those after it.
 - **Only this part changes.** `subtract` cuts everything in its shell instead.
 - `blend` on it rounds the new edge. The default is 0, as sharp as the voxel allows. A rim
   thinner than two voxels comes out ragged, so round it or use a `plate`.

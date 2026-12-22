@@ -132,6 +132,7 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
             if json::s(sh, "type") != Some("sweep") && crate::sweep::SWEEP_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a sweep has {k}"); }
             if plate && ["subtract", "intersect", "blend", "keep", "size"].contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: a plate keeps its own surface, so {k} does nothing; remove it"); }
             if !SHAPE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: unknown key \"{k}\" (valid: {})", SHAPE_KEYS.join(", ")); }
+            if ["subtract", "intersect"].contains(&k.as_str()) && !v.is_boolean() { anyhow::bail!("part {uid} shape {si}: {k} is true or false"); }
             if k == "intersect" && v == true && (si == 0 || ["subtract", "keep", "bone", "hinge", "tone"].iter().any(|k| so.contains_key(*k))) {
                 anyhow::bail!("part {uid} shape {si}: an intersect shape only cuts down the shapes before it, so put it after them, without subtract, keep, bone, hinge or tone");
             }
@@ -308,9 +309,10 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
             other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, sweep, mesh, plate)"),
         };
         if json::b(s, "intersect") == Some(true) {
-            for p in out.primitives.iter_mut().filter(|p| !p.subtract) { *p = p.clone().within(&prim, json::f(s, "blend", 0.0)); }
-            out.primitives.retain(|p| p.subtract || p.is_there(0.0));
-            if !out.primitives.iter().any(|p| !p.subtract) { anyhow::bail!("part {uid} shape {si}: none of the shapes before it is inside it, so nothing is left; move them so that they overlap"); }
+            if !out.meshes.is_empty() { anyhow::bail!("part {uid} shape {si}: a plate or kept mesh has its own surface, which an intersect shape cannot cut; put it after this shape, or in a part of its own"); }
+            if !out.primitives.iter().any(|p| !p.subtract) { anyhow::bail!("part {uid} shape {si}: an intersect shape needs a solid shape before it"); }
+            out.primitives = Prim::within(std::mem::take(&mut out.primitives), &prim, json::f(s, "blend", 0.0));
+            if out.primitives.last().unwrap().is_empty(cell) { anyhow::bail!("part {uid} shape {si}: none of the shapes before it is inside it, so nothing is left; move them so that they overlap"); }
             continue;
         }
         prim = prim.blend(json::f(s, "blend", blend)).tone(json::fo(s, "tone").or(tone)).tag(&tag);

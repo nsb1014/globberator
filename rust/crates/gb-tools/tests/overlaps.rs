@@ -21,6 +21,7 @@ fn skin(a: &Asset, name: &str) -> Vec<V3> {
 fn size(v: &[V3]) -> V3 { [0, 1, 2].map(|k| v.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max) - v.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min)) }
 fn ball(x: f64, r: f64) -> Value { json!({"type": "ellipsoid", "center": [x, 0.3, 0], "radii": [r, r, r]}) }
 fn cut(mut s: Value) -> Value { s["intersect"] = json!(true); s }
+fn with(mut s: Value, k: &str, v: Value) -> Value { s[k] = v; s }
 /// A piece of its own, clear of the body.
 fn lone(shapes: Value) -> Value { json!({"uid": "leaf", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"shapes": shapes}}) }
 
@@ -60,6 +61,62 @@ fn it_cuts_what_came_before_in_its_own_part_and_nothing_else() {
     assert!((0..with.vertex_count()).any(|v| (0..4).any(|k| with.skin_index[4 * v + k] as usize == i && with.skin_weight[4 * v + k] > 0.3)));
 }
 
+/// Two shapes with a wide blend are cut as the one form they make.
+#[test]
+fn blended_shapes_are_cut_after_they_blend() {
+    let wide = |x: f64| with(ball(x, 0.1), "blend", json!(0.12));
+    // Everything above 0.3, near enough: a very large ball.
+    let above = json!({"type": "ellipsoid", "center": [0, 4.3, 0], "radii": [4, 4, 4], "intersect": true});
+    let make = |shapes: Value| built(recipe(lone(shapes), 0.008)).unwrap();
+    let whole = make(json!([wide(0.08), wide(-0.08)]));
+    let half = make(json!([wide(0.08), wide(-0.08), above.clone()]));
+    let base = size(&skin(&whole, "leaf"));
+    let (w, h) = (skin(&whole, "leaf"), skin(&half, "leaf"));
+    let low = |v: &[V3]| v.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let high = |v: &[V3]| v.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    // The same form above the cut, and nothing below it.
+    assert!((high(&w) - high(&h)).abs() < 0.002 && (size(&h)[0] - base[0]).abs() < 0.004, "{base:?} {:?}", size(&h));
+    let cut = low(&w) + 0.5 * base[1];
+    assert!((low(&h) - cut).abs() < 0.004, "{} {cut}", low(&h));
+    // A ball so placed that only the bridge between the two is inside it.
+    let bridge = make(json!([wide(0.115), wide(-0.115), cut_ball(0.02)]));
+    assert!(size(&skin(&bridge, "leaf"))[0] > 0.02);
+    // What comes later is whole.
+    let more = make(json!([wide(0.08), wide(-0.08), above, {"type": "cone", "a": [0, 0.35, 0], "b": [0, 0.1, 0], "r": [0.03, 0.03], "blend": 0}]));
+    assert!((cut - low(&skin(&more, "leaf")) - 0.23).abs() < 0.03, "{cut} {}", low(&skin(&more, "leaf")));
+}
+fn cut_ball(r: f64) -> Value { cut(ball(0.0, r)) }
+
+/// A long slanted rod, thin beside its box, is trimmed at one end and no more.
+#[test]
+fn a_thin_shape_is_not_lost() {
+    let rod = json!({"type": "cone", "a": [-0.93, 0.2, -0.81], "b": [0.97, 1.43, 0.87], "r": [0.006, 0.006]});
+    let round = json!({"type": "ellipsoid", "center": [-2.5, 0.8, 0], "radii": [3, 3, 3], "intersect": true});
+    let whole = size(&skin(&built(recipe(lone(json!([rod.clone()])), 0.005)).unwrap(), "leaf"));
+    let cut = size(&skin(&built(recipe(lone(json!([rod, round])), 0.005)).unwrap(), "leaf"));
+    // The rod runs 1.912 along x, and leaves the ball at about 0.47.
+    assert!((whole[0] - 1.912).abs() < 0.01 && (cut[0] - 1.41).abs() < 0.03, "{whole:?} {cut:?}");
+}
+
+/// Each shape keeps its own bone and tone through the cut.
+#[test]
+fn skin_stays_with_the_shape_it_came_from() {
+    let part = json!({"uid": "leaf", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"chain": [[0, 0.2, -0.1], [0, 0.3, 0], [0, 0.4, 0.1]],
+        "shapes": [with(ball(0.1, 0.12), "bone", json!(0)), with(with(ball(-0.1, 0.12), "bone", json!(1)), "tone", json!(0.1)), {"type": "ellipsoid", "center": [0, 0.3, 0], "radii": [1, 0.06, 1], "intersect": true}]}});
+    let a = built(recipe(part, 0.01)).unwrap();
+    let r = a.regions.iter().position(|r| r == "leaf").unwrap() as u32;
+    let mut seen = [0, 0];
+    for i in (0..a.vertex_count()).filter(|&i| a.region[i] == r && a.positions[3 * i].abs() > 0.08) {
+        let left = a.positions[3 * i] > 0.0;
+        let own = a.bone_index[if left { "leaf" } else { "leaf_1" }];
+        let w: f32 = (0..4).filter(|k| a.skin_index[4 * i + k] as usize == own).map(|k| a.skin_weight[4 * i + k]).sum();
+        assert!(w > 0.95, "{left} {w}");
+        assert_eq!(a.colors[3 * i] > 0.15, left, "{:?}", &a.colors[3 * i..3 * i + 3]);
+        seen[left as usize] += 1;
+    }
+    assert!(seen.iter().all(|n| *n > 50), "{seen:?}");
+}
+
 #[test]
 fn mistakes_are_named() {
     let two = |s: Value| recipe(lone(json!([ball(0.15, 0.2), s])), 0.02);
@@ -68,6 +125,9 @@ fn mistakes_are_named() {
         ("nothing is left", two(cut(json!({"type": "ellipsoid", "center": [-0.05, 0.52, 0.2], "radii": [0.1, 0.1, 0.1]})))),
         ("put it after them", recipe(lone(json!([cut(ball(0.15, 0.2))])), 0.02)),
         ("without subtract", two({ let mut s = cut(ball(0.1, 0.2)); s["subtract"] = json!(true); s })),
+        ("intersect is true or false", two(with(ball(0.1, 0.2), "intersect", json!("true")))),
+        ("which an intersect shape cannot cut", recipe(lone(json!([ball(0.15, 0.2), {"type": "plate", "length": 0.1, "width": 0.1}, cut(ball(0.1, 0.2))])), 0.02)),
+        ("needs a solid shape before it", recipe(lone(json!([with(ball(0.15, 0.2), "subtract", json!(true)), cut(ball(0.1, 0.2))])), 0.02)),
         ("a plate keeps its own surface", two(cut(json!({"type": "plate", "length": 0.1, "width": 0.1}))))] {
         let e = built(r).err().unwrap_or_else(|| panic!("{want}: built"));
         assert!(format!("{e:#}").contains(want), "{want}: {e:#}");

@@ -1,7 +1,7 @@
 //! Skin clay vertices by the primitives that lie closest: influence falls off
 //! exponentially with distance beyond the nearest primitive.
 use crate::{CLAY_TONE, MAX_INFLUENCES};
-use gb_clay::{Join, Owner, Prim};
+use gb_clay::{prim::Role, Join, Owner, Prim};
 use anyhow::{anyhow, Result};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -80,7 +80,7 @@ pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: 
         let mut group = 0;
         let (mut nearest, mut dnear) = (0u32, f64::INFINITY);
         for (i, q) in prims.iter().enumerate() {
-            if !q.bounds.contains(p, reach) { continue; }
+            if q.role == Role::Form || !q.bounds.contains(p, reach) { continue; }
             d[i] = q.sdf(p);
             if !q.subtract && d[i].abs() < dnear { dnear = d[i].abs(); nearest = i as u32; }
         }

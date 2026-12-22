@@ -133,3 +133,38 @@ fn mistakes_are_named() {
         assert!(format!("{e:#}").contains(want), "{want}: {e:#}");
     }
 }
+
+/// Cut after cut, each shape keeps its skin and the cost only adds up.
+#[test]
+fn many_cuts_in_a_row_stay_quick() {
+    let make = |cuts: usize| {
+        let mut shapes: Vec<Value> = (0..6).map(|i| with(ball(0.05 * i as f64 - 0.125, 0.12), "bone", json!(i % 2))).collect();
+        // Each cuts a little from the top; a shape added part way is cut by the rest.
+        for k in 0..cuts {
+            if k == 2 { shapes.push(with(ball(0.3, 0.1), "bone", json!(1))); }
+            shapes.push(json!({"type": "ellipsoid", "center": [0, -3.62 - 0.005 * k as f64, 0], "radii": [4, 4, 4], "intersect": true}));
+        }
+        let part = json!({"uid": "leaf", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"chain": [[0, 0.2, -0.1], [0, 0.3, 0], [0, 0.4, 0.1]], "shapes": shapes}});
+        let t = std::time::Instant::now();
+        let a = built(recipe(part, 0.02)).unwrap();
+        (a, t.elapsed().as_secs_f64())
+    };
+    let (one, quick) = make(1);
+    let (six, slow) = make(6);
+    println!("one cut {quick:.3} s, three {:.3} s, six {slow:.3} s", make(3).1);
+    assert!(slow < 20.0 * quick + 2.0, "one cut {quick} s, six {slow} s");
+    let top = |a: &Asset| skin(a, "leaf").iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    assert!((top(&one) - top(&six) - 0.025).abs() < 0.01, "{} {}", top(&one), top(&six));
+    // Below the cuts, every shape's skin follows the bone it did.
+    let held = |a: &Asset| -> Vec<(V3, f32)> {
+        let r = a.regions.iter().position(|r| r == "leaf").unwrap() as u32;
+        let low = (0..a.vertex_count()).filter(|&i| a.region[i] == r).map(|i| a.positions[3 * i + 1]).fold(f32::INFINITY, f32::min);
+        (0..a.vertex_count()).filter(|&i| a.region[i] == r && a.positions[3 * i + 1] < low + 0.12 && a.positions[3 * i] < 0.1).map(|i| ([0, 1, 2].map(|k| a.positions[3 * i + k] as f64), (0..4).filter(|k| a.skin_index[4 * i + k] as usize == a.bone_index["leaf"]).map(|k| a.skin_weight[4 * i + k]).sum())).collect()
+    };
+    let (a, b) = (held(&one), held(&six));
+    assert!(a.len() > 100, "{}", a.len());
+    for (p, w) in &a {
+        let near = b.iter().min_by(|x, y| len(sub(x.0, *p)).total_cmp(&len(sub(y.0, *p)))).unwrap();
+        assert!(len(sub(near.0, *p)) > 0.005 || (near.1 - w).abs() < 0.1, "{p:?} {w} {}", near.1);
+    }
+}

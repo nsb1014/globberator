@@ -50,6 +50,26 @@ pub enum Shape {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Role { Both, Form, Skin }
 
+/// How far a point is from each of the shapes that share a cut form, worked out
+/// together. Kept for the last point asked about, as each shape asks in turn.
+pub struct Shares { id: u64, all: Box<dyn Fn(V3) -> Vec<f64> + Send + Sync> }
+
+impl Shares {
+    fn new(all: impl Fn(V3) -> Vec<f64> + Send + Sync + 'static) -> Arc<Self> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Arc::new(Shares { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), all: Box::new(all) })
+    }
+
+    fn one(&self, p: V3, i: usize) -> f64 {
+        thread_local! { static LAST: std::cell::RefCell<(u64, V3, Vec<f64>)> = const { std::cell::RefCell::new((0, [0.0; 3], vec![])) }; }
+        if let Some(d) = LAST.with_borrow(|l| (l.0 == self.id && l.1 == p).then(|| l.2[i])) { return d; }
+        let all = (self.all)(p);
+        let d = all[i];
+        LAST.set((self.id, p, all));
+        d
+    }
+}
+
 #[derive(Clone)]
 pub struct Prim {
     pub shape: Shape,
@@ -60,6 +80,8 @@ pub struct Prim {
     pub tag: String,
     pub subtract: bool,
     pub role: Role,
+    /// The shapes it shares a cut form with.
+    shares: Option<Arc<Shares>>,
     /// Clay group: 0 is the base (body, head and the parts on them); each
     /// appendage, with what is mounted on it, is its own group and joins the
     /// rest only through its `Join` (see `field::Join`).
@@ -68,7 +90,7 @@ pub struct Prim {
 
 impl Prim {
     fn new(shape: Shape, bounds: Bounds) -> Self {
-        Prim { shape, bounds, blend: 0.0, tone: None, owner: Owner::None, tag: String::new(), subtract: false, role: Role::Both, group: 0 }
+        Prim { shape, bounds, blend: 0.0, tone: None, owner: Owner::None, tag: String::new(), subtract: false, role: Role::Both, shares: None, group: 0 }
     }
     pub fn blend(mut self, k: f64) -> Self { self.blend = k; self }
     pub fn tone(mut self, t: Option<f64>) -> Self { self.tone = t; self }
@@ -193,15 +215,30 @@ impl Prim {
         };
         if let [one] = &skins[..] { out.push(like(one, whole, Role::Both)); return out; }
         // Each shape stays nearest where it was, for the bone and tone it gives.
-        let all: Arc<Vec<Prim>> = Arc::new(skins);
-        for (i, q) in all.iter().enumerate() {
-            let (all, whole) = (all.clone(), whole.clone());
-            out.push(like(q, Arc::new(move |p: V3| {
-                let d: Vec<f64> = all.iter().map(|q| q.sdf(p)).collect();
-                whole(p) + (d[i] - d.iter().copied().fold(f64::INFINITY, f64::min))
-            }), Role::Skin));
+        // Those an earlier cut left are asked for together, so that cut after
+        // cut costs a little more each time and not many times more.
+        let mut from: Vec<Result<Arc<Shares>, Prim>> = vec![];
+        for q in &skins {
+            match &q.shares {
+                Some(s) => if !matches!(from.last(), Some(Ok(l)) if l.id == s.id) { from.push(Ok(s.clone())); },
+                None => from.push(Err(q.clone())),
+            }
         }
-        out.push(like(&all[0], whole, Role::Form));
+        let form = whole.clone();
+        let shares = Shares::new(move |p: V3| {
+            let mut d: Vec<f64> = vec![];
+            for f in &from { match f { Ok(s) => d.extend((s.all)(p)), Err(q) => d.push(q.sdf(p)) } }
+            let (whole, near) = (form(p), d.iter().copied().fold(f64::INFINITY, f64::min));
+            for x in &mut d { *x = whole + (*x - near); }
+            d
+        });
+        for (i, q) in skins.iter().enumerate() {
+            let of = shares.clone();
+            let mut n = like(q, Arc::new(move |p: V3| of.one(p, i)), Role::Skin);
+            n.shares = Some(shares.clone());
+            out.push(n);
+        }
+        out.push(like(&skins[0], whole, Role::Form));
         out
     }
 

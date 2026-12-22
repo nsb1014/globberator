@@ -133,19 +133,12 @@ def main():
         return run("-P", ROOT / "pf.py", "--", *args, code=code)
 
     with tempfile.TemporaryDirectory() as tmp:
-        workspace = Path(tmp) / "workspace"
-        workspace.mkdir()
-        pf("workspace", "init", "--workspace", workspace)
-        pf("project", "new", "fixture", "--workspace", workspace)
-        project = workspace / "projects/fixture"
-        source = project / "work/src/author.py"
-        source.write_text("# editable source used to exercise workspace handoff\n")
-        scene = project / "scratch/source.blend"
-        out = project / "scratch/export"
+        scene = Path(tmp) / "source.blend"
+        out = Path(tmp) / "export"
         run("-P", __file__, "--", "fixture", scene)
         original = hashlib.sha256(scene.read_bytes()).hexdigest()
         assert "must not overwrite" in pf("ship", scene, "--out", scene.parent, code=1)
-        assert "unbound_prop" in pf("ship", scene, "--out", out, "--source", source)
+        assert "unbound_prop" in pf("ship", scene, "--out", out)
         assert hashlib.sha256(scene.read_bytes()).hexdigest() == original
         run("-P", __file__, "--", "check", out / "source.blend")
         glb = out / "source.glb"
@@ -159,17 +152,6 @@ def main():
             times = [gltf["accessors"][s["input"]] for s in clips[name]["samplers"]]
             assert abs(min(t["min"][0] for t in times)) < 1e-5
             assert abs(max(t["max"][0] for t in times) - length) < 1e-5
-
-        rec = json.loads((out / "source.provenance.json").read_text())
-        assert rec["input_scene_sha256"] == original and rec["authoring_source"] == "work/src/author.py"
-        assert {"source.glb", "source.blend"} == set(rec["outputs"])
-        pf("project", "save", "fixture", "delivery", "--workspace", workspace,
-           "--deliverable", "scratch/export/source.glb")
-        saved = project / "saved/delivery"
-        assert (saved / "work/src/author.py").is_file()
-        pf("project", "verify", saved)
-        assert (saved / "scratch/export/source.provenance.json").is_file()
-        assert rec["output_sha256"][glb.name] == hashlib.sha256(glb.read_bytes()).hexdigest()
 
         report = out / "audit.json"
         audit = ["audit", glb, "--out", report, "--expect-clip", "sway", "--expect-clip", "lift"]
@@ -188,7 +170,7 @@ def main():
 
         pf("audit", glb, "--out", report, "--clip", "absent", "--strict", code=4)
         missing = json.loads(report.read_text())
-        assert missing["missing_clips"] == ["absent"] and missing["sha256"] == rec["output_sha256"][glb.name]
+        assert missing["missing_clips"] == ["absent"] and missing["sha256"] == hashlib.sha256(glb.read_bytes()).hexdigest()
         mesh_only = out / "mesh.glb"
         run("--python-expr", "import bpy; bpy.ops.export_scene.gltf(filepath=" + repr(str(mesh_only)) + ")")
         pf("audit", mesh_only, "--out", report, "--strict", code=4)
@@ -200,22 +182,6 @@ def main():
         assert all((looks / f"sway_{i:02}.png").is_file() for i in range(3))
         sheet = (looks / "sway_sheet.png").read_bytes()
         assert struct.unpack_from(">II", sheet, 16) == (4 * 480, 360)
-
-        replacement = project / "scratch/changed.blend"
-        run(str(scene), "--python-expr",
-            "import bpy; bpy.data.objects['rig'].location.x += 1; bpy.ops.wm.save_as_mainfile(filepath="
-            + repr(str(replacement)) + ")")
-        pf("ship", replacement, "--name", "source", "--out", out, "--formats", "glb")
-        record_path = out / "source.provenance.json"
-        remaining = json.loads(record_path.read_text())
-        assert remaining["outputs"] == ["source.blend"]
-        assert set(remaining["output_sha256"]) == {"source.blend"}
-        # An independently restored old record must also fail the output-digest check.
-        record_path.write_text(json.dumps(rec))
-        assert hashlib.sha256(glb.read_bytes()).hexdigest() != rec["output_sha256"][glb.name]
-        pf("project", "save", "fixture", "replacement", "--workspace", workspace,
-           "--deliverable", "scratch/export/source.glb")
-        assert not (project / "saved/replacement/scratch/export/source.provenance.json").exists()
     print("toolkit GLB checks passed")
 
 

@@ -26,8 +26,8 @@ Video export uses ffmpeg. See [motion controls](docs/motion-controls.md),
 [rig workflow](docs/rig-workflow.md) and [recipe optimization](docs/optimize.md).
 
 For Blender editing, use the [local handoff](../docs/local-handoff.md).
-The Rust recipe format is `globberator3js.recipe`. Keep it separate from
-the optional [Blender builder](../docs/blender-builder.md)'s recipes.
+The Rust recipe format is `globberator3js.recipe`. To use a model made
+elsewhere, see [model import](docs/import.md).
 
 ## Toolchain follow-up
 

@@ -1,8 +1,7 @@
 # Optional Blender toolkit and GLB review
 
-These tools also work on original Blender builds that never use a Globberator
-recipe. The recipe workflow, accepted-review behavior, and part catalogue are
-unchanged. Godot or any other game engine is not required.
+These tools work on any GLB or Blender scene, with or without a Globberator
+recipe.
 
 In the examples below, `pf` means `python3 pf.py` or
 `blender -b --python-exit-code 1 -P pf.py --`.
@@ -74,23 +73,10 @@ untracked active actions, and animated control bones. The editable `.blend`
 copy keeps the scene and opens at neutral, with the baked tracks and pose
 constraints muted. Output names must not overwrite the source scene.
 
-For Globberator-built scenes, use `pf ship` without `--exact`. Exact export preserves a frame-1 start (1/30 s at 30 fps), which can cause a held first frame or a hitch when looping.
-
 Add `--exact` for scenes imported from a GLB, for example with [`pf glb import`](glb-import.md). Ship then writes each clip's keys at their own times instead of resampling them on whole frames. It also writes custom properties as glTF extras, so an action's properties become its clip's metadata. It needs one strip per clip track, with the action named after the track, and no drivers on the armature. Actions that aren't on a clip track are left out.
-
-In a [local workspace](workspace.md), keep your build script and editable
-inputs under `work/src/` and use
-`pf ship scratch/authored.blend --source work/src/author.py --out scratch/export`
-to record the declared source, input scene hash, output hashes and framework
-revision. A named save attaches ship provenance when the selected files
-match those hashes. When
-saving a named revision, also select the input `.blend` as evidence if you
-need it as well as the source. Provenance records the inputs; it does not
-claim a given script generated the scene.
 
 ## Regression test
 
 `python3 tests/blender/toolkit_glb.py` uses Blender on PATH. It constructs an
 original rig and checks two reimported moving clips, neutral Blend startup,
-exact clip times, strict audit failure, contact-sheet rendering and workspace
-handoff. The existing `pf test --fast` remains available.
+exact clip times, strict audit failure and contact-sheet rendering.

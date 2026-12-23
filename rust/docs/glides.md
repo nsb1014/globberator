@@ -58,7 +58,8 @@ Each clip has a `glides` row for each limb that moved: how far it went, and
 | `cutShort` | Ask for less, or widen `range`. |
 | `endOff` | The foot moved, by how much and when, since the limb is too short to reach. Glide less, bend the limb more at rest, or set `end` to `"free"`. |
 
-| `skinMovedAfter` | A pad, or a shape that follows the limb itself, moved the body from under the root. Keep it away from there. |
+| `skinMovedAfter` | A pad, or a shape that follows the limb itself, moved the body from under the root, or turned it by so many `degrees`. Keep it away from there. |
+| `squeezedFlat` | At this time the skin under the root is folded flat, so it faces no way at all. Bend or shape the body less there. |
 | `tooClose` | This limb and another that glides go apart or together by more than the skin between them can follow. Glide them less at the same time, or mount them further apart. |
 
 The build report has `glides` too, with the `blend` in use, the `gap` to what stops it, and the limbs `beside` it that

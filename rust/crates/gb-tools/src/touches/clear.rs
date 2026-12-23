@@ -72,7 +72,9 @@ impl Range {
 struct Joint { bone: usize, name: String, axes: Vec<V3>, most: f64, dear: f64, range: Range, said: &'static str,
     /// It glides instead of turning: which way it is, and how far one radian of any other
     /// joint would take the end of its limb. Everything about it is in recipe units.
-    glide: Option<(usize, f64)> }
+    glide: Option<(usize, f64)>,
+    /// What was asked of it by name: how far it may turn, and whether only about its `axes`.
+    told: (bool, bool) }
 
 /// A point that must stay where it is: on the ground, or on what a bone holds.
 struct Still { t: usize, label: usize, on: On, to: Option<usize>, at: V3 }
@@ -418,7 +420,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         report["changed"] = json!(false);
         report["cleared"] = json!(built_in.is_empty());
         report["note"] = json!(if named { "They don't go into each other here, so there is nothing to change." } else { "The clip brings no two parts into each other here, so there is nothing to change in it." });
-        told(&mut report, Kept { case: &case, l: &l, every: &every, before: &before, enough }.off(&before, &times));
+        told(&mut report, Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &[], range: &[] }.off(&before, &times));
         superseded(&mut report, slot.is_some(), &id, &given, out)?;
         report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
         return Ok(report);
@@ -469,7 +471,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let ([along, across], unit) = (way.range(), far[b].max(1e-6));
             let axes = [(along, [unit, 0.0, 0.0]), (across, [0.0, unit, 0.0])].into_iter().filter(|(r, _)| r[1] > r[0]).map(|x| x.1).collect();
             let most = most.unwrap_or(f64::INFINITY).min((along[1] - along[0]).hypot(across[1] - across[0]));
-            case.joints.push(Joint { bone: b, name: format!("{}.glide", asset.bones[way.bone].name), axes, most, dear, range: Range::None, said: "its range", glide: Some((k, unit)) });
+            case.joints.push(Joint { bone: b, name: format!("{}.glide", asset.bones[way.bone].name), axes, most, dear, range: Range::None, said: "its range", glide: Some((k, unit)), told: (true, true) });
             continue;
         }
         let lim = std::mem::replace(&mut range[b], Range::None);
@@ -479,8 +481,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             (Range::None, Some(axis)) => (vec![axis], "none is declared: it only bends the way it is bent at rest"),
             _ => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "none is declared"),
         };
+        let told = (most.or(a.most).is_some(), axes.is_some());
         let axes = match axes { Some(a) if natural.len() == 3 => a.chars().map(|c| natural["xyz".find(c).unwrap()]).collect(), Some(_) => bail!("--joints: {name} only bends about its own axis, so it takes no .xyz"), None => natural };
-        case.joints.push(Joint { bone: b, name, axes, most: most.or(a.most).unwrap_or(MOST).to_radians(), dear: dear * (0.2 + 0.8 * (far[b] / longest).min(1.0).powi(2)), range: lim, said, glide: None });
+        case.joints.push(Joint { bone: b, name, axes, most: most.or(a.most).unwrap_or(MOST).to_radians(), dear: dear * (0.2 + 0.8 * (far[b] / longest).min(1.0).powi(2)), range: lim, said, glide: None, told });
     }
 
     // While it may change: from a while before the first of it to a while after the last.
@@ -531,7 +534,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let mut guards: Vec<usize> = vec![];
     let mut spacing = 0.1f64;
     let finest = (d / (keys.len().max(2) - 1) as f64).max(1e-3);
-    let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough };
+    let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &keep, range: &range };
     let mut answer: Option<(Vec<(usize, Curve)>, Clip, Vec<String>, usize)> = None;
         let mut tries = 0;
     for _ in 0..6 {

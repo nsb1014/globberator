@@ -480,6 +480,36 @@ fn it_goes_out_with_its_own_host_and_not_with_a_neighbour() {
     assert!(out(&bent, &plain, 0.5) < 1e-4 && bent.report["glides"]["fin_0_L"].get("skinMovedAfter").is_none(), "{}", bent.report["glides"]);
 }
 
+/// Skin that something turns or folds flat after the root was set on it is told of, also where
+/// the skin under the root hardly goes anywhere.
+#[test]
+fn skin_that_turns_under_a_root_is_told_of() {
+    // The arm bends to keep its hand in place as the root goes, and that bend brings these on.
+    let recipe = |ops: Value, on: f64| {
+        let mut r = swimmer();
+        r["rig"]["glides"]["girdle"]["end"] = json!("stay");
+        r["shapes"] = json!({"late": {"follow": {"bones": ["fin_1_L"], "by": [0, 0, on]}, "ops": ops}, "too": {"follow": {"bones": ["fin_1_L"], "by": [0, 0, -on]}, "ops": ops}});
+        clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0, 0], [1, 0.04, 0], [2, 0, 0]]}));
+        r
+    };
+    let with = |ops: Value, on: f64| build(&recipe(ops, on)).unwrap();
+    let ball = |z: f64, radius: f64, strength: f64| json!({"op": if strength > 0.0 { "inflate" } else { "deflate" }, "mask": {"capsule": [[ROUND, 0.5, z], [ROUND, 0.75, z]]}, "radius": radius, "falloff": 0.06, "strength": strength.abs()});
+    let far = with(json!([ball(0.6, 0.02, 0.02)]), 6.0);
+    let row = |f: &File| f.report["glides"]["fin_0_L"].clone();
+    assert!(row(&far).get("skinMovedAfter").is_none() && row(&far).get("squeezedFlat").is_none(), "{}", row(&far));
+    // Out in front of the root and in behind it: it only tilts.
+    let tilted = row(&with(json!([ball(0.08, 0.03, 0.03), ball(-0.08, 0.03, -0.03)]), 6.0));
+    let (went, turned) = (tilted["skinMovedAfter"]["distance"].as_f64().unwrap(), tilted["skinMovedAfter"]["degrees"].as_f64().unwrap());
+    assert!(went < 0.004 && turned > 4.0, "{tilted}");
+    // Drawn together into one place, it has no way to face at all. No op does that to skin
+    // exactly, so it is put into the patch itself.
+    let r = Recipe::from_value(recipe(json!([ball(0.08, 0.03, 0.03)]), 1.0)).unwrap();
+    let mut a = gb_rig::asset::assemble(&r, &Default::default()).unwrap();
+    for g in &mut a.layout.glides { let to = g.places[0]; for s in &mut g.shapes { for (m, p) in s.iter_mut().zip(&g.places) { *m = sub(to, *p); } } }
+    let clips = gb_motion::build_clips(&a, &r, None).unwrap();
+    assert!(clips[0].report["glides"]["fin_0_L"]["squeezedFlat"].is_number(), "{}", clips[0].report["glides"]);
+}
+
 /// How much each face near the limbs is drawn out and squeezed at the ends of the glide,
 /// against the start, over all of the skin and not only at its worst. Each is the share of
 /// the skin, by area, that is past it: a half, a tenth, a hundredth.

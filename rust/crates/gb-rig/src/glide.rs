@@ -58,7 +58,8 @@ impl Glide {
     /// The furthest it can be from where it was built.
     pub fn reach(&self) -> f64 { self.range.iter().map(|r| r[1].max(-r[0])).fold(0.0f64, |a, b| a.hypot(b)) }
     /// The patch at (u, v), for the places as they are posed. It is smooth across the
-    /// joins of the patch, and so are its axes. None where it is squeezed to nothing.
+    /// joins of the patch, and so are its axes. None where it is squeezed to next to nothing, and
+    /// which way it faces is only rounding.
     pub fn frame(&self, places: &[V3], u: f64, v: f64) -> Option<Frame> {
         let (a, b) = (shares(&self.at[0], u), shares(&self.at[1], v));
         let n = self.at[1].len();
@@ -70,7 +71,7 @@ impl Glide {
             dv = add(dv, scale(p, wi * sj));
         } }
         let out = cross(du, dv);
-        if len(out) < 1e-6 { return None; }
+        if len(out) < 1e-2 { return None; }
         let (x, y) = (norm(du), norm(out));
         Some(Frame { at, axes: [x, y, cross(x, y)] })
     }

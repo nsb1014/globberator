@@ -15,6 +15,10 @@ pub(super) struct Kept<'a, 'b> {
     pub every: &'a [Two<'b>],
     pub before: &'a Clip,
     pub enough: f64,
+    /// The bones that `--keep` names.
+    pub locked: &'a [usize],
+    /// The limits of the bones that aren't in `case.joints`.
+    pub range: &'a [Range],
 }
 
 /// The worst a pair became, against what it was at the same time.
@@ -50,6 +54,13 @@ fn over(j: &Judge, m: &Moment) -> f64 {
         _ => 0.0,
     };
     (j.depth(m) - j.allowed(m)).max(miss).max(0.0)
+}
+
+/// The turn from one to the other, as an axis as long as its degrees.
+fn turned(a: Quat, b: Quat) -> V3 {
+    let d = quat_mul(b, quat_conj(a));
+    let (v, w) = if d[3] < 0.0 { ([-d[0], -d[1], -d[2]], -d[3]) } else { ([d[0], d[1], d[2]], d[3]) };
+    scale(norm(v), 2.0 * len(v).atan2(w).to_degrees())
 }
 
 fn worst(all: &mut Vec<Stayed>, one: Stayed) {
@@ -191,11 +202,23 @@ impl Kept<'_, '_> {
                 let (a, b) = (was[j.bone], now[j.bone]);
                 let past = j.range.past(a).iter().zip(j.range.past(b)).map(|(a, b)| b - a.max(0.0)).fold(0.0, f64::max);
                 worst(&mut out, Stayed { name: format!("the limit of {}", j.name), t, off: past, most: STAYS * LIMIT, unit: "deg" });
-                // This one also turns to keep its foot in place, which isn't what was asked of it.
-                if self.case.takes[j.bone].is_some() { continue; }
-                let d = quat_mul(b, quat_conj(a));
-                let by = 2.0 * len([d[0], d[1], d[2]]).atan2(d[3].abs()).to_degrees();
-                worst(&mut out, Stayed { name: format!("the most that {} may turn", j.name), t, off: by, most: j.most.to_degrees() + STAYS * LIMIT, unit: "deg" });
+                // One that also turns to keep its foot in place is only held to what it was told.
+                let brings = self.case.takes[j.bone].is_some();
+                let by = turned(a, b);
+                if !brings || j.told.0 { worst(&mut out, Stayed { name: format!("the most that {} may turn", j.name), t, off: len(by), most: j.most.to_degrees() + STAYS * LIMIT, unit: "deg" }); }
+                if brings && j.told.1 {
+                    let astray = j.axes.iter().fold(by, |v, x| sub(v, scale(*x, dot(v, *x))));
+                    worst(&mut out, Stayed { name: format!("the axes that {} may turn about", j.name), t, off: len(astray), most: TURNS, unit: "deg" });
+                }
+            }
+            // A foot that is brought back turns joints that nobody named.
+            for b in (0..now.len()).filter(|&b| !self.case.glides.moves(b) && !self.case.joints.iter().any(|j| j.bone == b)) {
+                let by = len(turned(was[b], now[b]));
+                let name = &self.case.asset.bones[b].name;
+                if self.locked.contains(&b) { worst(&mut out, Stayed { name: format!("the lock on {name}"), t, off: by, most: STAYS * LIMIT, unit: "deg" }); }
+                if by <= STAYS * LIMIT { continue; }
+                let past = self.range[b].past(was[b]).iter().zip(self.range[b].past(now[b])).map(|(a, b)| b - a.max(0.0)).fold(0.0, f64::max);
+                worst(&mut out, Stayed { name: format!("the limit of {name}"), t, off: past, most: STAYS * LIMIT, unit: "deg" });
             }
         }
         out

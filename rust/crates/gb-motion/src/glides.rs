@@ -6,6 +6,9 @@ use gb_core::math::*;
 use gb_rig::Asset;
 use serde_json::json;
 
+/// How far the skin under a root may turn after the root was set on it, in degrees.
+const ASKEW: f64 = 2.0;
+
 /// How far on one shape is, by its index.
 pub type On = [(usize, f64)];
 
@@ -210,12 +213,27 @@ impl Glides {
         let (quats, trans, scales) = self.keys(clip, &clip.times);
         let height = asset.bones.iter().map(|b| b.rest[1]).fold(0.0, f64::max);
         for (k, way) in self.ways.iter().enumerate() {
-            let (f, far) = (0..quats.len()).map(|f| {
+            let enough = 2e-3 * height.max(1e-6);
+            let time = |f: usize| round_dp(clip.times[f] as f64, 4);
+            // How far off the root is there, and how far it faces another way than the skin.
+            let mut worst: Option<(f64, usize, f64, f64)> = None;
+            let mut flat = None;
+            for f in 0..quats.len() {
                 let on: Vec<(usize, f64)> = clip.shapes.iter().map(|(s, w)| (*s, w[f] as f64)).collect();
                 let g = clip.glides[k][f];
-                self.place(k, [g[0] as f64, g[1] as f64], &quats[f], &trans[f], &scales[f], &on).map_or(0.0, |p| len(sub(p.1, trans[f][way.carrier])))
-            }).enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
-            if far > 2e-3 * height.max(1e-6) { clip.report["glides"][&asset.bones[way.bone].name]["skinMovedAfter"] = json!({"distance": round_dp(far, 5), "time": round_dp(clip.times[f] as f64, 4)}); }
+                let Some((q, t)) = self.place(k, [g[0] as f64, g[1] as f64], &quats[f], &trans[f], &scales[f], &on) else { flat.get_or_insert(f); continue };
+                let far = len(sub(t, trans[f][way.carrier]));
+                let d = quat_mul(quat_conj(quats[f][way.carrier]), q);
+                let turned = 2.0 * len([d[0], d[1], d[2]]).atan2(d[3].abs()).to_degrees();
+                let bad = (far / enough).max(turned / ASKEW);
+                if bad > 1.0 && worst.is_none_or(|w| bad > w.0) { worst = Some((bad, f, far, turned)); }
+            }
+            let row = &clip.report["glides"][&asset.bones[way.bone].name];
+            let flat = flat.filter(|_| row["squeezedFlat"].is_null()).map(time);
+            let moved = worst.map(|(_, f, far, turned)| json!({"distance": round_dp(far, 5), "degrees": round_dp(turned, 2), "time": time(f)}));
+            let row = &mut clip.report["glides"][&asset.bones[way.bone].name];
+            if let Some(m) = moved { row["skinMovedAfter"] = m; }
+            if let Some(t) = flat { row["squeezedFlat"] = json!(t); }
         }
     }
 }

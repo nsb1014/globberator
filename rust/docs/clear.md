@@ -29,7 +29,9 @@ It is for a pose that is nearly right. Look with [`motion touch`](touch.md) firs
 
 ## What it keeps
 
-- The range of each [glide](glides.md), which it uses like any other joint.
+- The range of each [glide](glides.md), which it uses like any other joint. A limb whose foot stays turns its other joints to bring
+  it back. If that turns one past its limit, one that `--keep` names, or one further than you set by name or with `--most`, it isn't
+  `cleared`, and `broken` says which.
 - Joint limits: `articulation` and `bendLimits`. A joint without either is reported as `none is declared`. If it bends
   one way at rest, it only bends that way.
 - Planted feet and [holds](motion-ops.md#hold-onto-skin). The rest of the limb moves around them.

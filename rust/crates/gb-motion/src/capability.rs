@@ -25,7 +25,7 @@ pub struct Route {
 
 /// Fields that make a clip spec authored rather than stock.
 pub fn authored(spec: &Value) -> bool {
-    ["base", "tracks", "gait", "ops", "copy"].iter().any(|k| spec.get(*k).is_some())
+    ["base", "tracks", "gait", "ops", "copy", "drift"].iter().any(|k| spec.get(*k).is_some())
 }
 
 fn side_name(side: f64) -> &'static str {

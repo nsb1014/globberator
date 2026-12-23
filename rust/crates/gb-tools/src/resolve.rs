@@ -198,7 +198,7 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
     };
     let motion = recipe.get("motion");
     for (clip, spec) in motion["clips"].as_object().into_iter().flatten() {
-        for field in ["tracks", "overlay"] {
+        for field in ["tracks", "overlay", "drift"] {
             for (key, track) in spec[field].as_object().into_iter().flatten() {
                 let path = format!("/motion/clips/{}/{field}/{}", pointer(clip), pointer(key));
                 if let Some((name, _)) = key

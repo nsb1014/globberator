@@ -142,6 +142,7 @@ fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> 
 /// Check clip tracks before baking, and return the last timed key in seconds.
 /// Also compiles typed ops, rejecting ambiguous writes; returns their report.
 pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<(f64, Value)> {
+    let spec = &*super::drift::laid(clip, spec)?;
     let bones = check_tracks(rig, parents, clip, spec)?;
     let last = last_key(&parse_tracks(&spec["tracks"]), &bones).max(ops_end(spec));
     let phase = spec.get("base").is_some();
@@ -162,6 +163,9 @@ fn ops_end(spec: &Value) -> f64 {
 /// `custom` is the clip's recipe spec when it is authored (motion.clips.NAME).
 pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], poser: &Poser, chains: &[Chain], custom: Option<&Value>) -> anyhow::Result<Recorded> {
     anyhow::ensure!(fps.is_finite() && fps > 0., "motion.fps: expected a positive sampling rate");
+    let drifts = custom.and_then(super::drift::report);
+    let custom = custom.map(|spec| super::drift::laid(name, spec)).transpose()?;
+    let custom = custom.as_deref();
     let mut rig2 = rig.clone();
     let mut base = name.to_string();
     let mut authored: Option<(Action, bool, String)> = None;
@@ -575,6 +579,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     if !shapes.is_empty() { report["shapes"] = json!(shapes.iter().map(|(s, w)| (an.rig.shapes[*s].clone(), json!(w.iter().fold([1f32, 0.], |[a, b], x| [a.min(*x), b.max(*x)])))).collect::<serde_json::Map<_, _>>()); }
     let drivers = custom.map(super::drivers::used).unwrap_or_default();
     if !drivers.is_empty() { report["drivers"] = json!(drivers); }
+    if let Some(d) = drifts { report["drift"] = d; }
     if !slid.is_empty() { report["slides"] = json!(slid); }
     if !layers.is_empty() { report["layers"] = json!(layers); }
     if !holds.is_empty() { report["holds"] = json!(holds); }

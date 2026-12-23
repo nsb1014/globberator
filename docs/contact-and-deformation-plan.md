@@ -266,6 +266,144 @@ on the same machine/input. Profile the hot path and keep scoped previews cheap; 
 quality/performance tradeoff. No model-specific requirement, no arbitrary number of iterations,
 no claim that passing the checks alone is a game-ready result.
 
+### 7. Repository cleanup and workflow consolidation (after engine work)
+
+This is the final implementation phase, **after phases 1–6 are complete and their reviewed
+changes are integrated**. The same engineering team is responsible for the cleanup. Do not
+start a competing refactor while the contact, rig and deformation tools are being implemented.
+Split cleanup into reviewable commits or PRs if necessary, but finish all six items below.
+This is a deletion/consolidation task, not an invitation to rewrite the working engine or
+move obsolete material into another folder in this checkout.
+
+The audit at `242b51a` found 804 tracked files totaling 31.6 MB of uncompressed content.
+The old pose sheets and historical creature evidence alone accounted for 25.5 MB (81%).
+These numbers describe the checked-out tree, not Git history or build artifacts. Re-measure
+on the integrated head before cleanup and after it; do not rewrite Git history.
+
+#### 7.1 Delete the legacy animation catalog
+
+- **Remove the whole `rust/library/animations/` collection from the repository**: all 348
+  rendered pose sheets, the old offline index, generated manifest, six deck files, checklist
+  and review notes. Delete the obsolete library lock and root/library documentation once
+  no current feature needs them. No archive subdirectory, replacement binary collection,
+  Git LFS, separate required repository, or new download step. Historical revisions are
+  already in Git. Do not substitute a different built-in creature library.
+- Keep the actual native motion generators, authored clips, gait/pose/driver tools, project-local
+  clip reuse and generic rig capability discovery. At present `gb-tools/src/animations.rs`
+  guesses archetypes from old part names and UID substrings (e.g. hoof, feather and bat),
+  loads the decks even to list native actions, and `animations bake` selects native clip names
+  rather than playing a recorded motion asset. Consolidate discovery around the resolved
+  rig's capabilities and explicit authored motion, not animal names or library filenames.
+  Provide a compact action list with supported/provisional/blocked status and actionable
+  prerequisites; native clip selection and bake must work without any catalog.
+- Remove the catalog-only bindings, schema and validation, CLI/MCP options, lock test and
+  packaging/benchmark dependencies. Update guides and tests to use direct motion discovery and
+  normal recipe builds. Decouple viewer/install home discovery from `library/animations`
+  (currently `gb-tools/src/library.rs` and `preview.rs`). If packaging still exists, package
+  only the actually required files and licenses. A fresh CLI/checkout must work without the
+  old library or its environment variables.
+
+#### 7.2 Delete historical generated evidence and retire obsolete plans/harnesses
+
+- **Delete `docs/creature-evidence/` in full**, including its committed GLB, MP4s, images,
+  generated results, compressed catalog and old acceptance reports. No copied archive inside
+  the repo, no new persistent GLBs or render artifacts. Preserve useful still-relevant tests
+  as small procedural inputs and assertions, not as the generated results. Prior evidence can
+  be read from its existing Git revision when needed.
+- Remove superseded construction roadmap, phase-evidence documents, implementation/follow-up
+  plans, historical model-pinned benchmark configuration and associated workflow scripts.
+  First transfer any still-current design rationale or genuinely useful operating instruction
+  into the one relevant current guide or source comment; don't retain overlapping versions.
+  In particular, the old `docs/benchmarks` frozen/model-pinned series is retired, not
+  re-frozen or reactivated. Remove its active CLI harness (`gb-tools/src/benchmark.rs`),
+  runner-specific tests, and phase 1–9 evidence scripts that only reproduce old results.
+  Retain or extract any general-purpose diagnostic, real export regression control, or useful
+  profiler/package smoke independent of that historical series. Do not delete valid tests of
+  current behavior simply because they originated in an older phase.
+- Update repository navigation, AGENTS.md (including its frozen-evidence instructions), and
+  packaging/tests so they no longer instruct agents to rely on the removed records. Historical
+  PRs and commits suffice as the archive; no mandatory historical benchmark or model pin.
+
+#### 7.3 Remove stale dependencies and make optional tooling truly optional
+
+- Audit every workspace manifest and actual import/usage graph. The audit found
+  `gb-parts/Cargo.toml` declaring `nalgebra 0.26` and `flate2` with no uses in that crate's
+  source, and workspace `glam` declared without a consuming member or lock entry. Remove
+  unused direct and workspace declarations, resolve and commit the updated lock.
+  `mikktspace` currently pulls `nalgebra 0.26.2` transitively for tangent generation: check
+  whether a lighter maintained configuration/replacement is available and equivalent before
+  changing it; do not remove required tangent generation or claim that nalgebra disappears
+  simply because its direct declaration does. Keep required math, compression, PNG, hashing,
+  and other live dependencies.
+- Separate native authoring dependencies (Rust/Cargo for a source checkout, FFmpeg for video)
+  from optional independent GLB validation/Three.js testing, optional browser preview bundling,
+  and optional Blender handoff/detail tools. Keep Khronos and headless Three.js parity as useful
+  independent checks, not mandatory viewer/runtime dependencies. Make setup commands explicit
+  and scoped. The Python `glb compare`/handoff and Blender audit actually use different imports;
+  isolate SciPy-heavy audit/strain tooling and other optional extras from the basic handoff and
+  core engine rather than deleting a live feature or requiring Blender for Rust.
+- Verify a clean build and direct binary/MCP use, and the optional Blender handoff, viewer and
+  validation entry points independently. Report remaining dependencies and why they are needed.
+
+#### 7.4 Retire legacy recipe compatibility
+
+- Replace the misleading `globberator3js.recipe` identity with the current standalone
+  Globberator format. Keep **one current recipe model and frame evaluator**. Remove the
+  permissive version-1 parser/ignored-fields behavior, version-1-only spine and mount
+  branches, `migrate --to 1|2`, downgrade/legacy parity policy, and associated CLI/MCP/guide
+  surface. Do not quietly reinterpret an old-format recipe as the new one; reject obsolete
+  formats with a clear message. No backward-compatibility requirement.
+- Convert small useful fixtures to the current schema and preserve the geometry, mount,
+  symmetry, kinematic, skinning and motion invariants they test. Remove tests whose sole
+  purpose is preserving obsolete output, old-format downgrade or frozen exact hashes;
+  retain deterministic behavior and exact-version delivery tests for the **current**
+  engine. Audit internal references to old catalog/generator names and obsolete route
+  assumptions, but keep general procedural body/part generators and live action tools that
+  are useful on new anatomy. Make this conversion after the engine changes so that cleanup
+  does not risk invalidating their in-flight fixtures.
+
+#### 7.5 One agent workflow and one version/delivery model
+
+- Use `try` → fast preview/self-review → `keep` → `kept` → full checks/exact checked
+  export as the single public iteration workflow. `run init/candidate/accept/reject/status/finish`
+  is a competing version system; remove it once any unique useful capabilities are integrated
+  into the current path. Migrate reference locks/comparisons, local project standards and
+  promotion of a checked artifact, final built-in normal-speed video and delivery manifest
+  into the canonical workflow. Preserve byte-accurate restore/reject, pending background
+  checks, exact artifact identity, invalidation and project-local storage/reuse. Do not
+  create a third runner or enforce blind comparisons on each edit.
+- Keep low-level build/render/video/recipe edit commands as composable tools, not alternative
+  prescribed workflows. Consolidate redundant command/MCP entries and capability descriptions.
+  Make the main README quickstart use `try` rather than manually applying and rendering
+  each change. An agent should need one concise entry guide and targeted tool help, not the
+  entire command list and all historical instructions in context before building.
+- Measure cold setup, normal edit/preview, kept-version check, final delivery, and
+  reference/preset reuse before and after on unchanged supported recipes. Verify that
+  deleting the old runner doesn't lose a genuinely used ability or make agent iteration slower.
+
+#### 7.6 Consolidate documentation and verify the lean checkout
+
+- Keep a short root README/AGENTS.md, the current architecture and active plan, and the
+  discoverable task reference under `rust/docs/` read via `guide`. One authoritative
+  explanation per operation. Keep advanced reference sections available on demand, not in
+  mandatory onboarding context. Remove dead links, old commands, stale part names, version and
+  model pins, conflicting test instructions and repeated workflow descriptions. Keep research
+  and animation design, skeleton-first diagnosis, optional Blender/detail path, and the
+  quality plateau/full checked-export rule. Keep all new engine tools documented.
+- Update `guide.rs`, CLI help/MCP schema, viewer/packaging scripts, launcher instructions,
+  and tests with the new paths. Audit docs and source for references to removed files,
+  library asset IDs, historical benchmark rules and command names. Validate relevant guide
+  links and runnable examples; do not leave two incomplete supported installations.
+- Final acceptance: all four engine capabilities remain usable as integrated in phase 6;
+  the full current test suite passes; an agent can start from a blank recipe, discover native
+  motion from its own rig, iterate quickly, keep/verify a version, play the GLB and produce the
+  review MP4 on a clean checkout without the deleted catalog/evidence and without Blender
+  or a browser. Test optional Blender and independent GLB playback separately. Report tracked
+  files/bytes removed, dependency changes, command/doc simplifications, timings and test results.
+  Record actual unresolved limitations. Generated assets and evidence for these tests stay
+  outside the repository. The cleanup is complete only when the obsolete trees are gone and
+  the retained workflow is coherent, not just when old files are hidden from the README.
+
 ## PR review and completion
 
 - Link every implementation PR to this plan and identify which deliverable it advances.
@@ -277,7 +415,7 @@ no claim that passing the checks alone is a game-ready result.
   geometry, and visual evidence of animation. Use targeted test runs during review and the
   full integrated suite before completion; do not add unnecessary new gates where warnings,
   diagnosis and optional repair give agents more useful control.
-- Completion means all four tools are implemented and usable together on the supported cases,
+- Engine completion (phases 1–6) means all four tools are implemented and usable together on the supported cases,
   with negative/clean controls passing and a plausible end-to-end neutral-clay result. Explicit
   residuals are acceptable for infeasible poses; generalized continuous collision-free or
   exact volume-preserving simulation is not claimed. Record unresolved cases separately, not

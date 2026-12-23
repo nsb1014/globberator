@@ -385,3 +385,46 @@ fn a_mistake_in_a_linked_area_is_named() {
         assert!(e.contains(says), "{e}");
     }
 }
+
+/// Stiff links over a long clip take too many steps to work out. That is said
+/// before any of them are run.
+#[test]
+fn links_too_fast_to_work_out_are_refused_at_once() {
+    let start = std::time::Instant::now();
+    let e = format!("{:#}", { let mut r = long(json!({"speed": 1000, "links": 12, "max": 0.05})); r["motion"]["clips"]["act"]["length"] = json!(30); build(r) }.err().expect("it built"));
+    assert!(e.contains("belly") && e.contains("speed") && e.contains("links") && e.contains("act"), "{e}");
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+    // A brisk one is fine.
+    build(long(json!({"speed": 20, "links": 12, "max": 0.05}))).unwrap();
+}
+
+/// The front patch is gripped through the jolt. Skin held still has nothing to
+/// pass on, and once let go it starts from rest.
+#[test]
+fn a_held_patch_does_not_drive_its_neighbours() {
+    let with = |hold: bool| {
+        let mut r = long(json!({}));
+        r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r3", "r4", 0.5], "theta": 0},
+            "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.2], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "bendLimits": [[5, 150], null]}]);
+        if hold { r["motion"]["clips"]["act"]["ops"] = json!([{"id": "press", "op": "hold", "limb": "arm_L", "to": "bone:loose_belly_5", "start": 0.3, "end": 2.5, "ramp": 0.1}]); }
+        build(r).unwrap()
+    };
+    let (free, held) = (with(false), with(true));
+    assert_eq!(held.report["loose"]["belly_5"]["held"].as_array().unwrap().len(), 1, "{}", held.report["loose"]);
+    let most = |b: &Built, bone: &str, from: f64, to: f64| {
+        let i = b.glb.joint_transforms(Some("act"), 0.0).unwrap().iter().position(|j| j.name == bone).unwrap();
+        // Beside where it hangs from, so the drop itself doesn't count.
+        let host = if bone.ends_with('5') || bone.ends_with('4') { "chest" } else { "ribs" };
+        let h = b.glb.joint_transforms(Some("act"), 0.0).unwrap().iter().position(|j| j.name == host).unwrap();
+        let at = |t: f64| { let j = b.glb.joint_transforms(Some("act"), t).unwrap(); scale(sub(j[i].position, j[h].position), 1.0 / b.scale) };
+        let rest = at(0.0);
+        (0..=40).map(|k| len(sub(at(from + (to - from) * k as f64 / 40.0), rest))).fold(0.0, f64::max)
+    };
+    let (a, b) = (most(&free, "loose_belly_5", 0.6, 2.4), most(&held, "loose_belly_5", 0.6, 2.4));
+    assert!(a > 0.02 && b < 0.001, "{a} {b}");
+    // Two patches along, only the held one could have sent it.
+    let (a, b) = (most(&free, "loose_belly_3", 0.6, 2.4), most(&held, "loose_belly_3", 0.6, 2.4));
+    assert!(a > 0.01 && b < 0.1 * a, "{a} {b}");
+    let (a, b) = (most(&free, "loose_belly_5", 2.7, 3.9), most(&held, "loose_belly_5", 2.7, 3.9));
+    assert!(b < 0.5 * a, "let go, it starts from rest: {a} {b}");
+}

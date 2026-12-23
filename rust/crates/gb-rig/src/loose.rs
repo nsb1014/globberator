@@ -66,6 +66,8 @@ pub struct Link {
 }
 
 impl Link {
+    /// How far apart the patches are.
+    pub fn step(&self) -> f64 { self.path.last().unwrap().1 / (self.count - 1) as f64 }
     /// How far along the path a place is.
     fn along(&self, p: V3) -> f64 {
         self.path.windows(2).map(|w| {
@@ -74,7 +76,6 @@ impl Link {
             (len(sub(p, add(w[0].0, scale(d, u)))), w[0].1 + (w[1].1 - w[0].1) * u)
         }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.0, |x| x.1)
     }
-    fn step(&self) -> f64 { self.path.last().unwrap().1 / (self.count - 1) as f64 }
     /// This patch's part of a place. All the patches together have the whole.
     fn part(&self, p: V3) -> f64 { 1.0 - smoothstep(0.0, 1.0, (self.along(p) / self.step() - self.index as f64).abs()) }
     /// Where the patch is on the path, and which of the path's joints is behind it.

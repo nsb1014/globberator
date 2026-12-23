@@ -8,7 +8,7 @@ use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// A bare trunk with an arm on each side that hangs beside it.
+/// A bare trunk with an arm on each side that goes out and then back along it.
 fn creature() -> Value {
     let mut r = gb_tools::ops::new_recipe("reacher", "blank").unwrap();
     r["version"] = json!(2);
@@ -16,15 +16,15 @@ fn creature() -> Value {
     r["spine"] = json!([{"id": "r0", "y": 0.5, "z": -0.5, "w": 0.15, "h": 0.15}, {"id": "r1", "y": 0.5, "z": 0.5, "w": 0.15, "h": 0.15}]);
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]});
     r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r0", "r1", 0.8], "theta": 0},
-        "segments": [[0.12, -0.1, 0.0], [0.12, -0.08, 0.0], [0.08, -0.03, 0.0]], "radii": [0.045, 0.035, 0.03, 0.02], "bendLimits": [[0, 150], null]}]);
+        "segments": [[0.26, 0.0, 0.0], [0.02, 0.0, -0.22], [0.0, 0.0, -0.16]], "radii": [0.045, 0.035, 0.03, 0.03], "bendLimits": [[0, 150], null]}]);
     r["motion"] = json!({"include": ["press"], "clips": {"press": swing([1.0, 1.0], DEEP)}});
     r
 }
-const DEEP: f64 = 100.0;
+const DEEP: f64 = 23.0;
 /// Both arms swing in to the flanks and out again, the left by `share[0]` of it.
 fn swing(share: [f64; 2], degrees: f64) -> Value {
-    let key = |d: f64| json!([[0, 0, 0, 0], [0.5, 0, 0, d], [1, 0, 0, 0]]);
-    json!({"length": 1.0, "loop": false, "tracks": {"bone:arm_0_L.rotation": key(-degrees * share[0]), "bone:arm_0_R.rotation": key(degrees * share[1])}})
+    let key = |d: f64| json!([[0, 0, 0, 0], [0.5, 0, d, 0], [1, 0, 0, 0]]);
+    json!({"length": 1.0, "loop": false, "tracks": {"bone:arm_0_L.rotation": key(degrees * share[0]), "bone:arm_0_R.rotation": key(-degrees * share[1])}})
 }
 
 fn save(dir: &Path, name: &str, r: &Value) -> PathBuf { let p = dir.join(name); write_json(&p, r); p }
@@ -59,24 +59,36 @@ fn root(glb: &GlbAsset, side: &str) -> (V3, f64) {
     (glb.joint_positions(None, 0.0).unwrap().into_iter().find(|b| b.0 == name).unwrap().1, glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap())
 }
 
-/// How deep the arm is in the trunk, in meters. Away from the arm's root the trunk
-/// bulges everywhere, so a point is as deep as it is behind the nearest of its faces.
+/// How far a point is from a triangle: to its plane if it is over it, else to an edge.
+fn off(p: V3, c: &[V3; 3]) -> f64 {
+    let n = norm(cross(sub(c[1], c[0]), sub(c[2], c[0])));
+    let edge = |k: usize| (c[k], sub(c[(k + 1) % 3], c[k]));
+    if (0..3).all(|k| { let (a, e) = edge(k); dot(cross(e, sub(p, a)), n) >= 0.0 }) { return dot(sub(p, c[0]), n).abs(); }
+    (0..3).map(|k| { let (a, e) = edge(k); let t = (dot(sub(p, a), e) / dot(e, e)).clamp(0.0, 1.0); len(sub(p, add(a, scale(e, t)))) }).fold(f64::INFINITY, f64::min)
+}
+
+/// How deep the arm is in the trunk, in meters, or less than 0 if it isn't. The
+/// trunk's side bulges everywhere there, so a point is in it when it is behind the
+/// face that is nearest.
 fn deepest(glb: &GlbAsset, lod: usize, side: &str, t: f64) -> f64 {
     let (at, unit) = root(glb, side);
-    let past = |p: &V3| len(sub(*p, at)) > 0.13 * unit;
-    let trunk: Vec<(V3, V3)> = part(glb, lod, "body", Some(t)).iter().zip(part(glb, lod, "body", None))
-        .filter(|(_, r)| r.iter().all(|p| past(p) && (p[2] - at[2]).abs() < 0.25 * unit && p[0] * at[0] > 0.0))
-        .map(|(c, _)| (c[0], cross(sub(c[1], c[0]), sub(c[2], c[0])))).filter(|f| len(f.1) > 0.0).map(|(p, n)| (p, norm(n))).collect();
+    let past = |p: &V3| (-0.6..-0.2).contains(&((p[2] - at[2]) / unit));
+    let way = if side == "L" { 1.0 } else { -1.0 };
+    let trunk: Vec<[V3; 3]> = part(glb, lod, "body", Some(t)).into_iter().zip(part(glb, lod, "body", None))
+        .filter(|(c, r)| r.iter().all(|p| past(p) && p[0] * way > 0.0) && len(cross(sub(c[1], c[0]), sub(c[2], c[0]))) > 0.0).map(|x| x.0).collect();
     assert!(trunk.len() > 20, "{}", trunk.len());
     part(glb, lod, &format!("arm_{side}"), Some(t)).iter().zip(part(glb, lod, &format!("arm_{side}"), None)).flat_map(|(c, r)| (0..3).filter(|k| past(&r[*k])).map(|k| c[k]).collect::<Vec<_>>())
-        .map(|p| trunk.iter().map(|(a, n)| -dot(sub(p, *a), *n)).fold(f64::INFINITY, f64::min)).fold(f64::NEG_INFINITY, f64::max)
+        .map(|p| {
+            let (d, c) = trunk.iter().map(|c| (off(p, c), c)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            if dot(sub(p, c[0]), cross(sub(c[1], c[0]), sub(c[2], c[0]))) < 0.0 { d } else { -d }
+        }).fold(f64::NEG_INFINITY, f64::max)
 }
 
 #[test]
 fn a_hand_in_the_flank_is_as_deep_as_the_file_says_on_both_sides_at_every_detail_level() {
     let dir = scratch("touch-depth");
     let mut r = creature();
-    r["motion"]["clips"]["press"] = swing([1.0, 0.8], DEEP);
+    r["motion"]["clips"]["press"] = swing([1.0, 0.9], DEEP);
     let file = export(&dir, "a.glb", &r);
     let glb = GlbAsset::load(&std::fs::read(&file).unwrap()).unwrap();
     let unit = root(&glb, "L").1;
@@ -87,8 +99,8 @@ fn a_hand_in_the_flank_is_as_deep_as_the_file_says_on_both_sides_at_every_detail
         let (side, lod) = (&row["between"][0].as_str().unwrap()[4..], row["lod"].as_u64().unwrap() as usize);
         let t = num(&row["worst"]["time"]);
         let want = deepest(&glb, lod, side, t);
-        assert!(want > 0.03 * unit, "the fixture does press in: {want}");
-        assert!((num(&row["worst"]["depthM"]) - want).abs() < 0.008 * unit, "{side} {lod}: {want} {}", row["worst"]);
+        assert!(want > 0.01 * unit, "the fixture does press in: {want}");
+        assert!((num(&row["worst"]["depthM"]) - want).abs() < 0.002 * unit, "{side} {lod}: {want} {}", row["worst"]);
         assert!((t - 0.5).abs() < 0.02 && row["worst"]["wrong"] == "overlap", "{}", row["worst"]);
         // It begins and ends where the file does, to within the closest look.
         let span = &row["spans"][0];
@@ -99,10 +111,10 @@ fn a_hand_in_the_flank_is_as_deep_as_the_file_says_on_both_sides_at_every_detail
         }
         // The joint it names does undo it, by about as much as it says.
         let arm = row["worst"]["joints"].as_array().unwrap().iter().find(|j| j["bone"] == format!("arm_0_{side}")).unwrap();
-        assert!((num(&arm["degrees"]) * num(&arm["mPerDegree"]) - want).abs() < 0.008 * unit, "{arm}");
+        assert!((num(&arm["degrees"]) * num(&arm["mPerDegree"]) - want).abs() < 0.002 * unit, "{arm}");
     }
     let of = |s: &str, l: u64| num(&rows.iter().find(|r| r["between"][0] == s && r["lod"] == l).unwrap()["worst"]["depthM"]);
-    for l in 0..3 { assert!(of("arm_L", l) > of("arm_R", l) + 0.005 * unit, "the left goes in further"); }
+    for l in 0..3 { assert!(of("arm_L", l) > of("arm_R", l) + 0.002 * unit, "the left goes in further"); }
     assert!(report["lods"][0]["coverage"][0]["closerLooks"].as_u64().unwrap() > 0);
 }
 
@@ -110,7 +122,7 @@ fn a_hand_in_the_flank_is_as_deep_as_the_file_says_on_both_sides_at_every_detail
 fn a_joint_that_only_bends_is_not_an_overlap_and_a_hand_held_clear_says_how_far() {
     let dir = scratch("touch-clear");
     let mut r = creature();
-    r["motion"]["clips"]["press"] = swing([1.0, 1.0], 25.0);
+    r["motion"]["clips"]["press"] = swing([1.0, 1.0], 5.0);
     let file = export(&dir, "a.glb", &r);
     let scan = touch(&file, &["--lod", "all"]).unwrap();
     assert!(scan["asMeant"] == true && scan["pairs"] == json!([]), "{scan}");
@@ -121,9 +133,30 @@ fn a_joint_that_only_bends_is_not_an_overlap_and_a_hand_held_clear_says_how_far(
     // Every corner of the hand to every corner of the flank can only be further.
     let (hand, flank) = (part(&glb, 0, "arm_L", Some(0.5)), part(&glb, 0, "body", Some(0.5)));
     let (at, unit) = root(&glb, "L");
-    let least = hand.iter().zip(part(&glb, 0, "arm_L", None)).flat_map(|(c, r)| (0..3).filter(|k| len(sub(r[*k], at)) > 0.2 * unit).map(|k| c[k]).collect::<Vec<_>>()).flat_map(|p| flank.iter().flatten().map(move |q| len(sub(p, *q)))).fold(f64::INFINITY, f64::min);
+    let least = hand.iter().zip(part(&glb, 0, "arm_L", None)).flat_map(|(c, r)| (0..3).filter(|k| r[*k][2] < at[2] - 0.2 * unit).map(|k| c[k]).collect::<Vec<_>>()).flat_map(|p| flank.iter().flatten().map(move |q| len(sub(p, *q)))).fold(f64::INFINITY, f64::min);
     let gap = num(&row["worst"]["gapM"]);
     assert!(gap > 0.0 && gap <= least + 1e-4 && gap > least - 0.05 * unit, "{gap} {least}");
+}
+
+#[test]
+fn a_piece_set_into_the_flank_is_at_home_there_and_is_hit_by_the_hand_however_the_creature_is_turned() {
+    let dir = scratch("touch-nested");
+    let mut r = creature();
+    // A separate ball half sunk in each flank, where the hand comes down.
+    r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "orient": "surface", "mirror": true, "mount": {"bind": ["r0", "r1", 0.35], "theta": 0},
+        "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.045, 0.045, 0.045]}]}}]);
+    let still = export(&dir, "a.glb", &r);
+    let mut turned = r.clone();
+    turned["motion"]["clips"]["press"]["tracks"]["bone:pelvis.rotation"] = json!([[0, 30, 70, 20], [1, 30, 70, 20]]);
+    let turned = export(&dir, "b.glb", &turned);
+    let (a, b) = (touch(&still, &["--lod", "all"]).unwrap(), touch(&turned, &["--lod", "all"]).unwrap());
+    for side in ["L", "R"] {
+        let (ball, arm) = (format!("ball_{side}"), format!("arm_{side}"));
+        assert!(pair(&a, "body", &ball).is_none(), "it was set in there: {a}");
+        assert_eq!(pair(&touch(&still, &["--between", &format!("{ball},body")]).unwrap(), &ball, "body").unwrap()["joined"], true);
+        let deep = |r: &Value| num(&pair(r, &arm, &ball).unwrap_or_else(|| panic!("{ball}: {r}"))["worst"]["depthM"]);
+        assert!(deep(&a) > 0.005 && (deep(&a) - deep(&b)).abs() < 1e-3, "{} {}", deep(&a), deep(&b));
+    }
 }
 
 #[test]
@@ -219,7 +252,7 @@ fn a_shape_that_fills_the_flank_is_named_as_what_brings_it_there() {
     let dir = scratch("touch-shape");
     let mut r = creature();
     // The hand stays where it is, and the flank swells into it.
-    r["shapes"] = json!({"fed": {"ops": [{"op": "inflate", "mask": {"region": "body"}, "protect": [{"region": "arm"}], "falloff": 0.05, "strength": 0.16}]}});
+    r["shapes"] = json!({"fed": {"ops": [{"op": "inflate", "mask": {"capsule": [[0, 0.5, -0.35], [0, 0.5, 0.0]], "radius": 0.17}, "falloff": 0.06, "strength": 0.12}]}});
     r["motion"]["clips"]["press"] = json!({"length": 1.0, "loop": false, "tracks": {"shape:fed": [[0, 0], [0.5, 1], [1, 0]]}});
     let file = export(&dir, "a.glb", &r);
     let report = touch(&file, &["--between", "arm_L,body", "--lod", "all"]).unwrap();

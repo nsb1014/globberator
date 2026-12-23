@@ -242,6 +242,9 @@ pub struct Pair {
     pub b: Option<Patch>,
     /// Places in the seat of the join between them.
     seat: HashSet<u32>,
+    /// Places on the join itself, and how far along the skin every place is from it.
+    join: Vec<u32>,
+    from_join: OnceLock<Vec<f64>>,
     /// Places where they already overlap at rest.
     sunk: HashSet<u32>,
     /// Where they share skin, or are one part: which side each triangle is on, 1
@@ -260,7 +263,7 @@ pub struct Pair {
 #[derive(Clone, Debug)]
 pub struct Reading {
     /// The smallest distance between them. None where one is in the other, or
-    /// where they are joined and nothing past their seat has come close.
+    /// where they are joined and are near each other only beside their seat.
     pub gap: Option<f64>,
     /// How deep the deepest place of either is in the other, 0 if none is.
     pub depth: f64,
@@ -294,12 +297,12 @@ impl Pair {
     pub fn new(mesh: &Mesh, a: &dyn Fn(usize) -> bool, b: Option<&dyn Fn(usize) -> bool>, reach: Option<f64>) -> Pair {
         let a = Patch::new(mesh, a);
         let sides = |a: &Patch, b: Option<&Patch>| { let mut s = vec![0; mesh.indices.len() / 3]; for (p, k) in [(Some(a), 1), (b, 2)] { for &f in p.iter().flat_map(|p| &p.faces) { s[f as usize] = k; } } s };
-        let Some(b) = b else { return Pair { shared: Some(sides(&a, None)), a, b: None, seat: HashSet::new(), sunk: HashSet::new(), reach: reach.unwrap_or(0.08 * mesh.height), joined: true, close: Default::default() } };
+        let Some(b) = b else { return Pair { shared: Some(sides(&a, None)), a, b: None, seat: HashSet::new(), sunk: HashSet::new(), reach: reach.unwrap_or(0.08 * mesh.height), joined: true, join: vec![], from_join: Default::default(), close: Default::default() } };
         let b = Patch::new(mesh, b);
         let mine: HashSet<u32> = a.places.iter().copied().collect();
         let mut seam: HashSet<u32> = b.places.iter().copied().filter(|v| mine.contains(v)).collect();
         // A piece set into another shares no skin with it. Its seat starts from what is sunk.
-        let mut pair = Pair { shared: (!seam.is_empty()).then(|| sides(&a, Some(&b))), a, b: Some(b), seat: HashSet::new(), sunk: HashSet::new(), reach: 0.0, joined: false, close: Default::default() };
+        let mut pair = Pair { shared: (!seam.is_empty()).then(|| sides(&a, Some(&b))), a, b: Some(b), seat: HashSet::new(), sunk: HashSet::new(), reach: 0.0, joined: false, join: vec![], from_join: Default::default(), close: Default::default() };
         let (ta, tb) = (pair.a.tree.clone(), pair.b.as_ref().unwrap().tree.clone());
         for (from, to, tree) in [(&pair.a, pair.b.as_ref().unwrap(), &tb), (pair.b.as_ref().unwrap(), &pair.a, &ta)] {
             if to.sheet { continue; }
@@ -315,6 +318,8 @@ impl Pair {
         }
         seam.extend(pair.sunk.iter().copied());
         pair.joined = !seam.is_empty();
+        pair.join = seam.iter().copied().collect();
+        pair.join.sort_unstable();
         // Each join has a seat of its own size.
         let mut left: std::collections::BTreeSet<u32> = seam.iter().copied().collect();
         let mut near = Near::default();
@@ -462,9 +467,14 @@ impl Pair {
         let b = self.other();
         let mut least = f64::INFINITY;
         let mut best: Option<(Spot, Spot, V3, V3)> = None;
-        // Joined parts are always near each other beside their seat. They have
-        // come close only where they were twice as far apart at rest.
-        let came = |s: Spot, t: Spot, d: f64| !self.joined || len(sub(mesh.at(&mesh.rest, s), mesh.at(&mesh.rest, t))) > 2.0 * d.max(enough);
+        // Joined parts are always near each other beside their seat. Two places are
+        // apart from that where the way between them along the skin, which has to go
+        // through the join, is twice as long as straight across.
+        let from_join = self.joined.then(|| self.from_join.get_or_init(|| { let mut near = Near::default(); mesh.along(self.join.iter().copied(), f64::INFINITY, &mut near); near.best }));
+        let came = |s: Spot, t: Spot, d: f64| from_join.is_none_or(|far| {
+            let way = |s: Spot| (0..3).map(|k| far[mesh.place[mesh.indices[3 * s.face + k] as usize] as usize]).fold(f64::INFINITY, f64::min);
+            way(s) + way(t) > 2.0 * d.max(enough)
+        });
         for (side, from, to, tree) in [(0, &self.a, b, tb), (1, b, &self.a, ta)] {
             for &v in from.places.iter().filter(|v| !self.seat.contains(v)) {
                 let q = vertex(p, v as usize);

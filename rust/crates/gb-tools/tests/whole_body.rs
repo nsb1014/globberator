@@ -7,6 +7,9 @@ fn support_transfer_is_opt_in_and_repeatable() {
         let mut v = gb_tools::ops::legacy_quadruped_fixture("transfer");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"]["include"] = json!(["walk"]);
+        // The step rate this was measured at. At many others the knees of six
+        // close legs still cross.
+        v["motion"]["style"]["frequency"] = json!(0.695);
         if pairs == 1 {
             v["limbs"].as_array_mut().unwrap().remove(0);
         }

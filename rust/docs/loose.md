@@ -65,6 +65,9 @@ patches that pull on their neighbours. A jolt at one end then travels to the oth
   chest, a kick or a bending spine starts a wave there.
 - **`max`** is at most 0.6 of the distance between patches, so neighbours don't fold the skin between them.
 - **Each patch has its own row** in the report, `blubber_1` and on. Their `time`s show the wave passing.
+- **A held patch passes nothing on.** With a [`hold`](motion-ops.md) on `bone:loose_blubber_3`, its neighbours swing
+  against skin that is still.
+- **A very fast wave over close patches is refused** before it is worked out. The error gives a `speed` that fits.
 - A flat, heavy belly also needs a [pad](pads.md).
 
 ## Read the result
@@ -100,7 +103,8 @@ Tails follow through in loops by default. Give one a `dynamics` object to get th
 
 ## Limits
 
-- An area moves as one lump. It has no folds or ripples of its own.
+- Without [`along`](#let-a-wave-run-through-it), an area moves as one lump. Neither kind folds. For that, let a
+  [shape](shapes.md) follow the bend.
 - Contact is tested on a sample of the moving skin at every frame. It allows one voxel more
   than the pose itself. An area sees the clip's [shapes](shapes.md), a swinging part
   sees neither those nor a clip's scale. Two loose areas don't push each other.
@@ -108,5 +112,5 @@ Tails follow through in loops by default. Give one a `dynamics` object to get th
 
 ## In the exported file
 
-Each area is an ordinary bone, `loose_NAME`, with baked keys, on every detail level. An engine
+Each area is an ordinary bone, `loose_NAME`, or a row of them, `loose_NAME_1` and on, with baked keys, on every detail level. An engine
 that has its own jiggle physics can drive that bone instead.

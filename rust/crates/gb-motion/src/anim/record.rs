@@ -20,6 +20,8 @@ const LEAST_STRETCH: f64 = 0.15;
 
 /// Minimum keys per locomotion cycle, so linear playback between keys keeps planted feet still.
 pub const MIN_CYCLE_KEYS: usize = 64;
+/// Enough to show one wingbeat or swimming stroke.
+const MIN_BEAT_KEYS: usize = 12;
 
 pub struct Recorded { pub clip: Clip, pub travel: Vec<[f64; 4]> }
 
@@ -116,15 +118,46 @@ fn last_key(tracks: &std::collections::HashMap<String, Vec<(f64, f64)>>, bones: 
 }
 
 /// When a clip says it stands on the ground.
-enum Ground { Unsaid, Always, Never, During(Vec<[f64; 2]>) }
+#[derive(Debug, PartialEq)]
+pub(super) enum Ground { Unsaid, Always, Never, During(Vec<[f64; 2]>) }
+
+impl Ground {
+    /// How far a body may be down at `t`: it comes down after a time on the
+    /// ground begins and is up again when it ends, within `ramp` of either. An
+    /// end that is also the clip's own has no ramp.
+    pub(super) fn holds(&self, t: f64, ramp: f64, looped: bool, full: f64) -> f64 {
+        let Ground::During(spans) = self else { return if *self == Ground::Never { 0.0 } else { 1.0 } };
+        let (first, last) = (spans[0][0] <= 1e-9, spans[spans.len() - 1][1] >= full - 1e-9);
+        let open = !looped || first && last;
+        spans.iter().map(|[a, b]| {
+            if t < a - 1e-9 || t > b + 1e-9 { return 0.0; }
+            if ramp <= 0.0 { return 1.0; }
+            let into = if open && *a <= 1e-9 { 1.0 } else { (t - a) / ramp };
+            let left = if open && *b >= full - 1e-9 { 1.0 } else { (b - t) / ramp };
+            into.min(left).clamp(0.0, 1.0)
+        }).fold(0.0, f64::max)
+    }
+}
 
 /// `motion.clips.NAME.ground`. Its times run to `length`, as the clip's tracks do.
 fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> {
     let at = format!("motion.clips.{clip}.ground");
+    let settle = spec["ops"].as_array().into_iter().flatten().find(|o| o["op"] == "settle");
     Ok(match spec.get("ground") {
-        None => Ground::Unsaid,
+        None => {
+            // A settle op says the body is on the ground, unless the base is a swim or a flight.
+            if let (Some(op), Some(base)) = (settle, spec["base"].as_str().filter(|b| is_free(b))) {
+                anyhow::bail!("{at}: the settle op {} rests the body on the ground, but {base} is off the ground. Add \"ground\": true, or the times it is on the ground as [[from, to], ...], or remove the op", op["id"]);
+            }
+            if settle.is_some() { Ground::Always } else { Ground::Unsaid }
+        }
         Some(Value::Bool(true)) => Ground::Always,
-        Some(Value::Bool(false)) => Ground::Never,
+        Some(Value::Bool(false)) => {
+            if let Some(op) = settle {
+                anyhow::bail!("{at}: the settle op {} rests the body on the ground, but this clip says it is never on the ground. Give the times it is, as [[from, to], ...], or remove the op", op["id"]);
+            }
+            Ground::Never
+        }
         Some(v) => {
             let spans: Vec<[f64; 2]> = serde_json::from_value(v.clone()).with_context(|| format!("{at}: expected true, false, or the times it is on the ground as [[from, to], ...]"))?;
             anyhow::ensure!(!spans.is_empty(), "{at}: no times given; use false for a clip that is never on the ground");
@@ -268,9 +301,9 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }
         looped = FREE_LOOPS.contains(&bname);
         // A small flier beats too fast for the clip's own rate to show it.
-        if an.rig.sized.is_some() {
+        if an.rig.sized.is_some() && an.fin_wave.is_none() {
             let beat = an.stroke_length(if super::animator::is_swim(bname) { "swim" } else { "fly" }) / an.rig.style.frequency.max(1e-6);
-            frames = ((length * fps).round() as usize).max((length / beat * MIN_CYCLE_KEYS as f64).ceil() as usize).min(4000);
+            frames = ((length * fps).round() as usize).max((length / beat * MIN_BEAT_KEYS as f64).ceil() as usize).min(4000);
             dt = length / frames as f64;
         }
         ty = if looped { "locomotion" } else { "action" };
@@ -452,9 +485,10 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // Linked bars where the pose leaves them, so grips can hold them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
     // The body comes to rest before anything takes hold of it.
+    let ground = match custom { Some(spec) => read_ground(name, spec, if spec.get("base").is_some() { 1. } else { duration })?, None => Ground::Unsaid };
     let rested = compiled_ops.as_ref().map(|ops| {
         let up: Vec<f64> = travel.iter().map(|t| if looped { 0.0 } else { t[1] }).collect();
-        super::settle::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, &up)
+        super::settle::apply(&an.rig, parents, ops, &ground, duration, looped, &mut quats, &mut trans, &scales, &shapes, &up)
     }).unwrap_or_default();
     // Grips last, so that nothing above moves them again.
     let solved = match &compiled_ops {
@@ -552,7 +586,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     });
     if let Some(spec) = custom {
         let phase = spec.get("base").is_some();
-        match read_ground(name, spec, if phase { 1. } else { duration })? {
+        match ground {
             Ground::Always => report["grounded"] = json!(true),
             Ground::Never => report["grounded"] = json!(false),
             Ground::During(spans) => {

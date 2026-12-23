@@ -140,11 +140,18 @@ impl Ground {
 /// `motion.clips.NAME.ground`. Its times run to `length`, as the clip's tracks do.
 fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> {
     let at = format!("motion.clips.{clip}.ground");
+    let settle = spec["ops"].as_array().into_iter().flatten().find(|o| o["op"] == "settle");
     Ok(match spec.get("ground") {
-        None => Ground::Unsaid,
+        None => {
+            // A settle op says the body is on the ground, unless the base is a swim or a flight.
+            if let (Some(op), Some(base)) = (settle, spec["base"].as_str().filter(|b| is_free(b))) {
+                anyhow::bail!("{at}: the settle op {} rests the body on the ground, but {base} is off the ground. Add \"ground\": true, or the times it is on the ground as [[from, to], ...], or remove the op", op["id"]);
+            }
+            if settle.is_some() { Ground::Always } else { Ground::Unsaid }
+        }
         Some(Value::Bool(true)) => Ground::Always,
         Some(Value::Bool(false)) => {
-            if let Some(op) = spec["ops"].as_array().into_iter().flatten().find(|o| o["op"] == "settle") {
+            if let Some(op) = settle {
                 anyhow::bail!("{at}: the settle op {} rests the body on the ground, but this clip says it is never on the ground. Give the times it is, as [[from, to], ...], or remove the op", op["id"]);
             }
             Ground::Never

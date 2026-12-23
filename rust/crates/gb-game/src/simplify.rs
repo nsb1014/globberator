@@ -194,11 +194,17 @@ fn legal_src(r: &Round, e: Edge, src: u32) -> bool {
     let d = r.border_degree[src as usize];
     d == 0 || d == 2 && e.border
 }
+/// What a difference in how far a shape moves two vertices costs, against an error at rest. An
+/// even spread over a surface is no error, so it counts for less. Tried from 0 to 5 on bends,
+/// contacts and dents: from 0.2 to 0.5 the coarsest level keeps all of them.
+const SHAPE_ERROR: f64 = 0.3;
+
 struct Mesh<'a> {
     ix: &'a [u32],
     weld: &'a [u32],
     p: &'a [V],
     uv: Option<&'a [f32]>,
+    shapes: &'a [&'a [[f32; 3]]],
 }
 impl Mesh<'_> {
     fn wedge(&self, c: u32) -> u32 {
@@ -212,6 +218,22 @@ impl Mesh<'_> {
             sub(self.p[self.geo(next(c)) as usize], p),
             sub(self.p[self.geo(prev(c)) as usize], p),
         )
+    }
+    /// Does a face turn over with a shape on, that doesn't at rest or before?
+    fn folds(&self, c: u32, from: u32, to: u32) -> bool {
+        let (a, b) = (self.geo(next(c)) as usize, self.geo(prev(c)) as usize);
+        self.shapes.iter().any(|s| {
+            let still = |v: usize| s[v] == [0.0; 3];
+            if still(from as usize) && still(to as usize) && still(a) && still(b) {
+                return false;
+            }
+            let at = |v: usize| {
+                let m = s[v].map(|x| x as f64);
+                [0, 1, 2].map(|k| self.p[v][k] + m[k])
+            };
+            let face = |v: u32| cross(sub(at(a), at(v as usize)), sub(at(b), at(v as usize)));
+            dot(face(from), face(to)) < 0.
+        })
     }
     fn map_edge(&self, e: Edge, from: u32) -> Option<Map> {
         let pair = |c| {
@@ -299,6 +321,9 @@ impl Mesh<'_> {
             if so > 0. && (sn < so * 1e-10 || d <= 0. || d * d < 0.04 * so * sn) {
                 return None;
             }
+            if self.folds(c, from, to) {
+                return None;
+            }
             if let Some(uv) = self.uv {
                 let a = self.wedge(ca) as usize * 2;
                 let b = self.wedge(cb) as usize * 2;
@@ -333,12 +358,13 @@ pub(crate) fn simplify(
     uvs_and_groups: Option<(&[f32], &[u32])>,
     skin: Option<(&[u16], &[f32])>,
 ) -> Vec<u32> {
-    simplify_locked(indices, positions, normals, target_tris, uvs_and_groups, skin, None)
+    simplify_locked(indices, positions, normals, target_tris, uvs_and_groups, skin, None, &[])
 }
 
 /// [`simplify`], never collapsing away a `locked` vertex (any wedge of it):
 /// it keeps its exact position and weights, so a feature's attachment points
-/// survive every detail level.
+/// survive every detail level. Vertices that `shapes` move differently are
+/// kept like any other detail, and no face turns over with one on.
 pub(crate) fn simplify_locked(
     indices: &[u32],
     positions: &[f32],
@@ -347,6 +373,7 @@ pub(crate) fn simplify_locked(
     uvs_and_groups: Option<(&[f32], &[u32])>,
     skin: Option<(&[u16], &[f32])>,
     locked: Option<&[bool]>,
+    shapes: &[&[[f32; 3]]],
 ) -> Vec<u32> {
     if indices.len() / 3 <= target_tris {
         return indices.to_vec();
@@ -408,6 +435,7 @@ pub(crate) fn simplify_locked(
             weld: &weld,
             p: &p,
             uv,
+            shapes,
         };
         let r = Round::build(&ix, &weld);
         if first {
@@ -501,13 +529,16 @@ pub(crate) fn simplify_locked(
                 }
                 attr += 0.12 * (1. - overlap.clamp(0., 1.) as f64).powi(2);
             }
+            // How far off the worst shape puts the vertex, counted like an error at rest.
+            // Not the sum: the same shape twice shows nothing more.
+            let bent: f64 = SHAPE_ERROR * shapes.iter().map(|s| (0..3).map(|k| (s[a][k] - s[b][k]) as f64).map(|d| d * d).sum::<f64>()).fold(0., f64::max);
             let ab_cost = if ab {
-                q[a].eval(p[b]) + q[b].eval(p[b]) + attr * length2 * mass[a]
+                q[a].eval(p[b]) + q[b].eval(p[b]) + (attr * length2 + bent) * mass[a]
             } else {
                 f64::INFINITY
             };
             let ba_cost = if ba {
-                q[a].eval(p[a]) + q[b].eval(p[a]) + attr * length2 * mass[b]
+                q[a].eval(p[a]) + q[b].eval(p[a]) + (attr * length2 + bent) * mass[b]
             } else {
                 f64::INFINITY
             };

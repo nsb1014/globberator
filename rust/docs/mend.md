@@ -1,0 +1,83 @@
+# Put right the skin that a pose spoils
+
+A joint that bends far loses volume and pinches its skin. Two parts that press together cut into each other.
+`motion mend` works out where the skin should lie, and writes it as a [shape](shapes.md) that you can edit.
+Your recipe stays as it was.
+
+```sh
+globberator motion mend RECIPE --clip fold --bone hind_1_L --out DIR      # a joint that bends
+globberator motion mend RECIPE --clip press --between fin_L,body --out DIR   # two parts that press
+globberator try RECIPE DIR/ops.json --clip fold --compare                 # look at the whole clip
+globberator apply RECIPE DIR/ops.json                                     # keep it
+```
+
+It takes about 2 to 6 seconds.
+
+## Ask first if it is the right tool
+
+| What is wrong | Use |
+| --- | --- |
+| The pose itself: a limb in the wrong place, or a joint past its limit | Change the clip, or [`motion clear`](clear.md) |
+| The skin is pinched at small bends already | Wider [weights](rig-controls.md), or move the joint to the middle of the limb |
+| A soft belly that any limb may press, in any clip | [`soft`](soft.md) |
+| One joint that spoils its skin when it bends far | `motion mend --bone` |
+| One clip in which two parts press together | `motion mend --between` |
+
+If the joint is past its limit, the report says so under `first`. A shape would only hide that.
+
+## A joint, or two parts
+
+- **`--bone`** looks at the furthest bend of that joint in the clip. The shape has a `follow`, so it comes on with the same
+  bend in every clip, at any speed. With a mirrored joint, both sides get it. It is worked out with this joint bent and
+  the others at rest, so it holds whatever else the creature does. Bends count from the rest pose:
+  a creature that stands with its knees bent wears part of the shape as it stands.
+- **`--between`** looks at every key at which the two go into each other. The same bend may meet nothing in another
+  clip, so the shape gets a track in this clip only, which eases in for a quarter of a second before
+  they meet and out after. Run it again if the clip changes.
+
+| Option | What it does |
+| --- | --- |
+| `--from S`, `--to S` | Look at this part of the clip only. |
+| `--shapes N` | At most this many shapes, 1 to 6. 3 if left out. |
+| `--id NAME` | What to call them. `mend_` and the bone or parts if left out. Running it again replaces its own. |
+| `--voxel V` | Clay size to work on. |
+
+## Read the result
+
+- **`before`** and **`after`** are the worst time, read from the changed recipe after it is built again:
+
+  | | Sound | |
+  | --- | --- | --- |
+  | `pressedTo` | above 0.5 | the share of its area that the most pressed skin keeps |
+  | `pulledTo` | below 1.7 | how many times as long the most pulled skin is |
+  | `intoM` | 0 | how deep it goes into the other skin, in metres |
+  | `turnedOver` | 0 | the share of the skin that has folded over |
+  | `volume` | 0.9 to 1.08 | what is left of the volume round the joint |
+
+- **`holdsTo`**: past this bend the shape no longer grows. `pastIt` shows the furthest bend, before and after.
+- **`heldBack`**: some of the skin lies against other skin in this clip and was left alone.
+- **`stillInto`**: what is left for the motion.
+- **`flattened`**: the weights all but flatten some skin, so a shape has little hold on it. Fix the weights.
+- **`offM`** is how far the shape is from what was worked out, `betweenM` how far off it is between two shapes, and
+  `elsewhereM` how far any other skin moves.
+
+`fits` is false when no compact shape comes near what is needed, or it does harm: nothing may be pinched, pulled, turned over or pushed into
+other skin more than before. Then nothing is written, and `next` says what to try.
+
+## Edit it
+
+```json
+"shapes": {"mend_hind_1_1": {"pair": true, "follow": {"bones": ["hind_1"], "by": [42, -1, -8]},
+  "moves": {"reach": 0.054, "at": [[0.17, 0.46, -0.41, 0.004, 0.01, 0.012]]}}}
+```
+
+It is a normal shape. [Move, add or remove places](shapes.md#place-by-place), change `by` or the track, or delete it.
+
+## Limits
+
+- It is a good shape for skin and not an anatomy. It draws no kneecap, tendon or fold. Add those with `ops` in a shape of your own.
+- It counts what the clip's other shapes do, and adds to them.
+- Skin that a recipe [protects](sculpting.md), and skin that an eye, a claw or a plate sits on, isn't moved.
+- Only clay moves. Where a limb is folded so far that its two sides have no room, no shape can make it.
+- With `--between`, round a limb's own root little can move, since both parts are one skin there.
+  It can leave a small pit where the limb leaves the body. Look at the picture, and take out the places there if it shows.

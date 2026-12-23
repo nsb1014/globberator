@@ -48,12 +48,12 @@ const PLACES: usize = 6;
 const LIMIT: f64 = 0.05;
 
 /// How a joint's limit reads a turn from rest.
-enum Range { None, Turn(Limit), /// The bend from the bone above to the one below, in degrees.
+pub(super) enum Range { None, Turn(Limit), /// The bend from the bone above to the one below, in degrees.
     Bend { axis: V3, above: V3, below: V3, low: f64, high: f64 } }
 
 impl Range {
     /// How far past each side of it a turn is, in degrees. Less than 0 is within.
-    fn past(&self, q: Quat) -> Vec<f64> {
+    pub(super) fn past(&self, q: Quat) -> Vec<f64> {
         let split = |a: V3| {
             let about = (2.0 * dot([q[0], q[1], q[2]], a).atan2(q[3]).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
             let rest = quat_mul(q, quat_axis_angle(a, -about.to_radians()));
@@ -246,7 +246,7 @@ fn asked(text: &str, asset: &Asset) -> Result<(usize, Option<String>, Option<f64
 }
 
 /// What each limb says of its inner joints: the bend it allows, or only the way it bends.
-fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>)> {
+pub(super) fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>)> {
     let body = Body::new(recipe, asset)?;
     let (mut out, mut hinge): (Vec<Range>, Vec<Option<V3>>) = (body.limits.iter().map(|l| match l { Limit::Free => Range::None, l => Range::Turn(l.clone()) }).collect(), vec![None; asset.bones.len()]);
     if asset.layout.spine.is_none() || asset.layout.limbs.is_empty() { return Ok((out, hinge)); }
@@ -265,6 +265,8 @@ fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>
     }
     Ok((out, hinge))
 }
+
+pub(super) fn whole_name(s: &Side) -> &str { &s.name }
 
 fn whole(l: &Level, k: usize) -> Side { Side { name: l.groups[k].0.clone(), parts: l.groups[k].1.clone(), bones: vec![] } }
 

@@ -31,9 +31,19 @@ flexed muscle. A clip turns it on by a value from 0 (at rest) to 1. No bones are
   always read on the resting skin.
 - **`"pair": true`** writes the left side and mirrors it. `shape:smile` moves both sides, and
   `shape:smile_L` or `shape:smile_R` moves one.
-- **`stretch`** makes part of the creature longer or shorter. A shape needs `ops`, a
-  `stretch` or both.
+- **`stretch`** makes part of the creature longer or shorter. A shape needs `ops`, `moves` or a
+  `stretch`.
 - A shape that moves nothing is an error.
+
+## Place by place
+
+```json
+"shapes": {"elbow": {"moves": {"reach": 0.05, "at": [[0.4, 0.41, -0.1, 0, 0.02, 0], [0.4, 0.46, -0.1, 0, 0, 0]]}}}
+```
+
+`moves` is for a form that no op makes. [`motion mend`](mend.md) writes it. Each row of `at` is a place on the resting
+skin and how far it goes: `x, y, z, dx, dy, dz`, at most 400 rows. The skin between goes by a mix of the places within
+`reach` that face the same way. A row of zeros holds the skin there. `ops` in the same shape are added to it.
 
 For a round swelling, use a small `radius` with a wide `falloff`. A wide `radius` with a
 short `falloff` lifts a flat patch with steep sides.
@@ -85,6 +95,7 @@ turns, in every clip that turns it: tracks, drivers, gaits, springs and holds al
 
 - **`by`** is the turn from rest at which the shape is fully on, in degrees about x, y and z as in a
   `bone:NAME.rotation` track. Half the turn gives half the shape. A turn the other way gives none.
+- **`from`** is the share of `by` at which the shape starts, 0 to 0.95. Use it for a second shape that takes over in a deep bend.
 - **`bones`** lists the joints that share the bend. Their turns add up.
 - With `pair`, the right side follows the mirrored turn, so `"by": [0, 30, 0]` folds the left side on a
   turn to the left and the right side on a turn to the right.
@@ -95,7 +106,7 @@ turns, in every clip that turns it: tracks, drivers, gaits, springs and holds al
 - `rom` shows it too, so you can judge a bend without writing a clip.
 
 [`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`
-one line. To show the folds a little at rest, put a shallow copy in `sculpt`.
+one line. For a bend that thins or pinches the limb, let [`motion mend`](mend.md) work it out. To show the folds a little at rest, put a shallow copy in `sculpt`.
 
 ## Move it
 

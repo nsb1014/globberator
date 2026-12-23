@@ -363,7 +363,18 @@ impl<'a> Softs<'a> {
 /// A few of the keys, so that every other is near a mix of them, and each clip's mix at each
 /// of its keys. No place is off by more than `within`, unless that takes more than `most`.
 fn few(all: &[Pressed], within: f64, most: usize) -> (Vec<Vec<f32>>, Vec<Vec<Vec<f64>>>) {
-    let keys: Vec<&Vec<f32>> = all.iter().flat_map(|p| &p.moves).collect();
+    let (picked, mix) = basis(&all.iter().flat_map(|p| &p.moves).collect::<Vec<_>>(), within, most);
+    let mut mix = mix.into_iter();
+    let weights = all.iter().map(|p| {
+        let mut w: Vec<Vec<f64>> = mix.by_ref().take(p.moves.len()).collect();
+        if w.is_empty() { w = vec![vec![0.0; picked.len()]; p.round]; }
+        w
+    }).collect();
+    (picked, weights)
+}
+
+/// A few of `keys`, and how much of each makes every one of them.
+pub fn basis(keys: &[&Vec<f32>], within: f64, most: usize) -> (Vec<Vec<f32>>, Vec<Vec<f64>>) {
     let mut picked: Vec<Vec<f32>> = vec![];
     // How each picked key goes with every key, and with each other.
     let mut with: Vec<Vec<f64>> = vec![];
@@ -400,13 +411,7 @@ fn few(all: &[Pressed], within: f64, most: usize) -> (Vec<Vec<f32>>, Vec<Vec<Vec
             w
         }).collect();
     }
-    let mut mix = mix.into_iter();
-    let weights = all.iter().map(|p| {
-        let mut w: Vec<Vec<f64>> = mix.by_ref().take(p.moves.len()).collect();
-        if w.is_empty() { w = vec![vec![0.0; picked.len()]; p.round]; }
-        w
-    }).collect();
-    (picked, weights)
+    (picked, mix)
 }
 
 /// Give the asset the shapes that its clips brought, when the clips are finished.

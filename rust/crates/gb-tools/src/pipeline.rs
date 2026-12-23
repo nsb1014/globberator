@@ -174,8 +174,11 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
             for v in seams { l[v] = true; }
         }
+        // Shapes that follow a bend are on together, so they are looked at together as well.
+        let led: Vec<_> = asset.shapes.iter().filter(|s| asset.layout.shapes.iter().any(|l| l.name == s.name && l.follow.is_some())).collect();
+        let all: Vec<[f32; 3]> = if led.len() > 1 { (0..asset.vertex_count()).map(|v| [0, 1, 2].map(|k| led.iter().map(|s| s.moves[v][k]).sum())).collect() } else { vec![] };
         let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
-            locked: locked.as_deref() };
+            locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain((!all.is_empty()).then_some(all.as_slice())).collect() };
         let (mut lods, atlas) = gb_game::build_lods(&dense, &opts.triangles, opts.texture as u32)?;
         let mut split = vec![];
         for l in &mut lods {

@@ -52,12 +52,16 @@ pub struct Shape { pub name: String, pub moves: Vec<[f32; 3]>, pub normals: Vec<
 /// Run a shape's ops over the skin.
 fn shape_moves(shape: &crate::sculpt::Shape, positions: &[f32], normals: &[f32], indices: &[u32], ground: f64) -> Shape {
     let at = |v: &[f32], i: usize| [v[3 * i] as f64, v[3 * i + 1] as f64, v[3 * i + 2] as f64];
-    let moves: Vec<[f32; 3]> = (0..positions.len() / 3).into_par_iter().map(|i| {
+    let mut moves: Vec<[f32; 3]> = (0..positions.len() / 3).into_par_iter().map(|i| {
         let p = at(positions, i);
         let rest = [p[0], p[1] - ground, p[2]];
         let to = shape.ops.iter().fold(rest, |p, op| op.carry(p, rest, at(normals, i)));
         sub(to, rest).map(|x| x as f32)
     }).collect();
+    if let Some(m) = &shape.moves {
+        let skin: Vec<(V3, V3)> = (0..positions.len() / 3).map(|i| { let p = at(positions, i); ([p[0], p[1] - ground, p[2]], at(normals, i)) }).collect();
+        for (to, by) in moves.iter_mut().zip(m.carry(&skin)) { for k in 0..3 { to[k] += by[k] as f32; } }
+    }
     let normals = turned(positions, &moves, normals, indices);
     Shape { name: shape.name.clone(), moves, normals }
 }
@@ -602,7 +606,10 @@ fn lay_sculpt_paths(lay: &mut Layout, base: &Asset, voxel: f64) -> Result<()> {
 #[allow(clippy::too_many_arguments)]
 fn lay_paths(lay: &mut Layout, positions: &[f32], indices: &[u32], region: &[u32], split: usize, ground: f64, voxel: f64, draft: bool) -> Result<()> {
     let mut masks: Vec<(&str, &mut gb_clay::sculpt::Mask)> = vec![];
-    for s in &mut lay.shapes { for o in &mut s.ops { masks.push((&s.name, &mut o.mask)); masks.extend(o.protect.iter_mut().map(|p| (s.name.as_str(), &mut p.0))); } }
+    for s in &mut lay.shapes {
+        for o in &mut s.ops { masks.push((&s.name, &mut o.mask)); masks.extend(o.protect.iter_mut().map(|p| (s.name.as_str(), &mut p.0))); }
+        if let Some(m) = &mut s.moves { masks.extend(m.firm.iter_mut().map(|p| (s.name.as_str(), &mut p.0))); }
+    }
     for a in &mut lay.loose { masks.push((&a.name, &mut a.mask)); masks.extend(a.firm.iter_mut().map(|p| (a.name.as_str(), &mut p.0))); }
     for s in &mut lay.soft { masks.push((&s.name, &mut s.mask)); masks.extend(s.firm.iter_mut().map(|m| (s.name.as_str(), &mut m.0))); }
     for p in &mut lay.pads { masks.push((&p.name, &mut p.mask)); masks.extend(p.firm.iter_mut().map(|m| (p.name.as_str(), &mut m.0))); }

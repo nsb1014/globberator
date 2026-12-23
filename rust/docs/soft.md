@@ -16,6 +16,7 @@ See it: `globberator try RECIPE --clip CLIP --out DIR`.
 | A part of the same creature | `soft` |
 | The ground | [`pads`](pads.md) |
 | Nothing. The skin swings by itself | [`loose`](loose.md) |
+| A joint that thins or pinches as it bends, or a deep fold in one clip | [`motion mend`](mend.md) |
 | A joint that bends, with a bulge you have drawn | a [shape](shapes.md) with `follow` |
 
 If a limb goes far into bone or through the body, it is the motion that is wrong. Use
@@ -55,7 +56,7 @@ The build report has `soft` too: the `area` that gives, and `thin` for the share
 
 - It is a likeness of flesh, not a simulation. The volume is kept to about a tenth where there is room, and nothing is stiff or slow but for `release`.
 - Skin gives less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
-  needs a [shape](shapes.md) that follows the bend.
+  needs [`motion mend`](mend.md).
 - The limb doesn't change shape. Give the limb a `soft` area of its own if it is soft too, with a mask on the limb.
 - What goes into the skin in the pose as built is left as it is. So is a limb that has gone right under the skin, by more than the `depth`.
 - It comes after glides, links, shapes that follow a bend and loose skin, and before pads.

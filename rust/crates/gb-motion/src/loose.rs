@@ -55,6 +55,36 @@ fn grip(held: &[(f64, f64)], t: f64, duration: f64, looped: bool) -> f64 {
     1.0 - smoothstep(0.0, EASE, away)
 }
 
+/// Steps of one patch that a clip's area may take: about a second of work.
+const STEPS: f64 = 1e7;
+
+/// Steps per frame, and times round a loop. The fastest swing is neighbours
+/// going opposite ways.
+fn effort(a: &gb_rig::loose::Area, dt: f64, frames: usize, looped: bool) -> (f64, f64) {
+    let (w, pull) = (TAU * a.freq, a.link.as_ref().map_or(0.0, |l| l.pull));
+    let subs = (dt * (w * w + 4.0 * pull).sqrt() / 0.15).ceil().max(8.0);
+    (subs, if looped { (7.0 / (a.damping.min(1.0) * w * dt * frames as f64)).ceil().clamp(2.0, 60.0) } else { 1.0 })
+}
+
+/// Refuse a linked area too stiff to work out in reasonable time, before any of
+/// it is. Bigger steps would be quicker but the skin would fly off.
+pub(crate) fn affordable(asset: &Asset, clip: &Clip) -> anyhow::Result<()> {
+    let n = clip.times.len();
+    if n < 4 { return Ok(()); }
+    let looped = clip.report["loop"].as_bool() != Some(false);
+    let (dt, frames) = (clip.duration / (n - 1) as f64, if looped { n - 1 } else { n });
+    for a in &asset.layout.loose {
+        let Some(l) = a.link.as_ref().filter(|l| l.index == 0) else { continue };
+        let (subs, cycles) = effort(a, dt, frames, looped);
+        let steps = subs * cycles * frames as f64 * l.count as f64;
+        if steps <= STEPS { continue; }
+        let spaced = l.step();
+        anyhow::bail!("clip {}: loose area {} would take {steps:.0} steps to work out, over the {STEPS:.0} allowed. Its wave runs at {} with patches {spaced:.4} apart. Lower speed to about {:.3}, use fewer links, or shorten the clip",
+            clip.name, a.name.rsplit_once("_1").map_or(a.name.clone(), |(n, side)| format!("{n}{side}")), round_dp(l.pull.sqrt() * spaced, 3), l.pull.sqrt() * spaced * 0.9 * STEPS / steps);
+    }
+    Ok(())
+}
+
 pub struct Loose<'a> { asset: &'a Asset, contacts: Vec<Contact>, gravity: f64 }
 
 impl<'a> Loose<'a> {
@@ -182,7 +212,8 @@ impl Patch<'_> {
         let (keys, n) = (poses.len(), out.len());
         let dt = clip.duration / (keys - 1) as f64;
         // Still where the clip puts it while something grips it.
-        if !held.is_empty() { for i in 0..n { out[i] = lerp3(out[i], own[i], grip(held, clip.times[i] as f64, clip.duration, looped)); } }
+        // Linked patches were held as they swung.
+        if !held.is_empty() && a.link.is_none() { for i in 0..n { out[i] = lerp3(out[i], own[i], grip(held, clip.times[i] as f64, clip.duration, looped)); } }
         // What neither the spring nor the push could keep apart.
         let inside = (0..n).filter_map(|i| {
             let local = quat_rotate(quat_conj(way[i].0), sub(out[i], own[i]));
@@ -218,10 +249,12 @@ fn swing(patches: &[Patch], way: &[(Quat, V3)], duration: f64, looped: bool) -> 
     let next = |i: usize| if looped { (i + 1) % n } else { (i + 1).min(n - 1) };
     let w = patches[0].w();
     let pull = a.link.as_ref().map_or(0.0, |l| l.pull);
-    // The fastest swing: neighbours going opposite ways.
-    let subs = (dt * (w * w + 4.0 * pull).sqrt() / 0.15).ceil().max(8.0) as usize;
+    let (subs, cycles) = effort(a, dt, n, looped);
+    let (subs, cycles) = (subs as usize, cycles as usize);
     let h = dt / subs as f64;
-    let cycles = if looped { (7.0 / (a.damping.min(1.0) * w * dt * n as f64)).ceil().clamp(2.0, 60.0) as usize } else { 1 };
+    // A gripped patch takes its place from the clip while its neighbours swing,
+    // so it passes on only what is seen of it. Let go, it starts from there.
+    let firm = |p: &Patch, i: usize, t: f64| if pull > 0.0 && !p.held.is_empty() { grip(&p.held, (i as f64 + t) * dt, duration, looped) } else { 0.0 };
     let mut at: Vec<(V3, V3)> = patches.iter().map(|p| (p.target(0), [0.0; 3])).collect();
     let mut out = vec![(vec![[0.0; 3]; n], 0, 0); patches.len()];
     let mut forces = vec![[0.0; 3]; patches.len()];
@@ -229,8 +262,10 @@ fn swing(patches: &[Patch], way: &[(Quat, V3)], duration: f64, looped: bool) -> 
         for i in 0..n {
             for ((p, (x, v)), out) in patches.iter().zip(&mut at).zip(&mut out) {
                 let hit = p.limit(x, v, i, way);
+                let g = firm(p, i, 0.0);
+                if g >= 1.0 { *x = p.own[i]; }
                 if cycle + 1 == cycles {
-                    out.0[i] = *x;
+                    out.0[i] = if g > 0.0 { lerp3(*x, p.own[i], g) } else { *x };
                     out.1 += hit.0 as usize;
                     out.2 += hit.1 as usize;
                 }
@@ -245,7 +280,11 @@ fn swing(patches: &[Patch], way: &[(Quat, V3)], duration: f64, looped: bool) -> 
                     let mut force = add(scale(sub(lerp3(from, to, t), x), w * w), add(scale(sub(moving, v), 2.0 * a.damping * w), lerp3(p.thrown[i], p.thrown[j], t)));
                     // Pulled towards how far its neighbours are from their own rest.
                     if pull > 0.0 {
-                        let off = |k: usize| sub(at[k].0, lerp3(ends[k].0, ends[k].1, t));
+                        let off = |k: usize| {
+                            let g = firm(&patches[k], i, s as f64 / subs as f64);
+                            let x = if g > 0.0 { lerp3(at[k].0, lerp3(patches[k].own[i], patches[k].own[j], s as f64 / subs as f64), g) } else { at[k].0 };
+                            sub(x, lerp3(ends[k].0, ends[k].1, t))
+                        };
                         for o in [k.wrapping_sub(1), k + 1] { if o < patches.len() { force = add(force, scale(sub(off(o), off(k)), pull)); } }
                     }
                     forces[k] = force;
@@ -254,6 +293,16 @@ fn swing(patches: &[Patch], way: &[(Quat, V3)], duration: f64, looped: bool) -> 
                     *v = add(*v, scale(*force, h));
                     *x = add(*x, scale(*v, h));
                 }
+                if pull > 0.0 { for (p, (x, v)) in patches.iter().zip(&mut at) {
+                    let (was, g) = (firm(p, i, s as f64 / subs as f64), firm(p, i, (s + 1) as f64 / subs as f64));
+                    if g <= 0.0 || g < was { continue; }
+                    // It comes to rest as the grip closes.
+                    let keep = if was >= 1.0 { 0.0 } else { (1.0 - g) / (1.0 - was) };
+                    let own = lerp3(p.own[i], p.own[j], (s + 1) as f64 / subs as f64);
+                    let along = if j == i { [0.0; 3] } else { scale(sub(p.own[j], p.own[i]), 1.0 / dt) };
+                    *x = lerp3(own, *x, keep);
+                    *v = lerp3(along, *v, keep);
+                } }
             }
         }
     }

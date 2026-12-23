@@ -29,7 +29,7 @@ The four deliverables are:
 This is an offline, deterministic authoring/baking toolkit. Standard glTF joints, skinning, morph
 targets, and animation channels are the deliverable; no custom game-runtime solver, Blender
 dependency, physics engine, mandatory model, or animal-specific starter is required. Blender can
-still refine the result. No old-recipe compatibility requirement: keep useful existing controls
+still refine the result. The separate phase 8 follow-up may add an optional offline simulation backend but does not change this baseline. No old-recipe compatibility requirement: keep useful existing controls
 and consolidate overlap rather than preserve parallel APIs. Fine hair, fur, surface texture and
 other detail-pass work are outside scope.
 
@@ -268,7 +268,7 @@ no claim that passing the checks alone is a game-ready result.
 
 ### 7. Repository cleanup and workflow consolidation (after engine work)
 
-This is the final implementation phase, **after phases 1–6 are complete and their reviewed
+This is the final implementation phase of the contact/deformation work, **after phases 1–6 are complete and their reviewed
 changes are integrated**. The same engineering team is responsible for the cleanup. Do not
 start a competing refactor while the contact, rig and deformation tools are being implemented.
 Split cleanup into reviewable commits or PRs if necessary, but finish all six items below.
@@ -438,3 +438,158 @@ on the integrated head before cleanup and after it; do not rewrite Git history.
   exact volume-preserving simulation is not claimed. Record unresolved cases separately, not
   as passes. Revisit the next trial output to determine whether the change actually improved
   agent performance.
+
+
+## Separate follow-up implementation (phase 8): physics-assisted animation and tissues
+
+**Ordering:** complete and integrate phases 1–7 first. This follow-up is not a prerequisite
+for their acceptance, not a replacement for their existing bounded kinematic/deformation
+tools, and not a reason to delay cleanup. Land it in focused independently reviewable PRs.
+The user wants established simulation methods rather than new animal-specific animation rules.
+
+### Interfaces worth preparing in phases 1–6
+
+Use the current engine work to avoid duplicating the model later. In phase 1 keep contact
+samples, intent, normals, region/anchor identity, scale, and confidence reusable by a dynamics
+backend. Distinguish geometric depth from load; a depth alone does not measure force. In phase
+2 preserve joint-axis/limit, active hold/support, root/track-lock and motion timing interfaces
+as reusable constraints. In phase 3 expose continuous attachment frames and permitted travel
+so a moving collision/tissue proxy can follow the same rig. In phase 4 use a single optional
+region-local physical material/compliance record shared by contact response and the future
+simulation (see below); initially consume only the parameters the existing solver supports.
+In phase 5 retain the localized editable morph bake and approximation diagnostics as the
+common output path. In phase 6 record solver inputs, resolved material assignments, unit scale,
+contact/constraint state and revision provenance for exact candidate invalidation. Make these
+small, useful extensions where the relevant code is already being changed; do not reopen
+completed work merely to add speculative abstractions. No simulation dependency, force solver,
+mass-property preprocessing or new gate is required for phases 1–7.
+
+### 8.1 Established dynamics backend and physical description
+
+Start with a small proof of integration, not a new physics engine. Evaluate the native Rust
+[Rapier rigid-body and joint solver](https://rapier.rs/docs/user_guides/rust/rigid_bodies/)
+(including [mass properties](https://www.rapier.rs/docs/user_guides/rust/collider_mass_properties/))
+as the natural initial candidate; compare its constraint/contact behavior with the established
+[MuJoCo dynamics formulation](https://mujoco.readthedocs.io/en/stable/computation.html)
+where inverse dynamics or articulated tracking needs it. Choose one supported backend after
+a reproducible prototype, accounting for licence, determinism, CPU runtime, dependency size,
+supported joint/motor types and build/install cost. Do not require the user to install both,
+link another Globberator repository or run a separate game engine. This is an optional
+offline baker, not a default runtime or a second authoring workflow.
+
+Derive low-cost, bone-aligned collision/mass proxies from the authored rig and geometry,
+including embedded limbs and separate moving objects. Inspect and override their fit. Resolve
+segment mass, centre of mass, inertia tensor and joint frames in consistent SI units, from
+density/volume or explicit author-supplied masses; account for shared/overlapping volume so
+it is not counted twice. Open meshes require declared thickness or other explicit mass
+approximation. Distinguish uncertain estimates from measurements, preserve protected
+attachments and report unsupported joint models instead of simplifying them silently.
+Do not derive physics from visual clay color or part names. Use fixed internal time steps,
+bounded substeps/iterations, reproducible configuration and stable ordering. Reuse phase 1
+actual posed-mesh measurements to validate proxy approximations and final output.
+
+### 8.2 Physical material presets (independent of appearance)
+
+Define a small set of tunable, scale-aware *physical* presets, applicable by region/mask and
+independent of surface shading, mesh generator or species:
+
+| Initial preset | Behavior to approximate |
+| --- | --- |
+| Rigid bone / shell | High stiffness; carries load and maintains shape; nearly no local compression |
+| Cartilage / flexible support | Bends under load; recovers form; bounded flex and damping |
+| Muscle | Directional elastic stretch with optional authored contraction along fibers; approximate volume preservation |
+| Fat / soft tissue | Compliant indentation, lateral displacement, damped recovery and inertia |
+| Skin / membrane | Thin tensile layer; resists stretch, bends freely, optionally directional elasticity; explicit thickness |
+| Generic elastic / loose material | Tunable springlike stretch, bending and damping for forms not covered above |
+
+Map presets to density, stiffness/compliance (stretch, shear, bending and bulk/volume as
+applicable), damping, thickness, allowed strain and surface friction/restitution. Document
+units and identify calibrated values versus illustrative starting defaults; materials are
+not literal biological tissue models without measurement. Allow unrestricted custom values
+within physically valid ranges and blend neighboring local assignments smoothly. Keep
+rigid/supporting tissue and soft skin layers distinguishable; no duplicated mass, no
+automatic classification by anatomy name, no material required for ordinary clay previews.
+Presets should be discoverable in tool help, not a new part library or complete creature
+recipe. First demonstrate rigid versus compliant response; add the richer tissue
+behaviors only when their controlled tests support them.
+
+For localized deformable tissue, reuse the phase-4 contact patches and phase-5 morph
+baking. Evaluate the backend's deformable support or an established compliant
+[XPBD constraint approach](https://mmacklin.com/xpbd.pdf) with coarse local simulation
+meshes, attachment/bending/strain and approximate volume constraints. Calibrate response
+against small analytic or independently sampled controls; do not infer real tissue stiffness
+from mesh resolution or simulation iteration count. Avoid whole dense-mesh simulation on
+each preview. Preserve attachment and thickness, transfer equal-and-opposite interface
+forces where dynamic coupling is enabled, and explicitly report one-way approximations
+when not. Bake localized displacement through the existing corrective-shape path, including
+errors due to skinning, reduction and limited morph basis size.
+
+### 8.3 Motion tracking, environmental forces and bake
+
+Follow the established reference-motion approach to physics-based character animation:
+use the agent's authored pose sequence (or a researched/reference trajectory) as a desired
+performance, with controllable joint motors/torques, contact constraints and tracking
+objectives. [DeepMimic](https://www.cs.ubc.ca/~van/papers/2018-TOG-deepMimic/index.html)
+demonstrates the broader principle of combining motion targets with simulated dynamics;
+do not require its reinforcement-learning training process. Start with bounded
+deterministic pose tracking/inverse-dynamics or trajectory refinement using existing phase-2
+controls. Simulation by itself does not invent correct walking, swimming or flying.
+
+Provide an optional analysis of loads, centre-of-mass transfer, support impulses, contact
+forces, momentum, joint effort, slip and trajectory tracking. Expose useful annotated
+skeleton/force-path previews and concise residual reports. Then allow the agent to bake a
+candidate that improves those quantities within authored joint/track, path, timing and
+hold/plant limits. A pinned root or kinematic driver supplies external energy/forces:
+report it as such and distinguish that assisted simulation from freely balanced motion.
+Do not just teleport the model to every reference key and call it realistic. Report
+infeasible targets/required external force rather than silently loosening limits,
+distorting anatomy or changing intended performance.
+
+Use gravity, contact friction and restitution first. For aquatic/aerial motion add optional
+environment/medium properties and tractable local buoyancy/drag or lift approximations
+based on actual geometry, velocity and orientation. Clearly disclose approximation limits;
+no full computational fluid dynamics or universal swimming/flying controller. Verify that
+propulsion/contact and free-motion clips use the correct environment, and don't impose
+grounded behavior on all assets.
+
+Export corrected local joint and root tracks and compact morph weights to the normal
+standard GLB, preserving loops (including periodic dynamic state, not merely identical
+endpoint keys), one-shot settling, key interpolation, contacts and every intended LOD.
+Allow editable original tracks and generated candidates; preview and keep/undo through
+the canonical workflow. Reconcile collision repairs, sliding, hold constraints and soft
+response without applying the same correction twice. Final checks operate on actual
+exported skin and motion, not simulator proxies.
+
+### 8.4 Progressive fidelity and acceptance
+
+- Keep ordinary authoring and unchecked previews as fast as today; physics is an explicit
+  optional operation on a selected clip, interval, chain, region or whole asset. Offer
+  cheap proxy/short-interval evaluation and a higher-accuracy bake with stated settings
+  and cost. An agent may skip intermediate refinements or request a full bake directly.
+  No mandatory staged realism checklist, model-specific workflow, additional hard gate
+  or new runtime dependency for standard GLB playback.
+- Demonstrate a held/grounded articulated rig transferring weight, a freely moving
+  spring/pendulum with mass and damping controls, rigid versus soft contact under the
+  same load, a bending membrane, and an unlike aquatic or aerial body plan with
+  environmental forces enabled versus disabled. Include analytic conservation/free-fall
+  or pendulum controls, friction/slip expectations, material/scale/time-step convergence,
+  constrained infeasible motion, overlapping contacts and an unchanged no-physics
+  export. No binary fixtures or resurrected showcases.
+- Compare the same intended motion before/after; show natural speed and views as well
+  as joint, contact, mass/load and deformation metrics. Use real final posed GLBs,
+  independent playback, loop closure, protected attachment/ground/hold checks, and
+  verify that simulation did not introduce new clipping or excessive stretch.
+  Include multiple unlike briefs and a clean control; measure actual physical residuals
+  and separately judge naturalness. Do not claim hyper-realistic biological motion
+  solely from passing numerical tests or using named material presets.
+- Profile cold setup, default edit/preview with simulation off, scoped physics preview,
+  full bake, peak memory and export/morph size on identical hardware/input. Measure
+  convergence against a smaller time step or higher-resolution proxy and make the
+  quality/cost tradeoff visible. Integrate only methods that improve agent iteration
+  or the kept result; leave full biomechanical muscle activation, detailed anatomy
+  simulation, learned policies, CFD and runtime dynamics explicitly out of scope.
+  Keep the documentation lean with a targeted guide entry and compact CLI/MCP help.
+
+Completion of phase 8 is a useful optional offline physics-assisted motion and tissue
+bake, not a claim that any arbitrary creature's natural motion can be simulated from
+geometry alone. It remains possible to build, animate, review and deliver without it.

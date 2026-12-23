@@ -68,6 +68,7 @@ Say so with `ground`:
 
 - A clip with a `base` follows it: `walk` is on the ground and `swim` is not. Set `ground` to change that.
 - A copy follows its source, at the copy's own pace.
+- A belly or flank that should rest there needs a [pad](pads.md), which flattens it.
 - The ground is height 0. Water or a ledge at another height isn't checked.
 
 ## Reuse a clip

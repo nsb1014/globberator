@@ -566,7 +566,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
-    if !draft { crate::stretch::apply(&mut asset)?; }
+    if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; }
     crate::invariants::validate(&asset)?;
     Ok(asset)
 }
@@ -602,6 +602,7 @@ fn lay_paths(lay: &mut Layout, positions: &[f32], indices: &[u32], region: &[u32
     let mut masks: Vec<(&str, &mut gb_clay::sculpt::Mask)> = vec![];
     for s in &mut lay.shapes { for o in &mut s.ops { masks.push((&s.name, &mut o.mask)); masks.extend(o.protect.iter_mut().map(|p| (s.name.as_str(), &mut p.0))); } }
     for a in &mut lay.loose { masks.push((&a.name, &mut a.mask)); masks.extend(a.firm.iter_mut().map(|p| (a.name.as_str(), &mut p.0))); }
+    for p in &mut lay.pads { masks.push((&p.name, &mut p.mask)); masks.extend(p.firm.iter_mut().map(|m| (p.name.as_str(), &mut m.0))); }
     for c in &mut lay.material { masks.extend(c.masks.iter_mut().chain(c.protect.iter_mut().map(|p| &mut p.0)).map(|m| (c.name.as_str(), m))); }
     for c in &mut lay.cages { if let Some(m) = &mut c.mask { masks.push((&c.name, m)); } }
     masks.retain(|m| m.1.has_path());

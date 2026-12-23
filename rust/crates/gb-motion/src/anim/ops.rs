@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 pub const KINDS: &[&str] = &[
     "oscillate", "wave", "twist", "reach", "track", "grip", "compress", "extend", "follow", "swing",
-    "plant", "release", "balance", "lock", "hold", "along",
+    "plant", "release", "balance", "lock", "hold", "along", "settle",
 ];
 const COMMON: &[&str] = &["op", "id", "start", "end", "ramp", "weight", "blend", "priority", "after", "ease"];
 
@@ -69,13 +69,15 @@ pub struct Op {
     pub blend: Blend,
     pub priority: i64,
     pub after: Vec<String>,
-    linear: bool,
+    pub(super) linear: bool,
     writes: Vec<Write>,
     /// Bones a lock op keeps free of secondary motion (no rotation of its own).
     pub locks: Vec<usize>,
     pub chain: String,
     /// What a hold op keeps in place, solved after everything else.
     pub(super) hold: Option<super::hold::Hold>,
+    /// The pads a settle op brings to rest on the ground.
+    pub(super) settle: Option<super::settle::Settle>,
 }
 
 impl Op {
@@ -272,6 +274,15 @@ impl Op {
         let span = if phase { (b - a).rem_euclid(1.).max(1e-9) } else { (b - a).max(1e-9) };
         let e = (x / self.ramp).min((span - x) / self.ramp).clamp(0., 1.);
         self.weight * if self.linear { e } else { smooth(e) }
+    }
+    /// The envelope of a pose the clip can start or end in: it has no ramp where
+    /// the op begins with the clip, or runs to its end.
+    pub(super) fn resting(&self, t: f64, phase: bool, looped: bool, full: f64) -> f64 {
+        let (first, last) = (self.start <= 1e-9, self.end >= full - 1e-9);
+        if phase || (looped && first != last) || t < self.start - 1e-9 || t > self.end + 1e-9 { return self.envelope(t, phase); }
+        if first && last { return self.weight; }
+        let near = if first { self.end - self.ramp } else { self.start + self.ramp };
+        if first && t < near || last && t > near { self.weight } else { self.envelope(t, phase) }
     }
     fn local(&self, t: f64, phase: bool) -> f64 {
         let span = if phase && self.end - self.start >= 1. - 1e-9 { 1. } else if phase { (self.end - self.start).rem_euclid(1.) } else { self.end - self.start };
@@ -532,6 +543,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             "lock" => &["chain"],
             "along" => &["chain", "path", "keys", "repeat", "cycles"],
             "hold" => &["limb", "bone", "to", "at", "point", "turn", "gap"],
+            "settle" => &["on", "press", "tilt"],
             _ => &[],
         };
         for k in r.as_object().with_context(|| format!("{path}: expected an object"))?.keys() {
@@ -576,6 +588,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         let mut writes = vec![];
         let mut locks: Vec<usize> = vec![];
         let mut hold = None;
+        let mut settle = None;
         let mut label = String::new();
         let mut deps = after.clone();
         match kind {
@@ -774,6 +787,16 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 locks.extend(&bones);
                 hold = Some(super::hold::Hold { limb: li, bones, to, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true });
             }
+            "settle" => {
+                ensure!(!rig.pads.is_empty(), "{path}: a body settles onto its pads, and the recipe has none; add pads: {{\"belly\": {{\"depth\": 0.04}}}}");
+                let on: Vec<String> = match r.get("on") { None => rig.pads.clone(), Some(Value::String(s)) => vec![s.clone()], Some(v) => serde_json::from_value(v.clone()).with_context(|| format!("{path}.on: expected pad names"))? };
+                for n in &on { ensure!(rig.pads.contains(n), "{path}.on: no pad {n:?}; pads: {}", rig.pads.join(", ")); }
+                let press = match r.get("press") { None => 0.5, Some(v) => v.as_f64().filter(|p| (0. ..=1.).contains(p)).with_context(|| format!("{path}.press: expected 0..1, the share of the pad's depth to press in"))? };
+                ensure!(r.get("tilt").is_none_or(Value::is_boolean), "{path}.tilt: expected true or false");
+                ensure!(blend == Blend::Exclusive, "{path}.blend: a settle moves the whole body, so it takes no blend");
+                label = "body".into();
+                settle = Some(super::settle::Settle { rests: (0..rig.pads.len()).filter(|&i| on.contains(&rig.pads[i])).collect(), press, tilt: r["tilt"] == true });
+            }
             "plant" | "release" => {
                 let key = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key"))?;
                 ensure!(rig.limbs.iter().any(|l| l.key == key), "{path}.limb: no limb {key:?}");
@@ -868,7 +891,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         }
         deps.sort();
         deps.dedup();
-        ops.push(Op { id: ids[i].clone(), kind: kind.to_owned(), start, end, ramp, weight, blend, priority, after: deps, linear, writes, locks, chain: label, hold });
+        ops.push(Op { id: ids[i].clone(), kind: kind.to_owned(), start, end, ramp, weight, blend, priority, after: deps, linear, writes, locks, chain: label, hold, settle });
     }
     // A follow without a named bone follows its source's first written bone.
     for i in 0..ops.len() {

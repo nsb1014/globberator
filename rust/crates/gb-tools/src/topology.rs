@@ -284,7 +284,7 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
             _ => {}
         }
     }
-    for k in ["sculpt", "shapes", "loose", "material", "cages"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
+    for k in ["sculpt", "shapes", "loose", "material", "cages", "pads"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
 }
 
 /// Sculpt masks and protected zones name a limb or part, with or without a side.

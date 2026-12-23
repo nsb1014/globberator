@@ -28,7 +28,7 @@ fn back(m: &[f64; 9], v: V3) -> V3 {
 
 /// The way across a clip that doesn't loop, per frame: where the body stands
 /// and which way it faces.
-fn journey(clip: &Clip, looped: bool) -> Vec<(Quat, V3)> {
+pub(crate) fn journey(clip: &Clip, looped: bool) -> Vec<(Quat, V3)> {
     let rows: Vec<[f64; 4]> = if looped { vec![] } else { gb_core::json::arr(&clip.report, "travel").iter().filter_map(|r| gb_core::json::nums(r).try_into().ok()).collect() };
     let times = gb_core::json::nums(&clip.report["travelTimes"]);
     clip.times.iter().enumerate().map(|(i, &t)| if rows.len() < 2 { (QID, [0.0; 3]) } else {

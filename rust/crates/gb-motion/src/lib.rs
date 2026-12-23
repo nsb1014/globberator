@@ -7,6 +7,7 @@ pub mod skinning;
 pub mod dynamics;
 pub mod contact;
 pub mod loose;
+pub mod pads;
 pub mod links;
 pub mod reuse;
 pub mod anim;

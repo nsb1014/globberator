@@ -215,6 +215,9 @@ pub struct AnimRig {
     pub joint_limits: HashMap<usize, JointLimit>,
     /// The finished skin, when some clip holds onto it.
     pub skin: Option<std::sync::Arc<super::skin::Skin>>,
+    /// The recipe's pads by name, one entry a side, and their skin when some clip settles onto them.
+    pub pads: Vec<String>,
+    pub rests: Option<std::sync::Arc<super::settle::Rests>>,
     /// How cages move the places a clip names on the creature.
     pub reshape: Option<gb_rig::cage::Reshape>,
     /// Bars that follow others round a closed loop.
@@ -521,6 +524,8 @@ impl AnimRig {
             joint_limits: JointLimit::all(asset),
             links: crate::links::Links::new(asset),
             skin: super::skin::Skin::of(asset, motion),
+            pads: asset.layout.pads.iter().map(|p| p.id.clone()).collect(),
+            rests: super::settle::Rests::of(asset, motion),
             reshape: asset.reshape.clone(),
             drivers: motion["drivers"].clone(),
             gait_humanoid: j::s(&recipe.0, "gait") == Some("humanoid") || j::s(motion, "gait") == Some("humanoid"),

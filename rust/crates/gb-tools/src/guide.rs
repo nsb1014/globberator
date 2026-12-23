@@ -56,6 +56,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "shapes": "Fill a pouch, move a face, flex a muscle, or stretch and squash",
         "links": "Jaws, beaks, pistons and other loops of joined bars",
         "loose": "Bellies, dewlaps, jowls and ears that swing and settle",
+        "pads": "Rest a belly or a flank on the ground, flattened by its weight",
     }),
     ("Finish", pages! {
         "blender": "Sculpt detail or clean up clips in Blender",

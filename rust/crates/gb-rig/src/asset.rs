@@ -489,6 +489,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         }
         indices.extend(m.indices.iter().map(|i| i + vo));
     }
+    let glides = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight);
     // Painted weights: the recipe's `skin.paint` strokes, in order.
     let t_paint = std::time::Instant::now();
     let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &mut skin_index, &mut skin_weight)?;
@@ -556,6 +557,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     }
     if !loose.is_empty() { report["loose"] = json!(loose); }
     if diffusion.is_some() { report["diffusion"] = recipe.get("skin")["diffusion"].clone(); }
+    if !glides.is_null() { report["glides"] = glides; }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let shapes: Vec<Shape> = lay.shapes.iter().map(|s| shape_moves(s, &positions, &normals, &indices, ground)).collect();
     if let Some(s) = shapes.iter().zip(&lay.shapes).filter(|(_, s)| !draft && s.stretch.is_none()).map(|(s, _)| s).find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
@@ -566,7 +568,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
-    if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; }
+    if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; crate::glide::shapes(&mut asset); }
     crate::invariants::validate(&asset)?;
     Ok(asset)
 }

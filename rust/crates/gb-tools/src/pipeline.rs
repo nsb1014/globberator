@@ -260,6 +260,9 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         sidecar["objects"] = json!(asset.layout.objects.iter().map(|o| json!({"name": o.name, "bone": o.bone})).collect::<Vec<_>>());
     }
     if !slides.is_empty() { sidecar["slides"] = json!(slides); }
+    // The bones that carry limbs whose root glides. Their keys are where the glide puts them.
+    let glides: Map<String, Value> = asset.layout.glides.iter().map(|g| (g.bone.clone(), json!({"carriedBy": g.carrier, "over": g.on, "rangeM": g.range.map(|x| x.map(|d| r(d * s, 6)))}))).collect();
+    if !glides.is_empty() { sidecar["glides"] = json!(glides); }
     if opts.dense || recipe.get("rig")["exportMetadata"]==true {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }

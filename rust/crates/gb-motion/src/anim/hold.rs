@@ -410,6 +410,38 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
     }).collect()
 }
 
+/// Move a limb's carrier `to` its place, and turn the limb so that its foot stays where
+/// it was and as flat. Gives how far off the end is left.
+#[allow(clippy::too_many_arguments)]
+pub fn keep(rig: &AnimRig, parents: &[Option<usize>], li: usize, bones: &[usize], carrier: usize, to: (Quat, V3), q: &mut Vec<Quat>, t: &mut Vec<V3>, s: &[V3]) -> f64 {
+    let mut pose = PoseMut { q, t, s };
+    let n = bones.len();
+    let was: Vec<World> = bones.iter().map(|b| pose.world(parents, *b)).collect();
+    (pose.q[carrier], pose.t[carrier]) = to;
+    let length = rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f64>().max(1e-9);
+    let limits: Vec<_> = bends(rig, li).into_iter().filter(|b| bones.contains(&b.0)).collect();
+    let hinged = ["leg", "arm", "wing", "fin"].contains(&rig.limbs[li].role.as_str());
+    // The last bone is only the tip of the foot. Where there are joints to spare, all of the foot stays.
+    let k = if n > 3 { n - 2 } else { n - 1 };
+    let own: Vec<Quat> = bones.iter().map(|b| pose.q[*b]).collect();
+    let along = pose.world(parents, bones[k]);
+    // `x` of the way from where the root would carry it to where it was.
+    let mut stays = |x: f64| {
+        for (b, q) in bones.iter().zip(&own) { pose.q[*b] = *q; }
+        let aim = lerp3(along.2, was[k].2, x);
+        solve(&mut pose, parents, &bones[..=k], &vec![QID; k + 1], &limits, hinged, aim, [0.; 3], Some(quat_slerp(along.1, was[k].1, x)), length);
+        len(sub(pose.world(parents, bones[k]).2, aim)) < 1e-4 * length
+    };
+    // Out of reach, it gives by the least it can. A solver sent after a place it can't
+    // reach wanders, and never the same way on two keys.
+    if !stays(1.) {
+        let (mut lo, mut hi) = (0., 1.);
+        for _ in 0..14 { let x = 0.5 * (lo + hi); if stays(x) { lo = x } else { hi = x } }
+        stays(lo);
+    }
+    len(sub(pose.world(parents, bones[k]).2, was[k].2))
+}
+
 /// Turn a bone to `q` and put its grip at `aim`.
 fn carry(pose: &mut PoseMut, parents: &[Option<usize>], bone: usize, q: Quat, aim: V3, grip: V3) {
     let up = parents[bone].map(|p| pose.world(parents, p));

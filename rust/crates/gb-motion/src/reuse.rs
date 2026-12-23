@@ -176,6 +176,7 @@ impl Copy {
                 if x < 0. {
                     for t in &mut c.tracks { match &mut t.channel { Channel::Rotation(v) => v.reverse(), Channel::Translation(v) | Channel::Scale(v) => v.reverse() } }
                     for s in &mut c.shapes { s.1.reverse(); }
+                    for g in &mut c.glides { g.reverse(); }
                 }
                 c
             }
@@ -199,7 +200,7 @@ impl Copy {
     fn retell(&self, report: &mut Value, from: &Clip, keys: &[(f64, f64)], looped: bool, rate: f64, notes: &mut Vec<Value>) {
         let (duration, lasts) = (keys[keys.len() - 1].0, from.duration);
         let r = report.as_object_mut().unwrap();
-        for k in ["ops", "secondary", "secondarySupportCheck", "secondaryLocked", "typedContacts", "layers", "slides", "heading"] { r.shift_remove(k); }
+        for k in ["ops", "secondary", "secondarySupportCheck", "secondaryLocked", "typedContacts", "layers", "slides", "glides", "heading"] { r.shift_remove(k); }
         let speed = j::f(&from.report, "speed", 0.);
         if speed != 0. {
             report["speed"] = json!(speed * rate);
@@ -417,6 +418,7 @@ pub(crate) fn sampled(asset: &Asset, from: &Clip, times: impl Iterator<Item = f6
     let mut out = from.clone();
     for t in &mut out.tracks { match &mut t.channel { Channel::Rotation(v) => v.clear(), Channel::Translation(v) | Channel::Scale(v) => v.clear() } }
     for s in &mut out.shapes { s.1.clear(); }
+    for g in &mut out.glides { g.clear(); }
     let count = from.shapes.iter().map(|s| s.0 + 1).max().unwrap_or(0);
     for t in times {
         from.sample(t, &mut q, &mut p, &mut sc);
@@ -427,6 +429,7 @@ pub(crate) fn sampled(asset: &Asset, from: &Clip, times: impl Iterator<Item = f6
                 Channel::Scale(v) => v.push(sc[tr.bone].map(|x| x as f32)),
             }
         }
+        for (g, x) in out.glides.iter_mut().zip(from.glided(t)) { g.push(x); }
         if count > 0 { let w = from.shape_weights(t, count); for s in &mut out.shapes { s.1.push(w[s.0] as f32); } }
     }
     out
@@ -514,6 +517,15 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
         None => true,
     });
     clip.shapes.sort_by_key(|s| s.0);
+    // The two sides of a paired glide are built as mirror images, across and all.
+    if !clip.glides.is_empty() {
+        let went = clip.glides.clone();
+        for (k, g) in asset.layout.glides.iter().enumerate() {
+            let to = bones[twin(asset.bone_index[&g.bone])].name.clone();
+            let to = other(&g.bone).unwrap_or(to);
+            match asset.layout.glides.iter().position(|o| o.bone == to) { Some(i) => clip.glides[i] = went[k].clone(), None => lost.push(g.bone.clone()) }
+        }
+    }
     if let Some(rows) = clip.report["travel"].as_array_mut() {
         for r in rows { for k in [0, 3] { if let Some(x) = r[k].as_f64() { r[k] = json!(if x == 0. { 0. } else { -x }); } } }
     }

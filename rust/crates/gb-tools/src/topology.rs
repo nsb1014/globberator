@@ -186,7 +186,7 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
     }
     // `bone:arm_0` is both sides of a paired bone.
     for (i, row) in next.pointer_mut("/motion/corrections").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
-        if let Some(bones) = row.get_mut("bones").and_then(Value::as_object_mut) { rekey(bones, &format!("/motion/corrections/{i}/bones"), &|k: &str| rename(k), &mut changed)?; }
+        for kind in ["bones", "glides"] { if let Some(bones) = row.get_mut(kind).and_then(Value::as_object_mut) { rekey(bones, &format!("/motion/corrections/{i}/{kind}"), &|k: &str| rename(k), &mut changed)?; } }
     }
     changed.extend(touched(next, &mut |n| {
         let b = n.strip_prefix("bone:")?;
@@ -224,6 +224,10 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
             }
         }
         for (at, v) in names { if let Some(to) = v.as_str().and_then(linked) { *v = json!(to); changed.push(at); } }
+    }
+    for (name, g) in next.pointer_mut("/rig/glides").and_then(Value::as_object_mut).into_iter().flatten() {
+        let sided = |n: &str| rename(n).or_else(|| rename(&format!("{n}_L")).map(|to| to.strip_suffix("_L").map_or(to.clone(), String::from)));
+        if let Some(to) = g["bone"].as_str().and_then(sided) { g["bone"] = json!(to); changed.push(format!("/rig/glides/{}/bone", gb_core::diagnostic::pointer(name))); }
     }
     // An anchor names a joint by its authored id and is sided by its
     // feature: a paired remap (X_L to Y_L, X_R to Y_R) renames X to Y.
@@ -311,6 +315,9 @@ fn touched(next: &mut Value, to: &mut dyn FnMut(&str) -> Option<String>) -> Vec<
 /// Sculpt masks, protected zones and touches name a limb or part, with or without a side.
 pub fn rename_region(next: &mut Value, uid: &str, to: &str) {
     touched(next, &mut |n| n.strip_prefix(uid).filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
+    for (_, g) in next.pointer_mut("/rig/glides").and_then(Value::as_object_mut).into_iter().flatten() {
+        if let Some(s) = g["on"].as_str().and_then(|v| v.strip_prefix(uid)).filter(|s| ["", "_L", "_R"].contains(s)) { g["on"] = json!(format!("{to}{s}")); }
+    }
     sculpts(next, &mut |_, k, v| ["region", "membrane", "on"].contains(&k).then(|| v.strip_prefix(uid)).flatten().filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
 }
 

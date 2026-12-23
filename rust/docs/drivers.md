@@ -31,7 +31,7 @@ reused in every clip.
   `null` to leave a segment alone. The segments after it still find their aims while it moves.
 - **`from` and `to`** are the driver values at which a segment starts and ends its turn. Stagger
   them so the shoulder leads and the wrist follows.
-- **`bone:NAME.rotation`**, `.translation` and `.slide` are the usual
+- **`bone:NAME.rotation`**, `.translation`, `.slide` and [`.glide`](glides.md) are the usual
   [bone tracks](motion-controls.md), with the driver's value in place of the time.
 - **`row:UID.rotation`** moves every piece of a [row](rows.md). Give the first piece's and the
   last piece's keys, and the others fall evenly between. Key the ends at different values

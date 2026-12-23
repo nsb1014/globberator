@@ -14,6 +14,7 @@ pub mod anchor;
 pub mod features;
 pub mod layer;
 pub mod links;
+pub mod glide;
 pub mod loose;
 pub mod pads;
 pub mod material;

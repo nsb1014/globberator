@@ -1,0 +1,403 @@
+//! `rig.glides`: a limb's root goes over the body it hangs from. Where it goes is read from
+//! the exported file and held against a round body, whose surface is known, or against the
+//! same body exported without its limbs.
+use gb_core::math::*;
+use gb_core::Recipe;
+use gb_render::scene::GlbAsset;
+use serde_json::{json, Value};
+
+fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
+    let mut r = gb_tools::ops::new_recipe("glides", "blank").unwrap();
+    r["version"] = json!(2);
+    r["clay"] = json!({"voxel": 0.016, "smoothing": 3, "weightFalloff": 0.03});
+    r["spine"] = stations.iter().enumerate().map(|(i, s)| json!({"id": format!("r{i}"), "y": s[0], "z": s[1], "w": s[2], "h": s[3]})).collect();
+    r["rig"] = json!({"spine": bones.iter().enumerate().map(|(i, n)| json!({"name": n, "station": format!("r{i}")})).collect::<Vec<_>>()});
+    r
+}
+fn limb(uid: &str, role: &str, bind: Value, theta: f64, depth: f64, segments: Value, radii: Value) -> Value {
+    json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": bind, "theta": theta, "depth": depth}, "segments": segments, "radii": radii})
+}
+fn clip(r: &mut Value, name: &str, tracks: Value) { r["motion"]["include"] = json!([name]); r["motion"]["clips"] = json!({name: {"length": 2, "loop": true, "tracks": tracks}}); }
+/// Out one way, back through the middle, and out the other.
+fn sway(a: f64, b: f64) -> Value { json!([[0, 0, 0], [0.5, a, b], [1.5, -a, -b], [2, 0, 0]]) }
+
+/// Four legs under a chest of ribs that is widest in the middle.
+fn stalker() -> Value {
+    let mut r = blank(&[[0.62, -0.6, 0.13, 0.15], [0.62, -0.2, 0.14, 0.17], [0.62, 0.2, 0.16, 0.21], [0.64, 0.5, 0.12, 0.16], [0.72, 0.75, 0.07, 0.08]], &["pelvis", "loin", "ribs", "neck", "head"]);
+    let leg = |uid: &str, bind: Value, knee: f64| limb(uid, "leg", bind, 10.0, 0.62, json!([[0.03, -0.2, -knee], [0.0, -0.22, knee * 0.7], [0.0, -0.1, 0.02], [0, -0.02, 0.06]]), json!([0.08, 0.06, 0.045, 0.035, 0.03]));
+    r["limbs"] = json!([leg("fore", json!(["r2", "r3", 0.2]), 0.08), leg("hind", json!(["r0", "r1", 0.2]), -0.1)]);
+    r["rig"]["glides"] = json!({"scapula": {"bone": "fore_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.09, 0.09]}, "across": {"way": [0, 1, 0], "range": [-0.05, 0.05]}}});
+    r
+}
+const ROUND: f64 = 0.2;
+/// A barrel with a flipper each side that goes round it.
+fn swimmer() -> Value {
+    let mut r = blank(&[[0.6, -0.6, ROUND, ROUND], [0.6, -0.2, ROUND, ROUND], [0.6, 0.2, ROUND, ROUND], [0.6, 0.6, ROUND, ROUND]], &["tail", "belly", "chest", "head"]);
+    // It would swim if it had nothing to stand on, and here only what a clip says is to move.
+    let leg = limb("prop", "leg", json!(["r0", "r1", 0.1]), 0.0, 0.5, json!([[0.05, -0.25, 0.04], [0.0, -0.3, -0.04]]), json!([0.05, 0.045, 0.04]));
+    r["limbs"] = json!([limb("fin", "arm", json!(["r1", "r2", 0.5]), 0.0, 0.8, json!([[0.16, -0.02, -0.02], [0.14, -0.02, -0.04]]), json!([0.05, 0.045, 0.02])), leg]);
+    r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.1, 0.1]}}});
+    r
+}
+
+struct File { glb: GlbAsset, report: Value, scale: f64 }
+fn build(r: &Value) -> anyhow::Result<File> {
+    let b = gb_tools::build_asset(&Recipe::from_value(r.clone())?, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, triangles: vec![12000, 5000, 2000], ..Default::default() })?;
+    assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
+    let glb = GlbAsset::load(&b.glb)?;
+    let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+    Ok(File { glb, report: b.report["clips"][0].clone(), scale })
+}
+impl File {
+    fn name(&self) -> &str { self.report["name"].as_str().unwrap() }
+    fn joint(&self, name: &str, t: Option<f64>) -> (V3, [V3; 3]) {
+        let j = self.glb.joint_transforms(t.map(|_| self.name()), t.unwrap_or(0.0)).unwrap().into_iter().find(|j| j.name == name).unwrap_or_else(|| panic!("no {name}"));
+        (scale(j.position, 1.0 / self.scale), j.basis)
+    }
+    fn skin(&self, lod: usize, t: Option<f64>) -> (Vec<V3>, Vec<[usize; 3]>) {
+        let (mut p, mut f) = (vec![], vec![]);
+        for m in self.glb.scene(lod, t.map(|_| self.name()), t.unwrap_or(0.0), false).unwrap().meshes {
+            let at = p.len();
+            p.extend(m.positions.chunks_exact(3).map(|c| scale([c[0] as f64, c[1] as f64, c[2] as f64], 1.0 / self.scale)));
+            f.extend(m.indices.chunks_exact(3).map(|c| [0, 1, 2].map(|k| at + c[k] as usize)));
+        }
+        (p, f)
+    }
+}
+fn refused(r: &Value) -> String { format!("{:#}", build(r).err().expect("this should be refused")) }
+/// The place on a triangle that is nearest, by its shares of the corners.
+fn nearest(p: V3, [a, b, c]: [V3; 3]) -> [f64; 3] {
+    let edge = |a: V3, b: V3| { let d = sub(b, a); (dot(sub(p, a), d) / dot(d, d).max(1e-18)).clamp(0.0, 1.0) };
+    let n = cross(sub(b, a), sub(c, a));
+    let nn = dot(n, n);
+    let mut all = vec![{ let s = edge(a, b); [1.0 - s, s, 0.0] }, { let s = edge(b, c); [0.0, 1.0 - s, s] }, { let s = edge(c, a); [s, 0.0, 1.0 - s] }];
+    if nn > 1e-24 {
+        let w = [dot(cross(sub(b, p), sub(c, p)), n) / nn, dot(cross(sub(c, p), sub(a, p)), n) / nn, dot(cross(sub(a, p), sub(b, p)), n) / nn];
+        if w.iter().all(|x| *x >= 0.0) { all.push(w); }
+    }
+    let far = |w: &[f64; 3]| len(sub(p, mix([a, b, c], *w)));
+    all.into_iter().min_by(|x, y| far(x).total_cmp(&far(y))).unwrap()
+}
+fn mix(c: [V3; 3], w: [f64; 3]) -> V3 { add(add(scale(c[0], w[0]), scale(c[1], w[1])), scale(c[2], w[2])) }
+
+#[test]
+fn a_flipper_goes_round_a_round_body_by_as_much_as_it_is_told() {
+    let mut r = swimmer();
+    clip(&mut r, "row", json!({"bone:fin_0_L.glide": sway(0.1, 0.0), "bone:fin_0_R.glide": sway(0.1, 0.0)}));
+    let f = build(&r).unwrap();
+    let middle = f.joint("belly", Some(0.0)).0;
+    let mut most: f64 = 0.0;
+    for (side, sign) in [("_L", 1.0), ("_R", -1.0)] {
+        let (root, tip) = (format!("fin_0{side}"), format!("fin_1{side}"));
+        let (p0, a0) = f.joint(&root, Some(0.0));
+        let long = len(sub(f.joint(&tip, Some(0.0)).0, p0));
+        for i in 0..=96 {
+            let t = i as f64 / 48.0;
+            let (p, a) = f.joint(&root, Some(t));
+            // Smooth between its keys, as every bone track is.
+            let ease = |x: f64| x * x * (3.0 - 2.0 * x);
+            let s = 0.1 * if t < 0.5 { ease(t / 0.5) } else if t < 1.5 { 1.0 - 2.0 * ease(t - 0.5) } else { ease((t - 1.5) / 0.5) - 1.0 };
+            let turn = quat_axis_angle([0.0, 0.0, 1.0], sign * s / ROUND);
+            let want = add(middle, quat_rotate(turn, sub(p0, middle)));
+            assert!(len(sub(p, want)) < 1.5e-3, "{root} at {t}: {p:?} not {want:?}");
+            for k in 0..3 { assert!(len(sub(a[k], quat_rotate(turn, a0[k]))) < 0.02, "{root} at {t}"); }
+            assert!((len(sub(f.joint(&tip, Some(t)).0, p)) - long).abs() < 1e-5);
+            most = most.max(len(sub(p, p0)));
+        }
+    }
+    assert!(most > 0.05);
+    let row = &f.report["glides"]["fin_0_L"];
+    assert_eq!(row["along"], json!([-0.1, 0.1]), "{row}");
+}
+
+/// The body bends and turns under it, and the root stays as deep in it and goes over the
+/// same places as it would over a body at rest.
+#[test]
+fn a_shoulder_blade_keeps_its_place_on_ribs_that_bend() {
+    let bends = json!({"bone:ribs.rotation": [[0, 0, 0, 0], [0.5, 8, 20, 10], [1.5, -8, -20, -10], [2, 0, 0, 0]], "bone:neck.rotation": [[0, 0, 0, 0], [0.5, 0, 15, 0], [1.5, 0, -15, 0], [2, 0, 0, 0]]});
+    let mut r = stalker();
+    let mut tracks = bends.clone();
+    // One goes forward and up while the other goes back and down.
+    tracks["bone:fore_0_L.glide"] = sway(0.09, 0.04);
+    tracks["bone:fore_0_R.glide"] = sway(-0.09, -0.04);
+    clip(&mut r, "prowl", tracks);
+    let f = build(&r).unwrap();
+    // The same body without the limbs that glide.
+    let mut bare = stalker();
+    bare["limbs"].as_array_mut().unwrap().remove(0);
+    bare["rig"].as_object_mut().unwrap().remove("glides");
+    clip(&mut bare, "prowl", bends);
+    let bare = build(&bare).unwrap();
+    let (rest, faces) = bare.skin(0, None);
+    for (side, sign) in [("_L", 1.0), ("_R", -1.0)] {
+        let root = format!("fore_0{side}");
+        // A standing body sags a little on its legs, so go by the bone that both carry.
+        let on = |p: V3, skin: &[V3], t: Option<f64>| {
+            let ((a, x), (b, y)) = (f.joint("pelvis", t), bare.joint("pelvis", t));
+            let p = (0..3).fold(b, |q, k| add(q, scale(y[k], dot(sub(p, a), x[k])))); faces.iter().map(|f| (*f, nearest(p, f.map(|v| skin[v])))).map(|(f, w)| (len(sub(p, mix(f.map(|v| skin[v]), w))), mix(f.map(|v| rest[v]), w))).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap() };
+        let (deep, home) = on(f.joint(&root, None).0, &rest, None);
+        assert!(deep > 0.03, "{deep}");
+        let carrier = format!("fore_0_glide{side}");
+        let mut before = f.joint(&carrier, Some(0.0)).1;
+        for i in 0..=40 {
+            let t = i as f64 / 20.0;
+            let (now, at) = on(f.joint(&root, Some(t)).0, &bare.skin(0, Some(t)).0, Some(t));
+            assert!((now - deep).abs() < 0.012, "{root} is {now} deep at {t}, not {deep}");
+            let ease = |x: f64| x * x * (3.0 - 2.0 * x);
+            let s = sign * if t < 0.5 { ease(t / 0.5) } else if t < 1.5 { 1.0 - 2.0 * ease(t - 0.5) } else { ease((t - 1.5) / 0.5) - 1.0 };
+            let went = sub(at, home);
+            assert!((went[2] - 0.09 * s).abs() < 0.02 && (went[1] - 0.04 * s).abs() < 0.02, "{root} at {t} went {went:?}, for {s}");
+            let axes = f.joint(&carrier, Some(t)).1;
+            for k in 0..3 { assert!(dot(axes[k], before[k]) > 0.985, "{root} jumps at {t}"); }
+            before = axes;
+        }
+    }
+}
+
+#[test]
+fn feet_stay_down_as_the_shoulder_goes_unless_told_not_to() {
+    for (end, stays) in [(Value::Null, true), (json!("free"), false)] {
+        let mut r = stalker();
+        if !end.is_null() { r["rig"]["glides"]["scapula"]["end"] = end; }
+        clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.08, 0.03), "bone:fore_0_R.glide": sway(0.08, 0.03)}));
+        let f = build(&r).unwrap();
+        let leg = ["fore_0_L", "fore_1_L", "fore_2_L", "fore_3_L", "fore_end_L"];
+        let at = |n: &str, t| f.joint(n, t).0;
+        let mut off: f64 = 0.0;
+        for i in 0..=50 {
+            let t = Some(i as f64 / 25.0);
+            for toe in &leg[3..] { off = off.max(len(sub(at(toe, t), at(toe, Some(0.0))))); }
+            for w in leg.windows(2) { assert!((len(sub(at(w[1], t), at(w[0], t))) - len(sub(at(w[1], None), at(w[0], None)))).abs() < 1e-5, "{w:?} at {t:?}"); }
+            // Nothing else has any part in it.
+            assert!(len(sub(at("hind_2_L", t), at("hind_2_L", Some(0.0)))) < 1e-6);
+        }
+        assert!(len(sub(at("fore_0_L", Some(0.5)), at("fore_0_L", Some(0.0)))) > 0.06);
+        assert!(if stays { off < 2e-3 } else { off > 0.06 }, "{off}");
+        assert!(f.report["glides"]["fore_0_L"].get("endOff").is_none(), "{}", f.report["glides"]);
+    }
+}
+
+#[test]
+fn the_skin_follows_without_a_tear_or_a_fold_at_every_detail_level() {
+    let mut r = stalker();
+    r["rig"]["glides"]["scapula"]["end"] = json!("free");
+    clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.09, 0.05), "bone:fore_0_R.glide": sway(0.09, 0.05)}));
+    let f = build(&r).unwrap();
+    for lod in 0..3 {
+        let (rest, faces) = f.skin(lod, Some(0.0));
+        let normal = |p: &[V3], f: &[usize; 3]| cross(sub(p[f[1]], p[f[0]]), sub(p[f[2]], p[f[0]]));
+        for t in [0.25, 0.5, 1.25, 1.5] {
+            let (now, _) = f.skin(lod, Some(t));
+            for face in &faces {
+                let (a, b) = (normal(&rest, face), normal(&now, face));
+                // A sliver's face is nothing but the rounding of its corners.
+                let long = (0..3).map(|k| len(sub(rest[face[k]], rest[face[(k + 1) % 3]]))).fold(0.0, f64::max);
+                if len(a) < 0.25 * long * long { continue; }
+                assert!(dot(norm(a), norm(b)) > 0.3, "lod {lod} at {t}: a face turns over at {:?}", rest[face[0]]);
+                for k in 0..3 {
+                    let (i, j) = (face[k], face[(k + 1) % 3]);
+                    let (was, is) = (len(sub(rest[i], rest[j])), len(sub(now[i], now[j])));
+                    if was > 0.01 { assert!((0.3..2.0).contains(&(is / was)), "lod {lod} at {t}: {} times as long at {:?}", is / was, rest[i]); }
+                }
+            }
+            // Behind the ribs and on the other legs the skin is still.
+            for (a, b) in rest.iter().zip(&now) { if a[2] < -0.2 { assert!(len(sub(*a, *b)) < 1e-5, "{a:?}"); } }
+        }
+    }
+}
+
+/// On a flat side there is nothing to turn for: it is a straight slide.
+#[test]
+fn along_a_straight_side_it_only_slides() {
+    let mut r = swimmer();
+    r["rig"]["glides"]["girdle"] = json!({"bone": "fin_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.12, 0.08]}});
+    clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0], [1, -0.12], [2, 0]]}));
+    let f = build(&r).unwrap();
+    let ((p0, a0), (p, a)) = (f.joint("fin_0_L", Some(0.0)), f.joint("fin_0_L", Some(1.0)));
+    assert!(len(sub(p, add(p0, [0.0, 0.0, -0.12]))) < 1.5e-3, "{p0:?} {p:?}");
+    for k in 0..3 { assert!(len(sub(a[k], a0[k])) < 0.01); }
+    // The other side was not asked to go.
+    assert!(len(sub(f.joint("fin_0_R", Some(1.0)).0, f.joint("fin_0_R", Some(0.0)).0)) < 1e-6);
+}
+
+/// The two sides of a thin body are nearer each other than the root goes. It keeps to its own.
+#[test]
+fn it_never_changes_to_the_other_side_of_a_thin_body() {
+    let mut r = blank(&[[0.6, -0.6, 0.035, 0.2], [0.6, -0.2, 0.035, 0.24], [0.6, 0.2, 0.035, 0.24], [0.6, 0.6, 0.035, 0.2]], &["tail", "belly", "chest", "head"]);
+    r["limbs"] = json!([limb("fin", "arm", json!(["r1", "r2", 0.5]), 0.0, 0.3, json!([[0.16, -0.02, -0.02], [0.14, -0.02, -0.04]]), json!([0.03, 0.03, 0.02]))]);
+    r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.12, 0.12]}, "across": {"way": [0, 1, 0], "range": [-0.08, 0.08]}}});
+    clip(&mut r, "row", json!({"bone:fin_0_L.glide": sway(0.12, 0.08), "bone:fin_0_R.glide": sway(0.12, 0.08), "bone:chest.rotation": [[0, 0, 0, 0], [0.5, 0, 50, 20], [1.5, 0, -50, -20], [2, 0, 0, 0]]}));
+    let f = build(&r).unwrap();
+    for (l, sign) in [("fin_0_L", 1.0), ("fin_0_R", -1.0)] {
+        let mut was = f.joint(l, Some(0.0));
+        for i in 0..=120 {
+            let now = f.joint(l, Some(i as f64 / 60.0));
+            assert!(len(sub(now.0, was.0)) < 0.02 && dot(now.1[0], was.1[0]) > 0.98, "{l} jumps at {i}");
+            // Its own side of the trunk, where the trunk now is.
+            let (b, axes) = f.joint("belly", Some(i as f64 / 60.0));
+            if now.0[2] < f.joint("chest", None).0[2] { assert!(sign * dot(sub(now.0, b), axes[0]) > -0.04); }
+            was = now;
+        }
+    }
+}
+
+#[test]
+fn a_body_that_faces_another_way_and_a_mirror_copy_glide_the_same() {
+    let row = |r: &mut Value| {
+        clip(r, "row", json!({"bone:fin_0_L.glide": [[0, 0], [0.5, 0.1], [2, 0]], "bone:chest.rotation": [[0, 0, 0, 0], [0.5, 0, 15, 0], [2, 0, 0, 0]]}));
+        r["motion"]["clips"]["over"] = json!({"copy": "row", "mirror": true});
+        r["motion"]["include"] = json!(["row", "over"]);
+    };
+    let mut r = swimmer();
+    row(&mut r);
+    let a = build(&r).unwrap();
+    for i in 0..=20 {
+        let t = i as f64 / 10.0;
+        let at = |clip: &str, bone: &str| scale(a.glb.joint_positions(Some(clip), t).unwrap().into_iter().find(|b| b.0 == bone).unwrap().1, 1.0 / a.scale);
+        for (l, m) in [("fin_0_L", "fin_0_R"), ("fin_1_L", "fin_1_R"), ("fin_0_R", "fin_0_L")] {
+            let p = at("row", l);
+            assert!(len(sub([-p[0], p[1], p[2]], at("over", m))) < 1e-3, "{l} at {t}");
+        }
+    }
+    let turned = |p: V3| gb_motion::heading::turn(p, 0.7);
+    let mut b = swimmer();
+    for s in b["spine"].as_array_mut().unwrap() { let p = turned([0.0, 0.0, s["z"].as_f64().unwrap()]); s["x"] = json!(p[0]); s["z"] = json!(p[2]); }
+    row(&mut b);
+    let b = build(&b).unwrap();
+    for i in 0..=20 {
+        let t = Some(i as f64 / 10.0);
+        for bone in ["fin_0_L", "fin_1_L", "fin_0_R"] { assert!(len(sub(turned(a.joint(bone, t).0), b.joint(bone, t).0)) < 3e-3, "{bone} {t:?} {:?} {:?}", turned(a.joint(bone, t).0), b.joint(bone, t).0); }
+    }
+}
+
+/// A driver can lead it, and a correction to the trunk takes it along.
+#[test]
+fn drivers_and_corrections_work_with_it() {
+    let mut r = swimmer();
+    r["motion"]["drivers"] = json!({"reach": {"pair": true, "moves": {"bone:fin_0.glide": [[0, 0], [1, 0.1]]}}});
+    clip(&mut r, "row", json!({"driver:reach": [[0, 0], [1, 1], [2, 0]]}));
+    let plain = build(&r).unwrap();
+    assert!((plain.joint("fin_0_L", Some(1.0)).0[1] - plain.joint("fin_0_L", Some(0.0)).0[1]).abs() > 0.05);
+    assert!((plain.joint("fin_0_L", Some(1.0)).0[1] - plain.joint("fin_0_R", Some(1.0)).0[1]).abs() < 1e-3);
+    r["motion"]["corrections"] = json!([{"id": "lean", "clip": "row", "bones": {"tail": [[0, 0, 0, 0], [1, 0, 30, 0], [2, 0, 0, 0]]}}]);
+    let leant = build(&r).unwrap();
+    let (a, b) = (plain.joint("tail", Some(1.0)), leant.joint("tail", Some(1.0)));
+    let by = |f: &File, at: (V3, [V3; 3]), bone: &str| { let d = sub(f.joint(bone, Some(1.0)).0, at.0); [0, 1, 2].map(|k| dot(d, at.1[k])) };
+    assert!(len(sub(by(&plain, a, "fin_0_L"), by(&leant, b, "fin_0_L"))) < 1e-4);
+    assert!(len(sub(plain.joint("fin_0_L", Some(1.0)).0, leant.joint("fin_0_L", Some(1.0)).0)) > 0.1);
+}
+
+#[test]
+fn what_it_cannot_do_it_says_and_where() {
+    let with = |r: Value, path: &str, v: Value| { let mut r = r; clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0], [1, 0.05], [2, 0]]})); let (at, key) = path.rsplit_once('/').unwrap(); r.pointer_mut(at).unwrap()[key] = v; refused(&r) };
+    let g = "/rig/glides/girdle";
+    // Off the end of the body, saying how far there is.
+    let m = with(swimmer(), &format!("{g}/along"), json!({"way": [0, 0, 1], "range": [0, 1.4]}));
+    assert!(m.contains("/rig/glides/girdle/along/range") && m.contains("not as far as asked") && m.contains("can go 0."), "{m}");
+    let m = with(swimmer(), &format!("{g}/along"), json!({"way": [1, 0, 0], "range": [0, 0.1]}));
+    assert!(m.contains("/along/way") && m.contains("in or out of the skin"), "{m}");
+    let m = with(swimmer(), &format!("{g}/along"), json!({"way": [0, 1, 0], "range": [0.02, 0.1]}));
+    assert!(m.contains("/along/range"), "{m}");
+    let m = with(swimmer(), &format!("{g}/on"), json!("fin"));
+    assert!(m.contains("/rig/glides/girdle/on") && m.contains("moves with"), "{m}");
+    let m = with(swimmer(), &format!("{g}/bone"), json!("nobody"));
+    assert!(m.contains("/rig/glides/girdle/bone"), "{m}");
+    let m = with(swimmer(), &format!("{g}/blend"), json!(0.05));
+    assert!(m.contains("/blend") && m.contains("Use at least 0.16"), "{m}");
+    let m = with(swimmer(), &format!("{g}/end"), json!("held"));
+    assert!(m.contains("/end"), "{m}");
+    let m = with(swimmer(), &format!("{g}/speed"), json!(1));
+    assert!(m.contains("no field"), "{m}");
+    let m = with(swimmer(), "/motion/clips/row/tracks/bone:fin_0_L.glide", json!([[0, 0], [1, 0.2], [2, 0]]));
+    assert!(m.contains("past the glide's range"), "{m}");
+    let m = with(swimmer(), "/motion/clips/row/tracks/bone:fin_1_L.glide", json!([[0, 0]]));
+    assert!(m.contains("does not glide"), "{m}");
+    let m = with(swimmer(), "/motion/clips/row/tracks/bone:fin_0_glide_L.rotation", json!([[0, 0, 0, 0]]));
+    assert!(m.contains("bone:fin_0_L.glide"), "{m}");
+    // A root in the very middle of the body has no way to go.
+    let mut deep = swimmer();
+    deep["limbs"][0]["mount"]["depth"] = json!(0.05);
+    let m = with(deep, &format!("{g}/note"), json!(""));
+    assert!(m.contains("under the skin") || m.contains("not in or on"), "{m}");
+}
+
+/// What it goes over can't be moved by a link, which is solved after it.
+#[test]
+fn it_does_not_go_over_what_a_link_moves() {
+    let mut r = swimmer();
+    let mut bar = limb("bar", "arm", json!(["r1", "r2", 0.5]), 0.0, 0.5, json!([[0.02, 0.0, 0.1], [0.0, 0.0, 0.1], [0.0, 0.0, 0.05]]), json!([0.12, 0.12, 0.1, 0.05]));
+    bar["mirror"] = json!(false);
+    r["limbs"].as_array_mut().unwrap().push(bar);
+    r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0_L", "on": "bar", "along": {"way": [0, 0, 1], "range": [-0.02, 0.02]}}});
+    r["rig"]["links"] = json!({"loop": {"axis": [0, 1, 0], "follow": ["bar_0", "bar_1"], "pins": [{"at": "bar_2", "joins": ["bar_1", "chest"]}]}});
+    let m = format!("{:?}", build(&r).err());
+    assert!(m.contains("/rig/glides/girdle/on") && m.contains("the link loop places"), "{m}");
+    r["rig"].as_object_mut().unwrap().remove("links");
+    let m = build(&r).err();
+    assert!(m.is_none(), "{m:?}");
+}
+
+/// A limb or bone with a new name keeps its glide and what a correction adds to it.
+#[test]
+fn a_new_name_is_followed() {
+    let mut r = swimmer();
+    clip(&mut r, "row", json!({"bone:fin_0_L.glide": sway(0.05, 0.0)}));
+    r["motion"]["corrections"] = json!([{"id": "a", "clip": "row", "glides": {"fin_0_L": [[0, 0, 0], [0.5, 0.04, 0], [1, 0, 0]]}}]);
+    let next = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "fin", "to": "wing"})]).unwrap().0;
+    let text = next.to_string();
+    assert!(!text.contains("fin_0") && text.contains("bone:wing_0_L.glide") && next["rig"]["glides"]["girdle"]["bone"] == "wing_0", "{text}");
+    let (a, b) = (build(&r).unwrap(), build(&next).unwrap());
+    for t in [0.0, 0.5, 1.5] { assert!(len(sub(a.joint("fin_1_L", Some(t)).0, b.joint("wing_1_L", Some(t)).0)) < 1e-6); }
+    // The correction is in the file, a little further on than the clip alone.
+    r["motion"]["corrections"] = json!([]);
+    let plain = build(&r).unwrap();
+    // The root is 0.8 of the way out, so it goes 0.8 as far as the skin over it.
+    let more = len(sub(a.joint("fin_0_L", Some(0.5)).0, plain.joint("fin_0_L", Some(0.5)).0));
+    assert!((more - 0.8 * 0.04).abs() < 0.002, "{more}");
+}
+
+/// A foot that can't stay is said to have moved, by how much and when.
+#[test]
+fn a_foot_out_of_reach_is_told() {
+    let mut r = stalker();
+    r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-0.16, 0.16]);
+    clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.16, 0.05)}));
+    let f = build(&r).unwrap();
+    let off = (0..=100).map(|i| len(sub(f.joint("fore_end_L", Some(i as f64 / 50.0)).0, f.joint("fore_end_L", Some(0.0)).0))).fold(0.0, f64::max);
+    let row = &f.report["glides"]["fore_0_L"]["endOff"];
+    assert!((row["distance"].as_f64().unwrap_or(0.0) - off).abs() < 0.005, "{row} {off}");
+}
+
+/// Skin round another limb is that limb's own, and if there is too little between the two, it says so.
+#[test]
+fn a_limb_beside_it_is_left_alone() {
+    let with = |apart: f64, reach: f64| {
+        let mut r = swimmer();
+        let mut near = r["limbs"][0].clone();
+        near["uid"] = json!("near");
+        near["mount"]["bind"][2] = json!(0.5 + apart / 0.4);
+        r["limbs"].as_array_mut().unwrap().push(near);
+        r["rig"]["glides"]["girdle"] = json!({"bone": "fin_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-reach, 0]}, "across": {"way": [0, 1, 0], "range": [0, reach]}});
+        clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0, 0], [1, -reach, reach], [2, 0, 0]]}));
+        r
+    };
+    let r = with(0.26, 0.04);
+    let f = build(&r).unwrap();
+    for lod in 0..3 {
+        let ((a, _), (b, _)) = (f.skin(lod, Some(0.0)), f.skin(lod, Some(1.0)));
+        let (root, tip) = (f.joint("near_0_L", Some(0.0)).0, f.joint("near_1_L", Some(0.0)).0);
+        let (mut still, mut went): (f64, f64) = (0.0, 0.0);
+        for (p, q) in a.iter().zip(&b) {
+            let d = sub(tip, root);
+            let on = add(root, scale(d, (dot(sub(*p, root), d) / dot(d, d)).clamp(0.45, 1.0)));
+            if len(sub(*p, on)) < 0.055 { still = still.max(len(sub(*p, *q))); }
+            went = went.max(len(sub(*p, *q)));
+        }
+        assert!(still < 2e-3 && went > 0.04, "lod {lod}: {still} {went}");
+    }
+    let check = |r: &Value| { let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap(); gb_tools::gates::glide_flags(&b.report["glides"], &b.report["clips"]) };
+    assert!(check(&r).is_empty(), "{:?}", check(&r));
+    let flags = check(&with(0.16, 0.09));
+    assert_eq!(flags.len(), 2, "{flags:?}");
+    assert!(flags[0]["look"].as_str().unwrap().contains("near_0_L") && flags[0]["issue"] == "crowded", "{flags:?}");
+}

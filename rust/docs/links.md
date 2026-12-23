@@ -64,6 +64,7 @@ The numbers are in the model's own units, before any scale to metres.
 - When all the bars line up, a loop can bend either way. It keeps the way it was
   going, which may not be what you want. A looping clip that ends bent the other way is marked
   `flipped`, and `check` warns. Stop short of that point.
+- A [glide](glides.md) can't go over a part that a link moves.
 - `rom` turns one joint at a time and leaves loops open.
 
 ## In the exported file

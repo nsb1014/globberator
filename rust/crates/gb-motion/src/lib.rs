@@ -13,6 +13,7 @@ pub mod loose;
 pub mod pads;
 pub mod follow;
 pub mod links;
+pub mod glides;
 pub mod reuse;
 pub mod anim;
 

@@ -190,8 +190,8 @@ that a connection names is refused until that connection changes.
 
 The line is straight and fixed to the host. Some things that look like slides aren't:
 a cat's claw turns about its last joint, so use a hinge, and most turtles fold the neck
-into an S to pull in the head, so bend the neck. A shoulder blade follows the curve
-of the ribs, which a straight slide only roughly matches.
+into an S to pull in the head, so bend the neck. A shoulder blade or the root of a
+flipper follows the curve of the body under it: use a [glide](glides.md).
 
 ## Keep weights within connected regions
 

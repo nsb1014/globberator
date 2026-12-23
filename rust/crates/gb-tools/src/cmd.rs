@@ -44,7 +44,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        turn joints a little so that parts no longer go into each other, within joint limits
                                        and with planted feet, holds and the ground kept. Writes a copy of the recipe with
                                        the change under motion.corrections, or says what stands in the way. Without
-                                       --between, every two parts that overlap
+                                       --between, every two parts that overlap. BONE.glide[=UNITS] is the root of a
+                                       limb in rig.glides
   rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
@@ -315,6 +316,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         flags.extend(crate::gates::slide_flags(&report["connections"]));
         flags.extend(crate::gates::layer_flags(&report["layers"]));
         flags.extend(crate::gates::link_flags(&report["clips"]));
+        flags.extend(crate::gates::glide_flags(&report["glides"], &report["clips"]));
         flags.extend(crate::gates::ground_flags(&gates));
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
         let declared = crate::deformations::summary(flags.iter());
@@ -1093,7 +1095,7 @@ fn motion_authoring() -> Value {
         "restyle": "motion.clips.NAME = {base: walk, style: {...}, overlay: {TRACK: [[phase, value], ...]}}: a restyled loop, overlay tracks over each stride (phase 0..1).",
         "action": "motion.clips.NAME = {tracks: {TRACK: [[seconds, value], ...]}, length: 1.6, loop: false, from: idle}: a new action; from a gait plays it over that gait. ground: false for a clip that swims or flies, or [[from, to], ...] for the seconds it is on the ground.",
         "tracks": "body_pitch, body_roll (degrees), body_lift (leg lengths), spine_arch (a hump), spine_bend (a C curve), spine_twist (about the spine; the head turns back), tail_lift (degrees), and crouch, jump, head_pitch, head_yaw, head_tilt, mouth, arms_up, flap, wave, reach, shake, coil. arms_up and reach move every arm. An unknown track is an error.",
-        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide. See docs/motion-controls.md.",
+        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See docs/motion-controls.md.",
         "limb channels": "Ground legs accept swivel only. Use direct bone controls on wings, tails, flight, swimming and regrip. KEY.channel drives one side (arm_R), UID.channel both, mirrored. KEY.hand [t, x, y, z]: the hand from the limb root in limb lengths, body frame (x outward, y up, z forward), reached by IK. KEY.weight 0..1 blends it with the stock pose. KEY.swivel turns the elbow or knee about the root-to-hand line (degrees, positive outward). KEY.hand_pitch, hand_yaw, hand_roll turn the end bone. The IK turns the shortest way between keys: add a key where the hand must travel around the body or head.",
         "check": "Authored clips are baked, gated and flagged like native ones. Planted feet that slide in an authored clip usually mean the overlay lifts or tilts the body further than the legs reach. diagnostics.motionFit flags stock gaits that don't suit the body (paddle-tipped legs, a long body on short legs, a biped gait on forelimbs) with the fix: author the clip rather than ship the stock one. Look at the strips of every clip you change.",
     })

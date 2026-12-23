@@ -665,7 +665,7 @@ fn bake(rig: &mut Rig, name: &str, duration: f64, fps: f64, bones: &[String], mu
     let report = json!({"name": name, "duration": n as f64 / fps, "frames": n + 1, "loop": true, "speed": speed,
         "clamped": clamped, "maxReach": max_reach, "legs": legs_report,
         "secondary": secondary.iter().map(|s| s.row(fps)).collect::<Vec<_>>()});
-    Clip { name: name.into(), duration: n as f64 / fps, times, tracks, report, shapes: vec![] }
+    Clip { name: name.into(), duration: n as f64 / fps, times, tracks, report, shapes: vec![], glides: vec![] }
 }
 
 
@@ -703,6 +703,9 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
 
 /// What answers to a posed clip, in this order.
 pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> Result<()> {
+    // Roots that glide go back to their places, for whatever has moved the body since.
+    let glides = crate::glides::Glides::new(asset);
+    clips.par_iter_mut().for_each(|c| glides.finish(asset, c));
     // Loops closed again, for whatever has moved a bar since.
     let links = crate::links::Links::new(asset);
     clips.par_iter_mut().for_each(|c| links.finish(asset, c));

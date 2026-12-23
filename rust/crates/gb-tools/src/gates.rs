@@ -685,6 +685,24 @@ pub fn link_flags(clips: &Value) -> Vec<Value> {
     })).collect()
 }
 
+/// One warning per limb whose root can't glide as it is asked to: another limb is in the
+/// way of its skin, or in a clip its foot can't stay, it is asked for more than its range,
+/// or the body is squeezed flat under it.
+pub fn glide_flags(built: &Value, clips: &Value) -> Vec<Value> {
+    let flag = |issue: &str, bone: &str, look: String| json!({"severity": "warning", "class": "design", "blocking": false, "source": "glide", "issue": issue, "bone": bone, "look": look});
+    let crowded = built.as_object().into_iter().flatten().filter(|(_, g)| g["needs"].is_number()).map(|(b, g)| flag("crowded", b,
+        format!("{b}: {} is {:.3} from it over the skin, and skin needs {:.3} to follow so long a glide without folding; shorten its range, or set the two further apart", g["stopsAt"].as_str().unwrap_or(""), g["blend"].as_f64().unwrap_or(0.0), g["needs"].as_f64().unwrap_or(0.0))));
+    let moved = clips.as_array().into_iter().flatten().flat_map(|c| c["glides"].as_object().into_iter().flatten().flat_map(move |(b, g)| {
+        let clip = c["name"].as_str().unwrap_or("");
+        let at = |k: &str, by: &str| Some((g[k][by].as_f64()?, g[k]["time"].as_f64()?));
+        [at("endOff", "distance").map(|(d, t)| ("endOff", t, format!("{clip} at {t:.4}s: the foot of {b} is pulled {d:.3} off its place, because the leg can't reach that far; glide less there, or move the body closer to the foot"))),
+         at("cutShort", "by").map(|(d, t)| ("cutShort", t, format!("{clip} at {t:.4}s: the tracks and drivers of {b} add up to {d:.3} past its range, and it stops at the end of it; turn one down, or widen the range"))),
+         g["squeezedFlat"].as_f64().map(|t| ("squeezedFlat", t, format!("{clip} at {t:.4}s: the body is squeezed flat under {b}, so it has no way to face; bend the body less there")))]
+            .into_iter().flatten().map(move |(issue, t, look)| { let mut f = flag(issue, b, look); f["clip"] = c["name"].clone(); f["time"] = json!(t); f }).collect::<Vec<_>>()
+    }));
+    crowded.chain(moved).collect()
+}
+
 /// A pattern too fine for the texture to hold.
 pub fn material_flags(material: &Value) -> Vec<Value> {
     material["layers"].as_array().into_iter().flatten().filter_map(|l| {

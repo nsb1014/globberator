@@ -35,6 +35,8 @@ bend to a dog's spine.
   enough frames to keep consecutive rotations below 180 degrees.
 - `bone:NAME.slide` moves a part that has a [slide](rig-controls.md#slide-a-part-along-a-line)
   along its line. Its keys are `[t, distance]`, within the part's limits.
+- `bone:NAME.glide` moves a limb's root over the body, if it has a [glide](glides.md). Its keys
+  are `[t, along]` or `[t, along, across]`.
 - `driver:NAME` moves many bones from one 0 to 1 value. See [drivers](drivers.md).
 - `shape:NAME` swells or reshapes the skin by a value from 0 to 1. See [shapes](shapes.md).
 - A plain array addresses one bone. The object form optionally repeats the

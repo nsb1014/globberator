@@ -14,7 +14,12 @@ enum Channel {
     Pose,
     /// `bones` are the asset's shapes, and a key is how far each is on.
     Shape,
+    /// `bones` are the asset's glides, and a key is how far along and across.
+    Glide,
 }
+
+/// The ways a bone can go that its part laid down.
+pub(super) struct Ways<'a> { pub slides: Vec<(usize, V3, [f64; 2])>, pub glides: &'a crate::glides::Glides }
 
 pub(super) struct BoneTrack {
     bones: Vec<usize>,
@@ -35,26 +40,40 @@ impl BoneTrack {
         names: &[String],
         parents: &[Option<usize>],
         phase: bool,
-        slides: &[(usize, V3, [f64; 2])],
+        ways: &Ways,
     ) -> Result<Self> {
         let (bone, channel) = name
             .rsplit_once('.')
-            .context("expected bone:NAME.rotation, bone:NAME.translation or bone:NAME.slide")?;
+            .context("expected bone:NAME.rotation, bone:NAME.translation, bone:NAME.slide or bone:NAME.glide")?;
+        if let Some(w) = ways.glides.ways.iter().find(|w| names[w.carrier] == bone) {
+            anyhow::bail!("{bone} is placed by a glide; move it with bone:{}.glide", names[w.bone]);
+        }
+        if channel == "glide" {
+            let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
+            let (glide, range) = ways.glides.of(b).with_context(|| format!("{bone} does not glide; add it to the recipe's rig.glides"))?;
+            let rows: Vec<Vec<f64>> = serde_json::from_value(value.clone()).context("expected [[t, along], ...] or [[t, along, across], ...]")?;
+            ensure!(!rows.is_empty() && rows.iter().all(|r| matches!(r.len(), 2 | 3)) && rows[0][0] >= 0. && rows.windows(2).all(|w| w[0][0] < w[1][0]) && (!phase || rows.last().unwrap()[0] <= 1.),
+                "expected [[t, along], ...] or [[t, along, across], ...], with the times going up from zero or later{}", if phase { ", to 1 at most" } else { "" });
+            for r in &rows { for (d, ([least, most], way)) in r[1..].iter().zip(range.iter().zip(["along", "across"])) {
+                ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} {way} at {} is past the glide's range, {least} to {most}", r[0]);
+            } }
+            return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None });
+        }
         if channel == "slide" {
             let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
-            let (_, axis, [least, most]) = slides.iter().find(|s| s.0 == b)
+            let (_, axis, [least, most]) = ways.slides.iter().find(|s| s.0 == b)
                 .with_context(|| format!("{bone} does not slide; give its part params.slide {{axis, range}}"))?;
             let keys: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, distance], ...]")?;
             for [t, d] in &keys {
                 ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} at {t} is past the slide's limits, {least} to {most}");
             }
             let keys: Vec<[f64; 4]> = keys.iter().map(|[t, d]| [*t, axis[0] * d, axis[1] * d, axis[2] * d]).collect();
-            return Self::parse(&format!("{bone}.translation"), &serde_json::json!(keys), names, parents, phase, slides);
+            return Self::parse(&format!("{bone}.translation"), &serde_json::json!(keys), names, parents, phase, ways);
         }
         let channel = match channel {
             "rotation" => Channel::Rotation,
             "translation" => Channel::Translation,
-            _ => anyhow::bail!("unknown bone channel {channel:?}; use rotation, translation or slide"),
+            _ => anyhow::bail!("unknown bone channel {channel:?}; use rotation, translation, slide or glide"),
         };
         let index = |n: &str| -> Result<usize> {
             let i = names
@@ -154,6 +173,15 @@ impl BoneTrack {
         }
     }
 
+    /// Add how far this takes each glide, at every key.
+    pub(super) fn glide(&self, duration: f64, looped: bool, on: &mut [Vec<[f64; 2]>]) {
+        if self.channel != Channel::Glide || self.idle() { return; }
+        for &g in &self.bones {
+            let frames = on[g].len() - 1;
+            for (i, at) in on[g].iter_mut().enumerate() { let v = self.value(i, frames, duration, looped, 0); *at = [at[0] + v[0], at[1] + v[1]]; }
+        }
+    }
+
     pub(super) fn driven(self, curve: Vec<[f64; 2]>, phase: bool) -> Self { Self { by: Some(curve), phase, ..self } }
 
     /// Whether a driver's move adds nothing at the driver's 0.
@@ -220,7 +248,7 @@ impl BoneTrack {
                         let above = self.under.iter().fold(QID, |q, &u| quat_mul(q, rot[u]));
                         rot[b] = quat_slerp(rot[b], quat_mul(quat_conj(above), self.turn), value[0]);
                     }
-                    Channel::Shape => {}
+                    Channel::Shape | Channel::Glide => {}
                 }
             }
         }

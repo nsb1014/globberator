@@ -181,6 +181,13 @@ impl Kept<'_, '_> {
         for &t in times {
             let (was, now) = (turns(self.before, t), turns(clip, t));
             for j in &self.case.joints {
+                if let Some((k, _)) = j.glide {
+                    // What it is sent past its range is cut off, so only the most counts.
+                    let [a, b] = [self.before, clip].map(|c| c.glided(t).get(k).copied().unwrap_or([0.0; 2]));
+                    let by = ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64);
+                    worst(&mut out, Stayed { name: format!("the most that {} may go", j.name), t, off: by, most: j.most + STAYS * self.enough, unit: "m" });
+                    continue;
+                }
                 let (a, b) = (was[j.bone], now[j.bone]);
                 let past = j.range.past(a).iter().zip(j.range.past(b)).map(|(a, b)| b - a.max(0.0)).fold(0.0, f64::max);
                 worst(&mut out, Stayed { name: format!("the limit of {}", j.name), t, off: past, most: STAYS * LIMIT, unit: "deg" });

@@ -136,6 +136,8 @@ pub struct Layout {
     pub material: Vec<crate::material::Cover>,
     /// Bars pinned into closed loops, in the order they are solved.
     pub links: Vec<crate::links::Link>,
+    /// Limbs whose root glides over its host, in the order they are solved.
+    pub glides: Vec<crate::glide::Glide>,
     /// Stiff pieces that lie over one another, lowest first, and how far each
     /// moved at rest to do so.
     pub layers: crate::layer::Layers,
@@ -1023,13 +1025,25 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     };
     let mut bones = bones;
     bones.extend(loose_bones);
+    let glides = crate::glide::glides(&recipe.0, &mut crate::glide::Scene { bones: &mut bones, prims: &primitives, prim_region: &prim_region, regions: &regions,
+        voxel: json::f(recipe.get("clay"), "voxel", 0.008), falloff: json::f(recipe.get("clay"), "weightFalloff", 0.012) })?;
+    if !glides.is_empty() && !cages.is_empty() { return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), "/rig/glides".into(), "a glide can't be worked out on a body that cages reshape".into(), "Take the cages out, or make their change in the shapes themselves")); }
     let links = crate::links::links(&recipe.0, &bones, &skeleton, |bone| {
         let anim = part_entries.iter().find(|p| p.bone == bone)?.anim.as_ref()?;
         let c: Vec<V3> = anim["frame"].as_array()?.iter().filter_map(json::v3).collect();
         let (axis, range) = (json::v3k(&anim["slide"], "axis")?, json::nums(&anim["slide"]["range"]));
         Some((add(add(scale(c[0], axis[0]), scale(c[1], axis[1])), scale(c[2], axis[2])), [range[0], range[1]]))
     })?;
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, pads, material, links, layers, layer_lifts, sculpt_entries, cages })
+    // Glides are solved before links, so what they go over can't wait for one.
+    for g in &glides {
+        let up = |b: &str| std::iter::successors(bones.iter().find(|x| x.name == b), |b| b.parent.as_ref().and_then(|p| bones.iter().find(|x| x.name == *p)));
+        for l in &links {
+            if let Some(f) = l.follow.iter().find(|f| g.holds.iter().flatten().any(|h| up(&h.0).any(|b| b.name == f.bone))) {
+                return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), format!("/rig/glides/{}/on", g.name), format!("{} moves with {}, which the link {} places", g.on, f.bone, l.name), "Glide over a part that no link moves, or key that bone in place of linking it"));
+            }
+        }
+    }
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, pads, material, links, glides, layers, layer_lifts, sculpt_entries, cages })
 }
 
 /// The separate objects a recipe asks for, by side.

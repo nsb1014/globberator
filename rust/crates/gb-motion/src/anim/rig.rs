@@ -226,6 +226,8 @@ pub struct AnimRig {
     pub reshape: Option<gb_rig::cage::Reshape>,
     /// Bars that follow others round a closed loop.
     pub links: crate::links::Links,
+    /// Limbs whose root glides over the body.
+    pub glides: crate::glides::Glides,
     /// `motion.drivers`, as written.
     pub drivers: Value,
     pub gait_humanoid: bool,
@@ -527,6 +529,7 @@ impl AnimRig {
             layers: super::layer::pieces(asset),
             joint_limits: JointLimit::all(asset),
             links: crate::links::Links::new(asset),
+            glides: crate::glides::Glides::new(asset),
             skin: super::skin::Skin::of(asset, motion),
             pads: asset.layout.pads.iter().map(|p| p.id.clone()).collect(),
             rests: super::settle::Rests::of(asset, motion),

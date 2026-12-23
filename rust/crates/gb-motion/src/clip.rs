@@ -11,19 +11,33 @@ pub struct Track { pub bone: usize, pub channel: Channel }
 #[derive(Clone, Debug)]
 pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub tracks: Vec<Track>, pub report: Value,
     /// How far each of the asset's shapes is on, by its index, at each key.
-    pub shapes: Vec<(usize, Vec<f32>)> }
+    pub shapes: Vec<(usize, Vec<f32>)>,
+    /// How far each of the asset's glides has gone, along and across, at each key.
+    /// Empty in a clip that was made without them.
+    pub glides: Vec<Vec<[f32; 2]>> }
 
 impl Clip {
     /// How far each of `count` shapes is on at time t.
     pub fn shape_weights(&self, t: f64, count: usize) -> Vec<f64> {
         let mut out = vec![0.0; count];
+        let (i, j, s) = self.between(t);
+        for (k, w) in &self.shapes { out[*k] = w[i] as f64 + (w[j] - w[i]) as f64 * s; }
+        out
+    }
+
+    /// How far each glide has gone at time t.
+    pub fn glided(&self, t: f64) -> Vec<[f32; 2]> {
+        let (i, j, s) = self.between(t);
+        self.glides.iter().map(|g| [0, 1].map(|k| g[i][k] + (g[j][k] - g[i][k]) * s as f32)).collect()
+    }
+
+    /// The keys on either side of time t, and how far it is from one to the other.
+    fn between(&self, t: f64) -> (usize, usize, f64) {
         let last = self.times.len() - 1;
         let i = self.times.partition_point(|&k| k as f64 <= t).clamp(1, last.max(1)) - 1;
         let j = (i + 1).min(last);
         let (a, b) = (self.times[i] as f64, self.times[j] as f64);
-        let s = if b > a { clamp((t - a) / (b - a), 0.0, 1.0) } else { 0.0 };
-        for (k, w) in &self.shapes { out[*k] = w[i] as f64 + (w[j] - w[i]) as f64 * s; }
-        out
+        (i, j, if b > a { clamp((t - a) / (b - a), 0.0, 1.0) } else { 0.0 })
     }
 
     /// Linear sample of every track at time t (clamped), slerp for rotations.

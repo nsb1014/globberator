@@ -90,6 +90,8 @@ rhino's skirts. For fine wrinkles use `crease`.
 - The rolls lie across a `capsule`, `curve` or `path` mask, from one end to the other. A capsule
   through the middle of a neck, with a `radius` past the skin, makes full rings. A path on the skin
   makes rolls as long as its `radius` and `falloff` are wide.
+- Keep a roll longer than it is wide, or a row of them looks like beads: `radius` and `falloff` together
+  at least as large as `size`.
 - **`size`** is how wide a roll is, default eight voxels. It is adjusted a little so that a whole number fits.
 - **`strength`** is the height, at most half of `size`.
 - **`uneven`**, 0–1 (default 0.3), varies the widths and heights and lets the rolls wander. Change

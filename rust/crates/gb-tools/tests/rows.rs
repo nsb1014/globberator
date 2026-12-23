@@ -188,3 +188,45 @@ fn a_piece_that_must_keep_clear_cannot_pass_through_between_corners() {
     let apart = run(0.6);
     assert_eq!(apart["pass"], true, "{apart}");
 }
+
+/// Whiskers that vary, clump and swing, on a body that turns, measured in the
+/// exported file.
+#[test]
+fn an_uneven_row_is_uneven_in_the_exported_file() {
+    let mut r = recipe(0.4);
+    let bind = r["parts"][0]["mount"]["bind"].clone();
+    let at = |t: f64| { let mut b = bind.clone(); b[2] = json!(t); b };
+    r["limbs"] = json!([]);
+    r["parts"] = json!([{"uid": "whisker", "part": "prims", "orient": "native", "mirror": true, "mount": {"bind": at(0.2), "theta": 10}, "inset": 0.01,
+        "params": {"pitch": 0, "chain": [[0, 0, 0], [0, 0.1, 0], [0, 0.2, 0]], "dynamics": {"freq": 1.5, "damping": 0.3},
+            "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.2, 0], "r": [0.012, 0.008]}]},
+        "row": {"count": 6, "to": {"mount": {"bind": at(0.8)}, "params": {"dynamics": {"freq": 6}}}, "clump": {"size": 3, "by": 0.6}, "seed": 3,
+            "vary": {"params": {"chain": [0, 0, [0, 0.04, 0]], "shapes": [{"b": [0, 0.04, 0]}]}}}}]);
+    r["motion"] = json!({"include": ["turn"], "clips": {"turn": {"length": 2, "loop": false, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [0.3, 0, 25, 0], [2, 0, 25, 0]]}}}});
+    let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, dense: true, ..Default::default() }).unwrap();
+    let g = gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    let of = |all: &[(String, [f64; 3])], name: String| all.iter().find(|j| j.0 == name).unwrap_or_else(|| panic!("no {name}")).1;
+    let rest = g.joint_positions(None, 0.0).unwrap();
+    let tall = |k: usize| of(&rest, format!("whisker_{k}_end_L"))[1] - of(&rest, format!("whisker_{k}_L"))[1];
+    for k in 1..=6 {
+        for joint in [format!("whisker_{k}"), format!("whisker_{k}_end")] {
+            let (l, r) = (of(&rest, format!("{joint}_L")), of(&rest, format!("{joint}_R")));
+            assert!((l[0] + r[0]).abs() < 1e-5 && (l[1] - r[1]).abs() < 1e-5 && (l[2] - r[2]).abs() < 1e-5, "{joint}: {l:?} {r:?}");
+        }
+        assert!((0.159..=0.241).contains(&tall(k)));
+    }
+    let heights: Vec<f64> = (1..=6).map(tall).collect();
+    assert!(heights.windows(2).all(|w| (w[0] - w[1]).abs() > 1e-3) && heights.iter().any(|h| (h - 0.2).abs() > 0.01), "{heights:?}");
+    let gap = |k: usize| of(&rest, format!("whisker_{}_L", k + 1))[2] - of(&rest, format!("whisker_{k}_L"))[2];
+    assert!(gap(3) > 3.0 * gap(2) && (gap(1) - gap(2)).abs() < 1e-3 && (gap(4) - gap(5)).abs() < 1e-3, "{} {} {}", gap(1), gap(2), gap(3));
+    // The body turns, and the stiffer end of the row leans furthest first.
+    // Nothing sets the order within a group.
+    let poses: Vec<_> = (0..=120).map(|i| g.joint_positions(Some("turn"), i as f64 / 60.0).unwrap()).collect();
+    let peak = |k: usize| {
+        let lean: Vec<f64> = poses.iter().map(|p| { let (a, b) = (of(p, format!("whisker_{k}_L")), of(p, format!("whisker_{k}_end_L"))); (a[0] - b[0]).hypot(a[2] - b[2]) }).collect();
+        let most = (0..lean.len()).max_by(|a, b| lean[*a].total_cmp(&lean[*b])).unwrap();
+        (most, lean[most])
+    };
+    let peaks: Vec<(usize, f64)> = (1..=6).map(peak).collect();
+    assert!(peaks.iter().all(|p| p.1 > 1e-3) && peaks[..3].iter().all(|soft| peaks[3..].iter().all(|stiff| soft.0 > stiff.0)), "{peaks:?}");
+}

@@ -7,7 +7,8 @@
 //! ```
 //! The part as written is the first piece. `to` holds the values of the last
 //! one, or a list of stops with a `t` from 0 to 1. Each number moves in a
-//! straight line between the stops that name it. The pieces are ordinary parts
+//! straight line between the stops that name it. `vary` then moves numbers by
+//! chance, and `clump` draws the pieces together in groups. The pieces are ordinary parts
 //! named `plate_1`, `plate_2` and so on. Only the build sees them: the recipe
 //! keeps the one entry.
 use crate::{diagnostic::Diagnostic, json, math::lerp, Recipe};
@@ -16,7 +17,7 @@ use serde_json::{json, Value};
 use std::borrow::Cow;
 
 /// Fields of a part's `row`.
-pub const ROW_KEYS: [&str; 2] = ["count", "to"];
+pub const ROW_KEYS: [&str; 5] = ["count", "to", "vary", "clump", "seed"];
 pub const MAX_PIECES: usize = 200;
 
 /// The UID of piece `k`, counted from 0.
@@ -71,6 +72,40 @@ fn blend(base: &Value, stops: &[(f64, &Value)], t: f64, path: &str) -> std::resu
     }
 }
 
+/// A number from -1 to 1 for each seed and place. A piece keeps its own when
+/// the count changes.
+fn chance(seed: u64, k: usize, path: &str) -> f64 {
+    let mut x = path.bytes().fold(seed ^ (k as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15), |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (x >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+}
+
+/// Move each number of `v` that `by` names, by up to that much either way.
+fn vary(v: &mut Value, by: &Value, path: &str, chance: &dyn Fn(&str) -> f64) -> std::result::Result<(), (String, String)> {
+    match by {
+        Value::Number(n) => {
+            let Some(x) = v.as_f64() else { return Err((path.into(), format!("the piece has {v} here, not a number"))) };
+            *v = json!(x + n.as_f64().unwrap_or(0.0) * chance(path));
+        }
+        Value::Object(o) => for (k, by) in o {
+            let at = format!("{path}/{}", crate::diagnostic::pointer(k));
+            let Some(v) = v.get_mut(k) else { return Err((at, format!("the first piece has no {k} to vary. Give it one"))) };
+            vary(v, by, &at, chance)?;
+        },
+        Value::Array(a) => for (i, by) in a.iter().enumerate() {
+            let at = format!("{path}/{i}");
+            // A name in a list stays as it is.
+            if by.as_f64() == Some(0.0) || by.is_null() { continue; }
+            let Some(v) = v.get_mut(i) else { return Err((at, "the first piece's list is shorter".into())) };
+            vary(v, by, &at, chance)?;
+        },
+        _ => return Err((path.into(), format!("give how far the number may go either way, not {by}"))),
+    }
+    Ok(())
+}
+
 /// The pieces of the row `part`, at `parts/index` of its recipe.
 fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
     let uid = json::s(part, "uid").unwrap_or("");
@@ -79,7 +114,7 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
     };
     let row = part["row"].as_object().ok_or_else(|| fail(String::new(), "row must be an object".into(), "Give {\"count\": 9, \"to\": {...}}"))?;
     if let Some(k) = row.keys().find(|k| !ROW_KEYS.contains(&k.as_str())) {
-        return Err(fail(format!("/{}", crate::diagnostic::pointer(k)), format!("row has no field {k:?}"), "Use count and to"));
+        return Err(fail(format!("/{}", crate::diagnostic::pointer(k)), format!("row has no field {k:?}"), "Use count, to, vary, clump and seed"));
     }
     let n = count(part).filter(|n| (1..=MAX_PIECES).contains(n))
         .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {MAX_PIECES}"), "Use several rows for more"))?;
@@ -103,9 +138,28 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
         last = *t;
     }
     let stops: Vec<(f64, &Value)> = stops.iter().map(|(t, v)| (*t, v)).collect();
+    let seed = match row.get("seed") { None => 0, Some(s) => s.as_u64().ok_or_else(|| fail("/seed".into(), "seed must be a whole number".into(), "Use another for another set"))? };
+    let clump = match row.get("clump") {
+        None => None,
+        Some(c) => {
+            if let Some(k) = c.as_object().and_then(|o| o.keys().find(|k| !["size", "by"].contains(&k.as_str()))) { return Err(fail(format!("/clump/{}", crate::diagnostic::pointer(k)), format!("clump has no field {k:?}"), "Use size and by")); }
+            let (size, by) = (c["size"].as_u64().filter(|s| *s >= 2), c.get("by").map_or(Some(0.5), Value::as_f64).filter(|b| (0.0..=0.9).contains(b)));
+            let (Some(size), Some(by)) = (size, by) else { return Err(fail("/clump".into(), "clump needs a size of 2 or more pieces, and by from 0 to 0.9".into(), "Write {\"size\": 3, \"by\": 0.5}")) };
+            Some((size as usize, by))
+        }
+    };
     (0..n).map(|k| {
-        let t = if n > 1 { k as f64 / (n - 1) as f64 } else { 0.0 };
+        let place = |k: f64| if n > 1 { k / (n - 1) as f64 } else { 0.0 };
+        let t = clump.map_or(place(k as f64), |(size, by)| {
+            // Towards the middle of its own group. The last may be a small one.
+            let first = k / size * size;
+            let middle = 0.5 * (first + (first + size).min(n) - 1) as f64;
+            lerp(place(k as f64), place(middle), by)
+        });
         let mut p = blend(&base, &stops, t, "").map_err(|(at, why)| fail(format!("/to{at}"), format!("to{at}: {why}"), "Name only numbers that the first piece has"))?;
+        if let Some(by) = row.get("vary") {
+            vary(&mut p, by, "", &|at| chance(seed, k, at)).map_err(|(at, why)| fail(format!("/vary{at}"), format!("vary{at}: {why}"), "Name only numbers that the first piece has"))?;
+        }
         p["uid"] = json!(piece(uid, k));
         // A piece knows its place, for the order it lies in.
         if p["layer"].is_object() { p["layer"]["_row"] = json!(uid); p["layer"]["_index"] = json!(k); p["layer"]["_count"] = json!(n); }
@@ -187,12 +241,32 @@ mod tests {
     }
 
     #[test]
+    fn pieces_vary_by_chance_and_gather_in_clumps() {
+        let of = |row: Value, path: &str| -> Vec<f64> { recipe(row).expanded().unwrap().parts().iter().filter(|p| p["uid"].as_str().unwrap().starts_with("quill")).map(|p| (p["uid"].as_str().unwrap()[6..].parse::<usize>().unwrap(), p.pointer(path).unwrap().as_f64().unwrap())).collect::<std::collections::BTreeMap<_, _>>().into_values().collect() };
+        let row = |n: usize, seed: u64| json!({"count": n, "seed": seed, "to": {"at": 0.9}, "vary": {"params": {"yaw": 5, "shapes": [{"length": 0.2}]}}});
+        let yaw = of(row(9, 1), "/params/yaw");
+        assert!(yaw.iter().all(|y| (5.0..=15.0).contains(y)) && yaw.windows(2).all(|w| w[0] != w[1]), "{yaw:?}");
+        assert!(yaw.iter().any(|y| *y > 12.0) && yaw.iter().any(|y| *y < 8.0), "{yaw:?}");
+        assert_eq!(yaw, of(row(9, 1), "/params/yaw"));
+        assert_ne!(yaw, of(row(9, 2), "/params/yaw"));
+        // One more piece leaves the others' chance as it was, and what isn't named is even.
+        assert_eq!(yaw[..], of(row(10, 1), "/params/yaw")[..9]);
+        assert!((of(row(9, 1), "/at")[4] - 0.5).abs() < 1e-9);
+        let at = of(json!({"count": 7, "to": {"at": 0.7}, "clump": {"size": 3, "by": 0.5}}), "/at");
+        let gaps: Vec<f64> = at.windows(2).map(|w| ((w[1] - w[0]) * 1e6).round() / 1e6).collect();
+        assert_eq!(gaps, [0.05, 0.05, 0.2, 0.05, 0.05, 0.15], "{at:?}");
+    }
+
+    #[test]
     fn a_row_that_cannot_be_built_says_what_to_change() {
         assert!(why(json!({"count": 0})).contains("count must be"));
         assert!(why(json!({"count": 2, "too": {}})).contains("no field"));
         assert!(why(json!({"count": 2, "to": {"orient": "native"}})).contains("only numbers"));
         assert!(why(json!({"count": 2, "to": {"theta": 9}})).contains("has no theta"));
         assert!(why(json!({"count": 2, "to": [{"t": 0.5, "at": 1}, {"t": 0.5, "at": 2}]})).contains("needs a t above"));
+        assert!(why(json!({"count": 2, "vary": {"theta": 9}})).contains("no theta to vary"));
+        assert!(why(json!({"count": 2, "vary": {"orient": 9}})).contains("not a number"));
+        assert!(why(json!({"count": 2, "clump": {"size": 1}})).contains("size of 2"));
         let mut r = recipe(json!({"count": 2}));
         r.0["parts"][1]["on"] = json!("quill");
         assert!(format!("{:#}", r.expanded().unwrap_err()).contains("quill_1"));

@@ -44,6 +44,32 @@ The defaults are a starting point, not measurements of any animal. `inertia` and
 are physical at 1, so the recipe's `scale` matters: small animals
 need a higher `freq`.
 
+## Let a wave run through it
+
+One area swings as one piece. On a long body, list the bones it runs along, and it becomes a row of
+patches that pull on their neighbours. A jolt at one end then travels to the other and dies away.
+
+```json
+"blubber": {"along": ["pelvis", "waist", "chest"], "links": 5, "mask": {"region": "body"},
+            "freq": 2, "damping": 0.2}
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `along` | none | The bones it runs along, in order. They replace `host`. |
+| `links` | 5 | Patches, 2 to 12, evenly spaced from the first bone to the last. |
+| `speed` | the whole length in one swing | How fast a wave runs, in recipe units per second. Slower lets the patches swing on their own. |
+
+- **The mask has to cover skin beside every bone in `along`.**
+- **Only motion makes a wave.** If the whole body moves as one, all the patches swing together. A landing
+  chest, a kick or a bending spine starts a wave there.
+- **`max`** is at most 0.6 of the distance between patches, so neighbours don't fold the skin between them.
+- **Each patch has its own row** in the report, `blubber_1` and on. Their `time`s show the wave passing.
+- **A held patch passes nothing on.** With a [`hold`](motion-ops.md) on `bone:loose_blubber_3`, its neighbours swing
+  against skin that is still.
+- **A very fast wave over close patches is refused** before it is worked out. The error gives a `speed` that fits.
+- A flat, heavy belly also needs a [pad](pads.md).
+
 ## Read the result
 
 Each clip in the report has a `loose` row per area:
@@ -77,7 +103,8 @@ Tails follow through in loops by default. Give one a `dynamics` object to get th
 
 ## Limits
 
-- An area moves as one lump. It has no folds or ripples of its own.
+- Without [`along`](#let-a-wave-run-through-it), an area moves as one lump. Neither kind folds. For that, let a
+  [shape](shapes.md) follow the bend.
 - Contact is tested on a sample of the moving skin at every frame. It allows one voxel more
   than the pose itself. An area sees the clip's [shapes](shapes.md), a swinging part
   sees neither those nor a clip's scale. Two loose areas don't push each other.
@@ -85,5 +112,5 @@ Tails follow through in loops by default. Give one a `dynamics` object to get th
 
 ## In the exported file
 
-Each area is an ordinary bone, `loose_NAME`, with baked keys, on every detail level. An engine
+Each area is an ordinary bone, `loose_NAME`, or a row of them, `loose_NAME_1` and on, with baked keys, on every detail level. An engine
 that has its own jiggle physics can drive that bone instead.

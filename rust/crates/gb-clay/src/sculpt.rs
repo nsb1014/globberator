@@ -299,7 +299,8 @@ impl Op {
         let Some((s, whole)) = self.mask.along(p) else { return 0.0 };
         let count = (whole / size).round().max(1.0);
         let size = whole / count;
-        let wander = 0.3 * uneven * size * noise(scale(self.local(p), 0.4 / size), seed);
+        // None at the ends, where the rolls meet the plain skin.
+        let wander = 0.3 * uneven * s.min(whole - s).clamp(0.0, size) * noise(scale(self.local(p), 0.4 / size), seed);
         let u = (s + wander).clamp(0.0, whole) / size;
         // The valley between two rolls sits up to a quarter of a roll off.
         let valley = |i: f64| if i <= 0.0 || i >= count { i } else { i + 0.25 * uneven * hash(i as i64, 0, 1, seed) };

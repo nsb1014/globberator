@@ -155,22 +155,28 @@ fn a_following_shape_comes_on_with_the_bend_and_adds_to_its_own_track() {
     };
     let b = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 40, 0, 0], [2, 40, 0, 0]]}));
     for lod in 0..3 {
-        assert!(most(&b.moved(lod, 0.0), |_| true) < 1e-4);
+        // An action plays over an idle that already looks 2 degrees to one side.
+        assert!(most(&b.moved(lod, 0.0), |_| true) < 0.005);
         let full = most(&b.moved(lod, 1.5), |_| true);
         assert!((full - 0.03).abs() < 0.003, "level {lod}: {full}");
         let half = most(&b.moved(lod, 0.5), |_| true);
         assert!((0.3..0.7).contains(&(half / full)), "level {lod}: {half}");
     }
-    assert_eq!(b.report["shapes"], json!({"rolls": [0.0, 1.0]}));
+    let range = |b: &Built, name: &str| -> [f64; 2] { serde_json::from_value(b.report["shapes"].get(name).cloned().unwrap_or(json!([0, 0]))).unwrap() };
+    let whole = |r: [f64; 2]| r[0] < 0.08 && r[1] > 0.92;
+    assert!(whole(range(&b, "rolls")), "{}", b.report["shapes"]);
     // The other way is not this bend.
-    assert!(folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, -40, 0, 0], [2, 0, 0, 0]]})).report["shapes"].get("rolls").is_none());
+    assert!(range(&folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, -40, 0, 0], [2, 0, 0, 0]]})), "rolls")[1] < 0.03);
     // Turning to one side brings on that side alone, and the other way the other.
     let left = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 0, 30, 0], [2, 0, 30, 0]]}));
     let right = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 0, -30, 0], [2, 0, -30, 0]]}));
-    assert_eq!((&left.report["shapes"], &right.report["shapes"]), (&json!({"side_L": [0.0, 1.0]}), &json!({"side_R": [0.0, 1.0]})));
+    for (b, on, off) in [(&left, "side_L", "side_R"), (&right, "side_R", "side_L")] {
+        assert!(whole(range(b, on)) && range(b, off)[1] < 0.08, "{}", b.report["shapes"]);
+    }
     // Half by its own track and half by the bend.
     let both = folds(json!({"shape:rolls": [[0, 0.5], [2, 0.5]], "bone:chest.rotation": [[0, 0, 0, 0], [1, 20, 0, 0], [2, 20, 0, 0]]}));
-    assert_eq!(both.report["shapes"]["rolls"], json!([0.5, 1.0]));
+    let [low, high] = range(&both, "rolls");
+    assert!((low - 0.5).abs() < 0.03 && high > 0.97, "{low} {high}");
 }
 
 #[test]

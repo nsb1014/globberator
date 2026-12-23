@@ -18,6 +18,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+pub mod clear;
+
 pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]";
 
 /// No finer than this between two times, in seconds.
@@ -286,6 +288,15 @@ pub(crate) fn dangling(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec<Diagnost
     let parts: Vec<String> = layout.regions.iter().cloned().chain(grouped(&layout.regions, &rows(recipe)).into_iter().map(|g| g.0)).collect();
     let is = |n: &str| match n.strip_prefix("bone:") { Some(b) => layout.bones.iter().any(|x| x.name == b), None => parts.iter().any(|p| p == n) };
     let mut out = vec![];
+    match gb_motion::correct::read(recipe) {
+        Err(e) => out.push(e.downcast::<Diagnostic>().unwrap_or_else(|e| Diagnostic::error("recipe.invalidField", recipe.name(), "/motion/corrections", e.to_string(), "Correct the row"))),
+        Ok(rows) => for c in rows {
+            for (b, _) in c.bones.iter().filter(|b| !layout.bones.iter().any(|x| x.name == b.0)) { out.push(Diagnostic::error("rig.orphanBinding", b, format!("{}/bones/{}", c.path, gb_core::diagnostic::pointer(b)), "no bone has this name", "Name a bone of the creature, or run motion clear again")); }
+            if recipe.get("motion")["clips"].get(&c.clip).is_none() && !j::arr(recipe.get("motion"), "include").iter().any(|i| i == c.clip.as_str()) {
+                out.push(Diagnostic::error("motion.unknownClip", &c.clip, format!("{}/clip", c.path), "no clip has this name", "Use a clip in motion.clips or motion.include, or remove the correction"));
+            }
+        },
+    }
     for m in &touches {
         for (k, name) in m.between.iter().enumerate() {
             for n in name.split('+').filter(|n| !is(n) && !["_L", "_R"].iter().any(|s| is(&format!("{n}{s}")))) {
@@ -338,10 +349,10 @@ struct Moment { t: f64, r: Reading, meant: Option<usize>, some: [Vec<V3>; 2] }
 struct Judge<'a> { itself: bool, shared: bool, reach: f64, meant: Vec<&'a Meant>, unit: f64, enough: f64 }
 
 impl Judge<'_> {
-    fn state(&self, m: &Moment) -> State {
-        let r = &m.r;
+    fn state(&self, m: &Moment) -> State { self.of(&m.r, m.meant.is_some()) }
+    fn of(&self, r: &Reading, meant: bool) -> State {
         // A piece that is set into the other touches it there. That only matters to what is meant of the two.
-        if m.meant.is_some() && !self.shared && r.set > 0.0 && r.depth <= self.enough { return State::Touching; }
+        if meant && !self.shared && r.set > 0.0 && r.depth <= self.enough { return State::Touching; }
         if r.depth > self.enough { State::Inside } else if r.depth > 0.0 || r.gap.is_some_and(|g| g <= self.enough) { State::Touching } else { State::Apart }
     }
     /// Rows further down the recipe have the last word.

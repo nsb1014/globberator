@@ -38,6 +38,13 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        which parts touch or go into each other in a clip: when, how deep, where on each, and
                                        what a turn of each joint between them does. Without --between, every pair that
                                        overlaps. --out also draws the worst; --like measures an earlier report again
+  motion clear RECIPE --clip NAME [--between A,B ...] [--out DIR [--video]] [--from S] [--to S]
+               [--joints BONE[.xyz][=DEG][*COST],...] [--keep BONE,...] [--most DEG] [--gap U] [--ease S]
+               [--ends keep|free] [--id ID] [--voxel V]
+                                       turn joints a little so that parts no longer go into each other, within joint limits
+                                       and with planted feet, holds and the ground kept. Writes a copy of the recipe with
+                                       the change under motion.corrections, or says what stands in the way. Without
+                                       --between, every two parts that overlap
   rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
@@ -475,7 +482,19 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let like = a.get("like").map(read_json).transpose()?;
                 return command(Path::new(&a.pos[1]), recipe, &t, like.as_ref(), a.get("out").map(Path::new));
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch ...")?;
+            if a.pos.first().map(String::as_str) == Some("clear") {
+                use crate::touches::clear::{command, Args as Clear, USAGE};
+                need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
+                let ends = a.get("ends").unwrap_or("keep");
+                need(["keep", "free"].contains(&ends), "--ends is keep or free")?;
+                let c = Clear { clip: a.get("clip").unwrap().into(), between: a.all("between"), from: a.num("from")?, to: a.num("to")?, joints: a.list("joints").unwrap_or_default(), keep: a.list("keep").unwrap_or_default(),
+                    most: a.num("most")?, gap: a.num("gap")?, ease: a.num("ease")?, free_ends: ends == "free", id: a.get("id").map(String::from), voxel: a.num("voxel")?, video: a.flag("video") };
+                need(!c.video || a.get("out").is_some(), "--video needs --out DIR to write to")?;
+                need(c.most.is_none_or(|m| m > 0.0 && m <= 90.0), "--most is degrees, up to 90")?;
+                need(c.gap.is_none_or(|g| g >= 0.0) && c.ease.is_none_or(|e| e >= 0.0), "--gap and --ease can't be less than 0")?;
+                return command(Path::new(&a.pos[1]), &c, a.get("out").map(Path::new));
+            }
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|clear ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

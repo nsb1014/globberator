@@ -31,7 +31,8 @@ detail levels, named `NAME_LOD0`, `NAME_LOD1` and so on. Join any others first.
 and the first part alone. `--video` adds the whole clip at its own speed, with the skeleton beside it.
 
 - If the bones cross, or the limb is in the wrong place, the pose is wrong. Change the clip.
-- If the bones are clear and only the skin overlaps by a little, the pose can stay.
+- If the bones are clear and only the skin overlaps, [`motion clear`](clear.md) can turn the joints just enough.
+- If it is only a little, the pose can stay.
 
 ## Read the report
 
@@ -92,7 +93,7 @@ Without more, any overlap is `wrong`. Put the touches you want in the recipe:
 - A [hold on skin](motion-ops.md#hold-onto-skin) already counts as `rest` while it is firm. One with a `gap` or a `point`, or in a clip
   with a `base`, is under `unmeasured`: `check` measures its grip. Add a row if the whole limb should touch.
 - With a GLB, add `--recipe RECIPE` to read these.
-- The rows only change what is reported. They don't move or press anything.
+- The rows don't move or press anything. They change what is reported, and what [`motion clear`](clear.md) may move.
 
 ## Measure an edit
 

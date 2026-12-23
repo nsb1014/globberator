@@ -44,6 +44,29 @@ The defaults are a starting point, not measurements of any animal. `inertia` and
 are physical at 1, so the recipe's `scale` matters: small animals
 need a higher `freq`.
 
+## Let a wave run through it
+
+One area swings as one piece. On a long body, list the bones it runs along, and it becomes a row of
+patches that pull on their neighbours. A jolt at one end then travels to the other and dies away.
+
+```json
+"blubber": {"along": ["pelvis", "waist", "chest"], "links": 5, "mask": {"region": "body"},
+            "freq": 2, "damping": 0.2}
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `along` | none | The bones it runs along, in order. They replace `host`. |
+| `links` | 5 | Patches, 2 to 12, evenly spaced from the first bone to the last. |
+| `speed` | the whole length in one swing | How fast a wave runs, in recipe units per second. Slower lets the patches swing on their own. |
+
+- **The mask has to cover skin beside every bone in `along`.**
+- **Only motion makes a wave.** If the whole body moves as one, all the patches swing together. A landing
+  chest, a kick or a bending spine starts a wave there.
+- **`max`** is at most 0.6 of the distance between patches, so neighbours don't fold the skin between them.
+- **Each patch has its own row** in the report, `blubber_1` and on. Their `time`s show the wave passing.
+- A flat, heavy belly also needs a [pad](pads.md).
+
 ## Read the result
 
 Each clip in the report has a `loose` row per area:

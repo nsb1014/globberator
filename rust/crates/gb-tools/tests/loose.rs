@@ -336,3 +336,52 @@ fn a_grip_on_the_skin_itself_steadies_a_loose_area_under_it() {
     assert_eq!(b.report["loose"]["belly"]["held"].as_array().unwrap().len(), 1);
     assert!(len(b.furthest(0, 2.0)) < 1e-5 && [1.1, 1.2, 3.2, 3.3].iter().any(|t| len(b.furthest(0, *t)) > 0.02));
 }
+
+/// A long trunk with soft skin along its underside. Only the front third is
+/// jolted: it drops 5 cm and stops, while the hips stay still.
+fn long(area: Value) -> Value {
+    let mut r = gb_tools::ops::new_recipe("long", "blank").unwrap();
+    r["version"] = json!(2);
+    r["clay"]["voxel"] = json!(0.025);
+    r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "z": -0.8 + 0.4 * i as f64, "w": 0.2, "h": 0.2})).collect::<Vec<_>>());
+    r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});
+    let mut belly = json!({"along": ["pelvis", "waist", "ribs", "chest"], "links": 5, "mask": {"capsule": [[0, 0.2, -0.8], [0, 0.2, 0.4]]}, "radius": 0.08, "falloff": 0.18, "freq": 1.5, "damping": 0.12, "max": 0.08});
+    for (k, v) in area.as_object().unwrap() { if v.is_null() { belly.as_object_mut().unwrap().shift_remove(k); } else { belly[k] = v.clone(); } }
+    r["loose"] = json!({"belly": belly});
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 4, "loop": false, "tracks": {"bone:chest.translation": [[0, 0, 0.05, 0], [0.5, 0, 0.05, 0], [0.6, 0, 0, 0], [4, 0, 0, 0]]}}}});
+    r
+}
+
+#[test]
+fn a_jolt_travels_along_linked_skin_and_dies_away_at_every_detail_level() {
+    let b = build(long(json!({}))).unwrap();
+    let slow = build(long(json!({"speed": 0.01}))).unwrap();
+    // The first time the underside there passes a fifth of its furthest.
+    let far = |b: &Built, lod: usize, z: f64, t: f64| b.moved(lod, t).iter().filter(|(p, _)| p[1] < 0.3 && (p[2] - z).abs() < 0.12).map(|(_, d)| len(*d)).fold(0.0, f64::max);
+    for lod in 0..3 {
+        let at = |z: f64| { let row: Vec<f64> = (0..60).map(|i| far(&b, lod, z, 0.5 + i as f64 / 30.0)).collect(); let most = row.iter().copied().fold(0.0, f64::max); (most, row.iter().position(|x| *x > 0.2 * most).unwrap()) };
+        let (front, middle, rear) = (at(0.4), at(-0.2), at(-0.8));
+        assert!(front.1 < middle.1 && middle.1 < rear.1, "lod {lod}: {front:?} {middle:?} {rear:?}");
+        assert!(rear.0 > 0.1 * front.0 && front.0 > rear.0, "lod {lod}: {front:?} {rear:?}");
+        assert!(far(&b, lod, 0.4, 3.9) < 0.2 * front.0, "lod {lod}: it dies away");
+        // Unlinked, nothing reaches the hips.
+        let left = (0..60).map(|i| far(&slow, lod, -0.8, 0.5 + i as f64 / 30.0)).fold(0.0, f64::max);
+        assert!(left < 0.1 * rear.0, "lod {lod}: {left} {rear:?}");
+    }
+    assert!(b.report["loose"].as_object().unwrap().keys().eq(["belly_1", "belly_2", "belly_3", "belly_4", "belly_5"]), "{}", b.report["loose"]);
+}
+
+#[test]
+fn a_mistake_in_a_linked_area_is_named() {
+    for (area, says) in [
+        (json!({"along": ["pelvis"]}), "two or more bones"),
+        (json!({"along": ["pelvis", "tail"]}), "no bone tail"),
+        (json!({"host": "pelvis"}), "Remove host"),
+        (json!({"links": 12, "max": 0.1}), "use fewer links"),
+        (json!({"along": Value::Null, "frame": {"station": "r0"}}), "links needs along"),
+        (json!({"mask": {"sphere": [0, 0.2, -0.8]}}), "Cover the skin beside every bone"),
+    ] {
+        let e = format!("{:#}", build(long(area)).err().expect("it built"));
+        assert!(e.contains(says), "{e}");
+    }
+}

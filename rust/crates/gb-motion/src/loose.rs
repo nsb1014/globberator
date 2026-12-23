@@ -3,7 +3,8 @@
 //! Each area is a weight on a damped spring. The body throws it as it speeds up
 //! and stops, it hangs lower when the body turns over, and other parts of the
 //! body push it out of the way. A loop is run until it repeats. A clip that
-//! doesn't loop starts at rest and is left to settle.
+//! doesn't loop starts at rest and is left to settle. The patches of an area
+//! that runs `along` the body also pull on their neighbours, so a jolt travels.
 use crate::clip::{Channel, Clip, Track};
 use crate::contact::{Around, Contact};
 use crate::skinning::{pose_at, posed_point};
@@ -91,19 +92,23 @@ impl<'a> Loose<'a> {
         let poses: Vec<_> = clip.times.iter().map(|t| pose_at(self.asset, Some(clip), *t as f64)).collect();
         let way = journey(clip, looped);
         let mut report = Map::new();
-        for (area, contact) in self.asset.layout.loose.iter().zip(&self.contacts) {
-            let (values, row) = self.area(area, contact, clip, &poses, &way, looped);
-            report.insert(area.name.clone(), row);
-            let bone = self.asset.bone_index[&area.bone];
-            let Some(values) = values else { continue };
-            clip.tracks.retain(|t| !(t.bone == bone && matches!(t.channel, Channel::Translation(_))));
-            clip.tracks.push(Track { bone, channel: Channel::Translation(values) });
+        let all: Vec<_> = self.asset.layout.loose.iter().zip(&self.contacts).collect();
+        for row in gb_rig::loose::rows(&all, |a| a.0) {
+            let patches: Vec<Patch> = row.iter().map(|(area, contact)| self.patch(area, contact, clip, &poses, &way, looped)).collect();
+            let swung = swing(&patches, &way, clip.duration, looped);
+            for (p, (out, full, touched)) in patches.iter().zip(swung) {
+                let (values, row) = p.finish(out, full, touched, clip, &poses, &way, looped);
+                report.insert(p.a.name.clone(), row);
+                let Some(values) = values else { continue };
+                clip.tracks.retain(|t| !(t.bone == p.bone && matches!(t.channel, Channel::Translation(_))));
+                clip.tracks.push(Track { bone: p.bone, channel: Channel::Translation(values) });
+            }
         }
         clip.report["loose"] = Value::Object(report);
     }
 
-    #[allow(clippy::type_complexity)]
-    fn area(&self, a: &gb_rig::loose::Area, contact: &Contact, clip: &Clip, poses: &[(Vec<[f64; 9]>, Vec<V3>)], way: &[(Quat, V3)], looped: bool) -> (Option<Vec<[f32; 3]>>, Value) {
+    /// What moves one area in this clip, before its spring.
+    fn patch(&'a self, a: &'a gb_rig::loose::Area, contact: &'a Contact, clip: &Clip, poses: &[(Vec<[f64; 9]>, Vec<V3>)], way: &[(Quat, V3)], looped: bool) -> Patch<'a> {
         let bones = &self.asset.bones;
         let b = self.asset.bone_index[&a.bone];
         let host = bones[b].parent.expect("a loose area hangs on a bone");
@@ -123,8 +128,6 @@ impl<'a> Loose<'a> {
             scale(sub([0.0, -1.0, 0.0], down), self.gravity * a.gravity)
         }).collect();
         let thrown: Vec<V3> = (0..n as isize).map(|i| scale(add(sub(seat[at(i + 1)], scale(seat[at(i)], 2.0)), seat[at(i - 1)]), -a.inertia / (dt * dt))).collect();
-        let w = TAU * a.freq;
-        let target = |i: usize| add(own[i], scale(hang[i], 1.0 / (w * w)));
         // The moving skin and the body near it, facing the way the body faces.
         // The skin as the clip's shapes leave it.
         let shape = |i: usize, v: usize| clip.shapes.iter().filter(|(_, on)| on[i] != 0.0)
@@ -132,7 +135,22 @@ impl<'a> Loose<'a> {
         let skin: Vec<Vec<V3>> = (0..n).map(|i| contact.moving.iter().map(|p| posed_point(&crate::contact::Point { rest: add(p.rest, shape(i, p.vertex)), ..p.clone() }, &poses[i].0, &poses[i].1, &rest).0).collect()).collect();
         let near: Vec<Around> = (0..n).into_par_iter().map(|i| contact.around(&skin[i], 1.25 * a.max, &poses[i].0, &poses[i].1, &rest, |v| shape(i, v))).collect();
         let held = grips(clip, &a.bone);
-        let limit = |x: &mut V3, v: &mut V3, i: usize| -> (bool, bool) {
+        Patch { a, contact, bone: b, host, arm, own, hang, thrown, skin, near, held }
+    }
+}
+
+/// One area in one clip: for each frame, where the clip itself moves it, the
+/// extra weight it feels, how the body throws it, and what is near.
+struct Patch<'a> { a: &'a gb_rig::loose::Area, contact: &'a Contact, bone: usize, host: usize, arm: V3, own: Vec<V3>, hang: Vec<V3>, thrown: Vec<V3>, skin: Vec<Vec<V3>>, near: Vec<Around>, held: Vec<(f64, f64)> }
+
+impl Patch<'_> {
+    fn w(&self) -> f64 { TAU * self.a.freq }
+    fn target(&self, i: usize) -> V3 { add(self.own[i], scale(self.hang[i], 1.0 / (self.w() * self.w()))) }
+
+    /// Keep it within its reach and out of the body. Whether it had to be.
+    fn limit(&self, x: &mut V3, v: &mut V3, i: usize, way: &[(Quat, V3)]) -> (bool, bool) {
+        let (a, contact) = (self.a, self.contact);
+        let (own, skin, near) = (&self.own, &self.skin, &self.near);
             let (mut full, mut touched) = (false, false);
             for _ in 0..6 {
                 let off = len(*x);
@@ -154,34 +172,17 @@ impl<'a> Loose<'a> {
             let off = len(*x);
             if off > a.max { *x = scale(*x, a.max / off); full = true; }
             (full, touched)
-        };
-        let subs = (dt * w / 0.15).ceil().max(8.0) as usize;
-        let h = dt / subs as f64;
-        let cycles = if looped { (7.0 / (a.damping.min(1.0) * w * dt * n as f64)).ceil().clamp(2.0, 60.0) as usize } else { 1 };
-        let (mut x, mut v) = (target(0), [0.0; 3]);
-        let mut out = vec![[0.0; 3]; n];
-        let (mut full, mut touched) = (0, 0);
-        for cycle in 0..cycles {
-            for i in 0..n {
-                let hit = limit(&mut x, &mut v, i);
-                if cycle + 1 == cycles {
-                    out[i] = x;
-                    full += hit.0 as usize;
-                    touched += hit.1 as usize;
-                }
-                let j = at(i as isize + 1);
-                let (from, to) = (target(i), target(j));
-                let moving = if j == i { [0.0; 3] } else { scale(sub(to, from), 1.0 / dt) };
-                for s in 0..subs {
-                    let t = (s as f64 + 0.5) / subs as f64;
-                    let force = add(scale(sub(lerp3(from, to, t), x), w * w), add(scale(sub(moving, v), 2.0 * a.damping * w), lerp3(thrown[i], thrown[j], t)));
-                    v = add(v, scale(force, h));
-                    x = add(x, scale(v, h));
-                }
-            }
-        }
+    }
+    /// The track of its bone, and its row in the report.
+    #[allow(clippy::type_complexity)]
+    fn finish(&self, mut out: Vec<V3>, full: usize, touched: usize, clip: &Clip, poses: &[(Vec<[f64; 9]>, Vec<V3>)], way: &[(Quat, V3)], looped: bool) -> (Option<Vec<[f32; 3]>>, Value) {
+        let (a, contact, host, arm, w) = (self.a, self.contact, self.host, self.arm, self.w());
+        let (own, skin, near, held) = (&self.own, &self.skin, &self.near, &self.held);
+        let target = |i: usize| self.target(i);
+        let (keys, n) = (poses.len(), out.len());
+        let dt = clip.duration / (keys - 1) as f64;
         // Still where the clip puts it while something grips it.
-        if !held.is_empty() { for i in 0..n { out[i] = lerp3(out[i], own[i], grip(&held, clip.times[i] as f64, clip.duration, looped)); } }
+        if !held.is_empty() { for i in 0..n { out[i] = lerp3(out[i], own[i], grip(held, clip.times[i] as f64, clip.duration, looped)); } }
         // What neither the spring nor the push could keep apart.
         let inside = (0..n).filter_map(|i| {
             let local = quat_rotate(quat_conj(way[i].0), sub(out[i], own[i]));
@@ -207,4 +208,54 @@ impl<'a> Loose<'a> {
         }).collect();
         (Some(local), row)
     }
+}
+
+/// Run the springs of one area, or of the linked patches of one, over the clip.
+/// Each patch's place in each frame, and how often it was at its limit or pushed.
+fn swing(patches: &[Patch], way: &[(Quat, V3)], duration: f64, looped: bool) -> Vec<(Vec<V3>, usize, usize)> {
+    let (a, n) = (patches[0].a, patches[0].own.len());
+    let dt = duration / if looped { n } else { n - 1 } as f64;
+    let next = |i: usize| if looped { (i + 1) % n } else { (i + 1).min(n - 1) };
+    let w = patches[0].w();
+    let pull = a.link.as_ref().map_or(0.0, |l| l.pull);
+    // The fastest swing: neighbours going opposite ways.
+    let subs = (dt * (w * w + 4.0 * pull).sqrt() / 0.15).ceil().max(8.0) as usize;
+    let h = dt / subs as f64;
+    let cycles = if looped { (7.0 / (a.damping.min(1.0) * w * dt * n as f64)).ceil().clamp(2.0, 60.0) as usize } else { 1 };
+    let mut at: Vec<(V3, V3)> = patches.iter().map(|p| (p.target(0), [0.0; 3])).collect();
+    let mut out = vec![(vec![[0.0; 3]; n], 0, 0); patches.len()];
+    let mut forces = vec![[0.0; 3]; patches.len()];
+    for cycle in 0..cycles {
+        for i in 0..n {
+            for ((p, (x, v)), out) in patches.iter().zip(&mut at).zip(&mut out) {
+                let hit = p.limit(x, v, i, way);
+                if cycle + 1 == cycles {
+                    out.0[i] = *x;
+                    out.1 += hit.0 as usize;
+                    out.2 += hit.1 as usize;
+                }
+            }
+            let j = next(i);
+            let ends: Vec<(V3, V3, V3)> = patches.iter().map(|p| { let (from, to) = (p.target(i), p.target(j)); (from, to, if j == i { [0.0; 3] } else { scale(sub(to, from), 1.0 / dt) }) }).collect();
+            for s in 0..subs {
+                let t = (s as f64 + 0.5) / subs as f64;
+                for (k, p) in patches.iter().enumerate() {
+                    let (from, to, moving) = ends[k];
+                    let (x, v) = at[k];
+                    let mut force = add(scale(sub(lerp3(from, to, t), x), w * w), add(scale(sub(moving, v), 2.0 * a.damping * w), lerp3(p.thrown[i], p.thrown[j], t)));
+                    // Pulled towards how far its neighbours are from their own rest.
+                    if pull > 0.0 {
+                        let off = |k: usize| sub(at[k].0, lerp3(ends[k].0, ends[k].1, t));
+                        for o in [k.wrapping_sub(1), k + 1] { if o < patches.len() { force = add(force, scale(sub(off(o), off(k)), pull)); } }
+                    }
+                    forces[k] = force;
+                }
+                for ((x, v), force) in at.iter_mut().zip(&forces) {
+                    *v = add(*v, scale(*force, h));
+                    *x = add(*x, scale(*v, h));
+                }
+            }
+        }
+    }
+    out
 }

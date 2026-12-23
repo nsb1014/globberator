@@ -8,7 +8,9 @@
 //! }
 //! ```
 //!
-//! Each area is one bone, `loose_NAME`, on the bone its frame rides on. The skin
+//! Each area is one bone, `loose_NAME`, on the bone its frame rides on. With
+//! `along` it is a row of them, `loose_NAME_1` and on, that pull on each other,
+//! so a jolt at one end travels to the other. The skin
 //! follows it by the mask, fading out along the skin
 //! over `falloff`, and `gb_motion::loose` moves
 //! it in every finished clip.
@@ -28,7 +30,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashSet};
 pub const SHARE: f64 = 0.5;
 /// Further than this share of the falloff, the skin around the area folds over.
 const MOST: f64 = 0.6;
-pub const KEYS: [&str; 13] = ["frame", "mask", "protect", "radius", "falloff", "host", "pair", "freq", "damping", "inertia", "gravity", "max", "note"];
+pub const KEYS: [&str; 16] = ["frame", "mask", "protect", "radius", "falloff", "host", "pair", "freq", "damping", "inertia", "gravity", "max", "along", "links", "speed", "note"];
 
 #[derive(Clone)]
 pub struct Area {
@@ -49,6 +51,40 @@ pub struct Area {
     pub gravity: f64,
     /// The furthest the skin moves.
     pub max: f64,
+    pub link: Option<Link>,
+}
+
+/// One patch of an area that runs along several bones.
+#[derive(Clone)]
+pub struct Link {
+    pub index: usize,
+    pub count: usize,
+    /// The joints the area runs along, and how far along each is.
+    path: Vec<(V3, f64)>,
+    /// How hard neighbouring patches pull on each other, per second squared.
+    pub pull: f64,
+}
+
+impl Link {
+    /// How far along the path a place is.
+    fn along(&self, p: V3) -> f64 {
+        self.path.windows(2).map(|w| {
+            let d = sub(w[1].0, w[0].0);
+            let u = (dot(sub(p, w[0].0), d) / dot(d, d).max(1e-18)).clamp(0.0, 1.0);
+            (len(sub(p, add(w[0].0, scale(d, u)))), w[0].1 + (w[1].1 - w[0].1) * u)
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.0, |x| x.1)
+    }
+    fn step(&self) -> f64 { self.path.last().unwrap().1 / (self.count - 1) as f64 }
+    /// This patch's part of a place. All the patches together have the whole.
+    fn part(&self, p: V3) -> f64 { 1.0 - smoothstep(0.0, 1.0, (self.along(p) / self.step() - self.index as f64).abs()) }
+    /// Where the patch is on the path, and which of the path's joints is behind it.
+    fn place(&self) -> (V3, usize) {
+        let s = self.step() * self.index as f64;
+        let i = self.path.partition_point(|p| p.1 <= s + 1e-9).clamp(1, self.path.len() - 1) - 1;
+        let (a, b) = (self.path[i], self.path[i + 1]);
+        let u = (s - a.1) / (b.1 - a.1);
+        (lerp3(a.0, b.0, u), if u > 1.0 - 1e-6 { i + 1 } else { i })
+    }
 }
 
 /// The recipe's loose areas and the bones they need.
@@ -66,6 +102,9 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
         let n = |key: &str, default: f64, lo: f64, hi: f64| number(v, key, &root, name, default, lo, hi);
         let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
         let falloff = n("falloff", 6.0 * scene.voxel, 2.0 * scene.voxel, 10.0)?;
+        if v.get("along").is_none() { if let Some(k) = ["links", "speed"].iter().find(|k| v.get(**k).is_some()) {
+            return Err(bad(format!("{root}/{k}"), format!("{k} needs along"), "Add along: the bones the area runs along, such as [\"pelvis\", \"chest\"]"));
+        } }
         let max = n("max", 0.5 * falloff, 1e-6, 10.0)?;
         if max > MOST * falloff + 1e-9 {
             return Err(bad(format!("{root}/max"), format!("moving {max} with a falloff of {falloff} would fold the skin around the area"), &format!("Raise falloff to {:.3} or more, or lower max to {:.3}", max / MOST, MOST * falloff)));
@@ -75,18 +114,50 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
             let (f, anchor) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, m, &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
+            let Some(b) = mask.bounds().filter(|b| !b.is_empty()) else { return Err(bad(format!("{root}/mask"), "a loose area's mask has a size".into(), "Intersect it with a sphere or a capsule")) };
+            let middle = scale(add(b.min, b.max), 0.5);
+            let (freq, damping, inertia, gravity) = (n("freq", 3.0, 0.2, 12.0)?, n("damping", 0.3, 0.05, 2.0)?, n("inertia", 1.0, 0.0, 10.0)?, n("gravity", 1.0, 0.0, 10.0)?);
+            if let Some(row) = v.get("along") {
+                let fix = "Write along: [\"pelvis\", \"chest\"], the bones it runs along in order";
+                let names: Vec<&str> = row.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                if names.len() < 2 || Some(names.len()) != row.as_array().map(Vec::len) { return Err(bad(format!("{root}/along"), "along is a list of two or more bones".into(), fix)); }
+                if v.get("host").is_some() { return Err(bad(format!("{root}/host"), "an area with along hangs on those bones".into(), "Remove host")); }
+                let on = names.iter().map(|h| [h.to_string(), format!("{h}{suffix}")].iter().find_map(|h| bones.iter().find(|b| b.name == *h))
+                    .ok_or_else(|| bad(format!("{root}/along"), format!("no bone {h}"), fix))).collect::<Result<Vec<_>>>()?;
+                let mut path = vec![(on[0].position, 0.0)];
+                for b in &on[1..] { let (p, s) = *path.last().unwrap(); path.push((b.position, s + len(sub(b.position, p)))); }
+                if path.windows(2).any(|w| w[1].1 - w[0].1 < 1e-6) { return Err(bad(format!("{root}/along"), "two of the bones are in the same place".into(), fix)); }
+                let long = path.last().unwrap().1;
+                let count = n("links", 5.0, 2.0, 12.0)?;
+                if count.fract() != 0.0 { return Err(bad(format!("{root}/links"), "links is a whole number".into(), "Use 2 to 12")); }
+                let step = long / (count - 1.0);
+                // Neighbours may swing opposite ways, so they fold the skin sooner.
+                let max = if v.get("max").is_some() { max } else { max.min(0.5 * MOST * step) };
+                if max > MOST * step + 1e-9 { return Err(bad(format!("{root}/max"), format!("moving {max} with patches {step:.4} apart would fold the skin between them"), &format!("Lower max to {:.3}, or use fewer links", MOST * step))); }
+                let speed = n("speed", long * freq, 1e-6, 1000.0)?;
+                // Beside the path, where the skin is.
+                let first = Link { index: 0, count: count as usize, path, pull: (speed / step).powi(2) };
+                let off = first.path.windows(2).map(|w| { let d = sub(w[1].0, w[0].0); sub(middle, add(w[0].0, scale(d, (dot(sub(middle, w[0].0), d) / dot(d, d)).clamp(0.0, 1.0)))) }).min_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap();
+                for index in 0..first.count {
+                    let link = Link { index, ..first.clone() };
+                    let (at, host) = link.place();
+                    let bone = format!("loose_{name}_{}{suffix}", index + 1);
+                    if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), "Rename the area")); }
+                    added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&on[host].name), add(at, off)) });
+                    out.push(Area { name: format!("{name}_{}{suffix}", index + 1), bone, mask: mask.clone(), falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: Some(link) });
+                }
+                continue;
+            }
             let host = match (json::s(v, "host"), anchor) {
                 (Some(h), _) => [h.to_string(), format!("{h}{suffix}")].into_iter().find(|h| bones.iter().any(|b| b.name == *h))
                     .ok_or_else(|| bad(format!("{root}/host"), format!("no bone {h}"), "Name the bone the area hangs on"))?,
                 (None, Some(a)) => a.bone,
                 (None, None) => return Err(bad(root, "a loose area needs to know what it hangs on".into(), "Add a frame, such as {\"joint\": BONE} or {\"station\": NAME}, or a host bone")),
             };
-            let Some(b) = mask.bounds().filter(|b| !b.is_empty()) else { return Err(bad(format!("{root}/mask"), "a loose area's mask has a size".into(), "Intersect it with a sphere or a capsule")) };
             let bone = format!("loose_{name}{suffix}");
             if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), "Rename the area")); }
-            added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&host), scale(add(b.min, b.max), 0.5)) });
-            out.push(Area { name: format!("{name}{suffix}"), bone, mask, falloff, max, firm: firm.clone(),
-                freq: n("freq", 3.0, 0.2, 12.0)?, damping: n("damping", 0.3, 0.05, 2.0)?, inertia: n("inertia", 1.0, 0.0, 10.0)?, gravity: n("gravity", 1.0, 0.0, 10.0)? });
+            added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&host), middle) });
+            out.push(Area { name: format!("{name}{suffix}"), bone, mask, falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: None });
         }
     }
     Ok((out, added))
@@ -203,6 +274,14 @@ impl Skin<'_> {
     }
 }
 
+/// Areas one by one, and the patches of a linked one together.
+pub fn rows<T>(areas: &[T], area: impl Fn(&T) -> &Area) -> Vec<&[T]> {
+    let mut out = vec![];
+    let mut i = 0;
+    while i < areas.len() { let n = area(&areas[i]).link.as_ref().map_or(1, |l| l.count); out.push(&areas[i..i + n]); i += n; }
+    out
+}
+
 /// Hand each area's skin to its bone.
 pub fn bind(areas: &[(usize, &Area)], skin: &Skin, index: &mut [u16], weights: &mut [f32]) -> Result<Vec<Value>> {
     if areas.is_empty() { return Ok(vec![]); }
@@ -219,27 +298,37 @@ pub fn bind(areas: &[(usize, &Area)], skin: &Skin, index: &mut [u16], weights: &
             let near = |p: V3| areas.iter().any(|(_, a)| a.mask.distance(p) < a.falloff);
             if near(skin.bones[b]) || r.clone().any(|v| near(skin.rest[v])) { skin.seat(r, b, clay, &facing, &led, index, weights) } else { Stiff { root: skin.bones[b], piece: r, on: None } }
         }).collect();
-    for &(bone, area) in areas {
+    for row in rows(areas, |a| a.1) {
+        let area = row[0].1;
         let loose = skin.looseness(area, &near, &stiff, index, weights);
-        let mut from = BTreeMap::new();
-        let mut held = 0;
+        // A stiff piece belongs to one place along the row, or it would bend.
+        let mut at = if area.link.is_some() { skin.rest.clone() } else { vec![] };
+        if area.link.is_some() { for s in &stiff { for v in s.piece.clone() { at[v] = s.root; } } }
+        let mut from = vec![BTreeMap::new(); row.len()];
+        let mut held = vec![0; row.len()];
         for (v, &x) in loose.iter().enumerate() {
-            let share = SHARE * x;
-            if share < 1e-3 { continue; }
-            held += 1;
-            *from.entry(skin.regions[skin.region[v] as usize].clone()).or_insert(0) += 1;
+            let parts: Vec<(usize, f64)> = row.iter().enumerate().map(|(k, (_, a))| (k, SHARE * x * a.link.as_ref().map_or(1.0, |l| l.part(at[v])))).filter(|p| p.1 >= 1e-3).collect();
+            if parts.is_empty() { continue; }
+            for (k, _) in &parts {
+                held[*k] += 1;
+                *from[*k].entry(skin.regions[skin.region[v] as usize].clone()).or_insert(0) += 1;
+            }
+            let share: f64 = parts.iter().map(|p| p.1).sum();
             let mut on: Vec<(u16, f32)> = (0..4).map(|k| (index[4 * v + k], weights[4 * v + k])).filter(|e| e.1 > 0.0).collect();
             on.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-            on.truncate(3);
+            on.truncate(4 - parts.len());
             let sum: f32 = on.iter().map(|e| e.1).sum();
             for e in &mut on { e.1 *= (1.0 - share as f32) / sum; }
-            on.push((bone as u16, share as f32));
+            on.extend(parts.iter().map(|&(k, x)| (row[k].0 as u16, x as f32)));
             for k in 0..4 { let (b, w) = on.get(k).copied().unwrap_or((0, 0.0)); index[4 * v + k] = b; weights[4 * v + k] = w; }
         }
-        if held == 0 {
-            return Err(err("loose.missesSkin", &area.name, format!("/loose/{}", area.name.trim_end_matches("_L").trim_end_matches("_R")), "the mask misses the skin".into(), "Move the mask onto the surface, or raise its radius"));
+        for (k, &(_, area)) in row.iter().enumerate() {
+        if held[k] == 0 {
+            return Err(err("loose.missesSkin", &area.name, format!("/loose/{}", area.name.trim_end_matches("_L").trim_end_matches("_R")), "the mask misses the skin".into(),
+                if area.link.is_some() { "Cover the skin beside every bone in along with the mask, or list fewer bones" } else { "Move the mask onto the surface, or raise its radius" }));
         }
-        report.push(json!({"name": area.name, "bone": area.bone, "vertices": held, "regions": from}));
+        report.push(json!({"name": area.name, "bone": area.bone, "vertices": held[k], "regions": from[k]}));
+        }
     }
     Ok(report)
 }

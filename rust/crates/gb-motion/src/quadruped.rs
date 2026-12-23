@@ -702,6 +702,7 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
     clips.par_iter_mut().for_each(|c| links.finish(asset, c));
     // Loose skin last, thrown by the motion everything else has settled on.
     if !asset.layout.loose.is_empty() {
+        for c in &clips { crate::loose::affordable(asset, c)?; }
         let loose = crate::loose::Loose::new(asset, gb_rig::scale::resolve_scale(asset, recipe, None)?.meters_per_unit);
         clips.par_iter_mut().for_each(|c| loose.apply(c));
     }

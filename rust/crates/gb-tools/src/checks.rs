@@ -189,7 +189,7 @@ pub fn shape_key(asset: &Asset, recipe: &Recipe) -> String {
 
 /// One clip on that shape.
 pub fn clip_key(shape: &str, clip: &Clip) -> String {
-    digest(&[shape.as_bytes(), format!("{:?}{:?}{:?}{:?}{:?}{:?}", clip.name, clip.duration, clip.times, clip.tracks, clip.shapes, clip.report["grounded"]).as_bytes()])
+    digest(&[shape.as_bytes(), format!("{:?}{:?}{:?}{:?}{:?}{:?}", clip.name, clip.duration, clip.times, clip.tracks, clip.shapes, (&clip.report["grounded"], &clip.report["groundTimes"])).as_bytes()])
 }
 
 /// The exported file, and the recipe that says what it should hold.

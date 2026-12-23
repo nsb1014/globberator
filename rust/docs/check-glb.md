@@ -43,6 +43,9 @@ is held to that half. The other half appears under `findings`.
 
 Units are read as meters. Morph targets are measured at the weights the file sets.
 
+One of our own hand-made clips that never said whether it stands on the ground is marked
+`groundAssumed`. Its measurements are in the gate's detail and don't fail it.
+
 ## What is refused
 
 The check stops, and says how to export again, when it would misread the file:

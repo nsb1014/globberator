@@ -13,7 +13,7 @@ fn recipe(bend: f64, sink: bool) -> Value {
     let mut r = gb_tools::ops::new_recipe("against", "blank").unwrap();
     r["clay"]["voxel"] = json!(0.02);
     r["motion"]["include"] = json!(["nod", "still"]);
-    r["motion"]["clips"] = json!({"nod": {"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]}},
+    r["motion"]["clips"] = json!({"nod": {"length": 1.0, "loop": true, "ground": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]}},
         "still": {"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, 3, 0, 0], [1, 0, 0, 0]]}}});
     if sink { r["motion"]["clips"]["nod"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.5, 0, -0.6, 0], [1, 0, 0, 0]]); }
     r
@@ -46,6 +46,13 @@ fn an_unchanged_recipe_reports_nothing_and_a_bad_edit_reports_only_itself() {
     let sunk_dir = d.join("sunk");
     let back = check(&d, "back", &base, &["--against", sunk_dir.to_str().unwrap()]).unwrap();
     assert_eq!(back["changes"]["gates"], json!({"newlyFailing": [], "stillFailing": [], "fixed": ["planted feet neither slide nor sink"]}));
+    // A clip that never said it stands on the ground gets a warning instead.
+    let unsaid = |sink| { let mut r = recipe(8.0, sink); r["motion"]["clips"]["nod"].as_object_mut().unwrap().remove("ground"); r };
+    check(&d, "unsaid", &unsaid(false), &[]).unwrap();
+    let warned = check(&d, "warned", &unsaid(true), &["--against", d.join("unsaid").to_str().unwrap()]).unwrap();
+    let c = &warned["changes"];
+    assert_eq!(c["gates"]["newlyFailing"], json!([]), "{c}");
+    assert!(c["flags"]["new"].as_array().unwrap().iter().any(|f| f["source"] == "ground" && f["clip"] == "nod"), "{c}");
 }
 
 #[test]

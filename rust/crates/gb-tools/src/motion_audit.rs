@@ -229,7 +229,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
                 let (a2, b2) = (a + 0.03 * (b - a), b - 0.03 * (b - a));
                 let idx: Vec<usize> = times.iter().enumerate().filter(|(_, &t)| {
                     let ph = t / d.max(1e-9);
-                    (ph >= a2 && ph <= b2) || (looping && ph + 1. >= a2 && ph + 1. <= b2)
+                    j::on_ground(m, t) && ((ph >= a2 && ph <= b2) || (looping && ph + 1. >= a2 && ph + 1. <= b2))
                 }).map(|(i, _)| i).collect();
                 if idx.len() < 2 {
                     continue;
@@ -408,7 +408,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
                 skin_names.get(js[k]).cloned().unwrap_or_default()
             }).unwrap_or_default();
             // Penetration already present at keys: runs of keys below the ground.
-            let below: Vec<bool> = key_low.iter().map(|k| k.0 < -tol.crossing * height).collect();
+            let below: Vec<bool> = key_low.iter().zip(&keys).map(|(k, &t)| j::on_ground(m, t) && k.0 < -tol.crossing * height).collect();
             let mut i = 0;
             while i < keys.len() {
                 if !below[i] {
@@ -429,7 +429,7 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
             // both keys around it are clear.
             let mut crossings: Vec<Value> = vec![];
             for (k, w) in keys.windows(2).enumerate() {
-                if below[k] || below[k + 1] {
+                if below[k] || below[k + 1] || [w[0], 0.5 * (w[0] + w[1]), w[1]].iter().any(|&t| !j::on_ground(m, t)) {
                     continue;
                 }
                 let (mid, vertex) = lowest(0.5 * (w[0] + w[1]))?;

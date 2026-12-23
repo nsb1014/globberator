@@ -49,6 +49,27 @@ bend to a dog's spine.
   the underlying gait. Review the rendered strip and run `check` on the
   exported motion before accepting changes.
 
+## Say when a clip is on the ground
+
+A clip made from `tracks` can swim, climb out of water or stand still, and the engine can't tell which.
+Say so with `ground`:
+
+```json
+"dive": {"length": 2, "ground": false, "tracks": {}},
+"haul_out": {"length": 3, "ground": [[1.8, 3]], "tracks": {}}
+```
+
+| `ground` | What `check` does |
+| --- | --- |
+| `true` | Fails if the skin goes below the ground, or a planted foot slides or sinks. |
+| `false` | Has no ground to check, for swimming and flying. |
+| `[[from, to], ...]` | Checks only those times. They are seconds, or 0 to 1 in a clip with a `base`. |
+| left out | Checks the whole clip and only warns, unless an op in it plants a foot. |
+
+- A clip with a `base` follows it: `walk` is on the ground and `swim` is not. Set `ground` to change that.
+- A copy follows its source, at the copy's own pace.
+- The ground is height 0. Water or a ledge at another height isn't checked.
+
 ## Reuse a clip
 
 `copy` plays another clip as its mirror image, at another pace, backwards or in part. Edit the source and

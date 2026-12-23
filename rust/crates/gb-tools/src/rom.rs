@@ -235,8 +235,9 @@ pub fn clip(asset: &Asset, joints: &[Joint]) -> Clip {
         }
     }
     let tracks = keyed.into_iter().map(|(bone, v)| Track { bone, channel: Channel::Rotation(v) }).collect();
-    let _ = asset;
-    Clip { name: "rom".into(), duration: (keys - 1) as f64, times, tracks, report: json!({"loop": false, "grounded": false}), shapes: vec![] }
+    let mut clip = Clip { name: "rom".into(), duration: (keys - 1) as f64, times, tracks, report: json!({"loop": false, "grounded": false}), shapes: vec![] };
+    gb_motion::follow::apply(asset, &mut clip);
+    clip
 }
 
 /// Folds: of the surface this joint blends (triangles with a vertex weighted

@@ -700,6 +700,9 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
     // Loops closed again, for whatever has moved a bar since.
     let links = crate::links::Links::new(asset);
     clips.par_iter_mut().for_each(|c| links.finish(asset, c));
+    // Then the skin that bunches as joints turn: every turn is final now, and
+    // in the recipe's own directions.
+    clips.par_iter_mut().for_each(|c| crate::follow::apply(asset, c));
     // Loose skin last, thrown by the motion everything else has settled on.
     if !asset.layout.loose.is_empty() {
         for c in &clips { crate::loose::affordable(asset, c)?; }

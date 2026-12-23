@@ -142,3 +142,160 @@ fn mistakes_are_named() {
     assert!(e.contains("no shape \"grin\"; shapes: pouch, cheek_L, cheek_R"), "{e}");
     assert!(fails(recipe(shapes(), json!({"length": 1, "tracks": {"shape:pouch": [[0, 1.5]]}}))).contains("from 0 to 1"));
 }
+
+/// A shape that follows a bend comes on in any clip that makes it, tracks or not.
+#[test]
+fn a_following_shape_comes_on_with_the_bend_and_adds_to_its_own_track() {
+    let folds = |tracks: Value| {
+        let mut s = json!({"rolls": {"follow": {"bones": ["chest"], "by": [40, 0, 0]}, "ops": [
+            {"op": "folds", "mask": {"capsule": [[0, 0.5, 0.0], [0, 0.5, 0.3]]}, "radius": 0.2, "falloff": 0.02, "size": 0.1, "strength": 0.03, "uneven": 0}]},
+            "side": {"pair": true, "follow": {"bones": ["chest"], "by": [0, 30, 0]}, "ops": shapes()["cheek"]["ops"]}});
+        s["rolls"]["note"] = json!("neck");
+        build(recipe(s, json!({"length": 2, "loop": false, "tracks": tracks}))).unwrap()
+    };
+    let b = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 40, 0, 0], [2, 40, 0, 0]]}));
+    for lod in 0..3 {
+        // An action plays over an idle that already looks 2 degrees to one side.
+        assert!(most(&b.moved(lod, 0.0), |_| true) < 0.005);
+        let full = most(&b.moved(lod, 1.5), |_| true);
+        assert!((full - 0.03).abs() < 0.003, "level {lod}: {full}");
+        let half = most(&b.moved(lod, 0.5), |_| true);
+        assert!((0.3..0.7).contains(&(half / full)), "level {lod}: {half}");
+    }
+    let range = |b: &Built, name: &str| -> [f64; 2] { serde_json::from_value(b.report["shapes"].get(name).cloned().unwrap_or(json!([0, 0]))).unwrap() };
+    let whole = |r: [f64; 2]| r[0] < 0.08 && r[1] > 0.92;
+    assert!(whole(range(&b, "rolls")), "{}", b.report["shapes"]);
+    // The other way is not this bend.
+    assert!(range(&folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, -40, 0, 0], [2, 0, 0, 0]]})), "rolls")[1] < 0.03);
+    // Turning to one side brings on that side alone, and the other way the other.
+    let left = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 0, 30, 0], [2, 0, 30, 0]]}));
+    let right = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 0, -30, 0], [2, 0, -30, 0]]}));
+    for (b, on, off) in [(&left, "side_L", "side_R"), (&right, "side_R", "side_L")] {
+        assert!(whole(range(b, on)) && range(b, off)[1] < 0.08, "{}", b.report["shapes"]);
+    }
+    // Half by its own track and half by the bend.
+    let both = folds(json!({"shape:rolls": [[0, 0.5], [2, 0.5]], "bone:chest.rotation": [[0, 0, 0, 0], [1, 20, 0, 0], [2, 20, 0, 0]]}));
+    let [low, high] = range(&both, "rolls");
+    assert!((low - 0.5).abs() < 0.03 && high > 0.97, "{low} {high}");
+}
+
+#[test]
+fn a_mistake_in_a_follow_or_a_fold_is_named() {
+    for (shape, says) in [
+        (json!({"follow": {"bones": ["nope"], "by": [30, 0, 0]}, "ops": shapes()["pouch"]["ops"]}), "no bone nope"),
+        (json!({"follow": {"bones": ["chest"]}, "ops": shapes()["pouch"]["ops"]}), "/follow/by"),
+        (json!({"follow": {"bones": ["chest"], "by": [0, 0, 0]}, "ops": shapes()["pouch"]["ops"]}), "1 to 180"),
+        (json!({"follow": {"bones": ["chest"], "by": [30, 0, 0]}, "stretch": {"bones": ["chest"], "by": 1.2}}), "shape of their own"),
+        (json!({"ops": [{"op": "folds", "mask": {"sphere": UNDER}, "size": 0.1}]}), "side by side along a line"),
+        (json!({"ops": [{"op": "folds", "mask": {"capsule": [UNDER, SIDE]}, "size": 0.1, "strength": 0.06}]}), "half as high"),
+        (json!({"ops": [{"op": "inflate", "mask": {"sphere": UNDER}, "uneven": 0.3}]}), "uneven is for folds"),
+    ] {
+        let e = format!("{:#}", build(recipe(json!({"x": shape}), json!({"length": 1}))).err().expect("it built"));
+        assert!(e.contains(says), "{e}");
+    }
+}
+
+/// How far on `shape` is at each key, beside how far the exported turn of `bone` says.
+fn follows(r: Value, shape: &str, bone: &str) -> (Vec<f64>, Vec<f64>) {
+    let by: V3 = serde_json::from_value(r["shapes"][shape]["follow"]["by"].clone()).unwrap();
+    let r = Recipe::from_value(r).unwrap();
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    let clip = gb_motion::build_clips(&asset, &r, None).unwrap().into_iter().find(|c| c.name == "act").unwrap();
+    let k = asset.layout.shapes.iter().position(|s| s.name == shape).unwrap();
+    let on = clip.shapes.iter().find(|s| s.0 == k).map_or(vec![0.0; clip.times.len()], |s| s.1.iter().map(|x| *x as f64).collect());
+    let want = clip.times.iter().map(|t| {
+        let n = asset.bones.len();
+        let (mut q, mut p, mut s) = (vec![QID; n], vec![[0.0; 3]; n], vec![[1.0; 3]; n]);
+        clip.sample(*t as f64, &mut q, &mut p, &mut s);
+        let q = q[asset.bone_index[bone]];
+        let half = q[3].clamp(-1.0, 1.0).acos();
+        let v = if half.sin().abs() < 1e-9 { [0.0; 3] } else { scale([q[0], q[1], q[2]], (2.0 * half / half.sin()).to_degrees()) };
+        (dot(v, by) / dot(by, by)).clamp(0.0, 1.0)
+    }).collect();
+    (on, want)
+}
+
+/// The bend is the one in the file: on a body that faces another way, and on a
+/// bar that a linked loop turns.
+#[test]
+fn a_shape_follows_the_turn_that_is_exported() {
+    let ops = json!([{"op": "inflate", "mask": {"sphere": [0, 0.4, 0]}, "radius": 0.08, "falloff": 0.12, "strength": 0.02}]);
+    let mut turned = gb_tools::ops::new_recipe("turned", "blank").unwrap();
+    turned["version"] = json!(2);
+    turned["clay"]["voxel"] = json!(0.03);
+    turned["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "x": -0.6 + 0.3 * i as f64, "z": 0, "w": 0.12, "h": 0.1})).collect::<Vec<_>>());
+    turned["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});
+    turned["limbs"] = json!([0.1, 0.9].map(|u| json!({"uid": format!("leg{}", (u * 10.0) as i32), "role": "leg", "mount": {"bind": ["r0", "r3", u], "theta": -20, "frame": "local"},
+        "segments": [[0.08, -0.16, 0.03], [0, -0.2, -0.03]], "radii": [0.04, 0.03, 0.03]})));
+    turned["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [1, 30, 0, 0]]}}}});
+    let mut jaw = gb_tools::ops::new_recipe("jaw", "blank").unwrap();
+    jaw["version"] = json!(2);
+    jaw["clay"]["voxel"] = json!(0.02);
+    jaw["skeleton"] = json!({"joints": [
+        {"id": "crank", "parent": "chest", "at": [0, -0.1, 0.1]}, {"id": "rod", "parent": "crank", "at": [0, -0.12, 0.02]}, {"id": "beak", "parent": "chest", "at": [0, 0.05, 0.2]}]});
+    jaw["rig"]["links"] = json!({"jaw": {"axis": [1, 0, 0], "follow": ["rod", "beak"], "pins": [{"at": [0, 0.33, 0.78], "joins": ["rod", "beak"]}]}});
+    jaw["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 1, "loop": true, "tracks": {"bone:crank.rotation": [[0, 0, 0, 0], [0.5, 30, 0, 0], [1, 0, 0, 0]]}}}});
+    for (mut r, bone, tries) in [(turned, "chest", [[0, 0, 40], [0, 0, -40], [40, 0, 0], [-40, 0, 0]]), (jaw, "beak", [[40, 0, 0], [-40, 0, 0], [20, 0, 0], [-20, 0, 0]])] {
+        let mut most = 0.0f64;
+        for by in tries {
+            r["shapes"] = json!({"bulge": {"follow": {"bones": [bone], "by": by}, "ops": ops}});
+            let (on, want) = follows(r.clone(), "bulge", bone);
+            let off = on.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+            assert!(off < 2e-3, "{bone} by {by:?}: {off} {on:?} {want:?}");
+            most = on.iter().copied().fold(most, f64::max);
+        }
+        assert!(most > 0.1, "{bone} never turned: {most}");
+    }
+}
+
+/// A hold is worked out before the skin follows a bend. Where that lifts the
+/// skin under the grip, the hold's row says how far.
+#[test]
+fn a_hold_on_skin_that_follows_a_bend_says_it_is_off() {
+    let go = |reach: V3| {
+        let mut r = recipe(json!({"puff": {"follow": {"bones": ["chest"], "by": [0, 0, 20]}, "ops": [{"op": "inflate", "mask": {"sphere": reach}, "radius": 0.1, "falloff": 0.1, "strength": 0.05}]}}),
+            json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.6, 0, 0, 20], [1, 0, 0, 20]]},
+                "ops": [{"id": "press", "op": "hold", "limb": "arm_L", "to": "skin:body", "at": SIDE, "start": 0, "end": 1, "ramp": 0.1}]}));
+        let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+        r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": [ids[0], ids[ids.len() - 1], 0.8], "theta": 0},
+            "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02]}]);
+        let b = build(r).unwrap();
+        // How far the skin under the hand really goes, in the file.
+        let hand = b.plain.joint_transforms(Some("act"), 0.9).unwrap().into_iter().find(|j| j.name == "arm_end_L").unwrap().position;
+        let skin = b.plain.scene(0, Some("act"), 0.9, false).unwrap().meshes.remove(0).positions;
+        let away = |i: usize| len(sub([0, 1, 2].map(|k| skin[3 * i + k] as f64), hand));
+        let moved = b.moved(0, 0.9);
+        let under = (0..moved.len()).min_by(|a, c| away(*a).total_cmp(&away(*c))).unwrap();
+        (b.report["holds"][0].clone(), len(moved[under].1))
+    };
+    let ((on, went), (away, _)) = (go(SIDE), go([0.0, 0.5, -0.4]));
+    assert_eq!(on["code"], "motion.holdSkinFollows", "{on}");
+    assert!(on["reached"] == false && went > 0.01 && (on["skinFollows"]["by"].as_f64().unwrap() - went).abs() < 0.2 * went && on["skinFollows"]["shape"] == "puff", "{went} {on}");
+    assert!(away["skinFollows"].is_null() && away["code"] != "motion.holdSkinFollows", "{away}");
+    for row in [&on, &away] { assert!(row.as_object().unwrap().keys().all(|k| !k.starts_with('_')), "{row}"); }
+}
+
+#[test]
+fn folds_need_a_line_with_a_length() {
+    let folds = |mask: Value| json!({"op": "folds", "mask": mask, "size": 0.1, "radius": 0.1, "falloff": 0.05});
+    for (mask, good) in [
+        (json!({"capsule": [UNDER, UNDER]}), false),
+        (json!({"curve": [UNDER, UNDER]}), false),
+        (json!({"intersect": [{"sphere": UNDER}, {"capsule": [UNDER, UNDER]}]}), false),
+        (json!({"capsule": [UNDER, SIDE]}), true),
+        (json!({"intersect": [{"sphere": UNDER}, {"capsule": [UNDER, SIDE]}]}), true),
+    ] {
+        let mut shaped = recipe(json!({"x": {"ops": [folds(mask.clone())]}}), json!({"length": 1, "tracks": {}}));
+        let mut sculpted = recipe(json!({}), json!({"length": 1, "tracks": {}}));
+        let mut op = folds(mask.clone());
+        op["id"] = json!("rolls");
+        sculpted["version"] = json!(2);
+        sculpted["sculpt"] = json!({"ops": [op]});
+        for r in [&mut shaped, &mut sculpted] {
+            match build(r.take()) {
+                Ok(_) => assert!(good, "{mask} built"),
+                Err(e) => assert!(!good && format!("{e:#}").contains("no length"), "{mask}: {e:#}"),
+            }
+        }
+    }
+}

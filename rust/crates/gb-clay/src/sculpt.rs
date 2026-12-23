@@ -163,9 +163,9 @@ impl Mask {
         }
     }
 
-    /// How much of an open line's mark is left near `p`: none at its ends,
-    /// all of it `over` further in, or a third of the way along a short line.
-    fn ends(&self, p: V3, over: f64) -> f64 {
+    /// How far along the mask's line `p` is, and how long the line is. None
+    /// for a mask that isn't drawn along one line.
+    pub fn along(&self, p: V3) -> Option<(f64, f64)> {
         let of = |points: &[V3], runs: &Runs| {
             let long = |a: usize, b: usize| points[a..=b].windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f64>();
             let (i, c, _) = on_line(points, runs, p);
@@ -173,9 +173,20 @@ impl Mask {
             (from(i) + len(sub(c, points[i])), from(points.len() - 2) + long(points.len() - 2, points.len() - 1))
         };
         match self {
+            Mask::Capsule { a, b, .. } => Some((len(sub(on_segment(p, *a, *b), *a)), len(sub(*b, *a)))),
+            Mask::Curve { points, .. } => Some(of(points, &Runs::default())),
+            Mask::Path { points, runs, .. } => Some(of(points, runs)),
+            Mask::Intersect(m) => m.iter().find_map(|m| m.along(p)),
+            _ => None,
+        }
+    }
+
+    /// How much of an open line's mark is left near `p`: none at its ends,
+    /// all of it `over` further in, or a third of the way along a short line.
+    fn ends(&self, p: V3, over: f64) -> f64 {
+        match self {
             Mask::Curve { points, .. } | Mask::Path { points, .. } if points.first() != points.last() => {
-                let none = Runs::default();
-                let (along, whole) = of(points, if let Mask::Path { runs, .. } = self { runs } else { &none });
+                let (along, whole) = self.along(p).unwrap();
                 let s = (along.min(whole - along) / over.min(whole / 3.0).max(1e-9)).min(1.0);
                 s * (2.0 - s)
             }
@@ -241,6 +252,10 @@ pub enum Kind {
     /// Draw the surface toward the mask's middle by the share `pinch`, and
     /// move it out by `raise` (negative: in) with a sharp edge along that middle.
     Crease { raise: f64, pinch: f64 },
+    /// Broad rolls side by side along the mask's line, each about `size` wide
+    /// and round on top. `uneven` (0 to 1) varies their widths and heights and
+    /// makes them wander, from the seed.
+    Folds { height: f64, size: f64, uneven: f64, seed: u64 },
 }
 
 #[derive(Clone)]
@@ -276,6 +291,23 @@ impl Op {
         let deep = raise.abs().min(0.99 * self.falloff);
         // The last is what the protected zones leave of it.
         along * along * self.mask.ends(p, self.falloff) * weight(d - deep, self.falloff - deep) * w / weight(d, self.falloff)
+    }
+
+    /// How high the rolls stand at `p`, from 0 in the valleys and past the
+    /// line's ends to 1.
+    fn rolls(&self, p: V3, size: f64, uneven: f64, seed: u64) -> f64 {
+        let Some((s, whole)) = self.mask.along(p) else { return 0.0 };
+        let count = (whole / size).round().max(1.0);
+        let size = whole / count;
+        // None at the ends, where the rolls meet the plain skin.
+        let wander = 0.3 * uneven * s.min(whole - s).clamp(0.0, size) * noise(scale(self.local(p), 0.4 / size), seed);
+        let u = (s + wander).clamp(0.0, whole) / size;
+        // The valley between two rolls sits up to a quarter of a roll off.
+        let valley = |i: f64| if i <= 0.0 || i >= count { i } else { i + 0.25 * uneven * hash(i as i64, 0, 1, seed) };
+        let mut i = u.floor().min(count - 1.0);
+        if u < valley(i) { i -= 1.0 } else if u > valley(i + 1.0) { i += 1.0 }
+        let t = 2.0 * (u - valley(i)) / (valley(i + 1.0) - valley(i)) - 1.0;
+        (1.0 - t * t).max(0.0) * (1.0 - 0.25 * uneven * (1.0 + hash(i as i64, 0, 2, seed)))
     }
 
     /// Where a pinch by `share` takes `p`, or with `back` where what is now at `p` was.
@@ -328,6 +360,7 @@ impl Op {
             }
             // From rest, like the mask; other moves are kept.
             Kind::Crease { raise, pinch } => add(add(p, sub(self.pinched(rest, pinch, false), rest)), scale(n, raise * self.sharp(rest, 0.0, raise))),
+            Kind::Folds { height, size, uneven, seed } => add(p, scale(n, height * w * self.rolls(rest, size, uneven, seed))),
             _ => p,
         }
     }
@@ -503,6 +536,7 @@ pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result
                         Kind::Envelope { offset, .. } => if pass == 0 { f - offset * w } else { f + 0.5 * w * (mean() - f) },
                         Kind::Flatten { strength, normal } => f + strength * w * (dot(sub(p, op.origin), normal) - f),
                         Kind::Noise { amount, size, seed } => f - amount * w * noise(scale(op.local(p), 1.0 / size.max(1e-9)), seed),
+                        Kind::Folds { height, size, uneven, seed } => f - height * w * op.rolls(p, size, uneven, seed),
                         Kind::Grab(_) | Kind::Bend { .. } | Kind::Twist { .. } | Kind::Taper { .. } => sample(g, &snap, op.source(p, w)),
                         Kind::Crease { raise, pinch } => { let f = sample(g, &snap, op.pinched(p, pinch, true)); f - raise * op.sharp(p, f, raise) }
                     };
@@ -552,6 +586,7 @@ mod tests {
             op("ridge", Kind::Inflate(0.03), Mask::Capsule { a: [0.3, -0.1, 0.0], b: [0.3, 0.1, 0.0], r: 0.03 }),
             op("smooth", Kind::Smooth { strength: 0.6, iterations: 3 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.08 }),
             op("twist", Kind::Twist { degrees: 30.0, length: 0.1 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.06 }),
+            op("folds", Kind::Folds { height: 0.01, size: 0.05, uneven: 0.5, seed: 3 }, Mask::Capsule { a: [-0.1, 0.0, 0.0], b: [0.1, 0.0, 0.0], r: 0.2 }),
             op("noise", Kind::Noise { amount: 0.01, size: 0.05, seed: 7 }, Mask::Sphere { c: [0.0, 0.2, 0.0], r: 0.05 }),
             op("crease", Kind::Crease { raise: -0.03, pinch: 0.5 }, Mask::Path { points: vec![[0.0, 0.0, 0.25], [0.05, 0.05, 0.24], [0.1, 0.1, 0.2]], r: 1e-6, on: None, runs: Runs::default() }),
         ]
@@ -606,6 +641,28 @@ mod tests {
         assert!((weight(0.05, 0.1) - 0.5).abs() < 1e-12);
         assert!((-1.0..=1.0).contains(&noise([0.3, 1.7, -2.2], 3)));
         assert_eq!(noise([0.3, 1.7, -2.2], 3), noise([0.3, 1.7, -2.2], 3));
+    }
+
+    #[test]
+    fn folds_are_round_rolls_with_valleys_between() {
+        let o = |uneven| op("folds", Kind::Inflate(0.0), Mask::Capsule { a: [0.0; 3], b: [0.4, 0.0, 0.0], r: 0.2 }).rolls_along(uneven);
+        let valleys = |row: &[f64]| (1..row.len() - 1).filter(|&i| row[i] < row[i - 1] && row[i] <= row[i + 1]).count();
+        let even = o(0.0);
+        assert_eq!(valleys(&even), 3, "four rolls of 0.1");
+        assert!(even[50] > 0.99 && even[100] < 0.05 && even[0] == 0.0 && even[400] < 1e-9);
+        let loose = o(1.0);
+        assert_eq!(valleys(&loose), 3);
+        assert!(loose[0] == 0.0);
+        // Ten times closer together it changes ten times less: it has no steps.
+        let o = op("folds", Kind::Inflate(0.0), Mask::Capsule { a: [0.0; 3], b: [0.4, 0.0, 0.0], r: 0.2 });
+        let fine: Vec<f64> = (0..=4000).map(|i| o.rolls([i as f64 / 10_000.0, 0.1, 0.0], 0.1, 1.0, 5)).collect();
+        let jump = fine.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0, f64::max);
+        assert!(jump < 0.02, "{jump}");
+        assert!(loose.iter().zip(&even).any(|(a, b)| (a - b).abs() > 0.2));
+    }
+
+    impl Op {
+        fn rolls_along(&self, uneven: f64) -> Vec<f64> { (0..=400).map(|i| self.rolls([i as f64 / 1000.0, 0.1, 0.0], 0.1, uneven, 5)).collect() }
     }
 
     #[test]

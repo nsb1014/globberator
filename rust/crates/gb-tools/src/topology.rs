@@ -275,9 +275,9 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
                 let at = format!("{at}/{}", gb_core::diagnostic::pointer(k));
                 match v.as_str().and_then(|s| to(at.clone(), k, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
             },
-            // A layer's `on` a stretch's `bones` and a loose area's `along` list names, where the others have one to a key.
+            // A layer's `on`, a stretch's or a follow's `bones` and a loose area's `along` list names, where the others have one to a key.
             Value::Array(a) => for (i, v) in a.iter_mut().enumerate() {
-                let kind = if at.starts_with("/material/") { "on" } else if at.ends_with("/stretch/bones") || at.starts_with("/loose/") && at.ends_with("/along") { "bone" } else { "" };
+                let kind = if at.starts_with("/material/") { "on" } else if at.ends_with("/stretch/bones") || at.ends_with("/follow/bones") || at.starts_with("/loose/") && at.ends_with("/along") { "bone" } else { "" };
                 let at = format!("{at}/{i}");
                 match v.as_str().filter(|_| !kind.is_empty()).and_then(|s| to(at.clone(), kind, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
             },

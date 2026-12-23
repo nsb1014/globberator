@@ -100,7 +100,8 @@ Tails follow through in loops by default. Give one a `dynamics` object to get th
 
 ## Limits
 
-- An area moves as one lump. It has no folds or ripples of its own.
+- Without [`along`](#let-a-wave-run-through-it), an area moves as one lump. Neither kind folds. For that, let a
+  [shape](shapes.md) follow the bend.
 - Contact is tested on a sample of the moving skin at every frame. It allows one voxel more
   than the pose itself. An area sees the clip's [shapes](shapes.md), a swinging part
   sees neither those nor a clip's scale. Two loose areas don't push each other.
@@ -108,5 +109,5 @@ Tails follow through in loops by default. Give one a `dynamics` object to get th
 
 ## In the exported file
 
-Each area is an ordinary bone, `loose_NAME`, with baked keys, on every detail level. An engine
+Each area is an ordinary bone, `loose_NAME`, or a row of them, `loose_NAME_1` and on, with baked keys, on every detail level. An engine
 that has its own jiggle physics can drive that bone instead.

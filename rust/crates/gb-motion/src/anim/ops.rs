@@ -69,7 +69,7 @@ pub struct Op {
     pub blend: Blend,
     pub priority: i64,
     pub after: Vec<String>,
-    linear: bool,
+    pub(super) linear: bool,
     writes: Vec<Write>,
     /// Bones a lock op keeps free of secondary motion (no rotation of its own).
     pub locks: Vec<usize>,

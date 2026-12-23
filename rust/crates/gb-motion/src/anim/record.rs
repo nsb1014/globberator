@@ -20,6 +20,8 @@ const LEAST_STRETCH: f64 = 0.15;
 
 /// Minimum keys per locomotion cycle, so linear playback between keys keeps planted feet still.
 pub const MIN_CYCLE_KEYS: usize = 64;
+/// Enough to show one wingbeat or swimming stroke.
+const MIN_BEAT_KEYS: usize = 12;
 
 pub struct Recorded { pub clip: Clip, pub travel: Vec<[f64; 4]> }
 
@@ -294,7 +296,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         // A small flier beats too fast for the clip's own rate to show it.
         if an.rig.sized.is_some() && an.fin_wave.is_none() {
             let beat = an.stroke_length(if super::animator::is_swim(bname) { "swim" } else { "fly" }) / an.rig.style.frequency.max(1e-6);
-            frames = ((length * fps).round() as usize).max((length / beat * MIN_CYCLE_KEYS as f64).ceil() as usize).min(4000);
+            frames = ((length * fps).round() as usize).max((length / beat * MIN_BEAT_KEYS as f64).ceil() as usize).min(4000);
             dt = length / frames as f64;
         }
         ty = if looped { "locomotion" } else { "action" };

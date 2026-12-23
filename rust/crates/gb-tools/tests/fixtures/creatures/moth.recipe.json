@@ -578,7 +578,7 @@
    "wingbeat": {
     "base": "fly",
     "style": {
-     "frequency": 1.71
+     "frequency": 0.15110030878549
     },
     "overlay": {
      "body_pitch": [

@@ -798,7 +798,8 @@ impl Animator {
     /// Seconds for one wingbeat, tail beat or paddle stroke.
     pub fn stroke_length(&self, mode: &str) -> f64 {
         let usual = match mode { "fly" | "glide" => air_motion(mode).0, _ => water_motion(self.locomotion.as_deref().unwrap_or("")).map_or(1.0, |w| w.0) };
-        let Some(meters) = self.rig.sized else { return usual };
+        // A fin wave is a whole stroke the recipe wrote, so its rate is too.
+        let Some(meters) = self.rig.sized.filter(|_| self.fin_wave.is_none()) else { return usual };
         // Small animals beat faster: a cruising thrush about 10 times a second and
         // a 3 m albatross 2.5. A glide only rocks.
         match mode {
@@ -1173,8 +1174,9 @@ impl Animator {
     pub fn free_speed(&self, at: f64) -> f64 {
         if matches!(self.clip.as_str(), "bell_pulse" | "rim_retract") { return 0.0; }
         // The same distance for each stroke, however long one takes.
-        let air_motion = |mode: &str| { let (length, rate) = air_motion(mode); (length, rate * length / self.stroke_length(mode)) };
-        let rate = if is_swim(&self.clip) { water_motion(self.locomotion.as_deref().unwrap_or("")).map_or(0.8, |w| w.1 * w.0 / self.stroke_length("swim")) }
+        let often = if self.rig.sized.is_some() && self.fin_wave.is_none() { self.rig.style.frequency } else { 1.0 };
+        let air_motion = |mode: &str| { let (length, rate) = air_motion(mode); (length, rate * often * length / self.stroke_length(mode)) };
+        let rate = if is_swim(&self.clip) { water_motion(self.locomotion.as_deref().unwrap_or("")).map_or(0.8, |w| w.1 * often * w.0 / self.stroke_length("swim")) }
             else if let Some((s, e)) = air_transition(&self.clip) {
                 let m = smooth(clamp(at / AIR_TRANSITION_LENGTH, 0.0, 1.0));
                 (1.0 - m) * air_motion(s).1 + m * air_motion(e).1

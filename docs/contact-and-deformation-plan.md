@@ -1,0 +1,285 @@
+# Contact-aware motion, anatomical sliding and corrective skin
+
+Status: proposed. Follow-up to [Weight, soft skin and surface](soft-body-plan.md) (#102–110).
+Make each phase a focused PR against the preceding reviewed work. Do not declare a capability
+complete merely because its fixtures pass; show that it helps an agent make a better asset.
+
+## Goal and boundaries
+
+From one brief, the agent builds a neutral-clay, game-ready rig and believable baked motion. When
+a pose intersects itself, the agent should have tools to distinguish a bad pose from bad weights,
+an intended contact from accidental overlap, and a rigid obstruction from compressible tissue.
+The engine should be able to propose and bake a bounded correction, not only flag the fault or
+force the agent to hand-author every corrective key.
+
+The four deliverables are:
+
+1. **Contact-aware animation baking:** detect body/limb intersections and automatically adjust the
+   editable joint trajectory within declared anatomical and contact limits; bake the result.
+2. **Soft-tissue displacement:** when one surface presses on another declared soft region, create
+   a localized indentation and redistribute tissue around it, driven by the posed contact, not
+   by an animal-specific animation rule.
+3. **Anatomical sliding:** allow an embedded limb root or intermediate attachment (such as a
+   shoulder or thigh) to follow a curved deforming host surface within its permitted travel,
+   while preserving a continuous attachment.
+4. **Collision-aware corrective shapes:** synthesize localized, reusable corrective deformation
+   from a problematic posed surface, including tight bends and intended compression, and bake
+   morph weights alongside the motion.
+
+This is an offline, deterministic authoring/baking toolkit. Standard glTF joints, skinning, morph
+targets, and animation channels are the deliverable; no custom game-runtime solver, Blender
+dependency, physics engine, mandatory model, or animal-specific starter is required. Blender can
+still refine the result. No old-recipe compatibility requirement: keep useful existing controls
+and consolidate overlap rather than preserve parallel APIs. Fine hair, fur, surface texture and
+other detail-pass work are outside scope.
+
+The agent still owns the motion design. Research the load/thrust path, identify the intended
+contacts and degrees of freedom, block the skeleton and inspect it before repairing skin. Do not
+make a physically implausible flipper stroke look acceptable by moving the belly out of the way.
+Gate success is not a substitute for natural motion, silhouette, or the brief.
+
+## What exists, and what must change
+
+| Current tools | Extend rather than duplicate | Missing |
+| --- | --- | --- |
+| `motion deform --diagnose`, range-of-motion, connections, grounding and playback checks | Region/owner-aware inspection and final exported pose sampling | Useful paired contact data across a clip; distinction between intended and unintended overlap |
+| Hinge/ball articulation, `reach`, `hold`, gait support correction, linked joints | Existing kinematics and explicit motion ops | A general collision-aware, temporally coherent trajectory refinement, not just foot planting or secondary-motion avoidance |
+| `pads` / `settle`, `loose` coupled patches and contact pushback | Posed skin, masks, bounded spring/deformation controls | Local contact with another moving body region, not only a flat floor or moving a whole lump |
+| `slide`, `hold` on moving skin, `surface`, `connect`, `skin` paint/diffusion | Surface anchors and rig ownership | Curved host-relative joint guidance and a deformable embedded attachment |
+| `shapes` / `follow`, sculpt masks, morph export | Existing shape channels and authoring/edit loop | Automatically derive corrective shape deltas from contact or bend residuals, with safe composition |
+
+Relevant guides: [start](../rust/docs/start.md), [motion ops and deformation](../rust/docs/motion-ops.md),
+[rig controls](../rust/docs/rig-controls.md), [pads](../rust/docs/pads.md),
+[loose skin](../rust/docs/loose.md), [shapes](../rust/docs/shapes.md).
+Use the current Rust implementations as the baseline, not older plans or the old part library.
+
+## Design contract: one contact representation
+
+Agree on a small common representation before building any solver. Names below express semantics,
+not prescribed public JSON syntax. Prefer extending existing recipe structures and commands.
+Publish only the additional controls that an agent actually needs.
+
+- A pair describes two **regions/surfaces**, the permitted relationship (clearance, intended
+  resting/holding contact, sliding, compression), its active interval where relevant, and an
+  optional local mask. Contact intent is about what should happen, not a per-animal exemption.
+  Existing `connect`, holds, ground intervals and rig ownership supply as much of this intent as
+  possible. A welded seat is expected overlap inside the seam; do not erase all collisions
+  between the same pair of parts or between adjacent bones. Detect nonlocal folds of the same
+  continuous skin separately. A declared contact is not permission for unlimited penetration.
+- Each sampled contact records clip/time, both region IDs and available bone influences,
+  stable surface anchors with triangle/barycentric or equivalent rest-space references, posed
+  points and normals, depth/gap in metres, validity/confidence, intended relation and active
+  tolerances. References must survive normal recipe editing/renaming or become explicitly stale
+  when topology changes. Never silently reuse a mesh-specific anchor on a different mesh.
+- Distinguish **separation, touching, penetration, allowed displacement and unresolved residual**.
+  Closed shells permit inside/outside classification; open sheets use sidedness/distance with
+  explicit uncertainty, not fictitious volume. Shared vertices, legitimate welded seams, and
+  near-tangent pairs require robust local filtering. Use actual skinned/morphed geometry at the
+  sample; rest poses, proxy capsules and dominant-bone guesses alone are not final evidence.
+- Build/reuse spatial acceleration by posed surface and frame. Proxies or lower LODs may propose
+  candidates quickly; narrow-phase checks of the actual relevant triangles/vertices (including
+  triangle crossing where vertices alone miss it) confirm them. Do not cache a posed surface
+  across changes to pose, rig, weights, shapes, grounding, LOD, scale or geometry. Bounded
+  work, explicit incomplete/approximate coverage, deterministic ordering, useful profiling.
+- Run a cheap targeted preview on requested intervals, regions and clips in the fast edit loop.
+  A comprehensive selected-export inspection samples all relevant exported keys, midpoints,
+  contact boundaries and extra samples around rapid transitions, with final game LODs checked.
+  Report actual time/LOD coverage. Sampled results are not a proof of continuous nonintersection.
+  Do not make expensive analysis mandatory on every edit.
+
+## Phases
+
+### 1. Shared posed-contact query and agent-facing diagnosis
+
+**Build:** extend the current contact and deformation inspection paths with the shared representation
+above. Reuse the posed skin and broad-phase machinery already used by `loose`, holds, pads and
+connection measurement (including the #104 memory improvement). Separate contacts that can be
+measured confidently from ambiguous cases; preserve exact scale units and distinguish moving
+target from moving source. A focused query should answer: what touches what, when, how deeply,
+where on the mesh, and which joint or shape most plausibly affects it. Link a finding directly to
+the region, time, relevant controls, and cropped before/after preview. Let the agent ask for
+a contact strip or normal-speed playback with markers and show the unskinned skeleton independently.
+
+**Evidence:** tiny generated fixtures for clear, tangent, crossing, contained, expected welded
+seat, nonlocal same-shell collision, open membrane, and moving contact between keys. Compare
+query results against an exhaustive small-mesh reference, including a scaled and turned rig,
+simultaneous morphs, nested attachments and different LODs. Prove the same-input fast path is
+deterministic and reduced-scope queries cover what they say. No automatic edits yet.
+
+### 2. Bounded collision-aware trajectory refinement (deliverable 1)
+
+**Build:** offer a selectively enabled motion bake/repair operation using the contact query and
+existing kinematic solve. It starts with the actual authored/generated clip (after deliberate
+pose/travel decisions), solves unwanted penetration by adjusting eligible joints, and uses
+declared articulation as hard constraints. Reuse reach/hold and gait support constraints; preserve
+joint lengths, locked tracks/axes, permitted joint limits, planted contacts, required holds,
+and the authored root path unless the author permits that control to move. Unspecified anatomy
+must not be invented as an enforceable limit; explain joints with no declared limit.
+
+Solve a bounded optimization over the affected time window rather than nudging each key
+independently. Objectives include clearance, proximity to the intended trajectory and silhouette,
+and smoothness of rotation/translation/velocity; maintain loop seam and one-shot endpoints
+where required. Permit correction budget, axis/chain selection, target clearance, and explicit
+weights or priorities. Use finite iterations and a trust region; reject or reduce steps if another
+protected relation worsens. Prefer a small explainable correction over a different performance.
+If objectives conflict, show the residual, time, blocking joint/constraint, and alternatives
+(pose, geometry, skin or contact intent); do not stretch bones, break a plant, or claim success.
+Preserve the original clip and let the agent preview, keep, undo or re-author the candidate.
+
+**Evidence:** recover a deliberately intersecting limb in a non-quadruped rig, a bending/moving
+host with a held limb, and a planted gait where the corrected chain must keep its support.
+Negative control with no feasible solution (locked joints or insufficient reach), legal
+intentional contact and off-ground clip. Compare sampled skeleton and final skinned GLBs:
+depth/contact time, corrections vs budget, angular limits, hold/plant error, speed, loop closure
+and neighbouring-key jerk; view full clip at actual speed. Verify stable behaviour on a clean
+control and no new collision elsewhere in the inspected interval.
+
+### 3. Curved anatomical sliding and continuous attachments (deliverable 3)
+
+**Build:** extend linear `slide` / moving skin anchors with an authored, bounded surface-relative
+path or small tangential domain over a host. Attachment orientation is an explicit smooth
+local frame (normal/tangent/secondary direction), evaluated on the **moving** host with its
+deformation, not fixed in world or rest space. Allow controlling the parameter through tracks,
+drivers or the trajectory solver. The root translates/rotates with this frame while descendant
+bones retain their constrained degrees of freedom and lengths. Use stable chart/triangle
+anchors, continuous tracking and local projection; do not jump across folds, the far side of
+a shell or unrelated regions by choosing the nearest point anew at every key. Handle mirrored
+frames, degeneracy, bounds and topology invalidation. Guard against dependency cycles (host
+skin influenced by its sliding child): use a well-defined host-only driver surface or solve the
+coupling explicitly and report unsupported cycles.
+
+For embedded anatomy, sliding a shell into the torso is not enough. Separate the kinematic
+pivot from the skin blend. Add a bounded attachment blend region/auxiliary influence where
+needed, so the seat stays connected and skin slides smoothly rather than stretching the entire
+trunk. Reuse connection/weight controls; maintain continuity across a welded seam and preserve
+protected neighbouring joints. This may need the corrective pass in phase 5 for extreme poses,
+so report that separately instead of excusing stretch. A straight telescoping plate remains a
+simple slide.
+
+**Evidence:** a scapula-like root gliding along a convex deforming rib cage and another joint
+such as a thigh or flipper with a different path; no predefined animal skeletons. Include
+turning/bending host, mirrored pair, endpoint/extreme pose, unrelated limb nearby, a concave
+surface where nearest projection would switch sides, failed/unreachable path, and clean straight
+slide. Measure root movement relative to host, lateral drift, frame continuity, bone lengths,
+seam opening/stretch, attachment through the entire clip, and per-LOD export motion. Show
+skeleton-only and skinned previews.
+
+### 4. Local soft-tissue contact response (deliverable 2)
+
+**Build:** generalize pad-like posed deformation from the ground plane to contact with a moving
+rigged region. Let authors identify a receiving region/material compliance, allowed maximum
+indentation, falloff and how much tissue can move sideways, using existing masks and pad/loose
+controls where practical. A flipper pressing into soft skin creates a local indentation beneath
+the actual contact and a smooth surrounding bulge. Choose displacement direction from the
+posed surface/contact normal; respect thickness, protected bony regions, fixed seats and nearby
+contacts. Work in the final posed frame rather than treating a rest-frame shape delta as
+world-up. Propagate the effect spatially across the skin, with optional existing loose-patch
+lag for release, without making every contacting surface floppy. Multiple simultaneous patches
+must share one bounded solve, not apply duplicate displacements or create new overlaps.
+
+Approximate volume redistribution is the initial target, not a full elastic simulation. Measure
+what was removed and displaced in a defined local region, volume where a suitable closed surface
+permits it; for open regions use a documented area/displacement proxy and label it as such.
+Report residual, max displacement, compression/stretch, inverted triangles, displaced volume
+estimate and adjacent contact effects. If indentation would exceed tissue thickness or the
+declared budget, return a residual to the trajectory tool instead of silently compressing the
+skin to nothing. Use inverse/skinning-aware mapping or another verified bake into the existing
+morph representation. Phase 5 completes compact general corrective-shape authoring.
+
+**Evidence:** a moving paddle/flipper presses a belly, a folded limb presses a different soft
+torso, plus rigid/no-contact/release controls. An unchanged motion with soft response disabled
+must show the difference; test oblique load, tilted and morphing host, two simultaneous
+pressures, a protected seat, too-deep pressure, and contact while off the ground. Visual
+review at onset/peak/release and normal play. Verify actual indentation, localized bulge,
+bounded volume/proxy error, no excessive displacement on unrelated regions, no new fold
+inversions, preservation of intended contact through export and scale/LOD changes. State the
+measured tolerances and why they are useful for the fixture; no universal magic depth.
+
+### 5. Automatic localized corrective shapes (deliverable 4)
+
+**Build:** extend `motion deform --diagnose` and `shapes` so a selected problematic pose,
+contact or interval can produce a localized **editable corrective candidate**, rather than
+only report a stretch or point the agent at a weight brush. Generate a smooth displacement
+on the posed mesh using phase 1 contact data and/or strain around a bad bend; preserve masks,
+seats, important features, and constraints from phase 4. Decide if the issue is better
+addressed by motion, pivots or weights first; do not use a shape to hide incorrect limb use.
+Map desired posed deltas back to the source mesh with the actual skinning transforms (including
+a diagnostic for ill-conditioned inverses) and validate the reposed result. A successful local
+corrective should remove the offending penetration or compression without adding worse
+stretch, cracks or collision elsewhere.
+
+Use existing shape and morph serialization, not a custom runtime extension. Synthesize a
+small bounded basis from representative contact/bend poses, with local rest-space deltas and
+smooth weights over the interval; reuse near-identical corrections across keys where error
+permits. Support explicit clip/time/contact-driven weights and optionally an existing
+`follow`/driver for a repeatable pose-dependent shape. A bend alone is not a reliable trigger
+for every collision: two identical joint angles may have different neighbouring contacts, so
+bake clip-specific weights when needed. Account for current explicit, follow, pad and loose
+deformation together; prevent double correction. Preserve the original recipe/clip and give the
+agent a candidate that can be inspected, modified, accepted and undone. Cap target count, data
+size and fitting work; report approximation error and cost rather than emit a morph per
+vertex per key. If no compact correction fits, say so and leave editability intact.
+
+**Evidence:** generate usable correctives starting from a bent knee/elbow and a contact-driven
+compression on a different anatomy; the same bend without contact is an unaffected control.
+Test interpolation between representative poses, two overlapping corrections with existing
+shape channels, altered clip timing/loop, remeshed LODs, protected regions and fit failure.
+Compare actual reimported deformation before/after: depth, strain, silhouette, weight mix,
+affected region, unrelated motion, morph count/size and playback. Verify each LOD at keys and
+midpoints; cross-check standard GLB playback independently using the existing Three.js tools.
+No runtime solver or required hand fitting.
+
+### 6. Compose and ship the agent-first workflow
+
+**Build:** define a single, explicit dependency order for these features in the current bake.
+Start from authored rig/clip and authored shapes; evaluate host frames, sliding attachments and
+kinematics together with hold/linked constraints. Evaluate downstream bends/driven shapes,
+secondary motion, pads and contact response on the resulting poses. Recheck the updated contact
+surface before the final corrective solve. Because corrections can move a held point, or a sliding
+root can change forces and contact, iterate affected constraints/shape solves within a small
+budget or explicitly diagnose a conflicting combination. Do not represent a pre-deformation
+hold report as final. All final tests/reports use the exact delivered clip, final posed geometry
+and exported bytes; reconcile contact, hold, weld and grounded measurements with the corrected
+version. Document any deliberately unsupported combinations (e.g. extreme self-contact,
+unstable multi-body coupling) and surface useful fallback controls. No globally enabling
+invasive corrections merely to make checks green.
+
+Use a small number of tools and discoverable guides, not a checklist for every possible
+species. In the ordinary loop: make an edit, request a scoped unchecked preview, inspect it,
+try another, keep a promising edit and run full checks on that version; repeat until the
+agent cannot materially improve the brief. Reuse `try`, `keep`, existing diagnostics and the
+built-in video renderer. Report what changed and why in plain language plus compact structured
+data. No mandatory A/B pass after every edit; comparisons are available as needed. Keep agent
+artifacts, recipes, source/reference records and rendered GLBs/videos in project-local work
+outside the repository. Commit small procedural test fixtures, not creature binaries.
+
+**Integrated evidence:** use an unchanged trial-style recipe across the tool changes to isolate
+the benefit; also apply the tools to at least two unlike body plans and a new brief (not solely
+the walrus) to demonstrate that the agent can discover and combine them without hand fitting.
+Include a difficult deliberate contact, a free moving clip, a planted or sliding motion, and
+a clean control. Compare skeleton, rest form, motion and skinned contact at key moments and
+normal playback speed. Judge results against the brief and anatomy: natural pivot/propulsion,
+weight transfer, continuous attachment, plausible soft deformation, no obvious damage, and
+ability to adjust the animation independently of the shape. Include measured before/after edit
+latency, full bake/check time, peak memory, sample coverage, triangle/morph count and GLB size
+on the same machine/input. Profile the hot path and keep scoped previews cheap; report any
+quality/performance tradeoff. No model-specific requirement, no arbitrary number of iterations,
+no claim that passing the checks alone is a game-ready result.
+
+## PR review and completion
+
+- Link every implementation PR to this plan and identify which deliverable it advances.
+  Include actual baseline/head, relevant source changes, positive and negative tests, timing
+  for expensive paths, demonstration results and limitations. Ask for feedback on each phase
+  before depending on it; updates should address or refute concrete findings with evidence.
+- Preserve a clear difference between a useful partial implementation, measured support on
+  fixtures, and general support. Show numerical evidence of contact/deformation on exported
+  geometry, and visual evidence of animation. Use targeted test runs during review and the
+  full integrated suite before completion; do not add unnecessary new gates where warnings,
+  diagnosis and optional repair give agents more useful control.
+- Completion means all four tools are implemented and usable together on the supported cases,
+  with negative/clean controls passing and a plausible end-to-end neutral-clay result. Explicit
+  residuals are acceptable for infeasible poses; generalized continuous collision-free or
+  exact volume-preserving simulation is not claimed. Record unresolved cases separately, not
+  as passes. Revisit the next trial output to determine whether the change actually improved
+  agent performance.
